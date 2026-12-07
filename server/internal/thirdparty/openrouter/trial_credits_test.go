@@ -1,11 +1,7 @@
 package openrouter
 
 import (
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"slices"
-	"sync"
 	"testing"
 	"time"
 
@@ -21,6 +17,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/partition"
 	"github.com/speakeasy-api/gram/server/internal/staff"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
+	"github.com/speakeasy-api/gram/server/internal/thirdparty/openrouter/federation"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/openrouter/repo"
 	trialsRepo "github.com/speakeasy-api/gram/server/internal/trials/repo"
 )
@@ -33,10 +30,12 @@ const (
 	wantEnterpriseLimit = 100
 )
 
-// trialCapFixture provisions against an upstream stub that records the credit
-// limit each create-key request asks for.
+// trialCapFixture provisions through federated access tokens, so each
+// organization's first request creates its row under the limit its lifecycle
+// state is entitled to.
 type trialCapFixture struct {
-	// provisioner is wired to the stub upstream and the cloned database.
+	// provisioner is federated for both key types against the cloned
+	// database.
 	provisioner *OpenRouter
 
 	// conn is the cloned database the fixture seeded its organizations into.
@@ -45,67 +44,20 @@ type trialCapFixture struct {
 	// orgID names the organization seeded at construction, which sits on the
 	// enterprise tier and holds no trial row.
 	orgID string
-
-	// recorder collects the limits the stub upstream received.
-	recorder *limitRecorder
 }
 
-// limitRecorder collects the credit limit of every create-key request.
-type limitRecorder struct {
-	mu sync.Mutex
+// rowLimits returns the monthly limit of each organization's row of keyType,
+// in the order given.
+func (f *trialCapFixture) rowLimits(t *testing.T, keyType KeyType, orgIDs ...string) []float64 {
+	t.Helper()
 
-	// created holds the limit from each create-key request, in order.
-	created []float64
-}
-
-// createdLimits returns the limit each create-key request carried.
-func (r *limitRecorder) createdLimits() []float64 {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	return slices.Clone(r.created)
-}
-
-func (r *limitRecorder) handler() http.HandlerFunc {
-	return func(w http.ResponseWriter, req *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-
-		switch {
-		// GetCreditsUsed reads usage before it reports the ceiling, and
-		// RefreshAPIKeyLimit patches the ceiling upstream. Neither carries a
-		// limit this suite asserts on, so both get a canned reply.
-		case req.Method == http.MethodGet && req.URL.Path == "/v1/key":
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"data": map[string]any{"limit": 0.0, "usage_monthly": 0.0},
-			})
-
-		case req.Method == http.MethodPatch:
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"data": map[string]any{"limit": 0.0, "hash": "hash-1"},
-			})
-
-		case req.Method == http.MethodPost && req.URL.Path == "/v1/keys":
-			var body struct {
-				Limit *float64 `json:"limit"`
-			}
-			if err := json.NewDecoder(req.Body).Decode(&body); err != nil || body.Limit == nil {
-				w.WriteHeader(http.StatusBadRequest)
-				return
-			}
-
-			r.mu.Lock()
-			r.created = append(r.created, *body.Limit)
-			r.mu.Unlock()
-
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"data": map[string]any{"limit": *body.Limit, "hash": "hash-1"},
-				"key":  "sk-or-trial-cap-1",
-			})
-
-		default:
-			w.WriteHeader(http.StatusNotFound)
-		}
+	limits := make([]float64, 0, len(orgIDs))
+	for _, orgID := range orgIDs {
+		row, err := repo.New(f.conn).GetOpenRouterAPIKey(t.Context(), repo.GetOpenRouterAPIKeyParams{OrganizationID: orgID, KeyType: string(keyType)})
+		require.NoError(t, err)
+		limits = append(limits, float64(row.MonthlyCredits))
 	}
+	return limits
 }
 
 // newTrialCapFixture seeds an enterprise-tier organization with no trial. A
@@ -117,23 +69,16 @@ func newTrialCapFixture(t *testing.T) *trialCapFixture {
 	conn, err := infra.CloneTestDatabase(t, "ortrialcap")
 	require.NoError(t, err)
 
-	recorder := &limitRecorder{mu: sync.Mutex{}, created: nil}
-
-	upstream := httptest.NewServer(recorder.handler())
-	t.Cleanup(upstream.Close)
-
 	guardianPolicy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), []string{})
 	require.NoError(t, err)
 
-	provisioner := New(testenv.NewLogger(t), testenv.NewTracerProvider(t), guardianPolicy, conn, "test", partition.US, "provisioning-key", nil, nil, testenv.NewEncryptionClient(t), staff.Organization{})
-	provisioner.inferenceURL = upstream.URL
-	provisioner.managementURL = upstream.URL
+	provisioner := New(testenv.NewLogger(t), testenv.NewTracerProvider(t), guardianPolicy, conn, "test", partition.US, nil, nil, staff.Organization{},
+		WithFederation(newTestFederation(t, federation.PolicyIDs{Inference: "policy-chat", InferenceInternal: "policy-internal", ManagementRead: ""})))
 
 	return &trialCapFixture{
 		provisioner: provisioner,
 		conn:        conn,
 		orgID:       seedOrg(t, conn),
-		recorder:    recorder,
 	}
 }
 
@@ -193,10 +138,9 @@ func TestProvisionAPIKey_ActiveTrialCapsEveryKeyType(t *testing.T) {
 	for _, keyType := range AllKeyTypes {
 		_, err := fixture.provisioner.ProvisionAPIKey(ctx, fixture.orgID, keyType)
 		require.NoError(t, err, "provisioning a %s key", keyType)
+		require.Equal(t, []float64{wantTrialLimit}, fixture.rowLimits(t, keyType, fixture.orgID),
+			"every key type an organization can hold must carry the trial cap")
 	}
-
-	require.Equal(t, slices.Repeat([]float64{wantTrialLimit}, len(AllKeyTypes)), fixture.recorder.createdLimits(),
-		"every key type an organization can hold must carry the trial cap")
 }
 
 // TestProvisionAPIKey_PaidEnterpriseKeepsTierCap guards the other side of the
@@ -211,7 +155,7 @@ func TestProvisionAPIKey_PaidEnterpriseKeepsTierCap(t *testing.T) {
 	_, err := fixture.provisioner.ProvisionAPIKey(ctx, fixture.orgID, KeyTypeChat)
 	require.NoError(t, err)
 
-	require.Equal(t, []float64{wantEnterpriseLimit}, fixture.recorder.createdLimits())
+	require.Equal(t, []float64{wantEnterpriseLimit}, fixture.rowLimits(t, KeyTypeChat, fixture.orgID))
 }
 
 // TestProvisionAPIKey_ExpiredUndemotedTrialKeepsTrialCap pins the window
@@ -230,7 +174,7 @@ func TestProvisionAPIKey_ExpiredUndemotedTrialKeepsTrialCap(t *testing.T) {
 	_, err := fixture.provisioner.ProvisionAPIKey(ctx, fixture.orgID, KeyTypeChat)
 	require.NoError(t, err)
 
-	require.Equal(t, []float64{wantTrialLimit}, fixture.recorder.createdLimits(),
+	require.Equal(t, []float64{wantTrialLimit}, fixture.rowLimits(t, KeyTypeChat, fixture.orgID),
 		"an expired, undemoted, unconverted trial must still carry the trial cap")
 }
 
@@ -260,7 +204,7 @@ func TestProvisionAPIKey_InactiveTrialKeepsTierCap(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	require.Equal(t, slices.Repeat([]float64{wantEnterpriseLimit}, len(orgIDs)), fixture.recorder.createdLimits(),
+	require.Equal(t, slices.Repeat([]float64{wantEnterpriseLimit}, len(orgIDs)), fixture.rowLimits(t, KeyTypeChat, orgIDs...),
 		"a converted or demoted trial must not cap the key")
 }
 
@@ -288,71 +232,23 @@ func TestGetCreditsUsed_ReportsKeyLimitOverTierDefault(t *testing.T) {
 	require.Equal(t, raised, reported, "the reported ceiling must follow the key, not the account type")
 }
 
-// TestGetCreditsUsed_ZeroKeyLimitReportsUncapped covers a provider key whose
-// authoritative limit is unlimited. Zero is the local representation of that
-// absence, not a request to invent the account-type default.
+// TestGetCreditsUsed_ZeroKeyLimitReportsUncapped covers a row whose limit is
+// zero, which means unlimited, not a request to invent the account-type
+// default.
 func TestGetCreditsUsed_ZeroKeyLimitReportsUncapped(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
 	fixture := newTrialCapFixture(t)
 
-	ciphertext, err := testenv.NewEncryptionClient(t).Encrypt([]byte("sk-or-legacy-zero"))
-	require.NoError(t, err)
-	_, err = repo.New(fixture.conn).CreateOpenRouterAPIKey(ctx, repo.CreateOpenRouterAPIKeyParams{
+	_, err := repo.New(fixture.conn).CreateOpenRouterPolicyRow(ctx, repo.CreateOpenRouterPolicyRowParams{
 		OrganizationID: fixture.orgID,
 		KeyType:        string(KeyTypeChat),
-		KeyEncrypted:   conv.ToPGText(ciphertext),
-		KeyHash:        "hash-legacy",
 		MonthlyCredits: 0,
 	})
 	require.NoError(t, err)
 
 	_, reported, err := fixture.provisioner.GetCreditsUsed(ctx, fixture.orgID, KeyTypeChat)
 	require.NoError(t, err)
-	require.Zero(t, reported, "a key with no provider ceiling must report no cap")
-}
-
-// TestGetCreditsUsed_DisabledKeyReadsThroughProvisioningKey covers a key that
-// was turned off upstream. OpenRouter refuses that key's own credentials, so
-// its usage must come from the management endpoint or the billing page fails.
-func TestGetCreditsUsed_DisabledKeyReadsThroughProvisioningKey(t *testing.T) {
-	t.Parallel()
-
-	ctx := t.Context()
-	fixture := newTrialCapFixture(t)
-
-	ciphertext, err := testenv.NewEncryptionClient(t).Encrypt([]byte("sk-or-disabled"))
-	require.NoError(t, err)
-	_, err = repo.New(fixture.conn).CreateOpenRouterAPIKey(ctx, repo.CreateOpenRouterAPIKeyParams{
-		OrganizationID: fixture.orgID,
-		KeyType:        string(KeyTypeChat),
-		KeyEncrypted:   conv.ToPGText(ciphertext),
-		KeyHash:        "hash-disabled",
-		MonthlyCredits: 100,
-	})
-	require.NoError(t, err)
-	require.NoError(t, repo.New(fixture.conn).DisableOpenRouterAPIKey(ctx, repo.DisableOpenRouterAPIKeyParams{
-		OrganizationID: fixture.orgID,
-		KeyType:        string(KeyTypeChat),
-	}))
-
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if req.Method != http.MethodGet || req.URL.Path != "/v1/keys/hash-disabled" || req.Header.Get("Authorization") != "Bearer provisioning-key" {
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"data": map[string]any{"limit": 100.0, "usage_monthly": 100.004},
-		})
-	}))
-	t.Cleanup(upstream.Close)
-	fixture.provisioner.inferenceURL = upstream.URL
-	fixture.provisioner.managementURL = upstream.URL
-
-	used, limit, err := fixture.provisioner.GetCreditsUsed(ctx, fixture.orgID, KeyTypeChat)
-	require.NoError(t, err)
-	require.InDelta(t, 100.0, used, 0.001)
-	require.Equal(t, 100, limit)
+	require.Zero(t, reported, "a row with no ceiling must report no cap")
 }

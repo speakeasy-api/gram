@@ -54,18 +54,13 @@ func platformAnalyticsToolCall(organizationID, projectID, recordID, sessionID, u
 		MCPServerName:      "",
 		MCPToolName:        "",
 		ToolName:           tool,
-		Text:               "",
 		Outcome:            "ok",
-		OutcomeMessage:     "",
 		DurationNano:       5_000_000,
-		InputContent:       "",
-		OutputContent:      "",
 		InputTokens:        0,
 		OutputTokens:       0,
 		CacheReadTokens:    0,
 		CacheWriteTokens:   0,
 		CostUSD:            0,
-		Attributes:         "{}",
 		ResourceAttributes: "{}",
 		ScopeAttributes:    "{}",
 	}
@@ -93,7 +88,9 @@ func TestAnalyticsToolsAnswerFromClickHouse(t *testing.T) {
 	reg.withProjects(&RegistrationStore{db: conn})
 	registerAnalyticsTools(reg, service)
 
-	base := time.Date(2026, 9, 2, 10, 0, 0, 0, time.UTC)
+	// Recent enough to outlive ClickHouse's 90-day telemetry TTL: a fixed
+	// date stops being readable once it ages past it.
+	base := time.Now().UTC().Truncate(time.Hour).Add(-24 * time.Hour)
 	call := func(recordID, sessionID, user, tool string, at time.Time) chrepo.AgentEventRow {
 		return platformAnalyticsToolCall(principal.OrganizationID, project.ID.String(), recordID, sessionID, user, tool, at)
 	}

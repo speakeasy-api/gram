@@ -333,7 +333,6 @@ If there are no tool calls, return an empty array.`, userPromptText)
 			JSONSchema:             &jsonSchemaConfig,
 			UsageSource:            billing.ModelUsageSourceGram,
 			KeyType:                openrouter.KeyTypeInternal,
-			KeySlot:                "",
 			UserID:                 "",
 			ExternalUserID:         "",
 			UserEmail:              "",

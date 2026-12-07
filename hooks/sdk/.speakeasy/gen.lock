@@ -6,9 +6,9 @@ management:
   generationVersion: 2.960.8
   releaseVersion: 0.1.0
 persistentEdits:
-  generation_id: 2f252887-4965-4ce7-a26a-25af74ed8c05
-  pristine_commit_hash: 27778b377410bf10b3a2e4d31eb2060ea1b4c5e9
-  pristine_tree_hash: 1890209b81a9c9f40c13a4b4b11ffd1685c8ea5e
+  generation_id: 7709bafe-4402-4488-8284-124123816924
+  pristine_commit_hash: bf40074a05744b0838dd53406868d7e844a9db86
+  pristine_tree_hash: 52477c77cc37b0c60e2b6e9b6318f51e85c99238
 features:
   go:
     additionalDependencies: 0.1.0
@@ -151,8 +151,8 @@ trackedFiles:
     pristine_git_object: b15c9745ee09fdaea03c66a3e1765bcd5ef42078
   docs/models/operations/ingesthookeventrequest.md:
     id: eca24359934d
-    last_write_checksum: sha1:2bafd0e18e4d622bd6528bc37eb8879cf13bfaca
-    pristine_git_object: aa82364ddf6664627cacbe05c981669417ff5bba
+    last_write_checksum: sha1:cb6577400faf0dc54622b3fd1ae84a64ac8a5c98
+    pristine_git_object: 586e76a708e67e36d16af13fb01d9419e0082807
   docs/models/operations/ingesthookeventresponse.md:
     id: e9719e66e703
     last_write_checksum: sha1:5c7da2640ef7055ce1172a1b267260801716da63
@@ -187,12 +187,12 @@ trackedFiles:
     pristine_git_object: 6363a1905be2c01f29c34e15a39195cbade82dbf
   docs/sdks/hooks/README.md:
     id: 5ea596d7a5b4
-    last_write_checksum: sha1:33ba094d42237adc2b3e64648f92f10b16cefdfd
-    pristine_git_object: 9b9d2444948f8d7b07cafb74885f2be0bed80878
+    last_write_checksum: sha1:24c00254cb2e76384da3a72e58ac46dd79465525
+    pristine_git_object: 4e3ae2f31edf43143e10d71072a6da9b2d8bff1b
   hooks.go:
     id: 8068b0f7c9d7
-    last_write_checksum: sha1:f35e620801a61276dd1fae0ba56337d801e51825
-    pristine_git_object: 8abd76ef3cfb13725ac3a2f6dada346a809f5faf
+    last_write_checksum: sha1:4ed624207ef15a5ebe963a0f432a6c98e9dbf25a
+    pristine_git_object: ef538ffb64b7e0ec97ee0b3db6eeec5c50f4ed75
   internal/config/sdkconfiguration.go:
     id: 33b8bfac5265
     last_write_checksum: sha1:fa15cb72fa71dceda49a2753d831e022604d5709
@@ -347,8 +347,8 @@ trackedFiles:
     pristine_git_object: 0b7cca4fcddc51d8c2167df2585244a0606afc8d
   models/operations/ingesthookevent.go:
     id: 3d7e416834ce
-    last_write_checksum: sha1:968dfeeb619965248fe64e7e0f51f807c9bd9764
-    pristine_git_object: 56e5eea4ec514a83831b7e136d7674ec3eb7ddaa
+    last_write_checksum: sha1:8a733a3be0153d3ced96f4dd67efb07d5aa74bad
+    pristine_git_object: 2b4aea3278a78265e4a1cdbafc5ebb5775aafe19
   models/operations/options.go:
     id: d20dd4db9865
     last_write_checksum: sha1:ce956b51dc450b47def00448615789e16e7a21f9

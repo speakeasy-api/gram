@@ -327,7 +327,6 @@ func newTestClientForServer(t *testing.T, server *httptest.Server) *ChatClient {
 		guardianPolicy,
 		EndpointsFor(partition.US),
 		&mockProvisioner{apiKey: "test-api-key"},
-		&PlatformKeyResolver{Provisioner: &mockProvisioner{apiKey: "test-api-key"}},
 		&mockMessageCaptureStrategy{},
 		&mockUsageTrackingStrategy{},
 		&mockChatTitleGenerator{},

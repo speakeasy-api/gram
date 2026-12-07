@@ -1,6 +1,12 @@
 import { ACCENT_RED, SEVERITY, TREND } from "@/components/chart/palette";
+import type { RiskResult } from "@gram/client/models/components/riskresult.js";
 import type { RiskSignal } from "@gram/client/models/components/risksignal.js";
-import { scoreToRating, type SeverityRating } from "../risk-utils";
+import { isMCPFinding } from "../mcp-finding-context";
+import {
+  isRationaleSource,
+  scoreToRating,
+  type SeverityRating,
+} from "../risk-utils";
 
 /**
  * Score-number color per severity band, shared by the signal rows and the
@@ -273,4 +279,34 @@ export function riskScoreTone(
     case "low":
       return "neutral";
   }
+}
+
+/**
+ * The chat:read grant that reveals a finding's match, judged from the listed
+ * fields: the finding's own session, or every session ("*") when it lists
+ * none. The server can still admit a session owner, or resolve the session
+ * of an older finding from its message, so this only decides whether to offer
+ * access, never whether to hide Reveal.
+ */
+export function revealTarget(result: RiskResult): string {
+  return result.chatId || "*";
+}
+
+/**
+ * Whether any evidence row shows a match the viewer can't reveal and has no
+ * way to get access on the row. A chat finding's title row offers chat:read
+ * for its session; MCP findings and findings without a session have no such
+ * row, and judge or LLM analyzer rows show a rationale, not a match.
+ */
+export function hasLockedEvidenceWithoutAccessAction(
+  evidence: readonly RiskResult[],
+  canReveal: (target: string) => boolean,
+): boolean {
+  return evidence.some(
+    (result) =>
+      (isMCPFinding(result) || !result.chatId) &&
+      !isRationaleSource(result.source) &&
+      Boolean(result.matchRedacted) &&
+      !canReveal(revealTarget(result)),
+  );
 }

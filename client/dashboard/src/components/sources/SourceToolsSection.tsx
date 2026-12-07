@@ -13,6 +13,7 @@ import { Text } from "@/components/ui/Text";
 import { useProject } from "@/contexts/Auth";
 import { useRBAC } from "@/hooks/useRBAC";
 import { useToolUpdate } from "@/hooks/useToolUpdate";
+import * as authz from "@/lib/authz.gen";
 import { cn } from "@/lib/utils";
 import { invalidateAllListTools } from "@gram/client/react-query/listTools.js";
 import { useQueryClient } from "@tanstack/react-query";
@@ -214,10 +215,10 @@ export function SourceToolsSection({
   const deferredSearch = useDeferredValue(search);
 
   // Edits go through the global variation upsert, which the server gates
-  // on project:write for this project.
+  // on mcp:write for this project.
   const project = useProject();
-  const { hasScope } = useRBAC();
-  const canWrite = hasScope("project:write", project.id);
+  const { can } = useRBAC();
+  const canWrite = can(authz.mcpServers(project.id).write());
 
   const queryClient = useQueryClient();
   const { updateTool, isUpdating } = useToolUpdate({

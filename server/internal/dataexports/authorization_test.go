@@ -76,3 +76,22 @@ func TestDestinationAndRouteMutationsRequireOrgAdmin(t *testing.T) {
 		DataSource: "product_telemetry", Enabled: true, OtelDestinationID: &destination.ID})
 	require.NoError(t, err)
 }
+
+func TestDestinationAndRouteMutationsRefuseUnenforcedSessionlessCaller(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	sessionless := *authCtx
+	sessionless.SessionID = nil
+	sessionlessCtx := contextvalues.SetAuthContext(ctx, &sessionless)
+
+	for name, call := range dataExportMutations {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			requireOopsCode(t, call(sessionlessCtx, ti.service), oops.CodeForbidden)
+		})
+	}
+}

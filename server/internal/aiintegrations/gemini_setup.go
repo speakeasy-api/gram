@@ -155,6 +155,9 @@ func (s *Service) ListOrgUnits(ctx context.Context, payload *gen.ListOrgUnitsPay
 	if provider != ProviderGeminiCompliance {
 		return nil, oops.E(oops.CodeInvalid, nil, "listOrgUnits supports only %s", ProviderGeminiCompliance)
 	}
+	if err := s.requireGeminiImport(ctx, authCtx.ActiveOrganizationID, authCtx.OrganizationSlug); err != nil {
+		return nil, err
+	}
 	cfg, row, err := s.store.loadForOrgAndProviderRow(ctx, authCtx.ActiveOrganizationID, provider)
 	if err != nil {
 		return nil, err

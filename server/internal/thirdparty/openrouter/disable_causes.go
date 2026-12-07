@@ -151,7 +151,6 @@ func (o *OpenRouter) prepareKeyPolicyWithDB(ctx context.Context, db DBTX, orgID 
 		EnterpriseFloor: enterpriseFloor,
 		MonthlyCredits:  credits,
 		RemoveCauses:    remove,
-		ExpectedKeyHash: snapshot.KeyHash,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return EnterpriseTrialConversionKeyChange{}, fmt.Errorf("prepare OpenRouter API key policy: %w", errEnterpriseTrialConversionKeyChangedConcurrently)
@@ -159,7 +158,9 @@ func (o *OpenRouter) prepareKeyPolicyWithDB(ctx context.Context, db DBTX, orgID 
 	if err != nil {
 		return EnterpriseTrialConversionKeyChange{}, fmt.Errorf("prepare OpenRouter API key policy: %w", err)
 	}
-	if row.BeforeKeyHash != snapshot.KeyHash || !row.AfterKeyHash.Valid || row.AfterKeyHash.String != row.BeforeKeyHash {
+	// The update skips a row that was deleted or unclassified since the
+	// snapshot, which leaves no updated state.
+	if !row.AfterMonthlyCredits.Valid {
 		return EnterpriseTrialConversionKeyChange{}, fmt.Errorf("prepare OpenRouter API key policy: %w", errEnterpriseTrialConversionKeyChangedConcurrently)
 	}
 	if !row.AfterMonthlyCredits.Valid || !row.AfterDisabled.Valid || row.AfterDisableCauses == nil {

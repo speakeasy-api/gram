@@ -18,6 +18,7 @@ import (
 	externalmcptypes "github.com/speakeasy-api/gram/server/internal/externalmcp/repo/types"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
+	"github.com/speakeasy-api/gram/server/internal/urls"
 )
 
 const (
@@ -175,7 +176,10 @@ func (a *OfficialRegistryAdapter) GetServerDetails(ctx context.Context, registry
 	if err != nil {
 		return nil, err
 	}
-	requestURL := base.JoinPath("v0.1", "servers", url.PathEscape(serverName), "versions", "latest")
+	requestURL, err := urls.JoinURLPath(base, "v0.1", "servers", serverName, "versions", "latest")
+	if err != nil {
+		return nil, fmt.Errorf("build official registry detail url: %w", err)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL.String(), http.NoBody)
 	if err != nil {
 		return nil, fmt.Errorf("create official registry detail request: %w", err)

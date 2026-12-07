@@ -11,6 +11,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"path"
 	"reflect"
 	"regexp"
 	"runtime"
@@ -728,19 +729,22 @@ func (tp *ToolProxy) doHTTP(
 				}
 			}
 			// style: simple and explode: false is the default serialization for path parameters
-			params := serialization.ParsePathAndHeaderParameter(ctx, logger, name, reflect.TypeOf(value), reflect.ValueOf(value), settings)
+			params, err := serialization.ParsePathParameter(ctx, logger, name, reflect.TypeOf(value), reflect.ValueOf(value), settings)
+			if err != nil {
+				return oops.E(oops.CodeInvalid, err, "invalid path parameter").LogWarn(ctx, logger)
+			}
 			if params != nil && params[name] != "" {
 				pathParams[name] = params[name]
 			} else {
 				logger.ErrorContext(ctx, "failed to parse path parameter", attr.SlogHTTPParamName(name))
 			}
 		}
-		urlStr := insertPathParams(requestPath, pathParams)
-		parsedURL, parseErr := url.Parse(urlStr)
-		if parseErr != nil {
-			return oops.E(oops.CodeUnexpected, parseErr, "failed to parse URL with path parameters").LogError(ctx, logger)
+
+		substitutedPath, subErr := substitutePathParams(requestPath, pathParams)
+		if subErr != nil {
+			return oops.E(oops.CodeInvalid, subErr, "invalid path parameter").LogWarn(ctx, logger)
 		}
-		requestPath = parsedURL.String()
+		requestPath = substitutedPath
 	}
 
 	// Get the server URL from the tool definition
@@ -758,9 +762,11 @@ func (tp *ToolProxy) doHTTP(
 		return oops.E(oops.CodeInvalid, nil, "no server URL provided for tool").LogError(ctx, logger)
 	}
 
-	fullURL, err := url.JoinPath(serverURL, requestPath)
+	fullURL, err := joinServerPath(serverURL, requestPath)
 	var urlErr *url.Error
 	switch {
+	case errors.Is(err, errPathOutsideServerBase):
+		return oops.E(oops.CodeInvalid, err, "invalid request path").LogWarn(ctx, logger)
 	case errors.As(err, &urlErr) && urlErr.Err != nil:
 		return oops.E(oops.CodeInvalid, err, "error parsing server url: %s", urlErr.Err.Error()).LogError(ctx, logger)
 	case err != nil:
@@ -1254,20 +1260,148 @@ func logUnusedServerURL(ctx context.Context, logger *slog.Logger, tool *HTTPTool
 	}
 }
 
-var paramRegex = regexp.MustCompile(`{([^}]+)}`)
+var (
+	paramRegex = regexp.MustCompile(`{([^}]+)}`)
 
-func insertPathParams(urlStr string, params map[string]string) string {
-	if len(params) == 0 {
-		return urlStr
+	// errInvalidPathParamValue indicates a substituted path parameter is not a
+	// safe single path segment.
+	errInvalidPathParamValue = errors.New("invalid path parameter value")
+
+	// errPathOutsideServerBase indicates the joined request URL path does not
+	// stay within the server base path.
+	errPathOutsideServerBase = errors.New("resolved request path outside server base path")
+)
+
+func substitutePathParams(pathTemplate string, encodedParams map[string]string) (string, error) {
+	if len(encodedParams) == 0 {
+		return pathTemplate, nil
 	}
 
-	return paramRegex.ReplaceAllStringFunc(urlStr, func(match string) string {
-		name := match[1 : len(match)-1]
-		if value, ok := params[name]; ok {
-			return value
+	segments := strings.Split(pathTemplate, "/")
+	for i, seg := range segments {
+		matches := paramRegex.FindAllStringSubmatchIndex(seg, -1)
+		if len(matches) == 0 {
+			segments[i] = escapePathLiteral(seg)
+			continue
 		}
-		return match
-	})
+
+		var b strings.Builder
+		b.Grow(len(seg))
+		last := 0
+		for _, loc := range matches {
+			b.WriteString(escapePathLiteral(seg[last:loc[0]]))
+
+			match := seg[loc[0]:loc[1]]
+			name := seg[loc[2]:loc[3]]
+			value, ok := encodedParams[name]
+			if !ok {
+				b.WriteString(url.PathEscape(match))
+				last = loc[1]
+				continue
+			}
+
+			if strings.ContainsAny(value, `/\?#`) {
+				return "", fmt.Errorf("%w: %s", errInvalidPathParamValue, name)
+			}
+			if err := serialization.ValidatePathSegment(value); err != nil {
+				return "", fmt.Errorf("%w: %s: %w", errInvalidPathParamValue, name, err)
+			}
+
+			b.WriteString(value)
+			last = loc[1]
+		}
+		b.WriteString(escapePathLiteral(seg[last:]))
+
+		expanded := b.String()
+		if err := serialization.ValidatePathSegment(expanded); err != nil {
+			return "", fmt.Errorf("%w: %w", errInvalidPathParamValue, err)
+		}
+		segments[i] = expanded
+	}
+
+	return strings.Join(segments, "/"), nil
+}
+
+// escapePathLiteral percent-encodes bytes in static OpenAPI path template text
+// that are not legal RFC 3986 path characters, while preserving "/", RFC 3986
+// path delimiters (such as parentheses), and existing valid "%XX" escapes so
+// url.JoinPath retains RawPath escapes from substituted parameters.
+func escapePathLiteral(s string) string {
+	const upperHex = "0123456789ABCDEF"
+
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == '%' && i+2 < len(s) && isHexDigit(s[i+1]) && isHexDigit(s[i+2]) {
+			b.WriteString(s[i : i+3])
+			i += 2
+			continue
+		}
+		if isValidRFC3986PathByte(c) {
+			b.WriteByte(c)
+			continue
+		}
+		b.WriteByte('%')
+		b.WriteByte(upperHex[c>>4])
+		b.WriteByte(upperHex[c&0x0f])
+	}
+	return b.String()
+}
+
+func isValidRFC3986PathByte(c byte) bool {
+	if ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') || ('0' <= c && c <= '9') {
+		return true
+	}
+	switch c {
+	case '-', '.', '_', '~',
+		'!', '$', '&', '\'', '(', ')', '*', '+', ',', ';', '=',
+		':', '@', '/':
+		return true
+	default:
+		return false
+	}
+}
+
+func isHexDigit(c byte) bool {
+	return ('0' <= c && c <= '9') || ('a' <= c && c <= 'f') || ('A' <= c && c <= 'F')
+}
+
+func joinServerPath(serverURL, requestPath string) (string, error) {
+	baseURL, err := url.Parse(serverURL)
+	if err != nil {
+		return "", fmt.Errorf("parse server url: %w", err)
+	}
+
+	fullURL, err := url.JoinPath(serverURL, escapePathLiteral(requestPath))
+	if err != nil {
+		return "", fmt.Errorf("join server url path: %w", err)
+	}
+
+	joinedURL, err := url.Parse(fullURL)
+	if err != nil {
+		return "", fmt.Errorf("parse joined server url: %w", err)
+	}
+
+	if joinedURL.Scheme != baseURL.Scheme ||
+		joinedURL.Host != baseURL.Host ||
+		joinedURL.RawQuery != baseURL.RawQuery ||
+		joinedURL.Fragment != baseURL.Fragment ||
+		!pathWithinBase(baseURL.Path, joinedURL.Path) ||
+		!pathWithinBase(baseURL.EscapedPath(), joinedURL.EscapedPath()) {
+		return "", errPathOutsideServerBase
+	}
+
+	return fullURL, nil
+}
+
+func pathWithinBase(basePath, targetPath string) bool {
+	cleanBase := path.Clean("/" + basePath)
+	cleanTarget := path.Clean("/" + targetPath)
+	if cleanBase == "/" {
+		return strings.HasPrefix(cleanTarget, "/")
+	}
+	return cleanTarget == cleanBase || strings.HasPrefix(cleanTarget, cleanBase+"/")
 }
 
 // encodeValue recursively encodes a value into URL form format, specifically handling deep objects

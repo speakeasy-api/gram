@@ -38,6 +38,7 @@ func newApp() *cli.App {
 				EnvVars: []string{"GRAM_LOG_PRETTY"},
 			},
 			partitionCLIFlag(),
+			oauthCaptureHostsCLIFlag(),
 		},
 		Commands: []*cli.Command{
 			newStartCommand(),
@@ -95,6 +96,10 @@ func newApp() *cli.App {
 				if err != nil {
 					logger.ErrorContext(c.Context, "automemlimit", attr.SlogError(err))
 				}
+			}
+
+			if err := applyOAuthCaptureHosts(c, logger); err != nil {
+				return err
 			}
 
 			c.Context = PushLogger(c.Context, logger)

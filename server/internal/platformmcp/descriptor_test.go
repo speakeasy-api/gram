@@ -708,6 +708,12 @@ func TestClientAdmissionToolInputsInferSchemas(t *testing.T) {
 	schema, err := jsonschema.For[SetMCPClientAdmissionToolInput](nil)
 	require.NoError(t, err)
 	require.Contains(t, schema.Properties["mode"].Description, "presets, open, or disabled")
+	require.Contains(t, schema.Properties["allowed_redirect_hosts"].Description, "[] removes the restriction")
+	require.ElementsMatch(t, []string{"project_slug", "mcp_id", "confirmed"}, schema.Required)
+	output, err := jsonschema.For[MCPClientAdmissionToolOutput](nil)
+	require.NoError(t, err)
+	require.NotContains(t, output.Required, "allowed_redirect_hosts", "omitted for a caller without project read")
+	require.Contains(t, output.Properties["allowed_redirect_hosts"].Description, "empty list means no extra host restriction")
 }
 
 func TestPlatformOverviewExplainsAssertionReuseSafeguards(t *testing.T) {

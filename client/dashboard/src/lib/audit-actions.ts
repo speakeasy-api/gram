@@ -115,6 +115,10 @@ export const AUDIT_ACTIONS = [
   "device_integration:retry_schedule",
   "device_integration:update_schedule",
   "device_integration:upsert",
+  "device_profile:create",
+  "device_profile:delete",
+  "device_profile:update",
+  "device_profile_rules:replace",
   "directory_review_item:approve",
   "directory_review_item:dismiss",
   "directory_review_item:opt_out",
@@ -248,6 +252,9 @@ export const AUDIT_ACTIONS = [
   "platform-mcp-registration:create",
   "platform-mcp-registration:handoff_issue",
   "platform-mcp-registration:handoff_redeem",
+  "plugin-repository:bind",
+  "plugin-repository:replace",
+  "plugin-repository:reprovision",
   "plugin:assignments_set",
   "plugin:create",
   "plugin:delete",
@@ -706,6 +713,14 @@ export function staticActionPhrase(action: AuditAction): string {
       return "updated device integration schedule";
     case "device_integration:retry_schedule":
       return "retried device integration sync";
+    case "device_profile:create":
+      return "created device config profile";
+    case "device_profile:update":
+      return "updated device config profile";
+    case "device_profile:delete":
+      return "deleted device config profile";
+    case "device_profile_rules:replace":
+      return "replaced device config profile rules";
 
     case "directory_review_item:approve":
       return "approved directory change";
@@ -893,6 +908,13 @@ export function staticActionPhrase(action: AuditAction): string {
       return "issued a registration handoff for";
     case "platform-mcp-registration:handoff_redeem":
       return "redeemed a registration handoff for";
+
+    case "plugin-repository:bind":
+      return "bound plugin repository";
+    case "plugin-repository:replace":
+      return "replaced plugin repository";
+    case "plugin-repository:reprovision":
+      return "reprovisioned plugin repository";
 
     case "plugin:create":
       return "created plugin";

@@ -4,6 +4,7 @@ import {
 } from "@/components/observe/useDateRangeFilter";
 import { useOrganization, useProject, useSession } from "@/contexts/Auth";
 import { useRBAC } from "@/hooks/useRBAC";
+import { orgAdminReadCheck } from "@/lib/demo";
 import { useGramContext } from "@gram/client/react-query/_context.js";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
@@ -222,13 +223,25 @@ export function useIdentityIsKnown(identity: IdentityModel | undefined): {
 }
 
 /**
- * Risk findings and the shadow-MCP inventory are org:admin surfaces on their
- * own pages, and their endpoints enforce that. A reader without it is shown
- * nothing rather than an empty panel that reads as "no findings".
+ * The risk finding reads require org:demo_admin_read, which org:admin implies
+ * and the read-only demo holds alone. A reader without it is shown nothing
+ * rather than an empty panel that reads as "no findings".
  */
 export function useCanReadRisk(): boolean {
-  const { hasScope } = useRBAC();
-  return hasScope("org:admin");
+  const { can } = useRBAC();
+  const organization = useOrganization();
+  return can(orgAdminReadCheck(organization));
+}
+
+/**
+ * The shadow-MCP inventory reads require org:demo_admin_read, which org:admin
+ * implies and the read-only demo holds alone. A reader without it is shown
+ * nothing rather than an empty panel that reads as "no shadow servers".
+ */
+export function useCanReadShadowMCP(): boolean {
+  const { can } = useRBAC();
+  const organization = useOrganization();
+  return can(orgAdminReadCheck(organization));
 }
 
 /**
@@ -547,7 +560,7 @@ export function useIdentityShadowServers(
   limit = 10,
 ): ReturnType<typeof useShadowMCPInventoryServersForUser> {
   const project = useIdentityProject();
-  const canReadRisk = useCanReadRisk();
+  const canReadShadowMCP = useCanReadShadowMCP();
   // Shadow MCP attributes usage to whatever the client reported, which is an
   // address for some agents and an agent-side id for others — pass both sets.
   // The endpoint caps the list at MAX_USER_KEYS and rejects anything longer,
@@ -562,7 +575,7 @@ export function useIdentityShadowServers(
   return useShadowMCPInventoryServersForUser(
     { projectId: project.id, userKeys, from, to, limit },
     undefined,
-    { ...OFF, enabled: canReadRisk && userKeys.length > 0 },
+    { ...OFF, enabled: canReadShadowMCP && userKeys.length > 0 },
   );
 }
 

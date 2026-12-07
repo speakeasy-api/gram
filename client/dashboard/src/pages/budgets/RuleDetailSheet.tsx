@@ -2,6 +2,7 @@ import { Spinner } from "@/components/ui/Spinner";
 import { enumPresentation } from "@/lib/enum";
 import { IdentityLink } from "@/components/identity-link";
 import type { IdentityRef } from "@/lib/identity-urn";
+import { RequireScope } from "@/components/require-scope";
 import { Button } from "@/components/ui/Button";
 import {
   Sheet,
@@ -277,10 +278,12 @@ function RuleDetail({
       </div>
 
       <SheetFooter className="border-border flex-row items-center justify-end border-t px-6 py-4">
-        <Button variant="secondary" onClick={() => onEdit(rule)}>
-          <Pencil className="mr-2 h-4 w-4" />
-          Edit rule
-        </Button>
+        <RequireScope scope="org:admin" level="component">
+          <Button variant="secondary" onClick={() => onEdit(rule)}>
+            <Pencil className="mr-2 h-4 w-4" />
+            Edit rule
+          </Button>
+        </RequireScope>
       </SheetFooter>
     </>
   );

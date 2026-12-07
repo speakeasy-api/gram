@@ -10,6 +10,7 @@ import (
 	keysrepo "github.com/speakeasy-api/gram/server/internal/keys/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
+	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"goa.design/goa/v3/security"
 	"net/http"
@@ -41,6 +42,8 @@ func TestCompletionKitWorkloadAdmission(t *testing.T) {
 	require.NoError(t, err)
 	_, err = orgrepo.New(ti.conn).UpsertOrganizationUserRelationship(ctx, orgrepo.UpsertOrganizationUserRelationshipParams{OrganizationID: ti.orgID, UserID: pgtype.Text{String: "test-owner", Valid: true}})
 	require.NoError(t, err)
+	// API keys only authenticate for a whitelisted organization.
+	require.NoError(t, testrepo.New(ti.conn).SetOrganizationServingStateFixture(ctx, testrepo.SetOrganizationServingStateFixtureParams{Whitelisted: true, Disabled: false, ID: ti.orgID}))
 	assistantID := seedAssistant(t, ctx, ti)
 	err = assistantsrepo.New(ti.conn).SetAssistantDesiredRuntimeVersionForTest(ctx, assistantsrepo.SetAssistantDesiredRuntimeVersionForTestParams{AssistantID: assistantID, ProjectID: ti.projectID, RuntimeVersion: 3})
 	require.NoError(t, err)
@@ -115,15 +118,14 @@ func TestCompletionKitWorkloadAdmission(t *testing.T) {
 		r.Header.Set("Authorization", "Bearer verified-workload")
 		return r
 	}
-	authorized, ac, source, err := ti.service.TestingAuthorizeCompletion(request(), true)
+	authorized, ac, err := ti.service.TestingAuthorizeCompletion(request(), true)
 	require.NoError(t, err)
 	require.Equal(t, ti.projectID, *ac.ProjectID)
-	require.Equal(t, billing.ModelUsageSourceAssistants, source)
 	require.True(t, assistanttokens.InferenceTranscriptOwned(authorized))
 	_, bound := assistanttokens.RuntimeChatID(authorized)
 	require.False(t, bound, "the request body must select a persisted ACP session")
 	effectiveAgent = uuid.New()
-	_, _, _, err = ti.service.TestingAuthorizeCompletion(request(), true)
+	_, _, err = ti.service.TestingAuthorizeCompletion(request(), true)
 	requireKitAuthError(t, err, oops.CodeUnauthorized)
 	effectiveAgent = resolved.AgentID
 	for _, mismatch := range []string{"issuer", "subject"} {
@@ -133,9 +135,8 @@ func TestCompletionKitWorkloadAdmission(t *testing.T) {
 		} else {
 			subject = "unrelated-workload"
 		}
-		ordinary, _, slot, err := ti.service.TestingAuthorizeCompletion(request(), true)
+		ordinary, _, err := ti.service.TestingAuthorizeCompletion(request(), true)
 		require.NoError(t, err)
-		require.Equal(t, billing.ModelUsageSourcePlayground, slot)
 		require.False(t, assistanttokens.InferenceTranscriptOwned(ordinary), "unrelated workload cannot claim managed attribution")
 		issuerID, subject = savedIssuer, savedSubject
 	}
@@ -155,7 +156,7 @@ func TestCompletionKitWorkloadAdmission(t *testing.T) {
 		invalid, err := json.Marshal(map[string]any{"workload": map[string]any{"issuer_id": issuerID, "subject": subject, "identity": changed}})
 		require.NoError(t, err)
 		require.NoError(t, assistantsrepo.New(ti.conn).UpdateAssistantRuntimeMetadata(ctx, assistantsrepo.UpdateAssistantRuntimeMetadataParams{ProjectID: ti.projectID, RuntimeID: runtimeID, BackendMetadataJson: invalid}))
-		_, _, _, err = ti.service.TestingAuthorizeCompletion(request(), true)
+		_, _, err = ti.service.TestingAuthorizeCompletion(request(), true)
 		requireKitAuthError(t, err, oops.CodeUnauthorized)
 	}
 	require.NoError(t, assistantsrepo.New(ti.conn).UpdateAssistantRuntimeMetadata(ctx, assistantsrepo.UpdateAssistantRuntimeMetadataParams{ProjectID: ti.projectID, RuntimeID: runtimeID, BackendMetadataJson: metadata}))
@@ -164,16 +165,16 @@ func TestCompletionKitWorkloadAdmission(t *testing.T) {
 	for _, header := range []string{"Gram-Chat-ID", "Gram-Assistant-ID"} {
 		r := request()
 		r.Header.Set(header, uuid.NewString())
-		_, _, _, err = ti.service.TestingAuthorizeCompletion(r, true)
+		_, _, err = ti.service.TestingAuthorizeCompletion(r, true)
 		requireKitAuthError(t, err, oops.CodeForbidden)
 	}
 	require.NoError(t, chatrepo.New(ti.conn).SetKitCompletionRuntimeFixture(ctx, chatrepo.SetKitCompletionRuntimeFixtureParams{RuntimeID: runtimeID, ProjectID: ti.projectID, RuntimeVersion: 3, EndedAt: now}))
-	_, _, _, err = ti.service.TestingAuthorizeCompletion(request(), true)
+	_, _, err = ti.service.TestingAuthorizeCompletion(request(), true)
 	requireKitAuthError(t, err, oops.CodeUnauthorized)
 	require.NoError(t, chatrepo.New(ti.conn).SetKitCompletionRuntimeFixture(ctx, chatrepo.SetKitCompletionRuntimeFixtureParams{RuntimeID: runtimeID, ProjectID: ti.projectID, RuntimeVersion: 3}))
 	_, err = agentrepo.New(ti.conn).SuspendAgent(ctx, agentrepo.SuspendAgentParams{OrganizationID: ti.orgID, ID: resolved.AgentID})
 	require.NoError(t, err)
-	_, _, _, err = ti.service.TestingAuthorizeCompletion(request(), true)
+	_, _, err = ti.service.TestingAuthorizeCompletion(request(), true)
 	requireKitAuthError(t, err, oops.CodeUnauthorized)
 }
 

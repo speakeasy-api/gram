@@ -1,3 +1,11 @@
+import { adminApplyPluginRepositoryMigrations } from "@gram/admin-client/funcs/adminApplyPluginRepositoryMigrations";
+import { adminReprovisionPluginRepository } from "@gram/admin-client/funcs/adminReprovisionPluginRepository";
+import { adminDecideCIMDClientCandidate } from "@gram/admin-client/funcs/adminDecideCIMDClientCandidate";
+import type { AdminCIMDClientCandidateDetail } from "@gram/admin-client/models/components/admincimdclientcandidatedetail";
+import type { DecideCIMDClientCandidateRequestBody } from "@gram/admin-client/models/components/decidecimdclientcandidaterequestbody";
+import type { AdminPluginRepositoryMigrationOutcome } from "@gram/admin-client/models/components/adminpluginrepositorymigrationoutcome";
+import type { AdminPluginRepositoryReprovisionResult } from "@gram/admin-client/models/components/adminpluginrepositoryreprovisionresult";
+import type { AdminPluginRepositoryMigrationEntry } from "@gram/admin-client/models/components/adminpluginrepositorymigrationentry";
 import {
   redirecting,
   redirectingClient as sharedRedirectingClient,
@@ -43,6 +51,10 @@ import { buildAdminRunRunnerKeyOrganizationBackfillMutation } from "@gram/admin-
 import type { AdminMarketplaceTokenBackfill } from "@gram/admin-client/models/components/adminmarketplacetokenbackfill";
 import type { AdminRunnerKeyOrganizationBackfill } from "@gram/admin-client/models/components/adminrunnerkeyorganizationbackfill";
 import type { AdminSecretBackfills } from "@gram/admin-client/models/components/adminsecretbackfills";
+import { buildAdminGetRiskResultsPlaintextCleanupQuery } from "@gram/admin-client/react-query/adminGetRiskResultsPlaintextCleanup.core";
+import { buildAdminRunRiskResultsPlaintextCleanupMutation } from "@gram/admin-client/react-query/adminRunRiskResultsPlaintextCleanup";
+import type { AdminRiskResultsPlaintextCleanup } from "@gram/admin-client/models/components/adminriskresultsplaintextcleanup";
+import type { AdminRiskResultsPlaintextCleanupRun } from "@gram/admin-client/models/components/adminriskresultsplaintextcleanuprun";
 import { buildAdminGetOrganizationEncryptionQuery } from "@gram/admin-client/react-query/adminGetOrganizationEncryption.core";
 import { buildAdminListOrganizationEncryptionTransitionsQuery } from "@gram/admin-client/react-query/adminListOrganizationEncryptionTransitions.core";
 import { buildAdminEnrollOrganizationEncryptionMutation } from "@gram/admin-client/react-query/adminEnrollOrganizationEncryption";
@@ -1215,6 +1227,40 @@ export function runRunnerKeyOrganizationBackfill(
   );
 }
 
+export function riskResultsPlaintextCleanupQuery(): UseQueryOptions<AdminRiskResultsPlaintextCleanup> {
+  const generated = buildAdminGetRiskResultsPlaintextCleanupQuery(
+    redirectingClient,
+    { retries: { strategy: "none" } },
+  );
+  return queryOptions({
+    ...generated,
+    queryFn: (context) => redirecting(generated.queryFn(context)),
+    retry: false,
+    // The count reads the whole table, so only an explicit refresh, a
+    // cleanup, or a stale remount recounts it.
+    staleTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+}
+
+const generatedRunRiskResultsPlaintextCleanupMutation =
+  buildAdminRunRiskResultsPlaintextCleanupMutation(redirectingClient, {
+    retries: { strategy: "none" },
+  });
+
+// Runs one bounded call. Without an id, the walk starts from the beginning of
+// the table.
+export function runRiskResultsPlaintextCleanup(
+  afterId?: string,
+): Promise<AdminRiskResultsPlaintextCleanupRun> {
+  return redirecting(
+    generatedRunRiskResultsPlaintextCleanupMutation.mutationFn({
+      request: { afterId },
+    }),
+  );
+}
+
 const generatedEnableUpstreamAuthEnforcementMutation =
   buildAdminEnableUpstreamAuthEnforcementMutation(redirectingClient, {
     retries: { strategy: "none" },
@@ -1450,4 +1496,52 @@ export function bulkDisableOrganizations(
   request: BulkDisableOrganizationsRequestBody,
 ): Promise<AdminBulkDisableOrganizationsResult> {
   return redirecting(bulkDisableOrganizationsMutation.mutationFn({ request }));
+}
+
+export async function applyPluginRepositoryMigrations(
+  entries: AdminPluginRepositoryMigrationEntry[],
+  dryRun: boolean,
+): Promise<AdminPluginRepositoryMigrationOutcome[]> {
+  const { items } = await redirecting(
+    unwrapAsync(
+      adminApplyPluginRepositoryMigrations(
+        redirectingClient,
+        { entries, dryRun },
+        { retries: { strategy: "none" } },
+      ),
+    ),
+  );
+  return items;
+}
+
+// Pass replaceRepositoryId, the currently bound repository ID, to retire that
+// binding and replace it with a new repository.
+export function reprovisionPluginRepository(
+  projectId: string,
+  reason: string,
+  replaceRepositoryId?: string,
+): Promise<AdminPluginRepositoryReprovisionResult> {
+  return redirecting(
+    unwrapAsync(
+      adminReprovisionPluginRepository(
+        redirectingClient,
+        { projectId, reason, replaceRepositoryId },
+        { retries: { strategy: "none" } },
+      ),
+    ),
+  );
+}
+
+// A decision is final, so a retry after a lost response would only meet the
+// conflict the first attempt caused.
+export function decideCIMDClientCandidate(
+  request: DecideCIMDClientCandidateRequestBody,
+): Promise<AdminCIMDClientCandidateDetail> {
+  return redirecting(
+    unwrapAsync(
+      adminDecideCIMDClientCandidate(redirectingClient, request, {
+        retries: { strategy: "none" },
+      }),
+    ),
+  );
 }

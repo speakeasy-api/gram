@@ -41,6 +41,9 @@ type mockProvisioner struct {
 	provisionKeyTypes []KeyType
 	// modelUsageKeyType records the key type of the last GetModelUsage call.
 	modelUsageKeyType KeyType
+	// usageRecords records every RecordUsage call, signalled on recorded.
+	usageRecords []UsageRecord
+	recorded     chan struct{}
 }
 
 var _ Provisioner = (*mockProvisioner)(nil)
@@ -87,10 +90,6 @@ func (m *mockProvisioner) GetKeyUsage(ctx context.Context, apiKey string) (float
 	return 0, nil, nil
 }
 
-func (m *mockProvisioner) ReconcileMonthlyCredits(ctx context.Context, orgID string, keyType KeyType, currentLimit int64, currentGeneration int64, upstreamLimit *int64) (int64, error) {
-	return currentLimit, nil
-}
-
 func (m *mockProvisioner) GetModelUsage(ctx context.Context, generationID string, orgID string, keyType KeyType) (*ModelUsage, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -98,6 +97,23 @@ func (m *mockProvisioner) GetModelUsage(ctx context.Context, generationID string
 	m.generationID = generationID
 	m.modelUsageKeyType = keyType
 	return m.modelUsage, m.modelUsageErr
+}
+
+func (m *mockProvisioner) RecordUsage(ctx context.Context, record UsageRecord) error {
+	m.mu.Lock()
+	m.usageRecords = append(m.usageRecords, record)
+	recorded := m.recorded
+	m.mu.Unlock()
+	if recorded != nil {
+		recorded <- struct{}{}
+	}
+	return nil
+}
+
+func (m *mockProvisioner) getUsageRecords() []UsageRecord {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]UsageRecord(nil), m.usageRecords...)
 }
 
 type mockMessageCaptureStrategy struct {
@@ -250,7 +266,6 @@ func TestChatClient_GetCompletion(t *testing.T) {
 		guardianPolicy,
 		EndpointsFor(partition.US),
 		provisioner,
-		&PlatformKeyResolver{Provisioner: provisioner},
 		captureStrategy,
 		trackingStrategy,
 		titleGenerator,
@@ -400,7 +415,6 @@ func TestChatClient_GetCompletionStream(t *testing.T) {
 		guardianPolicy,
 		EndpointsFor(partition.US),
 		provisioner,
-		&PlatformKeyResolver{Provisioner: provisioner},
 		captureStrategy,
 		trackingStrategy,
 		titleGenerator,
@@ -528,7 +542,6 @@ func TestChatClient_GetCompletionStream_FetchesFallbackUsageWhenFinalUsageChunkM
 		guardianPolicy,
 		EndpointsFor(partition.US),
 		provisioner,
-		&PlatformKeyResolver{Provisioner: provisioner},
 		&mockMessageCaptureStrategy{},
 		trackingStrategy,
 		&mockChatTitleGenerator{},
@@ -624,7 +637,6 @@ func TestChatClient_GetCompletion_FetchesFallbackUsageWhenInlineCostMissing(t *t
 		guardianPolicy,
 		EndpointsFor(partition.US),
 		provisioner,
-		&PlatformKeyResolver{Provisioner: provisioner},
 		&mockMessageCaptureStrategy{},
 		trackingStrategy,
 		&mockChatTitleGenerator{},
@@ -663,6 +675,12 @@ func TestChatClient_GetCompletion_FetchesFallbackUsageWhenInlineCostMissing(t *t
 	assert.Equal(t, 10, trackingStrategy.usage.TokensPrompt)
 	assert.Equal(t, 5, trackingStrategy.usage.TokensCompletion)
 	trackingStrategy.mu.Unlock()
+
+	// The fallback cost is what the ledger meters.
+	require.Eventually(t, func() bool { return len(provisioner.getUsageRecords()) == 1 }, time.Second, 10*time.Millisecond)
+	record := provisioner.getUsageRecords()[0]
+	assert.Equal(t, "msg_missing_cost", record.GenerationID)
+	assert.InDelta(t, fallbackCost, record.CostUSD, 1e-9)
 }
 
 func TestUsageToModelUsagePreservesExplicitZeroCost(t *testing.T) {
@@ -734,7 +752,6 @@ func TestChatClient_GetCompletion_WithToolCalls(t *testing.T) {
 		guardianPolicy,
 		EndpointsFor(partition.US),
 		provisioner,
-		&PlatformKeyResolver{Provisioner: provisioner},
 		captureStrategy,
 		trackingStrategy,
 		titleGenerator,
@@ -834,7 +851,6 @@ func TestChatClient_NormalizesMixedAssistantOnlyForOpenRouterRequest(t *testing.
 		guardianPolicy,
 		EndpointsFor(partition.US),
 		&mockProvisioner{apiKey: "test-api-key"},
-		&PlatformKeyResolver{Provisioner: &mockProvisioner{apiKey: "test-api-key"}},
 		captureStrategy,
 		nil,
 		nil,
@@ -916,7 +932,6 @@ func TestChatClient_PassesMixedAssistantThroughWhenNormalizeFlagUnset(t *testing
 		guardianPolicy,
 		EndpointsFor(partition.US),
 		&mockProvisioner{apiKey: "test-api-key"},
-		&PlatformKeyResolver{Provisioner: &mockProvisioner{apiKey: "test-api-key"}},
 		&mockMessageCaptureStrategy{},
 		nil,
 		nil,
@@ -998,7 +1013,6 @@ func TestChatClient_ErrorHandling(t *testing.T) {
 				guardianPolicy,
 				EndpointsFor(partition.US),
 				provisioner,
-				&PlatformKeyResolver{Provisioner: provisioner},
 				captureStrategy,
 				trackingStrategy,
 				titleGenerator,
@@ -1070,7 +1084,6 @@ func TestChatClient_MultipleCompletions_TitleAndResolutionScheduling(t *testing.
 		guardianPolicy,
 		EndpointsFor(partition.US),
 		provisioner,
-		&PlatformKeyResolver{Provisioner: provisioner},
 		captureStrategy,
 		trackingStrategy,
 		titleGenerator,
@@ -1236,7 +1249,6 @@ func TestChatClient_NilChatID_ShouldNotScheduleTitleGeneration(t *testing.T) {
 		guardianPolicy,
 		EndpointsFor(partition.US),
 		&mockProvisioner{apiKey: "test-api-key"},
-		&PlatformKeyResolver{Provisioner: &mockProvisioner{apiKey: "test-api-key"}},
 		&mockMessageCaptureStrategy{},
 		&mockUsageTrackingStrategy{},
 		titleGenerator,
@@ -1284,7 +1296,6 @@ func TestChatClient_TitleGeneration_ScheduledPerCompletionWithValidChatID(t *tes
 		guardianPolicy,
 		EndpointsFor(partition.US),
 		&mockProvisioner{apiKey: "test-api-key"},
-		&PlatformKeyResolver{Provisioner: &mockProvisioner{apiKey: "test-api-key"}},
 		tracker,
 		&mockUsageTrackingStrategy{},
 		titleGenerator,
@@ -1350,7 +1361,6 @@ func TestChatClient_ReloadChat_NoDuplicateMessages(t *testing.T) {
 		guardianPolicy,
 		EndpointsFor(partition.US),
 		&mockProvisioner{apiKey: "test-api-key"},
-		&PlatformKeyResolver{Provisioner: &mockProvisioner{apiKey: "test-api-key"}},
 		tracker,
 		&mockUsageTrackingStrategy{},
 		&mockChatTitleGenerator{},
@@ -1480,7 +1490,6 @@ func TestChatClient_GetCompletion_WithJSONSchema(t *testing.T) {
 		guardianPolicy,
 		EndpointsFor(partition.US),
 		provisioner,
-		&PlatformKeyResolver{Provisioner: provisioner},
 		captureStrategy,
 		trackingStrategy,
 		titleGenerator,
@@ -1597,7 +1606,6 @@ func TestChatClient_GetCompletion_WithoutJSONSchema(t *testing.T) {
 		guardianPolicy,
 		EndpointsFor(partition.US),
 		provisioner,
-		&PlatformKeyResolver{Provisioner: provisioner},
 		captureStrategy,
 		trackingStrategy,
 		titleGenerator,
@@ -1729,7 +1737,6 @@ func TestChatClient_GetCompletion_UnsupportedModelFallback(t *testing.T) {
 		guardianPolicy,
 		EndpointsFor(partition.US),
 		&mockProvisioner{apiKey: "test-api-key"},
-		&PlatformKeyResolver{Provisioner: &mockProvisioner{apiKey: "test-api-key"}},
 		&mockMessageCaptureStrategy{},
 		&mockUsageTrackingStrategy{},
 		&mockChatTitleGenerator{},
@@ -1788,7 +1795,6 @@ func TestChatClient_GetCompletion_AttributionFields(t *testing.T) {
 		guardianPolicy,
 		EndpointsFor(partition.US),
 		&mockProvisioner{apiKey: "test-api-key"},
-		&PlatformKeyResolver{Provisioner: &mockProvisioner{apiKey: "test-api-key"}},
 		&mockMessageCaptureStrategy{},
 		&mockUsageTrackingStrategy{},
 		&mockChatTitleGenerator{},
@@ -1844,71 +1850,6 @@ func (t *testTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return resp, nil
 }
 
-// recordingKeyResolver captures the arguments of the last ResolveKey call.
-type recordingKeyResolver struct {
-	mu      sync.Mutex
-	orgID   string
-	project string
-	slot    billing.ModelUsageSource
-	keyType KeyType
-}
-
-var _ KeyResolver = (*recordingKeyResolver)(nil)
-
-func (r *recordingKeyResolver) ResolveKey(_ context.Context, orgID string, projectID string, slot billing.ModelUsageSource, keyType KeyType) (ResolvedKey, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.orgID, r.project, r.slot, r.keyType = orgID, projectID, slot, keyType
-	return ResolvedKey{Key: "recorded-key", Customer: false}, nil
-}
-
-func TestChatClient_InitializeRequest_KeySlotOverridesUsageSourceForResolution(t *testing.T) {
-	t.Parallel()
-
-	resolver := &recordingKeyResolver{}
-	client := &ChatClient{
-		logger:      testenv.NewLogger(t),
-		keyResolver: resolver,
-	}
-
-	projectID := uuid.New()
-	req := CompletionRequest{
-		OrgID:       "test-org",
-		ProjectID:   projectID.String(),
-		Messages:    []or.ChatMessages{CreateMessageUser("hi")},
-		UsageSource: billing.ModelUsageSourceSlack,
-		KeySlot:     billing.ModelUsageSourceAssistants,
-	}
-
-	_, err := client.initializeRequest(t.Context(), req)
-	require.NoError(t, err)
-	require.Equal(t, billing.ModelUsageSourceAssistants, resolver.slot,
-		"the key must resolve against the server-derived slot, not the client-claimable usage source")
-}
-
-func TestChatClient_InitializeRequest_EmptyKeySlotFallsBackToUsageSource(t *testing.T) {
-	t.Parallel()
-
-	resolver := &recordingKeyResolver{}
-	client := &ChatClient{
-		logger:      testenv.NewLogger(t),
-		keyResolver: resolver,
-	}
-
-	projectID := uuid.New()
-	req := CompletionRequest{
-		OrgID:       "test-org",
-		ProjectID:   projectID.String(),
-		Messages:    []or.ChatMessages{CreateMessageUser("hi")},
-		UsageSource: billing.ModelUsageSourceSlack,
-	}
-
-	_, err := client.initializeRequest(t.Context(), req)
-	require.NoError(t, err)
-	require.Equal(t, billing.ModelUsageSourceSlack, resolver.slot,
-		"trusted callers set UsageSource server-side; it doubles as the slot when KeySlot is unset")
-}
-
 // TestChatClient_GetCompletion_ForwardsMaxTokens pins the wire contract. The
 // key must be absent when nil: OpenRouter reserves max_tokens against the
 // key's remaining limit, so an uninvited value would refuse working calls.
@@ -1958,7 +1899,6 @@ func TestChatClient_GetCompletion_ForwardsMaxTokens(t *testing.T) {
 				guardianPolicy,
 				EndpointsFor(partition.US),
 				provisioner,
-				&PlatformKeyResolver{Provisioner: provisioner},
 				&mockMessageCaptureStrategy{},
 				&mockUsageTrackingStrategy{},
 				&mockChatTitleGenerator{},

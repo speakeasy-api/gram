@@ -12,6 +12,7 @@ export type AgentProviderIconKind =
   | "trae"
   | "vllm"
   | "ollama"
+  | "openwhispr"
   | "lmstudio"
   | "windsurf"
   | "hermes"
@@ -72,6 +73,7 @@ export function agentProviderIconKind(source?: string): AgentProviderIconKind {
   if (normalizedSource?.includes("trae")) return "trae";
   if (normalizedSource?.includes("vllm")) return "vllm";
   if (normalizedSource?.includes("ollama")) return "ollama";
+  if (normalizedSource === "openwhispr") return "openwhispr";
   // Matches both the "lmstudio" target id and the "lm-studio" the normalizer
   // produces from "LM Studio".
   if (

@@ -32,6 +32,7 @@ func TestAcceptPendingInvitationForUser_JoinsInvitedOrganization(t *testing.T) {
 	require.Len(t, pending, 1)
 	require.Equal(t, invite.ID.String(), pending[0].ID)
 	require.Equal(t, authCtx.ActiveOrganizationID, pending[0].OrganizationID)
+	require.False(t, pending[0].VerifiedDomainMatch)
 
 	joined, err := ti.service.AcceptPendingInvitationForUser(ctx, "user_01INVITEE", "invitee@example.test", "", invite.ID.String())
 	require.NoError(t, err)
@@ -110,6 +111,7 @@ func TestAcceptPendingInvitationForUser_SSOCoveredEmailRequiresSSOSignIn(t *test
 	pending, err := ti.service.PendingInvitationsForEmail(ctx, "invitee@example.test", "")
 	require.NoError(t, err)
 	require.Len(t, pending, 1)
+	require.True(t, pending[0].VerifiedDomainMatch)
 	require.True(t, pending[0].RequiresSSO)
 
 	_, err = ti.service.AcceptPendingInvitationForUser(ctx, "user_01INVITEE", "invitee@example.test", "", invite.ID.String())
@@ -166,7 +168,7 @@ func TestInviteCallback_DisabledOrganizationGainsNoMember(t *testing.T) {
 	require.NoError(t, testrepo.New(ti.conn).DisableDelegationOrganizationFixture(ctx, authCtx.ActiveOrganizationID))
 
 	recorder := serveInviteCallback(t, ti, rawToken)
-	require.Equal(t, http.StatusTemporaryRedirect, recorder.Code)
+	require.Equal(t, http.StatusSeeOther, recorder.Code)
 	require.Contains(t, recorder.Header().Get("Location"), "signin_error=")
 
 	member, err := orgrepo.New(ti.conn).HasActiveOrganizationUser(ctx, orgrepo.HasActiveOrganizationUserParams{UserID: "user_01INVITEE", OrganizationID: authCtx.ActiveOrganizationID})

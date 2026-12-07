@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 )
 
 // PortalIntent identifies a WorkOS Admin Portal flow.
@@ -68,7 +69,7 @@ func (wc *Client) GenerateAdminPortalLink(ctx context.Context, workosOrgID strin
 	var out struct {
 		Link string `json:"link"`
 	}
-	if err := wc.do(ctx, "POST", "/portal/generate_link", payload, &out); err != nil {
+	if err := wc.do(ctx, http.MethodPost, []string{"portal", "generate_link"}, payload, &out); err != nil {
 		return "", fmt.Errorf("generate portal link: %w", err)
 	}
 

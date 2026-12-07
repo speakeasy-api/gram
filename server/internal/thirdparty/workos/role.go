@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/url"
 
 	"github.com/workos/workos-go/v6/pkg/organizations"
 )
@@ -52,7 +51,7 @@ func (wc *Client) ListGlobalRoles(ctx context.Context) ([]Role, error) {
 	var resp struct {
 		Data []Role `json:"data"`
 	}
-	if err := wc.do(ctx, http.MethodGet, "/authorization/roles", nil, &resp); err != nil {
+	if err := wc.do(ctx, http.MethodGet, []string{"authorization", "roles"}, nil, &resp); err != nil {
 		return nil, fmt.Errorf("list global roles: %w", err)
 	}
 
@@ -62,18 +61,13 @@ func (wc *Client) ListGlobalRoles(ctx context.Context) ([]Role, error) {
 // CreateRole creates a custom role for an organization via the WorkOS REST API.
 // The Go SDK does not expose role CRUD, so we use raw HTTP against the /authorization/ endpoints.
 func (wc *Client) CreateRole(ctx context.Context, orgID string, opts CreateRoleOpts) (*Role, error) {
-	path, err := url.JoinPath("/authorization/organizations", orgID, "roles")
-	if err != nil {
-		return nil, fmt.Errorf("build path: %w", err)
-	}
-
 	body, err := json.Marshal(opts)
 	if err != nil {
 		return nil, fmt.Errorf("marshal create role request: %w", err)
 	}
 
 	var role Role
-	if err := wc.do(ctx, http.MethodPost, path, body, &role); err != nil {
+	if err := wc.do(ctx, http.MethodPost, []string{"authorization", "organizations", orgID, "roles"}, body, &role); err != nil {
 		return nil, fmt.Errorf("create role: %w", err)
 	}
 
@@ -82,18 +76,13 @@ func (wc *Client) CreateRole(ctx context.Context, orgID string, opts CreateRoleO
 
 // UpdateRole updates a role by slug via the WorkOS REST API (PATCH).
 func (wc *Client) UpdateRole(ctx context.Context, orgID string, roleSlug string, opts UpdateRoleOpts) (*Role, error) {
-	path, err := url.JoinPath("/authorization/organizations", orgID, "roles", roleSlug)
-	if err != nil {
-		return nil, fmt.Errorf("build path: %w", err)
-	}
-
 	body, err := json.Marshal(opts)
 	if err != nil {
 		return nil, fmt.Errorf("marshal update role request: %w", err)
 	}
 
 	var role Role
-	if err := wc.do(ctx, http.MethodPatch, path, body, &role); err != nil {
+	if err := wc.do(ctx, http.MethodPatch, []string{"authorization", "organizations", orgID, "roles", roleSlug}, body, &role); err != nil {
 		return nil, fmt.Errorf("update role: %w", err)
 	}
 
@@ -102,12 +91,7 @@ func (wc *Client) UpdateRole(ctx context.Context, orgID string, roleSlug string,
 
 // DeleteRole deletes a role by slug via the WorkOS REST API.
 func (wc *Client) DeleteRole(ctx context.Context, orgID string, roleSlug string) error {
-	path, err := url.JoinPath("/authorization/organizations", orgID, "roles", roleSlug)
-	if err != nil {
-		return fmt.Errorf("build path: %w", err)
-	}
-
-	if err := wc.do(ctx, http.MethodDelete, path, nil, nil); err != nil {
+	if err := wc.do(ctx, http.MethodDelete, []string{"authorization", "organizations", orgID, "roles", roleSlug}, nil, nil); err != nil {
 		return fmt.Errorf("delete role: %w", err)
 	}
 

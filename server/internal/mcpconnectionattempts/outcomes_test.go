@@ -189,6 +189,7 @@ func TestFixedByCountsOrganizationChangesThatFixTheReason(t *testing.T) {
 		{reason: mcpconnectionattempts.CodeUsageLimitReached, fixes: "organization:payg_activated", unrelated: "organization:onboarding_updated"},
 		{reason: mcpconnectionattempts.CodeSubjectNotAdmitted, fixes: "workload-admission:admit", unrelated: "workload-admission:withdraw"},
 		{reason: mcpconnectionattempts.CodeCIMDAdmissionDenied, fixes: "user-session-issuer-cimd-client:add", unrelated: "access_role:update"},
+		{reason: mcpconnectionattempts.CodeRegistrationDisabled, fixes: "user-session-issuer:update", unrelated: "user-session-issuer-cimd-client:add"},
 		{reason: mcpconnectionattempts.CodeCustomDomainNotReady, fixes: "custom_domains:update", unrelated: "access_role:update"},
 		{reason: mcpconnectionattempts.CodeIssuerNotTrusted, fixes: "workload-issuer:create", unrelated: "access_role:update"},
 		{reason: mcpconnectionattempts.CodeUpstreamCredentialDenied, fixes: "issuance-selection-profile:update", unrelated: "killswitch:deactivate"},
@@ -213,6 +214,23 @@ func TestFixedByCountsOrganizationChangesThatFixTheReason(t *testing.T) {
 			require.Equal(t, mcpconnectionattempts.FixedBySystemChange, fix.FixedBy([]mcpconnectionattempts.Change{{SubjectID: "server-fix", Action: "mcp-server:update", ByAdmin: false, At: between}}), "Speakeasy's change on the server")
 		})
 	}
+}
+
+// An operator registering the client on the person's behalf also fixes a
+// registration refused because self-registration is off.
+func TestFixedByCreditsRegisteringAClientForRegistrationDisabled(t *testing.T) {
+	t.Parallel()
+	between := outcomeStart.Add(30 * time.Minute)
+	failure := fixSummary(outcomeStart, mcpconnectionattempts.OutcomeBlocked)
+	failure.FinalReason = mcpconnectionattempts.CodeRegistrationDisabled.String()
+	success := fixSummary(outcomeStart.Add(time.Hour), mcpconnectionattempts.OutcomeConnected)
+	success.SignedIn = true
+	fix := mcpconnectionattempts.Fix{Failure: failure, Failed: failure.End(outcomeStart), Success: success}
+
+	created := mcpconnectionattempts.Change{SubjectID: "elsewhere-in-org", Action: "user-session-client:create", ByAdmin: true, At: between}
+	require.Equal(t, mcpconnectionattempts.FixedByAdminChange, fix.FixedBy([]mcpconnectionattempts.Change{created}))
+	revoked := mcpconnectionattempts.Change{SubjectID: "elsewhere-in-org", Action: "user-session-client:revoke", ByAdmin: true, At: between}
+	require.Equal(t, mcpconnectionattempts.FixedByUnattributed, fix.FixedBy([]mcpconnectionattempts.Change{revoked}), "revoking a client does not let a new one in")
 }
 
 func TestFixedByCountsOnlyChangesAfterTheReasonLastFailed(t *testing.T) {

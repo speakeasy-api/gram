@@ -480,15 +480,27 @@ func DecodeGetIssuerRequest(mux goahttp.Muxer, decoder func(*http.Request) goaht
 	return func(r *http.Request) (*organizationusersessionissuers.GetIssuerPayload, error) {
 		var payload *organizationusersessionissuers.GetIssuerPayload
 		var (
-			id           string
-			sessionToken *string
-			err          error
+			id                               string
+			includeRegisteredRedirectClients *bool
+			sessionToken                     *string
+			err                              error
 		)
-		id = r.URL.Query().Get("id")
+		qp := r.URL.Query()
+		id = qp.Get("id")
 		if id == "" {
 			err = goa.MergeErrors(err, goa.MissingFieldError("id", "query string"))
 		}
 		err = goa.MergeErrors(err, goa.ValidateFormat("id", id, goa.FormatUUID))
+		{
+			includeRegisteredRedirectClientsRaw := qp.Get("include_registered_redirect_clients")
+			if includeRegisteredRedirectClientsRaw != "" {
+				v, err2 := strconv.ParseBool(includeRegisteredRedirectClientsRaw)
+				if err2 != nil {
+					err = goa.MergeErrors(err, goa.InvalidFieldTypeError("include_registered_redirect_clients", includeRegisteredRedirectClientsRaw, "boolean"))
+				}
+				includeRegisteredRedirectClients = &v
+			}
+		}
 		sessionTokenRaw := r.Header.Get("Gram-Session")
 		if sessionTokenRaw != "" {
 			sessionToken = &sessionTokenRaw
@@ -496,7 +508,7 @@ func DecodeGetIssuerRequest(mux goahttp.Muxer, decoder func(*http.Request) goaht
 		if err != nil {
 			return payload, err
 		}
-		payload = NewGetIssuerPayload(id, sessionToken)
+		payload = NewGetIssuerPayload(id, includeRegisteredRedirectClients, sessionToken)
 		if payload.SessionToken != nil {
 			if strings.Contains(*payload.SessionToken, " ") {
 				// Remove authorization scheme prefix (e.g. "Bearer")
@@ -3418,30 +3430,75 @@ func EncodeDeleteCimdClientError(encoder func(context.Context, http.ResponseWrit
 	}
 }
 
+// marshalTypesUserSessionIssuerRegisteredRedirectClientToUserSessionIssuerRegisteredRedirectClientResponseBody
+// builds a value of type
+// *UserSessionIssuerRegisteredRedirectClientResponseBody from a value of type
+// *types.UserSessionIssuerRegisteredRedirectClient.
+func marshalTypesUserSessionIssuerRegisteredRedirectClientToUserSessionIssuerRegisteredRedirectClientResponseBody(v *types.UserSessionIssuerRegisteredRedirectClient) *UserSessionIssuerRegisteredRedirectClientResponseBody {
+	if v == nil {
+		return nil
+	}
+	res := &UserSessionIssuerRegisteredRedirectClientResponseBody{
+		ID:                     v.ID,
+		Name:                   v.Name,
+		Source:                 string(v.Source),
+		HasUnsupportedRedirect: v.HasUnsupportedRedirect,
+	}
+	if v.Hosts != nil {
+		res.Hosts = make([]string, len(v.Hosts))
+		for i, val := range v.Hosts {
+			res.Hosts[i] = val
+		}
+	} else {
+		res.Hosts = []string{}
+	}
+
+	return res
+}
+
 // marshalTypesUserSessionIssuerToUserSessionIssuerResponseBody builds a value
 // of type *UserSessionIssuerResponseBody from a value of type
 // *types.UserSessionIssuer.
 func marshalTypesUserSessionIssuerToUserSessionIssuerResponseBody(v *types.UserSessionIssuer) *UserSessionIssuerResponseBody {
 	res := &UserSessionIssuerResponseBody{
-		ID:                                   v.ID,
-		ProjectID:                            v.ProjectID,
-		OrganizationID:                       v.OrganizationID,
-		Slug:                                 v.Slug,
-		AuthnChallengeMode:                   v.AuthnChallengeMode,
-		SessionDurationHours:                 v.SessionDurationHours,
-		ClientIDMetadataAdmissionMode:        v.ClientIDMetadataAdmissionMode,
-		TrustedRemoteSessionIssuerID:         v.TrustedRemoteSessionIssuerID,
-		TrustedRemoteSessionClientID:         v.TrustedRemoteSessionClientID,
-		AuthorizationServerMode:              v.AuthorizationServerMode,
-		UseAuthenticationHost:                v.UseAuthenticationHost,
-		IssuerURLPinned:                      v.IssuerURLPinned,
-		IssuerURL:                            v.IssuerURL,
-		TokenEndpoint:                        v.TokenEndpoint,
-		AuthorizationServerUnavailableReason: v.AuthorizationServerUnavailableReason,
-		ProjectName:                          v.ProjectName,
-		AuthenticationHostAvailable:          v.AuthenticationHostAvailable,
-		CreatedAt:                            v.CreatedAt,
-		UpdatedAt:                            v.UpdatedAt,
+		ID:                                     v.ID,
+		ProjectID:                              v.ProjectID,
+		OrganizationID:                         v.OrganizationID,
+		Slug:                                   v.Slug,
+		AuthnChallengeMode:                     v.AuthnChallengeMode,
+		SessionDurationHours:                   v.SessionDurationHours,
+		ClientIDMetadataAdmissionMode:          v.ClientIDMetadataAdmissionMode,
+		DynamicClientRegistrationAdmissionMode: v.DynamicClientRegistrationAdmissionMode,
+		TrustedRemoteSessionIssuerID:           v.TrustedRemoteSessionIssuerID,
+		TrustedRemoteSessionClientID:           v.TrustedRemoteSessionClientID,
+		AuthorizationServerMode:                v.AuthorizationServerMode,
+		UseAuthenticationHost:                  v.UseAuthenticationHost,
+		IssuerURLPinned:                        v.IssuerURLPinned,
+		IssuerURL:                              v.IssuerURL,
+		TokenEndpoint:                          v.TokenEndpoint,
+		AuthorizationServerUnavailableReason:   v.AuthorizationServerUnavailableReason,
+		ProjectName:                            v.ProjectName,
+		AuthenticationHostAvailable:            v.AuthenticationHostAvailable,
+		CreatedAt:                              v.CreatedAt,
+		UpdatedAt:                              v.UpdatedAt,
+	}
+	if v.AllowedRedirectHosts != nil {
+		res.AllowedRedirectHosts = make([]string, len(v.AllowedRedirectHosts))
+		for i, val := range v.AllowedRedirectHosts {
+			res.AllowedRedirectHosts[i] = val
+		}
+	} else {
+		res.AllowedRedirectHosts = []string{}
+	}
+	if v.RegisteredRedirectClients != nil {
+		res.RegisteredRedirectClients = make([]*UserSessionIssuerRegisteredRedirectClientResponseBody, len(v.RegisteredRedirectClients))
+		for i, val := range v.RegisteredRedirectClients {
+			if val == nil {
+				res.RegisteredRedirectClients[i] = nil
+				continue
+			}
+			res.RegisteredRedirectClients[i] = marshalTypesUserSessionIssuerRegisteredRedirectClientToUserSessionIssuerRegisteredRedirectClientResponseBody(val)
+		}
 	}
 
 	return res

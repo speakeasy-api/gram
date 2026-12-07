@@ -178,8 +178,15 @@ describe("useAgentIdentityCandidates", () => {
     );
   });
 
+  it("queries agents in the read-only demo organization", () => {
+    mocks.organization.slug = "acme-demo";
+
+    renderHook(() => useAgentIdentityCandidates({ enabled: true }));
+
+    expect(queryEnabled()).toBe(true);
+  });
+
   it.each([
-    ["demo organization", () => (mocks.organization.slug = "acme-demo")],
     ["support session", () => (mocks.session.organizationOverride = true)],
     [
       "impersonated session",

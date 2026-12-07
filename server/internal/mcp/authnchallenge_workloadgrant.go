@@ -237,6 +237,41 @@ type presentedWorkload struct {
 //
 // iss is read unverified to find the issuer, and sub to seed the expected
 // subject; Verify checks both against the signed assertion before admission.
+// issuerAdmissionRefusal maps an issuer admission or budget error to the
+// grant refusal it answers with.
+func issuerAdmissionRefusal(err error) error {
+	switch {
+	case errors.Is(err, errWorkloadIssuerUntrusted):
+		return refuseWorkloadGrant("issuer_untrusted", err)
+	case errors.Is(err, errWorkloadIssuerLookupRateLimited):
+		refusal := &workloadGrantError{reason: "issuer_lookup_rate_limited", outcome: workloadGrantRateLimited, retryAfter: 0, err: err}
+		if limited, ok := errors.AsType[*workloadIssuerRateLimitedError](err); ok {
+			refusal.retryAfter = limited.retryAfter
+		}
+		return refusal
+	default:
+		return workloadGrantStageUnavailable("issuer_lookup_unavailable", err)
+	}
+}
+
+// precheckWorkloadClaims refuses what admission refuses before it spends any
+// issuer lookup budget, so a caller that charges the budget itself can refuse
+// the same assertions the same way first.
+func precheckWorkloadClaims(claims jwt.Claims) error {
+	switch {
+	case len(claims.Audience) != 1:
+		// A token naming several audiences is valid at each of them; the
+		// grant accepts only one minted for this authorization server alone.
+		return refuseWorkloadGrant("assertion_audience_not_single", fmt.Errorf("aud names %d values", len(claims.Audience)))
+	case claims.Subject == "" || claims.Subject == claims.Issuer:
+		return refuseWorkloadGrant("assertion_subject_invalid", errors.New("sub is empty or equals iss"))
+	case claims.Issuer == "":
+		// No row can describe an empty iss; admission refuses it unspent too.
+		return refuseWorkloadGrant("issuer_untrusted", fmt.Errorf("%w: %w", errWorkloadIssuerUntrusted, workloadidentity.ErrIssuerURLInvalid))
+	}
+	return nil
+}
+
 func admitWorkloadAssertion(
 	ctx context.Context,
 	grant *workloadGrant,
@@ -260,27 +295,13 @@ func admitWorkloadAssertion(
 	presented.issuerURL = claims.Issuer
 	presented.subject = claims.Subject
 
-	switch {
-	case len(claims.Audience) != 1:
-		// A token naming several audiences is valid at each of them; the
-		// grant accepts only one minted for this authorization server alone.
-		return presented, refuseWorkloadGrant("assertion_audience_not_single", fmt.Errorf("aud names %d values", len(claims.Audience)))
-	case claims.Subject == "" || claims.Subject == claims.Issuer:
-		return presented, refuseWorkloadGrant("assertion_subject_invalid", errors.New("sub is empty or equals iss"))
+	if err := precheckWorkloadClaims(claims); err != nil {
+		return presented, err
 	}
 
 	issuer, err := grant.issuers.admit(ctx, tenancy, claims.Issuer)
-	switch {
-	case errors.Is(err, errWorkloadIssuerUntrusted):
-		return presented, refuseWorkloadGrant("issuer_untrusted", err)
-	case errors.Is(err, errWorkloadIssuerLookupRateLimited):
-		refusal := &workloadGrantError{reason: "issuer_lookup_rate_limited", outcome: workloadGrantRateLimited, retryAfter: 0, err: err}
-		if limited, ok := errors.AsType[*workloadIssuerRateLimitedError](err); ok {
-			refusal.retryAfter = limited.retryAfter
-		}
-		return presented, refusal
-	case err != nil:
-		return presented, workloadGrantStageUnavailable("issuer_lookup_unavailable", err)
+	if err != nil {
+		return presented, issuerAdmissionRefusal(err)
 	}
 	presented.issuerID = issuer.ID
 	presented.jwksURI = issuer.JwksUri

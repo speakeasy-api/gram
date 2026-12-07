@@ -17,7 +17,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	goahttp "goa.design/goa/v3/http"
 
 	accessrepo "github.com/speakeasy-api/gram/server/internal/access/repo"
 	"github.com/speakeasy-api/gram/server/internal/audit"
@@ -26,7 +25,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
-	"github.com/speakeasy-api/gram/server/internal/organizations"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
 	"github.com/speakeasy-api/gram/server/internal/signins"
@@ -65,7 +63,7 @@ func TestInviteCallback_FirstUserInvitedByPlatformAdminArmsTrial(t *testing.T) {
 
 	armedAt := time.Now().UTC()
 	recorder := serveInviteCallback(t, ti, rawToken)
-	require.Equal(t, http.StatusTemporaryRedirect, recorder.Code)
+	require.Equal(t, http.StatusSeeOther, recorder.Code)
 
 	org, err := orgrepo.New(ti.conn).GetOrganizationMetadata(ctx, organizationID)
 	require.NoError(t, err)
@@ -140,7 +138,7 @@ func TestInviteCallback_ExistingInviteeRelationshipStillArmsTrial(t *testing.T) 
 	ti.orgs.On("CreateOrganizationMembership", mock.Anything, "user_01INVITEE", organizationID, authz.SystemRoleAdmin).Return(&thirdpartyworkos.Member{ID: "membership_01INVITE", RoleSlugs: []string{authz.SystemRoleAdmin}}, nil).Once()
 
 	recorder := serveInviteCallback(t, ti, rawToken)
-	require.Equal(t, http.StatusTemporaryRedirect, recorder.Code)
+	require.Equal(t, http.StatusSeeOther, recorder.Code)
 	require.Equal(t, "http://localhost:5173", recorder.Header().Get("Location"))
 	_, err = trialsrepo.New(ti.conn).GetTrial(ctx, organizationID)
 	require.NoError(t, err)
@@ -183,7 +181,7 @@ func TestInviteCallback_RoleUpdateDuringAuthenticationUsesAuthoritativeRole(t *t
 	releaseAuth()
 
 	recorder := <-result
-	require.Equal(t, http.StatusTemporaryRedirect, recorder.Code)
+	require.Equal(t, http.StatusSeeOther, recorder.Code)
 	storedInvite, err := orgrepo.New(ti.conn).GetInvitationByID(ctx, invite.ID)
 	require.NoError(t, err)
 	require.Equal(t, "accepted", storedInvite.State)
@@ -223,7 +221,7 @@ func TestInviteCallback_ExistingWorkOSMembershipRoleIsReconciled(t *testing.T) {
 	ti.orgs.On("UpdateMemberRoles", mock.Anything, member.ID, []string{authz.SystemRoleMember, authz.SystemRoleAdmin}).Return(&thirdpartyworkos.Member{ID: member.ID, RoleSlugs: []string{authz.SystemRoleMember, authz.SystemRoleAdmin}}, nil).Once()
 
 	recorder := serveInviteCallback(t, ti, rawToken)
-	require.Equal(t, http.StatusTemporaryRedirect, recorder.Code)
+	require.Equal(t, http.StatusSeeOther, recorder.Code)
 	storedInvite, err := orgrepo.New(ti.conn).GetInvitationByID(ctx, invite.ID)
 	require.NoError(t, err)
 	require.Equal(t, "accepted", storedInvite.State)
@@ -266,7 +264,7 @@ func TestInviteCallback_SuccessfulWorkOSCreatePreservesAllRoles(t *testing.T) {
 	ti.orgs.On("CreateOrganizationMembership", mock.Anything, "user_01INVITEE", organizationID, authz.SystemRoleAdmin).Return(member, nil).Once()
 
 	recorder := serveInviteCallback(t, ti, rawToken)
-	require.Equal(t, http.StatusTemporaryRedirect, recorder.Code)
+	require.Equal(t, http.StatusSeeOther, recorder.Code)
 	storedInvite, err := orgrepo.New(ti.conn).GetInvitationByID(ctx, invite.ID)
 	require.NoError(t, err)
 	require.Equal(t, "accepted", storedInvite.State)
@@ -296,7 +294,7 @@ func TestInviteCallback_WorkOSFailureDoesNotRollBackAcceptance(t *testing.T) {
 	ti.orgs.On("GetOrgMembership", mock.Anything, "user_01INVITEE", authCtx.ActiveOrganizationID).Return(nil, errors.New("lookup failed")).Once()
 
 	recorder := serveInviteCallback(t, ti, rawToken)
-	require.Equal(t, http.StatusTemporaryRedirect, recorder.Code)
+	require.Equal(t, http.StatusSeeOther, recorder.Code)
 	require.Equal(t, "http://localhost:5173", recorder.Header().Get("Location"))
 	storedInvite, err := orgrepo.New(ti.conn).GetInvitationByID(ctx, invite.ID)
 	require.NoError(t, err)
@@ -332,7 +330,7 @@ func TestInviteCallback_TrialBundleFailureRollsBackAcceptance(t *testing.T) {
 	seedInviteeUser(t, ctx, ti)
 
 	recorder := serveInviteCallback(t, ti, rawToken)
-	require.Equal(t, http.StatusTemporaryRedirect, recorder.Code)
+	require.Equal(t, http.StatusSeeOther, recorder.Code)
 
 	active, err := orgrepo.New(ti.conn).HasActiveOrganizationUser(ctx, orgrepo.HasActiveOrganizationUserParams{
 		UserID: "user_01INVITEE", OrganizationID: organizationID,
@@ -386,7 +384,7 @@ func TestInviteCallback_DeletedPlatformAdminInviterDoesNotArmTrial(t *testing.T)
 	require.NoError(t, err)
 
 	recorder := serveInviteCallback(t, ti, rawToken)
-	require.Equal(t, http.StatusTemporaryRedirect, recorder.Code)
+	require.Equal(t, http.StatusSeeOther, recorder.Code)
 	storedInvite, err := orgrepo.New(ti.conn).GetInvitationByID(ctx, invite.ID)
 	require.NoError(t, err)
 	require.Equal(t, "accepted", storedInvite.State)
@@ -436,7 +434,7 @@ func TestInviteCallback_ConcurrentFirstUserAcceptancesArmOneTrial(t *testing.T) 
 	wg.Wait()
 
 	for _, recorder := range recorders {
-		require.Equal(t, http.StatusTemporaryRedirect, recorder.Code)
+		require.Equal(t, http.StatusSeeOther, recorder.Code)
 		require.Equal(t, "http://localhost:5173", recorder.Header().Get("Location"))
 	}
 	for _, invite := range []orgrepo.OrganizationInvitation{inviteOne, inviteTwo} {
@@ -480,7 +478,7 @@ func TestInviteCallback_FirstUserWithoutPlatformAdminInviterGetsNoTrial(t *testi
 	seedInviteeUser(t, ctx, ti)
 
 	recorder := serveInviteCallback(t, ti, rawToken)
-	require.Equal(t, http.StatusTemporaryRedirect, recorder.Code)
+	require.Equal(t, http.StatusSeeOther, recorder.Code)
 	_, err = trialsrepo.New(ti.conn).GetTrial(ctx, organizationID)
 	require.Error(t, err)
 	org, err := orgrepo.New(ti.conn).GetOrganizationMetadata(ctx, organizationID)
@@ -518,7 +516,7 @@ func TestInviteCallback_ExistingTrialLifecycleIsUnchanged(t *testing.T) {
 	seedInviteeUser(t, ctx, ti)
 
 	recorder := serveInviteCallback(t, ti, rawToken)
-	require.Equal(t, http.StatusTemporaryRedirect, recorder.Code)
+	require.Equal(t, http.StatusSeeOther, recorder.Code)
 	after, err := trialsrepo.New(ti.conn).GetTrial(ctx, organizationID)
 	require.NoError(t, err)
 	require.Equal(t, before, after)
@@ -541,7 +539,7 @@ func TestInviteCallback_AdminInviteNotifiesTrialAdminAdded(t *testing.T) {
 	seedInviteeUser(t, ctx, ti)
 
 	recorder := serveInviteCallback(t, ti, rawToken)
-	require.Equal(t, http.StatusTemporaryRedirect, recorder.Code)
+	require.Equal(t, http.StatusSeeOther, recorder.Code)
 	var sessionCookie *http.Cookie
 	for _, cookie := range recorder.Result().Cookies() {
 		if cookie.Name == constants.SessionCookie {
@@ -570,7 +568,7 @@ func TestInviteCallback_MemberInviteDoesNotNotifyTrialAdminAdded(t *testing.T) {
 	seedInviteeUser(t, ctx, ti)
 
 	recorder := serveInviteCallback(t, ti, rawToken)
-	require.Equal(t, http.StatusTemporaryRedirect, recorder.Code)
+	require.Equal(t, http.StatusSeeOther, recorder.Code)
 	require.Empty(t, ti.trial.adminAdded)
 
 	storedInvite, err := orgrepo.New(ti.conn).GetInvitationByID(ctx, invite.ID)
@@ -589,7 +587,7 @@ func TestInviteCallback_TrialNotifierFailurePreservesInviteAcceptance(t *testing
 	seedInviteeUser(t, ctx, ti)
 
 	recorder := serveInviteCallback(t, ti, rawToken)
-	require.Equal(t, http.StatusTemporaryRedirect, recorder.Code)
+	require.Equal(t, http.StatusSeeOther, recorder.Code)
 	require.Equal(t, []adminAddedNotification{{
 		organizationID: authCtx.ActiveOrganizationID,
 		userID:         "user_01INVITEE",
@@ -609,7 +607,7 @@ func TestInviteCallback_RevokedInviteDoesNotNotifyTrialAdminAdded(t *testing.T) 
 	require.NoError(t, orgrepo.New(ti.conn).RevokeInvitation(ctx, invite.ID))
 
 	recorder := serveInviteCallback(t, ti, rawToken)
-	require.Equal(t, http.StatusTemporaryRedirect, recorder.Code)
+	require.Equal(t, http.StatusSeeOther, recorder.Code)
 	require.Empty(t, ti.trial.adminAdded)
 
 	storedInvite, err := orgrepo.New(ti.conn).GetInvitationByID(ctx, invite.ID)
@@ -662,15 +660,19 @@ func seedInviteeUserIdentity(t *testing.T, ctx context.Context, ti *testInstance
 	}))
 }
 
+// serveInviteCallback follows an invite link as a browser does: it opens the
+// confirmation page and submits its form. When the link shows no form, it
+// returns that response. It makes no assertions, so tests can call it from
+// other goroutines.
 func serveInviteCallback(t *testing.T, ti *testInstance, rawToken string) *httptest.ResponseRecorder {
 	t.Helper()
 
-	mux := goahttp.NewMuxer()
-	organizations.Attach(mux, ti.service)
-	req := httptest.NewRequest(http.MethodGet, "/rpc/organizations.inviteCallback?invite_token="+rawToken, nil)
-	recorder := httptest.NewRecorder()
-	mux.ServeHTTP(recorder, req)
-	return recorder
+	page := getInviteConfirmation(t, ti, rawToken)
+	match := inviteConfirmationNoncePattern.FindStringSubmatch(page.Body.String())
+	if page.Code != http.StatusOK || len(match) != 2 {
+		return page
+	}
+	return postInviteConfirmation(t, ti, rawToken, match[1], inviteConfirmationCookie(page))
 }
 
 func inviteTokenHash(rawToken string) string {

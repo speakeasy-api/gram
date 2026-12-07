@@ -54,6 +54,11 @@ type DailySpendResult struct {
 type SpendClient interface {
 	// GetDailySpend returns spend in the half-open UTC range [startDay, endDay).
 	GetDailySpend(ctx context.Context, keyHash string, startDay, endDay time.Time) (DailySpendResult, error)
+
+	// SharedKeyHash returns the hash of the shared key that federated access
+	// tokens of keyType act as. ok is false when it is not configured, and
+	// then the shared key's spend cannot be read.
+	SharedKeyHash(keyType KeyType) (hash string, ok bool)
 }
 
 var _ SpendClient = (*OpenRouter)(nil)
@@ -116,6 +121,10 @@ func (e *spendTransportError) Unwrap() error {
 
 // GetDailySpend first uses the arbitrary-range analytics API, then falls back
 // to the retained per-day activity API when analytics cannot be trusted.
+// errSpendCredential marks a failure to obtain the management credential, as
+// opposed to a failed spend request.
+var errSpendCredential = errors.New("obtain OpenRouter spend credential")
+
 func (o *OpenRouter) GetDailySpend(ctx context.Context, keyHash string, startDay, endDay time.Time) (DailySpendResult, error) {
 	startDay, endDay, err := validateSpendRequest(keyHash, startDay, endDay)
 	if err != nil {
@@ -125,6 +134,11 @@ func (o *OpenRouter) GetDailySpend(ctx context.Context, keyHash string, startDay
 	days, analyticsErr := o.getAnalyticsDailySpend(ctx, keyHash, startDay, endDay)
 	if analyticsErr == nil {
 		return DailySpendResult{Days: days, Source: DailySpendSourceAnalytics}, nil
+	}
+	// Failing to obtain the credential is not an analytics failure the
+	// activity fallback could recover from.
+	if errors.Is(analyticsErr, errSpendCredential) {
+		return DailySpendResult{}, fmt.Errorf("query OpenRouter analytics: %w", analyticsErr)
 	}
 
 	days, activityErr := o.getActivityDailySpend(ctx, keyHash, startDay, endDay)
@@ -224,6 +238,10 @@ func (o *OpenRouter) getActivityDailySpend(ctx context.Context, keyHash string, 
 
 		var response activitySpendResponse
 		if err := o.doSpendRequest(ctx, http.MethodGet, endpoint, nil, &response); err != nil {
+			if errors.Is(err, errSpendCredential) {
+				// Every later day would fail the same way.
+				return nil, fmt.Errorf("fetch activity for %s: %w", day.Format(time.DateOnly), err)
+			}
 			requestErrors = append(requestErrors, fmt.Errorf("fetch activity for %s: %w", day.Format(time.DateOnly), err))
 			continue
 		}
@@ -270,11 +288,18 @@ func (o *OpenRouter) doSpendRequest(ctx context.Context, method, path string, re
 		body = bytes.NewReader(encoded)
 	}
 
+	// Resolved for every request, so a long recovery never holds on to a
+	// token that has since expired.
+	bearer, err := o.managementReadBearer(ctx)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errSpendCredential, err)
+	}
+
 	req, err := http.NewRequestWithContext(ctx, method, o.managementURL+path, body)
 	if err != nil {
 		return fmt.Errorf("build request: %w", err)
 	}
-	req.Header.Set("Authorization", "Bearer "+o.provisioningKey)
+	req.Header.Set("Authorization", "Bearer "+bearer)
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := o.orClient.Do(req)
@@ -472,4 +497,11 @@ func formatSpendAmount(amount *big.Rat) string {
 	point := len(digits) - scale
 	formatted := strings.TrimRight(digits[:point]+"."+digits[point:], "0")
 	return strings.TrimSuffix(formatted, ".")
+}
+
+// SharedKeyHash returns the configured hash of the shared key that federated
+// access tokens of keyType act as.
+func (o *OpenRouter) SharedKeyHash(keyType KeyType) (string, bool) {
+	hash, ok := o.sharedKeyHashes[keyType.OrDefault()]
+	return hash, ok && hash != ""
 }

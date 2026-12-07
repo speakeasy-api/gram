@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -32,7 +33,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/chat"
 	"github.com/speakeasy-api/gram/server/internal/constants"
-	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/hooks/repo"
 	"github.com/speakeasy-api/gram/server/internal/hookversions"
 	"github.com/speakeasy-api/gram/server/internal/metering"
@@ -271,8 +271,10 @@ func (s *Service) signalSkillEfficacy(ctx context.Context, projectID uuid.UUID) 
 	}
 }
 
-var _ gen.Service = (*Service)(nil)
-var _ gen.Auther = (*Service)(nil)
+var (
+	_ gen.Service = (*Service)(nil)
+	_ gen.Auther  = (*Service)(nil)
+)
 
 func NewService(
 	logger *slog.Logger,
@@ -370,13 +372,14 @@ func (s *Service) APIKeyAuth(ctx context.Context, key string, schema *security.A
 		return s.authorizeWorkloadProject(ctx, key, schema)
 	}
 	if schema.Name == constants.ProjectSlugSecuritySchema {
-		// Every method an agent key reaches pairs the key with this scheme, so
-		// the project-scoped hooks check runs here, once the project resolves.
-		// An agent skips project:read only on an ingestion method.
-		if isAgentActor(ctx) && !isAgentIngestMethod(ctx) {
+		if isAgentActor(ctx) && !agentIngestMethods[goaMethod(ctx)] {
 			return ctx, oops.C(oops.CodeForbidden)
 		}
-		return s.authorizeHooksProject(ctx, key, schema)
+		// The hooks grant may be limited to one project, so it is checked
+		// here, once the project resolves.
+		if ingestMethods[goaMethod(ctx)] {
+			return s.authorizeHooksProject(ctx, key, schema)
+		}
 	}
 
 	ctx, err := s.auth.Authorize(ctx, key, schema)
@@ -384,22 +387,34 @@ func (s *Service) APIKeyAuth(ctx context.Context, key string, schema *security.A
 		return ctx, fmt.Errorf("authorize hooks api key: %w", err)
 	}
 	// Agent-principal keys may only reach the ingestion methods.
-	if schema.Name == constants.KeySecurityScheme && isAgentActor(ctx) && !isAgentIngestMethod(ctx) {
+	if schema.Name == constants.KeySecurityScheme && isAgentActor(ctx) && !agentIngestMethods[goaMethod(ctx)] {
 		return ctx, oops.C(oops.CodeForbidden)
 	}
 	return ctx, nil
 }
 
-// isAgentIngestMethod reports whether the Goa method on ctx ingests events,
-// the only hooks methods an agent actor may call through Goa security. The
-// claude and ingest methods authenticate inside their handlers instead.
-func isAgentIngestMethod(ctx context.Context) bool {
-	switch method, _ := ctx.Value(goa.MethodKey).(string); method {
-	case "cursor", "codex", "logs", "metrics":
-		return true
-	default:
-		return false
-	}
+// ingestMethods are the Goa methods that send hook events or telemetry, which
+// org:hooks_ingest decides rather than project:read. The claude and ingest
+// methods authenticate inside their handlers instead.
+var ingestMethods = map[string]bool{
+	"cursor":             true,
+	"logs":               true,
+	"metrics":            true,
+	"uploadSkillContent": true,
+	"skillFeedback":      true,
+}
+
+// agentIngestMethods are the only hooks methods an agent actor may call
+// through Goa security.
+var agentIngestMethods = map[string]bool{
+	"cursor":  true,
+	"logs":    true,
+	"metrics": true,
+}
+
+func goaMethod(ctx context.Context) string {
+	method, _ := ctx.Value(goa.MethodKey).(string)
+	return method
 }
 
 // JWTAuth admits a device-agent token on the ingestion methods; the project step
@@ -418,7 +433,7 @@ func (s *Service) JWTAuth(ctx context.Context, token string, _ *security.JWTSche
 		refusal := oops.E(oops.CodeUnauthorized, nil, "this deployment does not accept device-agent tokens")
 		return deviceagenttoken.WithAuthFailure(ctx, refusal), refusal
 	}
-	if !isAgentIngestMethod(ctx) {
+	if !agentIngestMethods[goaMethod(ctx)] {
 		return ctx, oops.C(oops.CodeForbidden)
 	}
 
@@ -430,7 +445,7 @@ func (s *Service) JWTAuth(ctx context.Context, token string, _ *security.JWTSche
 }
 
 // authorizeWorkloadProject binds a workload's hooks to the Gram-Project named;
-// requireAgentHooksIngest decides whether it may send there.
+// authorizeHooksProject decides whether it may send there.
 func (s *Service) authorizeWorkloadProject(ctx context.Context, key string, schema *security.APIKeyScheme) (context.Context, error) {
 	if _, ok := deviceagenttoken.AssignedAgentFromContext(ctx); !ok {
 		return ctx, oops.C(oops.CodeUnauthorized)
@@ -459,11 +474,10 @@ func Attach(mux goahttp.Muxer, service *Service) {
 	server := srv.New(endpoints, mux, newHooksRequestDecoder(service.logger), goahttp.ResponseEncoder, nil, hooksErrorFormatter)
 	// Only these methods accept device-agent tokens.
 	server.Cursor = deviceagenttoken.BearerChallenge(server.Cursor)
-	server.Codex = deviceagenttoken.BearerChallenge(server.Codex)
 	server.Logs = deviceagenttoken.BearerChallenge(server.Logs)
 	server.Metrics = deviceagenttoken.BearerChallenge(server.Metrics)
-	server.Claude = deviceagenttoken.BearerChallenge(server.Claude)
-	server.Ingest = deviceagenttoken.BearerChallenge(server.Ingest)
+	server.Claude = http.HandlerFunc(claudeDeprecatedHandler)
+	server.Ingest = deviceagenttoken.BearerChallenge(service.requireIngestCredential(server.Ingest))
 	srv.Mount(mux, server)
 	AttachServerNames(mux, service)
 }
@@ -510,23 +524,6 @@ func generateSpanID() string {
 	b := make([]byte, 8)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
-}
-
-// withAuthContext returns a child logger with gram.org.id and gram.project.id
-// attached when an AuthContext is present on ctx. Falls through to logger
-// unchanged when there's no auth context — callers can use the result
-// regardless and the unauthenticated path still emits a (less attributed)
-// log line.
-func (s *Service) withAuthContext(ctx context.Context, logger *slog.Logger) *slog.Logger {
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	if !ok || authCtx == nil {
-		return logger
-	}
-	logger = logger.With(attr.SlogOrganizationID(authCtx.ActiveOrganizationID))
-	if authCtx.ProjectID != nil {
-		logger = logger.With(attr.SlogProjectID(authCtx.ProjectID.String()))
-	}
-	return logger
 }
 
 // lookupShadowMCPBlockingPolicy returns the shadow_mcp policy that governs a

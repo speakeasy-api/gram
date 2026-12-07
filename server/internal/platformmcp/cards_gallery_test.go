@@ -183,7 +183,7 @@ func galleryDescriptors() []Descriptor {
 		func(r *Registrar) { registerLifecycleMetadataTool(r, registrations) },
 		func(r *Registrar) { registerLifecycleVisibilityTools(r, registrations) },
 		func(r *Registrar) { registerSetupHandoffTool(r, registrations) },
-		func(r *Registrar) { registerClientAdmissionTools(r, registrations) },
+		func(r *Registrar) { registerClientAdmissionTools(r, registrations, nil) },
 		func(r *Registrar) { registerCatalogRegistrationTool(r, registrations, nil) },
 		func(r *Registrar) { registerRemoteRegistrationTool(r, registrations, nil) },
 		func(r *Registrar) { registerIdentityProviderTool(r, registrations) },

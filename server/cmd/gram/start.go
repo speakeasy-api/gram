@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -74,6 +73,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/deployments"
 	"github.com/speakeasy-api/gram/server/internal/deviceagentversions"
 	"github.com/speakeasy-api/gram/server/internal/deviceintegrations"
+	"github.com/speakeasy-api/gram/server/internal/deviceprofiles"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/environments"
 	"github.com/speakeasy-api/gram/server/internal/external"
@@ -87,7 +87,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/httpstream"
 	"github.com/speakeasy-api/gram/server/internal/identityapi"
 	"github.com/speakeasy-api/gram/server/internal/identityproviderconnections"
-	"github.com/speakeasy-api/gram/server/internal/integrations"
 	"github.com/speakeasy-api/gram/server/internal/intentpolicies"
 	"github.com/speakeasy-api/gram/server/internal/internalsessionissuers"
 	"github.com/speakeasy-api/gram/server/internal/jsonwebkeysets"
@@ -121,7 +120,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/metamcp"
 	"github.com/speakeasy-api/gram/server/internal/metering"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
-	"github.com/speakeasy-api/gram/server/internal/modelkeys"
 	"github.com/speakeasy-api/gram/server/internal/networkingress"
 	networkingressrepo "github.com/speakeasy-api/gram/server/internal/networkingress/repo"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
@@ -136,7 +134,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/orgencryptionapi"
 	otelsvc "github.com/speakeasy-api/gram/server/internal/otel"
 	otelchrepo "github.com/speakeasy-api/gram/server/internal/otel/chrepo"
-	"github.com/speakeasy-api/gram/server/internal/packages"
 	"github.com/speakeasy-api/gram/server/internal/platformmcp"
 	"github.com/speakeasy-api/gram/server/internal/platformmcp/localfixture"
 	"github.com/speakeasy-api/gram/server/internal/platformmcp/memoryeval/evalrun"
@@ -420,6 +417,7 @@ func mcpRuntimeFlags() []cli.Flag {
 			Usage:   "HTTP address to listen on",
 			EnvVars: []string{"GRAM_CONTROL_ADDRESS"},
 		},
+		controlDebugEndpointsCLIFlag(),
 		&cli.StringFlag{
 			Name:     "site-url",
 			Usage:    "The URL of the site",
@@ -553,11 +551,6 @@ func mcpRuntimeFlags() []cli.Flag {
 			EnvVars: []string{"GRAM_REMOTE_SESSION_RECHECK_INTERVAL"},
 			Value:   mcp.DefaultRemoteSessionRecheckInterval,
 		},
-		&cli.StringFlag{
-			Name:    "openrouter-provisioning-key",
-			Usage:   "Provisioning key for OpenRouter to create new API keys for orgs - https://openrouter.ai/settings/provisioning-keys",
-			EnvVars: []string{"OPENROUTER_PROVISIONING_KEY"},
-		},
 
 		&cli.StringFlag{
 			Name:    "temporal-address",
@@ -664,6 +657,7 @@ func mcpRuntimeFlags() []cli.Flag {
 			Required: false,
 		},
 		internalCatalogFlag(),
+		internalCatalogDomainFlag(),
 		&cli.PathFlag{
 			Name:     "config-file",
 			Usage:    "Path to a config file to load. Supported formats are JSON, TOML and YAML.",
@@ -690,6 +684,7 @@ func mcpRuntimeFlags() []cli.Flag {
 	flags = append(flags, callbackOriginFlags()...)
 	flags = append(flags, orgDefaultHostFlags()...)
 	flags = append(flags, staffFlags()...)
+	flags = append(flags, openRouterFederationFlags()...)
 	return flags
 }
 
@@ -884,11 +879,6 @@ func newStartCommand() *cli.Command {
 			mcpMetadataRepo := mcpmetadata_repo.New(db)
 			env := environments.NewEnvironmentEntries(logger, db, encryptionClient, mcpMetadataRepo)
 
-			k8sClient, err := k8s.InitializeK8sClient(ctx, logger, c.String("environment"), c.String("custom-domain-k8s-namespace"), c.String("custom-domain-backend-service"), c.String("custom-domain-server-backend-service"))
-			if err != nil {
-				return fmt.Errorf("failed to create kubernetes client: %w", err)
-			}
-
 			temporalEnv, shutdown, err := newTemporalClient(logger, meterProvider, temporalClientOptions{
 				address:      c.String("temporal-address"),
 				namespace:    c.String("temporal-namespace"),
@@ -941,6 +931,11 @@ func newStartCommand() *cli.Command {
 			if c.String("environment") == "local" {
 				openRouter = openrouter.NewDevelopment(c.String("openrouter-dev-key"))
 			} else {
+				openRouterFederation, err := newOpenRouterFederation(c, logger, guardianPolicy, orEndpoints)
+				if err != nil {
+					return err
+				}
+
 				openRouter = openrouter.New(
 					logger,
 					tracerProvider,
@@ -948,12 +943,10 @@ func newStartCommand() *cli.Command {
 					db,
 					c.String("environment"),
 					PullPartition(ctx),
-					c.String("openrouter-provisioning-key"),
 					productFeatures,
 					billingTracker,
-					encryptionClient,
 					staffOrg,
-					openrouter.WithAIProviderKeys(aiProviderKeys),
+					openRouterFederation,
 				)
 			}
 
@@ -1171,7 +1164,6 @@ func newStartCommand() *cli.Command {
 				guardianPolicy,
 				orEndpoints,
 				openRouter,
-				modelkeys.NewResolver(db, aiProviderKeys, openRouter),
 				captureStrategy,
 				chat.NewDefaultUsageTrackingStrategy(db, logger, billingTracker),
 				&background.TemporalChatTitleGenerator{TemporalEnv: temporalEnv},
@@ -1199,7 +1191,7 @@ func newStartCommand() *cli.Command {
 			}
 			shadowMCPClient := shadowmcp.NewClient(logger, db, cache.NewRedisCacheAdapter(redisClient), serverURL).WithFeatureFlags(featureFlags)
 			assistantIdentities := newAssistantIdentities(c, auditLogger)
-			triggerApp := newTriggersApp(logger, db, encryptionClient, temporalEnv, telemLogger, auditLogger, serverURL, siteURL, platformHosts, slackClient, cache.NewRedisCacheAdapter(redisClient), assistantIdentities)
+			triggerApp := newTriggersApp(logger, db, encryptionClient, temporalEnv, telemLogger, auditLogger, serverURL, siteURL, platformHosts, slackClient, cache.NewRedisCacheAdapter(redisClient), assistantIdentities, ratelimit.NewRedisStore(redisClient), meterProvider)
 			speakeasySlackDirectory := newSpeakeasySlackDirectory(c, db, encryptionClient, guardianPolicy, auditLogger)
 			triggerApp.SetSpeakeasySlackTokens(speakeasySlackDirectory)
 			slackAppCredentials := authclients.NewSlackAppCredentialStore(db, authzEngine, encryptionClient)
@@ -1357,6 +1349,14 @@ func newStartCommand() *cli.Command {
 			assistantsCore.SetProjectGatewayEvaluator(mcpService)
 			assistantsCore.SetSiteURL(siteURL)
 			assistantsCore.SetOutboundCallbackOrigin(callbackOrigins.Outbound)
+			// Origins Speakeasy's own authorization servers answer on, so a
+			// refused assistant registration only names a Speakeasy setting
+			// when the issuer is really Speakeasy's.
+			speakeasyIssuerOrigins := []string{mcpAuthenticationHost.BaseURL()}
+			for _, baseURL := range platformHosts {
+				speakeasyIssuerOrigins = append(speakeasyIssuerOrigins, baseURL)
+			}
+			assistantsCore.SetSpeakeasyIssuerOrigins(speakeasyIssuerOrigins)
 			assistantsSvc := assistants.NewService(logger, tracerProvider, meterProvider, db, sessionManager, authzEngine, assistantsCore, &background.AssistantWorkflowSignaler{TemporalEnv: temporalEnv}, ratelimit.NewRedisStore(redisClient))
 			assistantsSvc.SetIntentCompleter(chatClient, ratelimit.NewRedisStore(redisClient))
 			triggerApp.RegisterDispatcher(assistantsSvc)
@@ -1405,12 +1405,9 @@ func newStartCommand() *cli.Command {
 			// Construct the GitHub App client once; share with the plugin publish
 			// flow and the marketplace proxy so they hit the same token cache and
 			// the same App identity. nil when the App isn't configured.
-			var ghClient *ghclient.Client
-			if appID, key := c.Int64("plugins-github-app-id"), c.String("plugins-github-private-key"); appID != 0 && key != "" {
-				ghClient, err = ghclient.NewClient(appID, []byte(key), guardianPolicy.Client(), tracerProvider)
-				if err != nil {
-					return fmt.Errorf("create github app client: %w", err)
-				}
+			pluginsGitHub, ghClient, localPublisher, err := newPluginGitHubConfig(c, guardianPolicy.Client(), tracerProvider)
+			if err != nil {
+				return err
 			}
 
 			// Marketplace proxy routes (URL-based marketplace.json + git Smart
@@ -1623,6 +1620,7 @@ func newStartCommand() *cli.Command {
 			access.Attach(mux, accessService)
 			agentService := agent.NewService(aiCatalog, logger, tracerProvider, db, sessionManager, authzEngine, auditLogger, productFeatures, serverURL.String(), orgHosts, assetStorage, telemLogger, growthEmitter, deviceAgentTokens, marketplaceTokens).
 				WithWorkloadTokenTargets(mcpService).
+				WithFeatures(featureFlags).
 				WithAccessRequests(accessService).
 				WithAccessRequestsLimiter(ratelimit.New(ratelimit.NewRedisStore(redisClient), "agent-access-requests", agent.AccessRequestsRate, ratelimit.WithMetrics(meterProvider)))
 			agentService.SetAgentVersions(deviceagentversions.NewStore(redisClient))
@@ -1700,7 +1698,7 @@ func newStartCommand() *cli.Command {
 			anthropicinference.Attach(mux, logger, anthropicinference.NewService(logger, meterProvider, db, chatWriter, riskScanner, &background.TemporalChatTitleGenerator{TemporalEnv: temporalEnv}), aiintegrations.NewAnthropicInferenceResolver(db, aiProviderKeys))
 			litellmService = litellm.NewService(logger, tracerProvider, db, chDB, sessionManager, authzEngine, hooksService, litellmCalls, litellmTraceProcessor, litellmMetricProcessor, litellmHealthProcessor, litellmInstanceResolver, auditLogger, c.String("environment"))
 			litellm.Attach(mux, litellmService)
-			aiintegrations.Attach(mux, aiintegrations.NewService(logger, tracerProvider, db, sessionManager, authzEngine, auditLogger, aiProviderKeys, guardianPolicy, &background.TemporalAIUsagePoller{TemporalEnv: temporalEnv}))
+			aiintegrations.Attach(mux, aiintegrations.NewService(logger, tracerProvider, db, sessionManager, authzEngine, auditLogger, aiProviderKeys, guardianPolicy, &background.TemporalAIUsagePoller{TemporalEnv: temporalEnv}).WithFeatures(featureFlags))
 
 			var slackDirectoryProvider slackdirectoryconnections.Provider
 			if c.String("slack-client-id") != "" && c.String("slack-client-id") != "unset" && c.String("slack-client-secret") != "" && c.String("slack-client-secret") != "unset" {
@@ -1714,7 +1712,7 @@ func newStartCommand() *cli.Command {
 			}
 			dataexports.Attach(mux, dataexports.NewService(logger, tracerProvider, db, sessionManager, authzEngine, auditLogger, encryptionClient, dataExportRouteTests))
 			deviceintegrations.Attach(mux, deviceintegrations.NewService(logger, tracerProvider, db, sessionManager, authzEngine, auditLogger, encryptionClient, guardianPolicy, &background.DeviceIntegrationSyncTrigger{TemporalEnv: temporalEnv, Logger: logger}, featureFlags, serverURL))
-			modelkeys.Attach(mux, modelkeys.NewService(logger, tracerProvider, db, sessionManager, authzEngine, aiProviderKeys, openRouter, productFeatures, auditLogger))
+			deviceprofiles.Attach(mux, deviceprofiles.NewService(logger, tracerProvider, db, sessionManager, authzEngine, auditLogger))
 			auditapi.Attach(mux, auditapi.NewService(logger, tracerProvider, db, sessionManager, authzEngine, staffOrg))
 			identityapi.Attach(mux, identityapi.NewService(logger, tracerProvider, db, sessionManager, authzEngine))
 			authService := auth.NewService(
@@ -1757,7 +1755,7 @@ func newStartCommand() *cli.Command {
 			if err := organizations.SyncOnboardingSteps(ctx, db); err != nil {
 				return fmt.Errorf("sync onboarding steps: %w", err)
 			}
-			organizationsService := organizations.NewService(logger, tracerProvider, db, sessionManager, workosClient, identityResolver, productFeatures, telemetryrepo.New(chReadDB), authzEngine, emailService, trialEmailNotifier, productfeatures.SeedEnterpriseTrialBundleTx, posthogClient, growthEmitter, siteURL.String(), orgHosts, auditLogger, svixClient)
+			organizationsService := organizations.NewService(logger, tracerProvider, db, cache.NewRedisCacheAdapter(redisClient), sessionManager, workosClient, identityResolver, productFeatures, telemetryrepo.New(chReadDB), authzEngine, emailService, trialEmailNotifier, productfeatures.SeedEnterpriseTrialBundleTx, posthogClient, growthEmitter, siteURL.String(), orgHosts, auditLogger, svixClient)
 			organizationsService.SetTokenRevoker(chatSessionsManager, meterProvider)
 			organizations.Attach(mux, organizationsService)
 			shutdownFuncs = append(shutdownFuncs, func(ctx context.Context) error {
@@ -1767,25 +1765,7 @@ func newStartCommand() *cli.Command {
 				organizationsService.DrainDeliveries(ctx)
 				return nil
 			})
-			pluginsGitHub, err := plugins.NewGitHubConfig(plugins.GitHubConfigInput{
-				Client:         ghClient,
-				Org:            c.String("plugins-github-org"),
-				InstallationID: c.Int64("plugins-github-installation-id"),
-			})
-			if err != nil {
-				return fmt.Errorf("plugins github config: %w", err)
-			}
-			var localPublisher *localfixture.InMemoryGitHubPublisher
-			if c.String("environment") == "local" && pluginsGitHub == nil {
-				localPublisher, err = localfixture.NewPersistentGitHubPublisher(filepath.Join(c.String("assets-uri"), "local-plugin-marketplaces"))
-				if err != nil {
-					return fmt.Errorf("create local plugin publisher: %w", err)
-				}
-				pluginsGitHub = &plugins.GitHubConfig{
-					Client:         localPublisher,
-					Org:            "local-fixture",
-					InstallationID: 1,
-				}
+			if localPublisher != nil {
 				localMarketplaceServer = marketplace.NewLocalServer(
 					localMarketplaceResolver{projectRepositories: marketplace.NewLocalDBResolver(logger, db)},
 					func(ctx context.Context, owner, repo string) (map[string][]byte, error) {
@@ -1808,8 +1788,7 @@ func newStartCommand() *cli.Command {
 				logger.InfoContext(ctx, "marketplace proxy: using local fixture repository")
 			}
 
-			projects.Attach(mux, projects.NewService(logger, tracerProvider, db, sessionManager, authzEngine, auditLogger, temporalEnv, pluginsGitHub != nil, staffOrg))
-			packages.Attach(mux, packages.NewService(logger, tracerProvider, db, sessionManager, authzEngine))
+			projects.Attach(mux, projects.NewService(logger, tracerProvider, db, sessionManager, authzEngine, auditLogger, temporalEnv, pluginsGitHub != nil))
 
 			var pluginPublisher *plugins.Service
 			if pluginsGitHub != nil {
@@ -1888,7 +1867,6 @@ func newStartCommand() *cli.Command {
 				WithPublicationRequests(publicationEmit)
 			mcpMetadataService.WithPluginPublication(publicationEmit, pluginsPublishSignaler)
 			toolsets.Attach(mux, toolsetsSvc)
-			integrations.Attach(mux, integrations.NewService(logger, tracerProvider, db, sessionManager, authzEngine))
 			templates.Attach(mux, templates.NewService(logger, tracerProvider, db, sessionManager, toolsetsSvc, authzEngine, auditLogger))
 			assetsService := assets.NewService(logger, tracerProvider, guardianPolicy, db, sessionManager, chatSessionsManager, assetStorage, c.String(usersessions.JWTSigningKeyFlag), authzEngine, auditLogger, functionsAvailable)
 			assets.Attach(mux, assetsService)
@@ -1954,6 +1932,7 @@ func newStartCommand() *cli.Command {
 			remoteSessionsService := remotesessions.NewService(logger, tracerProvider, meterProvider, db, sessionManager, authzEngine, encryptionClient, clientSecrets, env, guardianPolicy, tunnelHTTPClient, auditLogger, serverURL, identityCommitter, remotesessions.NewRefreshService(logger, meterProvider, db, encryptionClient, guardianPolicy, tunnelHTTPClient, remoteSessionsCache, remotesessions.WithRefreshIDTokenVerifier(idTokenVerifier), remotesessions.WithRefreshIssuerMetadataRefresher(issuerMetadataRefresher), remotesessions.WithRefreshSessionEnricher(remoteSessionEnricher), remotesessions.WithRefreshTokenEndpointAssertionSigner(clientAssertionSigner), remotesessions.WithRefreshConnectionRecorder(connectionRecorder), remotesessions.WithRefreshFeatureFlags(featureFlags), remotesessions.WithRefreshClientSecrets(clientSecrets), remotesessions.WithRefreshUpstreamTokens(upstreamTokens)), productFeatures, protectedResources)
 			remoteSessionsService.SetServerConnectionTester(platformmcp.NewRemoteMCPReadinessProber(aiCatalog, logger, db, encryptionClient, guardianPolicy, remoteChallengeManager))
 			userSessionsService := usersessions.NewService(aiCatalog, logger, tracerProvider, meterProvider, db, sessionManager, chatSessionsManager, authzEngine, auditLogger, guardianPolicy, tunnelHTTPClient, encryptionClient, clientSecrets, upstreamTokens, usersessions.NewSigner(c.String(usersessions.JWTSigningKeyFlag)), serverURL.String(), sharedAuthorizationServerHosts, ratelimit.NewRedisStore(redisClient), mcpService.CodeModeAvailable, clientAssertionSigner)
+			userSessionsService.SetDashboardInspectClientRedirects(mcpService.DashboardInspectClientRedirects())
 			usersessions.Attach(mux, userSessionsService)
 			mcpconnectionhealth.Attach(mux, mcpconnectionhealth.NewService(logger, tracerProvider, db, chReadDB, sessionManager, authzEngine, featureFlags, mcpconnectionhealth.LogsEnabled(logsEnabled)))
 			tokenexchange.Attach(mux, tokenexchange.NewService(logger, tracerProvider, db, sessionManager, authzEngine, c.String("environment")))
@@ -2068,94 +2047,98 @@ func newStartCommand() *cli.Command {
 			if err := configureChannels(ctx, channelsCfg); err != nil {
 				return err
 			}
+			dashboardInspectClientID, dashboardInspectRedirectURIs := mcpService.DashboardInspectClientRedirects()
 			platformMCPCfg := platformMCPConfig{
-				AICatalog:                 aiCatalog,
-				CustomDomainTargetSuffix:  customDomainTargetSuffix,
-				DeploymentRedeploy:        deploymentsService,
-				AssistantIdentity:         assistantsSvc,
-				WorkloadAssertionReuse:    workloadPolicySvc,
-				InboundEMAUserIssuers:     userSessionsService,
-				InboundEMARemoteIssuers:   remoteSessionsService,
-				Workspaces:                platformMCPWorkspaces{auth: authService, organizations: organizationsService},
-				SignalAuthoring:           sigintSvc,
-				Logger:                    logger,
-				MeterProvider:             meterProvider,
-				TracerProvider:            tracerProvider,
-				Mux:                       mux,
-				DB:                        db,
-				Redis:                     redisClient,
-				ServerURL:                 serverURL,
-				CallbackOrigins:           callbackOrigins,
-				OutboundCallbackOrigin:    callbackOrigins.Outbound,
-				IssuerGate:                issuerGate,
-				IssuerSigner:              issuerSigner,
-				DashboardURL:              siteURL,
-				Environment:               c.String("environment"),
-				JWTSigningKey:             c.String(usersessions.JWTSigningKeyFlag),
-				ProductFeatures:           productFeatures,
-				FeatureFlags:              featureFlags,
-				DistributionAdmission:     distributionAdmission,
-				Authz:                     authzEngine,
-				Encryption:                encryptionClient,
-				UpstreamTokens:            upstreamTokens,
-				Identity:                  identityResolver,
-				Sessions:                  sessionManager,
-				Catalog:                   mcpCatalog,
-				GuardianPolicy:            guardianPolicy,
-				RemoteChallengeManager:    remoteChallengeManager,
-				IdentityCommitter:         identityCommitter,
-				AuditLogger:               auditLogger,
-				DataExportRouteTests:      dataExportRouteTests,
-				AccessRoles:               roleClient,
-				PluginManagement:          pluginsSvc,
-				DirectoryReview:           accessService,
-				PluginPublisher:           pluginPublisher,
-				PluginPublishSignaler:     pluginsPublishSignaler,
-				NetworkAccessAdmission:    networkIngressAdmission,
-				PublicationRequests:       plugins.PublicationRequests{Enabled: publicationEmit},
-				TemporalEnv:               temporalEnv,
-				ProjectCore:               projects.NewCore(logger.With(attr.SlogComponent("projects")), auditLogger, temporalEnv, pluginsGitHub != nil),
-				Skills:                    skillsService,
-				GatewaySessions:           userSessionsService,
-				AgentAuthorizationChecks:  accessService,
-				SkillInsights:             telemetryrepo.New(chReadDB),
-				RiskPolicyApprovals:       mcpApprovalService,
-				RiskPolicySignaler:        riskSignaler,
-				RiskPolicyCache:           shadowMCPClient,
-				RiskExclusionReconciler:   &background.TemporalRiskExclusionReconciler{TemporalEnv: temporalEnv, Logger: logger},
-				RiskAnalysisDescriber:     riskAnalysisDescriber,
-				RiskFindings:              riskFindings,
-				RiskFindingList:           riskFindings,
-				ChatRiskFindings:          riskFindings,
-				RiskFalsePositiveFindings: riskFindings,
-				UserSearch:                telemetryrepo.New(chReadDB),
-				Telemetry:                 telemetryrepo.New(chReadDB),
-				ToolUsage:                 telemetryrepo.New(chReadDB),
-				ToolCallSearch:            telemetryrepo.New(chReadDB),
-				TelemetryDrilldown:        telemetryrepo.New(chReadDB),
-				GatewayActivity:           telemetryrepo.New(chDB),
-				Analytics:                 analyticsSvc.Engine(),
-				ConversationAccess:        chatService,
-				Widgets:                   widgetsSvc,
-				Dashboards:                dashboardsSvc,
-				WorkflowRun:               posthogClient,
-				CanonicalIdentity:         telemSvc,
-				RecentToolCalls:           telemetryrepo.New(chReadDB),
-				NetworkTraffic:            telemetryrepo.New(chReadDB),
-				EventFeed:                 otelchrepo.New(chReadDB),
-				LogsEnabled:               platformmcp.FeatureChecker(logsEnabled),
-				ShadowInventory:           accessService,
-				ShadowReview:              mcpApprovalService,
-				ServerIcons:               mcpServersService,
-				AssetStorage:              assetStorage,
-				SessionCapture:            platformmcp.FeatureChecker(sessionCaptureEnabled),
-				SessionPortability:        platformmcp.FeatureChecker(sessionPortabilityEnabled),
-				LocalFixture:              platformFixture,
-				RegistryDiscoveryEnabled:  c.Bool("registry-discovery-enabled"),
-				ChannelsAccess:            platformmcp.NewChannelsAccessService(logger, authzEngine, db, serverURL, featureFlags),
-				CodeModeAvailable:         mcpService.CodeModeAvailable,
-				CodeExecutor:              mcpService.CodeExecutor(),
-				FunctionsDisabled:         !functionsAvailable,
+				DashboardInspectClientID:     dashboardInspectClientID,
+				DashboardInspectRedirectURIs: dashboardInspectRedirectURIs,
+				AICatalog:                    aiCatalog,
+				CustomDomainTargetSuffix:     customDomainTargetSuffix,
+				DeploymentRedeploy:           deploymentsService,
+				AssistantIdentity:            assistantsSvc,
+				WorkloadAssertionReuse:       workloadPolicySvc,
+				InboundEMAUserIssuers:        userSessionsService,
+				InboundEMARemoteIssuers:      remoteSessionsService,
+				Workspaces:                   platformMCPWorkspaces{auth: authService, organizations: organizationsService},
+				SignalAuthoring:              sigintSvc,
+				Logger:                       logger,
+				MeterProvider:                meterProvider,
+				TracerProvider:               tracerProvider,
+				Mux:                          mux,
+				DB:                           db,
+				Redis:                        redisClient,
+				ServerURL:                    serverURL,
+				CallbackOrigins:              callbackOrigins,
+				OutboundCallbackOrigin:       callbackOrigins.Outbound,
+				IssuerGate:                   issuerGate,
+				IssuerSigner:                 issuerSigner,
+				DashboardURL:                 siteURL,
+				Environment:                  c.String("environment"),
+				JWTSigningKey:                c.String(usersessions.JWTSigningKeyFlag),
+				ProductFeatures:              productFeatures,
+				FeatureFlags:                 featureFlags,
+				DistributionAdmission:        distributionAdmission,
+				Authz:                        authzEngine,
+				Encryption:                   encryptionClient,
+				UpstreamTokens:               upstreamTokens,
+				Identity:                     identityResolver,
+				Sessions:                     sessionManager,
+				Catalog:                      mcpCatalog,
+				GuardianPolicy:               guardianPolicy,
+				RemoteChallengeManager:       remoteChallengeManager,
+				IdentityCommitter:            identityCommitter,
+				AuditLogger:                  auditLogger,
+				DataExportRouteTests:         dataExportRouteTests,
+				AccessRoles:                  roleClient,
+				PluginManagement:             pluginsSvc,
+				DirectoryReview:              accessService,
+				PluginPublisher:              pluginPublisher,
+				PluginPublishSignaler:        pluginsPublishSignaler,
+				NetworkAccessAdmission:       networkIngressAdmission,
+				PublicationRequests:          plugins.PublicationRequests{Enabled: publicationEmit},
+				TemporalEnv:                  temporalEnv,
+				ProjectCore:                  projects.NewCore(logger.With(attr.SlogComponent("projects")), auditLogger, temporalEnv, pluginsGitHub != nil),
+				Skills:                       skillsService,
+				GatewaySessions:              userSessionsService,
+				AgentAuthorizationChecks:     accessService,
+				SkillInsights:                telemetryrepo.New(chReadDB),
+				RiskPolicyApprovals:          mcpApprovalService,
+				RiskPolicySignaler:           riskSignaler,
+				RiskPolicyCache:              shadowMCPClient,
+				RiskExclusionReconciler:      &background.TemporalRiskExclusionReconciler{TemporalEnv: temporalEnv, Logger: logger},
+				RiskAnalysisDescriber:        riskAnalysisDescriber,
+				RiskFindings:                 riskFindings,
+				RiskFindingList:              riskFindings,
+				ChatRiskFindings:             riskFindings,
+				RiskFalsePositiveFindings:    riskFindings,
+				UserSearch:                   telemetryrepo.New(chReadDB),
+				Telemetry:                    telemetryrepo.New(chReadDB),
+				ToolUsage:                    telemetryrepo.New(chReadDB),
+				ToolCallSearch:               telemetryrepo.New(chReadDB),
+				TelemetryDrilldown:           telemetryrepo.New(chReadDB),
+				GatewayActivity:              telemetryrepo.New(chDB),
+				Analytics:                    analyticsSvc.Engine(),
+				ConversationAccess:           chatService,
+				Widgets:                      widgetsSvc,
+				Dashboards:                   dashboardsSvc,
+				WorkflowRun:                  posthogClient,
+				CanonicalIdentity:            telemSvc,
+				RecentToolCalls:              telemetryrepo.New(chReadDB),
+				NetworkTraffic:               telemetryrepo.New(chReadDB),
+				EventFeed:                    otelchrepo.New(chReadDB),
+				LogsEnabled:                  platformmcp.FeatureChecker(logsEnabled),
+				ShadowInventory:              accessService,
+				ShadowReview:                 mcpApprovalService,
+				ServerIcons:                  mcpServersService,
+				AssetStorage:                 assetStorage,
+				SessionCapture:               platformmcp.FeatureChecker(sessionCaptureEnabled),
+				SessionPortability:           platformmcp.FeatureChecker(sessionPortabilityEnabled),
+				LocalFixture:                 platformFixture,
+				RegistryDiscoveryEnabled:     c.Bool("registry-discovery-enabled"),
+				ChannelsAccess:               platformmcp.NewChannelsAccessService(logger, authzEngine, db, serverURL, featureFlags),
+				CodeModeAvailable:            mcpService.CodeModeAvailable,
+				OrganizationGatewayListing:   platformMCPOrganizationGatewayListing(mcpService),
+				CodeExecutor:                 mcpService.CodeExecutor(),
+				FunctionsDisabled:            !functionsAvailable,
 			}
 			agentService.WithConnectionStatuses(newAgentConnectionStatuses(platformMCPCfg)).
 				WithConnectionsLimiter(ratelimit.New(ratelimit.NewRedisStore(redisClient), "agent-get-my-connections", agent.ConnectionsRate, ratelimit.WithMetrics(meterProvider)))
@@ -2352,6 +2335,13 @@ func newStartCommand() *cli.Command {
 					return err
 				}
 
+				// Only the in-process worker provisions custom domain resources;
+				// the API server itself never talks to the Kubernetes API.
+				k8sClient, err := k8s.InitializeK8sClient(ctx, logger, c.String("environment"), c.String("custom-domain-k8s-namespace"), c.String("custom-domain-backend-service"), c.String("custom-domain-server-backend-service"))
+				if err != nil {
+					return fmt.Errorf("failed to create kubernetes client: %w", err)
+				}
+
 				workerInterruptCh := make(chan any)
 				group.Go(func() {
 					<-sigctx.Done()
@@ -2417,7 +2407,7 @@ func newStartCommand() *cli.Command {
 						IssuerKeySweeper:               issuerKeySweeper(identityProviderProvisioner),
 						OrganizationEncryptionSweeper:  orgEncryptionSweeper(orgEncryption.Provisioner),
 						OrganizationEncryptionMigrator: orgEncryptionMigrator,
-						StartupSeeds:                   startupSeeds(logger, db, siteURL),
+						StartupSeeds:                   startupSeeds(logger, db, siteURL, callbackOrigins.Outbound),
 						EmailService:                   emailService,
 						AssistantsCore:                 assistantsCore,
 						TemporalEnv:                    temporalEnv,
@@ -2514,9 +2504,9 @@ func newStartCommand() *cli.Command {
 
 			{
 				controlServer := control.Server{
-					Address:          c.String("control-address"),
-					Logger:           logger.With(attr.SlogComponent("control")),
-					DisableProfiling: false,
+					Address:              c.String("control-address"),
+					Logger:               logger.With(attr.SlogComponent("control")),
+					EnableDebugEndpoints: c.Bool(controlDebugEndpointsFlag),
 				}
 
 				httpEndpoints := []*o11y.NamedResource[*o11y.HTTPEndpoint]{}

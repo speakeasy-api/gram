@@ -7,6 +7,7 @@ type CandidateKind =
   | "page"
   | "recent"
   | "mcp_server"
+  | "mcp_sign_in"
   | "gateway"
   | "catalog"
   | "plugin"
@@ -31,6 +32,12 @@ export interface LauncherCandidate {
   detail: string;
   /** Slug, id, and aliases used for fuzzy matching. */
   keywords: string[];
+  /**
+   * Added to a nonzero fuzzy score. A shortcut into another candidate's page
+   * that shares its keywords sets a small negative offset, so the candidate
+   * itself wins an otherwise equal match.
+   */
+  rankOffset?: number;
   /** Structured server-index identity; never inferred from fuzzy aliases. */
   resourceIdentity?: { id: string; routeSelector: string };
   /** "open" always first; others attached by state + RBAC. */

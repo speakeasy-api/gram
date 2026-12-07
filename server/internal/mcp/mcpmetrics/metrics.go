@@ -115,6 +115,51 @@ const (
 	OAuthFlowStageToken OAuthFlowStage = "token"
 )
 
+// RegistrationKind is how the inbound session client behind an OAuth flow came
+// to exist, the `gram.inbound_session_client.registration_kind` dimension on the
+// oauth.flow.* counters. It is read from the shape of the flow's client_id, so
+// every stage can record it without loading the client row.
+type RegistrationKind string
+
+const (
+	// RegistrationKindDCR: a client_id Speakeasy minted. That is an RFC 7591
+	// dynamic registration, or an operator-created client, which shares its
+	// client_id shape and storage.
+	RegistrationKindDCR RegistrationKind = "dcr"
+
+	// RegistrationKindCIMD: a URL-shaped client_id naming a Client ID
+	// Metadata Document.
+	RegistrationKindCIMD RegistrationKind = "cimd"
+
+	// RegistrationKindOperator is reserved for operator-created clients,
+	// which are counted as RegistrationKindDCR until their rows can be told
+	// apart.
+	RegistrationKindOperator RegistrationKind = "operator"
+
+	// RegistrationKindFirstParty: a flow Speakeasy itself started, such as a
+	// dashboard sign-in, whether or not it presents a client_id.
+	RegistrationKindFirstParty RegistrationKind = "first_party"
+)
+
+// OAuthFlow carries the dimensions every oauth.flow.* point records. Each
+// handler builds one as soon as it knows the flow's issuer, endpoint, and
+// client_id, and passes it to every record call it makes.
+type OAuthFlow struct {
+	// IssuerID is the inbound session issuer the flow signs in to.
+	IssuerID string
+
+	// MCPSlug is the slug of the MCP endpoint the flow is for.
+	MCPSlug string
+
+	// RegistrationKind is how the flow's client came to exist.
+	RegistrationKind RegistrationKind
+}
+
+// attributes returns the flow's attributes.
+func (f OAuthFlow) attributes() []attribute.KeyValue {
+	return append(oauthFlowDimensions(f.IssuerID, f.MCPSlug), attr.InboundSessionClientRegistrationKind(f.RegistrationKind))
+}
+
 // Metrics is the mcp service's full instrument set. A nil *Metrics is valid —
 // metric recording becomes a no-op. Each method is also
 // nil-instrument-safe, so a partially constructed value still records what it can.
@@ -841,20 +886,20 @@ func oauthFlowDimensions(issuerID, mcpSlug string) []attribute.KeyValue {
 
 // RecordOAuthFlowStarted records that a user-facing OAuth flow was initiated
 // — emitted once per minted challenge at /authorize.
-func (m *Metrics) RecordOAuthFlowStarted(ctx context.Context, issuerID, mcpSlug string) {
+func (m *Metrics) RecordOAuthFlowStarted(ctx context.Context, flow OAuthFlow) {
 	if m == nil || m.oauthFlowStartedCounter == nil {
 		return
 	}
-	m.oauthFlowStartedCounter.Add(ctx, 1, metric.WithAttributes(oauthFlowDimensions(issuerID, mcpSlug)...))
+	m.oauthFlowStartedCounter.Add(ctx, 1, metric.WithAttributes(flow.attributes()...))
 }
 
 // RecordOAuthFlowCompleted records that a user-facing OAuth flow resolved
 // successfully — emitted when the authorization_code token exchange succeeds.
-func (m *Metrics) RecordOAuthFlowCompleted(ctx context.Context, issuerID, mcpSlug string) {
+func (m *Metrics) RecordOAuthFlowCompleted(ctx context.Context, flow OAuthFlow) {
 	if m == nil || m.oauthFlowCompletedCounter == nil {
 		return
 	}
-	m.oauthFlowCompletedCounter.Add(ctx, 1, metric.WithAttributes(oauthFlowDimensions(issuerID, mcpSlug)...))
+	m.oauthFlowCompletedCounter.Add(ctx, 1, metric.WithAttributes(flow.attributes()...))
 }
 
 // RecordOAuthFlowFailed records that a user-facing OAuth flow terminally
@@ -863,11 +908,11 @@ func (m *Metrics) RecordOAuthFlowCompleted(ctx context.Context, issuerID, mcpSlu
 // Not emitted for pre-mint /authorize rejections (no started counted), for
 // deliberate user declines (see RecordOAuthFlowDeclined), or for refresh_token
 // grants (not part of a flow).
-func (m *Metrics) RecordOAuthFlowFailed(ctx context.Context, issuerID, mcpSlug string, stage OAuthFlowStage) {
+func (m *Metrics) RecordOAuthFlowFailed(ctx context.Context, flow OAuthFlow, stage OAuthFlowStage) {
 	if m == nil || m.oauthFlowFailedCounter == nil {
 		return
 	}
-	kv := append(oauthFlowDimensions(issuerID, mcpSlug), attr.OAuthFlowStage(string(stage)))
+	kv := append(flow.attributes(), attr.OAuthFlowStage(string(stage)))
 	m.oauthFlowFailedCounter.Add(ctx, 1, metric.WithAttributes(kv...))
 }
 
@@ -876,11 +921,11 @@ func (m *Metrics) RecordOAuthFlowFailed(ctx context.Context, issuerID, mcpSlug s
 // access_denied), tagged with the coarse stage. The machinery worked; this is
 // a user choice, not an errant config — kept separate from failed so the
 // alertable failure signal stays clean.
-func (m *Metrics) RecordOAuthFlowDeclined(ctx context.Context, issuerID, mcpSlug string, stage OAuthFlowStage) {
+func (m *Metrics) RecordOAuthFlowDeclined(ctx context.Context, flow OAuthFlow, stage OAuthFlowStage) {
 	if m == nil || m.oauthFlowDeclinedCounter == nil {
 		return
 	}
-	kv := append(oauthFlowDimensions(issuerID, mcpSlug), attr.OAuthFlowStage(string(stage)))
+	kv := append(flow.attributes(), attr.OAuthFlowStage(string(stage)))
 	m.oauthFlowDeclinedCounter.Add(ctx, 1, metric.WithAttributes(kv...))
 }
 

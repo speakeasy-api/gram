@@ -131,6 +131,60 @@ func TestRemoteCallbackRejectsTransferredBrowserState(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestThirdPartyRemoteLoginBrowserBinding(t *testing.T) {
+	t.Parallel()
+	for _, callbackHost := range []string{"https://consent.example", "https://callback.example"} {
+		t.Run(callbackHost, func(t *testing.T) {
+			t.Parallel()
+			const consentOrigin = "https://consent.example"
+			const providerAuthorization = "https://provider.example/authorize"
+			s := browserTestService(t)
+			parent := browserTestState()
+			cookie, err := bindConsentBrowser(&parent, consentOrigin, parent.CreatedAt)
+			require.NoError(t, err)
+			require.NoError(t, s.authnChallengeCache.Store(t.Context(), parent))
+			callbackOrigin, err := url.Parse(callbackHost)
+			require.NoError(t, err)
+			remote := remotesessions.RemoteLoginState{ID: uuid.NewString(), ParentChallengeID: parent.ID, Subject: parent.Subject}
+			consentURL := consentOrigin + "/mcp/example/connect?state=" + parent.ID
+			target, hopped, err := s.startRemoteLogin(t.Context(), parent, callbackOrigin, consentURL, remotesessions.ParentChallenge{ID: parent.ID}, func(p remotesessions.ParentChallenge) (string, error) {
+				remote.BrowserCookieID = p.BrowserCookieID
+				remote.BrowserHash = p.BrowserHash
+				return providerAuthorization, s.remoteLoginCache.Store(t.Context(), remote)
+			})
+			require.NoError(t, err)
+			callback := httptest.NewRequest(http.MethodGet, callbackHost+"/mcp/remote_login_callback?state="+remote.ID, nil)
+			require.ErrorContains(t, s.validateRemoteLoginBrowser(callback), "invalid remote login browser binding")
+			if callbackHost == consentOrigin {
+				require.False(t, hopped)
+				require.Equal(t, providerAuthorization, target)
+				callback.AddCookie(cookie)
+			} else {
+				require.True(t, hopped)
+				bound := httptest.NewRecorder()
+				require.NoError(t, s.HandleRemoteLoginBind(bound, httptest.NewRequest(http.MethodGet, target, nil)))
+				cookies := bound.Result().Cookies()
+				require.Len(t, cookies, 1)
+				callback.AddCookie(cookies[0])
+				require.ErrorContains(t, s.validateRemoteLoginBrowser(callback), "load remote login confirmation")
+				confirm := httptest.NewRequest(http.MethodGet, bound.Header().Get("Location"), nil)
+				require.Equal(t, "consent.example", confirm.URL.Host)
+				require.Equal(t, "/mcp/example/connect", confirm.URL.Path)
+				require.Equal(t, parent.ID, confirm.URL.Query().Get("state"))
+				confirm.AddCookie(cookie)
+				confirmed := httptest.NewRecorder()
+				require.NoError(t, s.continueRemoteLoginHop(confirmed, confirm, confirm.URL.Query().Get(remoteLoginConfirmParam), &parent))
+				require.Equal(t, providerAuthorization, confirmed.Header().Get("Location"))
+			}
+			require.NoError(t, s.validateRemoteLoginBrowser(callback))
+
+			parent.Browser = nil
+			require.NoError(t, s.authnChallengeCache.Store(t.Context(), parent))
+			require.Error(t, s.validateRemoteLoginBrowser(callback), "unbound third-party states must not complete")
+		})
+	}
+}
+
 func TestCodeReconnectBrowserProofPrecedesMemberLookup(t *testing.T) {
 	t.Parallel()
 	for _, hop := range []bool{false, true} {
@@ -332,7 +386,7 @@ func TestFirstPartyRemoteLoginHopConfirmsBrowser(t *testing.T) {
 	require.NoError(t, s.authnChallengeCache.Store(t.Context(), parent))
 	remoteOrigin, err := url.Parse("https://callbacks.example")
 	require.NoError(t, err)
-	target, hop, err := s.startRemoteLogin(t.Context(), parent, remoteOrigin, remotesessions.ParentChallenge{ID: parent.ID}, func(remotesessions.ParentChallenge) (string, error) {
+	target, hop, err := s.startRemoteLogin(t.Context(), parent, remoteOrigin, "", remotesessions.ParentChallenge{ID: parent.ID}, func(remotesessions.ParentChallenge) (string, error) {
 		return "https://upstream.example/authorize", nil
 	})
 	require.NoError(t, err)
@@ -345,7 +399,7 @@ func TestFirstPartyRemoteLoginHopConfirmsBrowser(t *testing.T) {
 	require.ErrorContains(t, s.HandleRemoteLoginBind(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, confirmURL, nil)), "invalid remote login browser")
 
 	// The refused confirm spent its stop; a fresh hop confirms with the cookie.
-	target, _, err = s.startRemoteLogin(t.Context(), parent, remoteOrigin, remotesessions.ParentChallenge{ID: parent.ID}, func(remotesessions.ParentChallenge) (string, error) {
+	target, _, err = s.startRemoteLogin(t.Context(), parent, remoteOrigin, "", remotesessions.ParentChallenge{ID: parent.ID}, func(remotesessions.ParentChallenge) (string, error) {
 		return "https://upstream.example/authorize", nil
 	})
 	require.NoError(t, err)
@@ -404,7 +458,7 @@ func TestFirstPartyRemoteLoginThroughOrganizationHost(t *testing.T) {
 	orgHost, err := url.Parse("https://acme.platform.example")
 	require.NoError(t, err)
 	var minted remotesessions.ParentChallenge
-	target, hop, err := s.startRemoteLogin(t.Context(), parent, orgHost, remotesessions.ParentChallenge{ID: parent.ID}, func(p remotesessions.ParentChallenge) (string, error) {
+	target, hop, err := s.startRemoteLogin(t.Context(), parent, orgHost, "", remotesessions.ParentChallenge{ID: parent.ID}, func(p remotesessions.ParentChallenge) (string, error) {
 		minted = p
 		return "https://upstream.example/authorize", nil
 	})
@@ -543,7 +597,7 @@ func TestFirstPartyRemoteLoginOnConsentHostChecksConsentCookie(t *testing.T) {
 	consentHost, err := url.Parse("https://acme.platform.example")
 	require.NoError(t, err)
 	var minted remotesessions.ParentChallenge
-	target, hop, err := s.startRemoteLogin(t.Context(), parent, consentHost, remotesessions.ParentChallenge{ID: parent.ID}, func(p remotesessions.ParentChallenge) (string, error) {
+	target, hop, err := s.startRemoteLogin(t.Context(), parent, consentHost, "", remotesessions.ParentChallenge{ID: parent.ID}, func(p remotesessions.ParentChallenge) (string, error) {
 		minted = p
 		return "https://upstream.example/authorize", nil
 	})

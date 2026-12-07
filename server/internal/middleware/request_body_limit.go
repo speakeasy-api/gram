@@ -31,6 +31,10 @@ func RequestBodyLimit(logger *slog.Logger, limit int64) func(http.Handler) http.
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if isDeprecatedClaudeHook(r) {
+				next.ServeHTTP(w, r)
+				return
+			}
 			if r.ContentLength > limit {
 				writeRequestTooLarge(logger, w, r, limit)
 				return
@@ -60,6 +64,14 @@ func RequestBodyLimit(logger *slog.Logger, limit int64) func(http.Handler) http.
 			}
 		})
 	}
+}
+
+// isDeprecatedClaudeHook matches the deprecated Claude hooks endpoint. Its
+// handler answers 200 without reading the body, because installed hook
+// scripts turn any other status into a blocked tool call, so a large body is
+// not refused here either.
+func isDeprecatedClaudeHook(r *http.Request) bool {
+	return r.Method == http.MethodPost && r.URL.Path == "/rpc/hooks.claude"
 }
 
 // writeRequestTooLarge answers with the same JSON error shape every Goa

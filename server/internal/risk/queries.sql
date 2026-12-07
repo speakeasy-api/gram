@@ -946,28 +946,6 @@ FROM (
 ) batch_chats
 ORDER BY earliest_message_id ASC;
 
--- name: RefreshAccountIdentityFindingMatch :execrows
--- Enriches an already-recorded account_identity finding in place once identity
--- fields that were unknown at first analysis arrive — e.g. a personal account
--- classified before its email was known. Session-scoped findings dedupe per
--- rule (GetBatchChatIdentities.flagged_rule_ids), so a later batch's richer
--- finding is dropped rather than inserted; without this the original row keeps
--- its empty match and generic description forever. Restricted to rows whose
--- match is still empty so it is idempotent and never clobbers a finding that
--- already carries its detail.
-UPDATE risk_results rr
-SET description = @description, match = @match
-FROM chat_messages cm
-WHERE rr.chat_message_id = cm.id
-  AND cm.chat_id = @chat_id::uuid
-  AND rr.project_id = @project_id::uuid
-  AND rr.risk_policy_id = @risk_policy_id
-  AND rr.risk_policy_version = @risk_policy_version
-  AND rr.source = 'account_identity'
-  AND rr.rule_id = @rule_id
-  AND rr.found IS TRUE
-  AND (rr.match IS NULL OR rr.match = '');
-
 -- name: InsertRiskResults :copyfrom
 INSERT INTO risk_results (
     id
@@ -981,12 +959,10 @@ INSERT INTO risk_results (
   , found
   , rule_id
   , description
-  , match
   , start_pos
   , end_pos
   , confidence
   , tags
-  , spans
   , dead_letter_reason
 )
 VALUES (
@@ -1001,12 +977,10 @@ VALUES (
   , @found
   , @rule_id
   , @description
-  , @match
   , @start_pos
   , @end_pos
   , @confidence
   , @tags
-  , @spans
   , @dead_letter_reason
 );
 
@@ -1047,8 +1021,8 @@ SELECT EXISTS (
 -- record, mirroring the empty result rows the chat batch path writes.
 -- Concurrent scans can race after the state check. A finding upgrades a clean
 -- row, while a clean result can never erase a finding.
-INSERT INTO risk_results (project_id, organization_id, risk_policy_id, risk_policy_version, skill_version_id, source, found, rule_id, description, match, confidence)
-SELECT p.project_id, p.organization_id, p.id, p.version, @skill_version_id, @source::text, @found::boolean, sqlc.narg(rule_id)::text, sqlc.narg(description)::text, sqlc.narg(match)::text, sqlc.narg(confidence)::double precision
+INSERT INTO risk_results (project_id, organization_id, risk_policy_id, risk_policy_version, skill_version_id, source, found, rule_id, description, confidence)
+SELECT p.project_id, p.organization_id, p.id, p.version, @skill_version_id, @source::text, @found::boolean, sqlc.narg(rule_id)::text, sqlc.narg(description)::text, sqlc.narg(confidence)::double precision
 FROM risk_policies p
 WHERE p.project_id = @project_id
   AND p.enabled IS TRUE
@@ -1071,30 +1045,9 @@ DO UPDATE SET
   found = TRUE,
   rule_id = EXCLUDED.rule_id,
   description = EXCLUDED.description,
-  match = EXCLUDED.match,
   confidence = EXCLUDED.confidence
 WHERE EXCLUDED.found IS TRUE
   AND risk_results.found IS FALSE;
-
--- name: DeleteRiskResultsForUnits :many
--- Replaces a batch's rows across both anchor kinds in one statement.
--- Returns the identity and dismissal columns of what the re-analysis
--- replaced: the writer recomputes each row's deterministic id from the
--- identity columns to learn which findings an earlier committed attempt
--- already announced (their webhook outbox events must not be re-emitted) and
--- which carried a manual dismissal to re-stamp onto the reinserted rows.
--- Recomputing from identity rather than trusting the stored id keeps rows
--- written before ids became deterministic (random UUIDs) on the same footing
--- as new ones. Heavy payload columns (match aside, which is identity) stay
--- out of the RETURNING set.
-DELETE FROM risk_results
-WHERE risk_policy_id = @risk_policy_id
-  AND project_id = @project_id
-  AND (chat_message_id = ANY(@message_ids::uuid[])
-    OR chat_content_part_id = ANY(@content_part_ids::uuid[]))
-RETURNING id, risk_policy_version, chat_message_id, chat_content_part_id,
-  found, source, rule_id, description, match, start_pos, end_pos,
-  dead_letter_reason, false_positive_at, false_positive_reason;
 
 -- name: RestoreRiskResultFalsePositiveState :exec
 -- Re-stamps manual dismissals onto re-analyzed rows in the same transaction
@@ -1442,40 +1395,24 @@ WHERE id IN (
 )
 RETURNING id;
 
--- name: ApplyExactExclusionBatch :many
+-- name: ReverseExclusionFlagsOutsideScopeBatch :many
+-- Clears an active exact or regex exclusion's flags on findings its current
+-- policy, rule and source scope no longer covers. Postgres findings do not
+-- store matched text, so flags inside the scope are kept as they are.
 UPDATE risk_results
-SET excluded_at = clock_timestamp()
-  , excluded_exclusion_id = @exclusion_id
+SET excluded_at = NULL
+  , excluded_exclusion_id = NULL
 WHERE id IN (
   SELECT rr.id
   FROM risk_results rr
-  WHERE rr.project_id = @project_id
-    AND (sqlc.narg(policy_id)::uuid IS NULL OR rr.risk_policy_id = sqlc.narg(policy_id))
-    AND rr.found IS TRUE
-    AND rr.excluded_at IS NULL
-    AND rr.match = @match_value
-    AND (sqlc.narg(rule_id_filter)::text IS NULL OR rr.rule_id = sqlc.narg(rule_id_filter))
-    AND (sqlc.narg(source_filter)::text IS NULL OR rr.source = sqlc.narg(source_filter))
-    AND rr.id > @cursor
-  ORDER BY rr.id
-  LIMIT @batch_limit
-)
-RETURNING id;
-
--- name: ApplyRegexExclusionBatch :many
-UPDATE risk_results
-SET excluded_at = clock_timestamp()
-  , excluded_exclusion_id = @exclusion_id
-WHERE id IN (
-  SELECT rr.id
-  FROM risk_results rr
-  WHERE rr.project_id = @project_id
-    AND (sqlc.narg(policy_id)::uuid IS NULL OR rr.risk_policy_id = sqlc.narg(policy_id))
-    AND rr.found IS TRUE
-    AND rr.excluded_at IS NULL
-    AND rr.match ~ @pattern
-    AND (sqlc.narg(rule_id_filter)::text IS NULL OR rr.rule_id = sqlc.narg(rule_id_filter))
-    AND (sqlc.narg(source_filter)::text IS NULL OR rr.source = sqlc.narg(source_filter))
+  WHERE rr.excluded_exclusion_id = @exclusion_id
+    AND NOT (
+      rr.project_id = @project_id
+      AND (sqlc.narg(policy_id)::uuid IS NULL OR rr.risk_policy_id IS NOT DISTINCT FROM sqlc.narg(policy_id))
+      AND rr.found IS TRUE
+      AND (sqlc.narg(rule_id_filter)::text IS NULL OR rr.rule_id IS NOT DISTINCT FROM sqlc.narg(rule_id_filter))
+      AND (sqlc.narg(source_filter)::text IS NULL OR rr.source = sqlc.narg(source_filter))
+    )
     AND rr.id > @cursor
   ORDER BY rr.id
   LIMIT @batch_limit

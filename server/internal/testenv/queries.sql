@@ -374,6 +374,15 @@ UPDATE user_session_issuers
 SET client_id_metadata_admission_mode = @client_id_metadata_admission_mode
 WHERE id = @id AND project_id = @project_id::uuid AND deleted IS FALSE;
 
+-- name: SetUserSessionIssuerDCRAdmissionMode :exec
+-- Test-only fixture: writes an issuer's dynamic client registration admission
+-- mode as a single-column update, NULL included, for the same reason as the
+-- CIMD fixture above. It matches organization-owned issuers too, which have no
+-- project.
+UPDATE user_session_issuers
+SET dynamic_client_registration_admission_mode = @dynamic_client_registration_admission_mode
+WHERE id = @id AND deleted IS FALSE;
+
 -- name: SetUserSessionIssuerOrganizationID :exec
 -- Test-only fixture: repoints an issuer's organization so tests can observe
 -- what a child row does when its parent's tenancy no longer matches its own.
@@ -565,10 +574,10 @@ RETURNING id;
 -- chat_messages join takes when a finding has no chat message.
 INSERT INTO risk_results (
   id, project_id, organization_id, risk_policy_id, risk_policy_version,
-  chat_content_part_id, source, found, rule_id, description, match, tags
+  chat_content_part_id, source, found, rule_id, description, tags
 ) VALUES (
   @id, @project_id, @organization_id, @risk_policy_id, @risk_policy_version,
-  @chat_content_part_id, @source, TRUE, @rule_id, @description, @match, @tags
+  @chat_content_part_id, @source, TRUE, @rule_id, @description, @tags
 );
 
 -- name: GetPlatformMCPSetupHandoffHashFixture :one
@@ -706,16 +715,9 @@ SET disabled = @disabled,
 WHERE organization_id = @organization_id
   AND key_type = @key_type;
 
--- name: SetOpenRouterAPIKeyHashFixture :exec
--- Test-only fixture: simulates key rotation between an upstream response and CAS.
-UPDATE openrouter_api_keys
-SET key_hash = @key_hash
-WHERE organization_id = @organization_id
-  AND key_type = @key_type;
-
 -- name: GetOpenRouterAPIKeyStateFixture :one
 -- Test-only fixture: observes guarded-mutation state, including soft-deleted rows.
-SELECT key_hash, monthly_credits, disabled, disable_causes, deleted
+SELECT monthly_credits, disabled, disable_causes, deleted
 FROM openrouter_api_keys
 WHERE organization_id = @organization_id
   AND key_type = @key_type;
@@ -888,10 +890,9 @@ VALUES (@project_id, @organization_id, @name, @sources, 1)
 RETURNING id;
 
 -- name: SeedRiskResultFixture :one
--- Test-only fixture: records one open finding against a chat message, with the
--- primary span mirrored into the spans JSONB set.
-INSERT INTO risk_results (project_id, organization_id, risk_policy_id, risk_policy_version, chat_message_id, source, found, rule_id, match, start_pos, end_pos, spans)
-VALUES (@project_id, @organization_id, @risk_policy_id, 1, @chat_message_id, @source, TRUE, @rule_id, @match, @start_pos, @end_pos, sqlc.narg(spans))
+-- Test-only fixture: records one open finding against a chat message.
+INSERT INTO risk_results (project_id, organization_id, risk_policy_id, risk_policy_version, chat_message_id, source, found, rule_id, start_pos, end_pos)
+VALUES (@project_id, @organization_id, @risk_policy_id, 1, @chat_message_id, @source, TRUE, @rule_id, @start_pos, @end_pos)
 RETURNING id;
 
 -- name: GetChatSessionLinkByParentFixture :one
@@ -1099,6 +1100,11 @@ RETURNING id;
 -- name: SetMCPServerVisibilityFixture :exec
 UPDATE mcp_servers SET visibility = @visibility WHERE id = @id AND project_id = @project_id;
 
+-- name: SetMCPServerNameFixture :exec
+-- Test-only fixture: gives an MCP server its own display name, the label a
+-- member sees for it when they connect.
+UPDATE mcp_servers SET name = @name WHERE id = @id AND project_id = @project_id;
+
 -- name: CreateMCPServerCatalogueFixtures :execrows
 INSERT INTO mcp_servers (id, project_id, name, slug, toolset_id, visibility)
 SELECT
@@ -1201,6 +1207,14 @@ WHERE key_hash = @key_hash;
 -- force ties on the first half of its (created_at, id) ordering.
 UPDATE api_keys
 SET created_at = @created_at
+WHERE organization_id = @organization_id
+  AND id = ANY(@ids::uuid[]);
+
+-- name: SetAPIKeysLastAccessedAtFixture :exec
+-- Pins last_accessed_at on an organization's keys so keys.list tests can
+-- place keys on either side of its last_used windows.
+UPDATE api_keys
+SET last_accessed_at = @last_accessed_at
 WHERE organization_id = @organization_id
   AND id = ANY(@ids::uuid[]);
 
@@ -1344,9 +1358,6 @@ UPDATE projects SET deleted_at = now() WHERE id = $1;
 
 -- name: DisableAttachmentSourceRefreshFixture :execrows
 UPDATE remote_sessions SET auto_refresh = false WHERE id = $1;
-
--- name: DisableAttachmentRefreshFeatureFixture :execrows
-UPDATE organization_features SET deleted_at = now() WHERE organization_id = $1 AND feature_name = 'remote_session_auto_refresh';
 
 -- name: SetAttachmentSourceIdentityFixture :execrows
 UPDATE remote_sessions SET upstream_email = $2, upstream_display_name = $3, identity_source = $4
@@ -2539,6 +2550,10 @@ SET created_at = @created_at, last_used_at = sqlc.narg('last_used_at'),
 FROM remote_session_clients c
 WHERE s.id = @id AND c.id = s.remote_session_client_id AND c.organization_id = @organization_id;
 
+-- name: SetLegacySessionClientFixture :exec
+-- Models a session written before client and issuer scope were checked together.
+UPDATE user_sessions SET user_session_client_id = @user_session_client_id WHERE id = @id;
+
 -- name: SetGatewaySessionListFixture :exec
 -- Test fixture for endpoint, ordering, and expiry boundaries.
 UPDATE user_sessions
@@ -2845,6 +2860,15 @@ SET url = @url, display_name = @display_name, enabled = @enabled,
     deleted_at = sqlc.narg('deleted_at')
 WHERE id = @id;
 
+-- Records a document check result and staff authorship, which no seed writes.
+-- name: SetDocumentCheckFixture :exec
+UPDATE ai_product_cimd_documents
+SET verified_at = sqlc.narg('verified_at'),
+    verification_error = sqlc.narg('verification_error'),
+    created_by = sqlc.narg('created_by'),
+    updated_by = sqlc.narg('updated_by')
+WHERE id = @id;
+
 -- name: SetOrganizationServingStateFixture :exec
 -- Sets the two flags that decide whether an organization's MCP servers are
 -- served at all.
@@ -2852,3 +2876,168 @@ UPDATE organization_metadata
 SET whitelisted = @whitelisted,
     disabled_at = CASE WHEN @disabled::boolean THEN clock_timestamp() ELSE NULL END
 WHERE id = @id;
+
+-- name: ListCimdClientCandidatesFixture :many
+SELECT * FROM cimd_client_candidates ORDER BY url;
+
+-- name: ListCimdClientCandidateSightingsFixture :many
+SELECT s.*, c.url
+FROM cimd_client_candidate_sightings AS s
+JOIN cimd_client_candidates AS c ON c.id = s.candidate_id
+ORDER BY c.url, s.user_session_issuer_id;
+
+-- name: SetCimdClientCandidateStatusFixture :exec
+UPDATE cimd_client_candidates SET status = @status WHERE url = @url;
+
+-- name: InsertCimdClientCandidateFixture :exec
+INSERT INTO cimd_client_candidates (url) VALUES (@url);
+
+-- name: SoftDeleteUserSessionIssuerFixture :exec
+-- Soft-deletes an issuer of any tier by id.
+UPDATE user_session_issuers SET deleted_at = clock_timestamp() WHERE id = @id;
+
+-- name: SetCimdClientCandidateReviewedAtFixture :exec
+UPDATE cimd_client_candidates SET reviewed_at = @reviewed_at WHERE url = @url;
+
+-- name: SetUserSessionClientCIMDFetchedAtFixture :exec
+UPDATE user_session_clients SET client_id_metadata_fetched_at = @fetched_at WHERE id = @id;
+
+-- name: InsertUserSessionForClientFixture :one
+INSERT INTO user_sessions (project_id, organization_id, user_session_issuer_id, user_session_client_id, subject_urn, jti, refresh_expires_at, expires_at, credential_id, created_at, deleted_at)
+SELECT
+  iss.project_id, iss.organization_id, iss.id, cl.id, 'user:fixture', gen_random_uuid()::text,
+  COALESCE(sqlc.narg('refresh_expires_at')::timestamptz, clock_timestamp() + interval '1 day'),
+  COALESCE(sqlc.narg('expires_at')::timestamptz, clock_timestamp() + interval '1 hour'),
+  sqlc.narg('credential_id')::uuid,
+  COALESCE(sqlc.narg('created_at')::timestamptz, clock_timestamp()),
+  sqlc.narg('deleted_at')::timestamptz
+FROM user_session_clients AS cl
+JOIN user_session_issuers AS iss ON iss.id = cl.user_session_issuer_id
+WHERE cl.id = @user_session_client_id
+RETURNING id;
+
+-- name: InstallLegacyPackageFixture :exec
+-- Writes the rows the retired packages feature left behind: a package owned by
+-- publisher_project_id, a public 1.0.0 version that points at
+-- publisher_deployment_id, and an install of that version on
+-- consumer_deployment_id. deleted soft-deletes the package row. Nothing in the
+-- product reads these rows any more; tests use them to prove that.
+WITH package AS (
+  INSERT INTO packages (name, organization_id, project_id, deleted_at)
+  VALUES (
+    @name, @organization_id, @publisher_project_id,
+    CASE WHEN @deleted::boolean THEN clock_timestamp() END
+  )
+  RETURNING id
+),
+version AS (
+  INSERT INTO package_versions (package_id, deployment_id, visibility, major, minor, patch)
+  SELECT package.id, @publisher_deployment_id, 'public', 1, 0, 0
+  FROM package
+  RETURNING id, package_id
+)
+INSERT INTO deployments_packages (deployment_id, package_id, version_id)
+SELECT @consumer_deployment_id, version.package_id, version.id
+FROM version;
+
+-- name: CountLegacyPackageInstallsFixture :one
+-- Counts the package installs recorded on one deployment.
+SELECT COUNT(*)
+FROM deployments_packages
+WHERE deployment_id = @deployment_id;
+
+-- name: InsertHTTPToolDefinitionFixture :exec
+-- A minimal GET tool with an empty object schema.
+INSERT INTO http_tool_definitions (
+  tool_urn, project_id, deployment_id, name, summary, description,
+  server_env_var, http_method, path, schema_version, schema
+) VALUES (
+  @tool_urn, @project_id, @deployment_id, @name, @name, @name,
+  'FIXTURE_SERVER_URL', 'GET', '/' || @name, '3.0.0', '{"type":"object"}'::jsonb
+);
+
+-- name: InsertDeploymentWithStatusFixture :exec
+-- Test-only fixture: creates a deployment whose only status row is @status,
+-- such as a failed deployment that never completed.
+WITH created AS (
+  INSERT INTO deployments (id, user_id, project_id, organization_id, idempotency_key)
+  VALUES (@id, @user_id, @project_id, @organization_id, @idempotency_key)
+  RETURNING id
+)
+INSERT INTO deployment_statuses (deployment_id, status)
+SELECT id, @status FROM created;
+
+-- name: SoftDeleteFunctionToolDefinitionFixture :exec
+UPDATE function_tool_definitions
+SET deleted_at = clock_timestamp()
+WHERE project_id = @project_id
+  AND deployment_id = @deployment_id
+  AND tool_urn = @tool_urn;
+
+-- name: SetHTTPToolDefinitionHintsFixture :exec
+UPDATE http_tool_definitions
+SET read_only_hint = sqlc.narg(read_only_hint),
+    destructive_hint = sqlc.narg(destructive_hint),
+    idempotent_hint = sqlc.narg(idempotent_hint),
+    open_world_hint = sqlc.narg(open_world_hint)
+WHERE deployment_id = @deployment_id
+  AND tool_urn = @tool_urn;
+
+-- name: SetFunctionToolDefinitionHintsFixture :exec
+UPDATE function_tool_definitions
+SET read_only_hint = sqlc.narg(read_only_hint),
+    destructive_hint = sqlc.narg(destructive_hint),
+    idempotent_hint = sqlc.narg(idempotent_hint),
+    open_world_hint = sqlc.narg(open_world_hint)
+WHERE deployment_id = @deployment_id
+  AND tool_urn = @tool_urn;
+
+-- name: SetAIIntegrationPlatformKeyFixture :exec
+-- Leaves a config row as a key saved under the platform key alone sits:
+-- a platform-key copy and no organization-key copy.
+-- orgencryption:unfenced test fixture.
+UPDATE ai_integration_configs
+SET api_key_encrypted = @api_key_encrypted,
+    api_key_org_encrypted = NULL
+WHERE id = @id;
+
+-- name: GetAIIntegrationKeyCopiesFixture :one
+SELECT api_key_encrypted, api_key_org_encrypted
+FROM ai_integration_configs
+WHERE id = @id;
+
+-- name: ListAIIntegrationSyncsFixture :many
+-- Reads every sync row of a config, deleted or not.
+SELECT *
+FROM ai_integration_syncs
+WHERE ai_integration_config_id = @ai_integration_config_id
+ORDER BY schedule;
+
+-- name: SetUserSessionClientProjectFixture :exec
+-- Test fixture: build legacy placements that normal registration cannot create.
+UPDATE user_session_clients
+SET project_id = @project_id::uuid
+WHERE id = @id::uuid;
+
+-- name: LockAgentsTableFixture :exec
+-- Blocks every read of agents until the caller's transaction ends, so a test
+-- can change other state while a request waits on an agent lookup.
+LOCK TABLE agents IN ACCESS EXCLUSIVE MODE;
+
+-- name: LockNetworkIngressesTableFixture :exec
+-- Blocks every read of network_ingresses until the caller's transaction ends,
+-- so a test can change other state while a request waits on a live private
+-- ingress authority lookup.
+LOCK TABLE network_ingresses IN ACCESS EXCLUSIVE MODE;
+
+-- name: SetOrganizationAccountTypeFixture :exec
+-- Test-only fixture: puts an existing organization on the given plan.
+UPDATE organization_metadata
+SET gram_account_type = @gram_account_type,
+    updated_at = clock_timestamp()
+WHERE id = @organization_id;
+
+-- name: LockOrganizationMetadataTableFixture :exec
+-- Blocks every read of organization_metadata until the caller's transaction
+-- ends, so a test can fail a request while it waits on an organization lookup.
+LOCK TABLE organization_metadata IN ACCESS EXCLUSIVE MODE;

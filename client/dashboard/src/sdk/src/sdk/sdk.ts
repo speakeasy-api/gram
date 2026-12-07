@@ -27,6 +27,7 @@ import { Dashboards } from "./dashboards.js";
 import { DataExports } from "./dataexports.js";
 import { Deployments } from "./deployments.js";
 import { DeviceIntegrations } from "./deviceintegrations.js";
+import { DeviceProfiles } from "./deviceprofiles.js";
 import { Domains } from "./domains.js";
 import { Environments } from "./environments.js";
 import { External } from "./external.js";
@@ -39,7 +40,6 @@ import { Hooks } from "./hooks.js";
 import { HooksServerNames } from "./hooksservernames.js";
 import { Identity } from "./identity.js";
 import { IdentityProviderConnections } from "./identityproviderconnections.js";
-import { Integrations } from "./integrations.js";
 import { IntentPolicies } from "./intentpolicies.js";
 import { InternalSessionIssuers } from "./internalsessionissuers.js";
 import { JsonWebKeySets } from "./jsonwebkeysets.js";
@@ -54,7 +54,6 @@ import { McpMetadata } from "./mcpmetadata.js";
 import { McpRegistries } from "./mcpregistries.js";
 import { McpServers } from "./mcpservers.js";
 import { MetaMcp } from "./metamcp.js";
-import { ModelKeys } from "./modelkeys.js";
 import { NetworkIngress } from "./networkingress.js";
 import { OktaResourceConnections } from "./oktaresourceconnections.js";
 import { OktaServerSuggestions } from "./oktaserversuggestions.js";
@@ -66,7 +65,6 @@ import { Organizations } from "./organizations.js";
 import { OrganizationUserSessionIssuers } from "./organizationusersessionissuers.js";
 import { OrgEncryption } from "./orgencryption.js";
 import { Otel } from "./otel.js";
-import { Packages } from "./packages.js";
 import { PlatformKillswitches } from "./platformkillswitches.js";
 import { PlatformMcp } from "./platformmcp.js";
 import { Plugins } from "./plugins.js";
@@ -231,6 +229,11 @@ export class Gram extends ClientSDK {
     return (this._deviceIntegrations ??= new DeviceIntegrations(this._options));
   }
 
+  private _deviceProfiles?: DeviceProfiles;
+  get deviceProfiles(): DeviceProfiles {
+    return (this._deviceProfiles ??= new DeviceProfiles(this._options));
+  }
+
   private _domains?: Domains;
   get domains(): Domains {
     return (this._domains ??= new Domains(this._options));
@@ -287,11 +290,6 @@ export class Gram extends ClientSDK {
   get identityProviderConnections(): IdentityProviderConnections {
     return (this._identityProviderConnections ??=
       new IdentityProviderConnections(this._options));
-  }
-
-  private _integrations?: Integrations;
-  get integrations(): Integrations {
-    return (this._integrations ??= new Integrations(this._options));
   }
 
   private _intentPolicies?: IntentPolicies;
@@ -368,11 +366,6 @@ export class Gram extends ClientSDK {
     return (this._metaMcp ??= new MetaMcp(this._options));
   }
 
-  private _modelKeys?: ModelKeys;
-  get modelKeys(): ModelKeys {
-    return (this._modelKeys ??= new ModelKeys(this._options));
-  }
-
   private _networkIngress?: NetworkIngress;
   get networkIngress(): NetworkIngress {
     return (this._networkIngress ??= new NetworkIngress(this._options));
@@ -430,11 +423,6 @@ export class Gram extends ClientSDK {
   private _organizations?: Organizations;
   get organizations(): Organizations {
     return (this._organizations ??= new Organizations(this._options));
-  }
-
-  private _packages?: Packages;
-  get packages(): Packages {
-    return (this._packages ??= new Packages(this._options));
   }
 
   private _platformKillswitches?: PlatformKillswitches;

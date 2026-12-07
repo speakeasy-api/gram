@@ -2,6 +2,7 @@
 -- tenant-pinned foreign keys are integrity controls, not authorization bounds.
 
 -- Resolve the active OTEL destination for one project data source.
+-- Disabled organizations and deleted projects resolve to no destination.
 -- name: GetActiveOtelRouteDestination :one
 SELECT
   destination.endpoint_url,
@@ -9,6 +10,11 @@ SELECT
   COALESCE(destination.sensitive_data, 'exclude') = 'include' AS include_sensitive_data,
   COALESCE(settings.min_severity, @default_min_severity::text)::text AS min_severity
 FROM data_export_routes AS route
+JOIN projects AS project
+  ON project.id = route.project_id
+ AND project.organization_id = route.organization_id
+JOIN organization_metadata AS org
+  ON org.id = route.organization_id
 JOIN otel_destinations AS destination
   ON destination.organization_id = route.organization_id
  AND destination.project_id = route.project_id
@@ -23,7 +29,23 @@ WHERE route.organization_id = @organization_id
   AND route.enabled IS TRUE
   AND route.deleted IS FALSE
   AND route.otel_destination_id IS NOT NULL
+  AND project.deleted IS FALSE
+  AND org.disabled_at IS NULL
   AND destination.deleted IS FALSE;
+
+-- Verify that an organization is active and its project is not deleted before
+-- reusing a cached relay destination.
+-- name: IsDataExportProjectActive :one
+SELECT EXISTS (
+  SELECT 1
+  FROM projects AS project
+  JOIN organization_metadata AS org
+    ON org.id = project.organization_id
+  WHERE project.id = @project_id
+    AND project.organization_id = @organization_id
+    AND project.deleted IS FALSE
+    AND org.disabled_at IS NULL
+);
 
 -- List active destinations in stable creation order for the management API.
 -- name: ListOtelDestinations :many
@@ -201,13 +223,21 @@ WHERE organization_id = @organization_id
 FOR UPDATE;
 
 -- Read one live route without locking it, for a test send that waits on the network.
+-- Disabled organizations and deleted projects resolve to no route.
 -- name: GetDataExportRoute :one
-SELECT *
-FROM data_export_routes
-WHERE organization_id = @organization_id
-  AND project_id = @project_id
-  AND id = @id
-  AND deleted IS FALSE;
+SELECT route.*
+FROM data_export_routes AS route
+JOIN projects AS project
+  ON project.id = route.project_id
+ AND project.organization_id = route.organization_id
+JOIN organization_metadata AS org
+  ON org.id = route.organization_id
+WHERE route.organization_id = @organization_id
+  AND route.project_id = @project_id
+  AND route.id = @id
+  AND route.deleted IS FALSE
+  AND project.deleted IS FALSE
+  AND org.disabled_at IS NULL;
 
 -- Create a route with a nullable OTEL destination. The partial unique index
 -- atomically enforces one non-deleted route per project and data source.

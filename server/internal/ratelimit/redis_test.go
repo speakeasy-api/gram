@@ -139,3 +139,24 @@ func TestRedisStoreAllowNChargesBatch(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, res.Allowed, "only 2 tokens remain, cannot charge 8")
 }
+
+func TestRedisStorePeekDoesNotConsumeTokens(t *testing.T) {
+	t.Parallel()
+
+	limiter := New(newRedisStore(t), redisTestNamespace(t), Rate{Tokens: 1, Interval: time.Hour, Burst: 1})
+
+	peeked, err := limiter.Peek(t.Context(), "k")
+	require.NoError(t, err)
+	require.True(t, peeked.Allowed)
+	require.Equal(t, 1, peeked.Remaining)
+
+	allowed, err := limiter.Allow(t.Context(), "k")
+	require.NoError(t, err)
+	require.True(t, allowed.Allowed)
+	require.Equal(t, 0, allowed.Remaining)
+
+	exhausted, err := limiter.Peek(t.Context(), "k")
+	require.NoError(t, err)
+	require.False(t, exhausted.Allowed)
+	require.Equal(t, 0, exhausted.Remaining)
+}

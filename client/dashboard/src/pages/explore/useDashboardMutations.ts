@@ -15,8 +15,8 @@ import { useUpdateDashboardMutation } from "@gram/client/react-query/updateDashb
 import { invalidateAllWidget } from "@gram/client/react-query/widget.js";
 import { invalidateAllWidgets } from "@gram/client/react-query/widgets.js";
 import { useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
 import type { Details } from "./WidgetDialogs";
+import { handleError } from "@/lib/errors";
 
 /**
  * Every write the Explore page makes to dashboards, with the lists refreshed
@@ -56,7 +56,7 @@ export function useDashboardMutations(): {
     ]);
   };
   const fail = (action: string) => (error: Error) =>
-    toast.error(`Could not ${action} the dashboard: ${error.message}`);
+    handleError(error, { title: `Could not ${action} the dashboard` });
 
   const createMutation = useCreateDashboardMutation({
     onError: fail("create"),

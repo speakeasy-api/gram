@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"reflect"
 	"slices"
 	"strings"
@@ -161,10 +162,10 @@ var supportedMSTeamsEventTypes = []string{
 func msteamsIngest(body []byte, _ http.Header) (*WebhookIngest, error) {
 	var activity msteamsActivity
 	if err := json.Unmarshal(body, &activity); err != nil {
-		return nil, fmt.Errorf("decode msteams activity: %w", err)
+		return nil, fmt.Errorf("%w: decode msteams activity: %w", ErrBadRequest, err)
 	}
 	if activity.Type == "" {
-		return nil, fmt.Errorf("decode msteams activity: missing type")
+		return nil, fmt.Errorf("%w: decode msteams activity: missing type", ErrBadRequest)
 	}
 
 	tenantID := activity.Conversation.TenantID
@@ -243,6 +244,21 @@ type botFrameworkAuthenticator struct {
 	// Teams retries failed deliveries, so a metadata endpoint blip would
 	// otherwise self-amplify.
 	retryAfter time.Time
+
+	// now returns the current wall-clock time for token expiry and backoff
+	// checks, allowing deterministic clocks in tests.
+	now func() time.Time
+}
+
+type msteamsAuthenticatorContextKey struct{}
+
+func withMSTeamsAuthenticator(ctx context.Context, auth *botFrameworkAuthenticator) context.Context {
+	return context.WithValue(ctx, msteamsAuthenticatorContextKey{}, auth)
+}
+
+func msteamsAuthenticatorFromContext(ctx context.Context) *botFrameworkAuthenticator {
+	auth, _ := ctx.Value(msteamsAuthenticatorContextKey{}).(*botFrameworkAuthenticator)
+	return auth
 }
 
 func newBotFrameworkAuthenticator(metadataURL, issuer string) *botFrameworkAuthenticator {
@@ -258,7 +274,15 @@ func newBotFrameworkAuthenticator(metadataURL, issuer string) *botFrameworkAuthe
 		mu:         sync.Mutex{},
 		keySet:     nil,
 		retryAfter: time.Time{},
+		now:        time.Now,
 	}
+}
+
+func (b *botFrameworkAuthenticator) currentTime() time.Time {
+	if b.now != nil {
+		return b.now()
+	}
+	return time.Now()
 }
 
 func (b *botFrameworkAuthenticator) remoteKeySet() (oidc.KeySet, error) {
@@ -268,7 +292,7 @@ func (b *botFrameworkAuthenticator) remoteKeySet() (oidc.KeySet, error) {
 	if cached != nil {
 		return cached, nil
 	}
-	if time.Now().Before(retryAfter) {
+	if b.currentTime().Before(retryAfter) {
 		return nil, fmt.Errorf("openid metadata unavailable, retrying later")
 	}
 
@@ -285,7 +309,7 @@ func (b *botFrameworkAuthenticator) remoteKeySet() (oidc.KeySet, error) {
 		if cached != nil {
 			return cached, nil
 		}
-		if time.Now().Before(retryAfter) {
+		if b.currentTime().Before(retryAfter) {
 			return nil, fmt.Errorf("openid metadata unavailable, retrying later")
 		}
 
@@ -293,7 +317,7 @@ func (b *botFrameworkAuthenticator) remoteKeySet() (oidc.KeySet, error) {
 		jwksURI, err := b.fetchJWKSURI(client)
 		if err != nil {
 			b.mu.Lock()
-			b.retryAfter = time.Now().Add(30 * time.Second)
+			b.retryAfter = b.currentTime().Add(30 * time.Second)
 			b.mu.Unlock()
 			return nil, err
 		}
@@ -368,10 +392,14 @@ func (b *botFrameworkAuthenticator) authenticate(ctx context.Context, body []byt
 	verifier := oidc.NewVerifier(b.issuer, keySet, &oidc.Config{ //nolint:exhaustruct_v5 // third-party struct; remaining fields keep default verification behavior
 		ClientID:             appID,
 		SupportedSigningAlgs: []string{"RS256"},
+		Now:                  b.currentTime,
 	})
 	token, err := verifier.Verify(ctx, rawToken)
 	if err != nil {
 		return fmt.Errorf("verify bot framework token: %w", err)
+	}
+	if len(token.Audience) != 1 || token.Audience[0] != appID {
+		return fmt.Errorf("bot framework token audience must equal bot app id")
 	}
 
 	// Bot Framework binds the token to the connector endpoint the activity
@@ -386,8 +414,9 @@ func (b *botFrameworkAuthenticator) authenticate(ctx context.Context, body []byt
 	if err := token.Claims(&claims); err != nil {
 		return fmt.Errorf("decode bot framework token claims: %w", err)
 	}
-	if claims.ServiceURL == "" {
-		return fmt.Errorf("bot framework token missing serviceurl claim")
+	claimServiceURL := strings.TrimRight(claims.ServiceURL, "/")
+	if err := validateBotFrameworkServiceURL(claimServiceURL); err != nil {
+		return fmt.Errorf("bot framework token serviceurl claim: %w", err)
 	}
 
 	var activity struct {
@@ -396,10 +425,25 @@ func (b *botFrameworkAuthenticator) authenticate(ctx context.Context, body []byt
 	if err := json.Unmarshal(body, &activity); err != nil {
 		return fmt.Errorf("decode msteams activity: %w", err)
 	}
-	if strings.TrimRight(claims.ServiceURL, "/") != strings.TrimRight(activity.ServiceURL, "/") {
+	activityServiceURL := strings.TrimRight(activity.ServiceURL, "/")
+	if activityServiceURL == "" || claimServiceURL != activityServiceURL {
 		return fmt.Errorf("activity serviceUrl does not match token serviceurl claim")
 	}
 
+	return nil
+}
+
+func validateBotFrameworkServiceURL(raw string) error {
+	if raw == "" {
+		return fmt.Errorf("missing serviceurl claim")
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("parse serviceurl: %w", err)
+	}
+	if parsed.Scheme != "https" || parsed.Host == "" {
+		return fmt.Errorf("serviceurl must be an https URL")
+	}
 	return nil
 }
 
@@ -428,7 +472,11 @@ func newMSTeamsDefinition() Definition {
 			if appID == "" {
 				return fmt.Errorf("missing %s", msteamsAppIDEnv)
 			}
-			return authenticator.authenticate(ctx, body, headers, appID)
+			activeAuth := authenticator
+			if override := msteamsAuthenticatorFromContext(ctx); override != nil {
+				activeAuth = override
+			}
+			return activeAuth.authenticate(ctx, body, headers, appID)
 		},
 		SupportedEventTypes: supportedMSTeamsEventTypes,
 		Handshake:           nil,

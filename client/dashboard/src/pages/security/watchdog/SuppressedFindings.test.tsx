@@ -9,6 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import { format } from "date-fns/format";
+import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getRuleTitleFallback } from "../risk-utils";
@@ -17,6 +18,11 @@ import { SuppressedFindings } from "./SuppressedFindings";
 
 const restore = vi.fn((_ids: string[]) => Promise.resolve(true));
 const openChat = vi.fn();
+
+// Restore is gated on org:admin; these tests exercise an admin.
+vi.mock("@/components/require-scope", () => ({
+  RequireScope: ({ children }: { children: ReactNode }) => <>{children}</>,
+}));
 
 // The shared chat sheet is a whole transcript UI behind the SDK provider;
 // this section's contract with it is just "open this chat id".

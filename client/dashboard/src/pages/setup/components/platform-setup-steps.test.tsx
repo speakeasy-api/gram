@@ -14,6 +14,15 @@ import { PlatformSetupStepBody } from "./platform-setup-steps";
 
 const mocks = vi.hoisted(() => ({
   pluginName: "example-observability" as string | undefined,
+  idleKeyRevocationDryRun: "disabled",
+}));
+vi.mock("@/hooks/useFeatureFlag", () => ({
+  useFeatureFlag: (flag: string) => ({
+    status:
+      flag === "idle-api-key-revocation-dry-run"
+        ? mocks.idleKeyRevocationDryRun
+        : "disabled",
+  }),
 }));
 vi.mock("@gram/client/react-query/publishStatus", () => ({
   usePublishStatus: () => ({
@@ -62,6 +71,7 @@ beforeEach(() => {
   writeText.mockReset().mockResolvedValue(undefined);
   retry.mockReset();
   mocks.pluginName = "example-observability";
+  mocks.idleKeyRevocationDryRun = "disabled";
   Object.defineProperty(navigator, "clipboard", {
     configurable: true,
     value: { writeText },
@@ -216,6 +226,25 @@ describe("inline setup identifiers", () => {
       expect(screen.queryByRole("button", { name: /Copy/ })).toBeNull();
       expect(container.querySelector("pre")).toBeNull();
       expect(container.querySelector("code")?.textContent).toBe(pluginName);
+    },
+  );
+});
+
+describe("idle API key revocation notice", () => {
+  const notice =
+    "Unused keys are revoked after 30 days. On the free plan, a key is also revoked once it goes 30 days without use.";
+
+  it.each([
+    ["disabled", "EXAMPLE_GENERATED_KEY", true],
+    ["missing", "EXAMPLE_GENERATED_KEY", true],
+    ["disabled", undefined, false],
+    ["enabled", "EXAMPLE_GENERATED_KEY", false],
+  ])(
+    "with the dry-run switch %s and key %s, shows the notice: %s",
+    (status, apiKey, shown) => {
+      mocks.idleKeyRevocationDryRun = status;
+      render(body({ apiKey }));
+      expect(screen.queryAllByText(notice)).toHaveLength(shown ? 1 : 0);
     },
   );
 });

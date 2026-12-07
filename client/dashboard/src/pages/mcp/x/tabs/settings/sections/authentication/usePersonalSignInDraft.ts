@@ -29,7 +29,6 @@ import {
   type ClientType,
   dynamicClientRegistrationAvailability,
   narrowTokenEndpointAuthMethod,
-  parseScopes,
 } from "./issuerFormUtils";
 import { useSignInChoices } from "./useSignInChoices";
 
@@ -98,8 +97,13 @@ type PersonalSignInFieldsState = {
   setClientSecret: (value: string) => void;
   authMethod: AuthMethod;
   setAuthMethod: (value: AuthMethod) => void;
-  scope: string;
-  setScope: (value: string) => void;
+  scope: string[];
+  setScope: (value: string[]) => void;
+  /** What the authorization server advertises, to pick scopes from. */
+  scopeOptions: string[];
+  /** The client ID is still the starting one's, so its secret is copied. */
+  sameRegistration: boolean;
+  problemInClientSettings: boolean;
   audience: string;
   setAudience: (value: string) => void;
 };
@@ -126,7 +130,7 @@ export function usePersonalSignInDraft({
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
   const [authMethod, setAuthMethod] = useState<AuthMethod>("");
-  const [scope, setScope] = useState("");
+  const [scope, setScope] = useState<string[]>([]);
   const [audience, setAudience] = useState("");
 
   const signIns = useSignInChoices(
@@ -143,11 +147,11 @@ export function usePersonalSignInDraft({
   );
   // Only the administrator's own pick: one that left the list is never
   // swapped for another.
-  const starting =
+  const startingChoice =
     source === "existing"
       ? templates.find((choice) => choice.registration.id === templateId)
-          ?.registration
       : undefined;
+  const starting = startingChoice?.registration;
   const startsFromDocument = !!starting?.clientIdMetadataUri;
 
   // Until someone picks one, the authorization server is the one the MCP
@@ -213,7 +217,7 @@ export function usePersonalSignInDraft({
     setClientId("");
     setClientSecret("");
     setAuthMethod("");
-    setScope("");
+    setScope([]);
     setAudience("");
   };
 
@@ -228,7 +232,7 @@ export function usePersonalSignInDraft({
     setAuthMethod(
       copyableAuthMethod(registration.tokenEndpointAuthMethod) ?? "",
     );
-    setScope(registration.scope?.join(", ") ?? "");
+    setScope(registration.scope ?? []);
     setAudience(registration.audience ?? "");
   };
 
@@ -238,10 +242,14 @@ export function usePersonalSignInDraft({
     !!starting && !startsFromDocument && clientId.trim() === starting.clientId;
 
   let problem: string | null = null;
+  // Whether the problem is in a field "New from existing" can tuck away.
+  let problemInClientSettings = false;
   if (source === "existing") {
     if (!starting) problem = "Choose the sign-in to start from.";
-    else if (!startsFromDocument && !clientId.trim())
+    else if (!startsFromDocument && !clientId.trim()) {
       problem = "Enter the client ID.";
+      problemInClientSettings = true;
+    }
   } else if (!issuer && !pendingIssuer) {
     problem =
       !issuerId && detection.isFetching
@@ -265,6 +273,7 @@ export function usePersonalSignInDraft({
     !sameRegistration
   ) {
     problem = "Enter the client secret, or choose an auth method without one.";
+    problemInClientSettings = source === "existing";
   }
 
   const signature = JSON.stringify([
@@ -284,9 +293,8 @@ export function usePersonalSignInDraft({
   ]);
 
   const create = async (): Promise<RemoteSessionClient> => {
-    const parsedScopes = parseScopes(scope);
     const overrides = {
-      scope: parsedScopes.length > 0 ? parsedScopes : undefined,
+      scope: scope.length > 0 ? scope : undefined,
       audience: audience.trim() || undefined,
     };
     if (source === "existing") {
@@ -345,7 +353,7 @@ export function usePersonalSignInDraft({
       const registered = await proxyRegisterUpstreamClient(authedFetch, {
         registrationEndpoint: target.registrationEndpoint ?? "",
         // RFC 7591 §2: scope is a space-separated string at registration.
-        scope: parsedScopes.length > 0 ? parsedScopes.join(" ") : undefined,
+        scope: scope.length > 0 ? scope.join(" ") : undefined,
         tokenEndpointAuthMethod: authMethod || undefined,
         tunneledMcpServerId: target.tunneledMcpServerId,
         projectSlug,
@@ -461,6 +469,12 @@ export function usePersonalSignInDraft({
       setAuthMethod,
       scope,
       setScope,
+      sameRegistration,
+      problemInClientSettings,
+      scopeOptions:
+        (source === "existing"
+          ? startingChoice?.issuer?.scopesSupported
+          : (issuer?.scopesSupported ?? pendingIssuer?.scopesSupported)) ?? [],
       audience,
       setAudience,
     },

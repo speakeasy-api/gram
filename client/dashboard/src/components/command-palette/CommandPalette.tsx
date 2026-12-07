@@ -32,7 +32,7 @@ import {
 } from "./performance";
 import { prefilter, rank } from "./ranker";
 import { useRecentsUserId } from "./recentlyVisited";
-import { useAssistantsAvailable } from "@/hooks/useAssistantsAvailability";
+import { useProjectAssistantAvailable } from "@/hooks/useAssistantsAvailability";
 
 // Speakeasy brand spectrum — the same brand-language gradient the Project
 // Assistant uses. Rendered as a thin hairline at the top of the palette so the
@@ -293,7 +293,7 @@ export function CommandPalette(): JSX.Element {
   // Project Assistant and resource search are project-scoped. At the org level
   // (no project in the URL) the palette still works for navigating org pages.
   const inProject = Boolean(projectSlug);
-  const assistantsAvailable = useAssistantsAvailable();
+  const assistantsAvailable = useProjectAssistantAvailable();
   const canAskAssistant =
     inProject &&
     assistantsAvailable &&

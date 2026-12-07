@@ -355,6 +355,45 @@ func TestGeminiSyncContinuesVersionOneDailyCursorThroughNow(t *testing.T) {
 	})
 }
 
+func TestGeminiSyncStopsDownloadsWhenTurnedOff(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 11, 12, 17, 0, 0, 0, time.UTC)
+	cfg := geminiTestConfig()
+	cfg.LastCursor = geminiTestCursor(t, geminiExportCursor{Version: geminiCursorVersion, Through: now.Add(-2 * time.Hour), Start: now.Add(-2 * time.Hour), End: now.Add(-time.Hour), ExportID: "export-1"})
+	client := &geminiFakeClient{export: completedGeminiExport("export-1")}
+	svc := geminiTestImporter(client, func(context.Context, Config, []geminiExportFile) error {
+		t.Fatal("must not import after the import is turned off")
+		return nil
+	})
+
+	// The gate turns off once the first artifact is downloaded.
+	gate := func(context.Context) bool { return client.downloads == 0 }
+	_, err := svc.SyncGeminiWhile(t.Context(), cfg, now, gate)
+	require.ErrorIs(t, err, ErrGeminiImportStopped)
+	require.Equal(t, 1, client.downloads, "no download starts after the import is turned off")
+	require.Zero(t, client.deletes, "the export is kept so the next allowed run resumes it")
+}
+
+func TestGeminiSyncKeepsProgressButStartsNoExportWhenTurnedOff(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 11, 12, 17, 0, 0, 0, time.UTC)
+	cfg := geminiTestConfig()
+	cfg.LastCursor = geminiTestCursor(t, geminiExportCursor{Version: geminiCursorVersion, Through: now.Add(-3 * time.Hour), Start: now.Add(-3 * time.Hour), End: now.Add(-2 * time.Hour), ExportID: "export-1"})
+	client := &geminiFakeClient{export: completedGeminiExport("export-1")}
+	svc := geminiTestImporter(client, func(context.Context, Config, []geminiExportFile) error { return nil })
+
+	// Downloads finish, then the gate turns off before the follow-up export.
+	files := len(client.export.Files)
+	gate := func(context.Context) bool { return client.downloads < files }
+	result, err := svc.SyncGeminiWhile(t.Context(), cfg, now, gate)
+	require.NoError(t, err)
+	require.Zero(t, client.creates, "no follow-up export starts after the import is turned off")
+	require.False(t, result.Pending, "nothing is pending, so no quick recheck is scheduled")
+	cursor := decodeGeminiTestCursor(t, result.Cursor)
+	require.Equal(t, now.Add(-2*time.Hour), cursor.Through, "the imported window is kept")
+	require.Empty(t, cursor.ExportID, "the next allowed run starts the next window")
+}
+
 func TestGeminiSyncRecoversExpiredExportForSameWindow(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 10, 20, 15, 0, 0, 0, time.UTC)

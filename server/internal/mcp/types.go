@@ -87,6 +87,7 @@ func (m *McpInputs) toInternal() *mcpInputs {
 		organizationID:   "",
 		toolset:          m.Toolset,
 		environment:      m.Environment,
+		environmentID:    uuid.Nil,
 		mcpEnvVariables:  m.McpEnvVariables,
 		oauthTokenInputs: oauthInputs,
 		authenticated:    m.Authenticated,

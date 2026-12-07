@@ -1,6 +1,10 @@
 package agent_test
 
 import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -379,6 +383,33 @@ func TestUpsertAiScanTargetRefusesToGrowTheServedSetPastWhatAgentsAccept(t *test
 	_, err := ti.service.UpsertAiScanTarget(ctx, chatgptDesktopPayload())
 	requireAiScanErrorCode(t, err, oops.CodeBadRequest)
 
+	// Simulate an organization that filled the last slot before the new
+	// default existed. Polling must keep its targets and defer OpenWhispr.
+	legacy := aitargets.ZeroTarget()
+	legacy.ID = "legacy-target"
+	legacy.DisplayName = "Legacy target"
+	legacy.Category = aitargets.CategoryHarness
+	legacy.Signatures.Binaries = []string{"legacy"}
+	_, err = queries.UpsertAIScanTarget(ctx, aitargets.UpsertParams(ti.orgID, legacy))
+	require.NoError(t, err)
+	poll, err := ti.service.GetPlugins(ctx, &gen.GetPluginsPayload{Email: new("developer@example.com")})
+	require.NoError(t, err)
+	ids := servedTargetIDs(t, aiScanEnvelope(t, poll))
+	require.Len(t, ids, aitargets.MaxTargets)
+	require.Contains(t, ids, legacy.ID)
+	require.NotContains(t, ids, aitargets.OpenWhisprID)
+
+	edit := chatgptDesktopPayload()
+	edit.ID = legacy.ID
+	edit.DisplayName = "Edited legacy target"
+	_, err = ti.service.UpsertAiScanTarget(ctx, edit)
+	require.NoError(t, err, "a deferred default must not block editing an existing target")
+	_, err = ti.service.DeleteAiScanTarget(ctx, &gen.DeleteAiScanTargetPayload{SessionToken: nil, ID: legacy.ID})
+	require.NoError(t, err)
+	poll, err = ti.service.GetPlugins(ctx, &gen.GetPluginsPayload{Email: new("developer@example.com")})
+	require.NoError(t, err)
+	require.Contains(t, servedTargetIDs(t, aiScanEnvelope(t, poll)), aitargets.OpenWhisprID)
+
 	// Leaving the inventory is the only thing that frees a slot: everything
 	// in it is served, so deleting one of the organization's own targets is
 	// what makes room for another.
@@ -386,6 +417,122 @@ func TestUpsertAiScanTargetRefusesToGrowTheServedSetPastWhatAgentsAccept(t *test
 	require.NoError(t, err)
 	_, err = ti.service.UpsertAiScanTarget(ctx, chatgptDesktopPayload())
 	require.NoError(t, err, "deleting a target frees a slot")
+}
+
+func TestExistingCustomOpenWhisprStaysSeparateFromStock(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestAgentService(t)
+	ctx = authztest.WithExactGrants(t, ctx, authz.NewGrant(authz.ScopeOrgAdmin, ti.orgID))
+	payload := chatgptDesktopPayload()
+	payload.ID = aitargets.OpenWhisprID
+	payload.DisplayName = "OpenWhispr Custom"
+	payload.Signatures.Binaries = []string{}
+	payload.Signatures.ConfigDirs = []string{"/Applications/CustomDictation.app"}
+	_, err := ti.service.UpsertAiScanTarget(ctx, payload)
+	requireAiScanErrorCode(t, err, oops.CodeBadRequest, "the stock definition remains read-only")
+
+	// The dashboard previously derived this ID for OpenWhispr Desktop.
+	const legacyID = "openwhispr-desktop"
+	payload.ID = legacyID
+	created, err := ti.service.UpsertAiScanTarget(ctx, payload)
+	require.NoError(t, err)
+	require.Equal(t, payload.Signatures.ConfigDirs, created.Target.Signatures.ConfigDirs)
+	poll, err := ti.service.GetPlugins(ctx, &gen.GetPluginsPayload{Email: new("developer@example.com")})
+	require.NoError(t, err)
+	ids := servedTargetIDs(t, aiScanEnvelope(t, poll))
+	require.Contains(t, ids, legacyID)
+	require.Contains(t, ids, aitargets.OpenWhisprID)
+
+	payload.Signatures.ConfigDirs = []string{"/Applications/UpdatedDictation.app"}
+	updated, err := ti.service.UpsertAiScanTarget(ctx, payload)
+	require.NoError(t, err)
+	require.Equal(t, payload.Signatures.ConfigDirs, updated.Target.Signatures.ConfigDirs)
+	_, err = ti.service.DeleteAiScanTarget(ctx, &gen.DeleteAiScanTargetPayload{SessionToken: nil, ID: legacyID})
+	require.NoError(t, err)
+	list, err := aitargets.LoadOrganizationList(ctx, repo.New(ti.conn), ti.orgID, aivendors.CompiledSnapshot())
+	require.NoError(t, err)
+	_, known := list.Snapshot.ByID(legacyID)
+	require.False(t, known, "historical matches for the deleted ID must not resolve as stock OpenWhispr")
+	stock, known := list.Snapshot.ByID(aitargets.OpenWhisprID)
+	require.True(t, known)
+	require.Equal(t, []string{"/Applications/OpenWhispr.app", "~/Applications/OpenWhispr.app"}, stock.Signatures.ConfigDirs)
+	require.Equal(t, []string{"OpenWhispr"}, stock.Signatures.ProcessNames)
+	require.Empty(t, stock.Signatures.BundleIDs)
+}
+
+func TestEditAIScanTargetCannotDisplaceActiveOpenWhispr(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestAgentService(t)
+	ctx = authztest.WithExactGrants(t, ctx, authz.NewGrant(authz.ScopeOrgAdmin, ti.orgID))
+	catalog := aivendors.CompiledSnapshot()
+	queries := repo.New(ti.conn)
+	defaults := aitargets.Defaults(catalog)
+	size := func(targets []aitargets.Target) int {
+		data, err := json.Marshal(aitargets.NewSnapshot(math.MaxInt32, targets).Envelope())
+		require.NoError(t, err)
+		return len(data)
+	}
+	// Each appended JSON target adds its one-target size minus the empty
+	// envelope size, plus a comma. Trim the final target to fit exactly.
+	sizeSoFar, empty := size(defaults), size(nil)
+	var last aitargets.Target
+	for i := len(defaults); i < aitargets.MaxTargets; i++ {
+		filler := aitargets.ZeroTarget()
+		// Stored empty signature arrays are encoded as [] rather than null.
+		filler.Signatures.BundleIDs = []string{}
+		filler.Signatures.Binaries = []string{}
+		filler.Signatures.ProcessNames = []string{}
+		filler.ID = fmt.Sprintf("byte-filler-%03d", i)
+		filler.DisplayName = "Filler"
+		filler.Category = aitargets.CategoryHarness
+		for j := range aitargets.MaxSignatureEntries {
+			filler.Signatures.ConfigDirs = append(filler.Signatures.ConfigDirs, fmt.Sprintf("/padding-%02d-%s", j, strings.Repeat("a", 240)))
+		}
+		sizeSoFar += size([]aitargets.Target{filler}) - empty + 1
+		if excess := sizeSoFar - aitargets.MaxEnvelopeBytes; excess >= 0 {
+			for len(filler.Signatures.ConfigDirs) > 1 && excess >= len(filler.Signatures.ConfigDirs[0])+3 {
+				excess -= len(filler.Signatures.ConfigDirs[0]) + 3
+				filler.Signatures.ConfigDirs = filler.Signatures.ConfigDirs[1:]
+			}
+			dir := filler.Signatures.ConfigDirs[0]
+			if excess >= len(dir)-1 {
+				// A whole path plus its JSON punctuation is at most four
+				// bytes larger than the removable content.
+				excess = len(dir) - 2
+				filler.DisplayName = "X"
+			}
+			filler.Signatures.ConfigDirs[0] = dir[:len(dir)-excess]
+			last = filler
+		}
+		_, err := queries.UpsertAIScanTarget(ctx, aitargets.UpsertParams(ti.orgID, filler))
+		require.NoError(t, err)
+		if last.ID != "" {
+			break
+		}
+	}
+	require.NotEmpty(t, last.ID, "fixture must hit the byte limit before the count limit")
+	poll, err := ti.service.GetPlugins(ctx, &gen.GetPluginsPayload{Email: new("developer@example.com")})
+	require.NoError(t, err)
+	ids := servedTargetIDs(t, aiScanEnvelope(t, poll))
+	require.Less(t, len(ids), aitargets.MaxTargets)
+	require.Contains(t, ids, aitargets.OpenWhisprID)
+
+	edit := chatgptDesktopPayload()
+	edit.ID = last.ID
+	edit.DisplayName = "A longer target name"
+	before, err := aitargets.LoadOrganizationList(ctx, queries, ti.orgID, catalog)
+	require.NoError(t, err)
+	targets := before.Snapshot.Targets()
+	require.LessOrEqual(t, size(targets), aitargets.MaxEnvelopeBytes)
+	require.Greater(t, size(targets)+len(edit.DisplayName)-len(last.DisplayName), aitargets.MaxEnvelopeBytes)
+
+	edit.Signatures.Binaries = []string{}
+	edit.Signatures.ConfigDirs = last.Signatures.ConfigDirs
+	_, err = ti.service.UpsertAiScanTarget(ctx, edit)
+	requireAiScanErrorCode(t, err, oops.CodeBadRequest)
+	poll, err = ti.service.GetPlugins(ctx, &gen.GetPluginsPayload{Email: new("developer@example.com")})
+	require.NoError(t, err)
+	require.Equal(t, ids, servedTargetIDs(t, aiScanEnvelope(t, poll)))
 }
 
 // TestUpsertAiScanTargetRefusesToEditABuiltIn: built-ins are system-supplied

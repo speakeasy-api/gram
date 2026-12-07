@@ -31,8 +31,6 @@ type HTTPToolDefinition struct {
 	HTTPMethod string
 	// Path for the request
 	Path string
-	// The name of the source package
-	PackageName *string
 	// The ID of the tool
 	ID string
 	// The URN of this tool

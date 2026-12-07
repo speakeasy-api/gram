@@ -270,6 +270,10 @@ func (s *DashboardsService) write(ctx context.Context, principal Principal, proj
 		return zero, err
 	}
 
+	// A preview refuses what its confirmation would.
+	if err := authz.RequireWritable(ctx); err != nil {
+		return zero, err
+	}
 	if !confirm.Confirmed {
 		return s.preview(ctx, scope, principal, request, encoded)
 	}

@@ -36,6 +36,7 @@ import (
 	toolsets_repo "github.com/speakeasy-api/gram/server/internal/toolsets/repo"
 	"github.com/speakeasy-api/gram/server/internal/usersessions"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/cimd/admission"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/dcr"
 )
 
 // metadataCacheMaxAgeSeconds is the Cache-Control max-age for public well-known
@@ -365,6 +366,13 @@ func (s *Service) ServeGetProtectedResource(w http.ResponseWriter, r *http.Reque
 // metadata shape.
 func (s *Service) ServeGetAuthorizationServer(w http.ResponseWriter, r *http.Request, endpoint *ResolvedMcpEndpoint) error {
 	ctx := r.Context()
+	// The document's registration_endpoint depends on the issuer's stored
+	// DCR mode, which an unstamped endpoint reads as NULL and so as enabled.
+	// Refusing is safer than advertising: metadata is cacheable, a 500 is
+	// retried.
+	if !endpoint.issuerStamped {
+		return oops.E(oops.CodeUnexpected, nil, "authorization server metadata requested for an endpoint without its issuer policy").LogError(ctx, endpoint.LogWith(s.logger))
+	}
 	baseURL := s.BaseURLForRequest(r)
 	if s.servesMCPHostIssuer(ctx, endpoint, baseURL) {
 		return s.serveMCPHostIssuerMetadata(w, r, endpoint, baseURL)
@@ -399,7 +407,7 @@ func (s *Service) ServeGetAuthorizationServer(w http.ResponseWriter, r *http.Req
 	if !slices.Contains(grantTypes, oauthwire.GrantTypeJWTBearer) && s.workloadAssertionGrantAdvertised(endpoint) {
 		grantTypes = append(grantTypes, oauthwire.GrantTypeJWTBearer)
 	}
-	return writeJSONMetadata(ctx, w, r, s.logger, s.authorizationServerMetadata(ctx, urls, endpoint.CIMDAdmissionModeRaw, grantTypes, grantProfiles))
+	return writeJSONMetadata(ctx, w, r, s.logger, s.authorizationServerMetadata(ctx, endpoint.LogWith(s.logger), urls, endpoint.clientAdmission(), grantTypes, grantProfiles))
 }
 
 // serveMCPHostIssuerMetadata serves, on the MCP host, the RFC 8414 document of
@@ -445,18 +453,37 @@ func (s *Service) serveMCPHostIssuerMetadata(w http.ResponseWriter, r *http.Requ
 		oauthwire.GrantTypeAuthorizationCode,
 		oauthwire.GrantTypeRefreshToken,
 	}
-	return writeJSONMetadata(ctx, w, r, s.logger, s.authorizationServerMetadata(ctx, urls, endpoint.CIMDAdmissionModeRaw, grantTypes, nil))
+	return writeJSONMetadata(ctx, w, r, s.logger, s.authorizationServerMetadata(ctx, endpoint.LogWith(s.logger), urls, endpoint.clientAdmission(), grantTypes, nil))
+}
+
+// issuerClientAdmission is an issuer's stored client admission modes, carried
+// verbatim so that admission.ResolveMode and dcr.ResolveMode decide what each
+// means. Named fields keep the two nullable texts from being swapped where an
+// RFC 8414 document is built.
+type issuerClientAdmission struct {
+	// cimdModeRaw is client_id_metadata_admission_mode.
+	cimdModeRaw pgtype.Text
+
+	// dcrModeRaw is dynamic_client_registration_admission_mode.
+	dcrModeRaw pgtype.Text
+}
+
+// clientAdmission is the stamped issuer's stored client admission modes.
+func (e *ResolvedMcpEndpoint) clientAdmission() issuerClientAdmission {
+	return issuerClientAdmission{cimdModeRaw: e.CIMDAdmissionModeRaw, dcrModeRaw: e.dcrAdmissionModeRaw}
 }
 
 // authorizationServerMetadata builds an RFC 8414 metadata document for an
-// authorization server at urls, whose issuer has the stored CIMD admission
-// mode cimdAdmissionModeRaw and which supports grantTypes.
-func (s *Service) authorizationServerMetadata(ctx context.Context, urls AuthorizationServerURLs, cimdAdmissionModeRaw pgtype.Text, grantTypes, grantProfiles []string) oauthAuthorizationServerMetadata {
+// authorization server at urls, whose issuer has the stored client admission
+// modes clientAdmission and which supports grantTypes. logger carries the
+// issuer, for the line an unrecognized stored mode writes.
+func (s *Service) authorizationServerMetadata(ctx context.Context, logger *slog.Logger, urls AuthorizationServerURLs, clientAdmission issuerClientAdmission, grantTypes, grantProfiles []string) oauthAuthorizationServerMetadata {
+	cimdAdmissionModeRaw := clientAdmission.cimdModeRaw
 	// Advertised only when the issuer admits at least some CIMD client. A
 	// `disabled` issuer omits the field: claiming support while admitting
 	// nothing would steer spec-compliant clients into a guaranteed-failure
-	// flow instead of letting them fall back to dynamic client registration,
-	// which is still open on this issuer.
+	// flow instead of letting them fall back to dynamic client registration
+	// where the issuer still allows it.
 	//
 	// This is advisory, not a control. The response carries cache headers
 	// (writeJSONMetadata), and clients typically cache authorization-server
@@ -466,12 +493,29 @@ func (s *Service) authorizationServerMetadata(ctx context.Context, urls Authoriz
 	var cimdSupported *bool
 	mode, recognized := admission.ResolveMode(cimdAdmissionModeRaw.String, cimdAdmissionModeRaw.Valid)
 	if !recognized {
-		s.logger.ErrorContext(ctx, "unrecognized cimd admission mode stored on issuer, failing closed",
+		logger.ErrorContext(ctx, "unrecognized cimd admission mode stored on issuer, failing closed",
 			attr.SlogCIMDAdmissionMode(cimdAdmissionModeRaw.String),
 		)
 	}
 	if mode != admission.ModeDisabled {
 		cimdSupported = conv.PtrEmpty(true)
+	}
+
+	// Omitted when the issuer refuses registration. MCP clients choose how to
+	// register once, at discovery, and do not fall back after a refusal: a
+	// client that never sees the endpoint fails coherently or chooses CIMD,
+	// while one that sees it and gets a 403 has no defined recovery. Like the
+	// CIMD field, this is advisory and can lag behind cached copies; /register
+	// enforcement is the gate.
+	registrationEndpoint := urls.Register
+	dcrMode, dcrRecognized := dcr.ResolveMode(clientAdmission.dcrModeRaw.String, clientAdmission.dcrModeRaw.Valid)
+	if !dcrRecognized {
+		logger.ErrorContext(ctx, "unrecognized dcr admission mode stored on issuer, failing open",
+			attr.SlogDCRAdmissionMode(clientAdmission.dcrModeRaw.String),
+		)
+	}
+	if dcrMode == dcr.ModeDisabled {
+		registrationEndpoint = ""
 	}
 	return oauthAuthorizationServerMetadata{
 		AuthorizationEndpoint:                      urls.Authorize,
@@ -484,7 +528,7 @@ func (s *Service) authorizationServerMetadata(ctx context.Context, urls Authoriz
 		RefreshTokenExpirationTypesSupported: []string{
 			"authorization",
 		},
-		RegistrationEndpoint:                       urls.Register,
+		RegistrationEndpoint:                       registrationEndpoint,
 		ResponseTypesSupported:                     usersessions.SupportedResponseTypes,
 		RevocationEndpoint:                         urls.Revoke,
 		ScopesSupported:                            nil,

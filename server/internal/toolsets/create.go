@@ -253,25 +253,31 @@ func CreateToolsetInTransaction(ctx context.Context, tx pgx.Tx, logger *slog.Log
 // namespace and the project's server slugs, regenerating on the rare collision.
 func ensureGeneratedMcpSlug(ctx context.Context, dbtx pgx.Tx, logger *slog.Logger, orgSlug, orgID string, projectID uuid.UUID, slug string) (string, error) {
 	for attempt := 0; ; attempt++ {
-		if err := mcpendpoints.LockSlugScope(ctx, dbtx, uuid.NullUUID{UUID: uuid.Nil, Valid: false}, slug); err != nil {
-			return "", oops.E(oops.CodeUnexpected, err, "lock mcp slug scope").LogError(ctx, logger)
-		}
-		available, err := mcpendpoints.CheckSlugAvailable(ctx, dbtx, mcpendpoints.SlugAvailabilityCheck{
-			Slug:                     slug,
-			CustomDomainID:           uuid.NullUUID{UUID: uuid.Nil, Valid: false},
-			OrganizationID:           orgID,
-			SkipDomainOwnershipCheck: false,
-		})
-		if err != nil {
-			return "", oops.E(oops.CodeUnexpected, err, "check mcp slug availability").LogError(ctx, logger)
-		}
-		if available {
-			_, err := mcpserversrepo.New(dbtx).GetMCPServerBySlug(ctx, mcpserversrepo.GetMCPServerBySlugParams{Slug: conv.ToPGText(slug), ProjectID: projectID})
-			switch {
-			case errors.Is(err, pgx.ErrNoRows):
-				return slug, nil
-			case err != nil:
-				return "", oops.E(oops.CodeUnexpected, err, "check mcp server slug").LogError(ctx, logger)
+		if err := mcpendpoints.ValidateSlugOwnership(ctx, dbtx, slug, uuid.NullUUID{UUID: uuid.Nil, Valid: false}, orgID, orgSlug); err != nil {
+			if !mcpendpoints.IsSlugOwnershipError(err) {
+				return "", oops.E(oops.CodeUnexpected, err, "validate mcp slug ownership").LogError(ctx, logger)
+			}
+		} else {
+			if err := mcpendpoints.LockSlugScope(ctx, dbtx, uuid.NullUUID{UUID: uuid.Nil, Valid: false}, slug); err != nil {
+				return "", oops.E(oops.CodeUnexpected, err, "lock mcp slug scope").LogError(ctx, logger)
+			}
+			available, err := mcpendpoints.CheckSlugAvailable(ctx, dbtx, mcpendpoints.SlugAvailabilityCheck{
+				Slug:                     slug,
+				CustomDomainID:           uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+				OrganizationID:           orgID,
+				SkipDomainOwnershipCheck: false,
+			})
+			if err != nil {
+				return "", oops.E(oops.CodeUnexpected, err, "check mcp slug availability").LogError(ctx, logger)
+			}
+			if available {
+				_, err := mcpserversrepo.New(dbtx).GetMCPServerBySlug(ctx, mcpserversrepo.GetMCPServerBySlugParams{Slug: conv.ToPGText(slug), ProjectID: projectID})
+				switch {
+				case errors.Is(err, pgx.ErrNoRows):
+					return slug, nil
+				case err != nil:
+					return "", oops.E(oops.CodeUnexpected, err, "check mcp server slug").LogError(ctx, logger)
+				}
 			}
 		}
 		if attempt == 2 {

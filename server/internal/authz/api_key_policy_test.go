@@ -335,18 +335,22 @@ func TestValidateAPIKeyPolicyGrant(t *testing.T) {
 	require.NoError(t, ValidateAPIKeyPolicyGrant(ScopeMCPAuth, client))
 	require.NoError(t, ValidateAPIKeyPolicyGrant(ScopeMCPBlockedAuth, client))
 	require.NoError(t, ValidateAPIKeyPolicyGrant(ScopeMCPAuth, Selector{SelectorKeyResourceKind: ResourceKindMCPAuthClient, SelectorKeyResourceID: WildcardResource}))
+	require.NoError(t, ValidateAPIKeyPolicyGrant(ScopeOrgAdmin, NewSelector(ScopeOrgAdmin, "org")))
+	require.NoError(t, ValidateAPIKeyPolicyGrant(ScopeMCPWrite, NewSelector(ScopeMCPWrite, "*")))
+	require.NoError(t, ValidateAPIKeyPolicyGrant(ScopeAgentTransfer, NewSelector(ScopeAgentTransfer, "*")))
+	require.NoError(t, ValidateAPIKeyPolicyGrant(ScopeProjectBlockedWrite, NewSelector(ScopeProjectBlockedWrite, "p")))
+	require.NoError(t, ValidateAPIKeyPolicyGrant(ScopeOrgHooksIngest, Selector{SelectorKeyResourceKind: ResourceKindOrg, SelectorKeyResourceID: "*", SelectorKeyProjectID: "p"}))
 
 	invalid := map[string]struct {
 		scope    Scope
 		selector Selector
 	}{
-		"org admin":       {ScopeOrgAdmin, NewSelector(ScopeOrgAdmin, "org")},
-		"mcp write":       {ScopeMCPWrite, NewSelector(ScopeMCPWrite, "*")},
+		"upstream client": {ScopeMCPAuth, Selector{SelectorKeyResourceKind: ResourceKindMCPAuthClient, SelectorKeyResourceID: "client_a", SelectorKeyUpstreamClient: "u"}},
+		"unknown scope":   {Scope("thing:read"), Selector{SelectorKeyResourceKind: "thing", SelectorKeyResourceID: "*"}},
 		"personal owner":  {ScopeMCPAuth, Selector{SelectorKeyResourceKind: ResourceKindMCPAuthClient, SelectorKeyResourceID: "client_a", SelectorKeyClientType: AuthClientTypeRemoteSession, SelectorKeyConnectionOwner: SelectorValueRepresentedUser}},
 		"remote session":  {ScopeMCPAuth, Selector{SelectorKeyResourceKind: ResourceKindMCPAuthClient, SelectorKeyResourceID: "client_a", SelectorKeyClientType: AuthClientTypeRemoteSession}},
 		"invalid sel":     {ScopeMCPConnect, Selector{SelectorKeyResourceKind: ResourceKindMCPAuthClient, SelectorKeyResourceID: "*"}},
 		"root":            {ScopeRoot, Selector{SelectorKeyResourceKind: WildcardResource, SelectorKeyResourceID: WildcardResource}},
-		"hooks ingestion": {ScopeOrgHooksIngest, NewSelector(ScopeOrgHooksIngest, "org")},
 	}
 	for name, tc := range invalid {
 		require.ErrorIs(t, ValidateAPIKeyPolicyGrant(tc.scope, tc.selector), ErrInvalidAPIKeyGrant, name)

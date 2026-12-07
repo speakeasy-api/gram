@@ -247,7 +247,7 @@ func newServerWithRiskMutations(reader Reader, catalog Catalog, registrations *R
 		"Once get_mcp_readiness reports the server ready, setup is complete and the server works for the person who added it; no plugin is needed for that. Ask how they want to use it. Offer to share it with other people only after that, and only as an option.",
 		"To install a ready server in another app, call get_my_install_instructions with its mcp_id and the app as client_family; the server names its own project. Show each step's link as a clickable link and each snippet verbatim.",
 		"Never request or accept OAuth codes, tokens, client secrets, passwords, API keys, or secret headers in chat. The dashboard_setup_url that adding the server returns is the Authentication settings fallback, not the authorization page. Force a fresh readiness check after user authorization.",
-		"Setup also decides which MCP clients may sign in to the new server: read get_mcp_client_admission, explain in plain words which apps that lets in, and only change it with set_mcp_client_admission after the user explicitly confirms.",
+		"Setup also decides which MCP clients may sign in to the new server. For questions about client admission or OAuth callback hosts, read get_mcp_client_admission. set_mcp_client_admission is the exception to the confirmed:false rule above: an unconfirmed call previews nothing, so get_mcp_client_admission is its preview. For a callback host change, call it with proposed_redirect_hosts and show the affected callbacks and the preview's note; for a mode change, show the current mode and what the new one admits and refuses. Call set_mcp_client_admission only after the user approves that exact change, once, with confirmed:true and, for hosts, the preview's review token.",
 		"Registration never distributes an MCP, and the person who added it needs no plugin to use it. Only when the user wants other people to have it, use list_plugins to show the project's plugins, ask the user which one should carry it, then call distribute_mcp_to_plugin naming that plugin exactly and the server by its mcp_id from find_mcp. There is no implicit default for either: when the chat has added more than one server, name the one the user asked to share. When no existing plugin fits, offer to create one: agree its name with the user, choose one idempotency key for this create and pass it on the unconfirmed preview and on the confirmed call: the preview returns the exact permanent install name it would use, show that to the user, and call it again confirmed once they agree, then distribute to the new plugin. A plugin created in the organization's default project is delivered to every member; elsewhere it reaches no one until people are assigned to it. rename_plugin changes only a plugin's display name, never its install name. A plugin's auto sync decides whether its changes publish to the marketplace on their own: while it is off, every change to that plugin, including its first publish, waits for a manual sync, which republish_plugin performs for the whole project. Turn it on or off only with set_plugin_auto_sync, after the user confirms.",
 		"To remove existing plugin content, use remove_plugin_server with exact project, plugin and membership IDs after explicit confirmation. This changes distribution only, never server access. remove_mcp_from_plugin only undoes a membership that distribute_mcp_to_plugin created for the named server and plugin, whoever created it; one an administrator made by hand stays. Call it only after the user explicitly confirms the exact project, server and plugin. Re-read the plugin and distinguish a publication update from installed-client refresh.",
 		"When a member wants one connection for every MCP server they can reach across the organization, call get_my_organization_gateway and give them its url (the Organization Gateway) to add to their MCP client; the Organization Gateway page under MCP Servers has per-client install steps. It lists no servers itself. Once connected, the tool discovery mode they choose at sign-in decides how the gateway exposes the servers their own access reaches: Progressive offers list_servers, then describe_server, describe_tools and execute_tool, using execute_read_only_tool instead of execute_tool for tools annotated read-only; Direct lists each tool as server--tool; Code Mode offers one execute tool that runs Python. For a connection limited to one project, call get_my_project_gateway with its exact project_slug instead. If either gateway is unavailable, relay its next_action as written.",
@@ -330,7 +330,7 @@ func newServerWithRiskMutations(reader Reader, catalog Catalog, registrations *R
 	}
 	if postgresReader, ok := reader.(*PostgresReader); ok {
 		registerWhoamiTool(reg, NewWhoamiService(postgresReader.db).WithFreeTrialStatus(postgresReader.freeTrial))
-		registerMCPConnectionSettingsTool(reg, NewMCPConnectionSettingsService(postgresReader.db).WithCodeModeAvailability(postgresReader.codeModeAvailable))
+		registerMCPConnectionSettingsTool(reg, NewMCPConnectionSettingsService(postgresReader.db).WithCodeModeAvailability(postgresReader.codeModeAvailable).WithOrganizationGatewayListing(postgresReader.organizationGatewayListing, postgresReader.logger))
 		registerGatewaySessionTool(reg, postgresReader.gatewaySessions)
 		registerAgentIdentityReadTools(reg, postgresReader.agentIdentityReads)
 		registerMCPConnectionMutationTools(reg, connectionMutationService)
@@ -389,6 +389,7 @@ func newServerWithRiskMutations(reader Reader, catalog Catalog, registrations *R
 		registerAnalyticsTools(reg, postgresReader.analytics)
 		registerWidgetTools(reg, postgresReader.widgets)
 		registerDashboardTools(reg, postgresReader.dashboards)
+		registerDeviceProfileTools(reg, postgresReader.deviceProfiles)
 	} else {
 		registerWhoamiTool(reg, nil)
 		registerCustomDomainStatusTool(reg, nil, nil, "")
@@ -423,6 +424,7 @@ func newServerWithRiskMutations(reader Reader, catalog Catalog, registrations *R
 		registerAnalyticsTools(reg, nil)
 		registerWidgetTools(reg, nil)
 		registerDashboardTools(reg, nil)
+		registerDeviceProfileTools(reg, nil)
 	}
 	registerSetupResources(reg, setupResources, time.Now)
 	if registrations == nil || !registrations.budgets.Docs.valid() {
@@ -483,7 +485,11 @@ func newServerWithRiskMutations(reader Reader, catalog Catalog, registrations *R
 	if registrations == nil || !registrations.clientAdmission.valid() || !registrations.budgets.LifecycleMetadata.valid() {
 		registerUnavailableClientAdmissionTools(reg)
 	} else {
-		registerClientAdmissionTools(reg, registrations)
+		var checkProject clientAdmissionProjectCheck
+		if postgresReader, ok := reader.(*PostgresReader); ok && postgresReader.authz != nil {
+			checkProject = postgresReader.authz.Require
+		}
+		registerClientAdmissionTools(reg, registrations, checkProject)
 	}
 	if registrations == nil || registrations.readiness == nil || !registrations.budgets.Repair.valid() {
 		registerUnavailableReadinessTools(reg)

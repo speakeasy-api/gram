@@ -225,25 +225,79 @@ func TestToolsCallCatalog_InventedNamesAreBoundedByCooldown(t *testing.T) {
 	require.EqualValues(t, 2, listings.Load())
 }
 
-func TestToolsCallCatalog_FailedRefreshDoesNotStartTheCooldown(t *testing.T) {
+func TestToolsCallCatalog_FailedRefreshStartsTheCooldown(t *testing.T) {
 	t.Parallel()
 
 	store := &fakeToolCatalogStore{catalog: map[string]string{}}
+	var listings atomic.Int64
 	var listErr atomic.Pointer[error]
-	refused := errors.New("expired credential")
+	refused := errors.New("upstream unavailable")
 	listErr.Store(&refused)
 	catalog := newCatalogSync(store, func(context.Context, *http.Request) ([]*mcp.Tool, error) {
+		listings.Add(1)
 		return []*mcp.Tool{{Name: "search", InputSchema: map[string]any{}}}, *listErr.Load()
 	})
+	now := time.Unix(1_700_000_000, 0)
+	catalog.refreshes.now = func() time.Time { return now }
 	ctx := blockDestructiveContext(t)
 
 	_, err := catalog.callDisposition(ctx, newCatalogCall(t, "search"))
 	require.ErrorIs(t, err, refused)
+	require.EqualValues(t, 1, listings.Load())
 
 	var repaired error
 	listErr.Store(&repaired)
 	_, err = catalog.callDisposition(ctx, newCatalogCall(t, "search"))
-	require.NoError(t, err, "the caller repaired their credential, so the tool must be found straight away")
+	require.ErrorIs(t, err, errToolCatalogRefreshUnavailable, "calls inside the cooldown after a failed refresh report a refresh failure rather than a missing tool")
+	require.NotErrorIs(t, err, errToolNotOnUpstream)
+	var reject *proxy.RejectError
+	require.ErrorAs(t, err, &reject)
+	require.Equal(t, proxy.RejectCodeInternalError, reject.Code)
+	require.Contains(t, reject.Message, "cooldown")
+	require.EqualValues(t, 1, listings.Load())
+
+	now = now.Add(toolCatalogRefreshCooldown)
+	_, err = catalog.callDisposition(ctx, newCatalogCall(t, "search"))
+	require.NoError(t, err, "after the cooldown elapses, the listing runs and records the tool")
+	require.EqualValues(t, 2, listings.Load())
+}
+
+func TestToolsCallCatalog_ConcurrentFailedRefreshesShareOneListing(t *testing.T) {
+	t.Parallel()
+
+	store := &fakeToolCatalogStore{catalog: map[string]string{}}
+	release := make(chan struct{})
+	var listings atomic.Int64
+	refused := errors.New("upstream failed")
+	catalog := newCatalogSync(store, func(context.Context, *http.Request) ([]*mcp.Tool, error) {
+		listings.Add(1)
+		<-release
+		return nil, refused
+	})
+	ctx := blockDestructiveContext(t)
+
+	const callers = 5
+	results := make(chan error, callers)
+	for range callers {
+		go func() {
+			_, err := catalog.callDisposition(ctx, newCatalogCall(t, "search"))
+			results <- err
+		}()
+	}
+
+	require.Eventually(t, func() bool { return listings.Load() == 1 }, 5*time.Second, time.Millisecond)
+	close(release)
+	var refusedCount int
+	for range callers {
+		err := <-results
+		if errors.Is(err, refused) {
+			refusedCount++
+			continue
+		}
+		require.ErrorIs(t, err, errToolCatalogRefreshUnavailable)
+	}
+	require.GreaterOrEqual(t, refusedCount, 1)
+	require.EqualValues(t, 1, listings.Load())
 }
 
 func TestToolsCallCatalog_ConcurrentCallsShareOneListing(t *testing.T) {

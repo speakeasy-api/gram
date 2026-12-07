@@ -53,6 +53,64 @@ func TestUpdateUserSessionIssuer(t *testing.T) {
 	require.Equal(t, before+1, after)
 }
 
+// The DCR admission mode reads back as enabled until an operator sets it,
+// round-trips through the update, leaves the CIMD mode alone, and lands in the
+// issuer update audit snapshots.
+func TestUpdateUserSessionIssuer_DynamicClientRegistrationAdmissionMode(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+
+	created, err := ti.service.CreateUserSessionIssuer(ctx, &gen.CreateUserSessionIssuerPayload{
+		SessionToken:         nil,
+		ApikeyToken:          nil,
+		ProjectSlugInput:     nil,
+		Slug:                 "dcr-mode",
+		AuthnChallengeMode:   "chain",
+		SessionDurationHours: 24,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "enabled", created.DynamicClientRegistrationAdmissionMode, "a new issuer reports the resolved default")
+
+	disabled := "disabled"
+	updated, err := ti.service.UpdateUserSessionIssuer(ctx, &gen.UpdateUserSessionIssuerPayload{
+		SessionToken:                           nil,
+		ApikeyToken:                            nil,
+		ProjectSlugInput:                       nil,
+		ID:                                     created.ID,
+		DynamicClientRegistrationAdmissionMode: &disabled,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "disabled", updated.DynamicClientRegistrationAdmissionMode)
+	require.Equal(t, created.ClientIDMetadataAdmissionMode, updated.ClientIDMetadataAdmissionMode, "the CIMD mode is left unchanged")
+
+	updateAudit, err := audittest.LatestAuditLogByAction(ctx, ti.conn, audit.ActionUserSessionIssuerUpdate)
+	require.NoError(t, err)
+	require.Contains(t, string(updateAudit.BeforeSnapshot), `"DynamicClientRegistrationAdmissionMode": "enabled"`)
+	require.Contains(t, string(updateAudit.AfterSnapshot), `"DynamicClientRegistrationAdmissionMode": "disabled"`)
+
+	duration := 12
+	untouched, err := ti.service.UpdateUserSessionIssuer(ctx, &gen.UpdateUserSessionIssuerPayload{
+		SessionToken:         nil,
+		ApikeyToken:          nil,
+		ProjectSlugInput:     nil,
+		ID:                   created.ID,
+		SessionDurationHours: &duration,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "disabled", untouched.DynamicClientRegistrationAdmissionMode, "omitting the mode keeps the stored value")
+
+	invalid := "open"
+	_, err = ti.service.UpdateUserSessionIssuer(ctx, &gen.UpdateUserSessionIssuerPayload{
+		SessionToken:                           nil,
+		ApikeyToken:                            nil,
+		ProjectSlugInput:                       nil,
+		ID:                                     created.ID,
+		DynamicClientRegistrationAdmissionMode: &invalid,
+	})
+	requireOopsCode(t, err, oops.CodeBadRequest)
+}
+
 func TestUpdateUserSessionIssuer_NotFound(t *testing.T) {
 	t.Parallel()
 

@@ -465,7 +465,7 @@ func (s *Service) authenticateTokenClient(
 			return nil, writeInvalidClientError(ctx, w, r, logger, clientIDNamesEndpointDescription)
 		}
 	}
-	clientRow, err := s.resolveUserSessionClient(ctx, logger, endpoint, clientCatalog, clientID, resolveMode)
+	clientRow, err := s.resolveUserSessionClient(ctx, logger.With(attr.SlogOAuthClientID(truncateClientIDForLog(clientID))), endpoint, clientCatalog, clientID, resolveMode)
 	if err != nil {
 		if admissionErr, ok := errors.AsType[*admission.DenialError](err); ok {
 			s.rejectTokenClient(ctx, logger, r, endpoint, grantType, clientID, presentedAuthMethod, "cimd_admission_denied", mcpmetrics.IDJAGRejectionClientNotAdmitted)
@@ -475,12 +475,24 @@ func (s *Service) authenticateTokenClient(
 			s.rejectTokenClient(ctx, logger, r, endpoint, grantType, clientID, presentedAuthMethod, "cimd_metadata_invalid", mcpmetrics.IDJAGRejectionClientInvalid)
 			return nil, writeInvalidClientError(ctx, w, r, logger, clientAuthFailureDescription)
 		}
+		// Fetch failures and invalid documents share one response, as at
+		// /authorize: the client is not authenticated yet, so a difference
+		// here would tell an anonymous caller whether a host it chose is
+		// reachable.
+		if errors.Is(err, errCIMDFirstFetchLimited) {
+			s.rejectTokenClient(ctx, logger, r, endpoint, grantType, clientID, presentedAuthMethod, cimdFirstFetchLimitedReason, mcpmetrics.IDJAGRejectionClientRateLimited)
+			return nil, writeInvalidClientError(ctx, w, r, logger, clientAuthFailureDescription)
+		}
+		if errors.Is(err, errCIMDDocumentInvalid) {
+			s.rejectTokenClient(ctx, logger, r, endpoint, grantType, clientID, presentedAuthMethod, "cimd_metadata_invalid", mcpmetrics.IDJAGRejectionClientInvalid)
+			return nil, writeInvalidClientError(ctx, w, r, logger, clientAuthFailureDescription)
+		}
 		if errors.Is(err, errCIMDFetchFailed) {
 			if grantType != oauthwire.GrantTypeJWTBearer {
 				logger.InfoContext(ctx, "cimd document fetch failed", attr.SlogError(err))
 			}
 			s.failTokenClient(ctx, logger, r, endpoint, grantType, clientID, mcpmetrics.IDJAGRejectionClientMetadataUnavailable, err)
-			return nil, writeTokenError(ctx, w, logger, http.StatusServiceUnavailable, "temporarily_unavailable", "failed to fetch client metadata document")
+			return nil, writeInvalidClientError(ctx, w, r, logger, clientAuthFailureDescription)
 		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			s.rejectTokenClient(ctx, logger, r, endpoint, grantType, clientID, presentedAuthMethod, "unknown_client_id", mcpmetrics.IDJAGRejectionClientInvalid)
@@ -526,7 +538,11 @@ func (s *Service) authenticateTokenClient(
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "build authorization server URLs").LogError(ctx, logger)
 	}
-	if reason := s.authenticateOAuthClient(ctx, logger, endpoint.UserSessionIssuerID, urls, clientAssertionAtToken, clientRow, creds); reason != "" {
+	reason, err = s.authenticateOAuthClient(ctx, logger, endpoint.UserSessionIssuerID, urls, clientAssertionAtToken, clientRow, creds)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "authenticate token client").LogError(ctx, logger)
+	}
+	if reason != "" {
 		s.rejectTokenClient(ctx, logger, r, endpoint, grantType, clientID, presentedAuthMethod, reason, mcpmetrics.IDJAGRejectionClientInvalid)
 		return nil, writeInvalidClientError(ctx, w, r, logger, clientAuthFailureDescription)
 	}
@@ -549,7 +565,7 @@ func (s *Service) authenticateTokenClient(
 			// failure is recorded here. Refresh grants stay excluded, as they
 			// are from the handler's own failure accounting.
 			if grantType == oauthwire.GrantTypeAuthorizationCode {
-				s.metrics.RecordOAuthFlowFailed(ctx, endpoint.UserSessionIssuerID.String(), endpoint.Slug, mcpmetrics.OAuthFlowStageToken)
+				s.metrics.RecordOAuthFlowFailed(ctx, oauthFlowFor(endpoint.UserSessionIssuerID.String(), endpoint.Slug, clientRow.ClientID), mcpmetrics.OAuthFlowStageToken)
 			}
 			return nil, writeTokenPolicyError(ctx, w, logger, grantType, blockedErr.Description())
 		}
@@ -756,9 +772,8 @@ func (s *Service) handleTokenJWTBearerGrant(
 		Catalog:                nil,
 	}, logger)
 	if err != nil {
-		// The issuer was retired after the assertion was checked.
 		if errors.Is(err, pgx.ErrNoRows) {
-			t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged, mcpconnectionattempts.Detail("issuer_retired"))
+			t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged)
 		} else {
 			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		}
@@ -777,6 +792,7 @@ func (s *Service) handleTokenJWTBearerGrant(
 		return err
 	}
 	t.Succeed(ctx, mcpconnectionattempts.ResultSignedIn, mcpconnectionattempts.UserSession(minted.ID))
+	s.recordCIMDCandidate(ctx, logger, endpoint, clientCatalog, clientRow)
 	return nil
 }
 
@@ -804,8 +820,7 @@ func (s *Service) handleTokenAuthorizationCodeGrant(
 	// below is a flow failure at the token stage, and the success path is the
 	// single point that counts a completion. The refresh_token grant handler
 	// deliberately records neither: refresh is not part of an initial flow.
-	issuerID := endpoint.UserSessionIssuerID.String()
-	mcpSlug := endpoint.Slug
+	flow := oauthFlowFor(endpoint.UserSessionIssuerID.String(), endpoint.Slug, clientRow.ClientID)
 	t := s.connections.Track(connectionScope(endpoint, mcpconnectionattempts.AppOf(clientCatalog, clientRow.ClientID, mcpconnectionattempts.ClientIDAdmitted)), mcpconnectionattempts.StepInboundToken,
 		mcpconnectionattempts.FromRequest(r), mcpconnectionattempts.Grant(oauthwire.GrantTypeAuthorizationCode), mcpconnectionattempts.UserSessionClient(clientRow.ID))
 	defer t.Finish(ctx)
@@ -815,7 +830,7 @@ func (s *Service) handleTokenAuthorizationCodeGrant(
 	if err := req.Validate(); err != nil {
 		logOAuthClientCredentialEvent(ctx, logger, r, "oauth authorization_code token request rejected", clientRow.ClientID, presentedAuthMethod, "authorization_code", "invalid_request")
 		t.Refuse(ctx, mcpconnectionattempts.CodeInvalidRequest)
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageToken)
+		s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageToken)
 		return writeTokenOAuthError(ctx, w, logger, http.StatusBadRequest, err)
 	}
 
@@ -831,7 +846,7 @@ func (s *Service) handleTokenAuthorizationCodeGrant(
 		logOAuthClientCredentialEvent(ctx, logger, r, "oauth authorization_code token request rejected", clientRow.ClientID, presentedAuthMethod, "authorization_code", "resource_mismatch")
 		t.Refuse(ctx, mcpconnectionattempts.CodeResourceMismatch)
 		s.recordSharedTokenResourceMismatch(ctx, logger, endpoint, req.Resources)
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageToken)
+		s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageToken)
 		return writeTokenOAuthError(ctx, w, logger, http.StatusBadRequest, err)
 	}
 
@@ -865,14 +880,14 @@ func (s *Service) handleTokenAuthorizationCodeGrant(
 		if err := endpoint.ValidateGrant(ctx, *grant.Endpoint, grant.UserSessionIssuerID, baseURL); err != nil {
 			logOAuthClientCredentialEvent(ctx, logger, r, "oauth authorization_code token request rejected", clientRow.ClientID, presentedAuthMethod, "authorization_code", "code_endpoint_mismatch")
 			t.Refuse(ctx, mcpconnectionattempts.CodeResourceMismatch, mcpconnectionattempts.Detail("code_endpoint_mismatch"))
-			s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageToken)
+			s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageToken)
 			return writeTokenError(ctx, w, logger, http.StatusBadRequest, "invalid_grant", "code not found or expired")
 		}
 		authorityStarted := time.Now()
 		if err := endpoint.ValidateLiveChallenge(ctx, s.db, *grant.Endpoint); err != nil {
 			s.recordPrivateOAuthAuthority(ctx, grant.Endpoint.Authority, authorityStarted, err)
 			if errors.Is(err, networkingress.ErrAuthorityUnavailable) {
-				s.metrics.RecordOAuthAuthorityUnavailable(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageToken)
+				s.metrics.RecordOAuthAuthorityUnavailable(ctx, flow.IssuerID, flow.MCPSlug, mcpmetrics.OAuthFlowStageToken)
 				t.Attach(grant.Attempt)
 				code, detail := remotesessions.AuthorityHappened(err)
 				t.Refuse(ctx, code, detail)
@@ -880,7 +895,7 @@ func (s *Service) handleTokenAuthorizationCodeGrant(
 			}
 			code, detail := remotesessions.AuthorityHappened(err)
 			t.Refuse(ctx, code, detail)
-			s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageToken)
+			s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageToken)
 			return writeTokenError(ctx, w, logger, http.StatusBadRequest, "invalid_grant", "code not found or expired")
 		}
 		s.recordPrivateOAuthAuthority(ctx, grant.Endpoint.Authority, authorityStarted, nil)
@@ -920,31 +935,61 @@ func (s *Service) handleTokenAuthorizationCodeGrant(
 		return writeTokenError(ctx, w, logger, http.StatusBadRequest, "invalid_grant", description)
 	}
 
-	if grant.ClientID != clientRow.ClientID {
+	// A public client identifier can outlive the registration that received consent.
+	if grant.ClientID != clientRow.ClientID || grant.UserSessionClientID != clientRow.ID {
 		logOAuthClientCredentialEvent(ctx, logger, r, "oauth authorization_code token request rejected", clientRow.ClientID, presentedAuthMethod, "authorization_code", "code_client_mismatch")
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageToken)
+		// The flow belongs to the client the code was issued to, not to the
+		// one presenting it.
+		s.metrics.RecordOAuthFlowFailed(ctx, oauthFlowFor(flow.IssuerID, flow.MCPSlug, grant.ClientID), mcpmetrics.OAuthFlowStageToken)
 		return rejectGrant(mcpconnectionattempts.CodeClientAuthFailed, "code was issued to a different client", mcpconnectionattempts.Detail("code_client_mismatch"))
 	}
 	if grant.RedirectURI != req.RedirectURI {
 		logOAuthClientCredentialEvent(ctx, logger, r, "oauth authorization_code token request rejected", clientRow.ClientID, presentedAuthMethod, "authorization_code", "redirect_uri_mismatch")
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageToken)
+		s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageToken)
 		return rejectGrant(mcpconnectionattempts.CodeRedirectURIMismatch, "redirect_uri does not match the original request")
 	}
 	if clientRow.ClientID == dashboardInspectClientID && !slices.Contains(s.dashboardInspectRedirectURIs(), req.RedirectURI) {
 		const reason = "redirect_uri_no_longer_registered"
 		logOAuthClientCredentialEvent(ctx, logger, r, "oauth authorization_code token request rejected", clientRow.ClientID, presentedAuthMethod, "authorization_code", reason)
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageToken)
+		s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageToken)
 		return rejectGrant(mcpconnectionattempts.CodeRedirectURIMismatch, "redirect_uri is no longer registered for this client", mcpconnectionattempts.Detail(reason))
 	}
 	if !verifyPKCES256(req.CodeVerifier, grant.CodeChallenge) {
 		logOAuthClientCredentialEvent(ctx, logger, r, "oauth authorization_code token request rejected", clientRow.ClientID, presentedAuthMethod, "authorization_code", "pkce_mismatch")
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageToken)
+		s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageToken)
 		return rejectGrant(mcpconnectionattempts.CodePKCEMismatch, "code_verifier does not match code_challenge")
+	}
+
+	// lockRedirectPolicy reads the issuer's redirect host policy as the first
+	// statement of the issuance transaction and holds it through commit. It is
+	// the last word for every earlier policy check: a code that reached a host
+	// the issuer no longer allows cannot be redeemed. It reports whether it
+	// wrote a refusal.
+	lockRedirectPolicy := func(q *usersessions_repo.Queries) (bool, error) {
+		if grant.RedirectURI == "" {
+			return false, nil
+		}
+		hosts, err := q.LockUserSessionIssuerRedirectHostsForIssuance(ctx, usersessions_repo.LockUserSessionIssuerRedirectHostsForIssuanceParams{
+			ID: endpoint.UserSessionIssuerID, ProjectID: endpoint.ProjectID, OrganizationID: endpoint.OrganizationID,
+		})
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged)
+			return true, oops.NewOAuthError(http.StatusBadRequest, oautherr.CodeInvalidGrant, "authorization issuer is no longer available", err)
+		case err != nil:
+			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
+			return true, oops.E(oops.CodeUnavailable, err, "read issuer redirect policy").LogError(ctx, logger)
+		case !oauthwire.RedirectHostAllowed(hosts, grant.RedirectURI):
+			logOAuthClientCredentialEvent(ctx, logger, r, "oauth authorization_code token request rejected", clientRow.ClientID, presentedAuthMethod, "authorization_code", "redirect_host_denied")
+			s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageToken)
+			return true, rejectGrant(mcpconnectionattempts.CodeRedirectHostDenied, oauthwire.RedirectHostDeniedDescription)
+		}
+		return false, nil
 	}
 
 	if grant.AgentAuthorization == nil && grant.Subject.Kind == urn.SessionSubjectKindAgent {
 		logOAuthClientCredentialEvent(ctx, logger, r, "oauth authorization_code token request rejected", clientRow.ClientID, presentedAuthMethod, "authorization_code", "agent_handoff_missing")
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageToken)
+		s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageToken)
 		return rejectGrant(mcpconnectionattempts.CodeInternalError, "agent authorization handoff is missing", mcpconnectionattempts.Detail("agent_handoff_missing"))
 	}
 	subject := grant.Subject
@@ -961,12 +1006,12 @@ func (s *Service) handleTokenAuthorizationCodeGrant(
 	if agentAuthorization := grant.AgentAuthorization; agentAuthorization != nil {
 		if !agentAuthorization.Target.matches(endpoint) {
 			logOAuthClientCredentialEvent(ctx, logger, r, "oauth authorization_code token request rejected", clientRow.ClientID, presentedAuthMethod, "authorization_code", "agent_target_mismatch")
-			s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageToken)
+			s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageToken)
 			return rejectGrant(mcpconnectionattempts.CodeResourceMismatch, "authorization code is bound to a different MCP endpoint")
 		}
 		credential, cerr := newAgentSessionCredential(agentAuthorization.Target, agentAuthorization.AuthorizerUserID)
 		if cerr != nil {
-			s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageToken)
+			s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageToken)
 			return rejectGrant(mcpconnectionattempts.CodeInternalError, "agent authorization is invalid", mcpconnectionattempts.Detail("agent_authorization_invalid"))
 		}
 		subject = urn.NewAgentSubject(agentAuthorization.AgentID)
@@ -980,7 +1025,7 @@ func (s *Service) handleTokenAuthorizationCodeGrant(
 				return oops.E(oops.CodeUnexpected, cerr, "admit agent session").LogError(ctx, logger)
 			}
 			logOAuthClientCredentialEvent(ctx, logger, r, "oauth authorization_code token request rejected", clientRow.ClientID, presentedAuthMethod, "authorization_code", "agent_admission_denied")
-			s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageToken)
+			s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageToken)
 			return rejectGrant(accessHappened(cerr), "agent authorization is no longer valid")
 		}
 		admissionTx, err = s.db.Begin(ctx)
@@ -989,6 +1034,9 @@ func (s *Service) handleTokenAuthorizationCodeGrant(
 			return oops.E(oops.CodeUnavailable, err, "begin session admission")
 		}
 		admissionQueries = usersessions_repo.New(admissionTx)
+		if refused, err := lockRedirectPolicy(admissionQueries); refused {
+			return err
+		}
 		// Issuer first, before any other row lock, so this transaction and an
 		// issuer migration acquire locks in the same order.
 		if _, err := admissionQueries.LockLiveUserSessionIssuerForChildWrite(ctx, usersessions_repo.LockLiveUserSessionIssuerForChildWriteParams{
@@ -1019,7 +1067,7 @@ func (s *Service) handleTokenAuthorizationCodeGrant(
 				t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 				return oops.E(oops.CodeUnavailable, cerr, "check agent connections").LogError(ctx, logger)
 			}
-			s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageToken)
+			s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageToken)
 			// Redeeming this code again cannot succeed either way, so the grant
 			// is spent; the description names who can repair the connection.
 			if errors.Is(cerr, remotesessions.ErrRemoteSessionMisconfigured) {
@@ -1058,12 +1106,12 @@ func (s *Service) handleTokenAuthorizationCodeGrant(
 		// 200-then-401 loop.
 		if !endpointAcceptsToolSelectionResource(endpoint, toolPolicy.Resource) {
 			logOAuthClientCredentialEvent(ctx, logger, r, "oauth authorization_code token request rejected", clientRow.ClientID, presentedAuthMethod, "authorization_code", "tool_selection_resource_mismatch")
-			s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageToken)
+			s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageToken)
 			return rejectGrant(mcpconnectionattempts.CodeResourceMismatch, "authorization code is bound to a different MCP endpoint")
 		}
 		encoded, merr := json.Marshal(toolPolicy)
 		if merr != nil {
-			s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageToken)
+			s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageToken)
 			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 			return oops.E(oops.CodeUnexpected, merr, "encode tool selection").LogError(ctx, logger)
 		}
@@ -1084,7 +1132,7 @@ func (s *Service) handleTokenAuthorizationCodeGrant(
 
 	policy, audience, err := s.authorizationCodeIssuancePolicy(endpoint)
 	if err != nil {
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageToken)
+		s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageToken)
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		return oops.E(oops.CodeUnexpected, err, "select session issuance policy").LogError(ctx, logger)
 	}
@@ -1098,6 +1146,9 @@ func (s *Service) handleTokenAuthorizationCodeGrant(
 			return oops.E(oops.CodeUnavailable, err, "begin session issuance")
 		}
 		admissionQueries = usersessions_repo.New(admissionTx)
+		if refused, err := lockRedirectPolicy(admissionQueries); refused {
+			return err
+		}
 	}
 
 	// Consume only after retryable preflight work. Exactly one exchange wins,
@@ -1137,12 +1188,16 @@ func (s *Service) handleTokenAuthorizationCodeGrant(
 		// usable token, so the flow did not complete from its perspective.
 		// Conservatively bucketing this rare case as failed (not completed)
 		// keeps completed meaning "a token the client could actually use."
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageToken)
+		s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageToken)
 		if errors.Is(err, errSignInRevoked) {
 			t.Refuse(ctx, mcpconnectionattempts.CodeSignInRevoked)
 			return writeTokenError(ctx, w, logger, http.StatusBadRequest, oautherr.CodeInvalidGrant, "the sign-in that authorized this grant was revoked; sign in again")
 		}
-		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
+		if errors.Is(err, pgx.ErrNoRows) {
+			t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged)
+		} else {
+			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
+		}
 		return err
 	}
 	if err := admissionTx.Commit(ctx); err != nil {
@@ -1151,13 +1206,14 @@ func (s *Service) handleTokenAuthorizationCodeGrant(
 	}
 	if err := writeTokenSuccess(ctx, w, logger, minted.Body); err != nil {
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError, mcpconnectionattempts.Detail("response_not_written"))
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageToken)
+		s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageToken)
 		return err
 	}
 
 	t.Succeed(ctx, mcpconnectionattempts.ResultCodeIssued)
-	s.metrics.RecordOAuthFlowCompleted(ctx, issuerID, mcpSlug)
+	s.metrics.RecordOAuthFlowCompleted(ctx, flow)
 	logger.InfoContext(ctx, "oauth flow completed")
+	s.recordCIMDCandidate(ctx, logger, endpoint, clientCatalog, clientRow)
 	return nil
 }
 
@@ -1452,6 +1508,24 @@ func (s *Service) rotateRefreshToken(
 			return true, writeTokenError(ctx, w, logger, http.StatusServiceUnavailable, "temporarily_unavailable", "the identity provider changed during rotation; retry")
 		}
 		return true, oops.E(oops.CodeUnexpected, err, "lock user session issuer for refresh token rotation").LogError(ctx, logger)
+	}
+	// Client revocation locks the registration before sweeping its sessions.
+	// Take the same lock order before claiming the old refresh token.
+	if _, err := txRepo.LockLiveUserSessionClientForChildWrite(ctx, usersessions_repo.LockLiveUserSessionClientForChildWriteParams{
+		UserSessionClientID: clientRow.ID, UserSessionIssuerID: endpoint.UserSessionIssuerID,
+		ProjectID: endpoint.ProjectID, OrganizationID: endpoint.OrganizationID,
+	}); err != nil {
+		var pgErr *pgconn.PgError
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			tracker.Refuse(ctx, mcpconnectionattempts.CodeRefreshTokenRevoked, mcpconnectionattempts.Detail("client_revoked"), mcpconnectionattempts.FromRequest(r))
+			return true, writeTokenError(ctx, w, logger, http.StatusBadRequest, oautherr.CodeInvalidGrant, "client registration is no longer available")
+		case errors.As(err, &pgErr) && pgErr.Code == pgerrcode.SerializationFailure:
+			tracker.Continue()
+			return true, writeTokenError(ctx, w, logger, http.StatusServiceUnavailable, "temporarily_unavailable", "client registration changed during rotation; retry")
+		default:
+			return true, oops.E(oops.CodeUnexpected, err, "lock client registration for refresh token rotation").LogError(ctx, logger)
+		}
 	}
 	// Sign-in before session row, the order revocation locks in, so a
 	// revocation either waits for this rotation and then soft-deletes the
@@ -2495,7 +2569,9 @@ func (s *Service) issueSession(
 			if revoked, rerr := signInRevokedForGrant(ctx, queries, issuance); rerr == nil && revoked {
 				return nil, oops.NewOAuthError(http.StatusBadRequest, oautherr.CodeInvalidGrant, "the sign-in that authorized this grant was revoked; sign in again", errSignInRevoked)
 			}
-			return nil, oops.NewOAuthError(http.StatusBadRequest, oautherr.CodeInvalidGrant, "authorization issuer is no longer available", err)
+			// The atomic insert also checks issuer and client liveness; no row
+			// does not identify which authorization condition was lost.
+			return nil, oops.NewOAuthError(http.StatusBadRequest, oautherr.CodeInvalidGrant, "authorization is no longer available; start authorization again", err)
 		}
 		return nil, oops.E(oops.CodeUnexpected, err, "persist user session").LogError(ctx, logger)
 	}

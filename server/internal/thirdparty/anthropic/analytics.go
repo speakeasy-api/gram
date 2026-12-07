@@ -114,7 +114,7 @@ type UserAnalyticsReportParams struct {
 }
 
 func (c *Client) GetUserUsageReport(ctx context.Context, params UserAnalyticsReportParams) (*UserUsageReportPage, error) {
-	endpoint, err := c.analyticsEndpoint("/v1/organizations/analytics/user_usage_report", params)
+	endpoint, err := c.analyticsEndpoint([]string{"v1", "organizations", "analytics", "user_usage_report"}, params)
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +126,7 @@ func (c *Client) GetUserUsageReport(ctx context.Context, params UserAnalyticsRep
 }
 
 func (c *Client) GetUserCostReport(ctx context.Context, params UserAnalyticsReportParams) (*UserCostReportPage, error) {
-	endpoint, err := c.analyticsEndpoint("/v1/organizations/analytics/user_cost_report", params)
+	endpoint, err := c.analyticsEndpoint([]string{"v1", "organizations", "analytics", "user_cost_report"}, params)
 	if err != nil {
 		return nil, err
 	}
@@ -137,8 +137,8 @@ func (c *Client) GetUserCostReport(ctx context.Context, params UserAnalyticsRepo
 	return &page, nil
 }
 
-func (c *Client) analyticsEndpoint(path string, params UserAnalyticsReportParams) (*url.URL, error) {
-	endpoint, err := c.endpoint(path)
+func (c *Client) analyticsEndpoint(segments []string, params UserAnalyticsReportParams) (*url.URL, error) {
+	endpoint, err := c.endpoint(segments...)
 	if err != nil {
 		return nil, err
 	}

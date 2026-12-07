@@ -17,6 +17,7 @@ import {
 } from "@/components/observe/useDateRangeFilter";
 import { Page } from "@/components/page-layout";
 import { RequireScope } from "@/components/require-scope";
+import { orgAdminReadCheck } from "@/lib/demo";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Icon } from "@/components/ui/Icon";
@@ -99,8 +100,11 @@ export function WatchdogRoot(): JSX.Element {
 }
 
 export default function Watchdog(): JSX.Element {
+  const organization = useOrganization();
+  // Viewing needs only the demo read scope, which org:admin implies; the
+  // suppress actions stay on org:admin.
   return (
-    <RequireScope scope="org:admin" level="page">
+    <RequireScope check={orgAdminReadCheck(organization)} level="page">
       <Page>
         <Page.Header>
           <Page.Header.Breadcrumbs />
@@ -517,13 +521,15 @@ function WatchdogContent(): JSX.Element {
                 </div>
                 {hasSelection ? (
                   <div className="flex items-center gap-2">
-                    <SuppressMenu
-                      variant="secondary"
-                      size="sm"
-                      busy={collecting || creatingExclusions}
-                      onSuppressOnce={() => void handleDismissSelected()}
-                      onCreateRule={handleExcludeSelected}
-                    />
+                    <RequireScope scope="org:admin" level="component">
+                      <SuppressMenu
+                        variant="secondary"
+                        size="sm"
+                        busy={collecting || creatingExclusions}
+                        onSuppressOnce={() => void handleDismissSelected()}
+                        onCreateRule={handleExcludeSelected}
+                      />
+                    </RequireScope>
                     <Button
                       variant="secondary"
                       size="sm"

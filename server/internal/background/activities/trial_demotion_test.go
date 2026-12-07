@@ -2,13 +2,11 @@ package activities_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -129,11 +127,9 @@ func newTrialOrg(t *testing.T, ctx context.Context, ti *trialTestInstance, endsA
 func materializeTrialKey(t *testing.T, ctx context.Context, ti *trialTestInstance, orgID string, keyType openrouter.KeyType, causes []string) {
 	t.Helper()
 
-	_, err := openrouterrepo.New(ti.conn).CreateOpenRouterAPIKey(ctx, openrouterrepo.CreateOpenRouterAPIKeyParams{
+	_, err := openrouterrepo.New(ti.conn).CreateOpenRouterPolicyRow(ctx, openrouterrepo.CreateOpenRouterPolicyRowParams{
 		OrganizationID: orgID,
 		KeyType:        string(keyType),
-		KeyEncrypted:   pgtype.Text{},
-		KeyHash:        "hash-" + string(keyType),
 		MonthlyCredits: 100,
 	})
 	require.NoError(t, err)
@@ -371,7 +367,7 @@ func TestDemoteExpiredTrials_PreservesLayeredDisableCauses(t *testing.T) {
 	require.Empty(t, ti.provisioner.reconciled, "keys whose effective access did not change must not be patched upstream")
 }
 
-func TestDemoteExpiredTrials_ProductionOpenRouterPatchesOnlyChangedKeys(t *testing.T) {
+func TestDemoteExpiredTrials_ProductionOpenRouterRecordsCausesLocally(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTrialTestInstance(t)
@@ -380,18 +376,12 @@ func TestDemoteExpiredTrials_ProductionOpenRouterPatchesOnlyChangedKeys(t *testi
 	materializeTrialKey(t, ctx, ti, orgID, openrouter.KeyTypeInternal, []string{})
 
 	var mu sync.Mutex
-	var patchedHashes []string
+	var requests []string
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPatch {
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-		hash := strings.TrimPrefix(r.URL.Path, "/v1/keys/")
 		mu.Lock()
-		patchedHashes = append(patchedHashes, hash)
+		requests = append(requests, r.Method+" "+r.URL.Path)
 		mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"hash": hash, "limit": 100.0}})
+		http.Error(w, "unexpected upstream request", http.StatusInternalServerError)
 	}))
 	t.Cleanup(upstream.Close)
 	option, err := openrouter.WithTestBaseURL(upstream.URL)
@@ -400,24 +390,20 @@ func TestDemoteExpiredTrials_ProductionOpenRouterPatchesOnlyChangedKeys(t *testi
 	guardianPolicy, err := guardian.NewUnsafePolicy(tracerProvider, []string{})
 	require.NoError(t, err)
 	production := openrouter.New(
-		testenv.NewLogger(t), tracerProvider, guardianPolicy, ti.conn, "test", partition.US, "provisioning_key_placeholder", nil, nil, testenv.NewEncryptionClient(t), staff.Organization{}, option,
+		testenv.NewLogger(t), tracerProvider, guardianPolicy, ti.conn, "test", partition.US, nil, nil, staff.Organization{}, option,
 	)
 	ti.activity = activities.NewDemoteExpiredTrials(
 		testenv.NewLogger(t), ti.conn, production, audit.NewLogger(), ti.notifier, ti.productFeatures, nil,
 	)
 
 	require.NoError(t, ti.activity.Demote(ctx, activities.DemoteExpiredTrialArgs{OrganizationID: orgID}))
-	mu.Lock()
-	gotPatchedHashes := append([]string(nil), patchedHashes...)
-	mu.Unlock()
-	require.Equal(t, []string{"hash-internal"}, gotPatchedHashes)
-	require.NoError(t, ti.activity.Demote(ctx, activities.DemoteExpiredTrialArgs{OrganizationID: orgID}))
-	mu.Lock()
-	gotPatchedHashes = append([]string(nil), patchedHashes...)
-	mu.Unlock()
-	require.Equal(t, []string{"hash-internal", "hash-internal"}, gotPatchedHashes, "retry repairs only the key whose demotion changed access")
+	require.NoError(t, ti.activity.Demote(ctx, activities.DemoteExpiredTrialArgs{OrganizationID: orgID}), "a retry is safe")
 	require.Equal(t, []string{"admin_lock", "trial_demotion"}, trialKey(t, ctx, ti, orgID, openrouter.KeyTypeChat).DisableCauses)
 	require.Equal(t, []string{"trial_demotion"}, trialKey(t, ctx, ti, orgID, openrouter.KeyTypeInternal).DisableCauses)
+	require.True(t, trialKey(t, ctx, ti, orgID, openrouter.KeyTypeInternal).Disabled)
+	mu.Lock()
+	defer mu.Unlock()
+	require.Empty(t, requests, "no upstream key mirrors the rows")
 }
 
 func TestDemoteExpiredTrials_MissingKeysAreSafe(t *testing.T) {

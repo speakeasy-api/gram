@@ -12,6 +12,75 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
+type AiIntegrationSync struct {
+	// @access: confidential
+	CreatedAt pgtype.Timestamptz
+	// @access: confidential
+	UpdatedAt pgtype.Timestamptz
+	// @access: confidential
+	AiIntegrationConfigID uuid.UUID
+	// @access: confidential
+	Schedule string
+	// @access: confidential
+	Kind string
+	// @access: confidential
+	PollWatermarkAt pgtype.Timestamptz
+	// @access: opaque-restricted
+	PollCheckpoint pgtype.Text
+	// @access: confidential
+	LastCursorID pgtype.Text
+	// @access: confidential
+	NextPollAfter pgtype.Timestamptz
+	// @access: opaque-restricted
+	LastPollError pgtype.Text
+	// @access: confidential
+	LastPollFailedAt pgtype.Timestamptz
+	// @access: confidential
+	LastPollSuccessAt pgtype.Timestamptz
+	// @access: confidential
+	ConsecutiveFailures int32
+	// @access: confidential
+	AutoPausedAt pgtype.Timestamptz
+	// @access: confidential
+	DisabledAt pgtype.Timestamptz
+	// @access: confidential
+	ID uuid.UUID
+}
+
+// Staff review queue of CIMD client URLs no catalog document covers. One row per URL; rows are never deleted.
+type CimdClientCandidate struct {
+	// @access: confidential
+	ID uuid.UUID
+	// The client_id the client presented, stored exactly as received.
+	// @access: restricted
+	Url string
+	// client_name from the fetched metadata document; null when absent.
+	// @access: opaque-confidential
+	ClientName pgtype.Text
+	// One of pending, approved, dismissed, customer_specific; validated in application code.
+	// @access: confidential
+	Status string
+	// Staff note recorded with the decision.
+	// @access: opaque-restricted
+	Reason pgtype.Text
+	// Subject URN of the staff member who decided; null while pending.
+	// @access: confidential-pii
+	ReviewedBy pgtype.Text
+	// @access: confidential
+	ReviewedAt pgtype.Timestamptz
+	// Catalog document created on approval; null otherwise.
+	// @access: confidential
+	DocumentID uuid.NullUUID
+	// @access: confidential
+	FirstSeenAt pgtype.Timestamptz
+	// @access: confidential
+	LastSeenAt pgtype.Timestamptz
+	// @access: confidential
+	CreatedAt pgtype.Timestamptz
+	// @access: confidential
+	UpdatedAt pgtype.Timestamptz
+}
+
 type DeviceAgentStateReport struct {
 	// @access: confidential
 	ID uuid.UUID
@@ -320,8 +389,6 @@ type RiskResult struct {
 	RuleID pgtype.Text
 	// @access: opaque-restricted
 	Description pgtype.Text
-	// @access: secret-restricted
-	Match pgtype.Text
 	// Start offset of the primary match in the scanned content. Security finding.
 	// @access: restricted
 	StartPos pgtype.Int4
@@ -334,8 +401,6 @@ type RiskResult struct {
 	// Detector tags for the finding. Security finding.
 	// @access: restricted
 	Tags []string
-	// @access: secret-restricted
-	Spans []byte
 	// @access: opaque-restricted
 	DeadLetterReason pgtype.Text
 	// @access: confidential

@@ -95,6 +95,11 @@ type Client struct {
 	CreateRegistryEntryEndpoint                        goa.Endpoint
 	SaveRegistryEntryEndpoint                          goa.Endpoint
 	SetRegistryEntryPublishedEndpoint                  goa.Endpoint
+	ListAIProductsEndpoint                             goa.Endpoint
+	GetAIProductEndpoint                               goa.Endpoint
+	ListCIMDClientCandidatesEndpoint                   goa.Endpoint
+	GetCIMDClientCandidateEndpoint                     goa.Endpoint
+	DecideCIMDClientCandidateEndpoint                  goa.Endpoint
 	ListOnboardingStepsEndpoint                        goa.Endpoint
 	GetOnboardingStackOptionsEndpoint                  goa.Endpoint
 	GetOrganizationOnboardingStackEndpoint             goa.Endpoint
@@ -129,6 +134,8 @@ type Client struct {
 	GetSecretBackfillsEndpoint                         goa.Endpoint
 	RunMarketplaceTokenBackfillEndpoint                goa.Endpoint
 	RunRunnerKeyOrganizationBackfillEndpoint           goa.Endpoint
+	GetRiskResultsPlaintextCleanupEndpoint             goa.Endpoint
+	RunRiskResultsPlaintextCleanupEndpoint             goa.Endpoint
 	GetProjectRedeployPreviewEndpoint                  goa.Endpoint
 	RedeployProjectEndpoint                            goa.Endpoint
 	ListCustomDomainsEndpoint                          goa.Endpoint
@@ -163,10 +170,13 @@ type Client struct {
 	RollbackOrganizationEncryptionEndpoint             goa.Endpoint
 	RunOrganizationEncryptionEndpoint                  goa.Endpoint
 	FinalizeOrganizationEncryptionEndpoint             goa.Endpoint
+	ListPluginRepositoryMigrationsEndpoint             goa.Endpoint
+	ApplyPluginRepositoryMigrationsEndpoint            goa.Endpoint
+	ReprovisionPluginRepositoryEndpoint                goa.Endpoint
 }
 
 // NewClient initializes a "admin" service client given the endpoints.
-func NewClient(login, callback, logout, getSession, getOrganizationFeatures, setOrganizationFeature, getOrganizationChatAnalysisSettings, setOrganizationChatAnalysisSettings, triggerOrganizationChatAnalysis, openOrganizationInDashboard, getProject, updateOrganization, bulkUpdateAccountType, disableOrganization, enableOrganization, resolveOrganizations, bulkDisableOrganizations, getOrganization, listOrganizationMembers, listOrganizationProjects, listProjectMcpServers, listOrganizationActivity, listUsers, listUserOrganizations, listOrganizations, extendTrial, createOrganization, rearmTrial, getOrganizationStats, repairInferenceKey, getInferenceKeys, setInferenceKeyMonthlyLimit, getInferenceSpendHistory, getPaygBillingSummary, getStripeCustomer, setStripeCustomer, setAdoptionDashboardURL, getStripeSubscription, cancelStripeSubscription, resumeStripeSubscription, markEnterpriseTrialConverted, createGlobalIssuer, getGlobalIssuerDuplicatePreflight, listGlobalIssuers, getGlobalIssuer, updateGlobalIssuer, deleteGlobalIssuer, fetchGlobalIssuerMetadata, refreshGlobalIssuerMetadata, listGlobalIssuerConvergenceCandidates, getGlobalIssuerMigratePreflight, migrateToGlobalIssuer, uploadPlatformImage, serveImage, startTrial, changeTrialEndDate, getMeterUsage, getSpendBreakdown, getSupportMatrix, updateSupportMatrix, getSupportCoverage, describeMcpServerHealth, setMcpServerScopePin, getMcpServerToolCalls, getHookClients, getOrganizationHookFleet, listRegistryPromotionCandidates, getRegistryPromotionCandidate, promoteRegistryCandidate, curateRegistryPromotionCandidate, retryRegistryPromotionDocs, getRegistryOktaCandidates, listRegistryOktaUnmapped, listRegistryEntries, getRegistryEntry, createRegistryEntry, saveRegistryEntry, setRegistryEntryPublished, listOnboardingSteps, getOnboardingStackOptions, getOrganizationOnboardingStack, setOrganizationOnboardingStack, listOnboardingUseCases, createOnboardingUseCase, updateOnboardingUseCase, deleteOnboardingUseCase, listOnboardingPlaybooks, createOnboardingPlaybook, updateOnboardingPlaybook, deleteOnboardingPlaybook, cloneOnboardingPlaybook, getOrganizationOnboardingPlaybook, assignOrganizationOnboardingPlaybook, listSignupOffers, createSignupOffer, updateSignupOffer, getSelfServeStatus, setSelfServeDisabled, listPlatformMcpFeedback, getStripeSubscriptionCandidate, setStripeSubscription, listCustomerUsage, listUpstreamOAuthMigrationOrganizations, getUpstreamOAuthMigrationStatus, runUpstreamOAuthMigration, enableUpstreamAuthEnforcement, disableUpstreamAuthEnforcement, backfillMcpAuthGrants, backfillMcpConnectGrants, getSecretBackfills, runMarketplaceTokenBackfill, runRunnerKeyOrganizationBackfill, getProjectRedeployPreview, redeployProject, listCustomDomains, listPlatformExternalCredentials, getGcpIamPlatformCredential, createGcpIamPlatformCredential, updateGcpIamPlatformCredential, verifyGcpIamPlatformCredential, deleteGcpIamPlatformCredential, getMemoryEvalOptions, listMemoryEvalRuns, getMemoryEvalRun, startMemoryEvalRun, listAssistantOrganizations, repairOrganizationAssistantAgentNames, backfillOrganizationAssistantBuiltinGrants, migrateOrganizationAssistantSlack, listOrganizationAssistants, migrateOrganizationAssistantIdentities, migrateOrganizationAssistantsToKit, getHooksRollout, getHooksReleaseProgress, setHooksRolloutDefault, getOrganizationHooksRollout, setOrganizationHooksRollout, clearOrganizationHooksRollout, listTailscaleOAuthMigration, runTailscaleOAuthMigrationStep, getOrganizationEncryption, listOrganizationEncryptionTransitions, enrollOrganizationEncryption, rollbackOrganizationEncryption, runOrganizationEncryption, finalizeOrganizationEncryption goa.Endpoint) *Client {
+func NewClient(login, callback, logout, getSession, getOrganizationFeatures, setOrganizationFeature, getOrganizationChatAnalysisSettings, setOrganizationChatAnalysisSettings, triggerOrganizationChatAnalysis, openOrganizationInDashboard, getProject, updateOrganization, bulkUpdateAccountType, disableOrganization, enableOrganization, resolveOrganizations, bulkDisableOrganizations, getOrganization, listOrganizationMembers, listOrganizationProjects, listProjectMcpServers, listOrganizationActivity, listUsers, listUserOrganizations, listOrganizations, extendTrial, createOrganization, rearmTrial, getOrganizationStats, repairInferenceKey, getInferenceKeys, setInferenceKeyMonthlyLimit, getInferenceSpendHistory, getPaygBillingSummary, getStripeCustomer, setStripeCustomer, setAdoptionDashboardURL, getStripeSubscription, cancelStripeSubscription, resumeStripeSubscription, markEnterpriseTrialConverted, createGlobalIssuer, getGlobalIssuerDuplicatePreflight, listGlobalIssuers, getGlobalIssuer, updateGlobalIssuer, deleteGlobalIssuer, fetchGlobalIssuerMetadata, refreshGlobalIssuerMetadata, listGlobalIssuerConvergenceCandidates, getGlobalIssuerMigratePreflight, migrateToGlobalIssuer, uploadPlatformImage, serveImage, startTrial, changeTrialEndDate, getMeterUsage, getSpendBreakdown, getSupportMatrix, updateSupportMatrix, getSupportCoverage, describeMcpServerHealth, setMcpServerScopePin, getMcpServerToolCalls, getHookClients, getOrganizationHookFleet, listRegistryPromotionCandidates, getRegistryPromotionCandidate, promoteRegistryCandidate, curateRegistryPromotionCandidate, retryRegistryPromotionDocs, getRegistryOktaCandidates, listRegistryOktaUnmapped, listRegistryEntries, getRegistryEntry, createRegistryEntry, saveRegistryEntry, setRegistryEntryPublished, listAIProducts, getAIProduct, listCIMDClientCandidates, getCIMDClientCandidate, decideCIMDClientCandidate, listOnboardingSteps, getOnboardingStackOptions, getOrganizationOnboardingStack, setOrganizationOnboardingStack, listOnboardingUseCases, createOnboardingUseCase, updateOnboardingUseCase, deleteOnboardingUseCase, listOnboardingPlaybooks, createOnboardingPlaybook, updateOnboardingPlaybook, deleteOnboardingPlaybook, cloneOnboardingPlaybook, getOrganizationOnboardingPlaybook, assignOrganizationOnboardingPlaybook, listSignupOffers, createSignupOffer, updateSignupOffer, getSelfServeStatus, setSelfServeDisabled, listPlatformMcpFeedback, getStripeSubscriptionCandidate, setStripeSubscription, listCustomerUsage, listUpstreamOAuthMigrationOrganizations, getUpstreamOAuthMigrationStatus, runUpstreamOAuthMigration, enableUpstreamAuthEnforcement, disableUpstreamAuthEnforcement, backfillMcpAuthGrants, backfillMcpConnectGrants, getSecretBackfills, runMarketplaceTokenBackfill, runRunnerKeyOrganizationBackfill, getRiskResultsPlaintextCleanup, runRiskResultsPlaintextCleanup, getProjectRedeployPreview, redeployProject, listCustomDomains, listPlatformExternalCredentials, getGcpIamPlatformCredential, createGcpIamPlatformCredential, updateGcpIamPlatformCredential, verifyGcpIamPlatformCredential, deleteGcpIamPlatformCredential, getMemoryEvalOptions, listMemoryEvalRuns, getMemoryEvalRun, startMemoryEvalRun, listAssistantOrganizations, repairOrganizationAssistantAgentNames, backfillOrganizationAssistantBuiltinGrants, migrateOrganizationAssistantSlack, listOrganizationAssistants, migrateOrganizationAssistantIdentities, migrateOrganizationAssistantsToKit, getHooksRollout, getHooksReleaseProgress, setHooksRolloutDefault, getOrganizationHooksRollout, setOrganizationHooksRollout, clearOrganizationHooksRollout, listTailscaleOAuthMigration, runTailscaleOAuthMigrationStep, getOrganizationEncryption, listOrganizationEncryptionTransitions, enrollOrganizationEncryption, rollbackOrganizationEncryption, runOrganizationEncryption, finalizeOrganizationEncryption, listPluginRepositoryMigrations, applyPluginRepositoryMigrations, reprovisionPluginRepository goa.Endpoint) *Client {
 	return &Client{
 		LoginEndpoint:                                      login,
 		CallbackEndpoint:                                   callback,
@@ -246,6 +256,11 @@ func NewClient(login, callback, logout, getSession, getOrganizationFeatures, set
 		CreateRegistryEntryEndpoint:                        createRegistryEntry,
 		SaveRegistryEntryEndpoint:                          saveRegistryEntry,
 		SetRegistryEntryPublishedEndpoint:                  setRegistryEntryPublished,
+		ListAIProductsEndpoint:                             listAIProducts,
+		GetAIProductEndpoint:                               getAIProduct,
+		ListCIMDClientCandidatesEndpoint:                   listCIMDClientCandidates,
+		GetCIMDClientCandidateEndpoint:                     getCIMDClientCandidate,
+		DecideCIMDClientCandidateEndpoint:                  decideCIMDClientCandidate,
 		ListOnboardingStepsEndpoint:                        listOnboardingSteps,
 		GetOnboardingStackOptionsEndpoint:                  getOnboardingStackOptions,
 		GetOrganizationOnboardingStackEndpoint:             getOrganizationOnboardingStack,
@@ -280,6 +295,8 @@ func NewClient(login, callback, logout, getSession, getOrganizationFeatures, set
 		GetSecretBackfillsEndpoint:                         getSecretBackfills,
 		RunMarketplaceTokenBackfillEndpoint:                runMarketplaceTokenBackfill,
 		RunRunnerKeyOrganizationBackfillEndpoint:           runRunnerKeyOrganizationBackfill,
+		GetRiskResultsPlaintextCleanupEndpoint:             getRiskResultsPlaintextCleanup,
+		RunRiskResultsPlaintextCleanupEndpoint:             runRiskResultsPlaintextCleanup,
 		GetProjectRedeployPreviewEndpoint:                  getProjectRedeployPreview,
 		RedeployProjectEndpoint:                            redeployProject,
 		ListCustomDomainsEndpoint:                          listCustomDomains,
@@ -314,6 +331,9 @@ func NewClient(login, callback, logout, getSession, getOrganizationFeatures, set
 		RollbackOrganizationEncryptionEndpoint:             rollbackOrganizationEncryption,
 		RunOrganizationEncryptionEndpoint:                  runOrganizationEncryption,
 		FinalizeOrganizationEncryptionEndpoint:             finalizeOrganizationEncryption,
+		ListPluginRepositoryMigrationsEndpoint:             listPluginRepositoryMigrations,
+		ApplyPluginRepositoryMigrationsEndpoint:            applyPluginRepositoryMigrations,
+		ReprovisionPluginRepositoryEndpoint:                reprovisionPluginRepository,
 	}
 }
 
@@ -2111,6 +2131,119 @@ func (c *Client) SetRegistryEntryPublished(ctx context.Context, p *SetRegistryEn
 	return ires.(*AdminRegistryEntry), nil
 }
 
+// ListAIProducts calls the "listAIProducts" endpoint of the "admin" service.
+// ListAIProducts may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) ListAIProducts(ctx context.Context, p *ListAIProductsPayload) (res *ListAIProductsResult, err error) {
+	var ires any
+	ires, err = c.ListAIProductsEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*ListAIProductsResult), nil
+}
+
+// GetAIProduct calls the "getAIProduct" endpoint of the "admin" service.
+// GetAIProduct may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) GetAIProduct(ctx context.Context, p *GetAIProductPayload) (res *AdminAIProduct, err error) {
+	var ires any
+	ires, err = c.GetAIProductEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*AdminAIProduct), nil
+}
+
+// ListCIMDClientCandidates calls the "listCIMDClientCandidates" endpoint of
+// the "admin" service.
+// ListCIMDClientCandidates may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) ListCIMDClientCandidates(ctx context.Context, p *ListCIMDClientCandidatesPayload) (res *ListCIMDClientCandidatesResult, err error) {
+	var ires any
+	ires, err = c.ListCIMDClientCandidatesEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*ListCIMDClientCandidatesResult), nil
+}
+
+// GetCIMDClientCandidate calls the "getCIMDClientCandidate" endpoint of the
+// "admin" service.
+// GetCIMDClientCandidate may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) GetCIMDClientCandidate(ctx context.Context, p *GetCIMDClientCandidatePayload) (res *AdminCIMDClientCandidateDetail, err error) {
+	var ires any
+	ires, err = c.GetCIMDClientCandidateEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*AdminCIMDClientCandidateDetail), nil
+}
+
+// DecideCIMDClientCandidate calls the "decideCIMDClientCandidate" endpoint of
+// the "admin" service.
+// DecideCIMDClientCandidate may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) DecideCIMDClientCandidate(ctx context.Context, p *DecideCIMDClientCandidatePayload) (res *AdminCIMDClientCandidateDetail, err error) {
+	var ires any
+	ires, err = c.DecideCIMDClientCandidateEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*AdminCIMDClientCandidateDetail), nil
+}
+
 // ListOnboardingSteps calls the "listOnboardingSteps" endpoint of the "admin"
 // service.
 // ListOnboardingSteps may return the following errors:
@@ -2895,6 +3028,52 @@ func (c *Client) RunRunnerKeyOrganizationBackfill(ctx context.Context, p *RunRun
 		return
 	}
 	return ires.(*AdminRunnerKeyOrganizationBackfill), nil
+}
+
+// GetRiskResultsPlaintextCleanup calls the "getRiskResultsPlaintextCleanup"
+// endpoint of the "admin" service.
+// GetRiskResultsPlaintextCleanup may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) GetRiskResultsPlaintextCleanup(ctx context.Context, p *GetRiskResultsPlaintextCleanupPayload) (res *AdminRiskResultsPlaintextCleanup, err error) {
+	var ires any
+	ires, err = c.GetRiskResultsPlaintextCleanupEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*AdminRiskResultsPlaintextCleanup), nil
+}
+
+// RunRiskResultsPlaintextCleanup calls the "runRiskResultsPlaintextCleanup"
+// endpoint of the "admin" service.
+// RunRiskResultsPlaintextCleanup may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) RunRiskResultsPlaintextCleanup(ctx context.Context, p *RunRiskResultsPlaintextCleanupPayload) (res *AdminRiskResultsPlaintextCleanupRun, err error) {
+	var ires any
+	ires, err = c.RunRiskResultsPlaintextCleanupEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*AdminRiskResultsPlaintextCleanupRun), nil
 }
 
 // GetProjectRedeployPreview calls the "getProjectRedeployPreview" endpoint of
@@ -3688,4 +3867,77 @@ func (c *Client) FinalizeOrganizationEncryption(ctx context.Context, p *Finalize
 		return
 	}
 	return ires.(*AdminOrganizationEncryptionFinalizeResult), nil
+}
+
+// ListPluginRepositoryMigrations calls the "listPluginRepositoryMigrations"
+// endpoint of the "admin" service.
+// ListPluginRepositoryMigrations may return the following errors:
+//   - "unavailable" (type *goa.ServiceError): service temporarily unavailable
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) ListPluginRepositoryMigrations(ctx context.Context, p *ListPluginRepositoryMigrationsPayload) (res *AdminPluginRepositoryMigrationList, err error) {
+	var ires any
+	ires, err = c.ListPluginRepositoryMigrationsEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*AdminPluginRepositoryMigrationList), nil
+}
+
+// ApplyPluginRepositoryMigrations calls the "applyPluginRepositoryMigrations"
+// endpoint of the "admin" service.
+// ApplyPluginRepositoryMigrations may return the following errors:
+//   - "unavailable" (type *goa.ServiceError): service temporarily unavailable
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) ApplyPluginRepositoryMigrations(ctx context.Context, p *ApplyPluginRepositoryMigrationsPayload) (res *AdminPluginRepositoryMigrationApplyResult, err error) {
+	var ires any
+	ires, err = c.ApplyPluginRepositoryMigrationsEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*AdminPluginRepositoryMigrationApplyResult), nil
+}
+
+// ReprovisionPluginRepository calls the "reprovisionPluginRepository" endpoint
+// of the "admin" service.
+// ReprovisionPluginRepository may return the following errors:
+//   - "unavailable" (type *goa.ServiceError): service temporarily unavailable
+//   - "failed_precondition" (type *goa.ServiceError): resource is not in a valid state for this operation
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) ReprovisionPluginRepository(ctx context.Context, p *ReprovisionPluginRepositoryPayload) (res *AdminPluginRepositoryReprovisionResult, err error) {
+	var ires any
+	ires, err = c.ReprovisionPluginRepositoryEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*AdminPluginRepositoryReprovisionResult), nil
 }

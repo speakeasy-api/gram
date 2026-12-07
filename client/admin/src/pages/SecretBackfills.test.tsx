@@ -17,6 +17,8 @@ const mocks = vi.hoisted(() => ({
   getSecretBackfills: vi.fn(),
   runMarketplaceTokenBackfill: vi.fn(),
   runRunnerKeyOrganizationBackfill: vi.fn(),
+  getRiskResultsPlaintextCleanup: vi.fn(),
+  runRiskResultsPlaintextCleanup: vi.fn(),
 }));
 
 vi.mock("@/lib/gramAdminClient", async (importOriginal) => {
@@ -29,6 +31,11 @@ vi.mock("@/lib/gramAdminClient", async (importOriginal) => {
     }),
     runMarketplaceTokenBackfill: mocks.runMarketplaceTokenBackfill,
     runRunnerKeyOrganizationBackfill: mocks.runRunnerKeyOrganizationBackfill,
+    riskResultsPlaintextCleanupQuery: () => ({
+      ...actual.riskResultsPlaintextCleanupQuery(),
+      queryFn: () => mocks.getRiskResultsPlaintextCleanup(),
+    }),
+    runRiskResultsPlaintextCleanup: mocks.runRiskResultsPlaintextCleanup,
   };
 });
 
@@ -109,6 +116,14 @@ beforeEach(() => {
     pending: 0,
     missingOrganization: 0,
   });
+  mocks.getRiskResultsPlaintextCleanup.mockResolvedValue({
+    plaintext: 4,
+    shadowMcpLocations: 2,
+    accountEmails: 1,
+  });
+  mocks.runRiskResultsPlaintextCleanup
+    .mockResolvedValueOnce({ scanned: 1000, scrubbed: 4, nextAfterId: "id-1" })
+    .mockResolvedValueOnce({ scanned: 500, scrubbed: 2 });
 });
 afterEach(cleanup);
 
@@ -234,5 +249,191 @@ describe("Secret backfills by organization", () => {
       name: "Nothing to apply",
     });
     expect(marketplace).toHaveProperty("disabled", true);
+  });
+});
+
+describe("Risk results plaintext cleanup", () => {
+  async function riskCard(): Promise<HTMLElement> {
+    const card = (
+      await screen.findByText("Findings with matched text")
+    ).closest("section");
+    if (!card) throw new Error("no risk results card");
+    return card;
+  }
+
+  it("keeps calling until the walk ends, then shows the new counts", async () => {
+    await renderWithApp(<SecretBackfillsPage />);
+    const card = await riskCard();
+    expect(within(card).getByText("4")).toBeTruthy();
+
+    mocks.getRiskResultsPlaintextCleanup.mockResolvedValue({
+      plaintext: 0,
+      shadowMcpLocations: 0,
+      accountEmails: 0,
+    });
+    fireEvent.click(
+      within(card).getByRole("button", { name: "Apply to all findings" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/There is no undo/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+    await waitFor(() =>
+      expect(mocks.runRiskResultsPlaintextCleanup).toHaveBeenCalledTimes(2),
+    );
+    expect(mocks.runRiskResultsPlaintextCleanup).toHaveBeenNthCalledWith(
+      1,
+      undefined,
+    );
+    expect(mocks.runRiskResultsPlaintextCleanup).toHaveBeenNthCalledWith(
+      2,
+      "id-1",
+    );
+    expect(
+      await screen.findByText(
+        /Last run: Updated 6 findings of 1,500 findings read/,
+      ),
+    ).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        within(card).getByRole("button", { name: "Nothing to apply" }),
+      ).toHaveProperty("disabled", true),
+    );
+  });
+
+  it("continues from where a failed call stopped", async () => {
+    mocks.runRiskResultsPlaintextCleanup
+      .mockReset()
+      .mockResolvedValueOnce({
+        scanned: 1000,
+        scrubbed: 4,
+        nextAfterId: "id-1",
+      })
+      .mockRejectedValueOnce(new Error("timed out"))
+      .mockResolvedValueOnce({ scanned: 500, scrubbed: 2 });
+    await renderWithApp(<SecretBackfillsPage />);
+    const card = await riskCard();
+
+    fireEvent.click(
+      within(card).getByRole("button", { name: "Apply to all findings" }),
+    );
+    fireEvent.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "Delete",
+      }),
+    );
+    expect(
+      await screen.findByText(/Last run: Stopped. Confirmed before it stopped/),
+    ).toBeTruthy();
+
+    fireEvent.click(
+      await within(card).findByRole("button", { name: "Continue cleanup" }),
+    );
+    fireEvent.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "Delete",
+      }),
+    );
+    await waitFor(() =>
+      expect(mocks.runRiskResultsPlaintextCleanup).toHaveBeenNthCalledWith(
+        3,
+        "id-1",
+      ),
+    );
+  });
+
+  it("shows the card even when the other previews fail", async () => {
+    mocks.getSecretBackfills.mockRejectedValue(new Error("other preview"));
+    await renderWithApp(<SecretBackfillsPage />);
+    const card = await riskCard();
+    expect(
+      within(card).getByRole("button", { name: "Apply to all findings" }),
+    ).toBeTruthy();
+  });
+
+  it("stops calling once the page is left", async () => {
+    let resolveFirst: (value: unknown) => void = () => {};
+    mocks.runRiskResultsPlaintextCleanup.mockReset().mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveFirst = resolve;
+      }),
+    );
+    await renderWithApp(<SecretBackfillsPage />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Apply to all findings" }),
+    );
+    fireEvent.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "Delete",
+      }),
+    );
+    await waitFor(() =>
+      expect(mocks.runRiskResultsPlaintextCleanup).toHaveBeenCalledTimes(1),
+    );
+
+    cleanup();
+    resolveFirst({ scanned: 1000, scrubbed: 4, nextAfterId: "id-1" });
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    expect(mocks.runRiskResultsPlaintextCleanup).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops calling when the page is left as a call settles", async () => {
+    let resolveFirst: (value: unknown) => void = () => {};
+    mocks.runRiskResultsPlaintextCleanup.mockReset().mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveFirst = resolve;
+      }),
+    );
+    await renderWithApp(<SecretBackfillsPage />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Apply to all findings" }),
+    );
+    fireEvent.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "Delete",
+      }),
+    );
+    await waitFor(() =>
+      expect(mocks.runRiskResultsPlaintextCleanup).toHaveBeenCalledTimes(1),
+    );
+
+    resolveFirst({ scanned: 1000, scrubbed: 4, nextAfterId: "id-1" });
+    cleanup();
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    expect(mocks.runRiskResultsPlaintextCleanup).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not recount findings after another backfill", async () => {
+    await renderWithApp(<SecretBackfillsPage />);
+    await screen.findByRole("link", { name: "Runner Keys Org" });
+    await riskCard();
+    expect(mocks.getRiskResultsPlaintextCleanup).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(
+      within(row("Runner Keys Org")).getByRole("button", {
+        name: "Apply runner keys",
+      }),
+    );
+    await confirmApply();
+    await waitFor(() =>
+      expect(mocks.getSecretBackfills).toHaveBeenCalledTimes(2),
+    );
+    expect(mocks.getRiskResultsPlaintextCleanup).toHaveBeenCalledTimes(1);
+  });
+
+  it("writes nothing without confirmation", async () => {
+    await renderWithApp(<SecretBackfillsPage />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Apply to all findings" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(mocks.runRiskResultsPlaintextCleanup).not.toHaveBeenCalled();
   });
 });

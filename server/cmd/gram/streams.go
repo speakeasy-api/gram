@@ -50,7 +50,6 @@ import (
 	"github.com/speakeasy-api/gram/infra/pkg/storage"
 	"github.com/speakeasy-api/gram/infra/pkg/storagebindings"
 	"github.com/speakeasy-api/gram/server/internal/access/slackrequests"
-	"github.com/speakeasy-api/gram/server/internal/aiproviderkeys"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/background"
@@ -64,7 +63,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/growthsignals"
 	"github.com/speakeasy-api/gram/server/internal/metering"
 	meteringchrepo "github.com/speakeasy-api/gram/server/internal/metering/chrepo"
-	"github.com/speakeasy-api/gram/server/internal/modelkeys"
 	"github.com/speakeasy-api/gram/server/internal/must"
 	"github.com/speakeasy-api/gram/server/internal/networkingress"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
@@ -146,6 +144,7 @@ func newStreamsCommand() *cli.Command {
 			Usage:   "HTTP address to listen on",
 			EnvVars: []string{"GRAM_STREAMS_CONTROL_ADDRESS"},
 		},
+		controlDebugEndpointsCLIFlag(),
 		&cli.StringFlag{
 			Name:     "environment",
 			Usage:    "The current server environment", // local, dev, prod
@@ -202,11 +201,6 @@ func newStreamsCommand() *cli.Command {
 			Name:    "openrouter-dev-key",
 			Usage:   "Dev API key for OpenRouter (primarily for local development) - https://openrouter.ai/settings/keys",
 			EnvVars: []string{"OPENROUTER_DEV_KEY"},
-		},
-		&cli.StringFlag{
-			Name:    "openrouter-provisioning-key",
-			Usage:   "Provisioning key for OpenRouter to create new API keys for orgs - https://openrouter.ai/settings/provisioning-keys",
-			EnvVars: []string{"OPENROUTER_PROVISIONING_KEY"},
 		},
 		&cli.StringFlag{
 			Name:     "polar-api-key",
@@ -295,6 +289,7 @@ func newStreamsCommand() *cli.Command {
 			Required: false,
 		},
 		internalCatalogFlag(),
+		internalCatalogDomainFlag(),
 		&cli.StringFlag{
 			Name:    "site-url",
 			Usage:   "The URL of the dashboard site, used to deep link from growth activity events",
@@ -352,11 +347,13 @@ func newStreamsCommand() *cli.Command {
 	}
 
 	flags = append(flags, staffFlags()...)
+	flags = append(flags, openRouterFederationFlags()...)
 	flags = append(flags, stripeFlags()...)
 	flags = append(flags, networkIngressQueueFlags()...)
 	flags = append(flags, pluginPublicationEmitFlag())
 	flags = append(flags, pluginPublicationConsumeFlag())
 	flags = append(flags, gcpFlags()...)
+	flags = append(flags, orgEncryptionServiceFlags()...)
 	flags = append(flags, svixFlags()...)
 	flags = append(flags, posthogFlags()...)
 	flags = append(flags, riskIngestFlags()...)
@@ -492,17 +489,17 @@ func newStreamsCommand() *cli.Command {
 				return fmt.Errorf("failed to create billing provider: %w", err)
 			}
 
-			// Streams does not configure organization encryption: organizations
-			// still on the platform key work, and enrolled ones fail closed.
-			// TODO(DNO-1571): wire organization encryption before enrolling an
-			// organization in ai-provider-keys.
-			aiProviderKeys := aiproviderkeys.WithoutOrganizationEncryption(logger, db, encryptionClient)
 			orEndpoints := openrouter.EndpointsFor(PullPartition(ctx))
 			var openRouter openrouter.Provisioner
 			if c.String("environment") == "local" {
 				openRouter = openrouter.NewDevelopment(c.String("openrouter-dev-key"))
 			} else {
-				openRouter = openrouter.New(logger, tracerProvider, guardianPolicy, db, c.String("environment"), PullPartition(ctx), c.String("openrouter-provisioning-key"), productFeatures, billingTracker, encryptionClient, staffOrg, openrouter.WithAIProviderKeys(aiProviderKeys))
+				openRouterFederation, err := newOpenRouterFederation(c, logger, guardianPolicy, orEndpoints)
+				if err != nil {
+					return err
+				}
+
+				openRouter = openrouter.New(logger, tracerProvider, guardianPolicy, db, c.String("environment"), PullPartition(ctx), productFeatures, billingTracker, staffOrg, openRouterFederation)
 			}
 
 			completionsClient := openrouter.NewUnifiedClient(
@@ -510,7 +507,6 @@ func newStreamsCommand() *cli.Command {
 				guardianPolicy,
 				orEndpoints,
 				openRouter,
-				modelkeys.NewResolver(db, aiProviderKeys, openRouter),
 				nil,
 				chat.NewDefaultUsageTrackingStrategy(db, logger, billingTracker),
 				nil,
@@ -714,9 +710,9 @@ func newStreamsCommand() *cli.Command {
 
 			{
 				controlServer := control.Server{
-					Address:          c.String("control-address"),
-					Logger:           logger.With(attr.SlogComponent("control")),
-					DisableProfiling: false,
+					Address:              c.String("control-address"),
+					Logger:               logger.With(attr.SlogComponent("control")),
+					EnableDebugEndpoints: c.Bool(controlDebugEndpointsFlag),
 				}
 
 				shutdown, err := controlServer.Start(c.Context, o11y.NewHealthCheckHandler(

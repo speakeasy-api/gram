@@ -152,6 +152,22 @@ func TestHandle_StampsContentSurface(t *testing.T) {
 	}
 }
 
+func TestHandle_StampsRequestedFindingSurface(t *testing.T) {
+	t.Parallel()
+
+	pub, published := capturingPub(t)
+	h := gitleaks.NewHandler(testenv.NewLogger(t), pub, metering.NewRiskRecorder(gcp.NewNoopPublisher[*meteringv1.MeterReading]()))
+
+	req := newRequest(`{"command":"deploy"}` + "\n" + `SecretAccessKey: ` + fakeSecret)
+	req.SetFindingSurface("scan_surface")
+	require.NoError(t, h.Handle(t.Context(), req, gcp.MessageMetadata{}))
+
+	require.NotEmpty(t, *published)
+	for _, f := range *published {
+		require.Equal(t, "scan_surface", f.GetSurface())
+	}
+}
+
 // Redelivering the same scan request republishes every finding under the same
 // deterministic id, so ClickHouse's id-level dedup collapses the duplicates
 // instead of counting them twice (the old uuid.NewV7-per-publish minted a new

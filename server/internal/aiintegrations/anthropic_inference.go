@@ -17,6 +17,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/aiintegrations/repo"
 	"github.com/speakeasy-api/gram/server/internal/aiproviderkeys"
 	"github.com/speakeasy-api/gram/server/internal/anthropicinference"
+	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
@@ -83,6 +84,13 @@ func (r *AnthropicInferenceResolver) Resolve(ctx context.Context, id string) (an
 	}
 	row := result.AiIntegrationConfig
 	secrets, err := decryptInferenceSecrets(ctx, r.keys, nil, row)
+	// A switched-off integration stays unavailable, as it was, even when its
+	// secret can't be opened: one stored under the platform key before these
+	// secrets moved to organization keys, a suspended organization key or a
+	// KMS outage. An enabled one fails and its requests are denied.
+	if err != nil && !row.Enabled && !result.OrganizationDisabled {
+		return empty, anthropicinference.ErrIntegrationUnavailable
+	}
 	if err != nil {
 		return empty, err
 	}
@@ -126,6 +134,24 @@ func decryptInferenceSecrets(ctx context.Context, keys *aiproviderkeys.Keys, db 
 	return secrets, nil
 }
 
+// editableInferenceSecrets opens a config row's signing secrets for an admin
+// to view or change. Secrets that can't be read, such as ones stored under the
+// platform key before these keys moved to organization keys, read as none: the
+// admin sees them unset and can enter a new one. The webhook resolver reads
+// them strictly and fails instead.
+func (s *Service) editableInferenceSecrets(ctx context.Context, db repo.DBTX, row repo.AiIntegrationConfig) (inferenceSecrets, error) {
+	secrets, err := decryptInferenceSecrets(ctx, s.store.keys, db, row)
+	if aiproviderkeys.IsUnreadable(err) {
+		s.logger.WarnContext(ctx, "anthropic inference signing secret is unreadable, showing it as unset",
+			attr.SlogError(err),
+			attr.SlogOrganizationID(row.OrganizationID),
+		)
+		var none inferenceSecrets
+		return none, nil
+	}
+	return secrets, err
+}
+
 func inferenceView(row repo.AiIntegrationConfig, secrets inferenceSecrets) *gen.AnthropicInferenceConfig {
 	return &gen.AnthropicInferenceConfig{ID: conv.PtrEmpty(row.ID.String()), WebhookPath: conv.PtrEmpty("/hooks/anthropic-inference/" + row.ID.String()), HasSigningSecret: secrets.Current != "", Enabled: row.Enabled}
 }
@@ -145,7 +171,7 @@ func (s *Service) GetAnthropicInferenceConfig(ctx context.Context, _ *gen.GetAnt
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "load inference integration")
 	}
-	secrets, err := decryptInferenceSecrets(ctx, s.store.keys, nil, row)
+	secrets, err := s.editableInferenceSecrets(ctx, nil, row)
 	if err != nil {
 		return nil, apiKeyError(err, "read inference credentials")
 	}
@@ -157,13 +183,19 @@ func (s *Service) UpsertAnthropicInferenceConfig(ctx context.Context, payload *g
 	if !ok || authCtx == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
-	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Admin()); err != nil {
+	if err := s.authz.RequireOrgAdminMutation(ctx, authCtx.ActiveOrganizationID); err != nil {
 		return nil, err
 	}
 	if payload.SigningSecret != nil {
 		if _, err := anthropicinference.DecodeSigningSecret(strings.TrimSpace(*payload.SigningSecret)); err != nil {
 			return nil, oops.E(oops.CodeInvalid, nil, "Enter a valid Anthropic signing secret")
 		}
+	}
+	// Every save stores the secrets again. Create the organization's key, if
+	// it has none, before the transaction opens, so that work never runs while
+	// the transaction holds a connection and the setup lock.
+	if err := s.store.keys.RequireUsableFor(ctx, nil, authCtx.ActiveOrganizationID, aiproviderkeys.AIIntegrationConfigs); err != nil {
+		return nil, apiKeyError(err, "save inference credentials")
 	}
 	dbtx, err := s.db.Begin(ctx)
 	if err != nil {
@@ -184,7 +216,7 @@ func (s *Service) UpsertAnthropicInferenceConfig(ctx context.Context, payload *g
 	projectID := before.ProjectID
 	enabled := before.Enabled
 	if exists {
-		secrets, err = decryptInferenceSecrets(ctx, s.store.keys, dbtx, before)
+		secrets, err = s.editableInferenceSecrets(ctx, dbtx, before)
 		if err != nil {
 			return nil, apiKeyError(err, "read inference credentials")
 		}
@@ -214,7 +246,7 @@ func (s *Service) UpsertAnthropicInferenceConfig(ctx context.Context, payload *g
 	var row repo.AiIntegrationConfig
 	if exists {
 		err = s.store.keys.Store(ctx, dbtx, authCtx.ActiveOrganizationID, aiproviderkeys.AIIntegrationConfigs, plaintext, func(ctx context.Context, copies orgencryption.Copies, generation int64) (bool, error) {
-			stored, err := queries.UpdateAnthropicInferenceConfig(ctx, repo.UpdateAnthropicInferenceConfigParams{PlatformCopy: copies.Platform, OrgCopy: copies.Org, Enabled: enabled, ID: before.ID, OrganizationID: authCtx.ActiveOrganizationID, ProjectID: projectID, DecidedGeneration: generation})
+			stored, err := queries.UpdateAnthropicInferenceConfig(ctx, repo.UpdateAnthropicInferenceConfigParams{OrgCopy: copies.Org, Enabled: enabled, ID: before.ID, OrganizationID: authCtx.ActiveOrganizationID, ProjectID: projectID, DecidedGeneration: generation})
 			if errors.Is(err, pgx.ErrNoRows) {
 				return false, nil
 			}
@@ -251,7 +283,7 @@ func (s *Service) DeleteAnthropicInferenceConfig(ctx context.Context, _ *gen.Del
 	if !ok || authCtx == nil {
 		return oops.C(oops.CodeUnauthorized)
 	}
-	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Admin()); err != nil {
+	if err := s.authz.RequireOrgAdminMutation(ctx, authCtx.ActiveOrganizationID); err != nil {
 		return err
 	}
 	dbtx, err := s.db.Begin(ctx)

@@ -35,9 +35,29 @@ export type UpdateUserSessionIssuerFormClientIdMetadataAdmissionMode =
   ClosedEnum<typeof UpdateUserSessionIssuerFormClientIdMetadataAdmissionMode>;
 
 /**
+ * Whether this issuer accepts RFC 7591 Dynamic Client Registration. 'enabled' accepts any client; 'disabled' refuses new registrations with access_denied and stops advertising registration_endpoint. Clients registered before it was disabled keep working; revoke one with userSessionClients.revoke. With client_id_metadata_admission_mode also 'disabled', no new client can onboard by itself. Omit to leave unchanged.
+ */
+export const UpdateUserSessionIssuerFormDynamicClientRegistrationAdmissionMode =
+  {
+    Enabled: "enabled",
+    Disabled: "disabled",
+  } as const;
+/**
+ * Whether this issuer accepts RFC 7591 Dynamic Client Registration. 'enabled' accepts any client; 'disabled' refuses new registrations with access_denied and stops advertising registration_endpoint. Clients registered before it was disabled keep working; revoke one with userSessionClients.revoke. With client_id_metadata_admission_mode also 'disabled', no new client can onboard by itself. Omit to leave unchanged.
+ */
+export type UpdateUserSessionIssuerFormDynamicClientRegistrationAdmissionMode =
+  ClosedEnum<
+    typeof UpdateUserSessionIssuerFormDynamicClientRegistrationAdmissionMode
+  >;
+
+/**
  * Form for updating a user_session_issuer. All non-id fields are optional patches.
  */
 export type UpdateUserSessionIssuerForm = {
+  /**
+   * Restrict OAuth client redirects to at most 100 exact hostnames or IP addresses. Omit to leave unchanged; pass an empty array to remove the restriction.
+   */
+  allowedRedirectHosts?: Array<string> | undefined;
   /**
    * chain | interactive.
    */
@@ -49,6 +69,12 @@ export type UpdateUserSessionIssuerForm = {
    */
   clientIdMetadataAdmissionMode?:
     | UpdateUserSessionIssuerFormClientIdMetadataAdmissionMode
+    | undefined;
+  /**
+   * Whether this issuer accepts RFC 7591 Dynamic Client Registration. 'enabled' accepts any client; 'disabled' refuses new registrations with access_denied and stops advertising registration_endpoint. Clients registered before it was disabled keep working; revoke one with userSessionClients.revoke. With client_id_metadata_admission_mode also 'disabled', no new client can onboard by itself. Omit to leave unchanged.
+   */
+  dynamicClientRegistrationAdmissionMode?:
+    | UpdateUserSessionIssuerFormDynamicClientRegistrationAdmissionMode
     | undefined;
   /**
    * The user_session_issuer id.
@@ -77,9 +103,17 @@ export const UpdateUserSessionIssuerFormClientIdMetadataAdmissionMode$outboundSc
   > = z.enum(UpdateUserSessionIssuerFormClientIdMetadataAdmissionMode);
 
 /** @internal */
+export const UpdateUserSessionIssuerFormDynamicClientRegistrationAdmissionMode$outboundSchema:
+  z.ZodMiniEnum<
+    typeof UpdateUserSessionIssuerFormDynamicClientRegistrationAdmissionMode
+  > = z.enum(UpdateUserSessionIssuerFormDynamicClientRegistrationAdmissionMode);
+
+/** @internal */
 export type UpdateUserSessionIssuerForm$Outbound = {
+  allowed_redirect_hosts?: Array<string> | undefined;
   authn_challenge_mode?: string | undefined;
   client_id_metadata_admission_mode?: string | undefined;
+  dynamic_client_registration_admission_mode?: string | undefined;
   id: string;
   session_duration_hours?: number | undefined;
   slug?: string | undefined;
@@ -91,11 +125,15 @@ export const UpdateUserSessionIssuerForm$outboundSchema: z.ZodMiniType<
   UpdateUserSessionIssuerForm
 > = z.pipe(
   z.object({
+    allowedRedirectHosts: z.optional(z.array(z.string())),
     authnChallengeMode: z.optional(
       UpdateUserSessionIssuerFormAuthnChallengeMode$outboundSchema,
     ),
     clientIdMetadataAdmissionMode: z.optional(
       UpdateUserSessionIssuerFormClientIdMetadataAdmissionMode$outboundSchema,
+    ),
+    dynamicClientRegistrationAdmissionMode: z.optional(
+      UpdateUserSessionIssuerFormDynamicClientRegistrationAdmissionMode$outboundSchema,
     ),
     id: z.string(),
     sessionDurationHours: z.optional(z.int()),
@@ -103,8 +141,11 @@ export const UpdateUserSessionIssuerForm$outboundSchema: z.ZodMiniType<
   }),
   z.transform((v) => {
     return remap$(v, {
+      allowedRedirectHosts: "allowed_redirect_hosts",
       authnChallengeMode: "authn_challenge_mode",
       clientIdMetadataAdmissionMode: "client_id_metadata_admission_mode",
+      dynamicClientRegistrationAdmissionMode:
+        "dynamic_client_registration_admission_mode",
       sessionDurationHours: "session_duration_hours",
     });
   }),

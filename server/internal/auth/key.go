@@ -22,6 +22,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mv/orgaccount"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	orgRepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
+	"github.com/speakeasy-api/gram/server/internal/orgserving"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/userblock"
 )
@@ -296,7 +297,7 @@ func (k *ByKey) KeyBasedAuth(ctx context.Context, key string, requiredScopes []s
 	apiKey, err := k.keyDB.GetAPIKeyByKeyHash(ctx, keyHash)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
-		return ctx, oops.E(oops.CodeUnauthorized, err, "unauthorized: api key not found")
+		return ctx, k.unknownKeyError(ctx, keyHash, err)
 	case err != nil:
 		return ctx, oops.E(oops.CodeUnexpected, err, "error loading api key details")
 	}
@@ -313,15 +314,30 @@ func (k *ByKey) KeyBasedAuth(ctx context.Context, key string, requiredScopes []s
 		return ctx, oops.C(oops.CodeUnauthorized)
 	}
 
+	// Org and user refusals run before scope checks so a dead key answers 401
+	// on every route instead of revealing it is live through a 403.
+	orgMetadata, err := k.orgRepo.GetOrganizationMetadata(ctx, apiKey.OrganizationID)
+	if err != nil {
+		return ctx, oops.E(oops.CodeUnexpected, err, "error loading organization")
+	}
+
+	// A disabled organization and one that is not whitelisted are both cut off
+	// from API access, the same as from their MCP servers.
+	if err := orgServingError(orgMetadata); err != nil {
+		return ctx, err
+	}
+
+	// Reject a key whose creator or, for a principal key, whose authorizing
+	// user staff blocked from the platform.
+	if err := k.userBlock.Check(ctx, logger, "api_key", apiKey.CreatedByUserID, credential.AuthorizerUserID); err != nil {
+		return ctx, fmt.Errorf("api key user: %w", err)
+	}
+
 	scopes := []string(nil)
 	if principalBacked && !principalAPIKeySupportsTransportScopes(requiredScopes) {
 		return ctx, oops.C(oops.CodeForbidden)
 	}
 	if !principalBacked {
-		// LiteLLM keys are touched only after project-header authorization succeeds.
-		// This keeps rejected project mismatches out of customer-visible last use.
-		k.touchAPIKey(ctx, apiKey.ID, apiKey.Name, apiKey.OrganizationID)
-
 		scopes = effectiveScopes(apiKey.Scopes)
 		for _, scope := range requiredScopes {
 			if !slices.Contains(scopes, scope) {
@@ -330,19 +346,19 @@ func (k *ByKey) KeyBasedAuth(ctx context.Context, key string, requiredScopes []s
 		}
 	}
 
-	org, err := orgaccount.Describe(ctx, logger, k.orgRepo, k.billingRepo, apiKey.OrganizationID)
-	if err != nil {
-		return ctx, oops.E(oops.CodeUnexpected, err, "error loading organization")
+	// Billing lookup and tier reconciliation run only for an admitted key.
+	org := orgaccount.DescribeLoaded(ctx, logger, k.orgRepo, k.billingRepo, orgMetadata)
+	// Reconciliation can return a newer row, so refuse again on what it saw.
+	if err := orgServingError(org.OrganizationMetadatum); err != nil {
+		return ctx, err
 	}
 
-	if org.DisabledAt.Valid {
-		return ctx, oops.E(oops.CodeUnauthorized, nil, "this organization is disabled, please reach out to support@speakeasy.com for more information")
-	}
-
-	// Reject a key whose creator or, for a principal key, whose authorizing
-	// user staff blocked from the platform.
-	if err := k.userBlock.Check(ctx, logger, "api_key", apiKey.CreatedByUserID, credential.AuthorizerUserID); err != nil {
-		return ctx, fmt.Errorf("api key user: %w", err)
+	if !principalBacked {
+		// Only an admitted request counts as use: the stale-key reaper reads
+		// last use, so a denied request must not keep a key alive. LiteLLM keys
+		// are touched only after project-header authorization succeeds, which
+		// keeps rejected project mismatches out of customer-visible last use.
+		k.touchAPIKey(ctx, apiKey.ID, apiKey.Name, apiKey.OrganizationID)
 	}
 
 	var projectID *uuid.UUID
@@ -385,6 +401,17 @@ func (k *ByKey) KeyBasedAuth(ctx context.Context, key string, requiredScopes []s
 	}
 
 	return ctx, nil
+}
+
+func orgServingError(org orgRepo.OrganizationMetadatum) error {
+	switch orgserving.Check(org) {
+	case orgserving.RefusalNone:
+		return nil
+	case orgserving.RefusalNotWhitelisted:
+		return oops.E(oops.CodeUnauthorized, nil, "this organization does not have access to Speakeasy, please reach out to support@speakeasy.com for more information")
+	default:
+		return oops.E(oops.CodeUnauthorized, nil, "this organization is disabled, please reach out to support@speakeasy.com for more information")
+	}
 }
 
 // principalAPIKeySupportsTransportScopes gates which routes principal keys may

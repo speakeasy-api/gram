@@ -1,6 +1,8 @@
 import { useHideInsightsDock } from "@/components/insights-context";
 import { ResourceListPage } from "@/components/page-templates";
 import { ShadowMCPPolicySummary } from "@/components/shadow-mcp/ShadowMCPPolicySummary";
+import { useOrganization } from "@/contexts/Auth";
+import { orgAdminReadScope } from "@/lib/demo";
 import { MCPApprovalsTab } from "@/pages/security/MCPApprovalsTab";
 
 /**
@@ -15,17 +17,19 @@ import { MCPApprovalsTab } from "@/pages/security/MCPApprovalsTab";
  * Allowed is built in and needs no policy; there is no Shadow MCP policy to
  * set up in Guardrails.
  *
- * The inventory reads and every decision require org:admin, so the page is
- * gated there, the same as Guardrails.
+ * The inventory reads require org:admin, or org:demo_admin_read in the
+ * read-only demo, so the page is gated there. Every
+ * decision requires org:admin, and its controls stay disabled without it.
  *
  * The Project Assistant dock stays off here: it cannot read the inventory or
  * its requests, so it could only answer around the page's one job.
  */
 export default function ShadowMCP(): JSX.Element {
   useHideInsightsDock();
+  const organization = useOrganization();
   return (
     <ResourceListPage
-      scope="org:admin"
+      scope={orgAdminReadScope(organization.slug)}
       title="Shadow MCP"
       description="Decide which MCP servers your team's agents may connect to."
       hideToolbar

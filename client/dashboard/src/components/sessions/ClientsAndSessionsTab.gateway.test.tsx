@@ -13,8 +13,32 @@ import { HTTPClient } from "@gram/client/lib/http.js";
 import { GramProvider } from "@gram/client/react-query/_context.js";
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
+import { DATE_RANGE_PARAMS } from "@/components/filters/useFilterState";
 import { TooltipProvider } from "@/components/ui/Tooltip";
 import { ClientsAndSessionsTab } from "./ClientsAndSessionsTab";
+
+const health = vi.hoisted(() => ({
+  flag: "off" as "pending" | "on" | "off",
+  props: [] as Record<string, unknown>[],
+}));
+
+vi.mock("@/pages/mcp-sessions/connection-health/flag", () => ({
+  useConnectionHealthFlag: () => health.flag,
+}));
+vi.mock(
+  "@/pages/mcp-sessions/connection-health/ServerConnectionHealth",
+  () => ({
+    ServerConnectionHealth: ({
+      sessions,
+      ...props
+    }: {
+      sessions: ReactNode;
+    } & Record<string, unknown>) => {
+      health.props.push(props);
+      return <div data-testid="server-health">{sessions}</div>;
+    },
+  }),
+);
 
 vi.mock("@/components/identity-link", () => ({
   IdentityLink: ({ children }: { children: ReactNode }) => <>{children}</>,
@@ -99,6 +123,8 @@ vi.mock("./RevokeSessionDialog", () => ({
 const queryClients: QueryClient[] = [];
 afterEach(() => {
   cleanup();
+  health.flag = "off";
+  health.props = [];
   queryClients.forEach((client) => client.clear());
   queryClients.length = 0;
 });
@@ -144,11 +170,13 @@ function setup(
   handle: (request: Request) => Response,
   {
     gatewayId,
+    projectId,
     issuerId = gatewayId ? "issuer" : undefined,
     entry = "/",
     registrations = [],
   }: {
     gatewayId?: string;
+    projectId?: string;
     issuerId?: string;
     entry?: string;
     registrations?: unknown[];
@@ -178,7 +206,10 @@ function setup(
   });
   queryClients.push(queryClient);
   const view = render(
-    <ClientsAndSessionsTab gateway={{ id: gatewayId }} issuerId={issuerId} />,
+    <ClientsAndSessionsTab
+      gateway={{ id: gatewayId, projectId }}
+      issuerId={issuerId}
+    />,
     {
       wrapper: ({ children }) => (
         <QueryClientProvider client={queryClient}>
@@ -384,4 +415,61 @@ it("converts a bookmarked calendar selection to an exclusive next-day bound", as
   expect(new URL(request.url).searchParams.get("created_before")).toBe(
     new Date(2026, 2, 9).toISOString(),
   );
+});
+
+it("shows connection health for a stored gateway with an issuer, scoped to the gateway", async () => {
+  health.flag = "on";
+  setup(() => json({ items: [session("first")] }), {
+    gatewayId: "gateway",
+    entry: "/?registration=loaded-registration",
+    registrations: [registration],
+  });
+  expect(screen.getByTestId("server-health")).toBeTruthy();
+  expect(health.props.at(-1)).toMatchObject({
+    providerId: "issuer",
+    serverId: "gateway",
+    serverNoun: "gateway",
+  });
+  expect(health.props.at(-1)?.sessionParams).toEqual(
+    expect.arrayContaining([
+      "q",
+      "server",
+      "status",
+      "provider",
+      ...DATE_RANGE_PARAMS,
+    ]),
+  );
+  expect(await screen.findByText("Loaded Example desktop")).toBeTruthy();
+  expect(await screen.findByText("Person first")).toBeTruthy();
+});
+
+it.each(["off", "pending"] as const)(
+  "lists a stored gateway's sessions without connection health when the flag is %s",
+  async (flag) => {
+    health.flag = flag;
+    setup(() => json({ items: [session("first")] }), { gatewayId: "gateway" });
+    expect(await screen.findByText("Person first")).toBeTruthy();
+    expect(screen.queryByTestId("server-health")).toBeNull();
+  },
+);
+
+it("shows no connection health for a stored gateway with no issuer", () => {
+  health.flag = "on";
+  setup(() => json({ items: [] }), { gatewayId: "gateway", issuerId: "" });
+  expect(screen.getByText(/Turn on sign-in/i)).toBeTruthy();
+  expect(screen.queryByTestId("server-health")).toBeNull();
+});
+
+it.each([
+  ["Organization", undefined],
+  ["Project", "project"],
+])("shows no connection health on the %s Gateway", async (_name, projectId) => {
+  health.flag = "on";
+  setup(() => json({ items: [session("first")] }), {
+    projectId,
+    issuerId: "issuer",
+  });
+  expect(await screen.findByText("Person first")).toBeTruthy();
+  expect(screen.queryByTestId("server-health")).toBeNull();
+  expect(health.props).toHaveLength(0);
 });

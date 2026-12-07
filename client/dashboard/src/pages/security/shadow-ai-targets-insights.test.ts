@@ -66,4 +66,43 @@ describe("shadowAITargetsInsightsContext", () => {
 
     expect(context).toContain("Targets this organization added: 0.");
   });
+
+  it("counts only targets devices probe for", () => {
+    const context = shadowAITargetsInsightsContext({
+      targets: [
+        target({ id: "cursor" }),
+        target({
+          id: "zed",
+          customized: true,
+          access: {
+            state: "blocked",
+            decision: "blocked",
+            enforceable: true,
+            catalogStatus: "removed",
+          },
+        }),
+        target({ id: "claude", category: "assistant", customized: true }),
+        target({
+          id: "goose",
+          customized: true,
+          signatures: {
+            bundleIds: [],
+            binaries: ["goose"],
+            configDirs: [],
+            processNames: [],
+          },
+          access: {
+            state: "blocked",
+            decision: "blocked",
+            enforceable: true,
+            catalogStatus: "documents_disabled",
+          },
+        }),
+      ],
+    });
+
+    expect(context).toContain(
+      "Built-in targets: 2 (harnesses 2, assistants 0, open models 0).",
+    );
+  });
 });

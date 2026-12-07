@@ -15,6 +15,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// internalCatalogTestDomain is the catalog domain the fixtures configure;
+// remote.example.test is one of its subdomains.
+const internalCatalogTestDomain = "example.test"
+
 func TestDirectRemoteInspectionInternalCatalog(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -59,7 +63,7 @@ func TestDirectRemoteInternalCatalogRejectsPrivateRedirect(t *testing.T) {
 		}
 		http.Redirect(w, r, "https://private.example.test/mcp", http.StatusTemporaryRedirect)
 	}))
-	option, err := guardian.WithHostedMCPFrontEndCIDR("10.23.45.67/32")
+	option, err := guardian.WithHostedMCPCatalog("10.23.45.67/32", internalCatalogTestDomain)
 	require.NoError(t, err)
 	resolver := dns.NewMockResolver(dns.MockResolverConfig{LookupIPFunc: func(_ context.Context, _, host string) ([]net.IP, error) {
 		if host == "private.example.test" {
@@ -103,7 +107,7 @@ func TestRemoteMCPReadinessInternalCatalogDeniesPrivateDNS(t *testing.T) {
 
 func internalCatalogTestPolicy(t *testing.T, cidr, ip string) *guardian.Policy {
 	t.Helper()
-	option, err := guardian.WithHostedMCPFrontEndCIDR(cidr)
+	option, err := guardian.WithHostedMCPCatalog(cidr, internalCatalogTestDomain)
 	require.NoError(t, err)
 	resolver := dns.NewMockResolver(dns.MockResolverConfig{LookupIPFunc: func(context.Context, string, string) ([]net.IP, error) {
 		return []net.IP{net.ParseIP(ip)}, nil

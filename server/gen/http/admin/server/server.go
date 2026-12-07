@@ -99,6 +99,11 @@ type Server struct {
 	CreateRegistryEntry                        http.Handler
 	SaveRegistryEntry                          http.Handler
 	SetRegistryEntryPublished                  http.Handler
+	ListAIProducts                             http.Handler
+	GetAIProduct                               http.Handler
+	ListCIMDClientCandidates                   http.Handler
+	GetCIMDClientCandidate                     http.Handler
+	DecideCIMDClientCandidate                  http.Handler
 	ListOnboardingSteps                        http.Handler
 	GetOnboardingStackOptions                  http.Handler
 	GetOrganizationOnboardingStack             http.Handler
@@ -133,6 +138,8 @@ type Server struct {
 	GetSecretBackfills                         http.Handler
 	RunMarketplaceTokenBackfill                http.Handler
 	RunRunnerKeyOrganizationBackfill           http.Handler
+	GetRiskResultsPlaintextCleanup             http.Handler
+	RunRiskResultsPlaintextCleanup             http.Handler
 	GetProjectRedeployPreview                  http.Handler
 	RedeployProject                            http.Handler
 	ListCustomDomains                          http.Handler
@@ -167,6 +174,9 @@ type Server struct {
 	RollbackOrganizationEncryption             http.Handler
 	RunOrganizationEncryption                  http.Handler
 	FinalizeOrganizationEncryption             http.Handler
+	ListPluginRepositoryMigrations             http.Handler
+	ApplyPluginRepositoryMigrations            http.Handler
+	ReprovisionPluginRepository                http.Handler
 }
 
 // MountPoint holds information about the mounted endpoints.
@@ -274,6 +284,11 @@ func New(
 			{"CreateRegistryEntry", "POST", "/admin/registry.create"},
 			{"SaveRegistryEntry", "POST", "/admin/registry.save"},
 			{"SetRegistryEntryPublished", "POST", "/admin/registry.setPublished"},
+			{"ListAIProducts", "GET", "/admin/aiProducts.list"},
+			{"GetAIProduct", "GET", "/admin/aiProducts.get"},
+			{"ListCIMDClientCandidates", "GET", "/admin/cimdClientCandidates.list"},
+			{"GetCIMDClientCandidate", "GET", "/admin/cimdClientCandidates.get"},
+			{"DecideCIMDClientCandidate", "POST", "/admin/cimdClientCandidates.decide"},
 			{"ListOnboardingSteps", "GET", "/admin/onboarding.steps"},
 			{"GetOnboardingStackOptions", "GET", "/admin/onboarding.stackOptions"},
 			{"GetOrganizationOnboardingStack", "GET", "/admin/organization.onboardingStack"},
@@ -308,6 +323,8 @@ func New(
 			{"GetSecretBackfills", "GET", "/admin/secretBackfills.get"},
 			{"RunMarketplaceTokenBackfill", "POST", "/admin/secretBackfills.runMarketplaceTokens"},
 			{"RunRunnerKeyOrganizationBackfill", "POST", "/admin/secretBackfills.runRunnerKeyOrganizations"},
+			{"GetRiskResultsPlaintextCleanup", "GET", "/admin/secretBackfills.getRiskResultsPlaintext"},
+			{"RunRiskResultsPlaintextCleanup", "POST", "/admin/secretBackfills.runRiskResultsPlaintext"},
 			{"GetProjectRedeployPreview", "GET", "/admin/project.redeployPreview"},
 			{"RedeployProject", "POST", "/admin/project.redeploy"},
 			{"ListCustomDomains", "GET", "/admin/customDomains.list"},
@@ -342,6 +359,9 @@ func New(
 			{"RollbackOrganizationEncryption", "POST", "/admin/organizationEncryption.rollback"},
 			{"RunOrganizationEncryption", "POST", "/admin/organizationEncryption.run"},
 			{"FinalizeOrganizationEncryption", "POST", "/admin/organizationEncryption.finalize"},
+			{"ListPluginRepositoryMigrations", "GET", "/admin/plugin-repository-migrations"},
+			{"ApplyPluginRepositoryMigrations", "POST", "/admin/plugin-repository-migrations/apply"},
+			{"ReprovisionPluginRepository", "POST", "/admin/plugin-repository-migrations/reprovision"},
 		},
 		Login:                                      NewLoginHandler(e.Login, mux, decoder, encoder, errhandler, formatter),
 		Callback:                                   NewCallbackHandler(e.Callback, mux, decoder, encoder, errhandler, formatter),
@@ -421,6 +441,11 @@ func New(
 		CreateRegistryEntry:                        NewCreateRegistryEntryHandler(e.CreateRegistryEntry, mux, decoder, encoder, errhandler, formatter),
 		SaveRegistryEntry:                          NewSaveRegistryEntryHandler(e.SaveRegistryEntry, mux, decoder, encoder, errhandler, formatter),
 		SetRegistryEntryPublished:                  NewSetRegistryEntryPublishedHandler(e.SetRegistryEntryPublished, mux, decoder, encoder, errhandler, formatter),
+		ListAIProducts:                             NewListAIProductsHandler(e.ListAIProducts, mux, decoder, encoder, errhandler, formatter),
+		GetAIProduct:                               NewGetAIProductHandler(e.GetAIProduct, mux, decoder, encoder, errhandler, formatter),
+		ListCIMDClientCandidates:                   NewListCIMDClientCandidatesHandler(e.ListCIMDClientCandidates, mux, decoder, encoder, errhandler, formatter),
+		GetCIMDClientCandidate:                     NewGetCIMDClientCandidateHandler(e.GetCIMDClientCandidate, mux, decoder, encoder, errhandler, formatter),
+		DecideCIMDClientCandidate:                  NewDecideCIMDClientCandidateHandler(e.DecideCIMDClientCandidate, mux, decoder, encoder, errhandler, formatter),
 		ListOnboardingSteps:                        NewListOnboardingStepsHandler(e.ListOnboardingSteps, mux, decoder, encoder, errhandler, formatter),
 		GetOnboardingStackOptions:                  NewGetOnboardingStackOptionsHandler(e.GetOnboardingStackOptions, mux, decoder, encoder, errhandler, formatter),
 		GetOrganizationOnboardingStack:             NewGetOrganizationOnboardingStackHandler(e.GetOrganizationOnboardingStack, mux, decoder, encoder, errhandler, formatter),
@@ -455,6 +480,8 @@ func New(
 		GetSecretBackfills:                         NewGetSecretBackfillsHandler(e.GetSecretBackfills, mux, decoder, encoder, errhandler, formatter),
 		RunMarketplaceTokenBackfill:                NewRunMarketplaceTokenBackfillHandler(e.RunMarketplaceTokenBackfill, mux, decoder, encoder, errhandler, formatter),
 		RunRunnerKeyOrganizationBackfill:           NewRunRunnerKeyOrganizationBackfillHandler(e.RunRunnerKeyOrganizationBackfill, mux, decoder, encoder, errhandler, formatter),
+		GetRiskResultsPlaintextCleanup:             NewGetRiskResultsPlaintextCleanupHandler(e.GetRiskResultsPlaintextCleanup, mux, decoder, encoder, errhandler, formatter),
+		RunRiskResultsPlaintextCleanup:             NewRunRiskResultsPlaintextCleanupHandler(e.RunRiskResultsPlaintextCleanup, mux, decoder, encoder, errhandler, formatter),
 		GetProjectRedeployPreview:                  NewGetProjectRedeployPreviewHandler(e.GetProjectRedeployPreview, mux, decoder, encoder, errhandler, formatter),
 		RedeployProject:                            NewRedeployProjectHandler(e.RedeployProject, mux, decoder, encoder, errhandler, formatter),
 		ListCustomDomains:                          NewListCustomDomainsHandler(e.ListCustomDomains, mux, decoder, encoder, errhandler, formatter),
@@ -489,6 +516,9 @@ func New(
 		RollbackOrganizationEncryption:             NewRollbackOrganizationEncryptionHandler(e.RollbackOrganizationEncryption, mux, decoder, encoder, errhandler, formatter),
 		RunOrganizationEncryption:                  NewRunOrganizationEncryptionHandler(e.RunOrganizationEncryption, mux, decoder, encoder, errhandler, formatter),
 		FinalizeOrganizationEncryption:             NewFinalizeOrganizationEncryptionHandler(e.FinalizeOrganizationEncryption, mux, decoder, encoder, errhandler, formatter),
+		ListPluginRepositoryMigrations:             NewListPluginRepositoryMigrationsHandler(e.ListPluginRepositoryMigrations, mux, decoder, encoder, errhandler, formatter),
+		ApplyPluginRepositoryMigrations:            NewApplyPluginRepositoryMigrationsHandler(e.ApplyPluginRepositoryMigrations, mux, decoder, encoder, errhandler, formatter),
+		ReprovisionPluginRepository:                NewReprovisionPluginRepositoryHandler(e.ReprovisionPluginRepository, mux, decoder, encoder, errhandler, formatter),
 	}
 }
 
@@ -575,6 +605,11 @@ func (s *Server) Use(m func(http.Handler) http.Handler) {
 	s.CreateRegistryEntry = m(s.CreateRegistryEntry)
 	s.SaveRegistryEntry = m(s.SaveRegistryEntry)
 	s.SetRegistryEntryPublished = m(s.SetRegistryEntryPublished)
+	s.ListAIProducts = m(s.ListAIProducts)
+	s.GetAIProduct = m(s.GetAIProduct)
+	s.ListCIMDClientCandidates = m(s.ListCIMDClientCandidates)
+	s.GetCIMDClientCandidate = m(s.GetCIMDClientCandidate)
+	s.DecideCIMDClientCandidate = m(s.DecideCIMDClientCandidate)
 	s.ListOnboardingSteps = m(s.ListOnboardingSteps)
 	s.GetOnboardingStackOptions = m(s.GetOnboardingStackOptions)
 	s.GetOrganizationOnboardingStack = m(s.GetOrganizationOnboardingStack)
@@ -609,6 +644,8 @@ func (s *Server) Use(m func(http.Handler) http.Handler) {
 	s.GetSecretBackfills = m(s.GetSecretBackfills)
 	s.RunMarketplaceTokenBackfill = m(s.RunMarketplaceTokenBackfill)
 	s.RunRunnerKeyOrganizationBackfill = m(s.RunRunnerKeyOrganizationBackfill)
+	s.GetRiskResultsPlaintextCleanup = m(s.GetRiskResultsPlaintextCleanup)
+	s.RunRiskResultsPlaintextCleanup = m(s.RunRiskResultsPlaintextCleanup)
 	s.GetProjectRedeployPreview = m(s.GetProjectRedeployPreview)
 	s.RedeployProject = m(s.RedeployProject)
 	s.ListCustomDomains = m(s.ListCustomDomains)
@@ -643,6 +680,9 @@ func (s *Server) Use(m func(http.Handler) http.Handler) {
 	s.RollbackOrganizationEncryption = m(s.RollbackOrganizationEncryption)
 	s.RunOrganizationEncryption = m(s.RunOrganizationEncryption)
 	s.FinalizeOrganizationEncryption = m(s.FinalizeOrganizationEncryption)
+	s.ListPluginRepositoryMigrations = m(s.ListPluginRepositoryMigrations)
+	s.ApplyPluginRepositoryMigrations = m(s.ApplyPluginRepositoryMigrations)
+	s.ReprovisionPluginRepository = m(s.ReprovisionPluginRepository)
 }
 
 // MethodNames returns the methods served.
@@ -728,6 +768,11 @@ func Mount(mux goahttp.Muxer, h *Server) {
 	MountCreateRegistryEntryHandler(mux, h.CreateRegistryEntry)
 	MountSaveRegistryEntryHandler(mux, h.SaveRegistryEntry)
 	MountSetRegistryEntryPublishedHandler(mux, h.SetRegistryEntryPublished)
+	MountListAIProductsHandler(mux, h.ListAIProducts)
+	MountGetAIProductHandler(mux, h.GetAIProduct)
+	MountListCIMDClientCandidatesHandler(mux, h.ListCIMDClientCandidates)
+	MountGetCIMDClientCandidateHandler(mux, h.GetCIMDClientCandidate)
+	MountDecideCIMDClientCandidateHandler(mux, h.DecideCIMDClientCandidate)
 	MountListOnboardingStepsHandler(mux, h.ListOnboardingSteps)
 	MountGetOnboardingStackOptionsHandler(mux, h.GetOnboardingStackOptions)
 	MountGetOrganizationOnboardingStackHandler(mux, h.GetOrganizationOnboardingStack)
@@ -762,6 +807,8 @@ func Mount(mux goahttp.Muxer, h *Server) {
 	MountGetSecretBackfillsHandler(mux, h.GetSecretBackfills)
 	MountRunMarketplaceTokenBackfillHandler(mux, h.RunMarketplaceTokenBackfill)
 	MountRunRunnerKeyOrganizationBackfillHandler(mux, h.RunRunnerKeyOrganizationBackfill)
+	MountGetRiskResultsPlaintextCleanupHandler(mux, h.GetRiskResultsPlaintextCleanup)
+	MountRunRiskResultsPlaintextCleanupHandler(mux, h.RunRiskResultsPlaintextCleanup)
 	MountGetProjectRedeployPreviewHandler(mux, h.GetProjectRedeployPreview)
 	MountRedeployProjectHandler(mux, h.RedeployProject)
 	MountListCustomDomainsHandler(mux, h.ListCustomDomains)
@@ -796,6 +843,9 @@ func Mount(mux goahttp.Muxer, h *Server) {
 	MountRollbackOrganizationEncryptionHandler(mux, h.RollbackOrganizationEncryption)
 	MountRunOrganizationEncryptionHandler(mux, h.RunOrganizationEncryption)
 	MountFinalizeOrganizationEncryptionHandler(mux, h.FinalizeOrganizationEncryption)
+	MountListPluginRepositoryMigrationsHandler(mux, h.ListPluginRepositoryMigrations)
+	MountApplyPluginRepositoryMigrationsHandler(mux, h.ApplyPluginRepositoryMigrations)
+	MountReprovisionPluginRepositoryHandler(mux, h.ReprovisionPluginRepository)
 }
 
 // Mount configures the mux to serve the admin endpoints.
@@ -5003,6 +5053,273 @@ func NewSetRegistryEntryPublishedHandler(
 	})
 }
 
+// MountListAIProductsHandler configures the mux to serve the "admin" service
+// "listAIProducts" endpoint.
+func MountListAIProductsHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/admin/aiProducts.list", f)
+}
+
+// NewListAIProductsHandler creates a HTTP handler which loads the HTTP request
+// and calls the "admin" service "listAIProducts" endpoint.
+func NewListAIProductsHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeListAIProductsRequest(mux, decoder)
+		encodeResponse = EncodeListAIProductsResponse(encoder)
+		encodeError    = EncodeListAIProductsError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "listAIProducts")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountGetAIProductHandler configures the mux to serve the "admin" service
+// "getAIProduct" endpoint.
+func MountGetAIProductHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/admin/aiProducts.get", f)
+}
+
+// NewGetAIProductHandler creates a HTTP handler which loads the HTTP request
+// and calls the "admin" service "getAIProduct" endpoint.
+func NewGetAIProductHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeGetAIProductRequest(mux, decoder)
+		encodeResponse = EncodeGetAIProductResponse(encoder)
+		encodeError    = EncodeGetAIProductError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "getAIProduct")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountListCIMDClientCandidatesHandler configures the mux to serve the "admin"
+// service "listCIMDClientCandidates" endpoint.
+func MountListCIMDClientCandidatesHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/admin/cimdClientCandidates.list", f)
+}
+
+// NewListCIMDClientCandidatesHandler creates a HTTP handler which loads the
+// HTTP request and calls the "admin" service "listCIMDClientCandidates"
+// endpoint.
+func NewListCIMDClientCandidatesHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeListCIMDClientCandidatesRequest(mux, decoder)
+		encodeResponse = EncodeListCIMDClientCandidatesResponse(encoder)
+		encodeError    = EncodeListCIMDClientCandidatesError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "listCIMDClientCandidates")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountGetCIMDClientCandidateHandler configures the mux to serve the "admin"
+// service "getCIMDClientCandidate" endpoint.
+func MountGetCIMDClientCandidateHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/admin/cimdClientCandidates.get", f)
+}
+
+// NewGetCIMDClientCandidateHandler creates a HTTP handler which loads the HTTP
+// request and calls the "admin" service "getCIMDClientCandidate" endpoint.
+func NewGetCIMDClientCandidateHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeGetCIMDClientCandidateRequest(mux, decoder)
+		encodeResponse = EncodeGetCIMDClientCandidateResponse(encoder)
+		encodeError    = EncodeGetCIMDClientCandidateError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "getCIMDClientCandidate")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountDecideCIMDClientCandidateHandler configures the mux to serve the
+// "admin" service "decideCIMDClientCandidate" endpoint.
+func MountDecideCIMDClientCandidateHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/cimdClientCandidates.decide", f)
+}
+
+// NewDecideCIMDClientCandidateHandler creates a HTTP handler which loads the
+// HTTP request and calls the "admin" service "decideCIMDClientCandidate"
+// endpoint.
+func NewDecideCIMDClientCandidateHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeDecideCIMDClientCandidateRequest(mux, decoder)
+		encodeResponse = EncodeDecideCIMDClientCandidateResponse(encoder)
+		encodeError    = EncodeDecideCIMDClientCandidateError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "decideCIMDClientCandidate")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
 // MountListOnboardingStepsHandler configures the mux to serve the "admin"
 // service "listOnboardingSteps" endpoint.
 func MountListOnboardingStepsHandler(mux goahttp.Muxer, h http.Handler) {
@@ -6805,6 +7122,114 @@ func NewRunRunnerKeyOrganizationBackfillHandler(
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
 		ctx = context.WithValue(ctx, goa.MethodKey, "runRunnerKeyOrganizationBackfill")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountGetRiskResultsPlaintextCleanupHandler configures the mux to serve the
+// "admin" service "getRiskResultsPlaintextCleanup" endpoint.
+func MountGetRiskResultsPlaintextCleanupHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/admin/secretBackfills.getRiskResultsPlaintext", f)
+}
+
+// NewGetRiskResultsPlaintextCleanupHandler creates a HTTP handler which loads
+// the HTTP request and calls the "admin" service
+// "getRiskResultsPlaintextCleanup" endpoint.
+func NewGetRiskResultsPlaintextCleanupHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeGetRiskResultsPlaintextCleanupRequest(mux, decoder)
+		encodeResponse = EncodeGetRiskResultsPlaintextCleanupResponse(encoder)
+		encodeError    = EncodeGetRiskResultsPlaintextCleanupError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "getRiskResultsPlaintextCleanup")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountRunRiskResultsPlaintextCleanupHandler configures the mux to serve the
+// "admin" service "runRiskResultsPlaintextCleanup" endpoint.
+func MountRunRiskResultsPlaintextCleanupHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/secretBackfills.runRiskResultsPlaintext", f)
+}
+
+// NewRunRiskResultsPlaintextCleanupHandler creates a HTTP handler which loads
+// the HTTP request and calls the "admin" service
+// "runRiskResultsPlaintextCleanup" endpoint.
+func NewRunRiskResultsPlaintextCleanupHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeRunRiskResultsPlaintextCleanupRequest(mux, decoder)
+		encodeResponse = EncodeRunRiskResultsPlaintextCleanupResponse(encoder)
+		encodeError    = EncodeRunRiskResultsPlaintextCleanupError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "runRiskResultsPlaintextCleanup")
 		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
 		payload, err := decodeRequest(r)
 		if err != nil {
@@ -8634,6 +9059,168 @@ func NewFinalizeOrganizationEncryptionHandler(
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
 		ctx = context.WithValue(ctx, goa.MethodKey, "finalizeOrganizationEncryption")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountListPluginRepositoryMigrationsHandler configures the mux to serve the
+// "admin" service "listPluginRepositoryMigrations" endpoint.
+func MountListPluginRepositoryMigrationsHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/admin/plugin-repository-migrations", f)
+}
+
+// NewListPluginRepositoryMigrationsHandler creates a HTTP handler which loads
+// the HTTP request and calls the "admin" service
+// "listPluginRepositoryMigrations" endpoint.
+func NewListPluginRepositoryMigrationsHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeListPluginRepositoryMigrationsRequest(mux, decoder)
+		encodeResponse = EncodeListPluginRepositoryMigrationsResponse(encoder)
+		encodeError    = EncodeListPluginRepositoryMigrationsError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "listPluginRepositoryMigrations")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountApplyPluginRepositoryMigrationsHandler configures the mux to serve the
+// "admin" service "applyPluginRepositoryMigrations" endpoint.
+func MountApplyPluginRepositoryMigrationsHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/plugin-repository-migrations/apply", f)
+}
+
+// NewApplyPluginRepositoryMigrationsHandler creates a HTTP handler which loads
+// the HTTP request and calls the "admin" service
+// "applyPluginRepositoryMigrations" endpoint.
+func NewApplyPluginRepositoryMigrationsHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeApplyPluginRepositoryMigrationsRequest(mux, decoder)
+		encodeResponse = EncodeApplyPluginRepositoryMigrationsResponse(encoder)
+		encodeError    = EncodeApplyPluginRepositoryMigrationsError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "applyPluginRepositoryMigrations")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountReprovisionPluginRepositoryHandler configures the mux to serve the
+// "admin" service "reprovisionPluginRepository" endpoint.
+func MountReprovisionPluginRepositoryHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/plugin-repository-migrations/reprovision", f)
+}
+
+// NewReprovisionPluginRepositoryHandler creates a HTTP handler which loads the
+// HTTP request and calls the "admin" service "reprovisionPluginRepository"
+// endpoint.
+func NewReprovisionPluginRepositoryHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeReprovisionPluginRepositoryRequest(mux, decoder)
+		encodeResponse = EncodeReprovisionPluginRepositoryResponse(encoder)
+		encodeError    = EncodeReprovisionPluginRepositoryError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "reprovisionPluginRepository")
 		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
 		payload, err := decodeRequest(r)
 		if err != nil {

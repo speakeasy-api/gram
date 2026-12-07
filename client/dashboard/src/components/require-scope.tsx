@@ -43,6 +43,11 @@ import {
   type AccessRequestDraft,
 } from "./request-access-dialog";
 import { requestedDurationFields } from "@/pages/access/requestedDuration";
+import {
+  DEMO_READ_ONLY_MESSAGE,
+  DEMO_READ_ONLY_TITLE,
+  isDemoOrgPath,
+} from "@/lib/demo";
 
 type RenderFn = (props: { disabled: boolean }) => React.ReactNode;
 
@@ -94,6 +99,12 @@ type RequireScopeProps = (
         reason?: string;
         /** Extra classes applied to the disabled wrapper div (e.g. "w-full" for block-level children). */
         className?: string;
+        /**
+         * Disables the children even when the check passes, for a caller whose
+         * effective decision is stricter than the check, such as a grant
+         * overridden by an exclusion on another resource.
+         */
+        denied?: boolean;
       }
   );
 
@@ -148,7 +159,8 @@ export function RequireScope(
     );
   }
 
-  if (allowed) {
+  const denied = level === "component" && props.denied === true;
+  if (allowed && !denied) {
     return <>{resolveChildren(false)}</>;
   }
 
@@ -251,7 +263,20 @@ function ScopeDisabled({
 }) {
   const { catalogue } = useScopeCatalogue();
   const [open, setOpen] = React.useState(false);
-  const scopeHint = requiredScopeLabel(scopes, all, catalogue);
+  // The popover has an anchor, not a trigger, so focus is handed back by hand
+  // to whichever control opened it.
+  const opener = React.useRef<HTMLElement | null>(null);
+  // Closing by clicking or tabbing elsewhere leaves focus where the viewer
+  // put it.
+  const dismissedOutside = React.useRef(false);
+  const reasonId = React.useId();
+  // No one can be granted a change in the read-only demo, so the control
+  // says so instead of naming a permission to request.
+  const readOnlyDemo = isDemoOrgPath();
+  const shownReason = readOnlyDemo ? DEMO_READ_ONLY_TITLE : reason;
+  const scopeHint = readOnlyDemo
+    ? DEMO_READ_ONLY_MESSAGE
+    : requiredScopeLabel(scopes, all, catalogue);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <Tooltip>
@@ -269,6 +294,11 @@ function ScopeDisabled({
                 onClickCapture={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
+                  opener.current =
+                    e.target instanceof HTMLElement
+                      ? e.target.closest<HTMLElement>("button, a, [tabindex]")
+                      : null;
+                  dismissedOutside.current = false;
                   setOpen(true);
                 }}
               >
@@ -279,25 +309,40 @@ function ScopeDisabled({
         </PopoverAnchor>
         {!open && (
           <TooltipContent>
-            <span>{reason}</span>
+            <span>{shownReason}</span>
             {scopeHint && (
               <span className="mt-1 block opacity-80">{scopeHint}</span>
             )}
           </TooltipContent>
         )}
       </Tooltip>
-      <PopoverContent align="start" className="w-80 space-y-3 text-sm">
+      <PopoverContent
+        align="start"
+        className="w-80 space-y-3 text-sm"
+        aria-labelledby={reasonId}
+        onInteractOutside={() => {
+          dismissedOutside.current = true;
+        }}
+        onCloseAutoFocus={(e) => {
+          if (dismissedOutside.current) return;
+          if (!opener.current?.isConnected) return;
+          e.preventDefault();
+          opener.current.focus();
+        }}
+      >
         <div className="space-y-1">
-          <p>{reason}</p>
+          <p id={reasonId}>{shownReason}</p>
           {scopeHint && <p className="text-muted-foreground">{scopeHint}</p>}
         </div>
-        <RequestScopeAccess
-          scopes={scopes}
-          all={all}
-          resourceId={resourceId}
-          projectId={projectId}
-          align="start"
-        />
+        {!readOnlyDemo && (
+          <RequestScopeAccess
+            scopes={scopes}
+            all={all}
+            resourceId={resourceId}
+            projectId={projectId}
+            align="start"
+          />
+        )}
       </PopoverContent>
     </Popover>
   );
@@ -718,6 +763,26 @@ function Unauthorized({
 
   const { hasScope } = useRBAC();
   const { catalogue, tasks } = useScopeCatalogue();
+
+  // The demo grants every visitor the same read access, so a page outside
+  // it is simply not part of the demo; there is no access to request.
+  if (isDemoOrgPath()) {
+    return (
+      <div className="w-full">
+        <Alert
+          title={
+            <h2 className="font-[inherit] text-[inherit]">
+              This page is not part of the demo
+            </h2>
+          }
+          iconName="lock"
+          className="w-full"
+        >
+          Create your own organization to use it.
+        </Alert>
+      </div>
+    );
+  }
 
   return (
     <div className="w-full">

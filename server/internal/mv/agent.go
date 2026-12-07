@@ -150,6 +150,8 @@ func BuildAgentPluginsView(rows []repo.GetAgentPluginSetRow, openToken Marketpla
 		Plugins:                plugins,
 		Configuration:          nil,
 		OrganizationGatewayURL: nil,
+		ToolConfig:             nil,
+		ManagedToolConfig:      nil,
 		Principal:              nil,
 		McpServers:             []*gen.AgentMCPServer{},
 	}, nil

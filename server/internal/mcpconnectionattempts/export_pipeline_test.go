@@ -26,6 +26,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/otelsink"
+	organizationsrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	otelsvc "github.com/speakeasy-api/gram/server/internal/otel"
 	"github.com/speakeasy-api/gram/server/internal/otel/enrich"
 	"github.com/speakeasy-api/gram/server/internal/otel/oteltest"
@@ -103,6 +104,16 @@ func TestExportPipeline_RealRecordReachesASensitiveExcludedDestinationUnredacted
 	t.Cleanup(collector.Close)
 
 	organizationID := "org-pipeline"
+	_, err = organizationsrepo.New(db).UpsertOrganizationMetadataWithRequests(ctx, organizationsrepo.UpsertOrganizationMetadataWithRequestsParams{
+		ID:             organizationID,
+		Name:           "Pipeline Org",
+		Slug:           organizationID,
+		WorkosID:       pgtype.Text{},
+		Whitelisted:    pgtype.Bool{Bool: true, Valid: true},
+		CreationSource: pgtype.Text{},
+		DefaultHost:    pgtype.Text{},
+	})
+	require.NoError(t, err)
 	project, err := projectsrepo.New(db).CreateProject(ctx, projectsrepo.CreateProjectParams{Name: "Pipeline", Slug: "pipeline-" + uuid.NewString()[:8], OrganizationID: organizationID})
 	require.NoError(t, err)
 	queries := dataexportsrepo.New(db)

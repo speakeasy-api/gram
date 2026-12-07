@@ -151,6 +151,7 @@ const issuer: UserSessionIssuer = {
   authnChallengeMode: "chain",
   authorizationServerMode: "endpoint",
   clientIdMetadataAdmissionMode: "presets",
+  dynamicClientRegistrationAdmissionMode: "enabled",
   createdAt: new Date(0),
   id: "issuer-1",
   organizationId: "org-1",
@@ -158,6 +159,7 @@ const issuer: UserSessionIssuer = {
   sessionDurationHours: 24,
   useAuthenticationHost: false,
   issuerUrlPinned: false,
+  allowedRedirectHosts: [],
   slug: "issuer",
   updatedAt: new Date(0),
 };

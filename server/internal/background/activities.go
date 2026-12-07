@@ -126,10 +126,14 @@ type Activities struct {
 	trialFixtureHandler              activities.TrialFixtureHandler
 	db                               *pgxpool.Pool
 	auditLogger                      *audit.Logger
+	features                         feature.Provider
+	staffOrg                         staff.Organization
+	billingRepo                      billing.Repository
 	logger                           *slog.Logger
 	temporalEnv                      *tenv.Environment
 	collectOpenRouterCreditsMetrics  *activities.CollectOpenRouterCreditsMetrics
 	collectOpenRouterDailySpend      *activities.CollectOpenRouterDailySpend
+	compareOpenRouterUsageLedger     *activities.CompareOpenRouterUsageLedger
 	settleStripeInvoiceAllocations   *activities.SettleStripeInvoiceAllocations
 	collectPlatformUsageMetrics      *activities.CollectPlatformUsageMetrics
 	getAIIntegrationsCandidates      *activities.GetAIIntegrationsCandidates
@@ -437,14 +441,18 @@ func NewActivities(
 	return &Activities{
 		db:                               db,
 		auditLogger:                      auditLogger,
+		features:                         features,
+		staffOrg:                         staffOrg,
+		billingRepo:                      billingRepo,
 		logger:                           logger,
 		temporalEnv:                      temporalEnv,
-		collectOpenRouterCreditsMetrics:  activities.NewCollectOpenRouterCreditsMetrics(logger, db, openrouterProvisioner, aiProviderKeys),
-		collectOpenRouterDailySpend:      activities.NewCollectOpenRouterDailySpend(logger, db, openrouterSpendClient),
+		collectOpenRouterCreditsMetrics:  activities.NewCollectOpenRouterCreditsMetrics(logger, db, openrouterProvisioner),
+		collectOpenRouterDailySpend:      activities.NewCollectOpenRouterDailySpend(logger, db),
+		compareOpenRouterUsageLedger:     activities.NewCompareOpenRouterUsageLedger(logger, db, openrouterSpendClient),
 		settleStripeInvoiceAllocations:   activities.NewSettleStripeInvoiceAllocations(logger, db, stripeClient),
 		collectPlatformUsageMetrics:      activities.NewCollectPlatformUsageMetrics(logger, db),
 		getAIIntegrationsCandidates:      activities.NewGetAIIntegrationsCandidates(logger, db, aiProviderKeys),
-		pollAIData:                       activities.NewPollAIData(logger, db, aiProviderKeys, telemetryLogger, guardianPolicy, chatWriter),
+		pollAIData:                       activities.NewPollAIData(logger, db, aiProviderKeys, telemetryLogger, guardianPolicy, chatWriter, features),
 		getDeviceIntegrationCandidates:   activities.NewGetDeviceIntegrationSyncCandidates(logger, meterProvider, db, encryption, guardianPolicy, features, growthEmitter, serverURL),
 		runDeviceIntegrationSync:         activities.NewRunDeviceIntegrationSync(logger, meterProvider, db, encryption, guardianPolicy, features, growthEmitter, serverURL),
 		getOktaApplicationSyncCandidates: activities.NewGetOktaApplicationSyncCandidates(oktaApplicationSyncer),
@@ -756,6 +764,14 @@ func (a *Activities) CollectOpenRouterDailySpend(ctx context.Context, args activ
 	result, err := a.collectOpenRouterDailySpend.DoWithResult(ctx, args)
 	if err != nil {
 		return activities.CollectOpenRouterDailySpendResult{}, fmt.Errorf("collect OpenRouter daily spend: %w", err)
+	}
+	return result, nil
+}
+
+func (a *Activities) CompareOpenRouterUsageLedger(ctx context.Context, args activities.CompareOpenRouterUsageLedgerArgs) (activities.CompareOpenRouterUsageLedgerResult, error) {
+	result, err := a.compareOpenRouterUsageLedger.Do(ctx, args)
+	if err != nil {
+		return activities.CompareOpenRouterUsageLedgerResult{}, fmt.Errorf("compare OpenRouter usage ledger: %w", err)
 	}
 	return result, nil
 }

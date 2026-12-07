@@ -561,7 +561,6 @@ func (c *Engine) call(ctx context.Context, req promptinjection.Request, payload 
 		Stream:                    false,
 		UsageSource:               billing.ModelUsageSourceRiskAnalysis,
 		KeyType:                   gramopenrouter.KeyTypeInternal,
-		KeySlot:                   billing.ModelUsageSourcePromptInjection,
 		ChatID:                    uuid.Nil,
 		UserID:                    userID,
 		ExternalUserID:            "",

@@ -50,8 +50,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/oauthui"
+	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/oops"
-	"github.com/speakeasy-api/gram/server/internal/productfeatures"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/urls"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -186,8 +186,6 @@ type consentApprovalError struct {
 // consentTemplateData is the field set the consent template renders against.
 type consentTemplateData struct {
 	CatalogChanges *catalogChanges
-	// AccountSwitch renders the company sign-in action chained cards reveal when their check offers it.
-	AccountSwitch bool
 	// GatewayDefaultMode labels the gateway default when choosing discovery.
 	GatewayDefaultMode string
 	// CodeModeUnavailable explains a stored code choice that is currently served as Progressive.
@@ -247,21 +245,6 @@ type consentTemplateData struct {
 	// maximum, preselecting the maximum. Empty hides the picker (first-party
 	// pages, or a lookup failure — the mint then falls back to the maximum).
 	SessionDurationOptions []sessionDurationOption
-	// AutoRefreshPolicy controls how the row renders whenever
-	// RemoteSessionCards is non-empty: editable for user-controlled refresh,
-	// otherwise read-only with the organization's effective value.
-	AutoRefreshPolicy autoRefreshPolicy
-
-	// AutoRefreshOn is the row's current value: forced off when the
-	// organization disabled refresh, forced on when it requires refresh, and
-	// otherwise on only when every card's stored preference is on. Changing an
-	// editable value applies to all providers at once.
-	AutoRefreshOn bool
-
-	// AutoRefreshHasSessions marks that at least one remote_session row exists
-	// (connected or expired), so a change can be persisted immediately rather
-	// than only riding the next connect.
-	AutoRefreshHasSessions bool
 	// ShowToolsIsland renders the "Tool access" React island mount on every
 	// non-first-party client-grant page. The island hydrates the picker from
 	// ConsentToolsURL and owns enabling the approve button, which the
@@ -322,7 +305,7 @@ type sessionDurationOption struct {
 }
 
 // remoteSessionCard is the per-remote view rendered by the {{range}} block
-// in the consent template. Connect/Disconnect/auto-refresh are POST actions
+// in the consent template. Connect/Disconnect are POST actions
 // against the non-consuming consent action endpoint, so no upstream
 // authorize URL is prebuilt here.
 //
@@ -381,20 +364,12 @@ type remoteSessionCard struct {
 	// Access expiry describes the current credential. Refresh expiry is kept
 	// separate because a renewable one-hour access token is not a connection
 	// with "no expiry." Empty values mean the provider omitted that lifetime.
-	AccessExpiresAt  string
-	AccessExpiresIn  string
-	RefreshExpiresAt string
-	RefreshExpiresIn string
+	AccessExpiresAt string
+	AccessExpiresIn string
 	// AuthorizationExpiresAt is the absolute end of the grant, which no amount
-	// of background refreshing extends — unlike the refresh idle timeout above,
-	// which is exactly what auto refresh prevents. The page states the two
-	// differently for that reason.
+	// of background refreshing extends.
 	AuthorizationExpiresAt string
 	AuthorizationExpiresIn string
-	// AutoRefreshChecked is the effective auto-refresh value for this card:
-	// the stored preference when the organization lets subjects choose,
-	// otherwise the organization's own policy value.
-	AutoRefreshChecked bool
 
 	// ConnectedAs is upstream-supplied text, rendered escaped as a secondary line.
 	ConnectedAs string
@@ -461,7 +436,6 @@ type cardPanel struct {
 	ShowAccountContext   bool
 	ShowToken            bool
 	ShowValidationReason bool
-	ShowLapse            bool
 	ShowAutoRefresh      bool
 	ShowAccessEnd        bool
 
@@ -482,7 +456,6 @@ func (c remoteSessionCard) Panel() cardPanel {
 		ShowAccountContext:   false,
 		ShowToken:            false,
 		ShowValidationReason: false,
-		ShowLapse:            false,
 		ShowAutoRefresh:      false,
 		ShowAccessEnd:        false,
 		ShowLinks:            c.IssuerDocumentationURL != "" || c.IssuerPolicyURL != "" || c.IssuerTosURL != "",
@@ -492,61 +465,11 @@ func (c remoteSessionCard) Panel() cardPanel {
 	if p.GrantLive {
 		p.ShowToken = c.TokenActive
 		p.ShowValidationReason = c.Unverified && c.ValidationReason != ""
-		// Auto refresh is what defeats the idle lapse, so the two lines are exclusive.
-		p.ShowLapse = c.RefreshExpiresIn != "" && !c.AutoRefreshChecked
-		p.ShowAutoRefresh = c.AutoRefreshChecked
+		p.ShowAutoRefresh = c.CanRefresh
 		p.ShowAccessEnd = c.AuthorizationExpiresIn != ""
 	}
-	p.ShowDetails = p.ShowIdentity || p.ShowAccountContext || p.ShowToken || p.ShowValidationReason || p.ShowLapse || p.ShowAutoRefresh || p.ShowAccessEnd || p.ShowLinks
+	p.ShowDetails = p.ShowIdentity || p.ShowAccountContext || p.ShowToken || p.ShowValidationReason || p.ShowAutoRefresh || p.ShowAccessEnd || p.ShowLinks
 	return p
-}
-
-// autoRefreshPolicy is an organization's policy for automatic remote-session
-// refresh, resolved from the two product features that back it.
-type autoRefreshPolicy int
-
-const (
-	// autoRefreshDisabled keeps every connection manual. The consent page
-	// shows the state read-only so the subject knows idle connections will
-	// lapse, and the keepalive skips the organization even for sessions whose
-	// stored preference is on.
-	autoRefreshDisabled autoRefreshPolicy = iota
-
-	// autoRefreshUserControlled exposes the opt-in and lets each subject
-	// choose per connection. This is the only policy under which a posted
-	// form value is trusted.
-	autoRefreshUserControlled
-
-	// autoRefreshEnforced pins refresh on for every subject: the consent row
-	// is read-only and the keepalive ignores stored preferences.
-	autoRefreshEnforced
-)
-
-// IsUserControlled reports whether subjects may change auto refresh.
-func (p autoRefreshPolicy) IsUserControlled() bool {
-	return p == autoRefreshUserControlled
-}
-
-// IsEnforced reports whether the organization requires auto refresh.
-func (p autoRefreshPolicy) IsEnforced() bool {
-	return p == autoRefreshEnforced
-}
-
-// resolveAutoRefreshPolicy reports the organization's automatic-refresh policy.
-// Enforcement wins over the opt-in so an organization that turns on both still
-// gets the stricter behavior, and an unavailable feature checker degrades to
-// disabled rather than silently refreshing connections.
-func (s *Service) resolveAutoRefreshPolicy(ctx context.Context, organizationID string) autoRefreshPolicy {
-	if s.platformFeatureChecker == nil {
-		return autoRefreshDisabled
-	}
-	if s.platformFeatureChecker(ctx, organizationID, string(productfeatures.FeatureRemoteSessionAutoRefreshEnforced)) {
-		return autoRefreshEnforced
-	}
-	if s.platformFeatureChecker(ctx, organizationID, string(productfeatures.FeatureRemoteSessionAutoRefresh)) {
-		return autoRefreshUserControlled
-	}
-	return autoRefreshDisabled
 }
 
 // HandleConsent serves the GET (consent UI) and POST (Give Access /
@@ -642,11 +565,19 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 		}
 		return oauthAuthorityError(err).LogError(ctx, logger)
 	}
+	if confirmID := r.URL.Query().Get(remoteLoginConfirmParam); confirmID != "" && challengeState.remoteLoginConfirmOnConsent() {
+		return s.continueRemoteLoginHop(w, r, confirmID, &challengeState)
+	}
 	// One snapshot covers admission and consent lookups; attempt labelling reads the store per call.
 	clientCatalog := s.aiCatalog.SnapshotFor(ctx)
 	t := s.connections.Track(connectionScope(endpoint, mcpconnectionattempts.AppOf(clientCatalog, challengeState.ClientID, mcpconnectionattempts.ClientIDAdmitted)), mcpconnectionattempts.StepInboundConsent, mcpconnectionattempts.Subject(challengeState.Subject), mcpconnectionattempts.FromRequest(r))
 	t.Attach(challengeState.connectionAttempt(clientCatalog, endpoint))
 	defer t.Finish(ctx)
+
+	if managedRestartAtConsent(challengeState) {
+		t.Continue()
+		return s.completeManagedRestart(w, r, logger, endpoint, challengeState)
+	}
 
 	if challengeState.Federation != nil || browserHandoffAtOrigin(challengeState) {
 		t.Continue()
@@ -721,8 +652,7 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 		return err
 	}
 
-	autoRefreshPolicy := s.resolveAutoRefreshPolicy(ctx, endpoint.OrganizationID)
-	cards, err := s.buildRemoteSessionCards(ctx, endpoint, challengeState, autoRefreshPolicy)
+	cards, err := s.buildRemoteSessionCards(ctx, endpoint, challengeState)
 	if err != nil {
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		return oops.E(oops.CodeUnexpected, err, "build remote session cards").LogError(ctx, logger)
@@ -829,21 +759,12 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 	}
 
 	connectedCardCount := 0
-	autoRefreshHasSessions := false
-	// Every card already carries the organization's policy applied to its own
-	// stored preference, so the page value is on only when none of them is off.
-	everyCardAutoRefreshes := true
 	for _, c := range cards {
 		// The page's count: a chained service counts once its exchange works. consentCardsApprovable decides approval.
 		if (c.Connected && !c.connectionDown()) || c.ChainCheck == chainCheckConnected {
 			connectedCardCount++
 		}
-		if c.Connected || c.Expired || c.Unroutable {
-			autoRefreshHasSessions = true
-		}
-		everyCardAutoRefreshes = everyCardAutoRefreshes && c.AutoRefreshChecked
 	}
-	autoRefreshOn := len(cards) > 0 && everyCardAutoRefreshes
 	// Gateway capture below decides whether any member can be approved.
 	consentEnabled := gateway != nil || consentCardsApprovable(cards)
 	if upstreamAuth != nil {
@@ -1135,10 +1056,7 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 			gatewayDefaultMode = "Progressive"
 		}
 	}
-	accountSwitch := slices.ContainsFunc(cards, func(card remoteSessionCard) bool { return card.Chained }) &&
-		s.accountSwitchEnabled(ctx, endpoint.OrganizationID)
 	data := consentTemplateData{
-		AccountSwitch:           accountSwitch,
 		GatewayDefaultMode:      gatewayDefaultMode,
 		CodeModeUnavailable:     codeModeUnavailable,
 		ClientName:              clientName,
@@ -1160,9 +1078,6 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 		LoopbackRedirectWarning: loopbackRedirectWarning,
 		AutoClose:               !challengeState.CodeReconnect.catalogPending() && shouldAutoCloseFirstParty(challengeState.FirstParty, cards),
 		SessionDurationOptions:  durationOptions,
-		AutoRefreshPolicy:       autoRefreshPolicy,
-		AutoRefreshOn:           autoRefreshOn,
-		AutoRefreshHasSessions:  autoRefreshHasSessions,
 		ShowToolsIsland:         showToolsIsland,
 		GatewayInventory:        gatewayInventory,
 		ShowDiscoveryMode:       showDiscoveryMode,
@@ -1214,6 +1129,9 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 	logger := endpoint.LogWith(s.logger)
 
 	stateID := r.PostForm.Get("state")
+	// evictInventory is the cleanup a redirect host refusal runs when the
+	// request has not evicted the consent tool inventory yet.
+	evictInventory := func() { s.evictConsentToolInventory(ctx, stateID) }
 	if stateID == "" {
 		return fmt.Errorf("validate consent request: %w", oops.WithBrowserReason(oops.E(oops.CodeBadRequest, nil, "state is required").LogError(ctx, logger), oauthui.ReasonInvalidLink))
 	}
@@ -1241,6 +1159,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 	logger = logger.With(attr.SlogOAuthFlowID(challengeState.FlowID))
 	issuerID := endpoint.UserSessionIssuerID.String()
 	mcpSlug := endpoint.Slug
+	flow := mcpmetrics.OAuthFlow{IssuerID: issuerID, MCPSlug: mcpSlug, RegistrationKind: challengeState.registrationKind()}
 
 	// The guards below (state-confusion ref check, CSRF, and the unknown-action
 	// default) are deliberately NOT counted as flow failures: they are
@@ -1268,6 +1187,45 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 	t := s.connections.Track(connectionScope(endpoint, mcpconnectionattempts.AppOf(clientCatalog, challengeState.ClientID, mcpconnectionattempts.ClientIDAdmitted)), mcpconnectionattempts.StepInboundConsent, mcpconnectionattempts.Subject(challengeState.Subject), mcpconnectionattempts.FromRequest(r))
 	t.Attach(attempt)
 	defer t.Finish(ctx)
+
+	// A challenge can outlive the issuer policy that allowed its callback.
+	// Unlike an invalid form, this is a terminal refusal. Only the POST that
+	// consumes the challenge can count the failed flow.
+	if challengeRedirectHostDenied(endpoint, challengeState) {
+		if err := endpoint.ValidateLiveChallenge(ctx, s.db, challengeState.Endpoint); err != nil {
+			t.Continue()
+			if errors.Is(err, networkingress.ErrAuthorityUnavailable) {
+				s.metrics.RecordOAuthAuthorityUnavailable(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageConsent)
+			}
+			return oauthAuthorityError(err).LogError(ctx, logger)
+		}
+		consumed, err := s.consumeChallenge(ctx, stateID, attempt)
+		if err != nil {
+			if errors.Is(err, redisCache.ErrCacheMiss) {
+				t.Continue()
+				if switched := s.switchedConsentError(ctx, logger, endpoint, stateID); switched != nil {
+					return switched
+				}
+				return consentChallengeCacheError(ctx, logger, redisCache.ErrCacheMiss)
+			}
+			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
+			// Cache errors can include the challenge key.
+			return oops.E(oops.CodeUnavailable, nil, "authn challenge state is temporarily unavailable").LogError(ctx, logger)
+		}
+		t.Consumed()
+		if err := s.validateConsentChallenge(ctx, endpoint, &consumed, r.PostForm.Get("csrf_token")); err != nil {
+			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
+			return err.LogError(ctx, logger)
+		}
+		if err := validateChallengeBrowser(r, consumed, false); err != nil {
+			t.Refuse(ctx, mcpconnectionattempts.CodeSessionChanged)
+			return s.consentBrowserError(r, endpoint, consumed, err)
+		}
+		if action == "deny" && !consumed.CodeReconnect.reviewReady() {
+			s.retireDeniedConsentCredentials(ctx, logger, endpoint, consumed)
+		}
+		return s.refuseConsentRedirectHost(ctx, logger, endpoint, challengeState.registrationKind(), t, evictInventory)
+	}
 
 	catalogReview := challengeState.CodeReconnect.reviewReady()
 	if catalogReview {
@@ -1328,7 +1286,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 	// recorded under a different origin (or vice versa).
 	issuer, err := s.issuerURL(endpoint, challengeState.mintOriginOr(s.BaseURLForRequest(r)))
 	if err != nil {
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageConsent)
+		s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageConsent)
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		return oops.E(oops.CodeUnexpected, err, "build authorization response issuer").LogError(ctx, logger)
 	}
@@ -1339,7 +1297,8 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 		// preserving the original state. The user reached the consent screen
 		// and chose "no" — a decline, not an errant config. A lost consume
 		// race (double submit) reads as expired state.
-		if _, err := s.consumeChallenge(ctx, stateID, attempt); err != nil {
+		consumed, err := s.consumeChallenge(ctx, stateID, attempt)
+		if err != nil {
 			if errors.Is(err, redisCache.ErrCacheMiss) {
 				t.Continue()
 			} else {
@@ -1348,13 +1307,27 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 			return consentChallengeCacheError(ctx, logger, err)
 		}
 		t.Consumed()
+		if err := s.validateConsentChallenge(ctx, endpoint, &consumed, r.PostForm.Get("csrf_token")); err != nil {
+			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
+			return err.LogError(ctx, logger)
+		}
+		if err := validateChallengeBrowser(r, consumed, false); err != nil {
+			t.Refuse(ctx, mcpconnectionattempts.CodeSessionChanged)
+			return s.consentBrowserError(r, endpoint, consumed, err)
+		}
+		s.retireDeniedConsentCredentials(ctx, logger, endpoint, consumed)
+		// Best-effort cleanup runs before the final policy read so it adds no
+		// time between that read and the response.
 		s.evictConsentToolInventory(ctx, stateID)
-		s.retireDeniedConsentCredentials(ctx, logger, endpoint, challengeState)
+		// Cleanup already ran, so a refusal here has nothing further to undo.
+		if err := s.checkConsentRedirectPolicy(ctx, logger, endpoint, consumed, t, usersessions_repo.New(s.db), nil); err != nil {
+			return err
+		}
 		denyURL, err := buildClientRedirect(clientRedirectParams{
-			RedirectURI:      challengeState.RedirectURI,
+			RedirectURI:      consumed.RedirectURI,
 			Issuer:           issuer,
 			Code:             "",
-			State:            challengeState.State,
+			State:            consumed.State,
 			ErrorCode:        "access_denied",
 			ErrorDescription: "user denied consent",
 		})
@@ -1362,11 +1335,11 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 			// Recorded as failed, not declined: the user's decline never
 			// reached the client, so this flow ended on a fault. Exactly one
 			// terminal outcome is counted per started flow either way.
-			s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageConsent)
+			s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageConsent)
 			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 			return oops.E(oops.CodeUnexpected, err, "build client redirect").LogError(ctx, logger)
 		}
-		s.metrics.RecordOAuthFlowDeclined(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageConsent)
+		s.metrics.RecordOAuthFlowDeclined(ctx, flow, mcpmetrics.OAuthFlowStageConsent)
 		logger.InfoContext(ctx, "oauth flow declined at consent", attr.SlogOAuthError("access_denied"))
 		t.Refuse(ctx, mcpconnectionattempts.CodeCanceled)
 		http.Redirect(w, r, denyURL, http.StatusSeeOther)
@@ -1376,7 +1349,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 	if challengeState.Subject == nil || challengeState.Subject.IsZero() {
 		// Reaching an approved consent POST with no resolved subject is a code
 		// invariant break, not a user action — a config/code-class failure.
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageConsent)
+		s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageConsent)
 		return oops.E(oops.CodeBadRequest, nil, "authn challenge subject is not resolved").LogWarn(ctx, logger)
 	}
 	if endpoint.MetaMcpServerID.Valid && !challengeState.FirstParty {
@@ -1549,7 +1522,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 	if err != nil {
 		// Client revoked mid-flow (config change) or DB error — either way the
 		// approved flow can't complete.
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageConsent)
+		s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageConsent)
 		if errors.Is(err, pgx.ErrNoRows) {
 			t.Refuse(ctx, mcpconnectionattempts.CodeUnknownClientID)
 			return oops.E(oops.CodeBadRequest, err, "user session client revoked").LogWarn(ctx, logger)
@@ -1569,7 +1542,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 			return oops.E(oops.CodeUnavailable, err, "capture authorization-code endpoint authority").LogError(ctx, logger)
 		}
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageConsent)
+		s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageConsent)
 		t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged)
 		return oops.E(oops.CodeBadRequest, err, "private OAuth authority is no longer valid").LogWarn(ctx, logger)
 	}
@@ -1600,7 +1573,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 	}
 
 	// Revalidate the picked typed option before consuming the challenge.
-	cards, err := s.buildRemoteSessionCards(ctx, endpoint, pickState, s.resolveAutoRefreshPolicy(ctx, endpoint.OrganizationID))
+	cards, err := s.buildRemoteSessionCards(ctx, endpoint, pickState)
 	if err != nil {
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		return oops.E(oops.CodeUnavailable, err, "build remote session cards").LogError(ctx, logger)
@@ -1689,13 +1662,17 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		return err.LogError(ctx, logger)
 	}
-	if reuse && !consentBrowserMatches(r, challengeState, time.Now()) {
+	if err := validateChallengeBrowser(r, challengeState, false); err != nil {
 		t.Refuse(ctx, mcpconnectionattempts.CodeSessionChanged)
-		return fmt.Errorf("validate consent request: %w", oops.WithBrowserReason(oops.E(oops.CodeBadRequest, nil, "invalid consent browser binding").LogWarn(ctx, logger), oauthui.ReasonSessionChanged))
+		return s.consentBrowserError(r, endpoint, challengeState, err)
+	}
+	if challengeRedirectHostDenied(endpoint, challengeState) {
+		return s.refuseConsentRedirectHost(ctx, logger, endpoint, challengeState.registrationKind(), t, evictInventory)
 	}
 	subject := *challengeState.Subject
 
 	var agentAuthorization *AgentAuthorizationResult
+	policyEndpoint := endpoint
 	if selectedAgentID != "" {
 		finalEndpoint, ferr := s.loadResolvedMcpEndpointByRef(ctx, challengeState.Endpoint)
 		if ferr != nil {
@@ -1704,14 +1681,31 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 			} else {
 				t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 			}
-			s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageConsent)
+			s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageConsent)
 			return oops.E(oops.CodeForbidden, ferr, "selected agent is not eligible").LogWarn(ctx, logger)
+		}
+		if challengeRedirectHostDenied(finalEndpoint, challengeState) {
+			return s.refuseConsentRedirectHost(ctx, logger, finalEndpoint, challengeState.registrationKind(), t, evictInventory)
 		}
 		agentAuthorization, ferr = s.authorizeConsentAgent(ctx, challengeState, finalEndpoint, selectedAgentID)
 		if ferr != nil {
 			t.Refuse(ctx, accessHappened(ferr))
-			s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageConsent)
+			s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageConsent)
 			return consumedConsentAgentAuthorizationError(ferr).LogWarn(ctx, logger)
+		}
+		policyEndpoint = finalEndpoint
+	}
+
+	if !challengeState.FirstParty {
+		// Approval and agent eligibility do substantial work after resolving
+		// the endpoint. Read the issuer again before recording consent; the
+		// read is repeated after the grant is stored.
+		queries := usersessions_repo.New(s.db)
+		if approval != nil {
+			queries = usersessions_repo.New(approval.tx)
+		}
+		if err := s.checkConsentRedirectPolicy(ctx, logger, policyEndpoint, challengeState, t, queries, evictInventory); err != nil {
+			return err
 		}
 	}
 
@@ -1725,7 +1719,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 			UserSessionClientID: clientRow.ID,
 			RemoteSetHash:       remoteSetHashEmpty,
 		}); err != nil && !isUniqueViolation(err) {
-			s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageConsent)
+			s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageConsent)
 			if errors.Is(err, pgx.ErrNoRows) {
 				t.Refuse(ctx, mcpconnectionattempts.CodeUnknownClientID)
 				return oops.E(oops.CodeNotFound, err, "oauth client not found").LogWarn(ctx, logger)
@@ -1737,7 +1731,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 
 	code, err := generateOpaqueToken()
 	if err != nil {
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageConsent)
+		s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageConsent)
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		return oops.E(oops.CodeUnexpected, err, "generate authorization code").LogError(ctx, logger)
 	}
@@ -1778,20 +1772,38 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 		grant.SignInID = challengeState.SignInID
 	}
 	if err := s.userSessionGrantCache.Store(ctx, grant); err != nil {
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageConsent)
+		s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageConsent)
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		return oops.E(oops.CodeUnexpected, err, "store user session grant").LogError(ctx, logger)
 	}
 
+	// Best-effort cleanup runs before the final policy read so it adds no
+	// time between that read and the response.
+	s.evictConsentToolInventory(ctx, stateID)
+	if !challengeState.FirstParty {
+		// Approval, agent eligibility and the grant store all take time after
+		// the endpoint resolved. Read the issuer again, after all of it, before
+		// committing approval or sending the code. A refusal removes the stored
+		// grant and leaves any pending approval to roll back.
+		queries := usersessions_repo.New(s.db)
+		if approval != nil {
+			queries = usersessions_repo.New(approval.tx)
+		}
+		// Inventory cleanup already ran above. A refusal deletes the stored
+		// grant first, before recording anything.
+		dropGrant := func() { s.discardStoredGrant(ctx, logger, grant.CacheKey()) }
+		if err := s.checkConsentRedirectPolicy(ctx, logger, policyEndpoint, challengeState, t, queries, dropGrant); err != nil {
+			return err
+		}
+	}
+
 	if approval != nil {
 		if err := approval.tx.Commit(ctx); err != nil {
-			_, _ = s.userSessionGrantCache.GetAndDelete(ctx, grant.CacheKey())
+			s.discardStoredGrant(ctx, logger, grant.CacheKey())
 			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 			return oops.E(oops.CodeUnexpected, err, "commit consent approval").LogError(ctx, logger)
 		}
 	}
-
-	s.evictConsentToolInventory(ctx, stateID)
 
 	clientRedirect, err := buildClientRedirect(clientRedirectParams{
 		RedirectURI:      challengeState.RedirectURI,
@@ -1802,7 +1814,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 		ErrorDescription: "",
 	})
 	if err != nil {
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageConsent)
+		s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageConsent)
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		return oops.E(oops.CodeUnexpected, err, "build client redirect").LogError(ctx, logger)
 	}
@@ -1834,7 +1846,64 @@ func (s *Service) validateConsentChallenge(ctx context.Context, endpoint *Resolv
 	if challengeState.Subject == nil || challengeState.Subject.IsZero() {
 		return oops.E(oops.CodeBadRequest, nil, "authn challenge subject is not resolved")
 	}
+	// A challenge minted before the capture-host rule shipped still carries its
+	// callback. Refused here so neither approval nor a grant is recorded for it.
+	// Callback-free first-party challenges have no redirect URI and pass.
+	if oauthwire.IsCaptureRedirectURI(challengeState.RedirectURI) {
+		return oops.E(oops.CodeBadRequest, nil, "redirect_uri is not permitted")
+	}
 	return nil
+}
+
+func challengeRedirectHostDenied(endpoint *ResolvedMcpEndpoint, challengeState AuthnChallengeState) bool {
+	return !challengeState.FirstParty && !oauthwire.RedirectHostAllowed(endpoint.allowedRedirectHosts, challengeState.RedirectURI)
+}
+
+// checkConsentRedirectPolicy reads the issuer's live redirect policy. On a
+// refusal, cleanup runs first, before anything else is recorded, so the work
+// a refusal must undo is not delayed behind diagnostics.
+func (s *Service) checkConsentRedirectPolicy(ctx context.Context, logger *slog.Logger, endpoint *ResolvedMcpEndpoint, state AuthnChallengeState, t *mcpconnectionattempts.Tracker, q *usersessions_repo.Queries, cleanup func()) error {
+	allowed, err := currentChallengeRedirectAllowed(ctx, q, endpoint, state)
+	if err != nil {
+		if cleanup != nil {
+			cleanup()
+		}
+		s.metrics.RecordOAuthFlowFailed(ctx, mcpmetrics.OAuthFlow{IssuerID: endpoint.UserSessionIssuerID.String(), MCPSlug: endpoint.Slug, RegistrationKind: state.registrationKind()}, mcpmetrics.OAuthFlowStageConsent)
+		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
+		return oops.E(oops.CodeUnavailable, err, "read issuer redirect policy").LogError(ctx, logger)
+	}
+	if !allowed {
+		return s.refuseConsentRedirectHost(ctx, logger, endpoint, state.registrationKind(), t, cleanup)
+	}
+	return nil
+}
+
+// grantDiscardTimeout bounds deleting a stored grant that will not be sent.
+const grantDiscardTimeout = 5 * time.Second
+
+// discardStoredGrant deletes a stored grant whose code will not be sent. It
+// runs even when the request was canceled, since a canceled policy read is
+// one reason to refuse, and the grant would otherwise stay cached until it
+// expires. The diagnostic omits the key and the cache error, which embeds it.
+func (s *Service) discardStoredGrant(ctx context.Context, logger *slog.Logger, key string) {
+	deleteCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), grantDiscardTimeout)
+	defer cancel()
+	if _, err := s.userSessionGrantCache.GetAndDelete(deleteCtx, key); err != nil && !errors.Is(err, redisCache.ErrCacheMiss) {
+		logger.WarnContext(deleteCtx, "discard refused user session grant failed")
+	}
+}
+
+// refuseConsentRedirectHost ends a consent whose callback host the issuer no
+// longer allows. kind is the registration kind of the flow's client. cleanup
+// undoes what the request has done so far; a caller that already evicted the
+// consent inventory does not pass that again.
+func (s *Service) refuseConsentRedirectHost(ctx context.Context, logger *slog.Logger, endpoint *ResolvedMcpEndpoint, kind mcpmetrics.RegistrationKind, t *mcpconnectionattempts.Tracker, cleanup func()) error {
+	if cleanup != nil {
+		cleanup()
+	}
+	s.metrics.RecordOAuthFlowFailed(ctx, mcpmetrics.OAuthFlow{IssuerID: endpoint.UserSessionIssuerID.String(), MCPSlug: endpoint.Slug, RegistrationKind: kind}, mcpmetrics.OAuthFlowStageConsent)
+	t.Refuse(ctx, mcpconnectionattempts.CodeRedirectHostDenied)
+	return oops.E(oops.CodeBadRequest, nil, oauthwire.RedirectHostDeniedDescription).LogWarn(ctx, logger)
 }
 
 // resolveSubjectDisplay picks the friendliest label for the consent page's
@@ -2266,7 +2335,6 @@ func (s *Service) buildRemoteSessionCards(
 	ctx context.Context,
 	endpoint *ResolvedMcpEndpoint,
 	challengeState AuthnChallengeState,
-	policy autoRefreshPolicy,
 ) ([]remoteSessionCard, error) {
 	clients, typed, err := s.listEndpointClientsAndRegistrations(ctx, endpoint, challengeState)
 	if err != nil {
@@ -2327,31 +2395,11 @@ func (s *Service) buildRemoteSessionCards(
 	for _, c := range clients {
 		state, hasSession := statuses[c.ID]
 		unroutable := hasSession && state.Status == remotesessions.RemoteSessionActive && routing.unroutable(c, state.Resource)
-		var checked bool
-		switch policy {
-		case autoRefreshEnforced:
-			checked = true
-		case autoRefreshUserControlled:
-			// A new connection defaults on; an existing one keeps the choice
-			// the subject already made.
-			checked = true
-			if hasSession {
-				checked = state.AutoRefresh
-			}
-		case autoRefreshDisabled:
-			checked = false
-		}
 		accessExpiresAt := ""
 		accessExpiresIn := ""
 		if state.AccessExpiresAt != nil {
 			accessExpiresAt = state.AccessExpiresAt.UTC().Format(time.RFC3339)
 			accessExpiresIn = formatTimeRemaining(renderedAt, *state.AccessExpiresAt)
-		}
-		refreshExpiresAt := ""
-		refreshExpiresIn := ""
-		if state.RefreshExpiresAt != nil {
-			refreshExpiresAt = state.RefreshExpiresAt.UTC().Format(time.RFC3339)
-			refreshExpiresIn = formatTimeRemaining(renderedAt, *state.RefreshExpiresAt)
 		}
 		authorizationExpiresAt := ""
 		authorizationExpiresIn := ""
@@ -2436,11 +2484,8 @@ func (s *Service) buildRemoteSessionCards(
 			AttachmentReconnect:    false,
 			AccessExpiresAt:        accessExpiresAt,
 			AccessExpiresIn:        accessExpiresIn,
-			RefreshExpiresAt:       refreshExpiresAt,
-			RefreshExpiresIn:       refreshExpiresIn,
 			AuthorizationExpiresAt: authorizationExpiresAt,
 			AuthorizationExpiresIn: authorizationExpiresIn,
-			AutoRefreshChecked:     checked,
 			ConnectedAs:            state.ConnectedAs,
 			AccountChips:           state.AccountChips,
 			IdentityCaveat:         state.IdentityCaveat,
@@ -2570,10 +2615,7 @@ func (s *Service) maybeAutoConnect(
 	}
 	challengeState = claimed
 
-	// autoRefresh is nil: the subject has not been shown the control yet, so
-	// there is no choice to record. The page's own Connect action is what
-	// authors a stored preference.
-	challengeURL, hop, err := s.buildRemoteConnectURL(r, logger, endpoint, challengeState, *client, bound, nil, focusServer)
+	challengeURL, hop, err := s.buildRemoteConnectURL(r, logger, endpoint, challengeState, *client, bound, focusServer)
 	if err != nil {
 		// Already logged. Render the page so the user can connect manually
 		// rather than seeing an error for a step they did not take.

@@ -131,37 +131,6 @@ type CursorRequestBody struct {
 	Duration *float64 `form:"duration,omitempty" json:"duration,omitempty" xml:"duration,omitempty"`
 }
 
-// CodexRequestBody is the type of the "hooks" service "codex" endpoint HTTP
-// request body.
-type CodexRequestBody struct {
-	// The type of hook event
-	HookEventName *string `form:"hook_event_name,omitempty" json:"hook_event_name,omitempty" xml:"hook_event_name,omitempty"`
-	// The Codex session ID
-	SessionID *string `form:"session_id,omitempty" json:"session_id,omitempty" xml:"session_id,omitempty"`
-	// Email of the authenticated Codex user, if available
-	UserEmail *string `form:"user_email,omitempty" json:"user_email,omitempty" xml:"user_email,omitempty"`
-	// Additional hook-specific data
-	AdditionalData map[string]any `form:"additional_data,omitempty" json:"additional_data,omitempty" xml:"additional_data,omitempty"`
-	// Path to the conversation transcript file
-	TranscriptPath *string `form:"transcript_path,omitempty" json:"transcript_path,omitempty" xml:"transcript_path,omitempty"`
-	// The working directory when the event fired
-	Cwd *string `form:"cwd,omitempty" json:"cwd,omitempty" xml:"cwd,omitempty"`
-	// The model identifier
-	Model *string `form:"model,omitempty" json:"model,omitempty" xml:"model,omitempty"`
-	// The name of the tool
-	ToolName *string `form:"tool_name,omitempty" json:"tool_name,omitempty" xml:"tool_name,omitempty"`
-	// The input to the tool (PreToolUse only)
-	ToolInput any `form:"tool_input,omitempty" json:"tool_input,omitempty" xml:"tool_input,omitempty"`
-	// The output from the tool (PostToolUse only)
-	ToolOutput any `form:"tool_output,omitempty" json:"tool_output,omitempty" xml:"tool_output,omitempty"`
-	// The type of permission being requested (PermissionRequest only)
-	PermissionType *string `form:"permission_type,omitempty" json:"permission_type,omitempty" xml:"permission_type,omitempty"`
-	// The user's prompt text (UserPromptSubmit only)
-	Prompt *string `form:"prompt,omitempty" json:"prompt,omitempty" xml:"prompt,omitempty"`
-	// The final assistant message text for the turn (Stop only)
-	LastAssistantMessage *string `form:"last_assistant_message,omitempty" json:"last_assistant_message,omitempty" xml:"last_assistant_message,omitempty"`
-}
-
 // IngestRequestBody is the type of the "hooks" service "ingest" endpoint HTTP
 // request body.
 type IngestRequestBody struct {
@@ -247,15 +216,6 @@ type CursorResponseBody struct {
 	AdditionalContext *string `form:"additional_context,omitempty" json:"additional_context,omitempty" xml:"additional_context,omitempty"`
 	// Message sent back to the agent (beforeMCPExecution only)
 	AgentMessage *string `form:"agent_message,omitempty" json:"agent_message,omitempty" xml:"agent_message,omitempty"`
-}
-
-// CodexResponseBody is the type of the "hooks" service "codex" endpoint HTTP
-// response body.
-type CodexResponseBody struct {
-	// Permission decision for blocking events: allow or deny
-	Decision *string `form:"decision,omitempty" json:"decision,omitempty" xml:"decision,omitempty"`
-	// Reason for the decision, shown to the user
-	Reason *string `form:"reason,omitempty" json:"reason,omitempty" xml:"reason,omitempty"`
 }
 
 // IngestResponseBody is the type of the "hooks" service "ingest" endpoint HTTP
@@ -630,186 +590,6 @@ type CursorUnexpectedResponseBody struct {
 // CursorGatewayErrorResponseBody is the type of the "hooks" service "cursor"
 // endpoint HTTP response body for the "gateway_error" error.
 type CursorGatewayErrorResponseBody struct {
-	// Name is the name of this class of errors.
-	Name string `form:"name" json:"name" xml:"name"`
-	// ID is a unique identifier for this particular occurrence of the problem.
-	ID string `form:"id" json:"id" xml:"id"`
-	// Message is a human-readable explanation specific to this occurrence of the
-	// problem.
-	Message string `form:"message" json:"message" xml:"message"`
-	// Is the error temporary?
-	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
-	// Is the error a timeout?
-	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
-	// Is the error a server-side fault?
-	Fault bool `form:"fault" json:"fault" xml:"fault"`
-}
-
-// CodexUnauthorizedResponseBody is the type of the "hooks" service "codex"
-// endpoint HTTP response body for the "unauthorized" error.
-type CodexUnauthorizedResponseBody struct {
-	// Name is the name of this class of errors.
-	Name string `form:"name" json:"name" xml:"name"`
-	// ID is a unique identifier for this particular occurrence of the problem.
-	ID string `form:"id" json:"id" xml:"id"`
-	// Message is a human-readable explanation specific to this occurrence of the
-	// problem.
-	Message string `form:"message" json:"message" xml:"message"`
-	// Is the error temporary?
-	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
-	// Is the error a timeout?
-	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
-	// Is the error a server-side fault?
-	Fault bool `form:"fault" json:"fault" xml:"fault"`
-}
-
-// CodexForbiddenResponseBody is the type of the "hooks" service "codex"
-// endpoint HTTP response body for the "forbidden" error.
-type CodexForbiddenResponseBody struct {
-	// Name is the name of this class of errors.
-	Name string `form:"name" json:"name" xml:"name"`
-	// ID is a unique identifier for this particular occurrence of the problem.
-	ID string `form:"id" json:"id" xml:"id"`
-	// Message is a human-readable explanation specific to this occurrence of the
-	// problem.
-	Message string `form:"message" json:"message" xml:"message"`
-	// Is the error temporary?
-	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
-	// Is the error a timeout?
-	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
-	// Is the error a server-side fault?
-	Fault bool `form:"fault" json:"fault" xml:"fault"`
-}
-
-// CodexBadRequestResponseBody is the type of the "hooks" service "codex"
-// endpoint HTTP response body for the "bad_request" error.
-type CodexBadRequestResponseBody struct {
-	// Name is the name of this class of errors.
-	Name string `form:"name" json:"name" xml:"name"`
-	// ID is a unique identifier for this particular occurrence of the problem.
-	ID string `form:"id" json:"id" xml:"id"`
-	// Message is a human-readable explanation specific to this occurrence of the
-	// problem.
-	Message string `form:"message" json:"message" xml:"message"`
-	// Is the error temporary?
-	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
-	// Is the error a timeout?
-	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
-	// Is the error a server-side fault?
-	Fault bool `form:"fault" json:"fault" xml:"fault"`
-}
-
-// CodexNotFoundResponseBody is the type of the "hooks" service "codex"
-// endpoint HTTP response body for the "not_found" error.
-type CodexNotFoundResponseBody struct {
-	// Name is the name of this class of errors.
-	Name string `form:"name" json:"name" xml:"name"`
-	// ID is a unique identifier for this particular occurrence of the problem.
-	ID string `form:"id" json:"id" xml:"id"`
-	// Message is a human-readable explanation specific to this occurrence of the
-	// problem.
-	Message string `form:"message" json:"message" xml:"message"`
-	// Is the error temporary?
-	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
-	// Is the error a timeout?
-	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
-	// Is the error a server-side fault?
-	Fault bool `form:"fault" json:"fault" xml:"fault"`
-}
-
-// CodexConflictResponseBody is the type of the "hooks" service "codex"
-// endpoint HTTP response body for the "conflict" error.
-type CodexConflictResponseBody struct {
-	// Name is the name of this class of errors.
-	Name string `form:"name" json:"name" xml:"name"`
-	// ID is a unique identifier for this particular occurrence of the problem.
-	ID string `form:"id" json:"id" xml:"id"`
-	// Message is a human-readable explanation specific to this occurrence of the
-	// problem.
-	Message string `form:"message" json:"message" xml:"message"`
-	// Is the error temporary?
-	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
-	// Is the error a timeout?
-	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
-	// Is the error a server-side fault?
-	Fault bool `form:"fault" json:"fault" xml:"fault"`
-}
-
-// CodexUnsupportedMediaResponseBody is the type of the "hooks" service "codex"
-// endpoint HTTP response body for the "unsupported_media" error.
-type CodexUnsupportedMediaResponseBody struct {
-	// Name is the name of this class of errors.
-	Name string `form:"name" json:"name" xml:"name"`
-	// ID is a unique identifier for this particular occurrence of the problem.
-	ID string `form:"id" json:"id" xml:"id"`
-	// Message is a human-readable explanation specific to this occurrence of the
-	// problem.
-	Message string `form:"message" json:"message" xml:"message"`
-	// Is the error temporary?
-	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
-	// Is the error a timeout?
-	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
-	// Is the error a server-side fault?
-	Fault bool `form:"fault" json:"fault" xml:"fault"`
-}
-
-// CodexInvalidResponseBody is the type of the "hooks" service "codex" endpoint
-// HTTP response body for the "invalid" error.
-type CodexInvalidResponseBody struct {
-	// Name is the name of this class of errors.
-	Name string `form:"name" json:"name" xml:"name"`
-	// ID is a unique identifier for this particular occurrence of the problem.
-	ID string `form:"id" json:"id" xml:"id"`
-	// Message is a human-readable explanation specific to this occurrence of the
-	// problem.
-	Message string `form:"message" json:"message" xml:"message"`
-	// Is the error temporary?
-	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
-	// Is the error a timeout?
-	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
-	// Is the error a server-side fault?
-	Fault bool `form:"fault" json:"fault" xml:"fault"`
-}
-
-// CodexInvariantViolationResponseBody is the type of the "hooks" service
-// "codex" endpoint HTTP response body for the "invariant_violation" error.
-type CodexInvariantViolationResponseBody struct {
-	// Name is the name of this class of errors.
-	Name string `form:"name" json:"name" xml:"name"`
-	// ID is a unique identifier for this particular occurrence of the problem.
-	ID string `form:"id" json:"id" xml:"id"`
-	// Message is a human-readable explanation specific to this occurrence of the
-	// problem.
-	Message string `form:"message" json:"message" xml:"message"`
-	// Is the error temporary?
-	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
-	// Is the error a timeout?
-	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
-	// Is the error a server-side fault?
-	Fault bool `form:"fault" json:"fault" xml:"fault"`
-}
-
-// CodexUnexpectedResponseBody is the type of the "hooks" service "codex"
-// endpoint HTTP response body for the "unexpected" error.
-type CodexUnexpectedResponseBody struct {
-	// Name is the name of this class of errors.
-	Name string `form:"name" json:"name" xml:"name"`
-	// ID is a unique identifier for this particular occurrence of the problem.
-	ID string `form:"id" json:"id" xml:"id"`
-	// Message is a human-readable explanation specific to this occurrence of the
-	// problem.
-	Message string `form:"message" json:"message" xml:"message"`
-	// Is the error temporary?
-	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
-	// Is the error a timeout?
-	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
-	// Is the error a server-side fault?
-	Fault bool `form:"fault" json:"fault" xml:"fault"`
-}
-
-// CodexGatewayErrorResponseBody is the type of the "hooks" service "codex"
-// endpoint HTTP response body for the "gateway_error" error.
-type CodexGatewayErrorResponseBody struct {
 	// Name is the name of this class of errors.
 	Name string `form:"name" json:"name" xml:"name"`
 	// ID is a unique identifier for this particular occurrence of the problem.
@@ -2363,16 +2143,6 @@ func NewCursorResponseBody(res *hooks.CursorHookResult) *CursorResponseBody {
 	return body
 }
 
-// NewCodexResponseBody builds the HTTP response body from the result of the
-// "codex" endpoint of the "hooks" service.
-func NewCodexResponseBody(res *hooks.CodexHookResult) *CodexResponseBody {
-	body := &CodexResponseBody{
-		Decision: res.Decision,
-		Reason:   res.Reason,
-	}
-	return body
-}
-
 // NewIngestResponseBody builds the HTTP response body from the result of the
 // "ingest" endpoint of the "hooks" service.
 func NewIngestResponseBody(res *hooks.IngestHookResult) *IngestResponseBody {
@@ -2673,146 +2443,6 @@ func NewCursorUnexpectedResponseBody(res *goa.ServiceError) *CursorUnexpectedRes
 // result of the "cursor" endpoint of the "hooks" service.
 func NewCursorGatewayErrorResponseBody(res *goa.ServiceError) *CursorGatewayErrorResponseBody {
 	body := &CursorGatewayErrorResponseBody{
-		Name:      res.Name,
-		ID:        res.ID,
-		Message:   res.Message,
-		Temporary: res.Temporary,
-		Timeout:   res.Timeout,
-		Fault:     res.Fault,
-	}
-	return body
-}
-
-// NewCodexUnauthorizedResponseBody builds the HTTP response body from the
-// result of the "codex" endpoint of the "hooks" service.
-func NewCodexUnauthorizedResponseBody(res *goa.ServiceError) *CodexUnauthorizedResponseBody {
-	body := &CodexUnauthorizedResponseBody{
-		Name:      res.Name,
-		ID:        res.ID,
-		Message:   res.Message,
-		Temporary: res.Temporary,
-		Timeout:   res.Timeout,
-		Fault:     res.Fault,
-	}
-	return body
-}
-
-// NewCodexForbiddenResponseBody builds the HTTP response body from the result
-// of the "codex" endpoint of the "hooks" service.
-func NewCodexForbiddenResponseBody(res *goa.ServiceError) *CodexForbiddenResponseBody {
-	body := &CodexForbiddenResponseBody{
-		Name:      res.Name,
-		ID:        res.ID,
-		Message:   res.Message,
-		Temporary: res.Temporary,
-		Timeout:   res.Timeout,
-		Fault:     res.Fault,
-	}
-	return body
-}
-
-// NewCodexBadRequestResponseBody builds the HTTP response body from the result
-// of the "codex" endpoint of the "hooks" service.
-func NewCodexBadRequestResponseBody(res *goa.ServiceError) *CodexBadRequestResponseBody {
-	body := &CodexBadRequestResponseBody{
-		Name:      res.Name,
-		ID:        res.ID,
-		Message:   res.Message,
-		Temporary: res.Temporary,
-		Timeout:   res.Timeout,
-		Fault:     res.Fault,
-	}
-	return body
-}
-
-// NewCodexNotFoundResponseBody builds the HTTP response body from the result
-// of the "codex" endpoint of the "hooks" service.
-func NewCodexNotFoundResponseBody(res *goa.ServiceError) *CodexNotFoundResponseBody {
-	body := &CodexNotFoundResponseBody{
-		Name:      res.Name,
-		ID:        res.ID,
-		Message:   res.Message,
-		Temporary: res.Temporary,
-		Timeout:   res.Timeout,
-		Fault:     res.Fault,
-	}
-	return body
-}
-
-// NewCodexConflictResponseBody builds the HTTP response body from the result
-// of the "codex" endpoint of the "hooks" service.
-func NewCodexConflictResponseBody(res *goa.ServiceError) *CodexConflictResponseBody {
-	body := &CodexConflictResponseBody{
-		Name:      res.Name,
-		ID:        res.ID,
-		Message:   res.Message,
-		Temporary: res.Temporary,
-		Timeout:   res.Timeout,
-		Fault:     res.Fault,
-	}
-	return body
-}
-
-// NewCodexUnsupportedMediaResponseBody builds the HTTP response body from the
-// result of the "codex" endpoint of the "hooks" service.
-func NewCodexUnsupportedMediaResponseBody(res *goa.ServiceError) *CodexUnsupportedMediaResponseBody {
-	body := &CodexUnsupportedMediaResponseBody{
-		Name:      res.Name,
-		ID:        res.ID,
-		Message:   res.Message,
-		Temporary: res.Temporary,
-		Timeout:   res.Timeout,
-		Fault:     res.Fault,
-	}
-	return body
-}
-
-// NewCodexInvalidResponseBody builds the HTTP response body from the result of
-// the "codex" endpoint of the "hooks" service.
-func NewCodexInvalidResponseBody(res *goa.ServiceError) *CodexInvalidResponseBody {
-	body := &CodexInvalidResponseBody{
-		Name:      res.Name,
-		ID:        res.ID,
-		Message:   res.Message,
-		Temporary: res.Temporary,
-		Timeout:   res.Timeout,
-		Fault:     res.Fault,
-	}
-	return body
-}
-
-// NewCodexInvariantViolationResponseBody builds the HTTP response body from
-// the result of the "codex" endpoint of the "hooks" service.
-func NewCodexInvariantViolationResponseBody(res *goa.ServiceError) *CodexInvariantViolationResponseBody {
-	body := &CodexInvariantViolationResponseBody{
-		Name:      res.Name,
-		ID:        res.ID,
-		Message:   res.Message,
-		Temporary: res.Temporary,
-		Timeout:   res.Timeout,
-		Fault:     res.Fault,
-	}
-	return body
-}
-
-// NewCodexUnexpectedResponseBody builds the HTTP response body from the result
-// of the "codex" endpoint of the "hooks" service.
-func NewCodexUnexpectedResponseBody(res *goa.ServiceError) *CodexUnexpectedResponseBody {
-	body := &CodexUnexpectedResponseBody{
-		Name:      res.Name,
-		ID:        res.ID,
-		Message:   res.Message,
-		Temporary: res.Temporary,
-		Timeout:   res.Timeout,
-		Fault:     res.Fault,
-	}
-	return body
-}
-
-// NewCodexGatewayErrorResponseBody builds the HTTP response body from the
-// result of the "codex" endpoint of the "hooks" service.
-func NewCodexGatewayErrorResponseBody(res *goa.ServiceError) *CodexGatewayErrorResponseBody {
-	body := &CodexGatewayErrorResponseBody{
 		Name:      res.Name,
 		ID:        res.ID,
 		Message:   res.Message,
@@ -3755,39 +3385,6 @@ func NewCursorPayload(body *CursorRequestBody, deviceAgentToken *string, apikeyT
 	return v
 }
 
-// NewCodexPayload builds a hooks service codex endpoint payload.
-func NewCodexPayload(body *CodexRequestBody, deviceAgentToken *string, apikeyToken *string, projectSlugInput *string, hookHostname *string, idempotencyKey *string) *hooks.CodexPayload {
-	v := &hooks.CodexPayload{
-		HookEventName:        *body.HookEventName,
-		SessionID:            body.SessionID,
-		UserEmail:            body.UserEmail,
-		TranscriptPath:       body.TranscriptPath,
-		Cwd:                  body.Cwd,
-		Model:                body.Model,
-		ToolName:             body.ToolName,
-		ToolInput:            body.ToolInput,
-		ToolOutput:           body.ToolOutput,
-		PermissionType:       body.PermissionType,
-		Prompt:               body.Prompt,
-		LastAssistantMessage: body.LastAssistantMessage,
-	}
-	if body.AdditionalData != nil {
-		v.AdditionalData = make(map[string]any, len(body.AdditionalData))
-		for key, val := range body.AdditionalData {
-			tk := key
-			tv := val
-			v.AdditionalData[tk] = tv
-		}
-	}
-	v.DeviceAgentToken = deviceAgentToken
-	v.ApikeyToken = apikeyToken
-	v.ProjectSlugInput = projectSlugInput
-	v.HookHostname = hookHostname
-	v.IdempotencyKey = idempotencyKey
-
-	return v
-}
-
 // NewIngestPayload builds a hooks service ingest endpoint payload.
 func NewIngestPayload(body *IngestRequestBody, deviceAgentToken *string, apikeyToken *string, projectSlugInput *string, idempotencyKey *string, replayed *bool) *hooks.IngestPayload {
 	v := &hooks.IngestPayload{
@@ -3907,19 +3504,6 @@ func ValidateClaudeRequestBody(body *ClaudeRequestBody) (err error) {
 func ValidateCursorRequestBody(body *CursorRequestBody) (err error) {
 	if body.HookEventName == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("hook_event_name", "body"))
-	}
-	return
-}
-
-// ValidateCodexRequestBody runs the validations defined on CodexRequestBody
-func ValidateCodexRequestBody(body *CodexRequestBody) (err error) {
-	if body.HookEventName == nil {
-		err = goa.MergeErrors(err, goa.MissingFieldError("hook_event_name", "body"))
-	}
-	if body.HookEventName != nil {
-		if !(*body.HookEventName == "SessionStart" || *body.HookEventName == "PreToolUse" || *body.HookEventName == "PermissionRequest" || *body.HookEventName == "PostToolUse" || *body.HookEventName == "UserPromptSubmit" || *body.HookEventName == "Stop") {
-			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.hook_event_name", *body.HookEventName, []any{"SessionStart", "PreToolUse", "PermissionRequest", "PostToolUse", "UserPromptSubmit", "Stop"}))
-		}
 	}
 	return
 }

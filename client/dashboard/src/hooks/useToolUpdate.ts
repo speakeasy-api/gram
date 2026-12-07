@@ -61,8 +61,10 @@ export function useToolUpdate({
       if (tool.type === "prompt") {
         await client.templates.update({
           updatePromptTemplateForm: {
-            ...tool,
-            ...updates,
+            id: tool.id,
+            prompt: tool.prompt,
+            description: updates.description ?? tool.description,
+            ...(tool.schema ? { arguments: tool.schema } : {}),
             engine: requireKnownEnumValue(
               UpdatePromptTemplateFormEngine,
               tool.engine,
@@ -71,6 +73,9 @@ export function useToolUpdate({
               UpdatePromptTemplateFormKind,
               tool.kind,
             ),
+            toolsHint: tool.toolsHint,
+            toolUrnsHint: tool.toolUrnsHint,
+            ...(updates.name !== undefined ? { name: updates.name } : {}),
           },
         });
         void invalidateTemplate(queryClient, [{ name: tool.name }]);

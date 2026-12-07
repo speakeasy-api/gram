@@ -1249,7 +1249,6 @@ SET disable_causes = ARRAY(
     END
 WHERE organization_id = $2
   AND key_type = 'chat'
-  AND key_hash = $3
   AND disable_causes IS NOT NULL
   AND deleted IS FALSE
 `
@@ -1257,11 +1256,10 @@ WHERE organization_id = $2
 type RecoverPaygOpenRouterChatKeyParams struct {
 	MonthlyCredits int64
 	OrganizationID string
-	KeyHash        string
 }
 
 func (q *Queries) RecoverPaygOpenRouterChatKey(ctx context.Context, arg RecoverPaygOpenRouterChatKeyParams) (int64, error) {
-	result, err := q.db.Exec(ctx, recoverPaygOpenRouterChatKey, arg.MonthlyCredits, arg.OrganizationID, arg.KeyHash)
+	result, err := q.db.Exec(ctx, recoverPaygOpenRouterChatKey, arg.MonthlyCredits, arg.OrganizationID)
 	if err != nil {
 		return 0, err
 	}

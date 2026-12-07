@@ -217,7 +217,11 @@ func TestPlatformHostVerificationChecklist(t *testing.T) {
 
 			stored, err := ti.authnChallengeCache.Get(ctx, "authnChallenge:"+consentState)
 			require.NoError(t, err)
-			consent := serveOnHost(t, handler, http.MethodPost, on.host, "/mcp/"+slug+"/connect", []byte(url.Values{"state": {consentState}, "csrf_token": {stored.CSRFToken}, "action": {"approve"}}.Encode()), formHeader())
+			consentHeaders := formHeader()
+			for _, cookie := range authorize.Result().Cookies() {
+				consentHeaders.Set("Cookie", cookie.Name+"="+cookie.Value)
+			}
+			consent := serveOnHost(t, handler, http.MethodPost, on.host, "/mcp/"+slug+"/connect", []byte(url.Values{"state": {consentState}, "csrf_token": {stored.CSRFToken}, "action": {"approve"}}.Encode()), consentHeaders)
 			require.Equal(t, http.StatusSeeOther, consent.Code, consent.Body.String())
 			clientRedirect, err := url.Parse(consent.Header().Get("Location"))
 			require.NoError(t, err)

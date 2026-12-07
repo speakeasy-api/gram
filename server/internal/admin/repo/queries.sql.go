@@ -418,6 +418,45 @@ func (q *Queries) AdminCountUsers(ctx context.Context, arg AdminCountUsersParams
 	return count, err
 }
 
+const adminDecideCIMDClientCandidate = `-- name: AdminDecideCIMDClientCandidate :one
+UPDATE cimd_client_candidates
+SET
+  status = $1::text,
+  reason = $2::text,
+  reviewed_by = $3::text,
+  reviewed_at = clock_timestamp(),
+  updated_at = clock_timestamp()
+WHERE id = $4
+  AND status = 'pending'
+RETURNING id, url
+`
+
+type AdminDecideCIMDClientCandidateParams struct {
+	Status     string
+	Reason     pgtype.Text
+	ReviewedBy string
+	ID         uuid.UUID
+}
+
+type AdminDecideCIMDClientCandidateRow struct {
+	ID  uuid.UUID
+	Url string
+}
+
+// Decides only a pending candidate, so two concurrent decisions cannot both
+// land and a decision is never changed. Returns no row when it changed nothing.
+func (q *Queries) AdminDecideCIMDClientCandidate(ctx context.Context, arg AdminDecideCIMDClientCandidateParams) (AdminDecideCIMDClientCandidateRow, error) {
+	row := q.db.QueryRow(ctx, adminDecideCIMDClientCandidate,
+		arg.Status,
+		arg.Reason,
+		arg.ReviewedBy,
+		arg.ID,
+	)
+	var i AdminDecideCIMDClientCandidateRow
+	err := row.Scan(&i.ID, &i.Url)
+	return i, err
+}
+
 const adminDetachAssistantMCPServer = `-- name: AdminDetachAssistantMCPServer :execrows
 DELETE FROM assistant_mcp_servers
 WHERE assistant_id = $1
@@ -511,6 +550,174 @@ func (q *Queries) AdminFindAgentSlackAuthClient(ctx context.Context, arg AdminFi
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const adminFindPluginRepositoryID = `-- name: AdminFindPluginRepositoryID :one
+SELECT repository_id
+FROM plugin_repository_bindings
+WHERE repository_id = $1
+`
+
+func (q *Queries) AdminFindPluginRepositoryID(ctx context.Context, repositoryID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, adminFindPluginRepositoryID, repositoryID)
+	var repository_id int64
+	err := row.Scan(&repository_id)
+	return repository_id, err
+}
+
+const adminGetAIProduct = `-- name: AdminGetAIProduct :one
+SELECT
+  p.id,
+  p.vendor_key,
+  p.display_name,
+  p.category,
+  ARRAY(SELECT e FROM unnest(p.bundle_ids) AS e WHERE e IS NOT NULL)::text[] AS bundle_ids,
+  ARRAY(SELECT e FROM unnest(p.binaries) AS e WHERE e IS NOT NULL)::text[] AS binaries,
+  ARRAY(SELECT e FROM unnest(p.config_dirs) AS e WHERE e IS NOT NULL)::text[] AS config_dirs,
+  ARRAY(SELECT e FROM unnest(p.process_names) AS e WHERE e IS NOT NULL)::text[] AS process_names,
+  p.version_plist_key,
+  ARRAY(SELECT e FROM unnest(p.client_info_names) AS e WHERE e IS NOT NULL)::text[] AS client_info_names,
+  p.created_by,
+  p.updated_by,
+  p.created_at,
+  p.updated_at,
+  p.deleted,
+  (
+    SELECT count(DISTINCT t.organization_id)
+    FROM ai_scan_targets t
+    WHERE t.status = 'blocked'
+      AND (
+        t.ai_product_id = p.id
+        OR (
+          t.id = p.id AND t.ai_product_id IS NULL
+          AND t.display_name IS NULL AND t.category IS NULL AND t.version_plist_key IS NULL
+          AND cardinality(t.bundle_ids) = 0 AND cardinality(t.binaries) = 0
+          AND cardinality(t.config_dirs) = 0 AND cardinality(t.process_names) = 0
+          AND cardinality(t.cimd_vendor_keys) = 0 AND cardinality(t.oauth_client_ids) = 0
+          AND cardinality(t.client_info_names) = 0
+        )
+      )
+  )::bigint AS blocked_organization_count
+FROM ai_products p
+WHERE p.id = $1
+`
+
+type AdminGetAIProductRow struct {
+	ID                       string
+	VendorKey                string
+	DisplayName              string
+	Category                 pgtype.Text
+	BundleIds                []string
+	Binaries                 []string
+	ConfigDirs               []string
+	ProcessNames             []string
+	VersionPlistKey          pgtype.Text
+	ClientInfoNames          []string
+	CreatedBy                pgtype.Text
+	UpdatedBy                pgtype.Text
+	CreatedAt                pgtype.Timestamptz
+	UpdatedAt                pgtype.Timestamptz
+	Deleted                  bool
+	BlockedOrganizationCount int64
+}
+
+// NULL array elements are dropped and nested arrays flattened so one bad row
+// cannot fail the read. The block count counts organizations, not rows. A row
+// matches by its catalog link, or by id only when it is a legacy unlinked
+// decision-only row, so an organization's own target that reuses the id is
+// not counted.
+func (q *Queries) AdminGetAIProduct(ctx context.Context, id string) (AdminGetAIProductRow, error) {
+	row := q.db.QueryRow(ctx, adminGetAIProduct, id)
+	var i AdminGetAIProductRow
+	err := row.Scan(
+		&i.ID,
+		&i.VendorKey,
+		&i.DisplayName,
+		&i.Category,
+		&i.BundleIds,
+		&i.Binaries,
+		&i.ConfigDirs,
+		&i.ProcessNames,
+		&i.VersionPlistKey,
+		&i.ClientInfoNames,
+		&i.CreatedBy,
+		&i.UpdatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Deleted,
+		&i.BlockedOrganizationCount,
+	)
+	return i, err
+}
+
+const adminGetCIMDClientCandidate = `-- name: AdminGetCIMDClientCandidate :one
+SELECT
+  c.id,
+  c.url,
+  c.client_name,
+  c.status,
+  c.reason,
+  c.reviewed_by,
+  c.reviewed_at,
+  c.document_id,
+  c.first_seen_at,
+  c.last_seen_at,
+  reach.issuer_count,
+  reach.organization_count,
+  reach.platform_wide
+FROM cimd_client_candidates AS c
+CROSS JOIN LATERAL (
+  -- Live issuers only: a soft-deleted issuer, or one whose project is
+  -- soft-deleted, no longer reaches anyone.
+  SELECT
+    count(*)::bigint AS issuer_count,
+    count(DISTINCT s.organization_id)::bigint AS organization_count,
+    COALESCE(bool_or(s.organization_id IS NULL), false)::boolean AS platform_wide
+  FROM cimd_client_candidate_sightings AS s
+  JOIN user_session_issuers AS iss ON iss.id = s.user_session_issuer_id
+  LEFT JOIN projects AS project ON project.id = iss.project_id
+  WHERE s.candidate_id = c.id
+    AND iss.deleted IS FALSE
+    AND (iss.project_id IS NULL OR project.deleted IS FALSE)
+) AS reach
+WHERE c.id = $1
+`
+
+type AdminGetCIMDClientCandidateRow struct {
+	ID                uuid.UUID
+	Url               string
+	ClientName        pgtype.Text
+	Status            string
+	Reason            pgtype.Text
+	ReviewedBy        pgtype.Text
+	ReviewedAt        pgtype.Timestamptz
+	DocumentID        uuid.NullUUID
+	FirstSeenAt       pgtype.Timestamptz
+	LastSeenAt        pgtype.Timestamptz
+	IssuerCount       int64
+	OrganizationCount int64
+	PlatformWide      bool
+}
+
+func (q *Queries) AdminGetCIMDClientCandidate(ctx context.Context, id uuid.UUID) (AdminGetCIMDClientCandidateRow, error) {
+	row := q.db.QueryRow(ctx, adminGetCIMDClientCandidate, id)
+	var i AdminGetCIMDClientCandidateRow
+	err := row.Scan(
+		&i.ID,
+		&i.Url,
+		&i.ClientName,
+		&i.Status,
+		&i.Reason,
+		&i.ReviewedBy,
+		&i.ReviewedAt,
+		&i.DocumentID,
+		&i.FirstSeenAt,
+		&i.LastSeenAt,
+		&i.IssuerCount,
+		&i.OrganizationCount,
+		&i.PlatformWide,
+	)
+	return i, err
 }
 
 const adminGetConnectGrantExpiryFixture = `-- name: AdminGetConnectGrantExpiryFixture :one
@@ -960,6 +1167,32 @@ func (q *Queries) AdminGetOrganizationStats(ctx context.Context) (AdminGetOrgani
 	return i, err
 }
 
+const adminGetPluginRepositoryMigration = `-- name: AdminGetPluginRepositoryMigration :one
+SELECT p.organization_id, c.installation_id, c.repo_owner, c.repo_name
+FROM plugin_github_connections c
+JOIN projects p ON p.id = c.project_id AND p.deleted IS FALSE
+WHERE c.project_id = $1
+`
+
+type AdminGetPluginRepositoryMigrationRow struct {
+	OrganizationID string
+	InstallationID int64
+	RepoOwner      string
+	RepoName       string
+}
+
+func (q *Queries) AdminGetPluginRepositoryMigration(ctx context.Context, projectID uuid.UUID) (AdminGetPluginRepositoryMigrationRow, error) {
+	row := q.db.QueryRow(ctx, adminGetPluginRepositoryMigration, projectID)
+	var i AdminGetPluginRepositoryMigrationRow
+	err := row.Scan(
+		&i.OrganizationID,
+		&i.InstallationID,
+		&i.RepoOwner,
+		&i.RepoName,
+	)
+	return i, err
+}
+
 const adminGetProjectDetailByID = `-- name: AdminGetProjectDetailByID :one
 SELECT
     p.id,
@@ -1049,6 +1282,7 @@ SELECT
     (EXTRACT(EPOCH FROM i.session_duration) / 3600)::bigint AS session_duration_hours,
     i.attachment_scope,
     i.client_id_metadata_admission_mode,
+    i.dynamic_client_registration_admission_mode,
     i.use_authentication_host,
     i.authorization_server_mode,
     -- Matches authserver.IssuerURLPinned: a pin only counts in shared mode.
@@ -1070,19 +1304,20 @@ type AdminGetUserSessionIssuerParams struct {
 }
 
 type AdminGetUserSessionIssuerRow struct {
-	ID                            uuid.UUID
-	Slug                          string
-	Classification                string
-	AuthnChallengeMode            string
-	SessionDurationHours          int64
-	AttachmentScope               pgtype.Text
-	ClientIDMetadataAdmissionMode pgtype.Text
-	UseAuthenticationHost         bool
-	AuthorizationServerMode       string
-	IssuerUrlPinned               bool
-	TrustedRemoteSessionIssuerID  uuid.NullUUID
-	TrustedRemoteSessionClientID  uuid.NullUUID
-	CreatedAt                     pgtype.Timestamptz
+	ID                                     uuid.UUID
+	Slug                                   string
+	Classification                         string
+	AuthnChallengeMode                     string
+	SessionDurationHours                   int64
+	AttachmentScope                        pgtype.Text
+	ClientIDMetadataAdmissionMode          pgtype.Text
+	DynamicClientRegistrationAdmissionMode pgtype.Text
+	UseAuthenticationHost                  bool
+	AuthorizationServerMode                string
+	IssuerUrlPinned                        bool
+	TrustedRemoteSessionIssuerID           uuid.NullUUID
+	TrustedRemoteSessionClientID           uuid.NullUUID
+	CreatedAt                              pgtype.Timestamptz
 }
 
 // The issuer a server in the project points at. It may be attached to the
@@ -1099,6 +1334,7 @@ func (q *Queries) AdminGetUserSessionIssuer(ctx context.Context, arg AdminGetUse
 		&i.SessionDurationHours,
 		&i.AttachmentScope,
 		&i.ClientIDMetadataAdmissionMode,
+		&i.DynamicClientRegistrationAdmissionMode,
 		&i.UseAuthenticationHost,
 		&i.AuthorizationServerMode,
 		&i.IssuerUrlPinned,
@@ -1199,6 +1435,144 @@ func (q *Queries) AdminInsertPrincipalGrantFixture(ctx context.Context, arg Admi
 		arg.CreatedAt,
 	)
 	return err
+}
+
+const adminListAIProductDocuments = `-- name: AdminListAIProductDocuments :many
+SELECT
+  id,
+  url,
+  display_name,
+  enabled,
+  is_pattern,
+  verified_at,
+  verification_error,
+  created_by,
+  updated_by,
+  deleted,
+  created_at,
+  updated_at
+FROM ai_product_cimd_documents
+WHERE ai_product_id = $1
+ORDER BY deleted, url COLLATE "C", id
+`
+
+type AdminListAIProductDocumentsRow struct {
+	ID                uuid.UUID
+	Url               string
+	DisplayName       string
+	Enabled           bool
+	IsPattern         bool
+	VerifiedAt        pgtype.Timestamptz
+	VerificationError pgtype.Text
+	CreatedBy         pgtype.Text
+	UpdatedBy         pgtype.Text
+	Deleted           bool
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
+}
+
+func (q *Queries) AdminListAIProductDocuments(ctx context.Context, aiProductID string) ([]AdminListAIProductDocumentsRow, error) {
+	rows, err := q.db.Query(ctx, adminListAIProductDocuments, aiProductID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminListAIProductDocumentsRow
+	for rows.Next() {
+		var i AdminListAIProductDocumentsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Url,
+			&i.DisplayName,
+			&i.Enabled,
+			&i.IsPattern,
+			&i.VerifiedAt,
+			&i.VerificationError,
+			&i.CreatedBy,
+			&i.UpdatedBy,
+			&i.Deleted,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminListAIProducts = `-- name: AdminListAIProducts :many
+
+SELECT
+  p.id,
+  p.display_name,
+  p.category,
+  p.vendor_key,
+  p.deleted,
+  p.updated_at,
+  (
+    SELECT count(*)
+    FROM ai_product_cimd_documents d
+    WHERE d.ai_product_id = p.id AND d.deleted IS FALSE
+  )::bigint AS document_count
+FROM ai_products p
+WHERE ($1::boolean OR p.deleted IS FALSE)
+  AND (
+    $2::text IS NULL
+    OR strpos(lower(p.id), lower($2::text)) > 0
+    OR strpos(lower(p.display_name), lower($2::text)) > 0
+  )
+ORDER BY p.deleted, lower(p.display_name), p.id COLLATE "C"
+LIMIT $3
+`
+
+type AdminListAIProductsParams struct {
+	IncludeDeleted bool
+	Query          pgtype.Text
+	RowLimit       int32
+}
+
+type AdminListAIProductsRow struct {
+	ID            string
+	DisplayName   string
+	Category      pgtype.Text
+	VendorKey     string
+	Deleted       bool
+	UpdatedAt     pgtype.Timestamptz
+	DocumentCount int64
+}
+
+// The AI client catalog is global reference data, not tenant-owned, so these
+// reads have no organization or project scope. Read-only.
+func (q *Queries) AdminListAIProducts(ctx context.Context, arg AdminListAIProductsParams) ([]AdminListAIProductsRow, error) {
+	rows, err := q.db.Query(ctx, adminListAIProducts, arg.IncludeDeleted, arg.Query, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminListAIProductsRow
+	for rows.Next() {
+		var i AdminListAIProductsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.DisplayName,
+			&i.Category,
+			&i.VendorKey,
+			&i.Deleted,
+			&i.UpdatedAt,
+			&i.DocumentCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const adminListAgentSlackAuthClientGrants = `-- name: AdminListAgentSlackAuthClientGrants :many
@@ -1661,6 +2035,70 @@ func (q *Queries) AdminListAssistantSlackTriggers(ctx context.Context, arg Admin
 	return items, nil
 }
 
+const adminListCIMDClientCandidateSightings = `-- name: AdminListCIMDClientCandidateSightings :many
+SELECT
+  s.user_session_issuer_id,
+  iss.slug AS issuer_slug,
+  -- Same liveness rule as reach: a deleted project takes its issuers with it.
+  (iss.deleted OR COALESCE(project.deleted, false))::boolean AS issuer_deleted,
+  s.organization_id,
+  om.name AS organization_name,
+  om.slug AS organization_slug,
+  s.last_seen_at
+FROM cimd_client_candidate_sightings AS s
+JOIN user_session_issuers AS iss ON iss.id = s.user_session_issuer_id
+LEFT JOIN projects AS project ON project.id = iss.project_id
+LEFT JOIN organization_metadata AS om ON om.id = s.organization_id
+WHERE s.candidate_id = $1
+ORDER BY s.last_seen_at DESC, s.user_session_issuer_id
+LIMIT $2
+`
+
+type AdminListCIMDClientCandidateSightingsParams struct {
+	CandidateID uuid.UUID
+	RowLimit    int32
+}
+
+type AdminListCIMDClientCandidateSightingsRow struct {
+	UserSessionIssuerID uuid.UUID
+	IssuerSlug          string
+	IssuerDeleted       bool
+	OrganizationID      pgtype.Text
+	OrganizationName    pgtype.Text
+	OrganizationSlug    pgtype.Text
+	LastSeenAt          pgtype.Timestamptz
+}
+
+// Most recent first, soft-deleted issuers included. Filtered by
+// cimd_client_candidate_sightings_candidate_issuer_key; the sort is in memory.
+func (q *Queries) AdminListCIMDClientCandidateSightings(ctx context.Context, arg AdminListCIMDClientCandidateSightingsParams) ([]AdminListCIMDClientCandidateSightingsRow, error) {
+	rows, err := q.db.Query(ctx, adminListCIMDClientCandidateSightings, arg.CandidateID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminListCIMDClientCandidateSightingsRow
+	for rows.Next() {
+		var i AdminListCIMDClientCandidateSightingsRow
+		if err := rows.Scan(
+			&i.UserSessionIssuerID,
+			&i.IssuerSlug,
+			&i.IssuerDeleted,
+			&i.OrganizationID,
+			&i.OrganizationName,
+			&i.OrganizationSlug,
+			&i.LastSeenAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const adminListCustomDomains = `-- name: AdminListCustomDomains :many
 SELECT
     d.id,
@@ -1812,6 +2250,101 @@ func (q *Queries) AdminListCustomerUsageOrganizations(ctx context.Context) ([]Ad
 			&i.TrialState,
 			&i.BillingCycleAnchorDay,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminListDecidedCIMDClientCandidates = `-- name: AdminListDecidedCIMDClientCandidates :many
+WITH page AS (
+  SELECT c.id
+  FROM cimd_client_candidates AS c
+  WHERE c.status = $1::text
+    AND (
+      $2::text IS NULL
+      OR strpos(lower(c.url), lower($2::text)) > 0
+      OR strpos(lower(COALESCE(c.client_name, '')), lower($2::text)) > 0
+    )
+  ORDER BY c.reviewed_at DESC NULLS LAST, c.last_seen_at DESC, c.id
+  LIMIT $3
+)
+SELECT
+  c.id,
+  c.url,
+  c.client_name,
+  c.status,
+  c.first_seen_at,
+  c.last_seen_at,
+  c.reviewed_at,
+  reach.issuer_count,
+  reach.organization_count,
+  reach.platform_wide
+FROM page
+JOIN cimd_client_candidates AS c ON c.id = page.id
+CROSS JOIN LATERAL (
+  -- Live issuers only: a soft-deleted issuer, or one whose project is
+  -- soft-deleted, no longer reaches anyone.
+  SELECT
+    count(*)::bigint AS issuer_count,
+    count(DISTINCT s.organization_id)::bigint AS organization_count,
+    COALESCE(bool_or(s.organization_id IS NULL), false)::boolean AS platform_wide
+  FROM cimd_client_candidate_sightings AS s
+  JOIN user_session_issuers AS iss ON iss.id = s.user_session_issuer_id
+  LEFT JOIN projects AS project ON project.id = iss.project_id
+  WHERE s.candidate_id = c.id
+    AND iss.deleted IS FALSE
+    AND (iss.project_id IS NULL OR project.deleted IS FALSE)
+) AS reach
+ORDER BY c.reviewed_at DESC NULLS LAST, c.last_seen_at DESC, c.id
+`
+
+type AdminListDecidedCIMDClientCandidatesParams struct {
+	Status   string
+	Query    pgtype.Text
+	RowLimit int32
+}
+
+type AdminListDecidedCIMDClientCandidatesRow struct {
+	ID                uuid.UUID
+	Url               string
+	ClientName        pgtype.Text
+	Status            string
+	FirstSeenAt       pgtype.Timestamptz
+	LastSeenAt        pgtype.Timestamptz
+	ReviewedAt        pgtype.Timestamptz
+	IssuerCount       int64
+	OrganizationCount int64
+	PlatformWide      bool
+}
+
+// Decided candidates, most recently decided first. Decided rows are never
+// deleted, so the page is chosen first and reach is computed for it alone.
+func (q *Queries) AdminListDecidedCIMDClientCandidates(ctx context.Context, arg AdminListDecidedCIMDClientCandidatesParams) ([]AdminListDecidedCIMDClientCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, adminListDecidedCIMDClientCandidates, arg.Status, arg.Query, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminListDecidedCIMDClientCandidatesRow
+	for rows.Next() {
+		var i AdminListDecidedCIMDClientCandidatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Url,
+			&i.ClientName,
+			&i.Status,
+			&i.FirstSeenAt,
+			&i.LastSeenAt,
+			&i.ReviewedAt,
+			&i.IssuerCount,
+			&i.OrganizationCount,
+			&i.PlatformWide,
 		); err != nil {
 			return nil, err
 		}
@@ -2786,6 +3319,103 @@ func (q *Queries) AdminListOtherServersUsingIssuer(ctx context.Context, arg Admi
 	return items, nil
 }
 
+const adminListPendingCIMDClientCandidates = `-- name: AdminListPendingCIMDClientCandidates :many
+
+SELECT
+  c.id,
+  c.url,
+  c.client_name,
+  c.status,
+  c.first_seen_at,
+  c.last_seen_at,
+  c.reviewed_at,
+  reach.issuer_count,
+  reach.organization_count,
+  reach.platform_wide
+FROM cimd_client_candidates AS c
+CROSS JOIN LATERAL (
+  -- Live issuers only: a soft-deleted issuer, or one whose project is
+  -- soft-deleted, no longer reaches anyone.
+  SELECT
+    count(*)::bigint AS issuer_count,
+    count(DISTINCT s.organization_id)::bigint AS organization_count,
+    COALESCE(bool_or(s.organization_id IS NULL), false)::boolean AS platform_wide
+  FROM cimd_client_candidate_sightings AS s
+  JOIN user_session_issuers AS iss ON iss.id = s.user_session_issuer_id
+  LEFT JOIN projects AS project ON project.id = iss.project_id
+  WHERE s.candidate_id = c.id
+    AND iss.deleted IS FALSE
+    AND (iss.project_id IS NULL OR project.deleted IS FALSE)
+) AS reach
+WHERE c.status = 'pending'
+  AND (
+    $1::text IS NULL
+    OR strpos(lower(c.url), lower($1::text)) > 0
+    OR strpos(lower(COALESCE(c.client_name, '')), lower($1::text)) > 0
+  )
+ORDER BY
+  reach.organization_count DESC,
+  reach.platform_wide DESC,
+  reach.issuer_count DESC,
+  c.last_seen_at DESC,
+  c.id
+LIMIT $2
+`
+
+type AdminListPendingCIMDClientCandidatesParams struct {
+	Query    pgtype.Text
+	RowLimit int32
+}
+
+type AdminListPendingCIMDClientCandidatesRow struct {
+	ID                uuid.UUID
+	Url               string
+	ClientName        pgtype.Text
+	Status            string
+	FirstSeenAt       pgtype.Timestamptz
+	LastSeenAt        pgtype.Timestamptz
+	ReviewedAt        pgtype.Timestamptz
+	IssuerCount       int64
+	OrganizationCount int64
+	PlatformWide      bool
+}
+
+// CIMD client candidates are global staff review data. Sightings carry an
+// issuer's organization; a NULL organization is a platform-wide issuer.
+// Pending candidates, widest reach first. Reach is the sort key, so it is
+// computed for every pending candidate before the limit; the recorder caps
+// pending candidates per issuer, which keeps that set small.
+func (q *Queries) AdminListPendingCIMDClientCandidates(ctx context.Context, arg AdminListPendingCIMDClientCandidatesParams) ([]AdminListPendingCIMDClientCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, adminListPendingCIMDClientCandidates, arg.Query, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminListPendingCIMDClientCandidatesRow
+	for rows.Next() {
+		var i AdminListPendingCIMDClientCandidatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Url,
+			&i.ClientName,
+			&i.Status,
+			&i.FirstSeenAt,
+			&i.LastSeenAt,
+			&i.ReviewedAt,
+			&i.IssuerCount,
+			&i.OrganizationCount,
+			&i.PlatformWide,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const adminListPlatformMCPFeedback = `-- name: AdminListPlatformMCPFeedback :many
 SELECT
     f.id,
@@ -2858,6 +3488,85 @@ func (q *Queries) AdminListPlatformMCPFeedback(ctx context.Context, rowLimit int
 			&i.DeliveryState,
 			&i.CreatedAt,
 			&i.ExpiresAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminListPluginRepositoryMigrations = `-- name: AdminListPluginRepositoryMigrations :many
+WITH candidates AS (
+  SELECT c.project_id, c.repo_owner, c.repo_name, b.project_id IS NOT NULL AS bound, b.repository_id
+  FROM plugin_github_connections c
+  LEFT JOIN plugin_repository_bindings b USING (project_id)
+  WHERE c.project_id > $3::uuid
+    AND ($4::uuid IS NULL OR c.project_id = $4::uuid)
+  UNION ALL
+  SELECT b.project_id, b.repo_owner, b.repo_name, true AS bound, b.repository_id
+  FROM plugin_repository_bindings b
+  WHERE b.project_id > $3::uuid
+    AND ($4::uuid IS NULL OR b.project_id = $4::uuid)
+    AND NOT EXISTS (SELECT 1 FROM plugin_github_connections c WHERE c.project_id = b.project_id)
+)
+SELECT p.id AS project_id, p.organization_id, p.name AS project_name, p.slug AS project_slug,
+  c.repo_owner, c.repo_name, c.bound::boolean AS bound,
+  coalesce(c.repository_id, 0)::bigint AS repository_id
+FROM candidates c
+JOIN projects p ON p.id = c.project_id AND p.deleted IS FALSE
+WHERE $1::text = '' OR strpos(
+  lower(c.repo_owner || '/' || c.repo_name || ' ' || p.id::text || ' ' || p.name || ' ' || p.slug),
+  lower($1::text)
+) > 0
+ORDER BY c.project_id
+LIMIT $2
+`
+
+type AdminListPluginRepositoryMigrationsParams struct {
+	SearchTerm      string
+	PageSize        int32
+	AfterProjectID  uuid.UUID
+	SearchProjectID uuid.NullUUID
+}
+
+type AdminListPluginRepositoryMigrationsRow struct {
+	ProjectID      uuid.UUID
+	OrganizationID string
+	ProjectName    string
+	ProjectSlug    string
+	RepoOwner      string
+	RepoName       string
+	Bound          bool
+	RepositoryID   int64
+}
+
+func (q *Queries) AdminListPluginRepositoryMigrations(ctx context.Context, arg AdminListPluginRepositoryMigrationsParams) ([]AdminListPluginRepositoryMigrationsRow, error) {
+	rows, err := q.db.Query(ctx, adminListPluginRepositoryMigrations,
+		arg.SearchTerm,
+		arg.PageSize,
+		arg.AfterProjectID,
+		arg.SearchProjectID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminListPluginRepositoryMigrationsRow
+	for rows.Next() {
+		var i AdminListPluginRepositoryMigrationsRow
+		if err := rows.Scan(
+			&i.ProjectID,
+			&i.OrganizationID,
+			&i.ProjectName,
+			&i.ProjectSlug,
+			&i.RepoOwner,
+			&i.RepoName,
+			&i.Bound,
+			&i.RepositoryID,
 		); err != nil {
 			return nil, err
 		}
@@ -3393,6 +4102,37 @@ func (q *Queries) AdminLockAssistantAgentNames(ctx context.Context, organization
 	return err
 }
 
+const adminLockPluginRepositoryMigrationConnection = `-- name: AdminLockPluginRepositoryMigrationConnection :one
+SELECT c.project_id
+FROM plugin_github_connections c
+JOIN projects p ON p.id = c.project_id AND p.deleted IS FALSE
+WHERE c.project_id = $1
+  AND c.installation_id = $2
+  AND c.repo_owner = $3
+  AND c.repo_name = $4
+FOR UPDATE OF c, p
+`
+
+type AdminLockPluginRepositoryMigrationConnectionParams struct {
+	ProjectID      uuid.UUID
+	InstallationID int64
+	RepoOwner      string
+	RepoName       string
+}
+
+// Verify that the destination attested against GitHub is still current and lock it until commit.
+func (q *Queries) AdminLockPluginRepositoryMigrationConnection(ctx context.Context, arg AdminLockPluginRepositoryMigrationConnectionParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, adminLockPluginRepositoryMigrationConnection,
+		arg.ProjectID,
+		arg.InstallationID,
+		arg.RepoOwner,
+		arg.RepoName,
+	)
+	var project_id uuid.UUID
+	err := row.Scan(&project_id)
+	return project_id, err
+}
+
 const adminProjectBelongsToOrganization = `-- name: AdminProjectBelongsToOrganization :one
 SELECT EXISTS (
     SELECT 1 FROM projects
@@ -3410,6 +4150,71 @@ func (q *Queries) AdminProjectBelongsToOrganization(ctx context.Context, arg Adm
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const adminRelocatePluginRepositoryBinding = `-- name: AdminRelocatePluginRepositoryBinding :execrows
+UPDATE plugin_repository_bindings
+SET installation_id = $1,
+    repo_owner = $2,
+    repo_name = $3,
+    updated_at = clock_timestamp()
+WHERE project_id = $4::uuid
+  AND repository_id = $5
+`
+
+type AdminRelocatePluginRepositoryBindingParams struct {
+	InstallationID int64
+	RepoOwner      string
+	RepoName       string
+	ProjectID      uuid.UUID
+	RepositoryID   int64
+}
+
+// Record a verified new location for the same repository ID, for example after
+// a rename or a GitHub App reinstallation.
+func (q *Queries) AdminRelocatePluginRepositoryBinding(ctx context.Context, arg AdminRelocatePluginRepositoryBindingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adminRelocatePluginRepositoryBinding,
+		arg.InstallationID,
+		arg.RepoOwner,
+		arg.RepoName,
+		arg.ProjectID,
+		arg.RepositoryID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const adminRelocatePluginRepositoryConnection = `-- name: AdminRelocatePluginRepositoryConnection :execrows
+UPDATE plugin_github_connections
+SET installation_id = $1,
+    repo_owner = $2,
+    repo_name = $3,
+    updated_at = clock_timestamp()
+WHERE project_id = $4
+`
+
+type AdminRelocatePluginRepositoryConnectionParams struct {
+	InstallationID int64
+	RepoOwner      string
+	RepoName       string
+	ProjectID      uuid.UUID
+}
+
+// Move the connection to the same repository at its verified new location.
+// The repository keeps its contents, so publication state is preserved.
+func (q *Queries) AdminRelocatePluginRepositoryConnection(ctx context.Context, arg AdminRelocatePluginRepositoryConnectionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adminRelocatePluginRepositoryConnection,
+		arg.InstallationID,
+		arg.RepoOwner,
+		arg.RepoName,
+		arg.ProjectID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const adminRemoteSessionStats = `-- name: AdminRemoteSessionStats :many
@@ -3617,6 +4422,44 @@ func (q *Queries) AdminRepointSlackTriggerToAuthClient(ctx context.Context, arg 
 	return i, err
 }
 
+const adminReprovisionPluginRepository = `-- name: AdminReprovisionPluginRepository :execrows
+UPDATE plugin_github_connections
+SET installation_id = $1,
+    repo_owner = $2,
+    repo_name = $3,
+    published_fingerprint = NULL,
+    published_mcp_fingerprints = NULL,
+    published_hooks_version = NULL,
+    published_hooks_config = CASE
+      WHEN published_hooks_config ->> 'published_marketplace_name' <> ''
+      THEN jsonb_build_object('published_marketplace_name', published_hooks_config ->> 'published_marketplace_name')
+      ELSE NULL
+    END
+WHERE project_id = $4
+`
+
+type AdminReprovisionPluginRepositoryParams struct {
+	InstallationID int64
+	RepoOwner      string
+	RepoName       string
+	ProjectID      uuid.UUID
+}
+
+// The install URL and encrypted credential columns stay untouched. Preserve
+// only the frozen marketplace identity, not the prior publication state.
+func (q *Queries) AdminReprovisionPluginRepository(ctx context.Context, arg AdminReprovisionPluginRepositoryParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adminReprovisionPluginRepository,
+		arg.InstallationID,
+		arg.RepoOwner,
+		arg.RepoName,
+		arg.ProjectID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const adminResolveOrganizationID = `-- name: AdminResolveOrganizationID :one
 SELECT id
 FROM organization_metadata
@@ -3746,6 +4589,29 @@ func (q *Queries) AdminResolveProjectIDBySlugInOrganization(ctx context.Context,
 	return id, err
 }
 
+const adminRetirePluginRepositoryBinding = `-- name: AdminRetirePluginRepositoryBinding :execrows
+UPDATE plugin_repository_bindings
+SET project_id = NULL,
+    updated_at = clock_timestamp()
+WHERE project_id = $1::uuid
+  AND repository_id = $2
+`
+
+type AdminRetirePluginRepositoryBindingParams struct {
+	ProjectID    uuid.UUID
+	RepositoryID int64
+}
+
+// Detach a binding from its project without deleting it. The retired row keeps
+// its repository ID reserved, so no project can claim that repository later.
+func (q *Queries) AdminRetirePluginRepositoryBinding(ctx context.Context, arg AdminRetirePluginRepositoryBindingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adminRetirePluginRepositoryBinding, arg.ProjectID, arg.RepositoryID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const adminSetOrganizationAdoptionDashboardURL = `-- name: AdminSetOrganizationAdoptionDashboardURL :one
 UPDATE organization_metadata
 SET
@@ -3850,6 +4716,20 @@ SELECT pg_try_advisory_xact_lock(hashtextextended('secret-backfill:' || $1::text
 // when another run holds it. The lock is released when the transaction ends.
 func (q *Queries) AdminTryLockSecretBackfill(ctx context.Context, backfill string) (bool, error) {
 	row := q.db.QueryRow(ctx, adminTryLockSecretBackfill, backfill)
+	var locked bool
+	err := row.Scan(&locked)
+	return locked, err
+}
+
+const adminTryLockSecretBackfillSession = `-- name: AdminTryLockSecretBackfillSession :one
+SELECT pg_try_advisory_lock(hashtextextended('secret-backfill:' || $1::text, 0)) AS locked
+`
+
+// Takes the same lock as AdminTryLockSecretBackfill for the whole session, for
+// a run that commits on the same connection. Closing the connection releases
+// it.
+func (q *Queries) AdminTryLockSecretBackfillSession(ctx context.Context, backfill string) (bool, error) {
+	row := q.db.QueryRow(ctx, adminTryLockSecretBackfillSession, backfill)
 	var locked bool
 	err := row.Scan(&locked)
 	return locked, err

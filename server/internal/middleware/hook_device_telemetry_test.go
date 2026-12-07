@@ -195,7 +195,6 @@ func TestHookDeviceTelemetryRecordsEndpointGeneration(t *testing.T) {
 		{"legacy claude without key", "/rpc/hooks.claude", nil, middleware.HookEndpointGenerationLegacyUnkeyed},
 		{"legacy claude with key", "/rpc/hooks.claude", map[string]string{"Gram-Key": "k"}, middleware.HookEndpointGenerationLegacyKeyed},
 		{"legacy cursor with device token", "/rpc/hooks.cursor", map[string]string{"Authorization": "Bearer t"}, middleware.HookEndpointGenerationLegacyKeyed},
-		{"legacy codex with key", "/rpc/hooks.codex", map[string]string{"Gram-Key": "k"}, middleware.HookEndpointGenerationLegacyKeyed},
 		{"non-event hook route", "/rpc/hooks.otel/v1/logs", map[string]string{"Gram-Key": "k"}, ""},
 	}
 	for _, tt := range tests {

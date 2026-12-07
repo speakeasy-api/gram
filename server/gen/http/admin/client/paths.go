@@ -397,6 +397,31 @@ func SetRegistryEntryPublishedAdminPath() string {
 	return "/admin/registry.setPublished"
 }
 
+// ListAIProductsAdminPath returns the URL path to the admin service listAIProducts HTTP endpoint.
+func ListAIProductsAdminPath() string {
+	return "/admin/aiProducts.list"
+}
+
+// GetAIProductAdminPath returns the URL path to the admin service getAIProduct HTTP endpoint.
+func GetAIProductAdminPath() string {
+	return "/admin/aiProducts.get"
+}
+
+// ListCIMDClientCandidatesAdminPath returns the URL path to the admin service listCIMDClientCandidates HTTP endpoint.
+func ListCIMDClientCandidatesAdminPath() string {
+	return "/admin/cimdClientCandidates.list"
+}
+
+// GetCIMDClientCandidateAdminPath returns the URL path to the admin service getCIMDClientCandidate HTTP endpoint.
+func GetCIMDClientCandidateAdminPath() string {
+	return "/admin/cimdClientCandidates.get"
+}
+
+// DecideCIMDClientCandidateAdminPath returns the URL path to the admin service decideCIMDClientCandidate HTTP endpoint.
+func DecideCIMDClientCandidateAdminPath() string {
+	return "/admin/cimdClientCandidates.decide"
+}
+
 // ListOnboardingStepsAdminPath returns the URL path to the admin service listOnboardingSteps HTTP endpoint.
 func ListOnboardingStepsAdminPath() string {
 	return "/admin/onboarding.steps"
@@ -567,6 +592,16 @@ func RunRunnerKeyOrganizationBackfillAdminPath() string {
 	return "/admin/secretBackfills.runRunnerKeyOrganizations"
 }
 
+// GetRiskResultsPlaintextCleanupAdminPath returns the URL path to the admin service getRiskResultsPlaintextCleanup HTTP endpoint.
+func GetRiskResultsPlaintextCleanupAdminPath() string {
+	return "/admin/secretBackfills.getRiskResultsPlaintext"
+}
+
+// RunRiskResultsPlaintextCleanupAdminPath returns the URL path to the admin service runRiskResultsPlaintextCleanup HTTP endpoint.
+func RunRiskResultsPlaintextCleanupAdminPath() string {
+	return "/admin/secretBackfills.runRiskResultsPlaintext"
+}
+
 // GetProjectRedeployPreviewAdminPath returns the URL path to the admin service getProjectRedeployPreview HTTP endpoint.
 func GetProjectRedeployPreviewAdminPath() string {
 	return "/admin/project.redeployPreview"
@@ -735,4 +770,19 @@ func RunOrganizationEncryptionAdminPath() string {
 // FinalizeOrganizationEncryptionAdminPath returns the URL path to the admin service finalizeOrganizationEncryption HTTP endpoint.
 func FinalizeOrganizationEncryptionAdminPath() string {
 	return "/admin/organizationEncryption.finalize"
+}
+
+// ListPluginRepositoryMigrationsAdminPath returns the URL path to the admin service listPluginRepositoryMigrations HTTP endpoint.
+func ListPluginRepositoryMigrationsAdminPath() string {
+	return "/admin/plugin-repository-migrations"
+}
+
+// ApplyPluginRepositoryMigrationsAdminPath returns the URL path to the admin service applyPluginRepositoryMigrations HTTP endpoint.
+func ApplyPluginRepositoryMigrationsAdminPath() string {
+	return "/admin/plugin-repository-migrations/apply"
+}
+
+// ReprovisionPluginRepositoryAdminPath returns the URL path to the admin service reprovisionPluginRepository HTTP endpoint.
+func ReprovisionPluginRepositoryAdminPath() string {
+	return "/admin/plugin-repository-migrations/reprovision"
 }

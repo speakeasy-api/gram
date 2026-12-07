@@ -72,7 +72,7 @@ func TestListUserSessionsReturnsUpstreams(t *testing.T) {
 	require.Len(t, upstreams, 1, "the subject's upstream session is attached to their inbound session")
 	require.Equal(t, "mcp.linear.app", upstreams[0].IssuerSlug)
 	require.True(t, upstreams[0].HasRefreshToken, "seeded with a refresh token")
-	require.False(t, upstreams[0].AutoRefresh)
+	require.True(t, upstreams[0].AutoRefresh, "always true, whatever the stored preference")
 }
 
 // A second subject sharing the issuer must not inherit the first subject's

@@ -30,6 +30,7 @@ const decided: RiskPolicyApproval = {
   argumentsPreview: { channel: "#releases", text: "Release 2.5 ships Friday." },
   reason: "Post the release note the user asked for.",
   canDecide: false,
+  contentWithheld: false,
   createdAt: new Date("2026-10-19T10:00:00Z"),
   updatedAt: new Date("2026-10-19T10:00:00Z"),
 };

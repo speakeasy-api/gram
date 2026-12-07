@@ -13,9 +13,9 @@ import { RequestOptions } from "../lib/sdks.js";
 import { resolveSecurity } from "../lib/security.js";
 import { pathToFunc } from "../lib/url.js";
 import {
-  ListKeysResponseBody2,
-  ListKeysResponseBody2$inboundSchema,
-} from "../models/components/listkeysresponsebody2.js";
+  ListKeysResponseBody,
+  ListKeysResponseBody$inboundSchema,
+} from "../models/components/listkeysresponsebody.js";
 import { GramError } from "../models/errors/gramerror.js";
 import {
   ConnectionError,
@@ -51,7 +51,7 @@ export function adminOpenRouterKeysListKeys(
   options?: RequestOptions,
 ): APIPromise<
   Result<
-    ListKeysResponseBody2,
+    ListKeysResponseBody,
     | ServiceError
     | GramError
     | ResponseValidationError
@@ -79,7 +79,7 @@ async function $do(
 ): Promise<
   [
     Result<
-      ListKeysResponseBody2,
+      ListKeysResponseBody,
       | ServiceError
       | GramError
       | ResponseValidationError
@@ -172,7 +172,7 @@ async function $do(
   };
 
   const [result] = await M.match<
-    ListKeysResponseBody2,
+    ListKeysResponseBody,
     | ServiceError
     | GramError
     | ResponseValidationError
@@ -183,7 +183,7 @@ async function $do(
     | UnexpectedClientError
     | SDKValidationError
   >(
-    M.json(200, ListKeysResponseBody2$inboundSchema),
+    M.json(200, ListKeysResponseBody$inboundSchema),
     M.jsonErr([400, 401, 403, 404, 409, 415, 422], ServiceError$inboundSchema),
     M.jsonErr([500, 502], ServiceError$inboundSchema),
     M.fail("4XX"),

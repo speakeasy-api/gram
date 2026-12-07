@@ -439,12 +439,15 @@ WHERE e.organization_id = $1::text AND e.deleted IS FALSE
   AND e.match_type = 'exact'
   AND NOT EXISTS (
     SELECT 1 FROM risk_results r
+    JOIN chat_messages cm ON cm.id = r.chat_message_id
     WHERE r.organization_id = $1::text AND r.excluded_exclusion_id = e.id
-      AND r.match = e.match_value)
+      AND substring(cm.content FROM r.start_pos + 1 FOR r.end_pos - r.start_pos) = e.match_value)
 `
 
 // An exclusion whose match_value no finding carries would make the
-// suppressed rows above untraceable to the rule that claims them.
+// suppressed rows above untraceable to the rule that claims them. Findings
+// no longer store the matched text, so it is read back from the message at
+// the finding's 0-based offsets.
 func (q *Queries) PostflightCountIdleExactExclusions(ctx context.Context, orgID string) (int64, error) {
 	row := q.db.QueryRow(ctx, postflightCountIdleExactExclusions, orgID)
 	var count int64
@@ -1037,6 +1040,28 @@ func (q *Queries) PostflightCountSecurityAuditLogs(ctx context.Context, orgID st
 	return count, err
 }
 
+const postflightCountServersMissingFromDefaultPlugin = `-- name: PostflightCountServersMissingFromDefaultPlugin :one
+SELECT count(*)
+FROM mcp_servers s
+JOIN plugins p ON p.project_id = s.project_id AND p.is_default AND NOT p.deleted
+WHERE s.project_id = $1::uuid AND NOT s.deleted
+  AND EXISTS (SELECT 1 FROM mcp_endpoints e
+              WHERE e.mcp_server_id = s.id AND e.project_id = s.project_id AND NOT e.deleted)
+  AND NOT EXISTS (SELECT 1 FROM plugin_servers ps
+                  WHERE ps.plugin_id = p.id AND ps.mcp_server_id = s.id AND NOT ps.deleted)
+`
+
+// Publishable servers (live, with an endpoint) missing from the Default
+// plugin, whose copy says every server is added automatically. The one hosted
+// wrapper the seed creates is the distributed OpenAPI Server, so no wrapper
+// exception is needed here.
+func (q *Queries) PostflightCountServersMissingFromDefaultPlugin(ctx context.Context, projectID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, postflightCountServersMissingFromDefaultPlugin, projectID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const postflightCountSetupTasks = `-- name: PostflightCountSetupTasks :one
 SELECT count(*) FROM organization_setup_tasks
 WHERE organization_id = $1::text
@@ -1065,6 +1090,47 @@ type PostflightCountShadowPolicyGrantsParams struct {
 
 func (q *Queries) PostflightCountShadowPolicyGrants(ctx context.Context, arg PostflightCountShadowPolicyGrantsParams) (int64, error) {
 	row := q.db.QueryRow(ctx, postflightCountShadowPolicyGrants, arg.OrgID, arg.PolicyID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const postflightCountSkillFeedback = `-- name: PostflightCountSkillFeedback :one
+SELECT count(*) FROM skill_feedback WHERE project_id = $1::uuid
+`
+
+func (q *Queries) PostflightCountSkillFeedback(ctx context.Context, projectID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, postflightCountSkillFeedback, projectID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const postflightCountSkillFeedbackWithTranscript = `-- name: PostflightCountSkillFeedbackWithTranscript :one
+SELECT count(*) FROM skill_feedback f
+WHERE f.project_id = $1::uuid
+  AND EXISTS (
+    SELECT 1 FROM chats c
+    JOIN chat_messages m ON m.chat_id = c.id
+    WHERE c.project_id = f.project_id AND c.id::text = f.session_id
+  )
+`
+
+// Feedback rows whose session is a demo chat with a transcript, so every
+// report links to the conversation it describes.
+func (q *Queries) PostflightCountSkillFeedbackWithTranscript(ctx context.Context, projectID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, postflightCountSkillFeedbackWithTranscript, projectID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const postflightCountSkillSuggestionFeedback = `-- name: PostflightCountSkillSuggestionFeedback :one
+SELECT count(*) FROM skill_edit_suggestion_feedback WHERE project_id = $1::uuid
+`
+
+func (q *Queries) PostflightCountSkillSuggestionFeedback(ctx context.Context, projectID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, postflightCountSkillSuggestionFeedback, projectID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err

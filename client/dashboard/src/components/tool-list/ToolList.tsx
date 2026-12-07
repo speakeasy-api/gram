@@ -40,6 +40,10 @@ interface ToolListProps {
     tool: Tool,
     updates: ToolUpdateFields,
   ) => void | Promise<void>;
+  /** Whether the caller can save project-wide tool variations (requires mcp:write on the project collection). Defaults to Boolean(onToolUpdate). */
+  canEditVariations?: boolean;
+  /** Whether the caller can edit prompt template descriptions (requires project:write). Defaults to Boolean(onToolUpdate). */
+  canEditPromptDescription?: boolean;
   /** True while a tool update is in flight; disables Save in the edit dialog. */
   isToolUpdating?: boolean;
   onToolsRemove?: (toolUrns: string[]) => void;
@@ -136,9 +140,7 @@ function groupTools(
     if (tool.type === "http") {
       let groupKey: string | undefined;
 
-      if (tool.packageName) {
-        groupKey = tool.packageName;
-      } else if (tool.openapiv3DocumentId && documentIdToName) {
+      if (tool.openapiv3DocumentId && documentIdToName) {
         groupKey = documentIdToName[tool.openapiv3DocumentId];
       } else if (tool.deploymentId) {
         groupKey = tool.deploymentId;
@@ -246,6 +248,8 @@ function ToolRow({
   availableToolUrns, // Context for the subtools badge
   groupName,
   onUpdate,
+  canEditVariations,
+  canEditPromptDescription,
   isUpdating,
   isSelected,
   isFocused,
@@ -258,6 +262,8 @@ function ToolRow({
   availableToolUrns?: string[];
   groupName: string;
   onUpdate?: (updates: ToolUpdateFields) => void | Promise<void>;
+  canEditVariations: boolean;
+  canEditPromptDescription: boolean;
   isUpdating?: boolean;
   isSelected: boolean;
   isFocused: boolean;
@@ -366,19 +372,37 @@ function ToolRow({
     await navigator.clipboard.writeText(tool.name);
   };
 
+  const canEditName =
+    Boolean(onUpdate) &&
+    (tool.type === "prompt"
+      ? canEditVariations && canEditPromptDescription
+      : canEditVariations);
+  const canEditDescription =
+    Boolean(onUpdate) &&
+    (tool.type === "prompt" ? canEditPromptDescription : canEditVariations);
+  const canEditGlobalVariation = Boolean(onUpdate) && canEditVariations;
+
   const actions = [
-    {
-      label: "Edit name",
-      onClick: () => openEditDialog("name"),
-      icon: "pencil" as const,
-      disabled: isDisabled,
-    },
-    {
-      label: "Edit description",
-      onClick: () => openEditDialog("description"),
-      icon: "pencil" as const,
-    },
-    ...(hasAnnotations
+    ...(canEditName
+      ? [
+          {
+            label: "Edit name",
+            onClick: () => openEditDialog("name"),
+            icon: "pencil" as const,
+            disabled: isDisabled,
+          },
+        ]
+      : []),
+    ...(canEditDescription
+      ? [
+          {
+            label: "Edit description",
+            onClick: () => openEditDialog("description"),
+            icon: "pencil" as const,
+          },
+        ]
+      : []),
+    ...(canEditGlobalVariation && hasAnnotations
       ? [
           {
             label: "Edit annotations",
@@ -387,7 +411,7 @@ function ToolRow({
           },
         ]
       : []),
-    ...(supportsTags
+    ...(canEditGlobalVariation && supportsTags
       ? [
           {
             label: "Edit tags",
@@ -422,6 +446,12 @@ function ToolRow({
       : []),
   ];
 
+  const hasEditActions =
+    canEditName ||
+    canEditDescription ||
+    (canEditGlobalVariation && (hasAnnotations || supportsTags));
+  const showActions = !readOnly || hasEditActions;
+
   const toolPrefix = tool.name.startsWith(groupName + "_")
     ? groupName + "_"
     : "";
@@ -429,7 +459,7 @@ function ToolRow({
 
   return (
     <>
-      <TableRowContextMenu actions={readOnly ? [] : actions}>
+      <TableRowContextMenu actions={showActions ? actions : []}>
         <div
           className={cn(
             "group border-neutral-softest hover:bg-muted relative flex items-center justify-between overflow-hidden border-b py-4 pr-3 pl-4 transition-colors last:border-b-0",
@@ -478,7 +508,7 @@ function ToolRow({
                 availableToolUrns={availableToolUrns ?? []}
               />
             )}
-            {!readOnly && <MoreActions actions={actions} />}
+            {showActions && <MoreActions actions={actions} />}
           </div>
         </div>
       </TableRowContextMenu>
@@ -736,6 +766,8 @@ export function ToolList({
   tools,
   toolset,
   onToolUpdate,
+  canEditVariations,
+  canEditPromptDescription,
   isToolUpdating,
   onToolsRemove,
   onAddToToolset,
@@ -1098,7 +1130,17 @@ export function ToolList({
                           .concat(selectionMode === "add" ? selectedUrns : [])
                           .filter((urn) => !selectedForRemoval.has(urn))}
                         tool={tool}
-                        onUpdate={(updates) => onToolUpdate?.(tool, updates)}
+                        onUpdate={
+                          onToolUpdate
+                            ? (updates) => onToolUpdate(tool, updates)
+                            : undefined
+                        }
+                        canEditVariations={
+                          canEditVariations ?? Boolean(onToolUpdate)
+                        }
+                        canEditPromptDescription={
+                          canEditPromptDescription ?? Boolean(onToolUpdate)
+                        }
                         isUpdating={isToolUpdating}
                         isSelected={
                           selectionMode === "add"

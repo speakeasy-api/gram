@@ -70,6 +70,7 @@ vi.mock("@/contexts/Sdk", () => ({
 
 vi.mock("@/hooks/useRBAC", () => ({
   useRBAC: () => ({
+    can: () => true,
     hasScope: () => true,
     hasAnyScope: () => true,
     hasAllScopes: () => true,
@@ -126,7 +127,7 @@ vi.mock("@/components/page-layout", async () => {
 });
 
 vi.mock("@/contexts/Auth", () => ({
-  useOrganization: () => ({}),
+  useOrganization: () => ({ id: "org-1" }),
   useProject: mocks.useProject,
 }));
 

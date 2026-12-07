@@ -99,18 +99,14 @@ SET stripe_subscription_id = EXCLUDED.stripe_subscription_id,
 -- account-type allowlist so coverage can expand (e.g. add 'pro') without a
 -- code change. monthly_credits is the canonical limit last written by
 -- RefreshAPIKeyLimit and reflects any per-org overrides applied via the
--- OpenrouterKeyRefreshWorkflow. The encrypted key material is included so the
--- caller can issue the upstream usage HTTP call in a single round-trip — keep
--- it inside the activity boundary and never return it to the workflow.
+-- OpenrouterKeyRefreshWorkflow.
 SELECT
     om.id AS organization_id,
     om.slug AS organization_slug,
     om.gram_account_type,
     k.key_type,
     k.monthly_credits,
-    (extract(epoch FROM k.updated_at) * 1000000)::bigint AS limit_generation,
-    k.key_encrypted AS api_key_encrypted,
-    k.key_org_encrypted AS api_key_org_encrypted
+    (extract(epoch FROM k.updated_at) * 1000000)::bigint AS limit_generation
 FROM organization_metadata om
 JOIN openrouter_api_keys k ON k.organization_id = om.id
 WHERE om.disabled_at IS NULL
@@ -122,12 +118,10 @@ ORDER BY om.slug;
 -- name: ListOpenRouterDailySpendTargets :many
 -- Every live platform-managed key is a billing input, including disabled keys:
 -- disabling a key stops future usage but does not erase spend already reported
--- by OpenRouter. The key hash identifies the management-API analytics filter;
--- plaintext key material never crosses this activity boundary.
+-- by OpenRouter or metered in the usage ledger.
 SELECT
     organization_id,
     key_type,
-    key_hash,
     created_at
 FROM openrouter_api_keys
 WHERE deleted = FALSE
@@ -810,28 +804,12 @@ ORDER BY source_key, seq;
 -- Resolve the billing alert recipient for each supplied organization that
 -- should receive an OpenRouter credit threshold warning. An org qualifies only
 -- if it is not disabled and has a billing alert email configured (the address
--- set on the billing page). chat_byok reports whether the org has an enabled,
--- non-deleted customer-supplied model provider key outside the internal-only
--- slots (@internal_only_slots, the platform-initiated judge slots that never
--- carry chat completions); such a key means the platform chat key is not what
--- pays for the org's completions, so the caller suppresses chat-key warnings —
--- deliberately org-wide, matching the ticket-level "no alerts for BYOK orgs"
--- decision. The flag is returned rather than filtered on because it only
--- applies to some key types: usage on the internal key is platform-billed
--- regardless of any customer keys.
+-- set on the billing page).
 SELECT
     om.id AS organization_id,
     om.name AS organization_name,
     om.gram_account_type,
-    bm.alert_email,
-    EXISTS (
-        SELECT 1
-        FROM model_provider_keys mpk
-        WHERE mpk.organization_id = om.id
-          AND mpk.enabled = TRUE
-          AND mpk.deleted = FALSE
-          AND mpk.slot <> ALL(@internal_only_slots::text[])
-    )::boolean AS chat_byok
+    bm.alert_email
 FROM organization_metadata om
 JOIN billing_metadata bm ON bm.organization_id = om.id
 WHERE om.id = ANY(@organization_ids::text[])
@@ -1251,24 +1229,11 @@ FROM candidates
 WHERE candidates.indexed IS NULL
   AND (
       -- Keep the deployment id as the leading index condition on
-      -- http_tool_definitions_deployment_tool_urn_idx. Folding the packaged
-      -- deployments into an OR turns the deployment match into a post-filter
-      -- and walks the whole index for every candidate.
+      -- http_tool_definitions_deployment_tool_urn_idx.
       EXISTS (
           SELECT 1
           FROM http_tool_definitions definitions
           WHERE definitions.deployment_id = candidates.deployment_id
-            AND definitions.tool_urn = ANY(candidates.tool_urns)
-            AND definitions.deleted IS FALSE
-      )
-      OR EXISTS (
-          SELECT 1
-          FROM deployments_packages
-          JOIN package_versions
-            ON package_versions.id = deployments_packages.version_id
-          JOIN http_tool_definitions definitions
-            ON definitions.deployment_id = package_versions.deployment_id
-          WHERE deployments_packages.deployment_id = candidates.deployment_id
             AND definitions.tool_urn = ANY(candidates.tool_urns)
             AND definitions.deleted IS FALSE
       )
@@ -1279,8 +1244,47 @@ WHERE candidates.indexed IS NULL
             AND definitions.deployment_id = candidates.deployment_id
             AND definitions.deleted IS FALSE
       )
+      -- Prompt tools resolve from the project, not the deployment, so a
+      -- toolset whose only resolvable tools are prompts still needs an index
+      -- for each new deployment.
+      OR EXISTS (
+          SELECT 1
+          FROM prompt_templates templates
+          WHERE templates.project_id = candidates.project_id
+            AND templates.tool_urn = ANY(candidates.tool_urns)
+            AND templates.deleted IS FALSE
+      )
+      -- Registered built-in tools resolve from code, not the deployment, so
+      -- the caller passes their URNs.
+      OR candidates.tool_urns && @platform_tool_urns::text[]
   )
 -- Rotate the bounded scan each tick so already-running permanent-failure
 -- workflows cannot remain at the front and starve the rest of the backlog.
 ORDER BY hashtextextended(candidates.id::text, @rotation_seed), candidates.id
 LIMIT @scan_limit;
+
+-- name: GetOpenRouterUsageLedgerFirstDay :one
+-- The first UTC day the usage ledger recorded anything. That day is partial,
+-- so comparisons against OpenRouter's spend start the day after.
+SELECT day FROM openrouter_usage_ledger ORDER BY day LIMIT 1;
+
+-- name: SumFederatedOpenRouterUsage :many
+-- For one UTC day, what the usage ledger metered for traffic sent with
+-- federated access tokens, per key type, across every organization.
+SELECT l.key_type, SUM(l.cost_usd)::text AS metered_usd
+FROM openrouter_usage_ledger AS l
+WHERE l.day = @day::date AND l.credential = 'federated'
+GROUP BY l.key_type
+ORDER BY key_type;
+
+-- name: ListOpenRouterUsageDays :many
+-- Metered daily usage for one organization and key type over the half-open
+-- UTC day range [start_day, end_day), rounded to the six fractional digits
+-- openrouter_spend_daily stores. Days without usage have no row.
+SELECT d.day, ROUND(d.cost_usd, 6)::numeric AS spend_usd
+FROM openrouter_usage_daily AS d
+WHERE d.organization_id = @organization_id
+  AND d.key_type = @key_type
+  AND d.day >= @start_day::date
+  AND d.day < @end_day::date
+ORDER BY d.day;

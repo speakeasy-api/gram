@@ -567,7 +567,7 @@ func TestHandleIDPCallback_RevokedSignInForcesAFreshLogin(t *testing.T) {
 	require.NoError(t, err)
 
 	challengeID := uuid.NewString()
-	require.NoError(t, ti.authnChallengeCache.Store(ctx, mcp.AuthnChallengeState{
+	state := mcp.AuthnChallengeState{
 		ID:                  challengeID,
 		UserSessionIssuerID: toolset.UserSessionIssuerID.UUID,
 		Endpoint:            mcp.EndpointRef{McpSlug: toolset.McpSlug.String, McpServerID: uuid.NullUUID{UUID: toolset.ID, Valid: true}, CustomDomainID: toolset.CustomDomainID},
@@ -578,9 +578,13 @@ func TestHandleIDPCallback_RevokedSignInForcesAFreshLogin(t *testing.T) {
 		CodeChallengeMethod: "S256",
 		CSRFToken:           "csrf-token",
 		CreatedAt:           time.Now(),
-	}))
+	}
+	browser, err := mcp.BindConsentBrowser(&state, ti.serverURL.String())
+	require.NoError(t, err)
+	require.NoError(t, ti.authnChallengeCache.Store(ctx, state))
 	q := url.Values{"state": {challengeID}, "code": {"idp-auth-code-" + uuid.NewString()}}
 	req := httptest.NewRequest(http.MethodGet, "/mcp/"+toolset.McpSlug.String+"/idp_callback?"+q.Encode(), nil)
+	req.AddCookie(browser)
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("mcpSlug", toolset.McpSlug.String)
 	req = req.WithContext(context.WithValue(t.Context(), chi.RouteCtxKey, rctx))

@@ -8,6 +8,9 @@ import type {
   SuspectedProblem,
 } from "./types";
 
+/** What a locked view calls the server it is locked to. */
+export type ServerNoun = "server" | "gateway";
+
 export const OUTCOME_LABELS: Record<Outcome, string> = {
   connected: "Connected",
   failed: "Failed",
@@ -277,8 +280,11 @@ export function plural(n: number, one: string, many = `${one}s`): string {
 }
 
 /** What tells an MCP server from the service behind it, where both words meet. */
-export const SERVICE_DEFINITION =
-  "An MCP server is what the AI app connects to in Speakeasy. A service is the outside system that server works with for the person, like Linear. Each has its own sign-in.";
+export function serviceDefinition(serverNoun: ServerNoun = "server"): string {
+  return serverNoun === "gateway"
+    ? "A gateway is what the AI app connects to in Speakeasy. A service is the outside system that gateway works with for the person, like Linear. Each has its own sign-in."
+    : "An MCP server is what the AI app connects to in Speakeasy. A service is the outside system that server works with for the person, like Linear. Each has its own sign-in.";
+}
 
 const PROBLEM_RULES: Record<ProblemRule, string> = {
   same_service:

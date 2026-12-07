@@ -257,6 +257,10 @@ type Registry struct {
 	// order. Seeding only applies to new orgs: role grants an org has edited
 	// are never rewritten.
 	SystemRoles map[string][]Scope
+	// APIKeyPresets lists the scopes each API key preset grants. A key bound
+	// to a project gets each grant limited to that project where the scope
+	// can be. Changing a preset does not change keys already made from it.
+	APIKeyPresets map[string][]Scope
 	// Retired lists scope names that no longer exist. They stay reserved so
 	// stored policies holding them still parse, and must never be reused.
 	Retired []Scope

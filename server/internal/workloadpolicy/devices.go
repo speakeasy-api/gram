@@ -36,6 +36,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/ratelimit"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/jwks"
+	"github.com/speakeasy-api/gram/server/internal/workloadadmission"
 	"github.com/speakeasy-api/gram/server/internal/workloadidentity"
 	"github.com/speakeasy-api/gram/server/internal/workloadpolicy/repo"
 )
@@ -62,7 +63,7 @@ var (
 )
 
 // requireDeviceEnrollmentGrant refuses a join token for an agent whose live
-// policy lacks org:device_agent_sync, without which an enrolled device could
+// policy lacks device_agent:sync, without which an enrolled device could
 // not even poll its policy. Enrollment needs nothing else: hooks access is
 // checked per request against the project each hook names, so an agent with
 // no hooks grant can still enroll devices that only use MCP. db is the
@@ -73,8 +74,8 @@ func (s *Service) requireDeviceEnrollmentGrant(ctx context.Context, db accessrep
 	if err != nil {
 		return oops.E(oops.CodeUnexpected, err, "error loading agent policy").LogError(ctx, s.logger)
 	}
-	if !authz.GrantsSatisfy(grants, authz.Org(authz.OrgIDFrom(organizationID)).DeviceAgentSync()) {
-		return oops.E(oops.CodeFailedPrecondition, nil, "the agent's policy must grant %s on the organization before a device can enroll under it", authz.ScopeOrgDeviceAgentSync)
+	if !authz.GrantsSatisfy(grants, authz.DeviceAgents(authz.OrgIDFrom(organizationID)).Sync()) {
+		return oops.E(oops.CodeFailedPrecondition, nil, "the agent's policy must grant %s on the organization before a device can enroll under it", authz.ScopeDeviceAgentSync)
 	}
 	return nil
 }
@@ -89,6 +90,11 @@ func (s *Service) CreateDeviceJoinToken(ctx context.Context, payload *gen.Create
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil || authCtx.UserID == "" {
 		return nil, oops.E(oops.CodeForbidden, nil, "a device join token must be created by a person, not an agent credential")
+	}
+	// A redeemed token admits the device at the organization tier, under an
+	// agent whose policy reaches past any one project.
+	if err := s.requireWritableTier(ctx, uuid.NullUUID{UUID: uuid.Nil, Valid: false}); err != nil {
+		return nil, err
 	}
 
 	agentID, err := uuid.Parse(payload.AgentID)
@@ -226,6 +232,16 @@ func (s *Service) RegisterDevice(ctx context.Context, payload *gen.RegisterDevic
 		return nil, err
 	}
 
+	// Held before the agent is read and the device issuer is locked: the
+	// enrollment below assigns the device to this agent, and a concurrent
+	// delete of the agent withdraws the assignments it finds.
+	if _, err := q.LockAgentForAssignment(ctx, repo.LockAgentForAssignmentParams{OrganizationID: org, ID: joinToken.AgentID}); err != nil {
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return nil, oops.E(oops.CodeUnexpected, err, "error locking agent").LogError(ctx, s.logger)
+		}
+		return nil, oops.C(oops.CodeUnauthorized)
+	}
+
 	// Re-checked at redemption: suspending an agent must stop new devices
 	// enrolling under it, not only the ones already running.
 	agent, err := q.GetDeviceJoinAgent(ctx, repo.GetDeviceJoinAgentParams{OrganizationID: org, ID: joinToken.AgentID})
@@ -295,7 +311,7 @@ func (s *Service) RegisterDevice(ctx context.Context, payload *gen.RegisterDevic
 		ActorSlug:              nil,
 		AdmissionURN:           urn.NewWorkloadAdmission(admission.ID),
 		AdmissionDisplayName:   admission.Subject,
-		AdmissionSnapshotAfter: AdmissionSnapshot(admission, issuer, agent.ID.String()),
+		AdmissionSnapshotAfter: workloadadmission.Snapshot(admission, issuer, agent.ID.String()),
 	}); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "error recording device admission").LogError(ctx, s.logger)
 	}
@@ -555,10 +571,4 @@ func parseDevicePublicKey(raw map[string]any) (devicePublicKey, error) {
 	}
 
 	return devicePublicKey{document: document, thumbprint: thumbprint}, nil
-}
-
-// isDeviceIssuer reports whether an issuer row is the Speakeasy device issuer,
-// whose admissions each carry a registered key.
-func isDeviceIssuer(issuer repo.WorkloadIssuer) bool {
-	return issuer.KeySource.Valid && issuer.KeySource.String == workloadidentity.KeySourceDeviceKeys
 }

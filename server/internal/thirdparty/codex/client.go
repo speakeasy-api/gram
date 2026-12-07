@@ -14,6 +14,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
+	"github.com/speakeasy-api/gram/server/internal/urls"
 )
 
 const (
@@ -224,10 +225,6 @@ func (c *Client) endpoint(parts ...string) (*url.URL, error) {
 	if !c.scope.pattern.MatchString(c.scope.id) {
 		return nil, fmt.Errorf("%s %s must be %s", c.scope.errPrefix, c.scope.name, c.scope.label)
 	}
-	base, err := url.Parse(c.baseURL)
-	if err != nil {
-		return nil, fmt.Errorf("parse %s base url: %w", c.scope.errPrefix, err)
-	}
 	path := []string{c.scope.prefix, c.scope.id}
 	for _, part := range parts {
 		part, err := validateCodexPathID(c.scope.errPrefix+" path id", part)
@@ -236,7 +233,11 @@ func (c *Client) endpoint(parts ...string) (*url.URL, error) {
 		}
 		path = append(path, part)
 	}
-	return base.JoinPath(path...), nil
+	endpoint, err := urls.JoinPath(c.baseURL, path...)
+	if err != nil {
+		return nil, fmt.Errorf("build %s endpoint url: %w", c.scope.errPrefix, err)
+	}
+	return endpoint, nil
 }
 
 func validateCodexPathID(name, value string) (string, error) {

@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
+	"github.com/speakeasy-api/gram/server/internal/aiproviderkeys/aiproviderkeystest"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/authztest"
@@ -63,7 +64,7 @@ func newStoreTestDB(t *testing.T) (context.Context, *pgxpool.Pool, *Store, strin
 	})
 	require.NoError(t, err)
 
-	store := NewStore(testenv.NewLogger(t), conn, testenv.NewAIProviderKeys(t, conn))
+	store := NewStore(testenv.NewLogger(t), conn, aiproviderkeystest.New(t, conn))
 	return ctx, conn, store, orgID
 }
 

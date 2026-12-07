@@ -21,9 +21,23 @@ type HTTPParameter struct {
 	AllowEmptyValue bool   `json:"allow_empty_value" yaml:"allow_empty_value"`
 }
 
-// ParsePathAndHeaderParameter parses path and header parameters.
+// ParsePathAndHeaderParameter parses path and header parameters without URL
+// escaping. Use [ParsePathParameter] for URL path parameters.
 // We currently only support simple style for these parameter types.
 func ParsePathAndHeaderParameter(ctx context.Context, logger *slog.Logger, parentName string, objType reflect.Type, objValue reflect.Value, parameterSettings *HTTPParameter) map[string]string {
+	explode := simpleStyleExplode(ctx, logger, parameterSettings)
+	params, _ := parseSimpleParams(parentName, objType, objValue, explode, nil)
+	return params
+}
+
+// ParsePathParameter parses a URL path parameter using simple style, rejecting
+// dot segments and percent-encoding each component value.
+func ParsePathParameter(ctx context.Context, logger *slog.Logger, parentName string, objType reflect.Type, objValue reflect.Value, parameterSettings *HTTPParameter) (map[string]string, error) {
+	explode := simpleStyleExplode(ctx, logger, parameterSettings)
+	return parseSimpleParams(parentName, objType, objValue, explode, encodePathValue)
+}
+
+func simpleStyleExplode(ctx context.Context, logger *slog.Logger, parameterSettings *HTTPParameter) bool {
 	style := "simple"
 	explode := setExplodeDefaults(style)
 	if parameterSettings != nil && parameterSettings.Style != "" && parameterSettings.Style != "simple" {
@@ -32,7 +46,7 @@ func ParsePathAndHeaderParameter(ctx context.Context, logger *slog.Logger, paren
 	if parameterSettings != nil && parameterSettings.Explode != nil {
 		explode = *parameterSettings.Explode
 	}
-	return parseSimpleParams(parentName, objType, objValue, explode)
+	return explode
 }
 
 // ParseQueryParameter parses query parameters based on the style and explode flag.

@@ -556,6 +556,9 @@ func (s *Service) UpsertSettings(ctx context.Context, payload *gen.UpsertSetting
 	if err != nil {
 		return nil, err
 	}
+	if err := s.authz.RefuseLegacyAPIKey(ctx, authCtx.ActiveOrganizationID); err != nil {
+		return nil, err
+	}
 	if err := validateCap("per_skill_daily_cap", payload.PerSkillDailyCap); err != nil {
 		return nil, err
 	}

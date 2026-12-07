@@ -15,11 +15,15 @@ import (
 )
 
 // hourlyCleanup is the policy shared by the global retention sweeps: one
-// schedule per task queue that fires every hour, starts one workflow, and runs
-// one bounded activity with a small retry budget.
+// schedule per task queue that fires every hour (or every interval), starts
+// one workflow, and runs one bounded activity with a small retry budget.
 type hourlyCleanup struct {
 	// name identifies the sweep in its schedule ID and in errors.
 	name string
+
+	// interval is how often the schedule fires, usually
+	// hourlyCleanupInterval.
+	interval time.Duration
 
 	// activityTimeout bounds one activity attempt.
 	activityTimeout time.Duration
@@ -70,17 +74,16 @@ func (c hourlyCleanup) scheduleID(temporalEnv *tenv.Environment) string {
 	return fmt.Sprintf("v1:%s:%s", c.name, temporalEnv.Queue())
 }
 
-// ensureSchedule creates the hourly schedule for wf, or reconciles an existing
-// one's run timeout and catch-up window while preserving its operator pause
-// state.
+// ensureSchedule creates the schedule for wf, or reconciles an existing one's
+// run timeout and catch-up window while preserving its operator pause state.
 func (c hourlyCleanup) ensureSchedule(ctx context.Context, temporalEnv *tenv.Environment, wf any) error {
 	id := c.scheduleID(temporalEnv)
 	sc := temporalEnv.Client().ScheduleClient()
 	options := client.ScheduleOptions{
 		ID:            id,
-		CatchupWindow: hourlyCleanupInterval - time.Second,
+		CatchupWindow: c.interval - time.Second,
 		Overlap:       enums.SCHEDULE_OVERLAP_POLICY_SKIP,
-		Spec:          client.ScheduleSpec{Intervals: []client.ScheduleIntervalSpec{{Every: hourlyCleanupInterval}}},
+		Spec:          client.ScheduleSpec{Intervals: []client.ScheduleIntervalSpec{{Every: c.interval}}},
 		Action: &client.ScheduleWorkflowAction{
 			ID:                 id + "/scheduled",
 			Workflow:           wf,

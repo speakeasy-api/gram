@@ -23,6 +23,10 @@ const (
 	ActionBlock     Action = "block"
 	ActionAuthorize Action = "authorize"
 	ActionTransfer  Action = "transfer"
+	ActionSync      Action = "sync"
+	// ActionDemoAdminRead views what an organization admin can view, and
+	// nothing more. Only the read-only demo organization holds it.
+	ActionDemoAdminRead Action = "demo_admin_read"
 )
 
 // Actions is the closed list of actions a permission may declare. A new verb
@@ -39,13 +43,14 @@ var Actions = []Action{
 	ActionBlock,
 	ActionAuthorize,
 	ActionTransfer,
+	ActionSync,
+	ActionDemoAdminRead,
 }
 
 // Actions that are not a single verb. They predate the closed list: most name
 // another permission family checked on a project (plugin:write is stored as
 // the project action plugin_write).
 const (
-	ActionDeviceAgentSync Action = "device_agent_sync"
 	ActionHooksIngest     Action = "hooks_ingest"
 	ActionChannelsConnect Action = "channels_connect"
 	ActionChannelsAdmin   Action = "channels_admin"
@@ -59,7 +64,7 @@ const (
 // LegacyActions lists, per resource type, the compound actions Validate still
 // accepts. Do not add to it: a new permission uses an action from Actions.
 var LegacyActions = map[Kind][]Action{
-	"org":     {ActionDeviceAgentSync, ActionHooksIngest},
+	"org":     {ActionHooksIngest},
 	"project": {ActionChannelsConnect, ActionChannelsAdmin, ActionChannelsReadAll, ActionPluginWrite, ActionLogRead, ActionMemoryRead, ActionMemoryWrite},
 }
 

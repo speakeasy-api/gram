@@ -10,6 +10,7 @@ package client
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -1496,6 +1497,12 @@ func EncodeWithdrawIssuerRequest(encoder func(*http.Request) goahttp.Encoder) fu
 		}
 		values := req.URL.Query()
 		values.Add("id", p.ID)
+		if p.CheckExpectedRules != nil {
+			values.Add("check_expected_rules", fmt.Sprintf("%v", *p.CheckExpectedRules))
+		}
+		for _, value := range p.ExpectedRules {
+			values.Add("expected_rules", value)
+		}
 		req.URL.RawQuery = values.Encode()
 		return nil
 	}

@@ -10,6 +10,7 @@ package client
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"unicode/utf8"
 
 	workloadidentities "github.com/speakeasy-api/gram/server/gen/workload_identities"
@@ -268,7 +269,7 @@ func BuildUpdateIssuerPayload(workloadIdentitiesUpdateIssuerBody string, workloa
 
 // BuildWithdrawIssuerPayload builds the payload for the workloadIdentities
 // withdrawIssuer endpoint from CLI flags.
-func BuildWithdrawIssuerPayload(workloadIdentitiesWithdrawIssuerID string, workloadIdentitiesWithdrawIssuerSessionToken string, workloadIdentitiesWithdrawIssuerApikeyToken string, workloadIdentitiesWithdrawIssuerProjectSlugInput string) (*workloadidentities.WithdrawIssuerPayload, error) {
+func BuildWithdrawIssuerPayload(workloadIdentitiesWithdrawIssuerID string, workloadIdentitiesWithdrawIssuerCheckExpectedRules string, workloadIdentitiesWithdrawIssuerExpectedRules string, workloadIdentitiesWithdrawIssuerSessionToken string, workloadIdentitiesWithdrawIssuerApikeyToken string, workloadIdentitiesWithdrawIssuerProjectSlugInput string) (*workloadidentities.WithdrawIssuerPayload, error) {
 	var err error
 	var id string
 	{
@@ -276,6 +277,26 @@ func BuildWithdrawIssuerPayload(workloadIdentitiesWithdrawIssuerID string, workl
 		err = goa.MergeErrors(err, goa.ValidateFormat("id", id, goa.FormatUUID))
 		if err != nil {
 			return nil, err
+		}
+	}
+	var checkExpectedRules *bool
+	{
+		if workloadIdentitiesWithdrawIssuerCheckExpectedRules != "" {
+			var val bool
+			val, err = strconv.ParseBool(workloadIdentitiesWithdrawIssuerCheckExpectedRules)
+			checkExpectedRules = &val
+			if err != nil {
+				return nil, fmt.Errorf("invalid value for checkExpectedRules, must be BOOL")
+			}
+		}
+	}
+	var expectedRules []string
+	{
+		if workloadIdentitiesWithdrawIssuerExpectedRules != "" {
+			err = json.Unmarshal([]byte(workloadIdentitiesWithdrawIssuerExpectedRules), &expectedRules)
+			if err != nil {
+				return nil, fmt.Errorf("invalid JSON for expectedRules, \nerror: %s, \nexample of valid JSON:\n%s", err, "'[\n      \"abc123\"\n   ]'")
+			}
 		}
 	}
 	var sessionToken *string
@@ -298,6 +319,8 @@ func BuildWithdrawIssuerPayload(workloadIdentitiesWithdrawIssuerID string, workl
 	}
 	v := &workloadidentities.WithdrawIssuerPayload{}
 	v.ID = id
+	v.CheckExpectedRules = checkExpectedRules
+	v.ExpectedRules = expectedRules
 	v.SessionToken = sessionToken
 	v.ApikeyToken = apikeyToken
 	v.ProjectSlugInput = projectSlugInput

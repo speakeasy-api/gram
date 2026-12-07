@@ -190,6 +190,33 @@ func clone(u *url.URL) *url.URL {
 	return &copied
 }
 
+// SiteURLForHost returns the dashboard base URL served alongside the server
+// routes on host: the configured dashboard URL for the server URL's host, and
+// the platform host's base URL for an extra platform host. ok is false for any
+// other host, and for the server URL's host when no dashboard URL is
+// configured.
+func (r *Resolver) SiteURLForHost(host string) (*url.URL, bool) {
+	canonical, err := requestorigin.CanonicalHost(host)
+	if err != nil {
+		return nil, false
+	}
+	if canonical == r.serverHost {
+		if r.cfg.SiteURL == nil {
+			return nil, false
+		}
+		return clone(r.cfg.SiteURL), true
+	}
+	baseURL, ok := r.cfg.PlatformHosts[canonical]
+	if !ok {
+		return nil, false
+	}
+	parsed, err := url.Parse(baseURL)
+	if err != nil {
+		return nil, false
+	}
+	return parsed, true
+}
+
 // IsPlatformHost reports whether host is the server URL's host or a configured
 // extra platform host, and returns its configured base URL if so.
 func (r *Resolver) IsPlatformHost(host string) (baseURL string, ok bool) {

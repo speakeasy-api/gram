@@ -62,6 +62,9 @@ func TestGeneratedAdminRoutes_ExposeExactMigratedMounts(t *testing.T) {
 		"ListOrganizationAssistants":                 "GET /admin/organization.assistants",
 		"MigrateOrganizationAssistantIdentities":     "POST /admin/organization.migrateAssistantIdentities",
 		"MigrateOrganizationAssistantsToKit":         "POST /admin/organization.migrateAssistantsToKit",
+		"ListPluginRepositoryMigrations":             "GET /admin/plugin-repository-migrations",
+		"ApplyPluginRepositoryMigrations":            "POST /admin/plugin-repository-migrations/apply",
+		"ReprovisionPluginRepository":                "POST /admin/plugin-repository-migrations/reprovision",
 	}
 	got := map[string]string{}
 	for _, mount := range server.Mounts {
@@ -136,6 +139,12 @@ func TestGeneratedAdminRoutes_AuthenticateBeforeDecode(t *testing.T) {
 		"customer usage":   httptest.NewRequest(http.MethodGet, "/admin/organizations.customerUsage?interval=yearly", nil),
 		"analysis trigger": httptest.NewRequest(http.MethodPost, "/admin/organization.chatAnalysisTrigger", bytes.NewBufferString(`{`)),
 		"open dashboard":   httptest.NewRequest(http.MethodPost, "/admin/organization.open-dashboard", nil),
+		// Malformed candidate requests must read as unauthenticated too.
+		"candidate list":       httptest.NewRequest(http.MethodGet, "/admin/cimdClientCandidates.list?status=bogus", nil),
+		"candidate get":        httptest.NewRequest(http.MethodGet, "/admin/cimdClientCandidates.get?id=not-a-uuid", nil),
+		"candidate decide":     httptest.NewRequest(http.MethodPost, "/admin/cimdClientCandidates.decide", bytes.NewBufferString(`{`)),
+		"risk results preview": httptest.NewRequest(http.MethodGet, "/admin/secretBackfills.getRiskResultsPlaintext", nil),
+		"risk results run":     httptest.NewRequest(http.MethodPost, "/admin/secretBackfills.runRiskResultsPlaintext", bytes.NewBufferString(`{`)),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

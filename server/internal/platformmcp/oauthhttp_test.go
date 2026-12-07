@@ -22,7 +22,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/auth/identity"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
-	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	platformoauth "github.com/speakeasy-api/gram/server/internal/platformmcp/oauth"
 	"github.com/speakeasy-api/gram/server/internal/sessiontokens"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -89,7 +88,11 @@ func (c *memoryCache) DeleteByPrefix(_ context.Context, _ string) error         
 type testIdentity struct{}
 
 func (testIdentity) BuildAuthorizationURL(_ context.Context, params identity.AuthorizationURLParams) (*url.URL, error) {
-	parsed, err := url.Parse("https://idp.example/authorize?state=" + url.QueryEscape(params.State))
+	query := url.Values{"state": {params.State}}
+	if params.ScreenHint != "" {
+		query.Set("screen_hint", params.ScreenHint)
+	}
+	parsed, err := url.Parse("https://idp.example/authorize?" + query.Encode())
 	if err != nil {
 		return nil, fmt.Errorf("parse test authorization url: %w", err)
 	}
@@ -169,39 +172,6 @@ func TestOAuthHTTPProviderSetupCompletionDoesNotExposeState(t *testing.T) {
 	require.NotContains(t, response.Body.String(), "secret")
 	require.Contains(t, response.Body.String(), "Go back to your chat to finish setting")
 	require.NotContains(t, response.Body.String(), "AICP")
-}
-
-func TestOAuthHTTPMetadataAndClientRegistration(t *testing.T) {
-	t.Parallel()
-
-	service := newTestOAuthHTTP(t)
-	metadata := httptest.NewRecorder()
-	service.AuthorizationServerHandler().ServeHTTP(metadata, httptest.NewRequest(http.MethodGet, "/.well-known/oauth-authorization-server/platform-mcp", nil))
-	require.Equal(t, http.StatusOK, metadata.Code)
-	require.Contains(t, metadata.Body.String(), `"registration_endpoint"`)
-	require.NotContains(t, metadata.Body.String(), oauthwire.GrantTypeJWTBearer)
-
-	request := httptest.NewRequest(http.MethodPost, "/platform-mcp/register", strings.NewReader(`{"client_name":"test client","redirect_uris":["http://127.0.0.1:3000/callback"],"token_endpoint_auth_method":"none"}`))
-	request.Header.Set("Content-Type", "application/json")
-	response := httptest.NewRecorder()
-	service.RegisterHandler().ServeHTTP(response, request)
-	require.Equal(t, http.StatusCreated, response.Code)
-	require.Contains(t, response.Body.String(), `"client_id"`)
-	require.NotContains(t, response.Body.String(), `"client_secret"`)
-}
-
-func TestOAuthHTTPClientRegistrationRejectsIDJAG(t *testing.T) {
-	t.Parallel()
-
-	service := newTestOAuthHTTP(t)
-	body := fmt.Sprintf(`{"client_name":"ID-JAG client","grant_types":[%q],"token_endpoint_auth_method":"client_secret_basic"}`, oauthwire.GrantTypeJWTBearer)
-	request := httptest.NewRequest(http.MethodPost, "/platform-mcp/register", strings.NewReader(body))
-	request.Header.Set("Content-Type", "application/json")
-	response := httptest.NewRecorder()
-	service.RegisterHandler().ServeHTTP(response, request)
-
-	require.Equal(t, http.StatusBadRequest, response.Code)
-	require.Contains(t, response.Body.String(), `"invalid_client_metadata"`)
 }
 
 func TestOAuthHTTPRequireJSONAcceptsMediaTypeParameters(t *testing.T) {
@@ -583,6 +553,23 @@ type callbackRecordingIdentity struct {
 func (i callbackRecordingIdentity) BuildAuthorizationURL(ctx context.Context, params identity.AuthorizationURLParams) (*url.URL, error) {
 	*i.callbacks = append(*i.callbacks, params.CallbackURL)
 	return i.testIdentity.BuildAuthorizationURL(ctx, params)
+}
+
+// Connecting names the sign-in screen, because the identity provider's default
+// screen is its sign-up or waitlist form whenever self-serve sign-up is gated.
+func TestOAuthHTTPAuthorizeLandsOnSignInScreen(t *testing.T) {
+	t.Parallel()
+
+	service := newTestOAuthHTTP(t)
+	require.NoError(t, testStore(t, service).RegisterClient(t.Context(), platformoauth.Client{ID: "client-1", Name: "test", RedirectURIs: []string{"http://127.0.0.1:3000/callback"}}))
+
+	authorize := httptest.NewRecorder()
+	service.AuthorizeHandler().ServeHTTP(authorize, httptest.NewRequest(http.MethodGet, "https://gram.example/platform-mcp/authorize?response_type=code&client_id=client-1&redirect_uri=http%3A%2F%2F127.0.0.1%3A3000%2Fcallback&code_challenge=challenge&code_challenge_method=S256", nil))
+	require.Equal(t, http.StatusFound, authorize.Code)
+
+	idpURL, err := url.Parse(authorize.Header().Get("Location"))
+	require.NoError(t, err)
+	require.Equal(t, "sign-in", idpURL.Query().Get("screen_hint"))
 }
 
 func TestOAuthHTTPPinsIDPCallbackToOutboundOrigin(t *testing.T) {

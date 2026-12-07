@@ -41,9 +41,10 @@ func TestKeyBasedAuth_RejectsKeyOfBlockedCreator(t *testing.T) {
 	}))
 	userblock.Forget(ti.conn)
 
-	_, err = ti.keyAuth.KeyBasedAuth(ctx, rawKey, []string{"consumer"})
-	require.Error(t, err)
-	var oopsErr *oops.ShareableError
-	require.ErrorAs(t, err, &oopsErr)
-	require.Equal(t, oops.CodeUnauthorized, oopsErr.Code)
+	for _, scope := range []string{"consumer", "producer"} {
+		_, err = ti.keyAuth.KeyBasedAuth(ctx, rawKey, []string{scope})
+		var oopsErr *oops.ShareableError
+		require.ErrorAs(t, err, &oopsErr, scope)
+		require.Equal(t, oops.CodeUnauthorized, oopsErr.Code, scope)
+	}
 }

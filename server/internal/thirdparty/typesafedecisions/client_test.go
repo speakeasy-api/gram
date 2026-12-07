@@ -21,7 +21,7 @@ func testClient(t *testing.T, handler http.HandlerFunc) *Client {
 		handler(w, r)
 	}))
 	t.Cleanup(server.Close)
-	return &Client{httpClient: server.Client(), resolveKey: func(context.Context, string) (string, error) { return "test-key", nil }, endpoint: server.URL}
+	return &Client{httpClient: server.Client(), resolveKey: func(context.Context, string) (string, error) { return "test-key", nil }, endpoint: server.URL, recordUsage: nil}
 }
 
 func testQuestions() map[string]Question {
@@ -40,6 +40,7 @@ func TestEvaluateSuccess(t *testing.T) {
 			Model     string              `json:"model"`
 			State     json.RawMessage     `json:"state"`
 			Questions map[string]Question `json:"questions"`
+			User      string              `json:"user"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			t.Error(err)
@@ -47,6 +48,9 @@ func TestEvaluateSuccess(t *testing.T) {
 		}
 		if req.Model != Model {
 			t.Errorf("unexpected model: %s", req.Model)
+		}
+		if req.User != "org-1" {
+			t.Errorf("request is not attributed to the organization: user = %q", req.User)
 		}
 		if _, ok := req.Questions["match"]; !ok {
 			t.Error("missing question")
@@ -452,4 +456,67 @@ func TestEvaluateRecognizesLiveJevContextOverflow(t *testing.T) {
 	})
 	_, err := client.Evaluate(t.Context(), "org-1", json.RawMessage(`{}`), testQuestions())
 	require.ErrorIs(t, err, ErrContextLengthExceeded)
+}
+
+func TestEvaluateRecordsUsage(t *testing.T) {
+	t.Parallel()
+
+	client := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"id":"gen-decision-1","model":"typesafe/jev-1.13","answers":{"match":{"type":"noul","noul":0.75}},"usage":{"input_tokens":10,"output_tokens":2,"cost":0.00042}}`))
+	})
+	type recorded struct {
+		orgID, generationID string
+		cost                *float64
+	}
+	var got []recorded
+	client.recordUsage = func(_ context.Context, orgID, generationID string, cost *float64) {
+		got = append(got, recorded{orgID: orgID, generationID: generationID, cost: cost})
+	}
+
+	_, err := client.Evaluate(t.Context(), "org-1", json.RawMessage(`{"foo":"bar"}`), testQuestions())
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	require.Equal(t, "org-1", got[0].orgID)
+	require.Equal(t, "gen-decision-1", got[0].generationID)
+	require.NotNil(t, got[0].cost)
+	require.InDelta(t, 0.00042, *got[0].cost, 1e-12)
+}
+
+func TestEvaluateDoesNotRecordFailedEvaluations(t *testing.T) {
+	t.Parallel()
+
+	client := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	})
+	calls := 0
+	client.recordUsage = func(context.Context, string, string, *float64) { calls++ }
+
+	_, err := client.Evaluate(t.Context(), "org-1", json.RawMessage(`{"foo":"bar"}`), testQuestions())
+	require.Error(t, err)
+	require.Zero(t, calls)
+}
+
+func TestEvaluateRecordsUsageOfAnswersThatFailValidation(t *testing.T) {
+	t.Parallel()
+
+	for name, body := range map[string]string{
+		"missing answer":       `{"id":"gen-1","model":"typesafe/jev-1.13","answers":{},"usage":{"input_tokens":1,"output_tokens":1,"cost":0.00021}}`,
+		"out of range verdict": `{"id":"gen-2","model":"typesafe/jev-1.13","answers":{"match":{"type":"noul","noul":1.5}},"usage":{"input_tokens":1,"output_tokens":1,"cost":0.00021}}`,
+		"missing cost":         `{"id":"gen-3","model":"typesafe/jev-1.13","answers":{"match":{"type":"noul","noul":0.4}},"usage":{"input_tokens":5,"output_tokens":1}}`,
+	} {
+		client := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(body))
+		})
+		var costs []*float64
+		client.recordUsage = func(_ context.Context, _ string, _ string, cost *float64) { costs = append(costs, cost) }
+
+		_, err := client.Evaluate(t.Context(), "org-1", json.RawMessage(`{"foo":"bar"}`), testQuestions())
+		require.Error(t, err, name)
+		require.Len(t, costs, 1, "%s: an answered evaluation is reported once", name)
+		if name == "missing cost" {
+			require.Nil(t, costs[0], "a missing cost is reported as missing, not zero")
+		} else {
+			require.NotNil(t, costs[0], name)
+		}
+	}
 }

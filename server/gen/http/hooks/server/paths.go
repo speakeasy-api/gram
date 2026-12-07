@@ -17,11 +17,6 @@ func CursorHooksPath() string {
 	return "/rpc/hooks.cursor"
 }
 
-// CodexHooksPath returns the URL path to the hooks service codex HTTP endpoint.
-func CodexHooksPath() string {
-	return "/rpc/hooks.codex"
-}
-
 // IngestHooksPath returns the URL path to the hooks service ingest HTTP endpoint.
 func IngestHooksPath() string {
 	return "/rpc/hooks.ingest"

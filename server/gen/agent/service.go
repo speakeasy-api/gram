@@ -590,7 +590,9 @@ type AiScanTarget struct {
 	// Name shown in the dashboard.
 	DisplayName string
 	// Target category: harness (an AI coding tool), assistant (a general-purpose
-	// AI assistant or agent), or local_model (an open model run locally).
+	// AI assistant or agent), or local_model (an open model run locally). other
+	// only on a built-in listed for its decision whose catalog entry has no
+	// category.
 	Category   string
 	Signatures *AiScanTargetSignatures
 	// Info.plist key the installed version is read from on a bundle match;
@@ -599,16 +601,25 @@ type AiScanTarget struct {
 	GatewayClient   *AiScanTargetGatewayClient
 	// Where the target comes from: default (a Speakeasy built-in, whose definition
 	// is read-only) or organization (added by the organization, fully editable).
-	// Every target listed here is probed for; a built-in leaves the list by being
-	// removed from Speakeasy's catalog, an organization target by being deleted.
+	// Every target listed here is probed for, including a built-in whose sign-in
+	// documents are turned off (access.catalog_status documents_disabled) and that
+	// has signatures, except a built-in with no signatures, such as one removed
+	// from Speakeasy's catalog (access.catalog_status removed), which is listed
+	// only while the organization's decision on it still applies. Otherwise a
+	// built-in leaves the list by being removed from Speakeasy's catalog, an
+	// organization target by being deleted.
 	Origin string
 	// For a built-in, whether the organization has recorded an access decision
 	// about it. Always false for organization targets.
 	Customized bool
 	// The organization's access decision for the target, computed with the same
 	// rules the AI detections carry: unreviewed when nothing is recorded, and
-	// never enforceable without a verifiable gateway matcher. Absent only from a
-	// server that predates it; read a missing summary as unreviewed.
+	// never enforceable without a verifiable gateway matcher, except a built-in
+	// the catalog no longer admits whose recorded decision still applies (see
+	// catalog_status). A built-in with no signatures is listed for its decision
+	// only and is never served to device agents; a documents_disabled one with
+	// signatures is still probed for. Absent only from a server that predates it;
+	// read a missing summary as unreviewed.
 	Access *types.AIToolAccessSummary
 	// When the organization's row was created; absent for an untouched default.
 	CreatedAt *string
@@ -800,8 +811,9 @@ type GetPluginsPayload struct {
 type GetPluginsResult struct {
 	// Opaque revision identifier covering the marketplace, plugin, MCP server
 	// (including each server's token endpoint, audience and resource),
-	// remote-configuration, and organization-gateway set. The agent stores this to
-	// detect changes between polls.
+	// remote-configuration, user and managed tool configuration, and
+	// organization-gateway set. The agent stores this to detect changes between
+	// polls.
 	Etag string
 	// Plugin marketplaces the agent should register with the tools it manages.
 	// Sorted by name.
@@ -816,6 +828,19 @@ type GetPluginsResult struct {
 	// a configuration, allowing an agent with no cached remote layer to keep using
 	// its local configuration.
 	Configuration *DeviceAgentConfiguration
+	// User-layer settings for individual AI tools, keyed by stable tool id,
+	// resolved from the device config profiles whose rules match the caller. The
+	// claude_code value is merged into the user's Claude Code settings; the agent
+	// removes the leaves it wrote when they disappear from this map. Absent when
+	// no profile applies to the caller.
+	ToolConfig map[string]map[string]any
+	// Managed-layer settings for individual AI tools, keyed by stable tool id,
+	// resolved from the device config profiles whose rules match the caller. The
+	// agent writes the claude_code value to Claude Code's managed settings through
+	// its privileged helper, which users cannot override, and removes the leaves
+	// it wrote when they disappear from this map. Absent when no managed-layer
+	// profile applies to the caller.
+	ManagedToolConfig map[string]map[string]any
 	// URL of the active organization's gateway. Absent when the organization
 	// gateway is unavailable.
 	OrganizationGatewayURL *string
@@ -1106,8 +1131,9 @@ type UpdateConfigurationPayload struct {
 	SessionToken *string
 	// Shareable device-agent settings. Supported keys include platforms,
 	// update_channel, auto_update, pinned_target, blocked_versions,
-	// sync_interval_seconds, ai_scan_interval_seconds, disable_ai_scan, and
-	// disable_crash_reports. update_channel and blocked_versions can only be set
+	// sync_interval_seconds, ai_scan_interval_seconds, disable_ai_scan,
+	// disable_crash_reports, and organization_gateway (required, preferred,
+	// opt_in, or unavailable). update_channel and blocked_versions can only be set
 	// by Speakeasy platform administrators; per-device identity and secret keys
 	// are forbidden, as is ai_scan, which Speakeasy injects from the
 	// organization's scan target list when serving agents.

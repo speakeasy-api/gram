@@ -166,7 +166,7 @@ func buildUserSessionUpstreamView(row repo.ListRemoteSessionUpstreamsForSubjects
 		RefreshExpiresAt:       conv.PtrEmpty(conv.FromPGTimestamptz(row.RefreshExpiresAt)),
 		AuthorizationExpiresAt: conv.PtrEmpty(conv.FromPGTimestamptz(row.AuthorizationExpiresAt)),
 		HasRefreshToken:        row.HasRefreshToken,
-		AutoRefresh:            row.AutoRefresh,
+		AutoRefresh:            true,
 		LastUsedAt:             conv.PtrEmpty(conv.FromPGTimestamptz(row.LastUsedAt)),
 		Scopes:                 row.Scopes,
 	}

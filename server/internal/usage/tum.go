@@ -50,6 +50,9 @@ func (s *Service) SetBillingMetadata(ctx context.Context, payload *gen.SetBillin
 	if !authCtx.IsAdmin {
 		return nil, oops.E(oops.CodeForbidden, nil, "platform admin required").LogError(ctx, s.logger)
 	}
+	if err := authz.RequireWritable(ctx); err != nil {
+		return nil, err
+	}
 	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Read()); err != nil {
 		return nil, err
 	}

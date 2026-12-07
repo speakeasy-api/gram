@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/internal/audit"
@@ -19,6 +20,7 @@ import (
 	mcpendpointsrepo "github.com/speakeasy-api/gram/server/internal/mcpendpoints/repo"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	metamcprepo "github.com/speakeasy-api/gram/server/internal/metamcp/repo"
+	organizationsrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	"github.com/speakeasy-api/gram/server/internal/plugins"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp/remotemcptest"
 	remotemcprepo "github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
@@ -279,4 +281,28 @@ func TestSetGatewayMembersRefusesAGatewayOutsideTheProject(t *testing.T) {
 
 	_, err := f.set(ctx, missing.String())
 	requireGatewayRefusal(t, err, "not_found")
+}
+
+func TestCreateGatewayFallsBackWhenDerivedAddressBelongsToLongerOrgPrefix(t *testing.T) {
+	t.Parallel()
+	ctx, f := seedGatewayFixture(t, "platform_mcp_create_gateway_longer_org_prefix")
+
+	orgSlug := projectOrganizationSlug(ctx, f.conn, f.principal.OrganizationID)
+	longerOrgID := "org_longer_" + uuid.NewString()[:8]
+	longerOrgSlug := orgSlug + "-corp"
+	_, err := organizationsrepo.New(f.conn).UpsertOrganizationMetadata(ctx, organizationsrepo.UpsertOrganizationMetadataParams{
+		ID:          longerOrgID,
+		Name:        "Longer Org",
+		Slug:        longerOrgSlug,
+		WorkosID:    pgtype.Text{String: longerOrgID, Valid: true},
+		Whitelisted: pgtype.Bool{Bool: true, Valid: true},
+	})
+	require.NoError(t, err)
+
+	created, err := f.create(ctx, "Corp Tools")
+	require.NoError(t, err)
+	require.Len(t, created.Gateway.AddressSlugs, 1)
+	require.NotEqual(t, longerOrgSlug+"-tools", created.Gateway.AddressSlugs[0])
+	require.True(t, strings.HasPrefix(created.Gateway.AddressSlugs[0], orgSlug+"-"))
+	require.True(t, strings.HasSuffix(created.Gateway.AddressSlugs[0], strings.ReplaceAll(created.GatewayID, "-", "")[24:]))
 }

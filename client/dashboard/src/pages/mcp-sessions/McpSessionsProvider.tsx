@@ -18,6 +18,7 @@ import { useScrollToSettingsHash } from "@/hooks/useScrollToSettingsHash";
 import { useTabScrollReset } from "@/hooks/useTabScrollReset";
 import { activeDetailTab } from "@/lib/detail-tabs";
 import { splitIntoUnit } from "@/pages/mcp/x/tabs/settings/sections/authentication/sessionSettings";
+import { ProviderRedirectHostsSection } from "@/pages/user-session-issuers/AllowedRedirectHostsSection";
 import { ClientAccessSection } from "@/pages/user-session-issuers/ClientAccessSection";
 import { EnterpriseManagedAuthSection } from "@/pages/user-session-issuers/EnterpriseManagedAuthSection";
 import { SessionLengthSection } from "@/pages/user-session-issuers/SessionLengthSection";
@@ -45,7 +46,7 @@ import { useConnectionHealthFlag } from "./connection-health/flag";
 import { OverviewTab } from "./connection-health/OverviewTab";
 import { ProviderPicker, ProviderSwitcher } from "./ProviderPicker";
 import {
-  clientAccessLabel,
+  effectiveClientAccessLabel,
   HEALTH_PROVIDER_SEGMENTS,
   PROVIDER_TABS,
   type HealthProviderSegment,
@@ -65,6 +66,10 @@ const TAB_TITLES: Record<ProviderTab | "overview", string> = {
 const SETTINGS_AREAS = {
   sessions: { id: "provider-sessions", title: "Sessions" },
   clientAccess: { id: "provider-client-access", title: "Client access" },
+  redirectHosts: {
+    id: "provider-redirect-hosts",
+    title: "Allowed redirect hosts",
+  },
   ema: {
     id: "provider-enterprise-managed-auth",
     title: "Enterprise Managed Auth",
@@ -78,6 +83,7 @@ const SCROLLABLE_SETTINGS_IDS = [
   ...Object.values(SETTINGS_AREAS).map((area) => area.id),
   "session-length",
   "client-access",
+  "allowed-redirect-hosts",
 ];
 
 /**
@@ -269,7 +275,7 @@ function ProviderHeaderControls({
       control: (
         <HeaderSettingLink
           href={`${settingsHref}#client-access`}
-          label={clientAccessLabel(provider.clientIdMetadataAdmissionMode)}
+          label={effectiveClientAccessLabel(provider)}
           setting="client access"
         />
       ),
@@ -305,6 +311,7 @@ function HeaderSettingLink({
  */
 function useProviderDetail(issuerId: string): {
   issuer: UserSessionIssuer | undefined;
+  issuerRefreshing: boolean;
   isPending: boolean;
   missing: boolean;
   error: unknown;
@@ -315,6 +322,7 @@ function useProviderDetail(issuerId: string): {
   });
   return {
     issuer: query.data,
+    issuerRefreshing: query.fetchStatus !== "idle",
     isPending: query.isPending,
     missing: query.isError && !query.data,
     error: query.error,
@@ -400,7 +408,8 @@ function ProviderSettingsTab({ issuerId }: { issuerId: string }): JSX.Element {
 function ProviderSettings({ issuerId }: { issuerId: string }): JSX.Element {
   const project = useProject();
   const routes = useRoutes();
-  const { issuer, isPending, missing, error } = useProviderDetail(issuerId);
+  const { issuer, issuerRefreshing, isPending, missing, error } =
+    useProviderDetail(issuerId);
   // Header links and old bookmarks land on a section or an area.
   useScrollToSettingsHash(SCROLLABLE_SETTINGS_IDS, !!issuer);
   if (isPending) return <SkeletonTable label="Loading settings" />;
@@ -423,6 +432,19 @@ function ProviderSettings({ issuerId }: { issuerId: string }): JSX.Element {
           content: (
             <ClientAccessSection
               issuer={issuer}
+              editableProjectId={project.id}
+            />
+          ),
+        },
+        {
+          ...SETTINGS_AREAS.redirectHosts,
+          content: (
+            <ProviderRedirectHostsSection
+              key={issuer.id}
+              anchorId="allowed-redirect-hosts"
+              issuer={issuer}
+              issuerRefreshing={issuerRefreshing}
+              issuerReadFailed={error != null}
               editableProjectId={project.id}
             />
           ),

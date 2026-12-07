@@ -21,6 +21,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpmetrics"
+	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/oautherr"
@@ -88,6 +89,9 @@ func (s *Service) HandleSharedAuthorizationServerMetadata(w http.ResponseWriter,
 	if err != nil {
 		return err
 	}
+	if err := s.requireOrganizationServed(ctx, issuer.logger, issuer.organizationID); err != nil {
+		return err
+	}
 	urls, err := issuer.authorizationServer.urls()
 	if err != nil {
 		return oops.E(oops.CodeUnexpected, err, "build OAuth server URLs").LogError(ctx, issuer.logger)
@@ -123,7 +127,8 @@ func (s *Service) HandleSharedAuthorizationServerMetadata(w http.ResponseWriter,
 			grantTypes = append(grantTypes, oauthwire.GrantTypeJWTBearer)
 		}
 	}
-	return writeJSONMetadata(ctx, w, r, issuer.logger, s.authorizationServerMetadata(ctx, urls, issuer.cimdAdmissionModeRaw, grantTypes, grantProfiles))
+	clientAdmission := issuerClientAdmission{cimdModeRaw: issuer.cimdAdmissionModeRaw, dcrModeRaw: issuer.dcrAdmissionModeRaw}
+	return writeJSONMetadata(ctx, w, r, issuer.logger, s.authorizationServerMetadata(ctx, issuer.logger, urls, clientAdmission, grantTypes, grantProfiles))
 }
 
 // HandleSharedRegister serves RFC 7591 dynamic client registration on a
@@ -133,11 +138,31 @@ func (s *Service) HandleSharedAuthorizationServerMetadata(w http.ResponseWriter,
 func (s *Service) HandleSharedRegister(w http.ResponseWriter, r *http.Request) error {
 	issuer, err := s.sharedIssuerForRequest(r)
 	if err != nil {
+		s.recordRegistrationResolutionFailure(r.Context(), err, "")
 		return err
 	}
-	// A shared authorization server names no server, so a refusal has no row to land on.
-	return s.serveRegister(w, r, issuer.logger, issuer.authorizationServer.issuerID, func(ctx context.Context, code string) {
-		s.metrics.RecordConnectionRefusalWithoutRow(ctx, "register_"+code)
+	if err := s.requireOrganizationServed(r.Context(), issuer.logger, issuer.organizationID); err != nil {
+		s.recordRegistrationResolutionFailure(r.Context(), err, issuer.attachmentScope)
+		return err
+	}
+	return s.serveRegister(w, r, registrationTarget{
+		issuerID:             issuer.authorizationServer.issuerID,
+		attachmentScope:      issuer.attachmentScope,
+		allowedRedirectHosts: issuer.allowedRedirectHosts,
+		dcrAdmissionModeRaw:  issuer.dcrAdmissionModeRaw,
+		// sharedIssuerForRequest always reads the issuer row.
+		issuerPolicyLoaded: true,
+		logger:             issuer.logger,
+		// A shared authorization server names no server, so a refusal has no
+		// row to land on. The reason is register_ and the refusal code:
+		// disabled for a policy refusal, redirect_host_denied, internal_error,
+		// or the RFC 7591 error code.
+		refused: func(ctx context.Context, what mcpconnectionattempts.Code, code string) {
+			if what == mcpconnectionattempts.CodeRedirectHostDenied {
+				code = what.String()
+			}
+			s.metrics.RecordConnectionRefusalWithoutRow(ctx, "register_"+code)
+		},
 	})
 }
 
@@ -164,6 +189,9 @@ func (s *Service) HandleSharedAuthorize(w http.ResponseWriter, r *http.Request) 
 	ctx := r.Context()
 	issuer, err := s.sharedIssuerForRequest(r)
 	if err != nil {
+		return err
+	}
+	if err := s.requireOrganizationServed(ctx, issuer.logger, issuer.organizationID); err != nil {
 		return err
 	}
 	resources := r.URL.Query()[oauthwire.ParamResource]
@@ -207,7 +235,25 @@ func (s *Service) rejectSharedAuthorizeResource(w http.ResponseWriter, r *http.R
 	if req.ClientID == dashboardInspectClientID {
 		client.RedirectUris = s.dashboardInspectRedirectURIs()
 	}
-	if !redirectURIMatches(&client, req.RedirectURI) {
+	// A registered callback on a capture host gets no redirect, even one that
+	// carries only an error.
+	if !redirectURIMatches(&client, req.RedirectURI) || oauthwire.IsCaptureRedirectURI(req.RedirectURI) {
+		return writeAuthorizeError(ctx, w, logger, http.StatusBadRequest, authorizationErrorPage(nil, req.ClientID, ""), oautherr.CodeInvalidTarget, description)
+	}
+	// The issuer snapshot predates the resource and client lookups, so the
+	// redirect host policy is read again before the callback URL carries the
+	// request's state anywhere. A failed read refuses inline.
+	current, err := usersessions_repo.New(s.db).GetSharedUserSessionIssuerByID(ctx, issuer.authorizationServer.issuerID)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return writeAuthorizeError(ctx, w, logger, http.StatusBadRequest, authorizationErrorPage(nil, req.ClientID, ""), oautherr.CodeInvalidTarget, description)
+	case err != nil:
+		logger.ErrorContext(ctx, "reload issuer redirect policy", attr.SlogError(err))
+		return writeAuthorizeError(ctx, w, logger, http.StatusBadRequest, authorizationErrorPage(nil, req.ClientID, ""), oautherr.CodeInvalidTarget, description)
+	case !oauthwire.RedirectHostAllowed(current.UserSessionIssuer.AllowedRedirectHosts, req.RedirectURI):
+		// The resource rejection is already recorded; this records that the
+		// host policy is what kept the callback from being used.
+		s.metrics.RecordConnectionRefusalWithoutRow(ctx, "authorize_"+mcpconnectionattempts.CodeRedirectHostDenied.String())
 		return writeAuthorizeError(ctx, w, logger, http.StatusBadRequest, authorizationErrorPage(nil, req.ClientID, ""), oautherr.CodeInvalidTarget, description)
 	}
 	// The rejected resource names no server this issuer will identify, so the
@@ -300,7 +346,7 @@ func (s *Service) sharedChallengeEndpoint(ctx context.Context, issuer *sharedIss
 	}
 	challenge, err := s.authnChallengeCache.Get(ctx, "authnChallenge:"+stateID)
 	if err != nil {
-		if errors.Is(err, redisCache.ErrCacheMiss) && issuer.authorizationServer != nil && s.accountSwitchEnabled(ctx, issuer.organizationID) {
+		if errors.Is(err, redisCache.ErrCacheMiss) && issuer.authorizationServer != nil {
 			if switched := s.switchedChallengeError(ctx, issuer.logger, issuer.authorizationServer.issuerID, "", stateID); switched != nil {
 				return nil, switched
 			}

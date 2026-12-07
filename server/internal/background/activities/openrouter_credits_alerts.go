@@ -20,7 +20,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/email"
-	"github.com/speakeasy-api/gram/server/internal/modelkeys"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/openrouter"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/usage"
@@ -73,11 +72,6 @@ func highestCrossedOpenRouterCreditsThreshold(used float64, limit int64) int {
 type openRouterCreditsAlertConfig struct {
 	// template builds the Loops email for a crossed threshold of this key.
 	template func(orgName string, thresholdPercent string, exhausted bool) email.Template
-	// suppressedByChatBYOK marks key types whose exhaustion stops being
-	// customer-facing once the org supplies its own chat-serving model
-	// provider key. Internal-style keys keep alerting regardless: their usage
-	// is platform-billed by definition, even when judge slots are BYOK.
-	suppressedByChatBYOK bool
 }
 
 // openRouterCreditsAlertConfigs enumerates the key types that produce
@@ -91,7 +85,6 @@ var openRouterCreditsAlertConfigs = map[openrouter.KeyType]openRouterCreditsAler
 				Exhausted:        exhausted,
 			}
 		},
-		suppressedByChatBYOK: true,
 	},
 	openrouter.KeyTypeInternal: {
 		template: func(orgName string, thresholdPercent string, exhausted bool) email.Template {
@@ -101,7 +94,6 @@ var openRouterCreditsAlertConfigs = map[openrouter.KeyType]openRouterCreditsAler
 				Exhausted:        exhausted,
 			}
 		},
-		suppressedByChatBYOK: false,
 	},
 }
 
@@ -116,7 +108,6 @@ var openRouterCreditsAlertConfigs = map[openrouter.KeyType]openRouterCreditsAler
 // and thresholds dedup independently per (org, key type). Disabled orgs and
 // enterprise orgs without a configured billing alert email are filtered out
 // at the SQL layer; PAYG orgs fall back to their effective administrators.
-// Chat-BYOK suppression is applied per key type via openRouterCreditsAlertConfigs.
 type MaybeSendOpenRouterCreditsAlerts struct {
 	logger       *slog.Logger
 	db           *pgxpool.Pool
@@ -330,10 +321,7 @@ func (a *MaybeSendOpenRouterCreditsAlerts) Do(ctx context.Context, metrics []Ope
 			orgIDs = append(orgIDs, c.orgID)
 		}
 	}
-	recipients, err := a.repo.GetOpenRouterCreditsAlertRecipients(ctx, repo.GetOpenRouterCreditsAlertRecipientsParams{
-		OrganizationIds:   orgIDs,
-		InternalOnlySlots: modelkeys.InternalOnlySlots(),
-	})
+	recipients, err := a.repo.GetOpenRouterCreditsAlertRecipients(ctx, orgIDs)
 	if err != nil {
 		a.recordFailure(ctx, "", "")
 		return fmt.Errorf("get openrouter credits alert recipients: %w", err)
@@ -359,10 +347,6 @@ func (a *MaybeSendOpenRouterCreditsAlerts) Do(ctx context.Context, metrics []Ope
 		if !ok {
 			// Naturally rate-limited to once per reservation TTL.
 			logger.InfoContext(ctx, "skipping openrouter credits alert without eligible recipient")
-			continue
-		}
-		if r.ChatByok && openRouterCreditsAlertConfigs[c.keyType].suppressedByChatBYOK {
-			logger.InfoContext(ctx, "skipping openrouter credits alert for chat-BYOK org")
 			continue
 		}
 

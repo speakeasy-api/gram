@@ -47,12 +47,13 @@ func (p *blockingProvisioner) Kind() k8s.ProvisionerKind {
 
 func (p *blockingProvisioner) Apply(ctx context.Context, config k8s.RouteConfig) (k8s.SetupResult, error) {
 	p.calls = append(p.calls, k8s.StubCall{
-		Method:       "Apply",
-		Domain:       config.Domain,
-		ResourceName: "",
-		SecretName:   "",
-		IPAllowlist:  config.IPAllowlist,
-		RootTarget:   config.RootTarget,
+		Method:         "Apply",
+		CustomDomainID: config.CustomDomainID,
+		Domain:         config.Domain,
+		ResourceName:   config.ResourceName,
+		SecretName:     config.SecretName,
+		IPAllowlist:    config.IPAllowlist,
+		RootTarget:     config.RootTarget,
 	})
 	p.applyStarted <- struct{}{}
 	select {
@@ -68,8 +69,14 @@ func (p *blockingProvisioner) Get(_ context.Context, resourceName string) error 
 	return nil
 }
 
-func (p *blockingProvisioner) Delete(_ context.Context, resourceName, secretName string) error {
-	p.calls = append(p.calls, k8s.StubCall{Method: "Delete", ResourceName: resourceName, SecretName: secretName})
+func (p *blockingProvisioner) Delete(_ context.Context, resourceName, secretName string, owner k8s.ResourceOwner) error {
+	p.calls = append(p.calls, k8s.StubCall{
+		Method:         "Delete",
+		CustomDomainID: owner.CustomDomainID,
+		Domain:         owner.Domain,
+		ResourceName:   resourceName,
+		SecretName:     secretName,
+	})
 	return nil
 }
 
@@ -256,7 +263,10 @@ func TestCustomDomainIngress_Reapply_AppliesAllowlist(t *testing.T) {
 	calls := stub.Calls()
 	require.Len(t, calls, 1)
 	require.Equal(t, "Apply", calls[0].Method)
+	require.Equal(t, created.ID, calls[0].CustomDomainID)
 	require.Equal(t, domain, calls[0].Domain)
+	require.Equal(t, "reapply-example-com", calls[0].ResourceName)
+	require.Equal(t, "reapply-example-com-tls", calls[0].SecretName)
 	require.Equal(t, []string{"1.2.3.4", "10.0.0.0/8"}, calls[0].IPAllowlist)
 }
 
@@ -280,12 +290,14 @@ func TestCustomDomainIngress_Setup_KindResolution_DefaultsToIngress(t *testing.T
 	})
 	require.NoError(t, err)
 
-	_, err = customdomainsRepo.New(conn).CreateCustomDomain(ctx, customdomainsRepo.CreateCustomDomainParams{
+	created, err := customdomainsRepo.New(conn).CreateCustomDomain(ctx, customdomainsRepo.CreateCustomDomainParams{
 		OrganizationID:  orgID,
 		Domain:          domain,
 		ProvisionerKind: "ingress",
 		IpAllowlist:     []string{},
 	})
+	require.NoError(t, err)
+	_, err = customdomainsRepo.New(conn).SetCustomDomainVerified(ctx, created.ID)
 	require.NoError(t, err)
 
 	stub := k8s.NewStubProvisioner(k8s.ProvisionerKindIngress, logger)
@@ -570,7 +582,7 @@ func TestReconcileCustomDomain_NotFoundNoops(t *testing.T) {
 	require.Empty(t, provisioner.Calls())
 }
 
-func TestReconcileCustomDomain_PendingDomainAppliesButNeverActivates(t *testing.T) {
+func TestReconcileCustomDomain_UnverifiedDomainSkipsProvisioningAndActivation(t *testing.T) {
 	t.Parallel()
 
 	const orgID = "org-pending-no-activate"
@@ -601,19 +613,18 @@ func TestReconcileCustomDomain_PendingDomainAppliesButNeverActivates(t *testing.
 	stub := k8s.NewStubProvisioner(k8s.ProvisionerKindIngress, logger)
 	reconciler := activities.NewCustomDomainIngress(logger, conn, &stubProvisionerFactory{provisioner: stub}, activities.WithSetupSleep(0))
 
-	// Desired-state writes on a pending domain (root MCP selection, allowlist
-	// edits) trigger reconciliation. Resources may pre-provision, but the
-	// domain must never verify or activate without the TXT ownership proof.
+	// An unverified domain must not provision Kubernetes resources or activate
+	// until DNS TXT ownership verification succeeds.
 	require.NoError(t, reconciler.ReconcileCustomDomain(ctx, activities.ReconcileCustomDomainArgs{CustomDomainID: customDomain.ID}))
 
-	calls := stub.Calls()
-	require.Len(t, calls, 1)
-	require.Equal(t, "Apply", calls[0].Method)
+	require.Empty(t, stub.Calls())
 
 	row, err := customdomainsRepo.New(conn).GetCustomDomainByDomain(ctx, domain)
 	require.NoError(t, err)
 	require.False(t, row.Verified, "reconciliation must never set verified")
 	require.False(t, row.Activated, "an unverified domain must not activate")
+	require.False(t, row.IngressName.Valid, "an unverified domain must not persist ingress names")
+	require.False(t, row.CertSecretName.Valid, "an unverified domain must not persist secret names")
 }
 
 func TestReconcileCustomDomain_BackfillsDNSTargetToken(t *testing.T) {

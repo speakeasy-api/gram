@@ -59,6 +59,10 @@ export type RiskPolicyApproval = {
    */
   consumedAt?: Date | undefined;
   /**
+   * Whether arguments_preview and reason are withheld from this caller. When true, arguments_preview is empty and reason is absent regardless of what the request holds, and the caller cannot decide.
+   */
+  contentWithheld?: boolean | undefined;
+  /**
    * When the call was first held.
    */
   createdAt: Date;
@@ -162,6 +166,7 @@ export const RiskPolicyApproval$inboundSchema: z.ZodMiniType<
     consumed_at: z.optional(
       z.pipe(z.iso.datetime({ offset: true }), z.transform(v => new Date(v))),
     ),
+    content_withheld: z.optional(z.boolean()),
     created_at: z.pipe(
       z.iso.datetime({ offset: true }),
       z.transform(v => new Date(v)),
@@ -201,6 +206,7 @@ export const RiskPolicyApproval$inboundSchema: z.ZodMiniType<
       "can_decide": "canDecide",
       "chat_id": "chatId",
       "consumed_at": "consumedAt",
+      "content_withheld": "contentWithheld",
       "created_at": "createdAt",
       "decided_at": "decidedAt",
       "decided_by_urn": "decidedByUrn",

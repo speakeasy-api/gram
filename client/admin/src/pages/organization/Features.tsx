@@ -69,13 +69,6 @@ const PRODUCT_FEATURES = {
     description:
       "Allows this organization's signed-in gateways to use Code Mode, which runs Python on Speakeasy-hosted runners. Disabling it serves existing Code Mode gateways with Progressive discovery.",
   },
-  custom_model_keys: {
-    kind: "toggle",
-    enabledKey: "customModelKeysEnabled",
-    label: "Custom Model Provider Keys",
-    description:
-      "Allows projects in this organization to store OpenRouter API keys for model completions.",
-  },
   platform_mcp: {
     kind: "toggle",
     enabledKey: "platformMcpEnabled",
@@ -89,13 +82,6 @@ const PRODUCT_FEATURES = {
     label: "Tailscale private access",
     description:
       "Allows this organization to connect Tailscale and configure private MCP access where the deployment's private ingress runtime and reconciler are enabled.",
-  },
-  remote_session_auto_refresh: {
-    kind: "toggle",
-    enabledKey: "remoteSessionAutoRefreshEnabled",
-    label: "Automatic Remote Session Refresh",
-    description:
-      "Shows the Auto refresh opt-in on remote-session consent screens.",
   },
   session_portability: {
     kind: "toggle",
@@ -157,11 +143,6 @@ const PRODUCT_FEATURES = {
   skill_capture_metadata_only: {
     kind: "omitted",
     where: "Dashboard Skills settings",
-  },
-  // reason: managed in dashboard remote session settings
-  remote_session_auto_refresh_enforced: {
-    kind: "omitted",
-    where: "Dashboard remote session settings",
   },
   // reason: managed in dashboard Gateway settings
   organization_gateway_disabled: {

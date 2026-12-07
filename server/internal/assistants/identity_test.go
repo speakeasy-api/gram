@@ -39,7 +39,7 @@ func newTestAuthzEngine(t *testing.T, db *pgxpool.Pool) *authz.Engine {
 // assistant agents. Agent owners must be organization members.
 func seedIdentityMembers(t *testing.T, db *pgxpool.Pool) {
 	t.Helper()
-	_, err := orgrepo.New(db).UpsertOrganizationMetadata(t.Context(), orgrepo.UpsertOrganizationMetadataParams{ID: "org-test", Name: "Identity tests", Slug: "identity-tests", WorkosID: pgtype.Text{}, Whitelisted: pgtype.Bool{}, CreationSource: pgtype.Text{}})
+	_, err := orgrepo.New(db).UpsertOrganizationMetadata(t.Context(), orgrepo.UpsertOrganizationMetadataParams{ID: "org-test", Name: "Identity tests", Slug: "identity-tests", WorkosID: pgtype.Text{}, Whitelisted: pgtype.Bool{Bool: true, Valid: true}, CreationSource: pgtype.Text{}})
 	require.NoError(t, err)
 	for _, id := range []string{"user-1", "user-2", "user-test"} {
 		_, err = usersrepo.New(db).UpsertUser(t.Context(), usersrepo.UpsertUserParams{ID: id, Email: id + "@example.invalid", DisplayName: id, PhotoUrl: pgtype.Text{}, Admin: false})

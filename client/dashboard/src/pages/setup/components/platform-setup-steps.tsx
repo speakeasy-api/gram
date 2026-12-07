@@ -4,6 +4,7 @@ import { AlertCircle, Check, Copy, Download } from "lucide-react";
 import { codeToHtml, type BundledLanguage } from "shiki";
 import { Button } from "@/components/ui/Button";
 import { Link } from "@/components/ui/Link";
+import { useIdleKeyRevocationNotice } from "@/pages/org/idle-key-revocation";
 import { useObservabilityPluginDownload } from "@/pages/plugins/useObservabilityPluginDownload";
 import type { PlatformSetupStep } from "../types";
 import { usePlatformPlaceholders } from "./platform-setup-values";
@@ -180,6 +181,7 @@ export function PlatformSetupStepBody({
   eligibleAnswer,
 }: PlatformSetupStepBodyProps): JSX.Element {
   const { snippetFor, linkFor } = usePlatformPlaceholders();
+  const idleKeyNotice = useIdleKeyRevocationNotice();
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -304,6 +306,10 @@ export function PlatformSetupStepBody({
             </button>
           </div>
         </div>
+      )}
+
+      {step.requiresApiKey && apiKey && idleKeyNotice && (
+        <p className="text-muted-foreground text-xs">{idleKeyNotice}</p>
       )}
 
       {step.fields?.map((field) => {

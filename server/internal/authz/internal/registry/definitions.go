@@ -40,7 +40,7 @@ var Definitions = Registry{
 				{
 					Action:        ActionAdmin,
 					LegacyScope:   "",
-					Implies:       []Action{ActionRead, ActionDeviceAgentSync, ActionHooksIngest},
+					Implies:       []Action{ActionRead, ActionHooksIngest, ActionDemoAdminRead},
 					Exclusions:    Blocked(SafeSince(7), "organization admin access"),
 					Dimensions:    nil,
 					Source:        GrantSourceRoles,
@@ -53,19 +53,19 @@ var Definitions = Registry{
 					Agent:         AgentUnsafe(),
 				},
 				{
-					Action:        ActionDeviceAgentSync,
+					Action:        ActionDemoAdminRead,
 					LegacyScope:   "",
 					Implies:       nil,
 					Exclusions:    nil,
 					Dimensions:    nil,
-					Source:        GrantSourceRoles,
+					Source:        GrantSourceDemo,
 					Open:          nil,
 					DimensionSets: nil,
 					Category:      "",
-					Label:         "Sync device agent plugins",
-					Description:   "Let an agent's device agent sync the plugins assigned to it.",
+					Label:         "View organization admin data (demo)",
+					Description:   "View what an organization admin can view, such as costs and risk findings, without changing anything. Only the read-only demo organization holds it.",
 					Sensitivity:   SensitivityNone,
-					Agent:         SafeSince(2),
+					Agent:         AgentUnsafe(),
 				},
 				{
 					Action:      ActionHooksIngest,
@@ -650,6 +650,46 @@ var Definitions = Registry{
 			},
 		},
 		{
+			Kind:       "device_agent",
+			Parent:     "org",
+			Category:   ScopeCategoryOrg,
+			Dimensions: nil,
+			Permissions: []Permission{
+				{
+					Action:        ActionAuthorize,
+					LegacyScope:   "",
+					Implies:       nil,
+					Exclusions:    nil,
+					Dimensions:    nil,
+					Source:        GrantSourceRoles,
+					Open:          nil,
+					DimensionSets: nil,
+					Category:      "",
+					Label:         "Sign members in on the device agent",
+					Description:   "Issue a member's device agent key from the organization's install key, given only the member's email.",
+					Sensitivity:   SensitivityNone,
+					Agent:         AgentUnsafe(),
+				},
+				{
+					Action:        ActionSync,
+					LegacyScope:   "",
+					Implies:       nil,
+					Exclusions:    nil,
+					Dimensions:    nil,
+					Source:        GrantSourceRoles,
+					Open:          nil,
+					DimensionSets: nil,
+					Category:      "",
+					Label:         "Use the device agent",
+					Description:   "Let a device agent sync its plugins and report back for the member or agent it runs as.",
+					Sensitivity:   SensitivityNone,
+					// Agent policies stored at version 2 held this permission
+					// as org:device_agent_sync before the rename.
+					Agent: SafeSince(2),
+				},
+			},
+		},
+		{
 			// Managing an organization's workload identity trust policy. Not
 			// agent-safe: a workload inherits its agent's policy, so these
 			// would let a machine admit further machines.
@@ -738,7 +778,24 @@ var Definitions = Registry{
 			// include secrets.
 		},
 	},
-	Retired: []Scope{"mcp_approval:read", "mcp_approval:decide"},
+	APIKeyPresets: map[string][]Scope{
+		// No preset holds org:admin: an admin adds it to a key explicitly.
+		APIKeyPresetConsumer: {"org:read", "project:read", "mcp:read", "mcp:connect", "mcp:auth"},
+		// Producer leaves out data a deploy key should not see, though producer
+		// keys reach it today: chat:read and chat:write, since chat:read also
+		// reveals unmasked risk findings, and log:read, which holds tool
+		// arguments and prompts.
+		APIKeyPresetProducer: {
+			"org:read", "project:read", "project:write",
+			"mcp:read", "mcp:write", "mcp:connect", "mcp:auth",
+			"environment:read", "skill:read", "skill:write", "assistant:read",
+		},
+		// Hooks keys are treated as public, so they get hook ingestion and
+		// nothing else, not even project:read. Hook routes must check
+		// org:hooks_ingest in place of project:read before keys are enforced.
+		APIKeyPresetHooks: {"org:hooks_ingest"},
+	},
+	Retired: []Scope{"mcp_approval:read", "mcp_approval:decide", "org:device_agent_sync"},
 }
 
 // serverDimensions limit a risk policy bypass or block to one server. Evaluate

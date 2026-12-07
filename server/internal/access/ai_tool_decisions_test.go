@@ -1,6 +1,7 @@
 package access
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -12,9 +13,13 @@ import (
 	goahttp "goa.design/goa/v3/http"
 
 	gen "github.com/speakeasy-api/gram/server/gen/access"
+	accessclient "github.com/speakeasy-api/gram/server/gen/http/access/client"
 	accessserver "github.com/speakeasy-api/gram/server/gen/http/access/server"
+	"github.com/speakeasy-api/gram/server/internal/agent/aitargets"
 	agentrepo "github.com/speakeasy-api/gram/server/internal/agent/repo"
+	"github.com/speakeasy-api/gram/server/internal/aivendors"
 	"github.com/speakeasy-api/gram/server/internal/aivendors/catalogseed"
+	seedrepo "github.com/speakeasy-api/gram/server/internal/aivendors/catalogseed/repo"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/audit/audittest"
 	"github.com/speakeasy-api/gram/server/internal/authz"
@@ -312,24 +317,139 @@ func TestService_SetAIToolDecision_WaitsForCatalog(t *testing.T) {
 	require.Empty(t, rows)
 }
 
-func TestService_SetAIToolDecision_WaitsForDeletedProduct(t *testing.T) {
+var productRemovedAt = pgtype.Timestamptz{Time: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), Valid: true, InfinityModifier: pgtype.Finite}
+
+// removeProduct soft-deletes a seeded product and, when fresh, serves the catalog pods load afterwards.
+func removeProduct(t *testing.T, ctx context.Context, ti *testInstance, id string, name string, fresh bool) {
+	t.Helper()
+	require.NoError(t, testrepo.New(ti.conn).EditProductFixture(ctx, testrepo.EditProductFixtureParams{ID: id, DisplayName: name, DeletedAt: productRemovedAt}))
+	if fresh {
+		snapshot, err := aivendors.Load(ctx, ti.conn, testenv.NewLogger(t), aitargets.ValidateCatalog)
+		require.NoError(t, err)
+		_, listed := aitargets.DefaultByID(snapshot, id)
+		require.False(t, listed)
+		ti.service.aiCatalog = aivendors.NewStore(snapshot)
+	}
+}
+
+func TestService_SetAIToolDecision_RefusesNewDecisionForRemovedProduct(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		fresh bool
+	}{
+		{name: "catalog not yet refreshed", fresh: false},
+		{name: "catalog refreshed", fresh: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, ti := newTestAccessService(t)
+			ctx, orgID, _ := withUniqueDetectionOrg(t, ctx, ti)
+			require.NoError(t, catalogseed.EnsureCatalog(ctx, ti.conn))
+			removeProduct(t, ctx, ti, "claude-code", "Claude Code", tc.fresh)
+			_, err := ti.service.SetAIToolDecision(ctx, &gen.SetAIToolDecisionPayload{
+				TargetID: "claude-code", Decision: "blocked",
+			})
+			var shareableErr *oops.ShareableError
+			require.ErrorAs(t, err, &shareableErr)
+			require.Equal(t, oops.CodeFailedPrecondition, shareableErr.Code)
+			require.Equal(t, removedAIToolMessage, shareableErr.Error())
+			response := httptest.NewRecorder()
+			encode := accessserver.EncodeSetAIToolDecisionError(goahttp.ResponseEncoder, nil)
+			require.NoError(t, encode(ctx, response, shareableErr.AsGoa(ctx)))
+			require.Less(t, response.Code, http.StatusInternalServerError, "the refusal is not retryable")
+			rows, err := agentrepo.New(ti.conn).ListAIScanTargets(ctx, orgID)
+			require.NoError(t, err)
+			require.Empty(t, rows)
+		})
+	}
+}
+
+func TestService_SetAIToolDecision_EditsExistingDecisionForRemovedProduct(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		fresh bool
+	}{
+		{name: "catalog not yet refreshed", fresh: false},
+		{name: "catalog refreshed", fresh: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, ti := newTestAccessService(t)
+			ctx, orgID, _ := withUniqueDetectionOrg(t, ctx, ti)
+			require.NoError(t, catalogseed.EnsureCatalog(ctx, ti.conn))
+			_, err := ti.service.SetAIToolDecision(ctx, &gen.SetAIToolDecisionPayload{TargetID: "claude-code", Decision: "blocked"})
+			require.NoError(t, err)
+			removeProduct(t, ctx, ti, "claude-code", "Claude Code", tc.fresh)
+
+			saved, err := ti.service.SetAIToolDecision(ctx, &gen.SetAIToolDecisionPayload{TargetID: "claude-code", Decision: "blocked", Rationale: new("Still not approved.")})
+			require.NoError(t, err)
+			require.Equal(t, "blocked", saved.Access.State, "the block still applies, so it reads blocked")
+			require.True(t, saved.Access.Enforceable)
+			require.Equal(t, "removed", conv.PtrValOr(saved.Access.CatalogStatus, ""))
+			for _, decision := range []string{"approved", "unreviewed"} {
+				saved, err := ti.service.SetAIToolDecision(ctx, &gen.SetAIToolDecisionPayload{TargetID: "claude-code", Decision: decision})
+				require.NoError(t, err)
+				require.Equal(t, "claude-code", saved.TargetID)
+				rows, err := agentrepo.New(ti.conn).ListAIScanTargets(ctx, orgID)
+				require.NoError(t, err)
+				require.Len(t, rows, 1)
+				require.Equal(t, decision, rows[0].Status)
+				require.Equal(t, conv.ToPGText("claude-code"), rows[0].AiProductID, "the catalog link is kept")
+			}
+			record, err := audittest.LatestAuditLogByAction(ctx, ti.conn, audit.ActionAIToolDecisionSet)
+			require.NoError(t, err)
+			require.Equal(t, "Claude Code", record.SubjectDisplay)
+
+			// Cleared, the leftover unreviewed row is not a decision, so a new one is refused.
+			_, err = ti.service.SetAIToolDecision(ctx, &gen.SetAIToolDecisionPayload{TargetID: "claude-code", Decision: "blocked"})
+			var shareableErr *oops.ShareableError
+			require.ErrorAs(t, err, &shareableErr)
+			require.Equal(t, oops.CodeFailedPrecondition, shareableErr.Code)
+			require.Equal(t, removedAIToolMessage, shareableErr.Error())
+		})
+	}
+}
+
+func TestService_SetAIToolDecision_EditsExistingDecisionWhenEveryDocumentIsDisabled(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestAccessService(t)
 	ctx, orgID, _ := withUniqueDetectionOrg(t, ctx, ti)
 	require.NoError(t, catalogseed.EnsureCatalog(ctx, ti.conn))
-	require.NoError(t, testrepo.New(ti.conn).EditProductFixture(ctx, testrepo.EditProductFixtureParams{
-		ID: "claude-code", DisplayName: "Claude Code",
-		DeletedAt: pgtype.Timestamptz{Time: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), Valid: true},
-	}))
-	_, err := ti.service.SetAIToolDecision(ctx, &gen.SetAIToolDecisionPayload{
-		TargetID: "claude-code", Decision: "blocked",
-	})
-	var shareableErr *oops.ShareableError
-	require.ErrorAs(t, err, &shareableErr)
-	require.Equal(t, oops.CodeUnavailable, shareableErr.Code)
+	seedAIDetection(t, ctx, ti, orgID, "zed", "serial-1", "alex@example.com", "installed", "harness", "", time.Now().UTC())
+	_, err := ti.service.SetAIToolDecision(ctx, &gen.SetAIToolDecisionPayload{TargetID: "zed", Decision: "blocked"})
+	require.NoError(t, err)
+	docs, err := seedrepo.New(ti.conn).ListDocuments(ctx)
+	require.NoError(t, err)
+	for _, d := range docs {
+		if d.AiProductID == "zed" || d.AiProductID == "goose" {
+			require.NoError(t, testrepo.New(ti.conn).EditDocumentFixture(ctx, testrepo.EditDocumentFixtureParams{ID: d.ID, Url: d.Url, DisplayName: d.DisplayName, Enabled: false, DeletedAt: pgtype.Timestamptz{}}))
+		}
+	}
+	snapshot, err := aivendors.Load(ctx, ti.conn, testenv.NewLogger(t), aitargets.ValidateCatalog)
+	require.NoError(t, err)
+	ti.service.aiCatalog = aivendors.NewStore(snapshot)
+
+	listed, err := ti.service.ListAIDetections(ctx, &gen.ListAIDetectionsPayload{Category: nil, DirectoryGroupID: nil, SessionToken: nil})
+	require.NoError(t, err)
+	require.Len(t, listed.Detections, 1)
+	require.Equal(t, "blocked", listed.Detections[0].Access.State, "the inventory shows the block that still applies")
+	require.Equal(t, "documents_disabled", conv.PtrValOr(listed.Detections[0].Access.CatalogStatus, ""))
+
+	_, err = ti.service.SetAIToolDecision(ctx, &gen.SetAIToolDecisionPayload{TargetID: "zed", Decision: "unreviewed"})
+	require.NoError(t, err, "a disabled document still enforces the block, so it stays clearable")
 	rows, err := agentrepo.New(ti.conn).ListAIScanTargets(ctx, orgID)
 	require.NoError(t, err)
-	require.Empty(t, rows)
+	require.Len(t, rows, 1)
+	require.Equal(t, "unreviewed", rows[0].Status)
+
+	for _, id := range []string{"zed", "goose"} {
+		_, err = ti.service.SetAIToolDecision(ctx, &gen.SetAIToolDecisionPayload{TargetID: id, Decision: "blocked"})
+		var shareableErr *oops.ShareableError
+		require.ErrorAs(t, err, &shareableErr, id)
+		require.Equal(t, oops.CodeBadRequest, shareableErr.Code, "%s: a new decision, or one after a leftover unreviewed row, still needs a document Speakeasy can admit", id)
+	}
 }
 
 func TestService_SetAIToolDecision_LinksExistingDecision(t *testing.T) {
@@ -393,4 +513,238 @@ func TestService_SetAIToolDecision_LeavesCustomTargetUnlinked(t *testing.T) {
 			require.Equal(t, original, rows[0], "a decision update preserves the custom definition and reference")
 		})
 	}
+}
+
+func TestService_ListAIDetections_ShowsBlockOnRemovedProduct(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestAccessService(t)
+	ctx, orgID, _ := withUniqueDetectionOrg(t, ctx, ti)
+	require.NoError(t, catalogseed.EnsureCatalog(ctx, ti.conn))
+	seedAIDetection(t, ctx, ti, orgID, "claude-code", "serial-1", "alex@example.com", "installed", "harness", "", time.Now().UTC())
+	_, err := ti.service.SetAIToolDecision(ctx, &gen.SetAIToolDecisionPayload{TargetID: "claude-code", Decision: "blocked"})
+	require.NoError(t, err)
+	removeProduct(t, ctx, ti, "claude-code", "Claude Code", true)
+
+	listed, err := ti.service.ListAIDetections(ctx, &gen.ListAIDetectionsPayload{Category: nil, DirectoryGroupID: nil, SessionToken: nil})
+	require.NoError(t, err)
+	require.Len(t, listed.Detections, 1)
+	require.Equal(t, "Claude Code", listed.Detections[0].DisplayName)
+	require.Equal(t, "blocked", listed.Detections[0].Access.State)
+	require.True(t, listed.Detections[0].Access.Enforceable)
+	require.Equal(t, "removed", conv.PtrValOr(listed.Detections[0].Access.CatalogStatus, ""))
+}
+
+func TestService_SetAIToolDecision_LiveProductWhoseLastDocumentWasRemoved(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestAccessService(t)
+	ctx, orgID, _ := withUniqueDetectionOrg(t, ctx, ti)
+	require.NoError(t, catalogseed.EnsureCatalog(ctx, ti.conn))
+	seedAIDetection(t, ctx, ti, orgID, "zed", "serial-1", "alex@example.com", "installed", "harness", "", time.Now().UTC())
+	_, err := ti.service.SetAIToolDecision(ctx, &gen.SetAIToolDecisionPayload{TargetID: "zed", Decision: "blocked"})
+	require.NoError(t, err)
+	docs, err := seedrepo.New(ti.conn).ListDocuments(ctx)
+	require.NoError(t, err)
+	for _, d := range docs {
+		if d.AiProductID == "zed" {
+			require.NoError(t, testrepo.New(ti.conn).EditDocumentFixture(ctx, testrepo.EditDocumentFixtureParams{ID: d.ID, Url: d.Url, DisplayName: d.DisplayName, Enabled: true, DeletedAt: productRemovedAt}))
+		}
+	}
+	snapshot, err := aivendors.Load(ctx, ti.conn, testenv.NewLogger(t), aitargets.ValidateCatalog)
+	require.NoError(t, err)
+	ti.service.aiCatalog = aivendors.NewStore(snapshot)
+
+	listed, err := ti.service.ListAIDetections(ctx, &gen.ListAIDetectionsPayload{Category: nil, DirectoryGroupID: nil, SessionToken: nil})
+	require.NoError(t, err)
+	require.Len(t, listed.Detections, 1)
+	require.Equal(t, "blocked", listed.Detections[0].Access.State, "the gateway still enforces it through the removed document")
+	require.Equal(t, "documents_disabled", conv.PtrValOr(listed.Detections[0].Access.CatalogStatus, ""))
+
+	_, err = ti.service.SetAIToolDecision(ctx, &gen.SetAIToolDecisionPayload{TargetID: "zed", Decision: "unreviewed"})
+	require.NoError(t, err)
+	_, err = ti.service.SetAIToolDecision(ctx, &gen.SetAIToolDecisionPayload{TargetID: "zed", Decision: "blocked"})
+	var shareableErr *oops.ShareableError
+	require.ErrorAs(t, err, &shareableErr)
+	require.Equal(t, oops.CodeBadRequest, shareableErr.Code)
+}
+
+func TestService_UnscannedProductWithEveryDocumentOffKeepsItsDecision(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestAccessService(t)
+	ctx, orgID, _ := withUniqueDetectionOrg(t, ctx, ti)
+	require.NoError(t, catalogseed.EnsureCatalog(ctx, ti.conn))
+	// claude is a built-in devices do not scan for, so it is no scan target.
+	seedAIDetection(t, ctx, ti, orgID, "claude", "serial-1", "alex@example.com", "installed", "assistant", "", time.Now().UTC())
+	_, err := agentrepo.New(ti.conn).SetAIScanTargetStatus(ctx, agentrepo.SetAIScanTargetStatusParams{
+		OrganizationID: orgID, ID: "claude", AiProductID: conv.ToPGText("claude"), Status: "blocked", Rationale: conv.ToPGTextEmpty(""),
+	})
+	require.NoError(t, err)
+	docs, err := seedrepo.New(ti.conn).ListDocuments(ctx)
+	require.NoError(t, err)
+	for _, d := range docs {
+		if d.AiProductID == "claude" {
+			require.NoError(t, testrepo.New(ti.conn).EditDocumentFixture(ctx, testrepo.EditDocumentFixtureParams{ID: d.ID, Url: d.Url, DisplayName: d.DisplayName, Enabled: false, DeletedAt: pgtype.Timestamptz{}}))
+		}
+	}
+	snapshot, err := aivendors.Load(ctx, ti.conn, testenv.NewLogger(t), aitargets.ValidateCatalog)
+	require.NoError(t, err)
+	ti.service.aiCatalog = aivendors.NewStore(snapshot)
+
+	listed, err := ti.service.ListAIDetections(ctx, &gen.ListAIDetectionsPayload{Category: nil, DirectoryGroupID: nil, SessionToken: nil})
+	require.NoError(t, err)
+	require.Len(t, listed.Detections, 1)
+	require.Equal(t, "blocked", listed.Detections[0].Access.State)
+	require.Equal(t, "documents_disabled", conv.PtrValOr(listed.Detections[0].Access.CatalogStatus, ""))
+	require.Equal(t, "other", listed.Detections[0].Category, "the catalog has no category for it")
+
+	setDocumentsEnabled(t, ctx, ti, "claude", true, pgtype.Timestamptz{})
+	listed, err = ti.service.ListAIDetections(ctx, &gen.ListAIDetectionsPayload{Category: nil, DirectoryGroupID: nil, SessionToken: nil})
+	require.NoError(t, err)
+	require.Equal(t, "blocked", listed.Detections[0].Access.State, "turned back on, the gateway still enforces it")
+	require.True(t, listed.Detections[0].Access.Enforceable)
+	require.Nil(t, listed.Detections[0].Access.CatalogStatus)
+
+	cleared, err := ti.service.SetAIToolDecision(ctx, &gen.SetAIToolDecisionPayload{TargetID: "claude", Decision: "unreviewed"})
+	require.NoError(t, err, "the block applies at the gateway, so it can be cleared")
+	require.False(t, cleared.Access.Enforceable, "cleared, nothing lists or enforces it")
+	listed, err = ti.service.ListAIDetections(ctx, &gen.ListAIDetectionsPayload{Category: nil, DirectoryGroupID: nil, SessionToken: nil})
+	require.NoError(t, err)
+	require.Equal(t, listed.Detections[0].Access.Enforceable, cleared.Access.Enforceable, "the clear response agrees with a fresh read")
+	// Cleared, it is again a client devices do not scan for, which no decision can name.
+	_, err = ti.service.SetAIToolDecision(ctx, &gen.SetAIToolDecisionPayload{TargetID: "claude", Decision: "blocked"})
+	var shareableErr *oops.ShareableError
+	require.ErrorAs(t, err, &shareableErr)
+	require.Equal(t, oops.CodeNotFound, shareableErr.Code)
+}
+
+func TestService_ListAIDetections_UsesTheCatalogCategoryOfARemovedProduct(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestAccessService(t)
+	ctx, orgID, _ := withUniqueDetectionOrg(t, ctx, ti)
+	require.NoError(t, catalogseed.EnsureCatalog(ctx, ti.conn))
+	_, err := seedrepo.New(ti.conn).InsertProduct(ctx, seedrepo.InsertProductParams{
+		ID: "gone-tool", VendorKey: "gone", DisplayName: "Gone Tool", Category: pgtype.Text{},
+		BundleIds: []string{}, Binaries: []string{}, ConfigDirs: []string{}, ProcessNames: []string{}, ClientInfoNames: []string{},
+	})
+	require.NoError(t, err)
+	require.NoError(t, testrepo.New(ti.conn).InsertDocumentFixture(ctx, testrepo.InsertDocumentFixtureParams{
+		ID: uuid.New(), AiProductID: "gone-tool", Url: "https://gone.example.com/client.json", DisplayName: "Gone Tool", Enabled: true, IsPattern: false,
+	}))
+	seedAIDetection(t, ctx, ti, orgID, "gone-tool", "serial-1", "alex@example.com", "installed", "harness", "", time.Now().UTC())
+	_, err = agentrepo.New(ti.conn).SetAIScanTargetStatus(ctx, agentrepo.SetAIScanTargetStatusParams{
+		OrganizationID: orgID, ID: "gone-tool", AiProductID: conv.ToPGText("gone-tool"), Status: "blocked", Rationale: conv.ToPGTextEmpty(""),
+	})
+	require.NoError(t, err)
+	removeProduct(t, ctx, ti, "gone-tool", "Gone Tool", true)
+
+	listed, err := ti.service.ListAIDetections(ctx, &gen.ListAIDetectionsPayload{Category: nil, DirectoryGroupID: nil, SessionToken: nil})
+	require.NoError(t, err)
+	require.Len(t, listed.Detections, 1)
+	require.Equal(t, "Gone Tool", listed.Detections[0].DisplayName)
+	require.Equal(t, "other", listed.Detections[0].Category, "the catalog's lack of a category wins over the one stored at detection time")
+	require.Equal(t, "removed", conv.PtrValOr(listed.Detections[0].Access.CatalogStatus, ""))
+
+	// The generated Go client validates response enums, so one row must not reject the list.
+	response := httptest.NewRecorder()
+	require.NoError(t, accessserver.EncodeListAIDetectionsResponse(goahttp.ResponseEncoder)(ctx, response, listed))
+	result := response.Result()
+	defer func() { _ = result.Body.Close() }()
+	decoded, err := accessclient.DecodeListAIDetectionsResponse(goahttp.ResponseDecoder, false)(result) //nolint:bodyclose // result.Body is closed by the defer above.
+	require.NoError(t, err)
+	detections, ok := decoded.(*gen.ListAIDetectionsResult)
+	require.True(t, ok)
+	require.Equal(t, "other", detections.Detections[0].Category)
+}
+
+// setDocumentsEnabled edits every live document of product and serves the catalog pods load afterwards.
+func setDocumentsEnabled(t *testing.T, ctx context.Context, ti *testInstance, product string, enabled bool, deleted pgtype.Timestamptz) {
+	t.Helper()
+	docs, err := seedrepo.New(ti.conn).ListDocuments(ctx)
+	require.NoError(t, err)
+	for _, d := range docs {
+		if d.AiProductID == product && !d.Deleted {
+			require.NoError(t, testrepo.New(ti.conn).EditDocumentFixture(ctx, testrepo.EditDocumentFixtureParams{ID: d.ID, Url: d.Url, DisplayName: d.DisplayName, Enabled: enabled, DeletedAt: deleted}))
+		}
+	}
+	snapshot, err := aivendors.Load(ctx, ti.conn, testenv.NewLogger(t), aitargets.ValidateCatalog)
+	require.NoError(t, err)
+	ti.service.aiCatalog = aivendors.NewStore(snapshot)
+}
+
+func TestService_SetAIToolDecision_ClearsADecisionWhoseDocumentMovedToAnotherProduct(t *testing.T) {
+	t.Parallel()
+	const zedURL = "https://zed.dev/oauth/client-metadata.json"
+	ctx, ti := newTestAccessService(t)
+	ctx, orgID, _ := withUniqueDetectionOrg(t, ctx, ti)
+	require.NoError(t, catalogseed.EnsureCatalog(ctx, ti.conn))
+	_, err := ti.service.SetAIToolDecision(ctx, &gen.SetAIToolDecisionPayload{TargetID: "zed", Decision: "blocked"})
+	require.NoError(t, err)
+	docs, err := seedrepo.New(ti.conn).ListDocuments(ctx)
+	require.NoError(t, err)
+	var zedDoc seedrepo.AiProductCimdDocument
+	for _, d := range docs {
+		if d.Url == zedURL && !d.Deleted {
+			zedDoc = d
+		}
+	}
+	require.Equal(t, "zed", zedDoc.AiProductID)
+	// Reassigned: zed's document is removed and goose publishes the same URL.
+	require.NoError(t, testrepo.New(ti.conn).EditDocumentFixture(ctx, testrepo.EditDocumentFixtureParams{ID: zedDoc.ID, Url: zedURL, DisplayName: zedDoc.DisplayName, Enabled: true, DeletedAt: productRemovedAt}))
+	goose := uuid.New()
+	require.NoError(t, testrepo.New(ti.conn).InsertDocumentFixture(ctx, testrepo.InsertDocumentFixtureParams{ID: goose, AiProductID: "goose", Url: zedURL, DisplayName: "Goose", Enabled: true, IsPattern: false}))
+	setDocumentsEnabled(t, ctx, ti, "zed", true, pgtype.Timestamptz{})
+
+	_, err = ti.service.SetAIToolDecision(ctx, &gen.SetAIToolDecisionPayload{TargetID: "zed", Decision: "blocked"})
+	var shareableErr *oops.ShareableError
+	require.ErrorAs(t, err, &shareableErr)
+	require.Equal(t, oops.CodeBadRequest, shareableErr.Code, "no document admits zed, so no decision can be set")
+	_, err = ti.service.SetAIToolDecision(ctx, &gen.SetAIToolDecisionPayload{TargetID: "zed", Decision: "unreviewed"})
+	require.NoError(t, err, "the stored block can still be cleared")
+	rows, err := agentrepo.New(ti.conn).ListAIScanTargets(ctx, orgID)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.Equal(t, "unreviewed", rows[0].Status)
+
+	// Restored to zed, the cleared block does not come back.
+	require.NoError(t, testrepo.New(ti.conn).EditDocumentFixture(ctx, testrepo.EditDocumentFixtureParams{ID: goose, Url: zedURL, DisplayName: "Goose", Enabled: true, DeletedAt: productRemovedAt}))
+	require.NoError(t, testrepo.New(ti.conn).EditDocumentFixture(ctx, testrepo.EditDocumentFixtureParams{ID: zedDoc.ID, Url: zedURL, DisplayName: zedDoc.DisplayName, Enabled: true, DeletedAt: pgtype.Timestamptz{}}))
+	setDocumentsEnabled(t, ctx, ti, "zed", true, pgtype.Timestamptz{})
+	list, err := aitargets.LoadOrganizationList(ctx, agentrepo.New(ti.conn), orgID, ti.service.aiCatalog.SnapshotFor(ctx))
+	require.NoError(t, err)
+	zed, ok := list.Entry("zed")
+	require.True(t, ok)
+	require.Equal(t, aitargets.AccessUnreviewed, aitargets.SummarizeAccess(zed).State)
+}
+
+func TestService_SetAIToolDecision_ARemovedProductWhoseURLMovedCanOnlyBeCleared(t *testing.T) {
+	t.Parallel()
+	const zedURL = "https://zed.dev/oauth/client-metadata.json"
+	ctx, ti := newTestAccessService(t)
+	ctx, orgID, _ := withUniqueDetectionOrg(t, ctx, ti)
+	require.NoError(t, catalogseed.EnsureCatalog(ctx, ti.conn))
+	_, err := ti.service.SetAIToolDecision(ctx, &gen.SetAIToolDecisionPayload{TargetID: "zed", Decision: "approved"})
+	require.NoError(t, err)
+	// goose now publishes zed's only URL, and zed is removed.
+	docs, err := seedrepo.New(ti.conn).ListDocuments(ctx)
+	require.NoError(t, err)
+	for _, d := range docs {
+		if d.Url == zedURL && !d.Deleted {
+			require.NoError(t, testrepo.New(ti.conn).EditDocumentFixture(ctx, testrepo.EditDocumentFixtureParams{ID: d.ID, Url: zedURL, DisplayName: d.DisplayName, Enabled: true, DeletedAt: productRemovedAt}))
+		}
+	}
+	require.NoError(t, testrepo.New(ti.conn).InsertDocumentFixture(ctx, testrepo.InsertDocumentFixtureParams{ID: uuid.New(), AiProductID: "goose", Url: zedURL, DisplayName: "Goose", Enabled: true, IsPattern: false}))
+	removeProduct(t, ctx, ti, "zed", "Zed", true)
+
+	_, err = ti.service.SetAIToolDecision(ctx, &gen.SetAIToolDecisionPayload{TargetID: "zed", Decision: "blocked"})
+	var shareableErr *oops.ShareableError
+	require.ErrorAs(t, err, &shareableErr)
+	require.Equal(t, oops.CodeFailedPrecondition, shareableErr.Code, "the gateway attributes the URL to goose, so a block on zed would never apply")
+	require.Equal(t, removedAIToolMessage, shareableErr.Error())
+
+	cleared, err := ti.service.SetAIToolDecision(ctx, &gen.SetAIToolDecisionPayload{TargetID: "zed", Decision: "unreviewed"})
+	require.NoError(t, err, "the stored approval can still be cleared")
+	require.False(t, cleared.Access.Enforceable)
+	rows, err := agentrepo.New(ti.conn).ListAIScanTargets(ctx, orgID)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.Equal(t, "unreviewed", rows[0].Status)
 }

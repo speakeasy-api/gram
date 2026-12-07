@@ -727,7 +727,7 @@ func (r *ClientRotator) upstreamRecognizesClient(ctx context.Context, db repo.DB
 	if err != nil {
 		return false, fmt.Errorf("build probe request: %w", err)
 	}
-	doer, err := upstreamHTTPDoer(r.policy.Client(), r.tunnels, row.IssuerTunneledMcpServerID)
+	doer, err := upstreamHTTPDoer(noRedirectClient(r.policy.Client()), r.tunnels, row.IssuerTunneledMcpServerID)
 	if err != nil {
 		return false, fmt.Errorf("select probe transport: %w", err)
 	}
@@ -742,6 +742,11 @@ func (r *ClientRotator) upstreamRecognizesClient(ctx context.Context, db repo.DB
 		return false, fmt.Errorf("read probe response: %w", err)
 	}
 	if resp.StatusCode >= http.StatusInternalServerError || resp.StatusCode == http.StatusTooManyRequests {
+		return false, fmt.Errorf("token endpoint answered the probe with HTTP %d", resp.StatusCode)
+	}
+	// Only a 2xx or an OAuth error says anything about the client: a terminal
+	// 1xx is not an answer, and redirects are not followed.
+	if resp.StatusCode < http.StatusOK || (resp.StatusCode >= http.StatusMultipleChoices && resp.StatusCode < http.StatusBadRequest) {
 		return false, fmt.Errorf("token endpoint answered the probe with HTTP %d", resp.StatusCode)
 	}
 	parsed, ok := oautherr.ParseTokenError(body)

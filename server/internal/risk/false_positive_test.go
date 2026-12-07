@@ -468,7 +468,6 @@ func TestMarkRiskResultsFalsePositive_ContentPartAnchoredFindingIsListable(t *te
 		Found:             true,
 		RuleID:            pgtype.Text{String: "generic-api-key", Valid: true},
 		Description:       pgtype.Text{String: "Generic API key", Valid: true},
-		Match:             pgtype.Text{String: match, Valid: true},
 		StartPos:          pgtype.Int4{Int32: 0, Valid: true},
 		EndPos:            pgtype.Int4{Int32: int32(len(match)), Valid: true},
 		Confidence:        pgtype.Float8{Float64: 1.0, Valid: true},

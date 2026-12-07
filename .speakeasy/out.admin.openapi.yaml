@@ -6,6 +6,171 @@ info:
 servers:
   - url: /
 paths:
+  /admin/aiProducts.get:
+    get:
+      description: 'Staff-only: get one product in the AI client catalog, deleted or not.'
+      operationId: adminGetAIProduct
+      parameters:
+        - allowEmptyValue: true
+          description: Stored product ids have no length limit, so none is imposed here.
+          in: query
+          name: id
+          required: true
+          schema:
+            description: Stored product ids have no length limit, so none is imposed here.
+            minLength: 1
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminAIProduct'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      summary: getAIProduct admin
+      tags:
+        - admin
+      x-speakeasy-name-override: getAIProduct
+  /admin/aiProducts.list:
+    get:
+      description: 'Staff-only: list products in the AI client catalog.'
+      operationId: adminListAIProducts
+      parameters:
+        - allowEmptyValue: true
+          description: Matches part of the product id or name, ignoring case.
+          in: query
+          name: query
+          schema:
+            description: Matches part of the product id or name, ignoring case.
+            maxLength: 256
+            type: string
+        - allowEmptyValue: true
+          description: Include deleted products.
+          in: query
+          name: include_deleted
+          schema:
+            default: false
+            description: Include deleted products.
+            type: boolean
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListAIProductsResponseBody'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      summary: listAIProducts admin
+      tags:
+        - admin
+      x-speakeasy-name-override: listAIProducts
   /admin/assets.serveImage:
     get:
       description: Serve a public image, preserving the existing image serving contract.
@@ -542,6 +707,249 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
       x-speakeasy-name-override: logout
+  /admin/cimdClientCandidates.decide:
+    post:
+      description: 'Staff-only: dismiss a pending candidate or mark it customer-specific. A decision is final; a different or second staff decision is a conflict, while the same staff member repeating their own decision gets it back.'
+      operationId: adminDecideCIMDClientCandidate
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecideCIMDClientCandidateRequestBody'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminCIMDClientCandidateDetail'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      summary: decideCIMDClientCandidate admin
+      tags:
+        - admin
+      x-speakeasy-name-override: decideCIMDClientCandidate
+  /admin/cimdClientCandidates.get:
+    get:
+      description: 'Staff-only: get one CIMD client candidate with the issuers that saw it.'
+      operationId: adminGetCIMDClientCandidate
+      parameters:
+        - allowEmptyValue: true
+          in: query
+          name: id
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminCIMDClientCandidateDetail'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      summary: getCIMDClientCandidate admin
+      tags:
+        - admin
+      x-speakeasy-name-override: getCIMDClientCandidate
+  /admin/cimdClientCandidates.list:
+    get:
+      description: 'Staff-only: list CIMD clients no catalog document covers. Pending clients come widest reach first; decided ones most recently decided first.'
+      operationId: adminListCIMDClientCandidates
+      parameters:
+        - allowEmptyValue: true
+          description: Review state to list. Absent means pending.
+          in: query
+          name: status
+          schema:
+            description: A candidate's review state.
+            enum:
+              - pending
+              - approved
+              - dismissed
+              - customer_specific
+            type: string
+            x-speakeasy-name-override: AdminCIMDClientCandidateStatus
+        - allowEmptyValue: true
+          description: Matches part of the URL or client name, ignoring case.
+          in: query
+          name: q
+          schema:
+            description: Matches part of the URL or client name, ignoring case.
+            maxLength: 256
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListCIMDClientCandidatesResponseBody'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      summary: listCIMDClientCandidates admin
+      tags:
+        - admin
+      x-speakeasy-name-override: listCIMDClientCandidates
   /admin/customDomains.list:
     get:
       description: Lists live custom domains across organizations with their designated CNAME targets and observed DNS routing methods.
@@ -7374,6 +7782,281 @@ paths:
       tags:
         - admin
       x-speakeasy-name-override: listPlatformMcpFeedback
+  /admin/plugin-repository-migrations:
+    get:
+      description: Lists plugin repositories across organizations for verified staff and reports whether each is bound to a trusted GitHub repository ID.
+      operationId: adminListPluginRepositoryMigrations
+      parameters:
+        - allowEmptyValue: true
+          description: Continue after this project ID.
+          in: query
+          name: after
+          schema:
+            description: Continue after this project ID.
+            format: uuid
+            type: string
+        - allowEmptyValue: true
+          description: Case-insensitive substring of the repository, project ID, name, or slug. Returns up to eight matches per page.
+          in: query
+          name: search
+          schema:
+            description: Case-insensitive substring of the repository, project ID, name, or slug. Returns up to eight matches per page.
+            maxLength: 128
+            minLength: 2
+            type: string
+        - allowEmptyValue: true
+          description: Look up the inventory row for exactly this project ID.
+          in: query
+          name: project_id
+          schema:
+            description: Look up the inventory row for exactly this project ID.
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminPluginRepositoryMigrationList'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unavailable: service temporarily unavailable'
+      summary: listPluginRepositoryMigrations admin
+      tags:
+        - admin
+      x-speakeasy-name-override: listPluginRepositoryMigrations
+      x-speakeasy-react-hook:
+        name: AdminListPluginRepositoryMigrations
+  /admin/plugin-repository-migrations/apply:
+    post:
+      description: Verifies repository bindings and, unless dry_run is true, records them for the specified projects. An entry with replace_repository_id retires the project's current binding and records the verified repository in its place.
+      operationId: adminApplyPluginRepositoryMigrations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplyPluginRepositoryMigrationsRequestBody'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminPluginRepositoryMigrationApplyResult'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unavailable: service temporarily unavailable'
+      summary: applyPluginRepositoryMigrations admin
+      tags:
+        - admin
+      x-speakeasy-name-override: applyPluginRepositoryMigrations
+      x-speakeasy-react-hook:
+        name: AdminApplyPluginRepositoryMigrations
+  /admin/plugin-repository-migrations/reprovision:
+    post:
+      description: Provisions a new private repository for one project as a separate recovery operation. Without replace_repository_id the project must be unbound; with it, the current binding is retired and replaced. Requires the organization to be cleared for the current hooks version.
+      operationId: adminReprovisionPluginRepository
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReprovisionPluginRepositoryRequestBody'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminPluginRepositoryReprovisionResult'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "412":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'failed_precondition: resource is not in a valid state for this operation'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unavailable: service temporarily unavailable'
+      summary: reprovisionPluginRepository admin
+      tags:
+        - admin
+      x-speakeasy-name-override: reprovisionPluginRepository
+      x-speakeasy-react-hook:
+        name: AdminReprovisionPluginRepository
   /admin/project.get:
     get:
       tags:
@@ -9983,6 +10666,75 @@ paths:
       tags:
         - admin
       x-speakeasy-name-override: getSecretBackfills
+  /admin/secretBackfills.getRiskResultsPlaintext:
+    get:
+      description: 'Previews the risk results plaintext cleanup: counts what is left to clean across the whole table. Writes nothing.'
+      operationId: adminGetRiskResultsPlaintextCleanup
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminRiskResultsPlaintextCleanup'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      summary: getRiskResultsPlaintextCleanup admin
+      tags:
+        - admin
+      x-speakeasy-name-override: getRiskResultsPlaintextCleanup
   /admin/secretBackfills.runMarketplaceTokens:
     post:
       description: 'Applies the marketplace token backfill to one organization or to all: gives each GitHub connection its project''s organization, then moves each plaintext marketplace token to its hash and the copies its organization''s transition state writes, sealed with this process''s platform key. Install URLs do not change. Safe to run again; an interrupted run continues where it stopped. Refused while another run of it is in progress, and when this process''s platform key fingerprint is not the one the operator checked.'
@@ -10066,6 +10818,83 @@ paths:
       x-speakeasy-name-override: runMarketplaceTokenBackfill
       x-speakeasy-react-hook:
         name: AdminRunMarketplaceTokenBackfill
+  /admin/secretBackfills.runRiskResultsPlaintext:
+    post:
+      description: 'Applies the risk results plaintext cleanup to every organization for a bounded time: clears match and spans and rewrites affected descriptions, walking risk_results in id order one page per statement. Each page commits on its own. Call again with the returned next_after_id until it is absent. There is no undo. Safe to run again. Refused while another call of it is in progress.'
+      operationId: adminRunRiskResultsPlaintextCleanup
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RunRiskResultsPlaintextCleanupRequestBody'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminRiskResultsPlaintextCleanupRun'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      summary: runRiskResultsPlaintextCleanup admin
+      tags:
+        - admin
+      x-speakeasy-name-override: runRiskResultsPlaintextCleanup
+      x-speakeasy-react-hook:
+        name: AdminRunRiskResultsPlaintextCleanup
   /admin/secretBackfills.runRunnerKeyOrganizations:
     post:
       description: 'Applies the runner key organization backfill to one organization or to all: sets functions_access.organization_id from each runner key''s project, in batches that each commit on their own. Runner keys and deployed function runners do not change. Safe to run again; an interrupted run continues where it stopped. Refused while another run of it is in progress.'
@@ -11901,6 +12730,158 @@ paths:
       x-speakeasy-name-override: listUserOrganizations
 components:
   schemas:
+    AdminAIProduct:
+      type: object
+      properties:
+        binaries:
+          type: array
+          items:
+            type: string
+          description: Command names resolved on the device PATH.
+        blocked_organization_count:
+          type: integer
+          description: How many organizations block the product. A count only, never which ones.
+          format: int64
+        bundle_ids:
+          type: array
+          items:
+            type: string
+          description: macOS bundle identifiers.
+        category:
+          type: string
+        client_info_names:
+          type: array
+          items:
+            type: string
+          description: Names the product reports at MCP initialize. Self-reported, attribution only.
+        config_dirs:
+          type: array
+          items:
+            type: string
+          description: Directories whose existence marks the product installed.
+        created_at:
+          type: string
+          format: date-time
+        created_by:
+          type: string
+        deleted:
+          type: boolean
+        display_name:
+          type: string
+        documents:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminAIProductDocument'
+          description: Every document, deleted ones included.
+        id:
+          type: string
+        process_names:
+          type: array
+          items:
+            type: string
+          description: Process names checked for the running signal.
+        updated_at:
+          type: string
+          format: date-time
+        updated_by:
+          type: string
+        vendor_key:
+          type: string
+        version_plist_key:
+          type: string
+          description: Info.plist key read for the version. Absent means CFBundleShortVersionString.
+      description: One product in the AI client catalog with its signatures and documents.
+      required:
+        - id
+        - display_name
+        - vendor_key
+        - bundle_ids
+        - binaries
+        - config_dirs
+        - process_names
+        - client_info_names
+        - deleted
+        - created_at
+        - updated_at
+        - blocked_organization_count
+        - documents
+    AdminAIProductDocument:
+      type: object
+      properties:
+        created_at:
+          type: string
+          format: date-time
+        created_by:
+          type: string
+          description: Staff subject who created the row. Absent for seeded rows.
+        deleted:
+          type: boolean
+        display_name:
+          type: string
+        enabled:
+          type: boolean
+        id:
+          type: string
+          format: uuid
+        is_pattern:
+          type: boolean
+        updated_at:
+          type: string
+          format: date-time
+        updated_by:
+          type: string
+          description: Staff subject who last changed the row. Absent for seeded rows.
+        url:
+          type: string
+          description: The client_id, or a pattern where * stands for one path segment.
+        verification_error:
+          type: string
+          description: Reason code from the last check. Absent when it passed or never ran.
+        verified_at:
+          type: string
+          description: When the live document was last checked. Absent if never.
+          format: date-time
+      description: One Client ID Metadata Document a catalog product publishes.
+      required:
+        - id
+        - url
+        - display_name
+        - enabled
+        - is_pattern
+        - deleted
+        - created_at
+        - updated_at
+    AdminAIProductSummary:
+      type: object
+      properties:
+        category:
+          type: string
+          description: harness, assistant or local_model. Absent for a product known only as an OAuth client.
+        deleted:
+          type: boolean
+        display_name:
+          type: string
+        document_count:
+          type: integer
+          description: Documents not deleted, enabled or not.
+          format: int64
+        id:
+          type: string
+          description: Stable product identifier, e.g. claude-code.
+        updated_at:
+          type: string
+          format: date-time
+        vendor_key:
+          type: string
+          description: Groups the products a vendor ships.
+      description: One product in the AI client catalog, as the catalog list shows it.
+      required:
+        - id
+        - display_name
+        - vendor_key
+        - document_count
+        - deleted
+        - updated_at
     AdminAssistantAgentNameRepairResult:
       type: object
       properties:
@@ -12381,6 +13362,111 @@ components:
       required:
         - updated_ids
         - missing_ids
+    AdminCIMDClientCandidate:
+      type: object
+      properties:
+        client_name:
+          type: string
+          description: client_name from the fetched document. Absent when the document had none.
+        first_seen_at:
+          type: string
+          format: date-time
+        id:
+          type: string
+          format: uuid
+        issuer_count:
+          type: integer
+          description: Distinct issuers that saw the client and still exist.
+          format: int64
+        last_seen_at:
+          type: string
+          format: date-time
+        organization_count:
+          type: integer
+          description: Distinct organizations whose issuers saw the client and still exist.
+          format: int64
+        platform_wide:
+          type: boolean
+          description: Whether a platform-wide issuer, one with no organization, saw the client and still exists.
+        reviewed_at:
+          type: string
+          description: When staff decided. Absent while pending.
+          format: date-time
+        status:
+          type: string
+          description: A candidate's review state.
+          enum:
+            - pending
+            - approved
+            - dismissed
+            - customer_specific
+        url:
+          type: string
+          description: The client_id the client presented.
+      description: A CIMD client that sign-in admitted although no catalog document covers it, as the review queue lists it.
+      required:
+        - id
+        - url
+        - status
+        - first_seen_at
+        - last_seen_at
+        - issuer_count
+        - organization_count
+        - platform_wide
+    AdminCIMDClientCandidateDetail:
+      type: object
+      properties:
+        candidate:
+          $ref: '#/components/schemas/AdminCIMDClientCandidate'
+        document_id:
+          type: string
+          description: Catalog document created on approval.
+          format: uuid
+        reason:
+          type: string
+          description: Staff note recorded with the decision.
+        reviewed_by:
+          type: string
+          description: Staff subject who decided. Absent while pending.
+        sightings:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminCIMDClientCandidateSighting'
+          description: Most recent first.
+        sightings_truncated:
+          type: boolean
+          description: Whether more issuers saw the client than the list returns.
+      description: One candidate with its decision and the issuers that saw it.
+      required:
+        - candidate
+        - sightings
+        - sightings_truncated
+    AdminCIMDClientCandidateSighting:
+      type: object
+      properties:
+        issuer_deleted:
+          type: boolean
+        issuer_slug:
+          type: string
+        last_seen_at:
+          type: string
+          format: date-time
+        organization_id:
+          type: string
+          description: Absent for a platform-wide issuer.
+        organization_name:
+          type: string
+        organization_slug:
+          type: string
+        user_session_issuer_id:
+          type: string
+          format: uuid
+      description: One issuer that saw a candidate.
+      required:
+        - user_session_issuer_id
+        - issuer_slug
+        - issuer_deleted
+        - last_seen_at
     AdminChatAnalysisSettings:
       type: object
       properties:
@@ -13783,6 +14869,15 @@ components:
         created_at:
           type: string
           format: date-time
+        dynamic_client_registration_admission_mode:
+          type: string
+          description: The effective Dynamic Client Registration admission mode. enabled when unset, and when the stored value is unrecognized.
+          enum:
+            - enabled
+            - disabled
+        dynamic_client_registration_admission_mode_unrecognized:
+          type: boolean
+          description: Whether the stored Dynamic Client Registration admission mode is a value Speakeasy does not recognize. Registration then stays enabled.
         id:
           type: string
           description: The user session issuer ID.
@@ -13821,6 +14916,8 @@ components:
         - authn_challenge_mode
         - session_duration_hours
         - attachment_scope
+        - dynamic_client_registration_admission_mode
+        - dynamic_client_registration_admission_mode_unrecognized
         - use_authentication_host
         - authorization_server_mode
         - issuer_url_pinned
@@ -15113,6 +16210,132 @@ components:
         - delivery_state
         - created_at
         - expires_at
+    AdminPluginRepositoryMigration:
+      type: object
+      properties:
+        bound:
+          type: boolean
+          description: Whether the project has a trusted repository ID binding.
+        organization_id:
+          type: string
+          description: Organization that owns the project.
+        project_id:
+          type: string
+          description: Project ID.
+          format: uuid
+        project_name:
+          type: string
+          description: Project display name.
+        project_slug:
+          type: string
+          description: Project slug.
+        repo_name:
+          type: string
+          description: Stored GitHub repository name.
+        repo_owner:
+          type: string
+          description: Stored GitHub repository owner.
+        repository_id:
+          type: string
+          description: The bound GitHub repository ID as a decimal string. Absent when the project is unbound.
+          pattern: ^[0-9]+$
+      required:
+        - project_id
+        - organization_id
+        - project_name
+        - project_slug
+        - repo_owner
+        - repo_name
+        - bound
+    AdminPluginRepositoryMigrationApplyResult:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminPluginRepositoryMigrationOutcome'
+          description: Outcome for each entry, in request order.
+      required:
+        - items
+    AdminPluginRepositoryMigrationEntry:
+      type: object
+      properties:
+        evidence:
+          type: string
+          description: Reference to trusted historical evidence that identifies this repository for the project.
+          pattern: \S
+        project_id:
+          type: string
+          description: Project ID.
+          format: uuid
+        replace_repository_id:
+          type: string
+          description: Replace an existing binding. Set to the repository ID the project is currently bound to; the entry is refused unless it matches. Omit to bind an unbound project.
+          pattern: ^[0-9]+$
+        repository_id:
+          type: string
+          description: The historically verified GitHub repository ID as a decimal string.
+          pattern: ^[0-9]+$
+        repository_name:
+          type: string
+          description: Current name of the repository to verify, under the configured owner. Only allowed with replace_repository_id; defaults to the recorded name.
+          pattern: ^[A-Za-z0-9._-]+$
+          maxLength: 100
+      required:
+        - project_id
+        - repository_id
+        - evidence
+    AdminPluginRepositoryMigrationList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminPluginRepositoryMigration'
+          description: Projects with a plugin repository, ordered by project ID.
+        next_cursor:
+          type: string
+          description: Pass as after for the next page; absent on the last page.
+          format: uuid
+      required:
+        - items
+    AdminPluginRepositoryMigrationOutcome:
+      type: object
+      properties:
+        message:
+          type: string
+          description: Details of the outcome.
+        project_id:
+          type: string
+          description: Project ID.
+          format: uuid
+        status:
+          type: string
+          description: Outcome of verifying or applying the binding.
+          enum:
+            - verified
+            - bound
+            - already_bound
+            - conflict
+            - precondition_failed
+            - unavailable
+            - failed
+      required:
+        - project_id
+        - status
+        - message
+    AdminPluginRepositoryReprovisionResult:
+      type: object
+      properties:
+        message:
+          type: string
+          description: Details of the outcome.
+        status:
+          type: string
+          description: Reprovisioning outcome.
+      required:
+        - status
+        - message
     AdminProject:
       type: object
       properties:
@@ -15651,6 +16874,45 @@ components:
         - slug
         - account_type
         - whitelisted
+    AdminRiskResultsPlaintextCleanup:
+      type: object
+      properties:
+        account_emails:
+          type: integer
+          description: Personal account and unapproved domain findings whose description still names an email.
+          format: int64
+        plaintext:
+          type: integer
+          description: Findings that still have a match or spans value.
+          format: int64
+        shadow_mcp_locations:
+          type: integer
+          description: Shadow MCP findings whose description still names a URL or command, or ends in a URL-valued server label.
+          format: int64
+      description: What the risk results plaintext cleanup has left to do across every organization. All three counts reach 0 once it is done.
+      required:
+        - plaintext
+        - shadow_mcp_locations
+        - account_emails
+    AdminRiskResultsPlaintextCleanupRun:
+      type: object
+      properties:
+        next_after_id:
+          type: string
+          description: The finding id to continue after. Absent once the walk reached the end of the table.
+          format: uuid
+        scanned:
+          type: integer
+          description: Findings this call read.
+          format: int64
+        scrubbed:
+          type: integer
+          description: Findings this call updated.
+          format: int64
+      description: How far one call of the risk results plaintext cleanup got. A call works through pages for a bounded time; call again with next_after_id until it is absent.
+      required:
+        - scanned
+        - scrubbed
     AdminRunnerKeyOrganizationBackfill:
       type: object
       properties:
@@ -16560,6 +17822,22 @@ components:
         - id
         - name
         - slug
+    ApplyPluginRepositoryMigrationsRequestBody:
+      type: object
+      properties:
+        dry_run:
+          type: boolean
+          description: Verify bindings without recording them.
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminPluginRepositoryMigrationEntry'
+          description: Repository bindings to verify or apply.
+          minItems: 1
+          maxItems: 50
+      required:
+        - entries
+        - dry_run
     Asset:
       type: object
       properties:
@@ -16961,6 +18239,24 @@ components:
         - curation_revision
         - action
         - retry_key
+    DecideCIMDClientCandidateRequestBody:
+      type: object
+      properties:
+        decision:
+          type: string
+          enum:
+            - dismissed
+            - customer_specific
+        id:
+          type: string
+          format: uuid
+        reason:
+          type: string
+          description: Why. Required to dismiss.
+          maxLength: 1000
+      required:
+        - id
+        - decision
     DeleteOnboardingPlaybookRequestBody:
       type: object
       properties:
@@ -17401,6 +18697,33 @@ components:
         - trusted_user_session_issuer_count
         - can_migrate
         - target_tenant_client_count
+    ListAIProductsResponseBody:
+      type: object
+      properties:
+        products:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminAIProductSummary'
+          description: Live products first, then by name.
+        truncated:
+          type: boolean
+          description: Whether more products matched than the list returns.
+      required:
+        - products
+        - truncated
+    ListCIMDClientCandidatesResponseBody:
+      type: object
+      properties:
+        candidates:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminCIMDClientCandidate'
+        truncated:
+          type: boolean
+          description: Whether more candidates matched than the list returns.
+      required:
+        - candidates
+        - truncated
     ListExternalCredentialsResult:
       type: object
       properties:
@@ -17583,7 +18906,7 @@ components:
           description: Whether the organization has the staff-managed gateway Code Mode entitlement
         custom_model_keys_enabled:
           type: boolean
-          description: Whether the organization can supply its own model provider API keys (BYOK)
+          description: Deprecated compatibility field for already-open clients; always false. Customer-supplied model provider keys are retired.
         customer_managed_encryption_keys_enabled:
           type: boolean
           description: Whether the organization can manage the external credentials and cloud KMS keys backing customer-managed encryption
@@ -17613,10 +18936,10 @@ components:
           description: Whether the organization can use the Speakeasy Platform MCP capability
         remote_session_auto_refresh_enabled:
           type: boolean
-          description: Whether consent screens expose automatic remote-session refresh for the organization
+          description: Deprecated compatibility field for already-open clients; always false. Automatic connection refresh is always on and has no setting.
         remote_session_auto_refresh_enforced_enabled:
           type: boolean
-          description: 'Whether automatic remote-session refresh is enforced as the organization default: forced on for every user, shown locked on consent screens, and applied by the keepalive regardless of per-session preference'
+          description: Deprecated compatibility field for already-open clients; always true. Automatic connection refresh is always on and has no setting.
         scim_enabled:
           type: boolean
           description: Whether SCIM/directory sync setup is enabled for the organization
@@ -18142,6 +19465,24 @@ components:
           type: string
       required:
         - organization_id
+    ReprovisionPluginRepositoryRequestBody:
+      type: object
+      properties:
+        project_id:
+          type: string
+          description: Project ID.
+          format: uuid
+        reason:
+          type: string
+          description: Staff reason for reprovisioning.
+          pattern: \S
+        replace_repository_id:
+          type: string
+          description: Retire the current binding and replace it. Set to the repository ID the project is currently bound to; the request is refused unless it matches.
+          pattern: ^[0-9]+$
+      required:
+        - project_id
+        - reason
     ResolveOrganizationsRequestBody:
       type: object
       properties:
@@ -18230,6 +19571,13 @@ components:
       required:
         - organization_id
         - use_case
+    RunRiskResultsPlaintextCleanupRequestBody:
+      type: object
+      properties:
+        after_id:
+          type: string
+          description: Continues the walk after this finding id. Omit it to start from the beginning of the table.
+          format: uuid
     RunRunnerKeyOrganizationBackfillRequestBody:
       type: object
       properties:
@@ -18381,14 +19729,11 @@ components:
             - scim
             - hooks_browser_login
             - hooks_fail_open
-            - custom_model_keys
             - skills
             - skill_capture_metadata_only
             - ai_platform_push_integrations
             - platform_mcp
             - customer_managed_encryption_keys
-            - remote_session_auto_refresh
-            - remote_session_auto_refresh_enforced
             - session_portability
             - network_ingress
             - signals_intelligence

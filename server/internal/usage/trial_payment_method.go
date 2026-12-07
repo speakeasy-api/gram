@@ -16,6 +16,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/auth"
 	"github.com/speakeasy-api/gram/server/internal/authz"
+	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
@@ -199,6 +200,12 @@ func (s *Service) startTrialFromSavedCard(ctx context.Context, logger *slog.Logg
 		return trialCardOutcome{organizationID: "", started: false, rejected: false}, nil
 	case err != nil:
 		return trialCardOutcome{}, oops.E(oops.CodeUnexpected, err, "failed to resolve Stripe webhook customer").LogError(ctx, logger)
+	}
+	// Checked again under the transaction in case the customer link changed
+	// after the early check.
+	if organizationID == constants.DemoOrganizationID {
+		logger.WarnContext(ctx, "skipping Stripe trial setup Checkout for the demo organization")
+		return trialCardOutcome{organizationID: "", started: false, rejected: false}, nil
 	}
 	if state.OrganizationID != "" && state.OrganizationID != organizationID {
 		return trialCardOutcome{}, oops.E(oops.CodeBadRequest, nil, "Stripe trial setup Checkout organization does not match customer ownership").LogWarn(ctx, logger)

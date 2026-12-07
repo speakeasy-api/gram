@@ -16,18 +16,19 @@ import (
 
 // Receives hook events from coding assistants for tool usage observability.
 type Service interface {
-	// Unified endpoint for all Claude Code hook events. Handles SessionStart,
-	// PreToolUse, PostToolUse, and PostToolUseFailure.
+	// Deprecated. Always answers HTTP 200 with an empty result. The request is not
+	// read, authenticated, recorded, or checked against policies. Send hook events
+	// to `hooks.ingest` instead.
 	Claude(context.Context, *ClaudePayload) (res *ClaudeHookResult, err error)
 	// Endpoint for Cursor hook events. Handles beforeSubmitPrompt, stop,
 	// afterAgentResponse, afterAgentThought, preToolUse, postToolUse,
 	// postToolUseFailure, beforeMCPExecution, and afterMCPExecution.
 	Cursor(context.Context, *CursorPayload) (res *CursorHookResult, err error)
-	// Endpoint for Codex hook events. Handles SessionStart, PreToolUse,
-	// PermissionRequest, PostToolUse, UserPromptSubmit, and Stop.
-	Codex(context.Context, *CodexPayload) (res *CodexHookResult, err error)
 	// Feature-first unified endpoint for hook events from supported coding
-	// assistants.
+	// assistants. Callers must send either a `Gram-Key` API key or a device-agent
+	// `Bearer` token in `Authorization`. A request with neither gets 401 before
+	// its payload is read. `Gram-Project` is required with a device-agent token,
+	// and with an API key unless the organization has exactly one project.
 	Ingest(context.Context, *IngestPayload) (res *IngestHookResult, err error)
 	// Uploads skill manifest content requested by the unified hook ingest endpoint.
 	UploadSkillContent(context.Context, *UploadSkillContentPayload) (err error)
@@ -68,7 +69,7 @@ const ServiceName = "hooks"
 // MethodNames lists the service method names as defined in the design. These
 // are the same values that are set in the endpoint request contexts under the
 // MethodKey key.
-var MethodNames = [9]string{"claude", "cursor", "codex", "ingest", "uploadSkillContent", "skillFeedback", "logs", "metrics", "getStatus"}
+var MethodNames = [8]string{"claude", "cursor", "ingest", "uploadSkillContent", "skillFeedback", "logs", "metrics", "getStatus"}
 
 // ClaudeHookResult is the result type of the hooks service claude method.
 type ClaudeHookResult struct {
@@ -92,17 +93,15 @@ type ClaudeHookResult struct {
 
 // ClaudePayload is the payload type of the hooks service claude method.
 type ClaudePayload struct {
-	// Optional API key for plugin-driven attribution.
+	// Ignored. Accepted for compatibility with installed hook scripts.
 	ApikeyToken *string
-	// Optional project slug for plugin-driven attribution.
+	// Ignored. Accepted for compatibility with installed hook scripts.
 	ProjectSlugInput *string
-	// Optional `Bearer` device-agent token a headless device presents in place of
-	// an API key.
+	// Ignored. Accepted for compatibility with installed hook scripts.
 	DeviceAgentToken *string
-	// Optional endpoint hostname supplied by the Speakeasy hook plugin.
+	// Ignored. Accepted for compatibility with installed hook scripts.
 	HookHostname *string
-	// Optional per-invocation token reused across retries so the server stores a
-	// redelivered event exactly once.
+	// Ignored. Accepted for compatibility with installed hook scripts.
 	IdempotencyKey *string
 	// The type of hook event
 	HookEventName string
@@ -147,52 +146,6 @@ type ClaudePayload struct {
 	Message *string
 	// Notification title (Notification only)
 	Title *string
-}
-
-// CodexHookResult is the result type of the hooks service codex method.
-type CodexHookResult struct {
-	// Permission decision for blocking events: allow or deny
-	Decision *string
-	// Reason for the decision, shown to the user
-	Reason *string
-}
-
-// CodexPayload is the payload type of the hooks service codex method.
-type CodexPayload struct {
-	DeviceAgentToken *string
-	ApikeyToken      *string
-	ProjectSlugInput *string
-	// Optional endpoint hostname supplied by the Speakeasy hook plugin.
-	HookHostname *string
-	// Optional per-invocation token reused across retries so the server stores a
-	// redelivered event exactly once.
-	IdempotencyKey *string
-	// The type of hook event
-	HookEventName string
-	// The Codex session ID
-	SessionID *string
-	// Email of the authenticated Codex user, if available
-	UserEmail *string
-	// Additional hook-specific data
-	AdditionalData map[string]any
-	// Path to the conversation transcript file
-	TranscriptPath *string
-	// The working directory when the event fired
-	Cwd *string
-	// The model identifier
-	Model *string
-	// The name of the tool
-	ToolName *string
-	// The input to the tool (PreToolUse only)
-	ToolInput any
-	// The output from the tool (PostToolUse only)
-	ToolOutput any
-	// The type of permission being requested (PermissionRequest only)
-	PermissionType *string
-	// The user's prompt text (UserPromptSubmit only)
-	Prompt *string
-	// The final assistant message text for the turn (Stop only)
-	LastAssistantMessage *string
 }
 
 // CursorHookResult is the result type of the hooks service cursor method.
@@ -614,12 +567,13 @@ type IngestHookResult struct {
 
 // IngestPayload is the payload type of the hooks service ingest method.
 type IngestPayload struct {
-	// Optional API key for plugin-driven attribution.
+	// API key. Required unless a device-agent token is sent.
 	ApikeyToken *string
-	// Optional project slug for plugin-driven attribution.
+	// Project slug. Required with a device-agent token, and with an API key unless
+	// the organization has exactly one project.
 	ProjectSlugInput *string
-	// Optional `Bearer` device-agent token a headless device presents in place of
-	// an API key.
+	// `Bearer` device-agent token a headless device presents in place of an API
+	// key. Requires `Gram-Project`.
 	DeviceAgentToken *string
 	// Set when the event is redelivered from a device's offline spool after
 	// control-plane downtime, under its original Idempotency-Key and occurred_at.

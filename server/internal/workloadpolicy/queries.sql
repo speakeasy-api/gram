@@ -195,6 +195,41 @@ WHERE organization_id = @organization_id
   AND deleted IS FALSE
 FOR UPDATE;
 
+-- name: AdmissionOutsideProjectOverlapsRule :one
+-- Whether a live admission outside one project, at the organization tier or in
+-- another project, could match a subject that an agent assignment rule under
+-- this issuer could also match.
+--
+-- ResolveWorkloadAgentAssignment picks a workload's agent by (issuer, subject)
+-- with no project arm, so writing such a rule can change the agent of a
+-- workload admitted outside the project: the same tuple repoints a shared
+-- assignment, and an exact rule or a longer wildcard stem outranks the rule
+-- the other admission's workloads resolve to now.
+--
+-- @stem is the rule's subject for an exact rule and its wildcard stem
+-- otherwise. Two rules overlap when both are exact and equal, or when one is a
+-- wildcard whose stem leads the other's subject or stem. The issuer's wildcard
+-- permission is ignored, so re-enabling it cannot widen what this allowed.
+SELECT EXISTS (
+  SELECT 1
+  FROM workload_identity_admissions a
+  WHERE a.organization_id = @organization_id
+    AND a.workload_issuer_id = @workload_issuer_id
+    AND a.project_id IS DISTINCT FROM @project_id::uuid
+    AND a.deleted IS FALSE
+    AND (
+      (a.match_kind = 'exact' AND NOT @wildcard::boolean AND a.subject = @stem::text)
+      OR (a.match_kind = 'wildcard' AND starts_with(@stem::text, left(a.subject, length(a.subject) - 1)))
+      OR (
+        @wildcard::boolean
+        AND starts_with(
+          CASE WHEN a.match_kind = 'wildcard' THEN left(a.subject, length(a.subject) - 1) ELSE a.subject END,
+          @stem::text
+        )
+      )
+    )
+);
+
 -- name: CountLiveAdmissionsForSubject :one
 -- How many live admissions still name this tuple, across both tiers. The agent
 -- assignment is keyed on (issuer, match_kind, subject) and is therefore shared
@@ -243,6 +278,41 @@ WHERE organization_id = @organization_id
   AND deleted IS FALSE
 RETURNING *;
 
+-- name: ListWorkloadAgentAssignmentsForAgent :many
+-- Every live assignment naming one agent, under any issuer and whatever tiers
+-- admit its tuple: the rules that deleting the agent has to withdraw. Ordered
+-- so the withdrawal and its audit entries are written in a stable order.
+SELECT *
+FROM workload_agent_assignments
+WHERE organization_id = @organization_id
+  AND agent_id = @agent_id
+  AND deleted IS FALSE
+ORDER BY workload_issuer_id, match_kind, subject;
+
+-- name: GetWorkloadIssuerForAgentWithdrawal :one
+-- The issuer a deleted agent's assignment names, for the withdrawal's audit
+-- snapshot. Carries no tier predicate because deleting an agent withdraws its
+-- rules in every project, and no deleted predicate because an assignment left
+-- under a withdrawn issuer still has to be cleared.
+SELECT *
+FROM workload_issuers
+WHERE organization_id = @organization_id
+  AND id = @id;
+
+-- name: SoftDeleteWorkloadAdmissionsForSubject :many
+-- Withdraws every tier's admission of one tuple, which only deleting the
+-- tuple's agent does: with no agent left to run under, an admission at either
+-- tier would be refused at the token endpoint and would keep the subject from
+-- being admitted again. Returns the rows so each one can be audited.
+UPDATE workload_identity_admissions
+SET deleted_at = clock_timestamp(), updated_at = clock_timestamp()
+WHERE organization_id = @organization_id
+  AND workload_issuer_id = @workload_issuer_id
+  AND match_kind = @match_kind
+  AND subject = @subject
+  AND deleted IS FALSE
+RETURNING *;
+
 -- name: GetOrganizationAgent :one
 -- Resolves the agent an admission assigns, within the caller's organization, so
 -- naming another tenant's agent is a not-found rather than a rejected insert.
@@ -251,6 +321,28 @@ FROM agents
 WHERE organization_id = @organization_id
   AND id = @id
   AND deleted IS FALSE;
+
+-- name: LockAgentForAssignment :one
+-- Holds a live agent in place while the caller's transaction assigns a subject
+-- to it, and must run before LockWorkloadIssuerForWrite. Deleting an agent
+-- takes its row FOR UPDATE and then withdraws its assignments, so a delete in
+-- flight makes this wait and then return no row, and a delete that starts
+-- later waits for the caller to commit and withdraws what it wrote. The
+-- assignment's foreign key takes the same lock but too late and without the
+-- liveness check: it would wait for the delete, then succeed against the
+-- soft-deleted row, after the delete had already listed the agent's
+-- assignments.
+--
+-- FOR KEY SHARE is the weakest lock that conflicts with that FOR UPDATE, and
+-- the one the foreign key takes anyway, so this blocks nothing the insert
+-- would not. Agent first, issuer second is the order deletion uses too, so
+-- the two cannot deadlock.
+SELECT id
+FROM agents
+WHERE organization_id = @organization_id
+  AND id = @id
+  AND deleted IS FALSE
+FOR KEY SHARE;
 
 -- name: GetDeviceJoinAgent :one
 -- The agent a join token would enroll devices under, with what deciding who may

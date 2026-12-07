@@ -14,17 +14,15 @@ const EUBaseURL = "https://eu.openrouter.ai/api"
 
 // Endpoints are the OpenRouter hosts and capabilities a partition uses.
 type Endpoints struct {
-	// Inference is the base URL for requests that carry prompts or that are
-	// authenticated with an organization's own key: completions, embeddings,
-	// model discovery, model endpoint metadata, generation lookups, key usage,
+	// Inference is the base URL for requests that carry prompts: completions,
+	// embeddings, model discovery, model endpoint metadata, generation lookups,
 	// Decisions and System One. OpenRouter guardrails can restrict a key to one
 	// region, so these requests must use the partition's host.
 	Inference string
 
-	// Management is the base URL for requests authenticated with the
-	// provisioning key: creating and updating organization keys, reading a
-	// key's usage by hash, and spend analytics. OpenRouter keeps account and
-	// billing records on its global host, so every partition uses it.
+	// Management is the base URL for requests authenticated with a federated
+	// management-read access token: spend analytics. OpenRouter keeps account
+	// and billing records on its global host, so every partition uses it.
 	Management string
 
 	// ServesDecisionModels reports whether OpenRouter serves Decisions and

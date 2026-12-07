@@ -13,7 +13,6 @@ import (
 	gen "github.com/speakeasy-api/gram/server/gen/tunneled_mcp"
 	"github.com/speakeasy-api/gram/server/gen/types"
 	"github.com/speakeasy-api/gram/server/internal/attr"
-	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/tunneledmcp/repo"
@@ -26,12 +25,12 @@ func (s *Service) GetServerMetrics(ctx context.Context, payload *gen.GetServerMe
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Read()); err != nil {
-		return nil, err
-	}
 	id, err := uuid.Parse(payload.ID)
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid server id")
+	}
+	if err := s.requireTunnelRead(ctx, *authCtx.ProjectID, id); err != nil {
+		return nil, err
 	}
 	if _, err = repo.New(s.db).GetServerByID(ctx, repo.GetServerByIDParams{ID: id, ProjectID: *authCtx.ProjectID}); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

@@ -330,9 +330,9 @@ export function AddCredentialSheet({
     <Sheet open onOpenChange={(open) => (open ? onOpenChange(true) : close())}>
       <SheetContent
         side="right"
-        className="flex w-[560px] flex-col sm:max-w-[560px]"
+        className="flex w-[560px] flex-col gap-0 sm:max-w-[560px]"
       >
-        <SheetHeader>
+        <SheetHeader className="border-b">
           <SheetTitle>Add a credential</SheetTitle>
           <SheetDescription>
             Another way for callers to reach this server&apos;s upstream. Nobody
@@ -340,7 +340,7 @@ export function AddCredentialSheet({
           </SheetDescription>
         </SheetHeader>
 
-        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-4 pb-4">
+        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-4 pb-6">
           <RadioGroup
             value={choice}
             onValueChange={(next) => choose(next as Choice)}
@@ -423,7 +423,7 @@ export function AddCredentialSheet({
               </div>
 
               {choice === "remote_session" ? (
-                <PersonalSignInFields draft={personal} />
+                <PersonalSignInFields draft={personal} projectId={projectId} />
               ) : owner ? (
                 <div className="space-y-2">
                   <Label htmlFor="credential-registration">

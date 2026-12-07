@@ -61,6 +61,7 @@ const mocks = vi.hoisted(() => ({
   // Every SDK list hook records the options it was called with so the test can
   // prove nothing fetches while the palette is closed.
   calls: {} as Record<string, unknown[]>,
+  mcpSignInOptions: [] as Array<{ enabled: boolean; canReadSettings: boolean }>,
 }));
 
 vi.mock("@/hooks/useAssistantsAvailability", () => ({
@@ -314,6 +315,17 @@ vi.mock("@/hooks/useRBAC", () => ({
 }));
 // The source hooks have their own query/navigation tests. Keep this suite
 // focused on launcher wiring and permission gates.
+vi.mock("./useMcpSignInCandidates", () => ({
+  useMcpSignInCandidates: (options: {
+    enabled: boolean;
+    canReadSettings: boolean;
+  }) => {
+    mocks.mcpSignInOptions.push(options);
+    return options.enabled
+      ? [{ id: "mcp-sign-in:provider", kind: "mcp_sign_in" }]
+      : [];
+  },
+}));
 vi.mock("./useSkillCandidates", () => ({
   useSkillCandidates: vi.fn(({ enabled }: { enabled: boolean }) => {
     record("useSkillsInfinite", [
@@ -393,6 +405,24 @@ vi.mock("./useManagedDeviceCandidates", () => ({
       : [],
   ),
 }));
+vi.mock("./useDeviceProfileCandidates", () => ({
+  useDeviceProfileCandidates: vi.fn(({ enabled }: { enabled: boolean }) =>
+    enabled
+      ? [
+          {
+            id: "device-profile:test",
+            kind: "page",
+            title: "Contractors",
+            detail: "Device profile",
+            keywords: [],
+            verbs: ["open"],
+            group: "Device profiles",
+            run: () => {},
+          },
+        ]
+      : [],
+  ),
+}));
 vi.mock("@/contexts/CommandPalette", () => ({
   useCommandPalette: () => ({ actions: mocks.actions }),
 }));
@@ -407,6 +437,7 @@ import { useLauncherCandidates } from "./index";
 import { useSkillCandidates } from "./useSkillCandidates";
 import { useAgentIdentityCandidates } from "./useAgentIdentityCandidates";
 import { useManagedDeviceCandidates } from "./useManagedDeviceCandidates";
+import { useDeviceProfileCandidates } from "./useDeviceProfileCandidates";
 import { usePlatformSetupCandidates } from "./usePlatformSetupCandidates";
 import type { LauncherCandidate } from "./types";
 
@@ -520,6 +551,7 @@ beforeEach(() => {
   mocks.recents = [];
   mocks.recentsArgs = [];
   mocks.calls = {};
+  mocks.mcpSignInOptions = [];
   mocks.latestServers = {};
   mocks.flags = [];
   mocks.policies = [];
@@ -537,6 +569,67 @@ beforeEach(() => {
   mocks.invalidateAllPublishStatus.mockResolvedValue(undefined);
 });
 afterEach(cleanup);
+
+describe("MCP sign-in registration", () => {
+  it.each([
+    {
+      scopes: ["project:read"],
+      overrides: {},
+      enabled: true,
+      canReadSettings: false,
+    },
+    {
+      scopes: ["org:read", "project:read"],
+      overrides: {},
+      enabled: true,
+      canReadSettings: true,
+    },
+    {
+      scopes: ["org:admin", "project:read"],
+      overrides: {},
+      enabled: true,
+      canReadSettings: true,
+    },
+    {
+      scopes: ["org:read"],
+      overrides: {},
+      enabled: false,
+      canReadSettings: true,
+    },
+    {
+      scopes: ["project:read"],
+      overrides: { inProject: false },
+      enabled: false,
+      canReadSettings: false,
+    },
+    {
+      scopes: ["project:read"],
+      overrides: { enabled: false },
+      enabled: false,
+      canReadSettings: false,
+    },
+    {
+      scopes: ["project:read"],
+      overrides: { query: "" },
+      enabled: false,
+      canReadSettings: false,
+    },
+  ])(
+    "wires issuer discovery with $scopes and $overrides",
+    ({ scopes, overrides, enabled, canReadSettings }) => {
+      mocks.scopes = scopes;
+      mocks.indexFallback = false;
+      const { result } = renderCandidates(overrides);
+      expect(mocks.mcpSignInOptions.at(-1)).toEqual({
+        enabled,
+        canReadSettings,
+      });
+      expect(byKind(result.current, "mcp_sign_in")).toHaveLength(
+        enabled ? 1 : 0,
+      );
+    },
+  );
+});
 
 describe("useGatewayCandidates", () => {
   beforeEach(() => {
@@ -1809,6 +1902,7 @@ describe("useLauncherCandidates", () => {
       "mcp_server",
       "gateway",
       "catalog",
+      "mcp_sign_in",
       "rule",
       "shadow_mcp_server",
       "project",
@@ -2241,6 +2335,27 @@ describe("new resource source wiring", () => {
       });
     },
   );
+
+  it("includes device profiles for organization admins only", () => {
+    mocks.scopes = ["org:read"];
+    const reader = renderCandidates({ inProject: false });
+    expect(
+      reader.result.current.some((c) => c.id === "device-profile:test"),
+    ).toBe(false);
+    expect(useDeviceProfileCandidates).toHaveBeenLastCalledWith({
+      enabled: false,
+    });
+    reader.unmount();
+
+    mocks.scopes = ["org:admin"];
+    const admin = renderCandidates({ inProject: false });
+    expect(
+      admin.result.current.some((c) => c.id === "device-profile:test"),
+    ).toBe(true);
+    expect(useDeviceProfileCandidates).toHaveBeenLastCalledWith({
+      enabled: true,
+    });
+  });
 
   it("does not request devices without organization read access", () => {
     const { result } = renderCandidates();

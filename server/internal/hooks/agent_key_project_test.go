@@ -145,13 +145,6 @@ func authenticateAgentKey(t *testing.T, ti *testInstance, method, key, projectSl
 	})
 }
 
-func agentClaudePrompt(key, projectSlug, sessionID string) *gen.ClaudePayload {
-	payload := claudePluginPrompt(sessionID)
-	payload.ApikeyToken = &key
-	payload.ProjectSlugInput = &projectSlug
-	return payload
-}
-
 func agentIngestPrompt(key, projectSlug, sessionID string) *gen.IngestPayload {
 	prompt := "relay prompt"
 	payload := canonicalIngestPayload("claude", "prompt.submitted", sessionID)
@@ -162,7 +155,7 @@ func agentIngestPrompt(key, projectSlug, sessionID string) *gen.IngestPayload {
 }
 
 // An agent key whose only grant is org:hooks_ingest on a project passes the
-// cursor, codex and OTEL routes for that project without project:read.
+// cursor and OTEL routes for that project without project:read.
 func TestAPIKeyAuth_AgentKeyWithOnlyTheHooksGrantReachesItsProject(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestHooksService(t)
@@ -170,7 +163,7 @@ func TestAPIKeyAuth_AgentKeyWithOnlyTheHooksGrantReachesItsProject(t *testing.T)
 	require.True(t, ok)
 	agentKey := newHooksAgentKey(t, ctx, ti, projectHooksGrant(authCtx.ActiveOrganizationID, *authCtx.ProjectID))
 
-	for _, method := range []string{"cursor", "codex", "logs", "metrics"} {
+	for _, method := range []string{"cursor", "logs", "metrics"} {
 		t.Run(method, func(t *testing.T) {
 			t.Parallel()
 			admitted, err := authenticateAgentKey(t, ti, method, agentKey.key, *authCtx.ProjectSlug)
@@ -182,9 +175,9 @@ func TestAPIKeyAuth_AgentKeyWithOnlyTheHooksGrantReachesItsProject(t *testing.T)
 	}
 }
 
-// The same key sends claude and canonical ingest hooks to its project, and
-// they are stored as the agent's.
-func TestClaudeAndIngest_AgentKeyWithOnlyTheHooksGrantReachesItsProject(t *testing.T) {
+// The same key sends canonical ingest hooks to its project, and they are
+// stored as the agent's.
+func TestIngest_AgentKeyWithOnlyTheHooksGrantReachesItsProject(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestHooksService(t)
 	ti.service.productFeatures = alwaysEnabledFeatures{}
@@ -192,13 +185,8 @@ func TestClaudeAndIngest_AgentKeyWithOnlyTheHooksGrantReachesItsProject(t *testi
 	require.True(t, ok)
 	agentKey := newHooksAgentKey(t, ctx, ti, projectHooksGrant(authCtx.ActiveOrganizationID, *authCtx.ProjectID))
 
-	claudeSession := "relay-claude-" + uuid.NewString()
-	_, err := ti.service.Claude(t.Context(), agentClaudePrompt(agentKey.key, *authCtx.ProjectSlug, claudeSession))
-	require.NoError(t, err)
-	requireAgentChat(t, ti, agentKey.sessionID(claudeSession), *authCtx.ProjectID)
-
 	ingestSession := "relay-ingest-" + uuid.NewString()
-	_, err = ti.service.Ingest(t.Context(), agentIngestPrompt(agentKey.key, *authCtx.ProjectSlug, ingestSession))
+	_, err := ti.service.Ingest(t.Context(), agentIngestPrompt(agentKey.key, *authCtx.ProjectSlug, ingestSession))
 	require.NoError(t, err)
 	requireAgentChat(t, ti, agentKey.sessionID(ingestSession), *authCtx.ProjectID)
 }
@@ -213,15 +201,13 @@ func TestHooks_AgentKeyRefusedForAProjectItsHooksGrantDoesNotName(t *testing.T) 
 	other := otherProject(t, ctx, ti)
 	agentKey := newHooksAgentKey(t, ctx, ti, projectHooksGrant(authCtx.ActiveOrganizationID, *authCtx.ProjectID))
 
-	for _, method := range []string{"cursor", "codex", "logs", "metrics"} {
+	for _, method := range []string{"cursor", "logs", "metrics"} {
 		_, err := authenticateAgentKey(t, ti, method, agentKey.key, other.Slug)
 		requireShareableCode(t, err, oops.CodeForbidden)
 	}
 
 	sessionID := "relay-other-project-" + uuid.NewString()
-	_, err := ti.service.Claude(t.Context(), agentClaudePrompt(agentKey.key, other.Slug, sessionID))
-	requireShareableCode(t, err, oops.CodeForbidden)
-	_, err = ti.service.Ingest(t.Context(), agentIngestPrompt(agentKey.key, other.Slug, sessionID))
+	_, err := ti.service.Ingest(t.Context(), agentIngestPrompt(agentKey.key, other.Slug, sessionID))
 	requireShareableCode(t, err, oops.CodeForbidden)
 	requireNothingRecorded(t, ctx, ti, sessionID, other.ID)
 }
@@ -235,21 +221,19 @@ func TestHooks_AgentKeyWithoutTheHooksGrantIsRefused(t *testing.T) {
 	require.True(t, ok)
 	agentKey := newHooksAgentKey(t, ctx, ti, authz.NewGrant(authz.ScopeProjectRead, authCtx.ProjectID.String()))
 
-	for _, method := range []string{"cursor", "codex", "logs", "metrics"} {
+	for _, method := range []string{"cursor", "logs", "metrics"} {
 		_, err := authenticateAgentKey(t, ti, method, agentKey.key, *authCtx.ProjectSlug)
 		requireShareableCode(t, err, oops.CodeForbidden)
 	}
 
 	sessionID := "relay-no-grant-" + uuid.NewString()
-	_, err := ti.service.Claude(t.Context(), agentClaudePrompt(agentKey.key, *authCtx.ProjectSlug, sessionID))
-	requireShareableCode(t, err, oops.CodeForbidden)
-	_, err = ti.service.Ingest(t.Context(), agentIngestPrompt(agentKey.key, *authCtx.ProjectSlug, sessionID))
+	_, err := ti.service.Ingest(t.Context(), agentIngestPrompt(agentKey.key, *authCtx.ProjectSlug, sessionID))
 	requireShareableCode(t, err, oops.CodeForbidden)
 	requireNothingRecorded(t, ctx, ti, sessionID, *authCtx.ProjectID)
 }
 
 // projectGateAuthorizer answers every request and is told which project path
-// ran: "gate" when project:read applies, "handler" when the hooks check
+// ran: "gate" when project:read applies, "hooks" when org:hooks_ingest
 // decides instead.
 type projectGateAuthorizer func(path string) (context.Context, error)
 
@@ -258,13 +242,13 @@ func (a projectGateAuthorizer) Authorize(context.Context, string, *security.APIK
 }
 
 func (a projectGateAuthorizer) AuthorizeWithHandlerProjectAccess(context.Context, string, *security.APIKeyScheme) (context.Context, error) {
-	return a("handler")
+	return a("hooks")
 }
 
-// Only an agent on an ingestion method resolves its project without the
-// project:read gate. Every other caller keeps the gate, and an agent on any
-// other method is refused before its project resolves.
-func TestAPIKeyAuth_OnlyAgentIngestSkipsTheProjectReadGate(t *testing.T) {
+// Every caller on an ingestion method is checked for org:hooks_ingest in place
+// of project:read. Other methods keep project:read, and an agent on one of
+// them is refused before its project resolves.
+func TestAPIKeyAuth_IngestMethodsCheckHooksIngestInPlaceOfProjectRead(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestHooksService(t)
 	agentCtx := grantedAgentContext(t, ctx, ti)
@@ -279,15 +263,20 @@ func TestAPIKeyAuth_OnlyAgentIngestSkipsTheProjectReadGate(t *testing.T) {
 		return paths, err
 	}
 
-	paths, err := resolve(agentCtx, "codex")
+	paths, err := resolve(agentCtx, "cursor")
 	require.NoError(t, err)
-	require.Equal(t, []string{"handler"}, paths)
+	require.Equal(t, []string{"hooks"}, paths)
 
 	paths, err = resolve(agentCtx, "getStatus")
 	requireShareableCode(t, err, oops.CodeForbidden)
 	require.Empty(t, paths)
 
-	for _, method := range []string{"codex", "getStatus", "list"} {
+	for _, method := range []string{"cursor", "logs", "metrics", "uploadSkillContent", "skillFeedback"} {
+		paths, err = resolve(ctx, method)
+		require.NoError(t, err, method)
+		require.Equal(t, []string{"hooks"}, paths, method)
+	}
+	for _, method := range []string{"getStatus", "list"} {
 		paths, err = resolve(ctx, method)
 		require.NoError(t, err, method)
 		require.Equal(t, []string{"gate"}, paths, method)

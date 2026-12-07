@@ -1293,6 +1293,40 @@ func (q *Queries) GetChatTitlesByIDs(ctx context.Context, arg GetChatTitlesByIDs
 	return items, nil
 }
 
+const getChatWriteTarget = `-- name: GetChatWriteTarget :one
+SELECT id, project_id, organization_id, user_id, external_user_id, agent_id
+FROM chats
+WHERE id = $1
+`
+
+type GetChatWriteTargetRow struct {
+	ID             uuid.UUID
+	ProjectID      uuid.UUID
+	OrganizationID string
+	UserID         pgtype.Text
+	ExternalUserID pgtype.Text
+	AgentID        uuid.NullUUID
+}
+
+// Who a chat belongs to, for deciding whether a completion may write to the
+// chat id its caller supplied. The lookup is by id alone, on purpose: the
+// caller of this query has to tell an id that names no chat (a new chat) from
+// one that names a chat in another project (refused), and a soft-deleted chat
+// still has an owner. Nothing read here is returned to the client.
+func (q *Queries) GetChatWriteTarget(ctx context.Context, id uuid.UUID) (GetChatWriteTargetRow, error) {
+	row := q.db.QueryRow(ctx, getChatWriteTarget, id)
+	var i GetChatWriteTargetRow
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.OrganizationID,
+		&i.UserID,
+		&i.ExternalUserID,
+		&i.AgentID,
+	)
+	return i, err
+}
+
 const getImportedSessionObservations = `-- name: GetImportedSessionObservations :many
 SELECT m.id, m.chat_id, m.created_at, m.source, m.model, c.external_chat_id,
        COALESCE(m.external_user_id, c.external_user_id, '')::text AS external_user_id,

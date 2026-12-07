@@ -403,20 +403,24 @@ func TestGetInferenceKeysUsesCanonicalOrganizationIDAndReturnsConfiguredState(t 
 		limitsByKeyType:  map[openrouter.KeyType]int{openrouter.KeyTypeChat: 999, openrouter.KeyTypeInternal: 999},
 	}
 	openRouterRepo := orrepo.New(db)
-	_, err := openRouterRepo.CreateOpenRouterAPIKey(ctx, orrepo.CreateOpenRouterAPIKeyParams{
-		OrganizationID: "org_inference", KeyType: "chat", KeyEncrypted: pgtype.Text{}, KeyHash: "hash-chat", MonthlyCredits: 100,
+	_, err := openRouterRepo.CreateOpenRouterPolicyRow(ctx, orrepo.CreateOpenRouterPolicyRowParams{
+		OrganizationID: "org_inference",
+		KeyType:        "chat",
+		MonthlyCredits: 100,
 	})
 	require.NoError(t, err)
-	_, err = openRouterRepo.CreateOpenRouterAPIKey(ctx, orrepo.CreateOpenRouterAPIKeyParams{
-		OrganizationID: "org_inference", KeyType: "internal", KeyEncrypted: pgtype.Text{}, KeyHash: "hash-internal", MonthlyCredits: 50,
+	_, err = openRouterRepo.CreateOpenRouterPolicyRow(ctx, orrepo.CreateOpenRouterPolicyRowParams{
+		OrganizationID: "org_inference",
+		KeyType:        "internal",
+		MonthlyCredits: 50,
 	})
 	require.NoError(t, err)
 	_, err = openRouterRepo.AddOpenRouterAPIKeyDisableCause(ctx, orrepo.AddOpenRouterAPIKeyDisableCauseParams{
-		OrganizationID: "org_inference", KeyType: "chat", KeyHash: "hash-chat", DisableCause: "admin_lock",
+		OrganizationID: "org_inference", KeyType: "chat", DisableCause: "admin_lock",
 	})
 	require.NoError(t, err)
 	_, err = openRouterRepo.AddOpenRouterAPIKeyDisableCause(ctx, orrepo.AddOpenRouterAPIKeyDisableCauseParams{
-		OrganizationID: "org_inference", KeyType: "chat", KeyHash: "hash-chat", DisableCause: "future_policy",
+		OrganizationID: "org_inference", KeyType: "chat", DisableCause: "future_policy",
 	})
 	require.NoError(t, err)
 	err = openRouterRepo.DisableOpenRouterAPIKey(ctx, orrepo.DisableOpenRouterAPIKeyParams{
@@ -453,12 +457,16 @@ func TestGetInferenceKeysOmitsUnsupportedAndAbsentKeys(t *testing.T) {
 	openRouterUsage.limitsByKeyType[openrouter.KeyTypeChat] = 999
 	svc.openRouterUsage = openRouterUsage
 	openRouterRepo := orrepo.New(db)
-	_, err := openRouterRepo.CreateOpenRouterAPIKey(ctx, orrepo.CreateOpenRouterAPIKeyParams{
-		OrganizationID: "org_inference_filtered", KeyType: "chat", KeyEncrypted: pgtype.Text{}, KeyHash: "hash-chat", MonthlyCredits: 100,
+	_, err := openRouterRepo.CreateOpenRouterPolicyRow(ctx, orrepo.CreateOpenRouterPolicyRowParams{
+		OrganizationID: "org_inference_filtered",
+		KeyType:        "chat",
+		MonthlyCredits: 100,
 	})
 	require.NoError(t, err)
-	_, err = openRouterRepo.CreateOpenRouterAPIKey(ctx, orrepo.CreateOpenRouterAPIKeyParams{
-		OrganizationID: "org_inference_filtered", KeyType: "unsupported", KeyEncrypted: pgtype.Text{}, KeyHash: "hash-unsupported", MonthlyCredits: 25,
+	_, err = openRouterRepo.CreateOpenRouterPolicyRow(ctx, orrepo.CreateOpenRouterPolicyRowParams{
+		OrganizationID: "org_inference_filtered",
+		KeyType:        "unsupported",
+		MonthlyCredits: 25,
 	})
 	require.NoError(t, err)
 
@@ -475,8 +483,10 @@ func TestGetInferenceKeysReportsUnavailableWhenOpenRouterIsNotConfigured(t *test
 	ctx, svc, db := newTestAdminService(t)
 	seedOrg(t, ctx, db, orgFixture{id: "org_inference_usage_unavailable", name: "Inference Usage Unavailable", slug: "inference-usage-unavailable"})
 	svc.openRouterUsage = TrialKeysUnavailable{}
-	_, err := orrepo.New(db).CreateOpenRouterAPIKey(ctx, orrepo.CreateOpenRouterAPIKeyParams{
-		OrganizationID: "org_inference_usage_unavailable", KeyType: "chat", KeyEncrypted: pgtype.Text{}, KeyHash: "hash-chat", MonthlyCredits: 100,
+	_, err := orrepo.New(db).CreateOpenRouterPolicyRow(ctx, orrepo.CreateOpenRouterPolicyRowParams{
+		OrganizationID: "org_inference_usage_unavailable",
+		KeyType:        "chat",
+		MonthlyCredits: 100,
 	})
 	require.NoError(t, err)
 
@@ -489,8 +499,10 @@ func TestGetInferenceKeysFailsWhenOpenRouterUsageCannotBeRead(t *testing.T) {
 	ctx, svc, db := newTestAdminService(t)
 	seedOrg(t, ctx, db, orgFixture{id: "org_inference_usage_error", name: "Inference Usage Error", slug: "inference-usage-error"})
 	svc.openRouterUsage = &fakeOpenRouterUsage{err: errors.New("provider unavailable")}
-	_, err := orrepo.New(db).CreateOpenRouterAPIKey(ctx, orrepo.CreateOpenRouterAPIKeyParams{
-		OrganizationID: "org_inference_usage_error", KeyType: "chat", KeyEncrypted: pgtype.Text{}, KeyHash: "hash-chat", MonthlyCredits: 100,
+	_, err := orrepo.New(db).CreateOpenRouterPolicyRow(ctx, orrepo.CreateOpenRouterPolicyRowParams{
+		OrganizationID: "org_inference_usage_error",
+		KeyType:        "chat",
+		MonthlyCredits: 100,
 	})
 	require.NoError(t, err)
 
@@ -502,8 +514,10 @@ func TestSetInferenceKeyMonthlyLimitSchedulesDurableAdminOperation(t *testing.T)
 	t.Parallel()
 	ctx, svc, db := newTestAdminService(t)
 	seedOrg(t, ctx, db, orgFixture{id: "org_limit", name: "Inference Limit", slug: "inference-limit"})
-	_, err := orrepo.New(db).CreateOpenRouterAPIKey(ctx, orrepo.CreateOpenRouterAPIKeyParams{
-		OrganizationID: "org_limit", KeyType: "internal", KeyEncrypted: pgtype.Text{}, KeyHash: "hash-internal", MonthlyCredits: 50,
+	_, err := orrepo.New(db).CreateOpenRouterPolicyRow(ctx, orrepo.CreateOpenRouterPolicyRowParams{
+		OrganizationID: "org_limit",
+		KeyType:        "internal",
+		MonthlyCredits: 50,
 	})
 	require.NoError(t, err)
 	scheduler := &fakeOpenRouterSpendCapScheduler{effectiveLimit: 274}
@@ -531,8 +545,10 @@ func TestSetInferenceKeyMonthlyLimitReportsSchedulerFailure(t *testing.T) {
 	t.Parallel()
 	ctx, svc, db := newTestAdminService(t)
 	seedOrg(t, ctx, db, orgFixture{id: "org_limit_failure", name: "Inference Limit Failure", slug: "inference-limit-failure"})
-	_, err := orrepo.New(db).CreateOpenRouterAPIKey(ctx, orrepo.CreateOpenRouterAPIKeyParams{
-		OrganizationID: "org_limit_failure", KeyType: "chat", KeyEncrypted: pgtype.Text{}, KeyHash: "hash-chat-failure", MonthlyCredits: 50,
+	_, err := orrepo.New(db).CreateOpenRouterPolicyRow(ctx, orrepo.CreateOpenRouterPolicyRowParams{
+		OrganizationID: "org_limit_failure",
+		KeyType:        "chat",
+		MonthlyCredits: 50,
 	})
 	require.NoError(t, err)
 	svc.openRouterSpendCap = &fakeOpenRouterSpendCapScheduler{err: errors.New("workflow failed")}
@@ -582,8 +598,10 @@ func TestSetInferenceKeyMonthlyLimitRejectsAbsentAndDisabledKeys(t *testing.T) {
 	requireOopsCode(t, err, oops.CodeNotFound)
 	require.Empty(t, scheduler.operationID)
 
-	_, err = orrepo.New(db).CreateOpenRouterAPIKey(ctx, orrepo.CreateOpenRouterAPIKeyParams{
-		OrganizationID: "org_limit_reject", KeyType: "internal", KeyEncrypted: pgtype.Text{}, KeyHash: "hash-disabled", MonthlyCredits: 50,
+	_, err = orrepo.New(db).CreateOpenRouterPolicyRow(ctx, orrepo.CreateOpenRouterPolicyRowParams{
+		OrganizationID: "org_limit_reject",
+		KeyType:        "internal",
+		MonthlyCredits: 50,
 	})
 	require.NoError(t, err)
 	require.NoError(t, orrepo.New(db).DisableOpenRouterAPIKey(ctx, orrepo.DisableOpenRouterAPIKeyParams{OrganizationID: "org_limit_reject", KeyType: "internal"}))
@@ -606,8 +624,10 @@ func TestGetInferenceSpendHistoryReturnsCompleteMonths(t *testing.T) {
 	firstMonth := currentMonth.AddDate(0, -2, 0)
 	openRouterRepo := orrepo.New(db)
 	for _, keyType := range []string{"chat", "internal"} {
-		_, err := openRouterRepo.CreateOpenRouterAPIKey(ctx, orrepo.CreateOpenRouterAPIKeyParams{
-			OrganizationID: organizationID, KeyType: keyType, KeyEncrypted: pgtype.Text{}, KeyHash: "hash-" + keyType, MonthlyCredits: 100,
+		_, err := openRouterRepo.CreateOpenRouterPolicyRow(ctx, orrepo.CreateOpenRouterPolicyRowParams{
+			OrganizationID: organizationID,
+			KeyType:        keyType,
+			MonthlyCredits: 100,
 		})
 		require.NoError(t, err)
 	}

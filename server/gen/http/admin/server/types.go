@@ -521,6 +521,15 @@ type SetRegistryEntryPublishedRequestBody struct {
 	Published *bool   `form:"published,omitempty" json:"published,omitempty" xml:"published,omitempty"`
 }
 
+// DecideCIMDClientCandidateRequestBody is the type of the "admin" service
+// "decideCIMDClientCandidate" endpoint HTTP request body.
+type DecideCIMDClientCandidateRequestBody struct {
+	ID       *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	Decision *string `form:"decision,omitempty" json:"decision,omitempty" xml:"decision,omitempty"`
+	// Why. Required to dismiss.
+	Reason *string `form:"reason,omitempty" json:"reason,omitempty" xml:"reason,omitempty"`
+}
+
 // SetOrganizationOnboardingStackRequestBody is the type of the "admin" service
 // "setOrganizationOnboardingStack" endpoint HTTP request body.
 type SetOrganizationOnboardingStackRequestBody struct {
@@ -691,6 +700,14 @@ type RunRunnerKeyOrganizationBackfillRequestBody struct {
 	// Limits the run to this organization's runner keys. Omit it to run for every
 	// organization. The result's counts then cover only this organization.
 	OrganizationID *string `form:"organization_id,omitempty" json:"organization_id,omitempty" xml:"organization_id,omitempty"`
+}
+
+// RunRiskResultsPlaintextCleanupRequestBody is the type of the "admin" service
+// "runRiskResultsPlaintextCleanup" endpoint HTTP request body.
+type RunRiskResultsPlaintextCleanupRequestBody struct {
+	// Continues the walk after this finding id. Omit it to start from the
+	// beginning of the table.
+	AfterID *string `form:"after_id,omitempty" json:"after_id,omitempty" xml:"after_id,omitempty"`
 }
 
 // RedeployProjectRequestBody is the type of the "admin" service
@@ -875,6 +892,27 @@ type FinalizeOrganizationEncryptionRequestBody struct {
 	AcknowledgedUnreadableValues *int64 `form:"acknowledged_unreadable_values,omitempty" json:"acknowledged_unreadable_values,omitempty" xml:"acknowledged_unreadable_values,omitempty"`
 }
 
+// ApplyPluginRepositoryMigrationsRequestBody is the type of the "admin"
+// service "applyPluginRepositoryMigrations" endpoint HTTP request body.
+type ApplyPluginRepositoryMigrationsRequestBody struct {
+	// Repository bindings to verify or apply.
+	Entries []*AdminPluginRepositoryMigrationEntryRequestBody `form:"entries,omitempty" json:"entries,omitempty" xml:"entries,omitempty"`
+	// Verify bindings without recording them.
+	DryRun *bool `form:"dry_run,omitempty" json:"dry_run,omitempty" xml:"dry_run,omitempty"`
+}
+
+// ReprovisionPluginRepositoryRequestBody is the type of the "admin" service
+// "reprovisionPluginRepository" endpoint HTTP request body.
+type ReprovisionPluginRepositoryRequestBody struct {
+	// Project ID.
+	ProjectID *string `form:"project_id,omitempty" json:"project_id,omitempty" xml:"project_id,omitempty"`
+	// Staff reason for reprovisioning.
+	Reason *string `form:"reason,omitempty" json:"reason,omitempty" xml:"reason,omitempty"`
+	// Retire the current binding and replace it. Set to the repository ID the
+	// project is currently bound to; the request is refused unless it matches.
+	ReplaceRepositoryID *string `form:"replace_repository_id,omitempty" json:"replace_repository_id,omitempty" xml:"replace_repository_id,omitempty"`
+}
+
 // GetSessionResponseBody is the type of the "admin" service "getSession"
 // endpoint HTTP response body.
 type GetSessionResponseBody struct {
@@ -903,7 +941,8 @@ type GetOrganizationFeaturesResponseBody struct {
 	// Whether hooks fail open when the Speakeasy control plane is unreachable or
 	// erroring — blocking policies are not enforced for the duration of the outage
 	HooksFailOpenEnabled bool `form:"hooks_fail_open_enabled" json:"hooks_fail_open_enabled" xml:"hooks_fail_open_enabled"`
-	// Whether the organization can supply its own model provider API keys (BYOK)
+	// Deprecated compatibility field for already-open clients; always false.
+	// Customer-supplied model provider keys are retired.
 	CustomModelKeysEnabled bool `form:"custom_model_keys_enabled" json:"custom_model_keys_enabled" xml:"custom_model_keys_enabled"`
 	// Whether the Skills page is enabled for the organization
 	SkillsEnabled bool `form:"skills_enabled" json:"skills_enabled" xml:"skills_enabled"`
@@ -917,12 +956,11 @@ type GetOrganizationFeaturesResponseBody struct {
 	// Whether the organization can manage the external credentials and cloud KMS
 	// keys backing customer-managed encryption
 	CustomerManagedEncryptionKeysEnabled bool `form:"customer_managed_encryption_keys_enabled" json:"customer_managed_encryption_keys_enabled" xml:"customer_managed_encryption_keys_enabled"`
-	// Whether consent screens expose automatic remote-session refresh for the
-	// organization
+	// Deprecated compatibility field for already-open clients; always false.
+	// Automatic connection refresh is always on and has no setting.
 	RemoteSessionAutoRefreshEnabled bool `form:"remote_session_auto_refresh_enabled" json:"remote_session_auto_refresh_enabled" xml:"remote_session_auto_refresh_enabled"`
-	// Whether automatic remote-session refresh is enforced as the organization
-	// default: forced on for every user, shown locked on consent screens, and
-	// applied by the keepalive regardless of per-session preference
+	// Deprecated compatibility field for already-open clients; always true.
+	// Automatic connection refresh is always on and has no setting.
 	RemoteSessionAutoRefreshEnforcedEnabled bool `form:"remote_session_auto_refresh_enforced_enabled" json:"remote_session_auto_refresh_enforced_enabled" xml:"remote_session_auto_refresh_enforced_enabled"`
 	// Whether agent session portability is enabled for the organization: session
 	// sharing links, move reporting with lineage, and picker title enrichment via
@@ -977,7 +1015,8 @@ type SetOrganizationFeatureResponseBody struct {
 	// Whether hooks fail open when the Speakeasy control plane is unreachable or
 	// erroring — blocking policies are not enforced for the duration of the outage
 	HooksFailOpenEnabled bool `form:"hooks_fail_open_enabled" json:"hooks_fail_open_enabled" xml:"hooks_fail_open_enabled"`
-	// Whether the organization can supply its own model provider API keys (BYOK)
+	// Deprecated compatibility field for already-open clients; always false.
+	// Customer-supplied model provider keys are retired.
 	CustomModelKeysEnabled bool `form:"custom_model_keys_enabled" json:"custom_model_keys_enabled" xml:"custom_model_keys_enabled"`
 	// Whether the Skills page is enabled for the organization
 	SkillsEnabled bool `form:"skills_enabled" json:"skills_enabled" xml:"skills_enabled"`
@@ -991,12 +1030,11 @@ type SetOrganizationFeatureResponseBody struct {
 	// Whether the organization can manage the external credentials and cloud KMS
 	// keys backing customer-managed encryption
 	CustomerManagedEncryptionKeysEnabled bool `form:"customer_managed_encryption_keys_enabled" json:"customer_managed_encryption_keys_enabled" xml:"customer_managed_encryption_keys_enabled"`
-	// Whether consent screens expose automatic remote-session refresh for the
-	// organization
+	// Deprecated compatibility field for already-open clients; always false.
+	// Automatic connection refresh is always on and has no setting.
 	RemoteSessionAutoRefreshEnabled bool `form:"remote_session_auto_refresh_enabled" json:"remote_session_auto_refresh_enabled" xml:"remote_session_auto_refresh_enabled"`
-	// Whether automatic remote-session refresh is enforced as the organization
-	// default: forced on for every user, shown locked on consent screens, and
-	// applied by the keepalive regardless of per-session preference
+	// Deprecated compatibility field for already-open clients; always true.
+	// Automatic connection refresh is always on and has no setting.
 	RemoteSessionAutoRefreshEnforcedEnabled bool `form:"remote_session_auto_refresh_enforced_enabled" json:"remote_session_auto_refresh_enforced_enabled" xml:"remote_session_auto_refresh_enforced_enabled"`
 	// Whether agent session portability is enabled for the organization: session
 	// sharing links, move reporting with lineage, and picker title enrichment via
@@ -2905,6 +2943,85 @@ type SetRegistryEntryPublishedResponseBody struct {
 	Issues    []*AdminRegistryIssueResponseBody `form:"issues" json:"issues" xml:"issues"`
 }
 
+// ListAIProductsResponseBody is the type of the "admin" service
+// "listAIProducts" endpoint HTTP response body.
+type ListAIProductsResponseBody struct {
+	// Live products first, then by name.
+	Products []*AdminAIProductSummaryResponseBody `form:"products" json:"products" xml:"products"`
+	// Whether more products matched than the list returns.
+	Truncated bool `form:"truncated" json:"truncated" xml:"truncated"`
+}
+
+// GetAIProductResponseBody is the type of the "admin" service "getAIProduct"
+// endpoint HTTP response body.
+type GetAIProductResponseBody struct {
+	ID          string  `form:"id" json:"id" xml:"id"`
+	DisplayName string  `form:"display_name" json:"display_name" xml:"display_name"`
+	Category    *string `form:"category,omitempty" json:"category,omitempty" xml:"category,omitempty"`
+	VendorKey   string  `form:"vendor_key" json:"vendor_key" xml:"vendor_key"`
+	// macOS bundle identifiers.
+	BundleIds []string `form:"bundle_ids" json:"bundle_ids" xml:"bundle_ids"`
+	// Command names resolved on the device PATH.
+	Binaries []string `form:"binaries" json:"binaries" xml:"binaries"`
+	// Directories whose existence marks the product installed.
+	ConfigDirs []string `form:"config_dirs" json:"config_dirs" xml:"config_dirs"`
+	// Process names checked for the running signal.
+	ProcessNames []string `form:"process_names" json:"process_names" xml:"process_names"`
+	// Info.plist key read for the version. Absent means CFBundleShortVersionString.
+	VersionPlistKey *string `form:"version_plist_key,omitempty" json:"version_plist_key,omitempty" xml:"version_plist_key,omitempty"`
+	// Names the product reports at MCP initialize. Self-reported, attribution only.
+	ClientInfoNames []string `form:"client_info_names" json:"client_info_names" xml:"client_info_names"`
+	CreatedBy       *string  `form:"created_by,omitempty" json:"created_by,omitempty" xml:"created_by,omitempty"`
+	UpdatedBy       *string  `form:"updated_by,omitempty" json:"updated_by,omitempty" xml:"updated_by,omitempty"`
+	Deleted         bool     `form:"deleted" json:"deleted" xml:"deleted"`
+	CreatedAt       string   `form:"created_at" json:"created_at" xml:"created_at"`
+	UpdatedAt       string   `form:"updated_at" json:"updated_at" xml:"updated_at"`
+	// How many organizations block the product. A count only, never which ones.
+	BlockedOrganizationCount int `form:"blocked_organization_count" json:"blocked_organization_count" xml:"blocked_organization_count"`
+	// Every document, deleted ones included.
+	Documents []*AdminAIProductDocumentResponseBody `form:"documents" json:"documents" xml:"documents"`
+}
+
+// ListCIMDClientCandidatesResponseBody is the type of the "admin" service
+// "listCIMDClientCandidates" endpoint HTTP response body.
+type ListCIMDClientCandidatesResponseBody struct {
+	Candidates []*AdminCIMDClientCandidateResponseBody `form:"candidates" json:"candidates" xml:"candidates"`
+	// Whether more candidates matched than the list returns.
+	Truncated bool `form:"truncated" json:"truncated" xml:"truncated"`
+}
+
+// GetCIMDClientCandidateResponseBody is the type of the "admin" service
+// "getCIMDClientCandidate" endpoint HTTP response body.
+type GetCIMDClientCandidateResponseBody struct {
+	Candidate *AdminCIMDClientCandidateResponseBody `form:"candidate" json:"candidate" xml:"candidate"`
+	// Staff note recorded with the decision.
+	Reason *string `form:"reason,omitempty" json:"reason,omitempty" xml:"reason,omitempty"`
+	// Staff subject who decided. Absent while pending.
+	ReviewedBy *string `form:"reviewed_by,omitempty" json:"reviewed_by,omitempty" xml:"reviewed_by,omitempty"`
+	// Catalog document created on approval.
+	DocumentID *string `form:"document_id,omitempty" json:"document_id,omitempty" xml:"document_id,omitempty"`
+	// Most recent first.
+	Sightings []*AdminCIMDClientCandidateSightingResponseBody `form:"sightings" json:"sightings" xml:"sightings"`
+	// Whether more issuers saw the client than the list returns.
+	SightingsTruncated bool `form:"sightings_truncated" json:"sightings_truncated" xml:"sightings_truncated"`
+}
+
+// DecideCIMDClientCandidateResponseBody is the type of the "admin" service
+// "decideCIMDClientCandidate" endpoint HTTP response body.
+type DecideCIMDClientCandidateResponseBody struct {
+	Candidate *AdminCIMDClientCandidateResponseBody `form:"candidate" json:"candidate" xml:"candidate"`
+	// Staff note recorded with the decision.
+	Reason *string `form:"reason,omitempty" json:"reason,omitempty" xml:"reason,omitempty"`
+	// Staff subject who decided. Absent while pending.
+	ReviewedBy *string `form:"reviewed_by,omitempty" json:"reviewed_by,omitempty" xml:"reviewed_by,omitempty"`
+	// Catalog document created on approval.
+	DocumentID *string `form:"document_id,omitempty" json:"document_id,omitempty" xml:"document_id,omitempty"`
+	// Most recent first.
+	Sightings []*AdminCIMDClientCandidateSightingResponseBody `form:"sightings" json:"sightings" xml:"sightings"`
+	// Whether more issuers saw the client than the list returns.
+	SightingsTruncated bool `form:"sightings_truncated" json:"sightings_truncated" xml:"sightings_truncated"`
+}
+
 // ListOnboardingStepsResponseBody is the type of the "admin" service
 // "listOnboardingSteps" endpoint HTTP response body.
 type ListOnboardingStepsResponseBody struct {
@@ -3466,6 +3583,31 @@ type RunRunnerKeyOrganizationBackfillResponseBody struct {
 	// Runner keys without an organization whose project is gone or whose project's
 	// organization has no metadata row. They stay without one.
 	MissingOrganization int64 `form:"missing_organization" json:"missing_organization" xml:"missing_organization"`
+}
+
+// GetRiskResultsPlaintextCleanupResponseBody is the type of the "admin"
+// service "getRiskResultsPlaintextCleanup" endpoint HTTP response body.
+type GetRiskResultsPlaintextCleanupResponseBody struct {
+	// Findings that still have a match or spans value.
+	Plaintext int64 `form:"plaintext" json:"plaintext" xml:"plaintext"`
+	// Shadow MCP findings whose description still names a URL or command, or ends
+	// in a URL-valued server label.
+	ShadowMcpLocations int64 `form:"shadow_mcp_locations" json:"shadow_mcp_locations" xml:"shadow_mcp_locations"`
+	// Personal account and unapproved domain findings whose description still
+	// names an email.
+	AccountEmails int64 `form:"account_emails" json:"account_emails" xml:"account_emails"`
+}
+
+// RunRiskResultsPlaintextCleanupResponseBody is the type of the "admin"
+// service "runRiskResultsPlaintextCleanup" endpoint HTTP response body.
+type RunRiskResultsPlaintextCleanupResponseBody struct {
+	// Findings this call read.
+	Scanned int64 `form:"scanned" json:"scanned" xml:"scanned"`
+	// Findings this call updated.
+	Scrubbed int64 `form:"scrubbed" json:"scrubbed" xml:"scrubbed"`
+	// The finding id to continue after. Absent once the walk reached the end of
+	// the table.
+	NextAfterID *string `form:"next_after_id,omitempty" json:"next_after_id,omitempty" xml:"next_after_id,omitempty"`
 }
 
 // GetProjectRedeployPreviewResponseBody is the type of the "admin" service
@@ -4124,6 +4266,31 @@ type FinalizeOrganizationEncryptionResponseBody struct {
 	// the hourly background run finishes clearing, or an administrator starts a
 	// run.
 	ClearingStarted bool `form:"clearing_started" json:"clearing_started" xml:"clearing_started"`
+}
+
+// ListPluginRepositoryMigrationsResponseBody is the type of the "admin"
+// service "listPluginRepositoryMigrations" endpoint HTTP response body.
+type ListPluginRepositoryMigrationsResponseBody struct {
+	// Projects with a plugin repository, ordered by project ID.
+	Items []*AdminPluginRepositoryMigrationResponseBody `form:"items" json:"items" xml:"items"`
+	// Pass as after for the next page; absent on the last page.
+	NextCursor *string `form:"next_cursor,omitempty" json:"next_cursor,omitempty" xml:"next_cursor,omitempty"`
+}
+
+// ApplyPluginRepositoryMigrationsResponseBody is the type of the "admin"
+// service "applyPluginRepositoryMigrations" endpoint HTTP response body.
+type ApplyPluginRepositoryMigrationsResponseBody struct {
+	// Outcome for each entry, in request order.
+	Items []*AdminPluginRepositoryMigrationOutcomeResponseBody `form:"items" json:"items" xml:"items"`
+}
+
+// ReprovisionPluginRepositoryResponseBody is the type of the "admin" service
+// "reprovisionPluginRepository" endpoint HTTP response body.
+type ReprovisionPluginRepositoryResponseBody struct {
+	// Reprovisioning outcome.
+	Status string `form:"status" json:"status" xml:"status"`
+	// Details of the outcome.
+	Message string `form:"message" json:"message" xml:"message"`
 }
 
 // LoginUnauthorizedResponseBody is the type of the "admin" service "login"
@@ -19032,6 +19199,938 @@ type SetRegistryEntryPublishedGatewayErrorResponseBody struct {
 	Fault bool `form:"fault" json:"fault" xml:"fault"`
 }
 
+// ListAIProductsUnauthorizedResponseBody is the type of the "admin" service
+// "listAIProducts" endpoint HTTP response body for the "unauthorized" error.
+type ListAIProductsUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListAIProductsForbiddenResponseBody is the type of the "admin" service
+// "listAIProducts" endpoint HTTP response body for the "forbidden" error.
+type ListAIProductsForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListAIProductsBadRequestResponseBody is the type of the "admin" service
+// "listAIProducts" endpoint HTTP response body for the "bad_request" error.
+type ListAIProductsBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListAIProductsNotFoundResponseBody is the type of the "admin" service
+// "listAIProducts" endpoint HTTP response body for the "not_found" error.
+type ListAIProductsNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListAIProductsConflictResponseBody is the type of the "admin" service
+// "listAIProducts" endpoint HTTP response body for the "conflict" error.
+type ListAIProductsConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListAIProductsUnsupportedMediaResponseBody is the type of the "admin"
+// service "listAIProducts" endpoint HTTP response body for the
+// "unsupported_media" error.
+type ListAIProductsUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListAIProductsInvalidResponseBody is the type of the "admin" service
+// "listAIProducts" endpoint HTTP response body for the "invalid" error.
+type ListAIProductsInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListAIProductsInvariantViolationResponseBody is the type of the "admin"
+// service "listAIProducts" endpoint HTTP response body for the
+// "invariant_violation" error.
+type ListAIProductsInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListAIProductsUnexpectedResponseBody is the type of the "admin" service
+// "listAIProducts" endpoint HTTP response body for the "unexpected" error.
+type ListAIProductsUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListAIProductsGatewayErrorResponseBody is the type of the "admin" service
+// "listAIProducts" endpoint HTTP response body for the "gateway_error" error.
+type ListAIProductsGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetAIProductUnauthorizedResponseBody is the type of the "admin" service
+// "getAIProduct" endpoint HTTP response body for the "unauthorized" error.
+type GetAIProductUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetAIProductForbiddenResponseBody is the type of the "admin" service
+// "getAIProduct" endpoint HTTP response body for the "forbidden" error.
+type GetAIProductForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetAIProductBadRequestResponseBody is the type of the "admin" service
+// "getAIProduct" endpoint HTTP response body for the "bad_request" error.
+type GetAIProductBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetAIProductNotFoundResponseBody is the type of the "admin" service
+// "getAIProduct" endpoint HTTP response body for the "not_found" error.
+type GetAIProductNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetAIProductConflictResponseBody is the type of the "admin" service
+// "getAIProduct" endpoint HTTP response body for the "conflict" error.
+type GetAIProductConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetAIProductUnsupportedMediaResponseBody is the type of the "admin" service
+// "getAIProduct" endpoint HTTP response body for the "unsupported_media" error.
+type GetAIProductUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetAIProductInvalidResponseBody is the type of the "admin" service
+// "getAIProduct" endpoint HTTP response body for the "invalid" error.
+type GetAIProductInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetAIProductInvariantViolationResponseBody is the type of the "admin"
+// service "getAIProduct" endpoint HTTP response body for the
+// "invariant_violation" error.
+type GetAIProductInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetAIProductUnexpectedResponseBody is the type of the "admin" service
+// "getAIProduct" endpoint HTTP response body for the "unexpected" error.
+type GetAIProductUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetAIProductGatewayErrorResponseBody is the type of the "admin" service
+// "getAIProduct" endpoint HTTP response body for the "gateway_error" error.
+type GetAIProductGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListCIMDClientCandidatesUnauthorizedResponseBody is the type of the "admin"
+// service "listCIMDClientCandidates" endpoint HTTP response body for the
+// "unauthorized" error.
+type ListCIMDClientCandidatesUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListCIMDClientCandidatesForbiddenResponseBody is the type of the "admin"
+// service "listCIMDClientCandidates" endpoint HTTP response body for the
+// "forbidden" error.
+type ListCIMDClientCandidatesForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListCIMDClientCandidatesBadRequestResponseBody is the type of the "admin"
+// service "listCIMDClientCandidates" endpoint HTTP response body for the
+// "bad_request" error.
+type ListCIMDClientCandidatesBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListCIMDClientCandidatesNotFoundResponseBody is the type of the "admin"
+// service "listCIMDClientCandidates" endpoint HTTP response body for the
+// "not_found" error.
+type ListCIMDClientCandidatesNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListCIMDClientCandidatesConflictResponseBody is the type of the "admin"
+// service "listCIMDClientCandidates" endpoint HTTP response body for the
+// "conflict" error.
+type ListCIMDClientCandidatesConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListCIMDClientCandidatesUnsupportedMediaResponseBody is the type of the
+// "admin" service "listCIMDClientCandidates" endpoint HTTP response body for
+// the "unsupported_media" error.
+type ListCIMDClientCandidatesUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListCIMDClientCandidatesInvalidResponseBody is the type of the "admin"
+// service "listCIMDClientCandidates" endpoint HTTP response body for the
+// "invalid" error.
+type ListCIMDClientCandidatesInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListCIMDClientCandidatesInvariantViolationResponseBody is the type of the
+// "admin" service "listCIMDClientCandidates" endpoint HTTP response body for
+// the "invariant_violation" error.
+type ListCIMDClientCandidatesInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListCIMDClientCandidatesUnexpectedResponseBody is the type of the "admin"
+// service "listCIMDClientCandidates" endpoint HTTP response body for the
+// "unexpected" error.
+type ListCIMDClientCandidatesUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListCIMDClientCandidatesGatewayErrorResponseBody is the type of the "admin"
+// service "listCIMDClientCandidates" endpoint HTTP response body for the
+// "gateway_error" error.
+type ListCIMDClientCandidatesGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetCIMDClientCandidateUnauthorizedResponseBody is the type of the "admin"
+// service "getCIMDClientCandidate" endpoint HTTP response body for the
+// "unauthorized" error.
+type GetCIMDClientCandidateUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetCIMDClientCandidateForbiddenResponseBody is the type of the "admin"
+// service "getCIMDClientCandidate" endpoint HTTP response body for the
+// "forbidden" error.
+type GetCIMDClientCandidateForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetCIMDClientCandidateBadRequestResponseBody is the type of the "admin"
+// service "getCIMDClientCandidate" endpoint HTTP response body for the
+// "bad_request" error.
+type GetCIMDClientCandidateBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetCIMDClientCandidateNotFoundResponseBody is the type of the "admin"
+// service "getCIMDClientCandidate" endpoint HTTP response body for the
+// "not_found" error.
+type GetCIMDClientCandidateNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetCIMDClientCandidateConflictResponseBody is the type of the "admin"
+// service "getCIMDClientCandidate" endpoint HTTP response body for the
+// "conflict" error.
+type GetCIMDClientCandidateConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetCIMDClientCandidateUnsupportedMediaResponseBody is the type of the
+// "admin" service "getCIMDClientCandidate" endpoint HTTP response body for the
+// "unsupported_media" error.
+type GetCIMDClientCandidateUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetCIMDClientCandidateInvalidResponseBody is the type of the "admin" service
+// "getCIMDClientCandidate" endpoint HTTP response body for the "invalid" error.
+type GetCIMDClientCandidateInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetCIMDClientCandidateInvariantViolationResponseBody is the type of the
+// "admin" service "getCIMDClientCandidate" endpoint HTTP response body for the
+// "invariant_violation" error.
+type GetCIMDClientCandidateInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetCIMDClientCandidateUnexpectedResponseBody is the type of the "admin"
+// service "getCIMDClientCandidate" endpoint HTTP response body for the
+// "unexpected" error.
+type GetCIMDClientCandidateUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetCIMDClientCandidateGatewayErrorResponseBody is the type of the "admin"
+// service "getCIMDClientCandidate" endpoint HTTP response body for the
+// "gateway_error" error.
+type GetCIMDClientCandidateGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DecideCIMDClientCandidateUnauthorizedResponseBody is the type of the "admin"
+// service "decideCIMDClientCandidate" endpoint HTTP response body for the
+// "unauthorized" error.
+type DecideCIMDClientCandidateUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DecideCIMDClientCandidateForbiddenResponseBody is the type of the "admin"
+// service "decideCIMDClientCandidate" endpoint HTTP response body for the
+// "forbidden" error.
+type DecideCIMDClientCandidateForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DecideCIMDClientCandidateBadRequestResponseBody is the type of the "admin"
+// service "decideCIMDClientCandidate" endpoint HTTP response body for the
+// "bad_request" error.
+type DecideCIMDClientCandidateBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DecideCIMDClientCandidateNotFoundResponseBody is the type of the "admin"
+// service "decideCIMDClientCandidate" endpoint HTTP response body for the
+// "not_found" error.
+type DecideCIMDClientCandidateNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DecideCIMDClientCandidateConflictResponseBody is the type of the "admin"
+// service "decideCIMDClientCandidate" endpoint HTTP response body for the
+// "conflict" error.
+type DecideCIMDClientCandidateConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DecideCIMDClientCandidateUnsupportedMediaResponseBody is the type of the
+// "admin" service "decideCIMDClientCandidate" endpoint HTTP response body for
+// the "unsupported_media" error.
+type DecideCIMDClientCandidateUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DecideCIMDClientCandidateInvalidResponseBody is the type of the "admin"
+// service "decideCIMDClientCandidate" endpoint HTTP response body for the
+// "invalid" error.
+type DecideCIMDClientCandidateInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DecideCIMDClientCandidateInvariantViolationResponseBody is the type of the
+// "admin" service "decideCIMDClientCandidate" endpoint HTTP response body for
+// the "invariant_violation" error.
+type DecideCIMDClientCandidateInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DecideCIMDClientCandidateUnexpectedResponseBody is the type of the "admin"
+// service "decideCIMDClientCandidate" endpoint HTTP response body for the
+// "unexpected" error.
+type DecideCIMDClientCandidateUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DecideCIMDClientCandidateGatewayErrorResponseBody is the type of the "admin"
+// service "decideCIMDClientCandidate" endpoint HTTP response body for the
+// "gateway_error" error.
+type DecideCIMDClientCandidateGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
 // ListOnboardingStepsUnauthorizedResponseBody is the type of the "admin"
 // service "listOnboardingSteps" endpoint HTTP response body for the
 // "unauthorized" error.
@@ -25497,6 +26596,386 @@ type RunRunnerKeyOrganizationBackfillUnexpectedResponseBody struct {
 // "admin" service "runRunnerKeyOrganizationBackfill" endpoint HTTP response
 // body for the "gateway_error" error.
 type RunRunnerKeyOrganizationBackfillGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetRiskResultsPlaintextCleanupUnauthorizedResponseBody is the type of the
+// "admin" service "getRiskResultsPlaintextCleanup" endpoint HTTP response body
+// for the "unauthorized" error.
+type GetRiskResultsPlaintextCleanupUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetRiskResultsPlaintextCleanupForbiddenResponseBody is the type of the
+// "admin" service "getRiskResultsPlaintextCleanup" endpoint HTTP response body
+// for the "forbidden" error.
+type GetRiskResultsPlaintextCleanupForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetRiskResultsPlaintextCleanupBadRequestResponseBody is the type of the
+// "admin" service "getRiskResultsPlaintextCleanup" endpoint HTTP response body
+// for the "bad_request" error.
+type GetRiskResultsPlaintextCleanupBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetRiskResultsPlaintextCleanupNotFoundResponseBody is the type of the
+// "admin" service "getRiskResultsPlaintextCleanup" endpoint HTTP response body
+// for the "not_found" error.
+type GetRiskResultsPlaintextCleanupNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetRiskResultsPlaintextCleanupConflictResponseBody is the type of the
+// "admin" service "getRiskResultsPlaintextCleanup" endpoint HTTP response body
+// for the "conflict" error.
+type GetRiskResultsPlaintextCleanupConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetRiskResultsPlaintextCleanupUnsupportedMediaResponseBody is the type of
+// the "admin" service "getRiskResultsPlaintextCleanup" endpoint HTTP response
+// body for the "unsupported_media" error.
+type GetRiskResultsPlaintextCleanupUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetRiskResultsPlaintextCleanupInvalidResponseBody is the type of the "admin"
+// service "getRiskResultsPlaintextCleanup" endpoint HTTP response body for the
+// "invalid" error.
+type GetRiskResultsPlaintextCleanupInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetRiskResultsPlaintextCleanupInvariantViolationResponseBody is the type of
+// the "admin" service "getRiskResultsPlaintextCleanup" endpoint HTTP response
+// body for the "invariant_violation" error.
+type GetRiskResultsPlaintextCleanupInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetRiskResultsPlaintextCleanupUnexpectedResponseBody is the type of the
+// "admin" service "getRiskResultsPlaintextCleanup" endpoint HTTP response body
+// for the "unexpected" error.
+type GetRiskResultsPlaintextCleanupUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetRiskResultsPlaintextCleanupGatewayErrorResponseBody is the type of the
+// "admin" service "getRiskResultsPlaintextCleanup" endpoint HTTP response body
+// for the "gateway_error" error.
+type GetRiskResultsPlaintextCleanupGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RunRiskResultsPlaintextCleanupUnauthorizedResponseBody is the type of the
+// "admin" service "runRiskResultsPlaintextCleanup" endpoint HTTP response body
+// for the "unauthorized" error.
+type RunRiskResultsPlaintextCleanupUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RunRiskResultsPlaintextCleanupForbiddenResponseBody is the type of the
+// "admin" service "runRiskResultsPlaintextCleanup" endpoint HTTP response body
+// for the "forbidden" error.
+type RunRiskResultsPlaintextCleanupForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RunRiskResultsPlaintextCleanupBadRequestResponseBody is the type of the
+// "admin" service "runRiskResultsPlaintextCleanup" endpoint HTTP response body
+// for the "bad_request" error.
+type RunRiskResultsPlaintextCleanupBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RunRiskResultsPlaintextCleanupNotFoundResponseBody is the type of the
+// "admin" service "runRiskResultsPlaintextCleanup" endpoint HTTP response body
+// for the "not_found" error.
+type RunRiskResultsPlaintextCleanupNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RunRiskResultsPlaintextCleanupConflictResponseBody is the type of the
+// "admin" service "runRiskResultsPlaintextCleanup" endpoint HTTP response body
+// for the "conflict" error.
+type RunRiskResultsPlaintextCleanupConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RunRiskResultsPlaintextCleanupUnsupportedMediaResponseBody is the type of
+// the "admin" service "runRiskResultsPlaintextCleanup" endpoint HTTP response
+// body for the "unsupported_media" error.
+type RunRiskResultsPlaintextCleanupUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RunRiskResultsPlaintextCleanupInvalidResponseBody is the type of the "admin"
+// service "runRiskResultsPlaintextCleanup" endpoint HTTP response body for the
+// "invalid" error.
+type RunRiskResultsPlaintextCleanupInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RunRiskResultsPlaintextCleanupInvariantViolationResponseBody is the type of
+// the "admin" service "runRiskResultsPlaintextCleanup" endpoint HTTP response
+// body for the "invariant_violation" error.
+type RunRiskResultsPlaintextCleanupInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RunRiskResultsPlaintextCleanupUnexpectedResponseBody is the type of the
+// "admin" service "runRiskResultsPlaintextCleanup" endpoint HTTP response body
+// for the "unexpected" error.
+type RunRiskResultsPlaintextCleanupUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RunRiskResultsPlaintextCleanupGatewayErrorResponseBody is the type of the
+// "admin" service "runRiskResultsPlaintextCleanup" endpoint HTTP response body
+// for the "gateway_error" error.
+type RunRiskResultsPlaintextCleanupGatewayErrorResponseBody struct {
 	// Name is the name of this class of errors.
 	Name string `form:"name" json:"name" xml:"name"`
 	// ID is a unique identifier for this particular occurrence of the problem.
@@ -32247,6 +33726,652 @@ type FinalizeOrganizationEncryptionGatewayErrorResponseBody struct {
 	Fault bool `form:"fault" json:"fault" xml:"fault"`
 }
 
+// ListPluginRepositoryMigrationsUnavailableResponseBody is the type of the
+// "admin" service "listPluginRepositoryMigrations" endpoint HTTP response body
+// for the "unavailable" error.
+type ListPluginRepositoryMigrationsUnavailableResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListPluginRepositoryMigrationsUnauthorizedResponseBody is the type of the
+// "admin" service "listPluginRepositoryMigrations" endpoint HTTP response body
+// for the "unauthorized" error.
+type ListPluginRepositoryMigrationsUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListPluginRepositoryMigrationsForbiddenResponseBody is the type of the
+// "admin" service "listPluginRepositoryMigrations" endpoint HTTP response body
+// for the "forbidden" error.
+type ListPluginRepositoryMigrationsForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListPluginRepositoryMigrationsBadRequestResponseBody is the type of the
+// "admin" service "listPluginRepositoryMigrations" endpoint HTTP response body
+// for the "bad_request" error.
+type ListPluginRepositoryMigrationsBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListPluginRepositoryMigrationsNotFoundResponseBody is the type of the
+// "admin" service "listPluginRepositoryMigrations" endpoint HTTP response body
+// for the "not_found" error.
+type ListPluginRepositoryMigrationsNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListPluginRepositoryMigrationsConflictResponseBody is the type of the
+// "admin" service "listPluginRepositoryMigrations" endpoint HTTP response body
+// for the "conflict" error.
+type ListPluginRepositoryMigrationsConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListPluginRepositoryMigrationsUnsupportedMediaResponseBody is the type of
+// the "admin" service "listPluginRepositoryMigrations" endpoint HTTP response
+// body for the "unsupported_media" error.
+type ListPluginRepositoryMigrationsUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListPluginRepositoryMigrationsInvalidResponseBody is the type of the "admin"
+// service "listPluginRepositoryMigrations" endpoint HTTP response body for the
+// "invalid" error.
+type ListPluginRepositoryMigrationsInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListPluginRepositoryMigrationsInvariantViolationResponseBody is the type of
+// the "admin" service "listPluginRepositoryMigrations" endpoint HTTP response
+// body for the "invariant_violation" error.
+type ListPluginRepositoryMigrationsInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListPluginRepositoryMigrationsUnexpectedResponseBody is the type of the
+// "admin" service "listPluginRepositoryMigrations" endpoint HTTP response body
+// for the "unexpected" error.
+type ListPluginRepositoryMigrationsUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListPluginRepositoryMigrationsGatewayErrorResponseBody is the type of the
+// "admin" service "listPluginRepositoryMigrations" endpoint HTTP response body
+// for the "gateway_error" error.
+type ListPluginRepositoryMigrationsGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ApplyPluginRepositoryMigrationsUnavailableResponseBody is the type of the
+// "admin" service "applyPluginRepositoryMigrations" endpoint HTTP response
+// body for the "unavailable" error.
+type ApplyPluginRepositoryMigrationsUnavailableResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ApplyPluginRepositoryMigrationsUnauthorizedResponseBody is the type of the
+// "admin" service "applyPluginRepositoryMigrations" endpoint HTTP response
+// body for the "unauthorized" error.
+type ApplyPluginRepositoryMigrationsUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ApplyPluginRepositoryMigrationsForbiddenResponseBody is the type of the
+// "admin" service "applyPluginRepositoryMigrations" endpoint HTTP response
+// body for the "forbidden" error.
+type ApplyPluginRepositoryMigrationsForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ApplyPluginRepositoryMigrationsBadRequestResponseBody is the type of the
+// "admin" service "applyPluginRepositoryMigrations" endpoint HTTP response
+// body for the "bad_request" error.
+type ApplyPluginRepositoryMigrationsBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ApplyPluginRepositoryMigrationsNotFoundResponseBody is the type of the
+// "admin" service "applyPluginRepositoryMigrations" endpoint HTTP response
+// body for the "not_found" error.
+type ApplyPluginRepositoryMigrationsNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ApplyPluginRepositoryMigrationsConflictResponseBody is the type of the
+// "admin" service "applyPluginRepositoryMigrations" endpoint HTTP response
+// body for the "conflict" error.
+type ApplyPluginRepositoryMigrationsConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ApplyPluginRepositoryMigrationsUnsupportedMediaResponseBody is the type of
+// the "admin" service "applyPluginRepositoryMigrations" endpoint HTTP response
+// body for the "unsupported_media" error.
+type ApplyPluginRepositoryMigrationsUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ApplyPluginRepositoryMigrationsInvalidResponseBody is the type of the
+// "admin" service "applyPluginRepositoryMigrations" endpoint HTTP response
+// body for the "invalid" error.
+type ApplyPluginRepositoryMigrationsInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ApplyPluginRepositoryMigrationsInvariantViolationResponseBody is the type of
+// the "admin" service "applyPluginRepositoryMigrations" endpoint HTTP response
+// body for the "invariant_violation" error.
+type ApplyPluginRepositoryMigrationsInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ApplyPluginRepositoryMigrationsUnexpectedResponseBody is the type of the
+// "admin" service "applyPluginRepositoryMigrations" endpoint HTTP response
+// body for the "unexpected" error.
+type ApplyPluginRepositoryMigrationsUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ApplyPluginRepositoryMigrationsGatewayErrorResponseBody is the type of the
+// "admin" service "applyPluginRepositoryMigrations" endpoint HTTP response
+// body for the "gateway_error" error.
+type ApplyPluginRepositoryMigrationsGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ReprovisionPluginRepositoryUnavailableResponseBody is the type of the
+// "admin" service "reprovisionPluginRepository" endpoint HTTP response body
+// for the "unavailable" error.
+type ReprovisionPluginRepositoryUnavailableResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ReprovisionPluginRepositoryFailedPreconditionResponseBody is the type of the
+// "admin" service "reprovisionPluginRepository" endpoint HTTP response body
+// for the "failed_precondition" error.
+type ReprovisionPluginRepositoryFailedPreconditionResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ReprovisionPluginRepositoryUnauthorizedResponseBody is the type of the
+// "admin" service "reprovisionPluginRepository" endpoint HTTP response body
+// for the "unauthorized" error.
+type ReprovisionPluginRepositoryUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ReprovisionPluginRepositoryForbiddenResponseBody is the type of the "admin"
+// service "reprovisionPluginRepository" endpoint HTTP response body for the
+// "forbidden" error.
+type ReprovisionPluginRepositoryForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ReprovisionPluginRepositoryBadRequestResponseBody is the type of the "admin"
+// service "reprovisionPluginRepository" endpoint HTTP response body for the
+// "bad_request" error.
+type ReprovisionPluginRepositoryBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ReprovisionPluginRepositoryNotFoundResponseBody is the type of the "admin"
+// service "reprovisionPluginRepository" endpoint HTTP response body for the
+// "not_found" error.
+type ReprovisionPluginRepositoryNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ReprovisionPluginRepositoryConflictResponseBody is the type of the "admin"
+// service "reprovisionPluginRepository" endpoint HTTP response body for the
+// "conflict" error.
+type ReprovisionPluginRepositoryConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ReprovisionPluginRepositoryUnsupportedMediaResponseBody is the type of the
+// "admin" service "reprovisionPluginRepository" endpoint HTTP response body
+// for the "unsupported_media" error.
+type ReprovisionPluginRepositoryUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ReprovisionPluginRepositoryInvalidResponseBody is the type of the "admin"
+// service "reprovisionPluginRepository" endpoint HTTP response body for the
+// "invalid" error.
+type ReprovisionPluginRepositoryInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ReprovisionPluginRepositoryInvariantViolationResponseBody is the type of the
+// "admin" service "reprovisionPluginRepository" endpoint HTTP response body
+// for the "invariant_violation" error.
+type ReprovisionPluginRepositoryInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ReprovisionPluginRepositoryUnexpectedResponseBody is the type of the "admin"
+// service "reprovisionPluginRepository" endpoint HTTP response body for the
+// "unexpected" error.
+type ReprovisionPluginRepositoryUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ReprovisionPluginRepositoryGatewayErrorResponseBody is the type of the
+// "admin" service "reprovisionPluginRepository" endpoint HTTP response body
+// for the "gateway_error" error.
+type ReprovisionPluginRepositoryGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
 // AdminTrialCardSharingOrganizationResponseBody is used to define fields on
 // response body types.
 type AdminTrialCardSharingOrganizationResponseBody struct {
@@ -32939,6 +35064,12 @@ type AdminMcpServerHealthUserSessionIssuerResponseBody struct {
 	AttachmentScope string `form:"attachment_scope" json:"attachment_scope" xml:"attachment_scope"`
 	// The stored CIMD admission mode. Absent when unset, which admits as open.
 	ClientIDMetadataAdmissionMode *string `form:"client_id_metadata_admission_mode,omitempty" json:"client_id_metadata_admission_mode,omitempty" xml:"client_id_metadata_admission_mode,omitempty"`
+	// The effective Dynamic Client Registration admission mode. enabled when
+	// unset, and when the stored value is unrecognized.
+	DynamicClientRegistrationAdmissionMode string `form:"dynamic_client_registration_admission_mode" json:"dynamic_client_registration_admission_mode" xml:"dynamic_client_registration_admission_mode"`
+	// Whether the stored Dynamic Client Registration admission mode is a value
+	// Speakeasy does not recognize. Registration then stays enabled.
+	DynamicClientRegistrationAdmissionModeUnrecognized bool `form:"dynamic_client_registration_admission_mode_unrecognized" json:"dynamic_client_registration_admission_mode_unrecognized" xml:"dynamic_client_registration_admission_mode_unrecognized"`
 	// Whether the issuer announces the authentication host as its origin.
 	UseAuthenticationHost bool `form:"use_authentication_host" json:"use_authentication_host" xml:"use_authentication_host"`
 	// Which OAuth authorization server the issuer's MCP servers point clients to:
@@ -33398,6 +35529,81 @@ type AdminRegistrySummaryResponseBody struct {
 type AdminRegistryIssueResponseBody struct {
 	Path    string `form:"path" json:"path" xml:"path"`
 	Message string `form:"message" json:"message" xml:"message"`
+}
+
+// AdminAIProductSummaryResponseBody is used to define fields on response body
+// types.
+type AdminAIProductSummaryResponseBody struct {
+	// Stable product identifier, e.g. claude-code.
+	ID          string `form:"id" json:"id" xml:"id"`
+	DisplayName string `form:"display_name" json:"display_name" xml:"display_name"`
+	// harness, assistant or local_model. Absent for a product known only as an
+	// OAuth client.
+	Category *string `form:"category,omitempty" json:"category,omitempty" xml:"category,omitempty"`
+	// Groups the products a vendor ships.
+	VendorKey string `form:"vendor_key" json:"vendor_key" xml:"vendor_key"`
+	// Documents not deleted, enabled or not.
+	DocumentCount int    `form:"document_count" json:"document_count" xml:"document_count"`
+	Deleted       bool   `form:"deleted" json:"deleted" xml:"deleted"`
+	UpdatedAt     string `form:"updated_at" json:"updated_at" xml:"updated_at"`
+}
+
+// AdminAIProductDocumentResponseBody is used to define fields on response body
+// types.
+type AdminAIProductDocumentResponseBody struct {
+	ID string `form:"id" json:"id" xml:"id"`
+	// The client_id, or a pattern where * stands for one path segment.
+	URL         string `form:"url" json:"url" xml:"url"`
+	DisplayName string `form:"display_name" json:"display_name" xml:"display_name"`
+	Enabled     bool   `form:"enabled" json:"enabled" xml:"enabled"`
+	IsPattern   bool   `form:"is_pattern" json:"is_pattern" xml:"is_pattern"`
+	// When the live document was last checked. Absent if never.
+	VerifiedAt *string `form:"verified_at,omitempty" json:"verified_at,omitempty" xml:"verified_at,omitempty"`
+	// Reason code from the last check. Absent when it passed or never ran.
+	VerificationError *string `form:"verification_error,omitempty" json:"verification_error,omitempty" xml:"verification_error,omitempty"`
+	// Staff subject who created the row. Absent for seeded rows.
+	CreatedBy *string `form:"created_by,omitempty" json:"created_by,omitempty" xml:"created_by,omitempty"`
+	// Staff subject who last changed the row. Absent for seeded rows.
+	UpdatedBy *string `form:"updated_by,omitempty" json:"updated_by,omitempty" xml:"updated_by,omitempty"`
+	Deleted   bool    `form:"deleted" json:"deleted" xml:"deleted"`
+	CreatedAt string  `form:"created_at" json:"created_at" xml:"created_at"`
+	UpdatedAt string  `form:"updated_at" json:"updated_at" xml:"updated_at"`
+}
+
+// AdminCIMDClientCandidateResponseBody is used to define fields on response
+// body types.
+type AdminCIMDClientCandidateResponseBody struct {
+	ID string `form:"id" json:"id" xml:"id"`
+	// The client_id the client presented.
+	URL string `form:"url" json:"url" xml:"url"`
+	// client_name from the fetched document. Absent when the document had none.
+	ClientName *string `form:"client_name,omitempty" json:"client_name,omitempty" xml:"client_name,omitempty"`
+	// A candidate's review state.
+	Status      string `form:"status" json:"status" xml:"status"`
+	FirstSeenAt string `form:"first_seen_at" json:"first_seen_at" xml:"first_seen_at"`
+	LastSeenAt  string `form:"last_seen_at" json:"last_seen_at" xml:"last_seen_at"`
+	// When staff decided. Absent while pending.
+	ReviewedAt *string `form:"reviewed_at,omitempty" json:"reviewed_at,omitempty" xml:"reviewed_at,omitempty"`
+	// Distinct issuers that saw the client and still exist.
+	IssuerCount int `form:"issuer_count" json:"issuer_count" xml:"issuer_count"`
+	// Distinct organizations whose issuers saw the client and still exist.
+	OrganizationCount int `form:"organization_count" json:"organization_count" xml:"organization_count"`
+	// Whether a platform-wide issuer, one with no organization, saw the client and
+	// still exists.
+	PlatformWide bool `form:"platform_wide" json:"platform_wide" xml:"platform_wide"`
+}
+
+// AdminCIMDClientCandidateSightingResponseBody is used to define fields on
+// response body types.
+type AdminCIMDClientCandidateSightingResponseBody struct {
+	UserSessionIssuerID string `form:"user_session_issuer_id" json:"user_session_issuer_id" xml:"user_session_issuer_id"`
+	IssuerSlug          string `form:"issuer_slug" json:"issuer_slug" xml:"issuer_slug"`
+	IssuerDeleted       bool   `form:"issuer_deleted" json:"issuer_deleted" xml:"issuer_deleted"`
+	// Absent for a platform-wide issuer.
+	OrganizationID   *string `form:"organization_id,omitempty" json:"organization_id,omitempty" xml:"organization_id,omitempty"`
+	OrganizationName *string `form:"organization_name,omitempty" json:"organization_name,omitempty" xml:"organization_name,omitempty"`
+	OrganizationSlug *string `form:"organization_slug,omitempty" json:"organization_slug,omitempty" xml:"organization_slug,omitempty"`
+	LastSeenAt       string  `form:"last_seen_at" json:"last_seen_at" xml:"last_seen_at"`
 }
 
 // AdminOnboardingStepResponseBody is used to define fields on response body
@@ -34382,6 +36588,39 @@ type AdminOrganizationEncryptionStateCountResponseBody struct {
 	Organizations int64 `form:"organizations" json:"organizations" xml:"organizations"`
 }
 
+// AdminPluginRepositoryMigrationResponseBody is used to define fields on
+// response body types.
+type AdminPluginRepositoryMigrationResponseBody struct {
+	// Project ID.
+	ProjectID string `form:"project_id" json:"project_id" xml:"project_id"`
+	// Organization that owns the project.
+	OrganizationID string `form:"organization_id" json:"organization_id" xml:"organization_id"`
+	// Project display name.
+	ProjectName string `form:"project_name" json:"project_name" xml:"project_name"`
+	// Project slug.
+	ProjectSlug string `form:"project_slug" json:"project_slug" xml:"project_slug"`
+	// Stored GitHub repository owner.
+	RepoOwner string `form:"repo_owner" json:"repo_owner" xml:"repo_owner"`
+	// Stored GitHub repository name.
+	RepoName string `form:"repo_name" json:"repo_name" xml:"repo_name"`
+	// Whether the project has a trusted repository ID binding.
+	Bound bool `form:"bound" json:"bound" xml:"bound"`
+	// The bound GitHub repository ID as a decimal string. Absent when the project
+	// is unbound.
+	RepositoryID *string `form:"repository_id,omitempty" json:"repository_id,omitempty" xml:"repository_id,omitempty"`
+}
+
+// AdminPluginRepositoryMigrationOutcomeResponseBody is used to define fields
+// on response body types.
+type AdminPluginRepositoryMigrationOutcomeResponseBody struct {
+	// Project ID.
+	ProjectID string `form:"project_id" json:"project_id" xml:"project_id"`
+	// Outcome of verifying or applying the binding.
+	Status string `form:"status" json:"status" xml:"status"`
+	// Details of the outcome.
+	Message string `form:"message" json:"message" xml:"message"`
+}
+
 // SupportDraftRequestBody is used to define fields on request body types.
 type SupportDraftRequestBody struct {
 	Mappings   map[string]*SupportMappingRequestBody         `json:"mappings"`
@@ -34424,6 +36663,25 @@ type AdminMemoryEvalRunConfigRequestBody struct {
 	DigestModel *string `form:"digest_model,omitempty" json:"digest_model,omitempty" xml:"digest_model,omitempty"`
 	// Repeats per answer model and arm.
 	Runs *int `form:"runs,omitempty" json:"runs,omitempty" xml:"runs,omitempty"`
+}
+
+// AdminPluginRepositoryMigrationEntryRequestBody is used to define fields on
+// request body types.
+type AdminPluginRepositoryMigrationEntryRequestBody struct {
+	// Project ID.
+	ProjectID *string `form:"project_id,omitempty" json:"project_id,omitempty" xml:"project_id,omitempty"`
+	// The historically verified GitHub repository ID as a decimal string.
+	RepositoryID *string `form:"repository_id,omitempty" json:"repository_id,omitempty" xml:"repository_id,omitempty"`
+	// Reference to trusted historical evidence that identifies this repository for
+	// the project.
+	Evidence *string `form:"evidence,omitempty" json:"evidence,omitempty" xml:"evidence,omitempty"`
+	// Replace an existing binding. Set to the repository ID the project is
+	// currently bound to; the entry is refused unless it matches. Omit to bind an
+	// unbound project.
+	ReplaceRepositoryID *string `form:"replace_repository_id,omitempty" json:"replace_repository_id,omitempty" xml:"replace_repository_id,omitempty"`
+	// Current name of the repository to verify, under the configured owner. Only
+	// allowed with replace_repository_id; defaults to the recorded name.
+	RepositoryName *string `form:"repository_name,omitempty" json:"repository_name,omitempty" xml:"repository_name,omitempty"`
 }
 
 // NewGetSessionResponseBody builds the HTTP response body from the result of
@@ -36718,6 +38976,174 @@ func NewSetRegistryEntryPublishedResponseBody(res *admin.AdminRegistryEntry) *Se
 	return body
 }
 
+// NewListAIProductsResponseBody builds the HTTP response body from the result
+// of the "listAIProducts" endpoint of the "admin" service.
+func NewListAIProductsResponseBody(res *admin.ListAIProductsResult) *ListAIProductsResponseBody {
+	body := &ListAIProductsResponseBody{
+		Truncated: res.Truncated,
+	}
+	if res.Products != nil {
+		body.Products = make([]*AdminAIProductSummaryResponseBody, len(res.Products))
+		for i, val := range res.Products {
+			if val == nil {
+				body.Products[i] = nil
+				continue
+			}
+			body.Products[i] = marshalAdminAdminAIProductSummaryToAdminAIProductSummaryResponseBody(val)
+		}
+	} else {
+		body.Products = []*AdminAIProductSummaryResponseBody{}
+	}
+	return body
+}
+
+// NewGetAIProductResponseBody builds the HTTP response body from the result of
+// the "getAIProduct" endpoint of the "admin" service.
+func NewGetAIProductResponseBody(res *admin.AdminAIProduct) *GetAIProductResponseBody {
+	body := &GetAIProductResponseBody{
+		ID:                       res.ID,
+		DisplayName:              res.DisplayName,
+		Category:                 res.Category,
+		VendorKey:                res.VendorKey,
+		VersionPlistKey:          res.VersionPlistKey,
+		CreatedBy:                res.CreatedBy,
+		UpdatedBy:                res.UpdatedBy,
+		Deleted:                  res.Deleted,
+		CreatedAt:                res.CreatedAt,
+		UpdatedAt:                res.UpdatedAt,
+		BlockedOrganizationCount: res.BlockedOrganizationCount,
+	}
+	if res.BundleIds != nil {
+		body.BundleIds = make([]string, len(res.BundleIds))
+		for i, val := range res.BundleIds {
+			body.BundleIds[i] = val
+		}
+	} else {
+		body.BundleIds = []string{}
+	}
+	if res.Binaries != nil {
+		body.Binaries = make([]string, len(res.Binaries))
+		for i, val := range res.Binaries {
+			body.Binaries[i] = val
+		}
+	} else {
+		body.Binaries = []string{}
+	}
+	if res.ConfigDirs != nil {
+		body.ConfigDirs = make([]string, len(res.ConfigDirs))
+		for i, val := range res.ConfigDirs {
+			body.ConfigDirs[i] = val
+		}
+	} else {
+		body.ConfigDirs = []string{}
+	}
+	if res.ProcessNames != nil {
+		body.ProcessNames = make([]string, len(res.ProcessNames))
+		for i, val := range res.ProcessNames {
+			body.ProcessNames[i] = val
+		}
+	} else {
+		body.ProcessNames = []string{}
+	}
+	if res.ClientInfoNames != nil {
+		body.ClientInfoNames = make([]string, len(res.ClientInfoNames))
+		for i, val := range res.ClientInfoNames {
+			body.ClientInfoNames[i] = val
+		}
+	} else {
+		body.ClientInfoNames = []string{}
+	}
+	if res.Documents != nil {
+		body.Documents = make([]*AdminAIProductDocumentResponseBody, len(res.Documents))
+		for i, val := range res.Documents {
+			if val == nil {
+				body.Documents[i] = nil
+				continue
+			}
+			body.Documents[i] = marshalAdminAdminAIProductDocumentToAdminAIProductDocumentResponseBody(val)
+		}
+	} else {
+		body.Documents = []*AdminAIProductDocumentResponseBody{}
+	}
+	return body
+}
+
+// NewListCIMDClientCandidatesResponseBody builds the HTTP response body from
+// the result of the "listCIMDClientCandidates" endpoint of the "admin" service.
+func NewListCIMDClientCandidatesResponseBody(res *admin.ListCIMDClientCandidatesResult) *ListCIMDClientCandidatesResponseBody {
+	body := &ListCIMDClientCandidatesResponseBody{
+		Truncated: res.Truncated,
+	}
+	if res.Candidates != nil {
+		body.Candidates = make([]*AdminCIMDClientCandidateResponseBody, len(res.Candidates))
+		for i, val := range res.Candidates {
+			if val == nil {
+				body.Candidates[i] = nil
+				continue
+			}
+			body.Candidates[i] = marshalAdminAdminCIMDClientCandidateToAdminCIMDClientCandidateResponseBody(val)
+		}
+	} else {
+		body.Candidates = []*AdminCIMDClientCandidateResponseBody{}
+	}
+	return body
+}
+
+// NewGetCIMDClientCandidateResponseBody builds the HTTP response body from the
+// result of the "getCIMDClientCandidate" endpoint of the "admin" service.
+func NewGetCIMDClientCandidateResponseBody(res *admin.AdminCIMDClientCandidateDetail) *GetCIMDClientCandidateResponseBody {
+	body := &GetCIMDClientCandidateResponseBody{
+		Reason:             res.Reason,
+		ReviewedBy:         res.ReviewedBy,
+		DocumentID:         res.DocumentID,
+		SightingsTruncated: res.SightingsTruncated,
+	}
+	if res.Candidate != nil {
+		body.Candidate = marshalAdminAdminCIMDClientCandidateToAdminCIMDClientCandidateResponseBody(res.Candidate)
+	}
+	if res.Sightings != nil {
+		body.Sightings = make([]*AdminCIMDClientCandidateSightingResponseBody, len(res.Sightings))
+		for i, val := range res.Sightings {
+			if val == nil {
+				body.Sightings[i] = nil
+				continue
+			}
+			body.Sightings[i] = marshalAdminAdminCIMDClientCandidateSightingToAdminCIMDClientCandidateSightingResponseBody(val)
+		}
+	} else {
+		body.Sightings = []*AdminCIMDClientCandidateSightingResponseBody{}
+	}
+	return body
+}
+
+// NewDecideCIMDClientCandidateResponseBody builds the HTTP response body from
+// the result of the "decideCIMDClientCandidate" endpoint of the "admin"
+// service.
+func NewDecideCIMDClientCandidateResponseBody(res *admin.AdminCIMDClientCandidateDetail) *DecideCIMDClientCandidateResponseBody {
+	body := &DecideCIMDClientCandidateResponseBody{
+		Reason:             res.Reason,
+		ReviewedBy:         res.ReviewedBy,
+		DocumentID:         res.DocumentID,
+		SightingsTruncated: res.SightingsTruncated,
+	}
+	if res.Candidate != nil {
+		body.Candidate = marshalAdminAdminCIMDClientCandidateToAdminCIMDClientCandidateResponseBody(res.Candidate)
+	}
+	if res.Sightings != nil {
+		body.Sightings = make([]*AdminCIMDClientCandidateSightingResponseBody, len(res.Sightings))
+		for i, val := range res.Sightings {
+			if val == nil {
+				body.Sightings[i] = nil
+				continue
+			}
+			body.Sightings[i] = marshalAdminAdminCIMDClientCandidateSightingToAdminCIMDClientCandidateSightingResponseBody(val)
+		}
+	} else {
+		body.Sightings = []*AdminCIMDClientCandidateSightingResponseBody{}
+	}
+	return body
+}
+
 // NewListOnboardingStepsResponseBody builds the HTTP response body from the
 // result of the "listOnboardingSteps" endpoint of the "admin" service.
 func NewListOnboardingStepsResponseBody(res *admin.AdminOnboardingStepList) *ListOnboardingStepsResponseBody {
@@ -37452,6 +39878,30 @@ func NewRunRunnerKeyOrganizationBackfillResponseBody(res *admin.AdminRunnerKeyOr
 		Filled:              res.Filled,
 		Pending:             res.Pending,
 		MissingOrganization: res.MissingOrganization,
+	}
+	return body
+}
+
+// NewGetRiskResultsPlaintextCleanupResponseBody builds the HTTP response body
+// from the result of the "getRiskResultsPlaintextCleanup" endpoint of the
+// "admin" service.
+func NewGetRiskResultsPlaintextCleanupResponseBody(res *admin.AdminRiskResultsPlaintextCleanup) *GetRiskResultsPlaintextCleanupResponseBody {
+	body := &GetRiskResultsPlaintextCleanupResponseBody{
+		Plaintext:          res.Plaintext,
+		ShadowMcpLocations: res.ShadowMcpLocations,
+		AccountEmails:      res.AccountEmails,
+	}
+	return body
+}
+
+// NewRunRiskResultsPlaintextCleanupResponseBody builds the HTTP response body
+// from the result of the "runRiskResultsPlaintextCleanup" endpoint of the
+// "admin" service.
+func NewRunRiskResultsPlaintextCleanupResponseBody(res *admin.AdminRiskResultsPlaintextCleanupRun) *RunRiskResultsPlaintextCleanupResponseBody {
+	body := &RunRiskResultsPlaintextCleanupResponseBody{
+		Scanned:     res.Scanned,
+		Scrubbed:    res.Scrubbed,
+		NextAfterID: res.NextAfterID,
 	}
 	return body
 }
@@ -38251,6 +40701,59 @@ func NewFinalizeOrganizationEncryptionResponseBody(res *admin.AdminOrganizationE
 	}
 	if res.UseCase != nil {
 		body.UseCase = marshalAdminAdminOrganizationEncryptionUseCaseToAdminOrganizationEncryptionUseCaseResponseBody(res.UseCase)
+	}
+	return body
+}
+
+// NewListPluginRepositoryMigrationsResponseBody builds the HTTP response body
+// from the result of the "listPluginRepositoryMigrations" endpoint of the
+// "admin" service.
+func NewListPluginRepositoryMigrationsResponseBody(res *admin.AdminPluginRepositoryMigrationList) *ListPluginRepositoryMigrationsResponseBody {
+	body := &ListPluginRepositoryMigrationsResponseBody{
+		NextCursor: res.NextCursor,
+	}
+	if res.Items != nil {
+		body.Items = make([]*AdminPluginRepositoryMigrationResponseBody, len(res.Items))
+		for i, val := range res.Items {
+			if val == nil {
+				body.Items[i] = nil
+				continue
+			}
+			body.Items[i] = marshalAdminAdminPluginRepositoryMigrationToAdminPluginRepositoryMigrationResponseBody(val)
+		}
+	} else {
+		body.Items = []*AdminPluginRepositoryMigrationResponseBody{}
+	}
+	return body
+}
+
+// NewApplyPluginRepositoryMigrationsResponseBody builds the HTTP response body
+// from the result of the "applyPluginRepositoryMigrations" endpoint of the
+// "admin" service.
+func NewApplyPluginRepositoryMigrationsResponseBody(res *admin.AdminPluginRepositoryMigrationApplyResult) *ApplyPluginRepositoryMigrationsResponseBody {
+	body := &ApplyPluginRepositoryMigrationsResponseBody{}
+	if res.Items != nil {
+		body.Items = make([]*AdminPluginRepositoryMigrationOutcomeResponseBody, len(res.Items))
+		for i, val := range res.Items {
+			if val == nil {
+				body.Items[i] = nil
+				continue
+			}
+			body.Items[i] = marshalAdminAdminPluginRepositoryMigrationOutcomeToAdminPluginRepositoryMigrationOutcomeResponseBody(val)
+		}
+	} else {
+		body.Items = []*AdminPluginRepositoryMigrationOutcomeResponseBody{}
+	}
+	return body
+}
+
+// NewReprovisionPluginRepositoryResponseBody builds the HTTP response body
+// from the result of the "reprovisionPluginRepository" endpoint of the "admin"
+// service.
+func NewReprovisionPluginRepositoryResponseBody(res *admin.AdminPluginRepositoryReprovisionResult) *ReprovisionPluginRepositoryResponseBody {
+	body := &ReprovisionPluginRepositoryResponseBody{
+		Status:  res.Status,
+		Message: res.Message,
 	}
 	return body
 }
@@ -49937,6 +52440,736 @@ func NewSetRegistryEntryPublishedGatewayErrorResponseBody(res *goa.ServiceError)
 	return body
 }
 
+// NewListAIProductsUnauthorizedResponseBody builds the HTTP response body from
+// the result of the "listAIProducts" endpoint of the "admin" service.
+func NewListAIProductsUnauthorizedResponseBody(res *goa.ServiceError) *ListAIProductsUnauthorizedResponseBody {
+	body := &ListAIProductsUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListAIProductsForbiddenResponseBody builds the HTTP response body from
+// the result of the "listAIProducts" endpoint of the "admin" service.
+func NewListAIProductsForbiddenResponseBody(res *goa.ServiceError) *ListAIProductsForbiddenResponseBody {
+	body := &ListAIProductsForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListAIProductsBadRequestResponseBody builds the HTTP response body from
+// the result of the "listAIProducts" endpoint of the "admin" service.
+func NewListAIProductsBadRequestResponseBody(res *goa.ServiceError) *ListAIProductsBadRequestResponseBody {
+	body := &ListAIProductsBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListAIProductsNotFoundResponseBody builds the HTTP response body from the
+// result of the "listAIProducts" endpoint of the "admin" service.
+func NewListAIProductsNotFoundResponseBody(res *goa.ServiceError) *ListAIProductsNotFoundResponseBody {
+	body := &ListAIProductsNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListAIProductsConflictResponseBody builds the HTTP response body from the
+// result of the "listAIProducts" endpoint of the "admin" service.
+func NewListAIProductsConflictResponseBody(res *goa.ServiceError) *ListAIProductsConflictResponseBody {
+	body := &ListAIProductsConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListAIProductsUnsupportedMediaResponseBody builds the HTTP response body
+// from the result of the "listAIProducts" endpoint of the "admin" service.
+func NewListAIProductsUnsupportedMediaResponseBody(res *goa.ServiceError) *ListAIProductsUnsupportedMediaResponseBody {
+	body := &ListAIProductsUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListAIProductsInvalidResponseBody builds the HTTP response body from the
+// result of the "listAIProducts" endpoint of the "admin" service.
+func NewListAIProductsInvalidResponseBody(res *goa.ServiceError) *ListAIProductsInvalidResponseBody {
+	body := &ListAIProductsInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListAIProductsInvariantViolationResponseBody builds the HTTP response
+// body from the result of the "listAIProducts" endpoint of the "admin" service.
+func NewListAIProductsInvariantViolationResponseBody(res *goa.ServiceError) *ListAIProductsInvariantViolationResponseBody {
+	body := &ListAIProductsInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListAIProductsUnexpectedResponseBody builds the HTTP response body from
+// the result of the "listAIProducts" endpoint of the "admin" service.
+func NewListAIProductsUnexpectedResponseBody(res *goa.ServiceError) *ListAIProductsUnexpectedResponseBody {
+	body := &ListAIProductsUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListAIProductsGatewayErrorResponseBody builds the HTTP response body from
+// the result of the "listAIProducts" endpoint of the "admin" service.
+func NewListAIProductsGatewayErrorResponseBody(res *goa.ServiceError) *ListAIProductsGatewayErrorResponseBody {
+	body := &ListAIProductsGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetAIProductUnauthorizedResponseBody builds the HTTP response body from
+// the result of the "getAIProduct" endpoint of the "admin" service.
+func NewGetAIProductUnauthorizedResponseBody(res *goa.ServiceError) *GetAIProductUnauthorizedResponseBody {
+	body := &GetAIProductUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetAIProductForbiddenResponseBody builds the HTTP response body from the
+// result of the "getAIProduct" endpoint of the "admin" service.
+func NewGetAIProductForbiddenResponseBody(res *goa.ServiceError) *GetAIProductForbiddenResponseBody {
+	body := &GetAIProductForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetAIProductBadRequestResponseBody builds the HTTP response body from the
+// result of the "getAIProduct" endpoint of the "admin" service.
+func NewGetAIProductBadRequestResponseBody(res *goa.ServiceError) *GetAIProductBadRequestResponseBody {
+	body := &GetAIProductBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetAIProductNotFoundResponseBody builds the HTTP response body from the
+// result of the "getAIProduct" endpoint of the "admin" service.
+func NewGetAIProductNotFoundResponseBody(res *goa.ServiceError) *GetAIProductNotFoundResponseBody {
+	body := &GetAIProductNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetAIProductConflictResponseBody builds the HTTP response body from the
+// result of the "getAIProduct" endpoint of the "admin" service.
+func NewGetAIProductConflictResponseBody(res *goa.ServiceError) *GetAIProductConflictResponseBody {
+	body := &GetAIProductConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetAIProductUnsupportedMediaResponseBody builds the HTTP response body
+// from the result of the "getAIProduct" endpoint of the "admin" service.
+func NewGetAIProductUnsupportedMediaResponseBody(res *goa.ServiceError) *GetAIProductUnsupportedMediaResponseBody {
+	body := &GetAIProductUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetAIProductInvalidResponseBody builds the HTTP response body from the
+// result of the "getAIProduct" endpoint of the "admin" service.
+func NewGetAIProductInvalidResponseBody(res *goa.ServiceError) *GetAIProductInvalidResponseBody {
+	body := &GetAIProductInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetAIProductInvariantViolationResponseBody builds the HTTP response body
+// from the result of the "getAIProduct" endpoint of the "admin" service.
+func NewGetAIProductInvariantViolationResponseBody(res *goa.ServiceError) *GetAIProductInvariantViolationResponseBody {
+	body := &GetAIProductInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetAIProductUnexpectedResponseBody builds the HTTP response body from the
+// result of the "getAIProduct" endpoint of the "admin" service.
+func NewGetAIProductUnexpectedResponseBody(res *goa.ServiceError) *GetAIProductUnexpectedResponseBody {
+	body := &GetAIProductUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetAIProductGatewayErrorResponseBody builds the HTTP response body from
+// the result of the "getAIProduct" endpoint of the "admin" service.
+func NewGetAIProductGatewayErrorResponseBody(res *goa.ServiceError) *GetAIProductGatewayErrorResponseBody {
+	body := &GetAIProductGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListCIMDClientCandidatesUnauthorizedResponseBody builds the HTTP response
+// body from the result of the "listCIMDClientCandidates" endpoint of the
+// "admin" service.
+func NewListCIMDClientCandidatesUnauthorizedResponseBody(res *goa.ServiceError) *ListCIMDClientCandidatesUnauthorizedResponseBody {
+	body := &ListCIMDClientCandidatesUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListCIMDClientCandidatesForbiddenResponseBody builds the HTTP response
+// body from the result of the "listCIMDClientCandidates" endpoint of the
+// "admin" service.
+func NewListCIMDClientCandidatesForbiddenResponseBody(res *goa.ServiceError) *ListCIMDClientCandidatesForbiddenResponseBody {
+	body := &ListCIMDClientCandidatesForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListCIMDClientCandidatesBadRequestResponseBody builds the HTTP response
+// body from the result of the "listCIMDClientCandidates" endpoint of the
+// "admin" service.
+func NewListCIMDClientCandidatesBadRequestResponseBody(res *goa.ServiceError) *ListCIMDClientCandidatesBadRequestResponseBody {
+	body := &ListCIMDClientCandidatesBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListCIMDClientCandidatesNotFoundResponseBody builds the HTTP response
+// body from the result of the "listCIMDClientCandidates" endpoint of the
+// "admin" service.
+func NewListCIMDClientCandidatesNotFoundResponseBody(res *goa.ServiceError) *ListCIMDClientCandidatesNotFoundResponseBody {
+	body := &ListCIMDClientCandidatesNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListCIMDClientCandidatesConflictResponseBody builds the HTTP response
+// body from the result of the "listCIMDClientCandidates" endpoint of the
+// "admin" service.
+func NewListCIMDClientCandidatesConflictResponseBody(res *goa.ServiceError) *ListCIMDClientCandidatesConflictResponseBody {
+	body := &ListCIMDClientCandidatesConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListCIMDClientCandidatesUnsupportedMediaResponseBody builds the HTTP
+// response body from the result of the "listCIMDClientCandidates" endpoint of
+// the "admin" service.
+func NewListCIMDClientCandidatesUnsupportedMediaResponseBody(res *goa.ServiceError) *ListCIMDClientCandidatesUnsupportedMediaResponseBody {
+	body := &ListCIMDClientCandidatesUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListCIMDClientCandidatesInvalidResponseBody builds the HTTP response body
+// from the result of the "listCIMDClientCandidates" endpoint of the "admin"
+// service.
+func NewListCIMDClientCandidatesInvalidResponseBody(res *goa.ServiceError) *ListCIMDClientCandidatesInvalidResponseBody {
+	body := &ListCIMDClientCandidatesInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListCIMDClientCandidatesInvariantViolationResponseBody builds the HTTP
+// response body from the result of the "listCIMDClientCandidates" endpoint of
+// the "admin" service.
+func NewListCIMDClientCandidatesInvariantViolationResponseBody(res *goa.ServiceError) *ListCIMDClientCandidatesInvariantViolationResponseBody {
+	body := &ListCIMDClientCandidatesInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListCIMDClientCandidatesUnexpectedResponseBody builds the HTTP response
+// body from the result of the "listCIMDClientCandidates" endpoint of the
+// "admin" service.
+func NewListCIMDClientCandidatesUnexpectedResponseBody(res *goa.ServiceError) *ListCIMDClientCandidatesUnexpectedResponseBody {
+	body := &ListCIMDClientCandidatesUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListCIMDClientCandidatesGatewayErrorResponseBody builds the HTTP response
+// body from the result of the "listCIMDClientCandidates" endpoint of the
+// "admin" service.
+func NewListCIMDClientCandidatesGatewayErrorResponseBody(res *goa.ServiceError) *ListCIMDClientCandidatesGatewayErrorResponseBody {
+	body := &ListCIMDClientCandidatesGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetCIMDClientCandidateUnauthorizedResponseBody builds the HTTP response
+// body from the result of the "getCIMDClientCandidate" endpoint of the "admin"
+// service.
+func NewGetCIMDClientCandidateUnauthorizedResponseBody(res *goa.ServiceError) *GetCIMDClientCandidateUnauthorizedResponseBody {
+	body := &GetCIMDClientCandidateUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetCIMDClientCandidateForbiddenResponseBody builds the HTTP response body
+// from the result of the "getCIMDClientCandidate" endpoint of the "admin"
+// service.
+func NewGetCIMDClientCandidateForbiddenResponseBody(res *goa.ServiceError) *GetCIMDClientCandidateForbiddenResponseBody {
+	body := &GetCIMDClientCandidateForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetCIMDClientCandidateBadRequestResponseBody builds the HTTP response
+// body from the result of the "getCIMDClientCandidate" endpoint of the "admin"
+// service.
+func NewGetCIMDClientCandidateBadRequestResponseBody(res *goa.ServiceError) *GetCIMDClientCandidateBadRequestResponseBody {
+	body := &GetCIMDClientCandidateBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetCIMDClientCandidateNotFoundResponseBody builds the HTTP response body
+// from the result of the "getCIMDClientCandidate" endpoint of the "admin"
+// service.
+func NewGetCIMDClientCandidateNotFoundResponseBody(res *goa.ServiceError) *GetCIMDClientCandidateNotFoundResponseBody {
+	body := &GetCIMDClientCandidateNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetCIMDClientCandidateConflictResponseBody builds the HTTP response body
+// from the result of the "getCIMDClientCandidate" endpoint of the "admin"
+// service.
+func NewGetCIMDClientCandidateConflictResponseBody(res *goa.ServiceError) *GetCIMDClientCandidateConflictResponseBody {
+	body := &GetCIMDClientCandidateConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetCIMDClientCandidateUnsupportedMediaResponseBody builds the HTTP
+// response body from the result of the "getCIMDClientCandidate" endpoint of
+// the "admin" service.
+func NewGetCIMDClientCandidateUnsupportedMediaResponseBody(res *goa.ServiceError) *GetCIMDClientCandidateUnsupportedMediaResponseBody {
+	body := &GetCIMDClientCandidateUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetCIMDClientCandidateInvalidResponseBody builds the HTTP response body
+// from the result of the "getCIMDClientCandidate" endpoint of the "admin"
+// service.
+func NewGetCIMDClientCandidateInvalidResponseBody(res *goa.ServiceError) *GetCIMDClientCandidateInvalidResponseBody {
+	body := &GetCIMDClientCandidateInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetCIMDClientCandidateInvariantViolationResponseBody builds the HTTP
+// response body from the result of the "getCIMDClientCandidate" endpoint of
+// the "admin" service.
+func NewGetCIMDClientCandidateInvariantViolationResponseBody(res *goa.ServiceError) *GetCIMDClientCandidateInvariantViolationResponseBody {
+	body := &GetCIMDClientCandidateInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetCIMDClientCandidateUnexpectedResponseBody builds the HTTP response
+// body from the result of the "getCIMDClientCandidate" endpoint of the "admin"
+// service.
+func NewGetCIMDClientCandidateUnexpectedResponseBody(res *goa.ServiceError) *GetCIMDClientCandidateUnexpectedResponseBody {
+	body := &GetCIMDClientCandidateUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetCIMDClientCandidateGatewayErrorResponseBody builds the HTTP response
+// body from the result of the "getCIMDClientCandidate" endpoint of the "admin"
+// service.
+func NewGetCIMDClientCandidateGatewayErrorResponseBody(res *goa.ServiceError) *GetCIMDClientCandidateGatewayErrorResponseBody {
+	body := &GetCIMDClientCandidateGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDecideCIMDClientCandidateUnauthorizedResponseBody builds the HTTP
+// response body from the result of the "decideCIMDClientCandidate" endpoint of
+// the "admin" service.
+func NewDecideCIMDClientCandidateUnauthorizedResponseBody(res *goa.ServiceError) *DecideCIMDClientCandidateUnauthorizedResponseBody {
+	body := &DecideCIMDClientCandidateUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDecideCIMDClientCandidateForbiddenResponseBody builds the HTTP response
+// body from the result of the "decideCIMDClientCandidate" endpoint of the
+// "admin" service.
+func NewDecideCIMDClientCandidateForbiddenResponseBody(res *goa.ServiceError) *DecideCIMDClientCandidateForbiddenResponseBody {
+	body := &DecideCIMDClientCandidateForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDecideCIMDClientCandidateBadRequestResponseBody builds the HTTP response
+// body from the result of the "decideCIMDClientCandidate" endpoint of the
+// "admin" service.
+func NewDecideCIMDClientCandidateBadRequestResponseBody(res *goa.ServiceError) *DecideCIMDClientCandidateBadRequestResponseBody {
+	body := &DecideCIMDClientCandidateBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDecideCIMDClientCandidateNotFoundResponseBody builds the HTTP response
+// body from the result of the "decideCIMDClientCandidate" endpoint of the
+// "admin" service.
+func NewDecideCIMDClientCandidateNotFoundResponseBody(res *goa.ServiceError) *DecideCIMDClientCandidateNotFoundResponseBody {
+	body := &DecideCIMDClientCandidateNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDecideCIMDClientCandidateConflictResponseBody builds the HTTP response
+// body from the result of the "decideCIMDClientCandidate" endpoint of the
+// "admin" service.
+func NewDecideCIMDClientCandidateConflictResponseBody(res *goa.ServiceError) *DecideCIMDClientCandidateConflictResponseBody {
+	body := &DecideCIMDClientCandidateConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDecideCIMDClientCandidateUnsupportedMediaResponseBody builds the HTTP
+// response body from the result of the "decideCIMDClientCandidate" endpoint of
+// the "admin" service.
+func NewDecideCIMDClientCandidateUnsupportedMediaResponseBody(res *goa.ServiceError) *DecideCIMDClientCandidateUnsupportedMediaResponseBody {
+	body := &DecideCIMDClientCandidateUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDecideCIMDClientCandidateInvalidResponseBody builds the HTTP response
+// body from the result of the "decideCIMDClientCandidate" endpoint of the
+// "admin" service.
+func NewDecideCIMDClientCandidateInvalidResponseBody(res *goa.ServiceError) *DecideCIMDClientCandidateInvalidResponseBody {
+	body := &DecideCIMDClientCandidateInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDecideCIMDClientCandidateInvariantViolationResponseBody builds the HTTP
+// response body from the result of the "decideCIMDClientCandidate" endpoint of
+// the "admin" service.
+func NewDecideCIMDClientCandidateInvariantViolationResponseBody(res *goa.ServiceError) *DecideCIMDClientCandidateInvariantViolationResponseBody {
+	body := &DecideCIMDClientCandidateInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDecideCIMDClientCandidateUnexpectedResponseBody builds the HTTP response
+// body from the result of the "decideCIMDClientCandidate" endpoint of the
+// "admin" service.
+func NewDecideCIMDClientCandidateUnexpectedResponseBody(res *goa.ServiceError) *DecideCIMDClientCandidateUnexpectedResponseBody {
+	body := &DecideCIMDClientCandidateUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDecideCIMDClientCandidateGatewayErrorResponseBody builds the HTTP
+// response body from the result of the "decideCIMDClientCandidate" endpoint of
+// the "admin" service.
+func NewDecideCIMDClientCandidateGatewayErrorResponseBody(res *goa.ServiceError) *DecideCIMDClientCandidateGatewayErrorResponseBody {
+	body := &DecideCIMDClientCandidateGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
 // NewListOnboardingStepsUnauthorizedResponseBody builds the HTTP response body
 // from the result of the "listOnboardingSteps" endpoint of the "admin" service.
 func NewListOnboardingStepsUnauthorizedResponseBody(res *goa.ServiceError) *ListOnboardingStepsUnauthorizedResponseBody {
@@ -55030,6 +58263,306 @@ func NewRunRunnerKeyOrganizationBackfillUnexpectedResponseBody(res *goa.ServiceE
 // endpoint of the "admin" service.
 func NewRunRunnerKeyOrganizationBackfillGatewayErrorResponseBody(res *goa.ServiceError) *RunRunnerKeyOrganizationBackfillGatewayErrorResponseBody {
 	body := &RunRunnerKeyOrganizationBackfillGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetRiskResultsPlaintextCleanupUnauthorizedResponseBody builds the HTTP
+// response body from the result of the "getRiskResultsPlaintextCleanup"
+// endpoint of the "admin" service.
+func NewGetRiskResultsPlaintextCleanupUnauthorizedResponseBody(res *goa.ServiceError) *GetRiskResultsPlaintextCleanupUnauthorizedResponseBody {
+	body := &GetRiskResultsPlaintextCleanupUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetRiskResultsPlaintextCleanupForbiddenResponseBody builds the HTTP
+// response body from the result of the "getRiskResultsPlaintextCleanup"
+// endpoint of the "admin" service.
+func NewGetRiskResultsPlaintextCleanupForbiddenResponseBody(res *goa.ServiceError) *GetRiskResultsPlaintextCleanupForbiddenResponseBody {
+	body := &GetRiskResultsPlaintextCleanupForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetRiskResultsPlaintextCleanupBadRequestResponseBody builds the HTTP
+// response body from the result of the "getRiskResultsPlaintextCleanup"
+// endpoint of the "admin" service.
+func NewGetRiskResultsPlaintextCleanupBadRequestResponseBody(res *goa.ServiceError) *GetRiskResultsPlaintextCleanupBadRequestResponseBody {
+	body := &GetRiskResultsPlaintextCleanupBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetRiskResultsPlaintextCleanupNotFoundResponseBody builds the HTTP
+// response body from the result of the "getRiskResultsPlaintextCleanup"
+// endpoint of the "admin" service.
+func NewGetRiskResultsPlaintextCleanupNotFoundResponseBody(res *goa.ServiceError) *GetRiskResultsPlaintextCleanupNotFoundResponseBody {
+	body := &GetRiskResultsPlaintextCleanupNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetRiskResultsPlaintextCleanupConflictResponseBody builds the HTTP
+// response body from the result of the "getRiskResultsPlaintextCleanup"
+// endpoint of the "admin" service.
+func NewGetRiskResultsPlaintextCleanupConflictResponseBody(res *goa.ServiceError) *GetRiskResultsPlaintextCleanupConflictResponseBody {
+	body := &GetRiskResultsPlaintextCleanupConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetRiskResultsPlaintextCleanupUnsupportedMediaResponseBody builds the
+// HTTP response body from the result of the "getRiskResultsPlaintextCleanup"
+// endpoint of the "admin" service.
+func NewGetRiskResultsPlaintextCleanupUnsupportedMediaResponseBody(res *goa.ServiceError) *GetRiskResultsPlaintextCleanupUnsupportedMediaResponseBody {
+	body := &GetRiskResultsPlaintextCleanupUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetRiskResultsPlaintextCleanupInvalidResponseBody builds the HTTP
+// response body from the result of the "getRiskResultsPlaintextCleanup"
+// endpoint of the "admin" service.
+func NewGetRiskResultsPlaintextCleanupInvalidResponseBody(res *goa.ServiceError) *GetRiskResultsPlaintextCleanupInvalidResponseBody {
+	body := &GetRiskResultsPlaintextCleanupInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetRiskResultsPlaintextCleanupInvariantViolationResponseBody builds the
+// HTTP response body from the result of the "getRiskResultsPlaintextCleanup"
+// endpoint of the "admin" service.
+func NewGetRiskResultsPlaintextCleanupInvariantViolationResponseBody(res *goa.ServiceError) *GetRiskResultsPlaintextCleanupInvariantViolationResponseBody {
+	body := &GetRiskResultsPlaintextCleanupInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetRiskResultsPlaintextCleanupUnexpectedResponseBody builds the HTTP
+// response body from the result of the "getRiskResultsPlaintextCleanup"
+// endpoint of the "admin" service.
+func NewGetRiskResultsPlaintextCleanupUnexpectedResponseBody(res *goa.ServiceError) *GetRiskResultsPlaintextCleanupUnexpectedResponseBody {
+	body := &GetRiskResultsPlaintextCleanupUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetRiskResultsPlaintextCleanupGatewayErrorResponseBody builds the HTTP
+// response body from the result of the "getRiskResultsPlaintextCleanup"
+// endpoint of the "admin" service.
+func NewGetRiskResultsPlaintextCleanupGatewayErrorResponseBody(res *goa.ServiceError) *GetRiskResultsPlaintextCleanupGatewayErrorResponseBody {
+	body := &GetRiskResultsPlaintextCleanupGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRunRiskResultsPlaintextCleanupUnauthorizedResponseBody builds the HTTP
+// response body from the result of the "runRiskResultsPlaintextCleanup"
+// endpoint of the "admin" service.
+func NewRunRiskResultsPlaintextCleanupUnauthorizedResponseBody(res *goa.ServiceError) *RunRiskResultsPlaintextCleanupUnauthorizedResponseBody {
+	body := &RunRiskResultsPlaintextCleanupUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRunRiskResultsPlaintextCleanupForbiddenResponseBody builds the HTTP
+// response body from the result of the "runRiskResultsPlaintextCleanup"
+// endpoint of the "admin" service.
+func NewRunRiskResultsPlaintextCleanupForbiddenResponseBody(res *goa.ServiceError) *RunRiskResultsPlaintextCleanupForbiddenResponseBody {
+	body := &RunRiskResultsPlaintextCleanupForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRunRiskResultsPlaintextCleanupBadRequestResponseBody builds the HTTP
+// response body from the result of the "runRiskResultsPlaintextCleanup"
+// endpoint of the "admin" service.
+func NewRunRiskResultsPlaintextCleanupBadRequestResponseBody(res *goa.ServiceError) *RunRiskResultsPlaintextCleanupBadRequestResponseBody {
+	body := &RunRiskResultsPlaintextCleanupBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRunRiskResultsPlaintextCleanupNotFoundResponseBody builds the HTTP
+// response body from the result of the "runRiskResultsPlaintextCleanup"
+// endpoint of the "admin" service.
+func NewRunRiskResultsPlaintextCleanupNotFoundResponseBody(res *goa.ServiceError) *RunRiskResultsPlaintextCleanupNotFoundResponseBody {
+	body := &RunRiskResultsPlaintextCleanupNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRunRiskResultsPlaintextCleanupConflictResponseBody builds the HTTP
+// response body from the result of the "runRiskResultsPlaintextCleanup"
+// endpoint of the "admin" service.
+func NewRunRiskResultsPlaintextCleanupConflictResponseBody(res *goa.ServiceError) *RunRiskResultsPlaintextCleanupConflictResponseBody {
+	body := &RunRiskResultsPlaintextCleanupConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRunRiskResultsPlaintextCleanupUnsupportedMediaResponseBody builds the
+// HTTP response body from the result of the "runRiskResultsPlaintextCleanup"
+// endpoint of the "admin" service.
+func NewRunRiskResultsPlaintextCleanupUnsupportedMediaResponseBody(res *goa.ServiceError) *RunRiskResultsPlaintextCleanupUnsupportedMediaResponseBody {
+	body := &RunRiskResultsPlaintextCleanupUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRunRiskResultsPlaintextCleanupInvalidResponseBody builds the HTTP
+// response body from the result of the "runRiskResultsPlaintextCleanup"
+// endpoint of the "admin" service.
+func NewRunRiskResultsPlaintextCleanupInvalidResponseBody(res *goa.ServiceError) *RunRiskResultsPlaintextCleanupInvalidResponseBody {
+	body := &RunRiskResultsPlaintextCleanupInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRunRiskResultsPlaintextCleanupInvariantViolationResponseBody builds the
+// HTTP response body from the result of the "runRiskResultsPlaintextCleanup"
+// endpoint of the "admin" service.
+func NewRunRiskResultsPlaintextCleanupInvariantViolationResponseBody(res *goa.ServiceError) *RunRiskResultsPlaintextCleanupInvariantViolationResponseBody {
+	body := &RunRiskResultsPlaintextCleanupInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRunRiskResultsPlaintextCleanupUnexpectedResponseBody builds the HTTP
+// response body from the result of the "runRiskResultsPlaintextCleanup"
+// endpoint of the "admin" service.
+func NewRunRiskResultsPlaintextCleanupUnexpectedResponseBody(res *goa.ServiceError) *RunRiskResultsPlaintextCleanupUnexpectedResponseBody {
+	body := &RunRiskResultsPlaintextCleanupUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRunRiskResultsPlaintextCleanupGatewayErrorResponseBody builds the HTTP
+// response body from the result of the "runRiskResultsPlaintextCleanup"
+// endpoint of the "admin" service.
+func NewRunRiskResultsPlaintextCleanupGatewayErrorResponseBody(res *goa.ServiceError) *RunRiskResultsPlaintextCleanupGatewayErrorResponseBody {
+	body := &RunRiskResultsPlaintextCleanupGatewayErrorResponseBody{
 		Name:      res.Name,
 		ID:        res.ID,
 		Message:   res.Message,
@@ -60345,6 +63878,516 @@ func NewFinalizeOrganizationEncryptionGatewayErrorResponseBody(res *goa.ServiceE
 	return body
 }
 
+// NewListPluginRepositoryMigrationsUnavailableResponseBody builds the HTTP
+// response body from the result of the "listPluginRepositoryMigrations"
+// endpoint of the "admin" service.
+func NewListPluginRepositoryMigrationsUnavailableResponseBody(res *goa.ServiceError) *ListPluginRepositoryMigrationsUnavailableResponseBody {
+	body := &ListPluginRepositoryMigrationsUnavailableResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListPluginRepositoryMigrationsUnauthorizedResponseBody builds the HTTP
+// response body from the result of the "listPluginRepositoryMigrations"
+// endpoint of the "admin" service.
+func NewListPluginRepositoryMigrationsUnauthorizedResponseBody(res *goa.ServiceError) *ListPluginRepositoryMigrationsUnauthorizedResponseBody {
+	body := &ListPluginRepositoryMigrationsUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListPluginRepositoryMigrationsForbiddenResponseBody builds the HTTP
+// response body from the result of the "listPluginRepositoryMigrations"
+// endpoint of the "admin" service.
+func NewListPluginRepositoryMigrationsForbiddenResponseBody(res *goa.ServiceError) *ListPluginRepositoryMigrationsForbiddenResponseBody {
+	body := &ListPluginRepositoryMigrationsForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListPluginRepositoryMigrationsBadRequestResponseBody builds the HTTP
+// response body from the result of the "listPluginRepositoryMigrations"
+// endpoint of the "admin" service.
+func NewListPluginRepositoryMigrationsBadRequestResponseBody(res *goa.ServiceError) *ListPluginRepositoryMigrationsBadRequestResponseBody {
+	body := &ListPluginRepositoryMigrationsBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListPluginRepositoryMigrationsNotFoundResponseBody builds the HTTP
+// response body from the result of the "listPluginRepositoryMigrations"
+// endpoint of the "admin" service.
+func NewListPluginRepositoryMigrationsNotFoundResponseBody(res *goa.ServiceError) *ListPluginRepositoryMigrationsNotFoundResponseBody {
+	body := &ListPluginRepositoryMigrationsNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListPluginRepositoryMigrationsConflictResponseBody builds the HTTP
+// response body from the result of the "listPluginRepositoryMigrations"
+// endpoint of the "admin" service.
+func NewListPluginRepositoryMigrationsConflictResponseBody(res *goa.ServiceError) *ListPluginRepositoryMigrationsConflictResponseBody {
+	body := &ListPluginRepositoryMigrationsConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListPluginRepositoryMigrationsUnsupportedMediaResponseBody builds the
+// HTTP response body from the result of the "listPluginRepositoryMigrations"
+// endpoint of the "admin" service.
+func NewListPluginRepositoryMigrationsUnsupportedMediaResponseBody(res *goa.ServiceError) *ListPluginRepositoryMigrationsUnsupportedMediaResponseBody {
+	body := &ListPluginRepositoryMigrationsUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListPluginRepositoryMigrationsInvalidResponseBody builds the HTTP
+// response body from the result of the "listPluginRepositoryMigrations"
+// endpoint of the "admin" service.
+func NewListPluginRepositoryMigrationsInvalidResponseBody(res *goa.ServiceError) *ListPluginRepositoryMigrationsInvalidResponseBody {
+	body := &ListPluginRepositoryMigrationsInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListPluginRepositoryMigrationsInvariantViolationResponseBody builds the
+// HTTP response body from the result of the "listPluginRepositoryMigrations"
+// endpoint of the "admin" service.
+func NewListPluginRepositoryMigrationsInvariantViolationResponseBody(res *goa.ServiceError) *ListPluginRepositoryMigrationsInvariantViolationResponseBody {
+	body := &ListPluginRepositoryMigrationsInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListPluginRepositoryMigrationsUnexpectedResponseBody builds the HTTP
+// response body from the result of the "listPluginRepositoryMigrations"
+// endpoint of the "admin" service.
+func NewListPluginRepositoryMigrationsUnexpectedResponseBody(res *goa.ServiceError) *ListPluginRepositoryMigrationsUnexpectedResponseBody {
+	body := &ListPluginRepositoryMigrationsUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListPluginRepositoryMigrationsGatewayErrorResponseBody builds the HTTP
+// response body from the result of the "listPluginRepositoryMigrations"
+// endpoint of the "admin" service.
+func NewListPluginRepositoryMigrationsGatewayErrorResponseBody(res *goa.ServiceError) *ListPluginRepositoryMigrationsGatewayErrorResponseBody {
+	body := &ListPluginRepositoryMigrationsGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewApplyPluginRepositoryMigrationsUnavailableResponseBody builds the HTTP
+// response body from the result of the "applyPluginRepositoryMigrations"
+// endpoint of the "admin" service.
+func NewApplyPluginRepositoryMigrationsUnavailableResponseBody(res *goa.ServiceError) *ApplyPluginRepositoryMigrationsUnavailableResponseBody {
+	body := &ApplyPluginRepositoryMigrationsUnavailableResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewApplyPluginRepositoryMigrationsUnauthorizedResponseBody builds the HTTP
+// response body from the result of the "applyPluginRepositoryMigrations"
+// endpoint of the "admin" service.
+func NewApplyPluginRepositoryMigrationsUnauthorizedResponseBody(res *goa.ServiceError) *ApplyPluginRepositoryMigrationsUnauthorizedResponseBody {
+	body := &ApplyPluginRepositoryMigrationsUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewApplyPluginRepositoryMigrationsForbiddenResponseBody builds the HTTP
+// response body from the result of the "applyPluginRepositoryMigrations"
+// endpoint of the "admin" service.
+func NewApplyPluginRepositoryMigrationsForbiddenResponseBody(res *goa.ServiceError) *ApplyPluginRepositoryMigrationsForbiddenResponseBody {
+	body := &ApplyPluginRepositoryMigrationsForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewApplyPluginRepositoryMigrationsBadRequestResponseBody builds the HTTP
+// response body from the result of the "applyPluginRepositoryMigrations"
+// endpoint of the "admin" service.
+func NewApplyPluginRepositoryMigrationsBadRequestResponseBody(res *goa.ServiceError) *ApplyPluginRepositoryMigrationsBadRequestResponseBody {
+	body := &ApplyPluginRepositoryMigrationsBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewApplyPluginRepositoryMigrationsNotFoundResponseBody builds the HTTP
+// response body from the result of the "applyPluginRepositoryMigrations"
+// endpoint of the "admin" service.
+func NewApplyPluginRepositoryMigrationsNotFoundResponseBody(res *goa.ServiceError) *ApplyPluginRepositoryMigrationsNotFoundResponseBody {
+	body := &ApplyPluginRepositoryMigrationsNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewApplyPluginRepositoryMigrationsConflictResponseBody builds the HTTP
+// response body from the result of the "applyPluginRepositoryMigrations"
+// endpoint of the "admin" service.
+func NewApplyPluginRepositoryMigrationsConflictResponseBody(res *goa.ServiceError) *ApplyPluginRepositoryMigrationsConflictResponseBody {
+	body := &ApplyPluginRepositoryMigrationsConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewApplyPluginRepositoryMigrationsUnsupportedMediaResponseBody builds the
+// HTTP response body from the result of the "applyPluginRepositoryMigrations"
+// endpoint of the "admin" service.
+func NewApplyPluginRepositoryMigrationsUnsupportedMediaResponseBody(res *goa.ServiceError) *ApplyPluginRepositoryMigrationsUnsupportedMediaResponseBody {
+	body := &ApplyPluginRepositoryMigrationsUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewApplyPluginRepositoryMigrationsInvalidResponseBody builds the HTTP
+// response body from the result of the "applyPluginRepositoryMigrations"
+// endpoint of the "admin" service.
+func NewApplyPluginRepositoryMigrationsInvalidResponseBody(res *goa.ServiceError) *ApplyPluginRepositoryMigrationsInvalidResponseBody {
+	body := &ApplyPluginRepositoryMigrationsInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewApplyPluginRepositoryMigrationsInvariantViolationResponseBody builds the
+// HTTP response body from the result of the "applyPluginRepositoryMigrations"
+// endpoint of the "admin" service.
+func NewApplyPluginRepositoryMigrationsInvariantViolationResponseBody(res *goa.ServiceError) *ApplyPluginRepositoryMigrationsInvariantViolationResponseBody {
+	body := &ApplyPluginRepositoryMigrationsInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewApplyPluginRepositoryMigrationsUnexpectedResponseBody builds the HTTP
+// response body from the result of the "applyPluginRepositoryMigrations"
+// endpoint of the "admin" service.
+func NewApplyPluginRepositoryMigrationsUnexpectedResponseBody(res *goa.ServiceError) *ApplyPluginRepositoryMigrationsUnexpectedResponseBody {
+	body := &ApplyPluginRepositoryMigrationsUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewApplyPluginRepositoryMigrationsGatewayErrorResponseBody builds the HTTP
+// response body from the result of the "applyPluginRepositoryMigrations"
+// endpoint of the "admin" service.
+func NewApplyPluginRepositoryMigrationsGatewayErrorResponseBody(res *goa.ServiceError) *ApplyPluginRepositoryMigrationsGatewayErrorResponseBody {
+	body := &ApplyPluginRepositoryMigrationsGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewReprovisionPluginRepositoryUnavailableResponseBody builds the HTTP
+// response body from the result of the "reprovisionPluginRepository" endpoint
+// of the "admin" service.
+func NewReprovisionPluginRepositoryUnavailableResponseBody(res *goa.ServiceError) *ReprovisionPluginRepositoryUnavailableResponseBody {
+	body := &ReprovisionPluginRepositoryUnavailableResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewReprovisionPluginRepositoryFailedPreconditionResponseBody builds the HTTP
+// response body from the result of the "reprovisionPluginRepository" endpoint
+// of the "admin" service.
+func NewReprovisionPluginRepositoryFailedPreconditionResponseBody(res *goa.ServiceError) *ReprovisionPluginRepositoryFailedPreconditionResponseBody {
+	body := &ReprovisionPluginRepositoryFailedPreconditionResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewReprovisionPluginRepositoryUnauthorizedResponseBody builds the HTTP
+// response body from the result of the "reprovisionPluginRepository" endpoint
+// of the "admin" service.
+func NewReprovisionPluginRepositoryUnauthorizedResponseBody(res *goa.ServiceError) *ReprovisionPluginRepositoryUnauthorizedResponseBody {
+	body := &ReprovisionPluginRepositoryUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewReprovisionPluginRepositoryForbiddenResponseBody builds the HTTP response
+// body from the result of the "reprovisionPluginRepository" endpoint of the
+// "admin" service.
+func NewReprovisionPluginRepositoryForbiddenResponseBody(res *goa.ServiceError) *ReprovisionPluginRepositoryForbiddenResponseBody {
+	body := &ReprovisionPluginRepositoryForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewReprovisionPluginRepositoryBadRequestResponseBody builds the HTTP
+// response body from the result of the "reprovisionPluginRepository" endpoint
+// of the "admin" service.
+func NewReprovisionPluginRepositoryBadRequestResponseBody(res *goa.ServiceError) *ReprovisionPluginRepositoryBadRequestResponseBody {
+	body := &ReprovisionPluginRepositoryBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewReprovisionPluginRepositoryNotFoundResponseBody builds the HTTP response
+// body from the result of the "reprovisionPluginRepository" endpoint of the
+// "admin" service.
+func NewReprovisionPluginRepositoryNotFoundResponseBody(res *goa.ServiceError) *ReprovisionPluginRepositoryNotFoundResponseBody {
+	body := &ReprovisionPluginRepositoryNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewReprovisionPluginRepositoryConflictResponseBody builds the HTTP response
+// body from the result of the "reprovisionPluginRepository" endpoint of the
+// "admin" service.
+func NewReprovisionPluginRepositoryConflictResponseBody(res *goa.ServiceError) *ReprovisionPluginRepositoryConflictResponseBody {
+	body := &ReprovisionPluginRepositoryConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewReprovisionPluginRepositoryUnsupportedMediaResponseBody builds the HTTP
+// response body from the result of the "reprovisionPluginRepository" endpoint
+// of the "admin" service.
+func NewReprovisionPluginRepositoryUnsupportedMediaResponseBody(res *goa.ServiceError) *ReprovisionPluginRepositoryUnsupportedMediaResponseBody {
+	body := &ReprovisionPluginRepositoryUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewReprovisionPluginRepositoryInvalidResponseBody builds the HTTP response
+// body from the result of the "reprovisionPluginRepository" endpoint of the
+// "admin" service.
+func NewReprovisionPluginRepositoryInvalidResponseBody(res *goa.ServiceError) *ReprovisionPluginRepositoryInvalidResponseBody {
+	body := &ReprovisionPluginRepositoryInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewReprovisionPluginRepositoryInvariantViolationResponseBody builds the HTTP
+// response body from the result of the "reprovisionPluginRepository" endpoint
+// of the "admin" service.
+func NewReprovisionPluginRepositoryInvariantViolationResponseBody(res *goa.ServiceError) *ReprovisionPluginRepositoryInvariantViolationResponseBody {
+	body := &ReprovisionPluginRepositoryInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewReprovisionPluginRepositoryUnexpectedResponseBody builds the HTTP
+// response body from the result of the "reprovisionPluginRepository" endpoint
+// of the "admin" service.
+func NewReprovisionPluginRepositoryUnexpectedResponseBody(res *goa.ServiceError) *ReprovisionPluginRepositoryUnexpectedResponseBody {
+	body := &ReprovisionPluginRepositoryUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewReprovisionPluginRepositoryGatewayErrorResponseBody builds the HTTP
+// response body from the result of the "reprovisionPluginRepository" endpoint
+// of the "admin" service.
+func NewReprovisionPluginRepositoryGatewayErrorResponseBody(res *goa.ServiceError) *ReprovisionPluginRepositoryGatewayErrorResponseBody {
+	body := &ReprovisionPluginRepositoryGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
 // NewLoginPayload builds a admin service login endpoint payload.
 func NewLoginPayload(returnTo *string, prompt *string) *admin.LoginPayload {
 	v := &admin.LoginPayload{}
@@ -61438,6 +65481,63 @@ func NewSetRegistryEntryPublishedPayload(body *SetRegistryEntryPublishedRequestB
 	return v
 }
 
+// NewListAIProductsPayload builds a admin service listAIProducts endpoint
+// payload.
+func NewListAIProductsPayload(query *string, includeDeleted bool, adminSessionToken *string) *admin.ListAIProductsPayload {
+	v := &admin.ListAIProductsPayload{}
+	v.Query = query
+	v.IncludeDeleted = includeDeleted
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
+// NewGetAIProductPayload builds a admin service getAIProduct endpoint payload.
+func NewGetAIProductPayload(id string, adminSessionToken *string) *admin.GetAIProductPayload {
+	v := &admin.GetAIProductPayload{}
+	v.ID = id
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
+// NewListCIMDClientCandidatesPayload builds a admin service
+// listCIMDClientCandidates endpoint payload.
+func NewListCIMDClientCandidatesPayload(status *string, query *string, adminSessionToken *string) *admin.ListCIMDClientCandidatesPayload {
+	v := &admin.ListCIMDClientCandidatesPayload{}
+	if status != nil {
+		tmpstatus := admin.AdminCIMDClientCandidateStatus(*status)
+		v.Status = &tmpstatus
+	}
+	v.Query = query
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
+// NewGetCIMDClientCandidatePayload builds a admin service
+// getCIMDClientCandidate endpoint payload.
+func NewGetCIMDClientCandidatePayload(id string, adminSessionToken *string) *admin.GetCIMDClientCandidatePayload {
+	v := &admin.GetCIMDClientCandidatePayload{}
+	v.ID = id
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
+// NewDecideCIMDClientCandidatePayload builds a admin service
+// decideCIMDClientCandidate endpoint payload.
+func NewDecideCIMDClientCandidatePayload(body *DecideCIMDClientCandidateRequestBody, adminSessionToken *string) *admin.DecideCIMDClientCandidatePayload {
+	v := &admin.DecideCIMDClientCandidatePayload{
+		ID:       *body.ID,
+		Decision: admin.AdminCIMDClientCandidateDecision(*body.Decision),
+		Reason:   body.Reason,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
 // NewListOnboardingStepsPayload builds a admin service listOnboardingSteps
 // endpoint payload.
 func NewListOnboardingStepsPayload(adminSessionToken *string) *admin.ListOnboardingStepsPayload {
@@ -61833,6 +65933,26 @@ func NewRunRunnerKeyOrganizationBackfillPayload(body *RunRunnerKeyOrganizationBa
 	return v
 }
 
+// NewGetRiskResultsPlaintextCleanupPayload builds a admin service
+// getRiskResultsPlaintextCleanup endpoint payload.
+func NewGetRiskResultsPlaintextCleanupPayload(adminSessionToken *string) *admin.GetRiskResultsPlaintextCleanupPayload {
+	v := &admin.GetRiskResultsPlaintextCleanupPayload{}
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
+// NewRunRiskResultsPlaintextCleanupPayload builds a admin service
+// runRiskResultsPlaintextCleanup endpoint payload.
+func NewRunRiskResultsPlaintextCleanupPayload(body *RunRiskResultsPlaintextCleanupRequestBody, adminSessionToken *string) *admin.RunRiskResultsPlaintextCleanupPayload {
+	v := &admin.RunRiskResultsPlaintextCleanupPayload{
+		AfterID: body.AfterID,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
 // NewGetProjectRedeployPreviewPayload builds a admin service
 // getProjectRedeployPreview endpoint payload.
 func NewGetProjectRedeployPreviewPayload(organizationID string, projectID string, adminSessionToken *string) *admin.GetProjectRedeployPreviewPayload {
@@ -62219,6 +66339,50 @@ func NewFinalizeOrganizationEncryptionPayload(body *FinalizeOrganizationEncrypti
 	return v
 }
 
+// NewListPluginRepositoryMigrationsPayload builds a admin service
+// listPluginRepositoryMigrations endpoint payload.
+func NewListPluginRepositoryMigrationsPayload(after *string, search *string, projectID *string, adminSessionToken *string) *admin.ListPluginRepositoryMigrationsPayload {
+	v := &admin.ListPluginRepositoryMigrationsPayload{}
+	v.After = after
+	v.Search = search
+	v.ProjectID = projectID
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
+// NewApplyPluginRepositoryMigrationsPayload builds a admin service
+// applyPluginRepositoryMigrations endpoint payload.
+func NewApplyPluginRepositoryMigrationsPayload(body *ApplyPluginRepositoryMigrationsRequestBody, adminSessionToken *string) *admin.ApplyPluginRepositoryMigrationsPayload {
+	v := &admin.ApplyPluginRepositoryMigrationsPayload{
+		DryRun: *body.DryRun,
+	}
+	v.Entries = make([]*admin.AdminPluginRepositoryMigrationEntry, len(body.Entries))
+	for i, val := range body.Entries {
+		if val == nil {
+			v.Entries[i] = nil
+			continue
+		}
+		v.Entries[i] = unmarshalAdminPluginRepositoryMigrationEntryRequestBodyToAdminAdminPluginRepositoryMigrationEntry(val)
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
+// NewReprovisionPluginRepositoryPayload builds a admin service
+// reprovisionPluginRepository endpoint payload.
+func NewReprovisionPluginRepositoryPayload(body *ReprovisionPluginRepositoryRequestBody, adminSessionToken *string) *admin.ReprovisionPluginRepositoryPayload {
+	v := &admin.ReprovisionPluginRepositoryPayload{
+		ProjectID:           *body.ProjectID,
+		Reason:              *body.Reason,
+		ReplaceRepositoryID: body.ReplaceRepositoryID,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
 // ValidateSetOrganizationFeatureRequestBody runs the validations defined on
 // SetOrganizationFeatureRequestBody
 func ValidateSetOrganizationFeatureRequestBody(body *SetOrganizationFeatureRequestBody) (err error) {
@@ -62232,8 +66396,8 @@ func ValidateSetOrganizationFeatureRequestBody(body *SetOrganizationFeatureReque
 		err = goa.MergeErrors(err, goa.MissingFieldError("enabled", "body"))
 	}
 	if body.FeatureName != nil {
-		if !(*body.FeatureName == "logs" || *body.FeatureName == "tool_io_logs" || *body.FeatureName == "session_capture" || *body.FeatureName == "authz_challenge_logging" || *body.FeatureName == "sso" || *body.FeatureName == "scim" || *body.FeatureName == "hooks_browser_login" || *body.FeatureName == "hooks_fail_open" || *body.FeatureName == "custom_model_keys" || *body.FeatureName == "skills" || *body.FeatureName == "skill_capture_metadata_only" || *body.FeatureName == "ai_platform_push_integrations" || *body.FeatureName == "platform_mcp" || *body.FeatureName == "customer_managed_encryption_keys" || *body.FeatureName == "remote_session_auto_refresh" || *body.FeatureName == "remote_session_auto_refresh_enforced" || *body.FeatureName == "session_portability" || *body.FeatureName == "network_ingress" || *body.FeatureName == "signals_intelligence" || *body.FeatureName == "organization_gateway_disabled" || *body.FeatureName == "code_mode") {
-			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.feature_name", *body.FeatureName, []any{"logs", "tool_io_logs", "session_capture", "authz_challenge_logging", "sso", "scim", "hooks_browser_login", "hooks_fail_open", "custom_model_keys", "skills", "skill_capture_metadata_only", "ai_platform_push_integrations", "platform_mcp", "customer_managed_encryption_keys", "remote_session_auto_refresh", "remote_session_auto_refresh_enforced", "session_portability", "network_ingress", "signals_intelligence", "organization_gateway_disabled", "code_mode"}))
+		if !(*body.FeatureName == "logs" || *body.FeatureName == "tool_io_logs" || *body.FeatureName == "session_capture" || *body.FeatureName == "authz_challenge_logging" || *body.FeatureName == "sso" || *body.FeatureName == "scim" || *body.FeatureName == "hooks_browser_login" || *body.FeatureName == "hooks_fail_open" || *body.FeatureName == "skills" || *body.FeatureName == "skill_capture_metadata_only" || *body.FeatureName == "ai_platform_push_integrations" || *body.FeatureName == "platform_mcp" || *body.FeatureName == "customer_managed_encryption_keys" || *body.FeatureName == "session_portability" || *body.FeatureName == "network_ingress" || *body.FeatureName == "signals_intelligence" || *body.FeatureName == "organization_gateway_disabled" || *body.FeatureName == "code_mode") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.feature_name", *body.FeatureName, []any{"logs", "tool_io_logs", "session_capture", "authz_challenge_logging", "sso", "scim", "hooks_browser_login", "hooks_fail_open", "skills", "skill_capture_metadata_only", "ai_platform_push_integrations", "platform_mcp", "customer_managed_encryption_keys", "session_portability", "network_ingress", "signals_intelligence", "organization_gateway_disabled", "code_mode"}))
 		}
 	}
 	if body.FeatureName != nil {
@@ -62986,6 +67150,31 @@ func ValidateSetRegistryEntryPublishedRequestBody(body *SetRegistryEntryPublishe
 	return
 }
 
+// ValidateDecideCIMDClientCandidateRequestBody runs the validations defined on
+// DecideCIMDClientCandidateRequestBody
+func ValidateDecideCIMDClientCandidateRequestBody(body *DecideCIMDClientCandidateRequestBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Decision == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("decision", "body"))
+	}
+	if body.ID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", *body.ID, goa.FormatUUID))
+	}
+	if body.Decision != nil {
+		if !(*body.Decision == "dismissed" || *body.Decision == "customer_specific") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.decision", *body.Decision, []any{"dismissed", "customer_specific"}))
+		}
+	}
+	if body.Reason != nil {
+		if utf8.RuneCountInString(*body.Reason) > 1000 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.reason", *body.Reason, utf8.RuneCountInString(*body.Reason), 1000, false))
+		}
+	}
+	return
+}
+
 // ValidateSetOrganizationOnboardingStackRequestBody runs the validations
 // defined on SetOrganizationOnboardingStackRequestBody
 func ValidateSetOrganizationOnboardingStackRequestBody(body *SetOrganizationOnboardingStackRequestBody) (err error) {
@@ -63284,6 +67473,15 @@ func ValidateRunRunnerKeyOrganizationBackfillRequestBody(body *RunRunnerKeyOrgan
 	return
 }
 
+// ValidateRunRiskResultsPlaintextCleanupRequestBody runs the validations
+// defined on RunRiskResultsPlaintextCleanupRequestBody
+func ValidateRunRiskResultsPlaintextCleanupRequestBody(body *RunRiskResultsPlaintextCleanupRequestBody) (err error) {
+	if body.AfterID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.after_id", *body.AfterID, goa.FormatUUID))
+	}
+	return
+}
+
 // ValidateRedeployProjectRequestBody runs the validations defined on
 // RedeployProjectRequestBody
 func ValidateRedeployProjectRequestBody(body *RedeployProjectRequestBody) (err error) {
@@ -63535,6 +67733,52 @@ func ValidateFinalizeOrganizationEncryptionRequestBody(body *FinalizeOrganizatio
 	return
 }
 
+// ValidateApplyPluginRepositoryMigrationsRequestBody runs the validations
+// defined on ApplyPluginRepositoryMigrationsRequestBody
+func ValidateApplyPluginRepositoryMigrationsRequestBody(body *ApplyPluginRepositoryMigrationsRequestBody) (err error) {
+	if body.Entries == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("entries", "body"))
+	}
+	if body.DryRun == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("dry_run", "body"))
+	}
+	if len(body.Entries) < 1 {
+		err = goa.MergeErrors(err, goa.InvalidLengthError("body.entries", body.Entries, len(body.Entries), 1, true))
+	}
+	if len(body.Entries) > 50 {
+		err = goa.MergeErrors(err, goa.InvalidLengthError("body.entries", body.Entries, len(body.Entries), 50, false))
+	}
+	for _, e := range body.Entries {
+		if e != nil {
+			if err2 := ValidateAdminPluginRepositoryMigrationEntryRequestBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	return
+}
+
+// ValidateReprovisionPluginRepositoryRequestBody runs the validations defined
+// on ReprovisionPluginRepositoryRequestBody
+func ValidateReprovisionPluginRepositoryRequestBody(body *ReprovisionPluginRepositoryRequestBody) (err error) {
+	if body.ProjectID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("project_id", "body"))
+	}
+	if body.Reason == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("reason", "body"))
+	}
+	if body.ProjectID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.project_id", *body.ProjectID, goa.FormatUUID))
+	}
+	if body.Reason != nil {
+		err = goa.MergeErrors(err, goa.ValidatePattern("body.reason", *body.Reason, "\\S"))
+	}
+	if body.ReplaceRepositoryID != nil {
+		err = goa.MergeErrors(err, goa.ValidatePattern("body.replace_repository_id", *body.ReplaceRepositoryID, "^[0-9]+$"))
+	}
+	return
+}
+
 // ValidateSupportDraftRequestBody runs the validations defined on
 // SupportDraftRequestBody
 func ValidateSupportDraftRequestBody(body *SupportDraftRequestBody) (err error) {
@@ -63661,6 +67905,41 @@ func ValidateAdminMemoryEvalRunConfigRequestBody(body *AdminMemoryEvalRunConfigR
 	if body.Runs != nil {
 		if *body.Runs > 3 {
 			err = goa.MergeErrors(err, goa.InvalidRangeError("body.runs", *body.Runs, 3, false))
+		}
+	}
+	return
+}
+
+// ValidateAdminPluginRepositoryMigrationEntryRequestBody runs the validations
+// defined on AdminPluginRepositoryMigrationEntryRequestBody
+func ValidateAdminPluginRepositoryMigrationEntryRequestBody(body *AdminPluginRepositoryMigrationEntryRequestBody) (err error) {
+	if body.ProjectID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("project_id", "body"))
+	}
+	if body.RepositoryID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("repository_id", "body"))
+	}
+	if body.Evidence == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("evidence", "body"))
+	}
+	if body.ProjectID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.project_id", *body.ProjectID, goa.FormatUUID))
+	}
+	if body.RepositoryID != nil {
+		err = goa.MergeErrors(err, goa.ValidatePattern("body.repository_id", *body.RepositoryID, "^[0-9]+$"))
+	}
+	if body.Evidence != nil {
+		err = goa.MergeErrors(err, goa.ValidatePattern("body.evidence", *body.Evidence, "\\S"))
+	}
+	if body.ReplaceRepositoryID != nil {
+		err = goa.MergeErrors(err, goa.ValidatePattern("body.replace_repository_id", *body.ReplaceRepositoryID, "^[0-9]+$"))
+	}
+	if body.RepositoryName != nil {
+		err = goa.MergeErrors(err, goa.ValidatePattern("body.repository_name", *body.RepositoryName, "^[A-Za-z0-9._-]+$"))
+	}
+	if body.RepositoryName != nil {
+		if utf8.RuneCountInString(*body.RepositoryName) > 100 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.repository_name", *body.RepositoryName, utf8.RuneCountInString(*body.RepositoryName), 100, false))
 		}
 	}
 	return

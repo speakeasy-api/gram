@@ -33,6 +33,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpendpoints/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
+	"github.com/speakeasy-api/gram/server/internal/mcpservers/serveraccess"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	metamcprepo "github.com/speakeasy-api/gram/server/internal/metamcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
@@ -139,15 +140,16 @@ func (s *Service) CreateMcpEndpoint(ctx context.Context, payload *gen.CreateMcpE
 	}
 
 	slug := string(payload.Slug)
-	if err := validateSlugPrefix(slug, customDomainID, authCtx.OrganizationSlug); err != nil {
-		return nil, oops.E(oops.CodeInvalid, err, "invalid slug").LogError(ctx, logger)
-	}
 
 	dbtx, err := s.db.Begin(ctx)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "begin transaction").LogError(ctx, logger)
 	}
 	defer o11y.NoLogDefer(func() error { return dbtx.Rollback(ctx) })
+
+	if err := ValidateSlugOwnership(ctx, dbtx, slug, customDomainID, authCtx.ActiveOrganizationID, authCtx.OrganizationSlug); err != nil {
+		return nil, slugOwnershipOopsError(ctx, logger, err)
+	}
 
 	txRepo := repo.New(dbtx)
 	if err := lockEndpointMutationScope(ctx, dbtx, authCtx); err != nil {
@@ -163,7 +165,7 @@ func (s *Service) CreateMcpEndpoint(ctx context.Context, payload *gen.CreateMcpE
 	// backend rows — so a create racing a backend deletion cannot deadlock:
 	// the insert's FK share on the domain row must not be requested while
 	// this transaction already holds the backend row a deleter is waiting on.
-	if err := lockCustomDomains(ctx, dbtx, uniqueIDs(customDomainID)); err != nil {
+	if err := lockCustomDomainsForOrganization(ctx, dbtx, authCtx.ActiveOrganizationID, uniqueIDs(customDomainID)); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, oops.E(oops.CodeInvalid, err, "custom_domain_id does not reference a live custom domain").LogError(ctx, logger)
 		}
@@ -393,10 +395,7 @@ func (s *Service) ListMcpEndpoints(ctx context.Context, payload *gen.ListMcpEndp
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
-
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Read()); err != nil {
-		return nil, err
-	}
+	project := authz.ProjectIDOf(*authCtx.ProjectID)
 
 	r := repo.New(s.db)
 
@@ -410,6 +409,27 @@ func (s *Service) ListMcpEndpoints(ctx context.Context, payload *gen.ListMcpEndp
 		serverID, err := uuid.Parse(*payload.McpServerID)
 		if err != nil {
 			return nil, oops.E(oops.CodeBadRequest, err, "invalid mcp_server_id").LogError(ctx, s.logger)
+		}
+
+		// A role limited to some servers reads their addresses too, so the
+		// check names the server rather than every server of the project. An
+		// unknown id asks for read on every server, so the answer does not
+		// reveal whether the server exists in another project.
+		server, err := mcpserversrepo.New(s.db).GetMCPServerByIDAndProjectID(ctx, mcpserversrepo.GetMCPServerByIDAndProjectIDParams{
+			ID:        serverID,
+			ProjectID: *authCtx.ProjectID,
+		})
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			if err := s.authz.Require(ctx, authz.MCPServers(project).Read()); err != nil {
+				return nil, err
+			}
+			return &gen.ListMcpEndpointsResult{McpEndpoints: []*types.McpEndpoint{}}, nil
+		case err != nil:
+			return nil, oops.E(oops.CodeUnexpected, err, "get mcp server").LogError(ctx, s.logger)
+		}
+		if err := s.authz.Require(ctx, serveraccess.ReadCheck(*authCtx.ProjectID, server.ID, server.ToolsetID)); err != nil {
+			return nil, err
 		}
 
 		rows, err := r.ListMCPEndpointsByMCPServerID(ctx, repo.ListMCPEndpointsByMCPServerIDParams{
@@ -429,6 +449,10 @@ func (s *Service) ListMcpEndpoints(ctx context.Context, payload *gen.ListMcpEndp
 			return nil, oops.E(oops.CodeBadRequest, err, "invalid meta_mcp_server_id").LogError(ctx, s.logger)
 		}
 
+		if err := s.authz.Require(ctx, authz.MCPServer(authz.MCPServerIDOf(metaID), project).Read()); err != nil {
+			return nil, err
+		}
+
 		rows, err := r.ListMCPEndpointsByMetaMCPServerID(ctx, repo.ListMCPEndpointsByMetaMCPServerIDParams{
 			ProjectID:       *authCtx.ProjectID,
 			MetaMcpServerID: metaID,
@@ -444,8 +468,66 @@ func (s *Service) ListMcpEndpoints(ctx context.Context, payload *gen.ListMcpEndp
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "list mcp endpoints").LogError(ctx, s.logger)
 	}
+	allowed, err := s.readableEndpoints(ctx, *authCtx.ProjectID, rows)
+	if err != nil {
+		return nil, err
+	}
 
-	return &gen.ListMcpEndpointsResult{McpEndpoints: mv.BuildMcpEndpointListView(rows)}, nil
+	return &gen.ListMcpEndpointsResult{McpEndpoints: mv.BuildMcpEndpointListView(allowed)}, nil
+}
+
+// readableEndpoints keeps the endpoints whose owner the caller can read, with
+// one check per endpoint in a single authz batch. An endpoint whose owner the
+// project no longer holds, or that has no owner, needs read on every server.
+func (s *Service) readableEndpoints(ctx context.Context, projectID uuid.UUID, rows []repo.McpEndpoint) ([]repo.McpEndpoint, error) {
+	if len(rows) == 0 {
+		return rows, nil
+	}
+	project := authz.ProjectIDOf(projectID)
+
+	serverIDs := make([]uuid.UUID, 0, len(rows))
+	for _, row := range rows {
+		if row.McpServerID.Valid {
+			serverIDs = append(serverIDs, row.McpServerID.UUID)
+		}
+	}
+	serverByID := make(map[uuid.UUID]mcpserversrepo.McpServer, len(serverIDs))
+	if len(serverIDs) > 0 {
+		servers, err := mcpserversrepo.New(s.db).ListMCPServersByIDsAndProjectID(ctx, mcpserversrepo.ListMCPServersByIDsAndProjectIDParams{
+			Ids:       serverIDs,
+			ProjectID: projectID,
+		})
+		if err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "list mcp servers").LogError(ctx, s.logger)
+		}
+		for _, server := range servers {
+			serverByID[server.ID] = server
+		}
+	}
+
+	checks := make([]authz.Check, len(rows))
+	for i, row := range rows {
+		server, found := serverByID[row.McpServerID.UUID]
+		switch {
+		case row.McpServerID.Valid && found:
+			checks[i] = serveraccess.ReadCheck(projectID, server.ID, server.ToolsetID)
+		case !row.McpServerID.Valid && row.MetaMcpServerID.Valid:
+			checks[i] = authz.MCPServer(authz.MCPServerIDOf(row.MetaMcpServerID.UUID), project).Read()
+		default:
+			checks[i] = authz.MCPServers(project).Read()
+		}
+	}
+	decisions, err := s.authz.Decide(ctx, checks...)
+	if err != nil {
+		return nil, err
+	}
+	allowed := make([]repo.McpEndpoint, 0, len(rows))
+	for i, row := range rows {
+		if decisions.Each[i].Allowed {
+			allowed = append(allowed, row)
+		}
+	}
+	return allowed, nil
 }
 
 func (s *Service) UpdateMcpEndpoint(ctx context.Context, payload *gen.UpdateMcpEndpointPayload) (*types.McpEndpoint, error) {
@@ -514,7 +596,7 @@ func (s *Service) UpdateMcpEndpoint(ctx context.Context, payload *gen.UpdateMcpE
 	}
 
 	domainIDs := uniqueIDs(preexisting.CustomDomainID, customDomainID)
-	if err := lockCustomDomains(ctx, dbtx, domainIDs); err != nil {
+	if err := lockCustomDomainsForOrganization(ctx, dbtx, authCtx.ActiveOrganizationID, domainIDs); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, oops.E(oops.CodeInvalid, err, "custom_domain_id does not reference a live custom domain").LogError(ctx, logger)
 		}
@@ -536,8 +618,8 @@ func (s *Service) UpdateMcpEndpoint(ctx context.Context, payload *gen.UpdateMcpE
 	}
 	// An unchanged address keeps its slug, so an endpoint created before the prefix rule can still be saved.
 	if slug != existing.Slug || customDomainID != existing.CustomDomainID {
-		if err := validateSlugPrefix(slug, customDomainID, authCtx.OrganizationSlug); err != nil {
-			return nil, oops.E(oops.CodeInvalid, err, "invalid slug").LogWarn(ctx, logger)
+		if err := ValidateSlugOwnership(ctx, dbtx, slug, customDomainID, authCtx.ActiveOrganizationID, authCtx.OrganizationSlug); err != nil {
+			return nil, slugOwnershipOopsError(ctx, logger, err)
 		}
 	}
 
@@ -686,6 +768,17 @@ func (s *Service) CheckMcpEndpointSlugAvailability(ctx context.Context, payload 
 		return false, oops.E(oops.CodeBadRequest, err, "invalid custom_domain_id").LogError(ctx, logger)
 	}
 
+	// A platform slug outside the caller's organization namespace reads as
+	// "unavailable" so callers cannot treat another organization's namespace as free.
+	if !customDomainID.Valid {
+		if err := ValidateSlugOwnership(ctx, s.db, string(payload.Slug), customDomainID, authCtx.ActiveOrganizationID, authCtx.OrganizationSlug); err != nil {
+			if IsSlugOwnershipError(err) {
+				return false, nil
+			}
+			return false, oops.E(oops.CodeUnexpected, err, "validate mcp endpoint slug ownership").LogError(ctx, logger)
+		}
+	}
+
 	// A foreign or unknown domain reads as "unavailable" so slugs can't be
 	// probed under domains the caller doesn't own.
 	available, err := CheckSlugAvailable(ctx, s.db, SlugAvailabilityCheck{
@@ -745,7 +838,7 @@ func (s *Service) DeleteMcpEndpoint(ctx context.Context, payload *gen.DeleteMcpE
 		}
 	}
 
-	if err := lockCustomDomains(ctx, dbtx, uniqueIDs(preexisting.CustomDomainID)); err != nil {
+	if err := lockCustomDomainsForOrganization(ctx, dbtx, authCtx.ActiveOrganizationID, uniqueIDs(preexisting.CustomDomainID)); err != nil {
 		return oops.E(oops.CodeUnexpected, err, "lock custom domain").LogError(ctx, logger)
 	}
 	existing, err := txRepo.LockMCPEndpointByID(ctx, repo.LockMCPEndpointByIDParams{
@@ -898,16 +991,6 @@ func lockEndpointMutationScope(ctx context.Context, tx pgx.Tx, authCtx *contextv
 	return nil
 }
 
-func lockCustomDomains(ctx context.Context, dbtx pgx.Tx, domainIDs []uuid.UUID) error {
-	repository := customdomainsrepo.New(dbtx)
-	for _, domainID := range domainIDs {
-		if _, err := repository.LockCustomDomainByID(ctx, domainID); err != nil {
-			return fmt.Errorf("lock custom domain %s: %w", domainID, err)
-		}
-	}
-	return nil
-}
-
 func (s *Service) logRootAutoClear(
 	ctx context.Context,
 	dbtx pgx.Tx,
@@ -946,20 +1029,6 @@ func (s *Service) reconcileCustomDomains(ctx context.Context, customDomainIDs []
 		}
 	}
 	return errors.Join(reconcileErrors...)
-}
-
-// validateSlugPrefix enforces that slugs not bound to a custom domain must be
-// prefixed with the organization slug followed by a hyphen.
-func validateSlugPrefix(slug string, customDomainID uuid.NullUUID, organizationSlug string) error {
-	if customDomainID.Valid {
-		return nil
-	}
-
-	if !strings.HasPrefix(slug, organizationSlug+"-") {
-		return fmt.Errorf("mcp endpoint slug must be prefixed with the organization slug %q", organizationSlug)
-	}
-
-	return nil
 }
 
 // verifyEndpointReferenceOwnership checks that the referenced backend (an

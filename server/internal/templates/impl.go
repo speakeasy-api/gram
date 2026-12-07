@@ -284,6 +284,10 @@ func (s *Service) UpdateTemplate(ctx context.Context, payload *gen.UpdateTemplat
 			OpenWorldHint:    nil,
 		})
 		if err != nil {
+			var oopsErr *oops.ShareableError
+			if errors.As(err, &oopsErr) && oopsErr.Code == oops.CodeForbidden {
+				return nil, oops.C(oops.CodeForbidden)
+			}
 			return nil, oops.E(oops.CodeUnexpected, err, "failed to update template").LogError(ctx, logger)
 		}
 	}
@@ -583,7 +587,12 @@ func RenderTemplate(ctx context.Context, logger *slog.Logger, template string, k
 	case "":
 		data = template
 	case "mustache":
-		data, err = mustache.Render(template, arguments)
+		// Render with an empty partial provider so that mustache partial tags
+		// ({{> name}}) cannot read files or the process environment from the
+		// server. The prompt-template API does not support user-defined partials,
+		// so disabling them changes no legitimate behaviour. See
+		// TestTemplatesService_RenderTemplate_MustachePartialBlocked.
+		data, err = mustache.RenderPartials(template, &mustache.StaticProvider{Partials: map[string]string{}}, arguments)
 		if err != nil {
 			return "", oops.E(oops.CodeBadRequest, err, "failed to render template").LogError(ctx, logger)
 		}

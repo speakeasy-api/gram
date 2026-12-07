@@ -109,7 +109,7 @@ func (s *seeder) chfInsertTelemetry(ctx context.Context, ch driver.Conn, what st
 	return chfInsert(ctx, ch, what, chfTelemetryInsert, func(b driver.Batch) error {
 		for _, r := range rows {
 			nano := r.ts.UnixNano()
-			if err := b.Append(nano, nano, "INFO", r.body, r.traceID, r.attrs, s.chfResourceAttrs(),
+			if err := b.Append(nano, nano, "INFO", r.body, r.traceID, chWithToolIO(r.attrs, r.traceID), s.chfResourceAttrs(),
 				s.projectID(), r.urn, r.service, r.chatID); err != nil {
 				return fmt.Errorf("append telemetry row: %w", err)
 			}
@@ -261,6 +261,8 @@ var chfDetections = []chfDetection{
 	{"ollama", "DEMO-MSTUDIO-PRIYA", "priya", "installed", "local_model", "0.6.0", 5, 72},
 	{"ollama", "DEMO-MBP-MATEO", "mateo", "installed", "local_model", "0.6.2", 5, 9},
 	{"ollama", "DEMO-MBP-MATEO", "mateo", "running", "local_model", "", 5, 9},
+	{"speakeasy--openwhispr-macos", "DEMO-MBP-PRIYA", "priya", "installed", "local_model", "", 6, 4},
+	{"speakeasy--openwhispr-macos", "DEMO-MBP-PRIYA", "priya", "running", "local_model", "", 6, 4},
 	{"lmstudio", "DEMO-MBP-MATEO", "mateo", "installed", "local_model", "0.3.9", 4, 72},
 	{"aider", "DEMO-MBP-JONAS", "jonas", "installed", "harness", "0.86.1", 7, 120},
 	{"openclaw", "DEMO-MBP-HANA", "hana", "installed", "assistant", "0.4.1", 5, 11},
@@ -313,7 +315,7 @@ var (
 		"DEMO-MBP-LUCAS",
 	}
 	chfScanHandles = []string{"amara", "jonas", "priya", "priya", "mateo", "hana", "lucas"}
-	chfScanMatches = []uint32{10, 8, 9, 4, 8, 9, 4}
+	chfScanMatches = []uint32{10, 8, 11, 4, 8, 9, 4}
 )
 
 // chfAIScanReceipts: one receipt per device per day over the trailing 5
@@ -732,8 +734,42 @@ func (s *seeder) chfSkillSessionVersions(ctx context.Context, ch driver.Conn) er
 				}
 			}
 		}
+		// The refund chats' Support Refunds activations, so Skill Insights
+		// counts them in the same window as Postgres.
+		for n := 1; n <= len(skillsRefundsFeedback); n++ {
+			ts := s.refundActivationTS(n)
+			if err := b.Append(
+				s.refundObservationID(n),
+				ts, ts,
+				s.orgID(),
+				s.projectID(),
+				s.refundChatID(n).String(),
+				s.skillID(1),
+				s.skillVersionID(1),
+				"",
+				"dev",
+			); err != nil {
+				return fmt.Errorf("append refund chat skill session version: %w", err)
+			}
+		}
 		return nil
 	})
+}
+
+// chfSkillMappingCount is how many skill_session_versions rows the seed
+// writes for skill sidx: the bulk chats' activations, plus the refund chats'
+// for Support Refunds.
+func chfSkillMappingCount(sidx int) int {
+	n := 0
+	for i := 1; i <= bulkChats; i += 2 {
+		if chfSkillIdx(i) == sidx {
+			n += 1 + i%3
+		}
+	}
+	if sidx == 1 {
+		n += len(skillsRefundsFeedback)
+	}
+	return n
 }
 
 var (

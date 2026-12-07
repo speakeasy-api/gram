@@ -98,6 +98,28 @@ func TestCORSMiddleware_ExposesDenialHeaders(t *testing.T) {
 	require.Contains(t, exposed, HeaderRequiredResourceKind)
 }
 
+// A browser client on a platform origin that is rate limited on a per-endpoint
+// OAuth route reads Retry-After to know when to try again; a browser only
+// hands the header over when it is exposed.
+func TestCORSMiddleware_ExposesRetryAfter(t *testing.T) {
+	t.Parallel()
+
+	const serverURL = "https://app.getgram.ai"
+	handler := CORSMiddleware("prod", serverURL, []string{"https://ai.speakeasy.com"}, nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "60")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	req := httptest.NewRequest(http.MethodPost, serverURL+"/mcp/example/register", nil)
+	req.Header.Set("Origin", "https://ai.speakeasy.com")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusTooManyRequests, rec.Code)
+	require.Equal(t, "60", rec.Header().Get("Retry-After"))
+	require.Equal(t, "https://ai.speakeasy.com", rec.Header().Get("Access-Control-Allow-Origin"))
+	require.Contains(t, strings.Split(rec.Header().Get("Access-Control-Expose-Headers"), ", "), "Retry-After")
+}
+
 func TestCORSMiddleware_ChannelsMCPIsCredentialless(t *testing.T) {
 	t.Parallel()
 

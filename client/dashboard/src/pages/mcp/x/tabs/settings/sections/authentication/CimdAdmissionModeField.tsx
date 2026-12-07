@@ -73,9 +73,13 @@ export function CimdAdmissionModeField({
               accepts.
             </Text>
             <Text muted small className="block">
-              Clients that publish no such file register themselves
-              automatically (Dynamic Client Registration). That path stays open
-              to every client no matter what you pick here.
+              Clients that publish no such file register themselves instead
+              (Dynamic Client Registration). The self-registration setting
+              decides whether they can; this one doesn&apos;t change it.
+            </Text>
+            <Text muted small className="block">
+              With client access and self-registration both Off, no new client
+              can connect by itself.
             </Text>
           </ExplainerDialog>
         </>

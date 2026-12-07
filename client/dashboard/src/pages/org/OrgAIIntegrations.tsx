@@ -1,8 +1,8 @@
 import { AnthropicInferenceIntegrationRow } from "./anthropic-inference-integration-row";
 import { SettingsPage } from "@/components/page-templates";
 import { AIIntegrationConnectionRow } from "@/pages/org/ai-integration-connection-row";
-import { AI_INTEGRATION_PROVIDERS } from "@/pages/org/ai-integration-providers";
 import { LiteLLMIntegrationRow } from "@/pages/org/litellm-integration-row";
+import { useAIIntegrationProviderRows } from "@/pages/org/use-visible-ai-integration-providers";
 import { useRBAC } from "@/hooks/useRBAC";
 
 // AI Integrations: one row per provider connection that expands to reveal its
@@ -21,15 +21,17 @@ export default function OrgAIIntegrations(): JSX.Element {
 
 export function OrgAIIntegrationsInner(): JSX.Element {
   const { hasScope } = useRBAC();
+  const rows = useAIIntegrationProviderRows();
 
   return (
     <div className="border-border bg-card divide-border divide-y overflow-hidden border">
       {hasScope("org:admin") ? <AnthropicInferenceIntegrationRow /> : null}
       {hasScope("org:admin") ? <LiteLLMIntegrationRow /> : null}
-      {AI_INTEGRATION_PROVIDERS.map((provider) => (
+      {rows.map(({ provider, deleteOnly }) => (
         <AIIntegrationConnectionRow
           key={provider.provider}
           provider={provider}
+          deleteOnly={deleteOnly}
         />
       ))}
     </div>

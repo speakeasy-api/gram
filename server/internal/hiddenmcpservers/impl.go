@@ -153,6 +153,9 @@ func (s *Service) mutation(ctx context.Context, rawID string) (*contextvalues.Au
 	if err != nil {
 		return nil, logger, uuid.Nil, err
 	}
+	if err := authz.RequireWritable(ctx); err != nil {
+		return nil, logger, uuid.Nil, err
+	}
 	serverID, err := uuid.Parse(rawID)
 	if err != nil {
 		return nil, logger, uuid.Nil, oops.E(oops.CodeBadRequest, err, "invalid mcp server id")

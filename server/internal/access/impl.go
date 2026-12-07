@@ -211,11 +211,11 @@ func (s *Service) GetRole(ctx context.Context, payload *gen.GetRolePayload) (*ge
 }
 
 func (s *Service) CreateRole(ctx context.Context, payload *gen.CreateRolePayload) (*gen.Role, error) {
-	ac, workosOrgID, err := s.roleOrgContext(ctx)
+	ac, workosOrgID, err := s.adminMutationOrgContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
+	if err := s.authz.RequireOrgAdminMutation(ctx, ac.ActiveOrganizationID); err != nil {
 		return nil, err
 	}
 
@@ -236,11 +236,11 @@ func (s *Service) CreateRole(ctx context.Context, payload *gen.CreateRolePayload
 }
 
 func (s *Service) UpdateRole(ctx context.Context, payload *gen.UpdateRolePayload) (*gen.Role, error) {
-	ac, workosOrgID, err := s.roleOrgContext(ctx)
+	ac, workosOrgID, err := s.adminMutationOrgContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
+	if err := s.authz.RequireOrgAdminMutation(ctx, ac.ActiveOrganizationID); err != nil {
 		return nil, err
 	}
 	trace.SpanFromContext(ctx).SetAttributes(
@@ -262,11 +262,11 @@ func (s *Service) UpdateRole(ctx context.Context, payload *gen.UpdateRolePayload
 }
 
 func (s *Service) DeleteRole(ctx context.Context, payload *gen.DeleteRolePayload) error {
-	ac, workosOrgID, err := s.roleOrgContext(ctx)
+	ac, workosOrgID, err := s.adminMutationOrgContext(ctx)
 	if err != nil {
 		return err
 	}
-	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
+	if err := s.authz.RequireOrgAdminMutation(ctx, ac.ActiveOrganizationID); err != nil {
 		return err
 	}
 	trace.SpanFromContext(ctx).SetAttributes(
@@ -450,6 +450,15 @@ func (s *Service) ListMembers(ctx context.Context, _ *gen.ListMembersPayload) (*
 // ListGrants returns the effective grants for the current user by combining
 // direct user grants with grants inherited from their currently assigned role.
 func (s *Service) ListGrants(ctx context.Context, _ *gen.ListGrantsPayload) (*gen.ListUserGrantsResult, error) {
+	// Sessions in the shared demo org have no membership rows and hold the
+	// read-only authz.DemoScopeGrants set, whatever else is on the request.
+	// This precedes scope overrides and the enforcement check, as the demo
+	// branch in authz.Engine.PrepareContext does, so the dashboard is told
+	// exactly the set the server enforces.
+	if ac, ok := contextvalues.GetAuthContext(ctx); ok && ac != nil && ac.ActiveOrganizationID == constants.DemoOrganizationID {
+		return &gen.ListUserGrantsResult{Grants: demoScopeGrants()}, nil
+	}
+
 	// Return override scopes when active so the frontend sees the same restricted
 	// set as the enforcement layer.
 	if overrides, ok := s.authz.GetScopeOverrides(ctx); ok {
@@ -479,14 +488,6 @@ func (s *Service) ListGrants(ctx context.Context, _ *gen.ListGrantsPayload) (*ge
 	// closed until registration or organization selection completes.
 	if acPre.ActiveOrganizationID == "" {
 		return &gen.ListUserGrantsResult{Grants: nil}, nil
-	}
-	// Sessions in the shared demo org have no membership rows. Return the
-	// full user-visible scope set so every dashboard page is browsable in the
-	// demo (page gates like Costs require org:admin). This is the same set
-	// authz.DemoScopeGrants installs on the request context;
-	// TestDemoGrantsMatchEnforcedScopes holds the two together.
-	if acPre.ActiveOrganizationID == constants.DemoOrganizationID {
-		return &gen.ListUserGrantsResult{Grants: userVisibleScopeGrants()}, nil
 	}
 	if contextvalues.IsSupportSession(ctx) {
 		trace.SpanFromContext(ctx).SetAttributes(
@@ -534,11 +535,11 @@ func (s *Service) ListGrants(ctx context.Context, _ *gen.ListGrantsPayload) (*ge
 // intentionally stricter than member listing: it only mutates access for users
 // Speakeasy knows are connected to the local organization.
 func (s *Service) UpdateMemberRoles(ctx context.Context, payload *gen.UpdateMemberRolesPayload) (*gen.AccessMember, error) {
-	ac, _, err := s.roleOrgContext(ctx)
+	ac, _, err := s.adminMutationOrgContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
+	if err := s.authz.RequireOrgAdminMutation(ctx, ac.ActiveOrganizationID); err != nil {
 		return nil, err
 	}
 	if len(payload.RoleIds) == 0 {
@@ -620,6 +621,23 @@ func (s *Service) isImpersonatingUnlinkedOrg(ctx context.Context) bool {
 	}
 
 	return !org.WorkosID.Valid || org.WorkosID.String == ""
+}
+
+// adminMutationOrgContext is roleOrgContext for a handler that changes how the
+// organization is administered. It refuses a legacy API key before checking the
+// WorkOS link, so the key gets the same 403 whether or not the organization is
+// linked. Sessions and principal API keys keep the existing order: the WorkOS
+// link first, then the handler's RequireOrgAdminMutation.
+func (s *Service) adminMutationOrgContext(ctx context.Context) (*contextvalues.AuthContext, string, error) {
+	ac, err := s.authContext(ctx)
+	if err != nil {
+		return nil, "", oops.E(oops.CodeUnauthorized, err, "missing auth context").LogError(ctx, s.logger)
+	}
+	if err := s.authz.RefuseLegacyAPIKey(ctx, ac.ActiveOrganizationID); err != nil {
+		return nil, "", err
+	}
+
+	return s.roleOrgContext(ctx)
 }
 
 func (s *Service) roleOrgContext(ctx context.Context) (*contextvalues.AuthContext, string, error) {
@@ -747,12 +765,25 @@ func scopedGrantToGenRoleGrant(g *authz.ScopedGrant) *gen.RoleGrant {
 	return &gen.RoleGrant{Scope: g.Scope, Selectors: selectors}
 }
 
+// demoScopeGrants reports authz.DemoScopeGrants in the shape
+// userVisibleScopeGrants uses: every scope unrestricted, no selectors.
+func demoScopeGrants() []*gen.ListRoleGrant {
+	grants := authz.DemoScopeGrants()
+	out := make([]*gen.ListRoleGrant, 0, len(grants))
+	for _, grant := range grants {
+		out = append(out, &gen.ListRoleGrant{Scope: string(grant.Scope), Selectors: nil, SubScopes: nil, DirectSelectors: nil})
+	}
+	return out
+}
+
 // userVisibleScopeGrants returns unrestricted grants for every first-class
 // permission scope. Used when RBAC is not enforced or for admin impersonation.
 func userVisibleScopeGrants() []*gen.ListRoleGrant {
 	return []*gen.ListRoleGrant{
 		{Scope: string(authz.ScopeOrgRead), Selectors: nil, SubScopes: nil, DirectSelectors: nil},
-		{Scope: string(authz.ScopeOrgAdmin), Selectors: nil, SubScopes: nil, DirectSelectors: nil},
+		// The dashboard learns that org:admin satisfies org:demo_admin_read
+		// only from sub_scopes, so this grant carries them.
+		{Scope: string(authz.ScopeOrgAdmin), Selectors: nil, SubScopes: authz.CalculateSubScopes(authz.ScopeOrgAdmin), DirectSelectors: nil},
 		{Scope: string(authz.ScopeProjectRead), Selectors: nil, SubScopes: nil, DirectSelectors: nil},
 		{Scope: string(authz.ScopeProjectWrite), Selectors: nil, SubScopes: nil, DirectSelectors: nil},
 		{Scope: string(authz.ScopeMCPRead), Selectors: nil, SubScopes: nil, DirectSelectors: nil},
@@ -780,8 +811,9 @@ func userVisibleScopeGrants() []*gen.ListRoleGrant {
 		{Scope: string(authz.ScopeAgentTransfer), Selectors: nil, SubScopes: nil, DirectSelectors: nil},
 		{Scope: string(authz.ScopeWorkloadRead), Selectors: nil, SubScopes: nil, DirectSelectors: nil},
 		{Scope: string(authz.ScopeWorkloadWrite), Selectors: nil, SubScopes: nil, DirectSelectors: nil},
-		{Scope: string(authz.ScopeOrgDeviceAgentSync), Selectors: nil, SubScopes: nil, DirectSelectors: nil},
+		{Scope: string(authz.ScopeDeviceAgentSync), Selectors: nil, SubScopes: nil, DirectSelectors: nil},
 		{Scope: string(authz.ScopeOrgHooksIngest), Selectors: nil, SubScopes: nil, DirectSelectors: nil},
+		{Scope: string(authz.ScopeDeviceAgentAuthorize), Selectors: nil, SubScopes: nil, DirectSelectors: nil},
 		{Scope: string(authz.ScopeChannelsConnect), Selectors: nil, SubScopes: nil, DirectSelectors: nil},
 		{Scope: string(authz.ScopeChannelsAdmin), Selectors: nil, SubScopes: nil, DirectSelectors: nil},
 		{Scope: string(authz.ScopeChannelsReadAll), Selectors: nil, SubScopes: nil, DirectSelectors: nil},
@@ -1398,7 +1430,7 @@ func (s *Service) ResolveChallenge(ctx context.Context, payload *gen.ResolveChal
 	if !ok || authCtx == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
-	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Admin()); err != nil {
+	if err := s.authz.RequireOrgAdminMutation(ctx, authCtx.ActiveOrganizationID); err != nil {
 		return nil, err
 	}
 	trace.SpanFromContext(ctx).SetAttributes(
@@ -1687,14 +1719,14 @@ func (s *Service) RequestAccess(ctx context.Context, payload *gen.RequestAccessP
 	if err != nil {
 		return nil, oops.E(oops.CodeUnauthorized, err, "missing auth context").LogError(ctx, s.logger)
 	}
-	result, _, err := s.requestAccess(ctx, ac, payload, isMemberCaller(ctx, ac))
+	result, _, err := s.requestAccess(ctx, ac, payload, isMemberCaller(ctx, ac), false)
 	return result, err
 }
 
 // requestAccess stores the request when member is true and the rollout is on,
 // then emails the organization's administrators unless the request was
 // already pending. It reports whether a new request was stored.
-func (s *Service) requestAccess(ctx context.Context, ac *contextvalues.AuthContext, payload *gen.RequestAccessPayload, member bool) (*gen.RequestAccessResult, bool, error) {
+func (s *Service) requestAccess(ctx context.Context, ac *contextvalues.AuthContext, payload *gen.RequestAccessPayload, member, fromDevice bool) (*gen.RequestAccessResult, bool, error) {
 	logger := s.logger.With(
 		attr.SlogOrganizationID(ac.ActiveOrganizationID),
 		attr.SlogUserID(ac.UserID),
@@ -1703,6 +1735,9 @@ func (s *Service) requestAccess(ctx context.Context, ac *contextvalues.AuthConte
 		attr.OrganizationID(ac.ActiveOrganizationID),
 		attr.UserID(ac.UserID),
 	)
+	if err := authz.RequireWritable(ctx); err != nil {
+		return nil, false, err
+	}
 
 	// Get the requester's info
 	requester, err := usersrepo.New(s.db).GetUser(ctx, ac.UserID)
@@ -1716,7 +1751,7 @@ func (s *Service) requestAccess(ctx context.Context, ac *contextvalues.AuthConte
 		return nil, false, oops.E(oops.CodeUnexpected, err, "get organization info").LogError(ctx, logger)
 	}
 
-	stored, err := s.recordAccessRequest(ctx, ac, payload, member)
+	stored, err := s.recordAccessRequest(ctx, ac, org.Name, payload, member, fromDevice)
 	if err != nil {
 		return nil, false, err
 	}
@@ -1757,6 +1792,7 @@ func (s *Service) requestAccess(ctx context.Context, ac *contextvalues.AuthConte
 	}
 	if storedView != nil {
 		link.RequestID = storedView.ID
+		link.ResourceID = requestResourceID(storedView)
 	}
 	// Without a site URL there is no link, so the project need not be read.
 	if s.orgHosts.SiteURL(org.DefaultHost) != nil && link.ResourceID != "" && strings.HasPrefix(payload.Scope, "mcp:") {

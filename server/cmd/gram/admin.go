@@ -113,6 +113,7 @@ func newAdminCommand() *cli.Command {
 			Usage:   "HTTP address to listen on",
 			EnvVars: []string{"GRAM_ADMIN_CONTROL_ADDRESS"},
 		},
+		controlDebugEndpointsCLIFlag(),
 		&cli.StringFlag{
 			Name:     "admin-server-url",
 			Usage:    "The URL of the admin server",
@@ -275,6 +276,7 @@ func newAdminCommand() *cli.Command {
 			Required: false,
 		},
 		internalCatalogFlag(),
+		internalCatalogDomainFlag(),
 		&cli.PathFlag{
 			Name:     "config-file",
 			Usage:    "Path to a config file to load. Supported formats are JSON, TOML and YAML.",
@@ -323,11 +325,6 @@ func newAdminCommand() *cli.Command {
 			Required: false,
 		},
 		&cli.StringFlag{
-			Name:    "openrouter-provisioning-key",
-			Usage:   "Provisioning key for OpenRouter to create new API keys for orgs - https://openrouter.ai/settings/provisioning-keys",
-			EnvVars: []string{"OPENROUTER_PROVISIONING_KEY"},
-		},
-		&cli.StringFlag{
 			Name:    "openrouter-dev-key",
 			Usage:   "Dev API key for OpenRouter (primarily for local development) - https://openrouter.ai/settings/keys",
 			EnvVars: []string{"OPENROUTER_DEV_KEY"},
@@ -348,6 +345,8 @@ func newAdminCommand() *cli.Command {
 	flags = append(flags, customDomainTargetSuffixFlag())
 	flags = append(flags, orgEncryptionFlags()...)
 	flags = append(flags, staffFlags()...)
+	flags = append(flags, pluginsFlags()...)
+	flags = append(flags, openRouterFederationFlags()...)
 
 	return &cli.Command{
 		Name:  "admin",
@@ -508,7 +507,24 @@ func newAdminCommand() *cli.Command {
 			mux.Use(admin.SessionMiddleware)
 
 			adminWorkOSClient := newAdminWorkOSOrganizationCreator(ctx, logger, guardianPolicy, c)
-			adminOpenRouter := newAdminOpenRouter(ctx, logger, tracerProvider, guardianPolicy, db, redisClient, c, staffOrg)
+			applicationEncryption, err := newAdminIssuerEncryption(c.String("encryption-key"))
+			if err != nil {
+				return err
+			}
+			gcpIdentity := newGCPIdentity(ctx, logger, c)
+			// Built whether or not the application key is set: the remote
+			// session service and the Tailscale OAuth client migration need
+			// both, but the organization encryption transition methods need only
+			// organization encryption. Building it here stops admin at
+			// startup when it is misconfigured.
+			orgEncryption, err := newOrgEncryption(ctx, logger, c, db, gcpIdentity, audit.NewLogger())
+			if err != nil {
+				return err
+			}
+			adminOpenRouter, err := newAdminOpenRouter(ctx, logger, tracerProvider, guardianPolicy, db, redisClient, c, staffOrg)
+			if err != nil {
+				return fmt.Errorf("configure admin OpenRouter client: %w", err)
+			}
 			productFeatures := productfeatures.NewClient(logger, tracerProvider, db, redisClient)
 			posthogClient := posthog.New(ctx, logger, c.String("posthog-api-key"), c.String("posthog-endpoint"), c.String("posthog-personal-api-key"))
 			authz.SetUpstreamSelectorWriteGate(newAdminUpstreamSelectorWriteGate(ctx, c, logger, posthogClient))
@@ -549,6 +565,19 @@ func newAdminCommand() *cli.Command {
 				return fmt.Errorf("sync onboarding steps: %w", err)
 			}
 			adminService := admin.NewService(logger, tracerProvider, db, redisClient, adminOIDCClient, adminEncryption, adminAllowedOrigins, adminWorkOSClient, adminOpenRouter, trialNotifier, productFeatures, chatAnalysisSignaler, openRouterSpendCap, billingOperations, telemetry.NewSupportCoverage(db, chReadDB), telemetry.NewMCPServerHealth(db, chReadDB), siteURL, registryService, staffOrg)
+			// The admin server's assets location is optional. Without it, a local
+			// stack has no fixture publisher, so repository migration is
+			// unavailable while the rest of the admin server starts.
+			pluginGitHub, _, _, err := newPluginGitHubConfig(c, guardianPolicy.Client(), tracerProvider)
+			switch {
+			case errors.Is(err, errLocalPluginAssetsUnset):
+				logger.InfoContext(ctx, "plugin repository migration unavailable: no GitHub App credentials or assets-uri configured")
+				pluginGitHub = nil
+			case err != nil:
+				return err
+			}
+			adminService.SetPluginRepositoryGitHub(pluginGitHub)
+
 			adminService.SetProviderHealth(mcpconnectionattempts.NewProviderHealth(logger, chDB))
 			var projectRedeployer admin.ProjectRedeployer
 			if temporalEnv != nil {
@@ -579,20 +608,6 @@ func newAdminCommand() *cli.Command {
 				return err
 			}
 			adminService.SetCustomDomainTargetSuffix(customDomainTargetSuffix)
-			applicationEncryption, err := newAdminIssuerEncryption(c.String("encryption-key"))
-			if err != nil {
-				return err
-			}
-			gcpIdentity := newGCPIdentity(ctx, logger, c)
-			// Built whether or not the application key is set: the remote
-			// session service and the Tailscale OAuth client migration need
-			// both, but the organization encryption transition methods need
-			// only organization encryption. Building
-			// it here stops admin at startup when it is misconfigured.
-			orgEncryption, err := newOrgEncryption(ctx, logger, c, db, gcpIdentity, audit.NewLogger())
-			if err != nil {
-				return err
-			}
 			if applicationEncryption != nil {
 				adminService.SetApplicationEncryption(applicationEncryption)
 				adminService.SetRemoteSessionService(remotesessions.NewGlobalService(logger, tracerProvider, meterProvider, db, applicationEncryption, orgEncryption.ClientSecrets(logger, applicationEncryption), guardianPolicy))
@@ -707,9 +722,9 @@ func newAdminCommand() *cli.Command {
 
 			{
 				controlServer := control.Server{
-					Address:          c.String("control-address"),
-					Logger:           logger.With(attr.SlogComponent("control")),
-					DisableProfiling: false,
+					Address:              c.String("control-address"),
+					Logger:               logger.With(attr.SlogComponent("control")),
+					EnableDebugEndpoints: c.Bool(controlDebugEndpointsFlag),
 				}
 
 				listenAddr := srv.Addr

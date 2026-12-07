@@ -1,11 +1,15 @@
 import { useMemo } from "react";
 import { useOrganization, useProject } from "@/contexts/Auth";
+import { orgAdminReadScope } from "@/lib/demo";
 import { useFeatureFlag } from "@/hooks/useFeatureFlag";
 import { FEATURE_FLAGS } from "@/lib/featureFlags";
 import type { Scope } from "@gram/client/models/components/rolegrant.js";
 import type { AppRoute } from "@/routes";
 import { useRoutes } from "@/routes";
-import { useAssistantsAvailable } from "./useAssistantsAvailability";
+import {
+  useAssistantsAvailable,
+  useProjectAssistantAvailable,
+} from "./useAssistantsAvailability";
 import { useOrgMemoryDeveloperToggle } from "./useOrgMemoryDeveloperToggle";
 import { useProductFeatures } from "@gram/client/react-query/productFeatures.js";
 
@@ -53,6 +57,9 @@ export function useProjectNavRoutes(): ProjectNavRoute[] {
   // Assistants are off for the whole deployment when its runtime is disabled;
   // the pages stay hidden until that is confirmed either way.
   const isAssistantsAvailable = useAssistantsAvailable();
+  // The Project Assistant page has nothing to show where no Project Assistant
+  // can run, such as the read-only demo.
+  const isProjectAssistantAvailable = useProjectAssistantAvailable();
   const exploreFlag = useFeatureFlag(FEATURE_FLAGS.explore);
   const [isOrgMemoryEnabled] = useOrgMemoryDeveloperToggle();
   const intentPoliciesFlag = useFeatureFlag(FEATURE_FLAGS.intentPolicies);
@@ -63,6 +70,9 @@ export function useProjectNavRoutes(): ProjectNavRoute[] {
   const isIntentPoliciesEnabled = intentPoliciesFlag.status === "enabled";
 
   return useMemo<ProjectNavRoute[]>(() => {
+    // The demo reads these pages with org:demo_admin_read; elsewhere they
+    // need org:admin, as their pages do.
+    const adminRead = orgAdminReadScope(organization.slug);
     const read: Scope[] = ["project:read"];
     const readWrite: Scope[] = ["project:read", "project:write"];
     // Observe navigation stays visible to project readers. The Identities
@@ -73,7 +83,7 @@ export function useProjectNavRoutes(): ProjectNavRoute[] {
     const observe: Scope[] = ["project:read"];
     return [
       { route: routes.home, scope: read },
-      ...(isAssistantsAvailable
+      ...(isProjectAssistantAvailable
         ? [
             {
               route: routes.chat,
@@ -116,10 +126,10 @@ export function useProjectNavRoutes(): ProjectNavRoute[] {
       },
       { route: routes.plugins, scope: readWrite },
       { route: routes.environments, scope: readWrite },
-      { route: routes.watchdog, scope: ["org:admin"] as Scope[] },
-      { route: routes.riskEvents, scope: ["org:admin"] as Scope[] },
+      { route: routes.watchdog, scope: [adminRead] },
+      { route: routes.riskEvents, scope: [adminRead] },
       { route: routes.policyCenter, scope: readWrite },
-      { route: routes.shadowMCP, scope: ["org:admin"] as Scope[] },
+      { route: routes.shadowMCP, scope: [adminRead] },
       // Rollout-gated per person; the server enforces the same flag and chat RBAC.
       ...(isIntentPoliciesEnabled
         ? [{ route: routes.intentPolicies, scope: ["chat:read"] as Scope[] }]
@@ -152,9 +162,11 @@ export function useProjectNavRoutes(): ProjectNavRoute[] {
     routes,
     projectId,
     isAssistantsAvailable,
+    isProjectAssistantAvailable,
     isExploreEnabled,
     isOrgMemoryEnabled,
     isIntentPoliciesEnabled,
     isSignalsIntelligenceEnabled,
+    organization.slug,
   ]);
 }

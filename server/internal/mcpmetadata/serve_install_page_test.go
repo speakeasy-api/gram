@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -60,6 +62,7 @@ func TestServeInstallPage_Authentication(t *testing.T) {
 		setupAuth        func(t *testing.T, toolsetOrgID string) context.Context
 		expectedError    bool
 		expectedNotFound bool
+		expectedRedirect bool
 		shouldContain    string
 	}{
 		{
@@ -68,7 +71,6 @@ func TestServeInstallPage_Authentication(t *testing.T) {
 			shouldContain: "",
 			setupToolset: func(t *testing.T, ctx context.Context) (toolsetOrgID string) {
 				t.Helper()
-				// Create a public toolset using the same organization from auth context
 				createServedToolset(t, ctx, testInstance, servedToolsetOptions{
 					name: "Public Test MCP Server", slug: "public-test-toolset", mcpSlug: "public-test-toolset", description: "A public test MCP server", visibility: mcpservers.VisibilityPublic,
 				})
@@ -77,7 +79,6 @@ func TestServeInstallPage_Authentication(t *testing.T) {
 			},
 			setupAuth: func(t *testing.T, toolsetOrgID string) context.Context {
 				t.Helper()
-				// Return context with no auth - public toolsets should work
 				return context.Background()
 			},
 			expectedError: false,
@@ -100,8 +101,8 @@ func TestServeInstallPage_Authentication(t *testing.T) {
 				// Return context with no auth - should redirect to login
 				return context.Background()
 			},
-			expectedError: false, // No error - it redirects instead
-			shouldContain: "",
+			expectedRedirect: true,
+			shouldContain:    "",
 		},
 		{
 			name:          "private toolset renders page with correct organization authentication",
@@ -131,7 +132,7 @@ func TestServeInstallPage_Authentication(t *testing.T) {
 					ProjectSlug:          nil,
 					APIKeyScopes:         nil,
 				}
-				return contextvalues.SetAuthContext(context.Background(), correctAuthCtx)
+				return contextvalues.WithValidatedGramSession(context.Background(), correctAuthCtx, false)
 			},
 			expectedError: false,
 		},
@@ -162,7 +163,7 @@ func TestServeInstallPage_Authentication(t *testing.T) {
 					ProjectSlug:          nil,
 					APIKeyScopes:         nil,
 				}
-				return contextvalues.SetAuthContext(context.Background(), wrongAuthCtx)
+				return contextvalues.WithValidatedGramSession(context.Background(), wrongAuthCtx, false)
 			},
 			expectedNotFound: true,
 		},
@@ -202,8 +203,7 @@ func TestServeInstallPage_Authentication(t *testing.T) {
 				assert.Contains(t, rr.Body.String(), "Server Not Found", "Expected not found page content")
 			} else {
 				// For successful cases, check if we got a redirect or successful rendering
-				if tt.name == "private toolset redirects to login without authentication" {
-					// This specific test should redirect
+				if tt.expectedRedirect {
 					require.NoError(t, err, "Should not error on redirect")
 					assert.Equal(t, http.StatusFound, rr.Code, "Should redirect with 302")
 					location := rr.Header().Get("Location")
@@ -432,7 +432,7 @@ func TestServeInstallPage_CustomDomain_WrongDomainReturnsNotFound(t *testing.T) 
 	require.NoError(t, err)
 
 	// Request the install page through the wrong custom domain context.
-	wrongCtx := customdomains.WithContext(context.Background(), &customdomains.Context{
+	wrongCtx := customdomains.WithContext(signedInContext(context.Background(), authCtx.ActiveOrganizationID), &customdomains.Context{
 		OrganizationID: "other-org",
 		Domain:         otherDomain.Domain,
 		DomainID:       otherDomain.ID,
@@ -489,7 +489,7 @@ func TestServeInstallPage_CustomDomain_CorrectDomainRendersPage(t *testing.T) {
 	})
 
 	// Request through the correct custom domain context.
-	correctCtx := customdomains.WithContext(context.Background(), &customdomains.Context{
+	correctCtx := customdomains.WithContext(signedInContext(context.Background(), authCtx.ActiveOrganizationID), &customdomains.Context{
 		OrganizationID: authCtx.ActiveOrganizationID,
 		Domain:         domain.Domain,
 		DomainID:       domain.ID,
@@ -548,7 +548,7 @@ func TestServeInstallPage_CustomDomain_PlatformDomainNotFound(t *testing.T) {
 		name: "Platform Domain Install Test", slug: mcpSlug, mcpSlug: mcpSlug, description: "toolset linked to a custom domain", visibility: mcpservers.VisibilityPublic, customDomainID: uuid.NullUUID{UUID: domain.ID, Valid: true},
 	})
 
-	platformCtx := requestorigin.WithContext(context.Background(), requestorigin.Origin{
+	platformCtx := requestorigin.WithContext(signedInContext(context.Background(), authCtx.ActiveOrganizationID), requestorigin.Origin{
 		Surface: requestorigin.SurfacePlatform, BaseURL: testInstance.serverURL.String(),
 	})
 	req := httptest.NewRequest("GET", "/mcp/"+mcpSlug+"/install", nil)
@@ -654,7 +654,7 @@ func TestServeInstallPage_CustomDomain_DeletedToolsetReturnsNotFound(t *testing.
 	// Request the install page through org A's custom domain — should 404
 	// because toolset A is deleted, and the active toolset B on a different
 	// domain must not leak through.
-	domainACtx := customdomains.WithContext(context.Background(), &customdomains.Context{
+	domainACtx := customdomains.WithContext(signedInContext(context.Background(), authCtx.ActiveOrganizationID), &customdomains.Context{
 		OrganizationID: authCtx.ActiveOrganizationID,
 		Domain:         domainA.Domain,
 		DomainID:       domainA.ID,
@@ -693,7 +693,7 @@ func TestServeInstallPage_ClaudeDesktop_NoSecurityInputs(t *testing.T) {
 	req := httptest.NewRequest("GET", "/mcp/"+mcpSlug+"/install", nil)
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("mcpSlug", mcpSlug)
-	req = req.WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, rctx))
+	req = req.WithContext(context.WithValue(ctx, chi.RouteCtxKey, rctx))
 
 	rr := httptest.NewRecorder()
 	err := testInstance.service.ServeInstallPage(rr, req)
@@ -736,10 +736,11 @@ func TestServeInstallPage_ClaudeDesktop_WithSecurityInputs(t *testing.T) {
 	require.Equal(t, http.StatusOK, rr.Code)
 
 	body := rr.Body.String()
+	text := html.UnescapeString(body)
 	assert.Contains(t, body, "Settings &gt; Developer &gt; Local MCP Servers", "should render the claude_desktop_config.json edit instructions")
-	assert.Contains(t, body, `"mcpServers"`, "should render the claude_desktop_config.json snippet")
-	assert.Contains(t, body, `"mcp-remote@0.1.25"`, "should render the mcp-remote command in the snippet")
-	assert.Contains(t, body, `"--header"`, "should render the --header argument in the snippet")
+	assert.Contains(t, text, `"mcpServers"`, "should render the claude_desktop_config.json snippet")
+	assert.Contains(t, text, `"mcp-remote@0.1.25"`, "should render the mcp-remote command in the snippet")
+	assert.Contains(t, text, `"--header"`, "should render the --header argument in the snippet")
 	assert.Contains(t, body, "does not yet support custom HTTP headers", "should explain why the workaround is needed")
 	assert.NotContains(t, body, `"Add custom connector"`, "should not render the simple Add custom connector flow")
 	assert.NotContains(t, body, "For Teams &amp; Enterprise", "should not render the Teams & Enterprise admin connector footer")
@@ -764,7 +765,7 @@ func TestServeInstallPage_AntigravityClients_NoSecurityInputs(t *testing.T) {
 	req := httptest.NewRequest("GET", "/mcp/"+mcpSlug+"/install", nil)
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("mcpSlug", mcpSlug)
-	req = req.WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, rctx))
+	req = req.WithContext(context.WithValue(ctx, chi.RouteCtxKey, rctx))
 
 	rr := httptest.NewRecorder()
 	err := testInstance.service.ServeInstallPage(rr, req)
@@ -776,13 +777,13 @@ func TestServeInstallPage_AntigravityClients_NoSecurityInputs(t *testing.T) {
 	assert.Contains(t, body, `data-install-target="antigravity-ide"`)
 	assert.Contains(t, body, "Antigravity CLI")
 	assert.Contains(t, body, "Antigravity IDE")
-	assert.Contains(t, body, `"serverUrl"`, "Antigravity remote servers use serverUrl, not url")
+	assert.Contains(t, html.UnescapeString(body), `"serverUrl"`, "Antigravity remote servers use serverUrl, not url")
 	assert.Contains(t, body, "~/.gemini/config/mcp_config.json")
 	assert.Contains(t, body, ".agents/mcp_config.json")
 	assert.NotContains(t, body, "Gemini CLI")
 	assert.NotContains(t, body, "gemini mcp add")
 	assert.NotContains(t, body, `data-install-target="gemini-cli"`)
-	assert.NotContains(t, body, `"headers"`, "public servers without security inputs should omit the headers object")
+	assert.NotContains(t, html.UnescapeString(body), `"headers"`, "public servers without security inputs should omit the headers object")
 }
 
 // TestServeInstallPage_AntigravityClients_WithSecurityInputs verifies Antigravity
@@ -814,8 +815,8 @@ func TestServeInstallPage_AntigravityClients_WithSecurityInputs(t *testing.T) {
 	body := rr.Body.String()
 	assert.Contains(t, body, `data-install-target="antigravity-cli"`)
 	assert.Contains(t, body, `data-install-target="antigravity-ide"`)
-	assert.Contains(t, body, `"serverUrl"`)
-	assert.Contains(t, body, `"headers"`)
+	assert.Contains(t, html.UnescapeString(body), `"serverUrl"`)
+	assert.Contains(t, html.UnescapeString(body), `"headers"`)
 	assert.Contains(t, body, "your-")
 	assert.Contains(t, body, "${VAR}", "should mention Antigravity env-var expansion")
 }
@@ -1075,7 +1076,7 @@ func TestServeInstallPage_FiltersNonUserProvidedHeaders(t *testing.T) {
 	installReq := httptest.NewRequest("GET", "/mcp/"+mcpSlug+"/install", nil)
 	installRctx := chi.NewRouteContext()
 	installRctx.URLParams.Add("mcpSlug", mcpSlug)
-	installReq = installReq.WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, installRctx))
+	installReq = installReq.WithContext(context.WithValue(ctx, chi.RouteCtxKey, installRctx))
 
 	installRR := httptest.NewRecorder()
 	err = ti.service.ServeInstallPage(installRR, installReq)
@@ -1134,7 +1135,7 @@ func TestServeInstallPage_McpServer_RemoteBacked_PublicRenders(t *testing.T) {
 	req := httptest.NewRequest("GET", "/mcp/"+endpointSlug+"/install", nil)
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("mcpSlug", endpointSlug)
-	// Use a bare context: a public install must not require an auth context.
+	// A public install must not require an auth context.
 	req = req.WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, rctx))
 
 	rr := httptest.NewRecorder()
@@ -1178,7 +1179,7 @@ func TestServeInstallPage_McpServer_TunneledPublic_NoOAuthSteps(t *testing.T) {
 	req := httptest.NewRequest("GET", "/mcp/"+endpointSlug+"/install", nil)
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("mcpSlug", endpointSlug)
-	req = req.WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, rctx))
+	req = req.WithContext(context.WithValue(ctx, chi.RouteCtxKey, rctx))
 
 	rr := httptest.NewRecorder()
 	require.NoError(t, ti.service.ServeInstallPage(rr, req))
@@ -1294,14 +1295,16 @@ func TestServeInstallPage_PrivateLoginRedirectStaysOnPlatformHost(t *testing.T) 
 		userSessionIssuerID: uuid.NullUUID{UUID: issuer.ID, Valid: true},
 	})
 
+	// Login is a dashboard page, so it falls back to the site URL.
 	serverBase := ti.serverURL.String()
+	siteBase := ti.siteURL.String()
 	for _, tc := range []struct {
 		name     string
 		origin   string
 		wantBase string
 	}{
-		{name: "no origin", origin: "", wantBase: serverBase},
-		{name: "server host", origin: serverBase, wantBase: serverBase},
+		{name: "no origin", origin: "", wantBase: siteBase},
+		{name: "server host", origin: serverBase, wantBase: siteBase},
 		{name: "extra platform host", origin: "https://ai.example.test", wantBase: "https://ai.example.test"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1365,7 +1368,7 @@ func TestServeInstallPage_McpServer_ToolsetBacked_BridgesToToolsetRendering(t *t
 	req := httptest.NewRequest("GET", "/mcp/"+endpointSlug+"/install", nil)
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("mcpSlug", endpointSlug)
-	req = req.WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, rctx))
+	req = req.WithContext(context.WithValue(ctx, chi.RouteCtxKey, rctx))
 
 	rr := httptest.NewRecorder()
 	require.NoError(t, ti.service.ServeInstallPage(rr, req))
@@ -1379,7 +1382,7 @@ func TestServeInstallPage_McpServer_ToolsetBacked_BridgesToToolsetRendering(t *t
 
 // TestServeInstallPage_McpServer_ToolsetBacked_WrapperVisibilityGates is the
 // private counterpart of the bridge test: a private wrapper over a toolset
-// whose canonical server is public must NOT serve anonymously — the
+// whose canonical server is public must not serve another organization — the
 // wrapper's visibility is authoritative for wrapper-resolved installs.
 func TestServeInstallPage_McpServer_ToolsetBacked_WrapperVisibilityGates(t *testing.T) {
 	t.Parallel()
@@ -1404,13 +1407,12 @@ func TestServeInstallPage_McpServer_ToolsetBacked_WrapperVisibilityGates(t *test
 	req := httptest.NewRequest("GET", "/mcp/"+endpointSlug+"/install", nil)
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("mcpSlug", endpointSlug)
-	req = req.WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, rctx))
+	req = req.WithContext(context.WithValue(signedInContext(context.Background(), "other-org-"+uuid.NewString()[:8]), chi.RouteCtxKey, rctx))
 
 	rr := httptest.NewRecorder()
 	require.NoError(t, ti.service.ServeInstallPage(rr, req))
-	require.Equal(t, http.StatusFound, rr.Code,
+	require.Equal(t, http.StatusNotFound, rr.Code,
 		"a private wrapper must gate the install page even when the toolset's canonical server is public")
-	assert.Contains(t, rr.Header().Get("Location"), "/login")
 }
 
 // TestServeInstallPage_McpServer_PrefersMcpServerKeyedMetadata confirms
@@ -1456,7 +1458,7 @@ func TestServeInstallPage_McpServer_PrefersMcpServerKeyedMetadata(t *testing.T) 
 	req := httptest.NewRequest("GET", "/mcp/"+endpointSlug+"/install", nil)
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("mcpSlug", endpointSlug)
-	req = req.WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, rctx))
+	req = req.WithContext(context.WithValue(ctx, chi.RouteCtxKey, rctx))
 
 	rr := httptest.NewRecorder()
 	require.NoError(t, ti.service.ServeInstallPage(rr, req))
@@ -1501,7 +1503,7 @@ func TestServeInstallPage_McpServer_FallsBackToToolsetMetadata(t *testing.T) {
 		req := httptest.NewRequest("GET", "/mcp/"+endpointSlug+"/install", nil)
 		rctx := chi.NewRouteContext()
 		rctx.URLParams.Add("mcpSlug", endpointSlug)
-		req = req.WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, rctx))
+		req = req.WithContext(context.WithValue(ctx, chi.RouteCtxKey, rctx))
 		rr := httptest.NewRecorder()
 		require.NoError(t, ti.service.ServeInstallPage(rr, req))
 		require.Equal(t, http.StatusOK, rr.Code)
@@ -1524,8 +1526,8 @@ func TestServeInstallPage_McpServer_FallsBackToToolsetMetadata(t *testing.T) {
 }
 
 // TestServeInstallPage_McpServer_InstallationOverrideURL ensures the override
-// redirect honors mcp_server-keyed metadata and preserves request query
-// parameters, including explicit referrer attribution.
+// redirect honors mcp_server-keyed metadata and redirects to the stored URL
+// without the request's query parameters.
 func TestServeInstallPage_McpServer_InstallationOverrideURL(t *testing.T) {
 	t.Parallel()
 
@@ -1565,7 +1567,7 @@ func TestServeInstallPage_McpServer_InstallationOverrideURL(t *testing.T) {
 	req.Header.Set("Referer", "https://different-referrer.example.com/page")
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("mcpSlug", endpointSlug)
-	req = req.WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, rctx))
+	req = req.WithContext(context.WithValue(ctx, chi.RouteCtxKey, rctx))
 
 	rr := httptest.NewRecorder()
 	require.NoError(t, ti.service.ServeInstallPage(rr, req))
@@ -1577,10 +1579,7 @@ func TestServeInstallPage_McpServer_InstallationOverrideURL(t *testing.T) {
 	require.Equal(t, "custom-install-page.example.com", location.Host)
 	require.Equal(t, "/install", location.Path)
 	require.Equal(t, "setup", location.Fragment)
-	require.Equal(t, []string{"1", "caller"}, location.Query()["configured"])
-	require.Equal(t, "directory", location.Query().Get("utm_source"))
-	require.Equal(t, []string{"spring", "summer"}, location.Query()["campaign"])
-	require.Equal(t, "https://directory.example.com/catalog?category=ai", location.Query().Get("referrer"))
+	require.Equal(t, url.Values{"configured": {"1"}}, location.Query())
 }
 
 // TestServeInstallPage_CustomDomain_RootEndpointRendersBareDomainURL verifies
@@ -1638,7 +1637,7 @@ func TestServeInstallPage_CustomDomain_RootEndpointRendersBareDomainURL(t *testi
 		CustomDomainID: domain.ID,
 	}))
 
-	domainCtx := customdomains.WithContext(context.Background(), &customdomains.Context{
+	domainCtx := customdomains.WithContext(signedInContext(context.Background(), authCtx.ActiveOrganizationID), &customdomains.Context{
 		OrganizationID: authCtx.ActiveOrganizationID,
 		Domain:         domain.Domain,
 		DomainID:       domain.ID,
@@ -1659,7 +1658,9 @@ func TestServeInstallPage_CustomDomain_RootEndpointRendersBareDomainURL(t *testi
 
 	body := rr.Body.String()
 	require.Contains(t, body, "https://root-install.example.com", "install page advertises the bare domain")
-	require.NotContains(t, body, "https://root-install.example.com/mcp/", "root endpoint installs do not use the /mcp path")
+	require.NotRegexp(t, `https://root-install\.example\.com/mcp/`+regexp.QuoteMeta(endpointSlug)+`(?:[^/]|$)`, body, "root endpoint installs do not use the /mcp path")
+	// The page itself is still served at /mcp/<slug>/install on the domain.
+	requireIndexablePage(t, rr, "https://root-install.example.com/mcp/"+endpointSlug+"/install")
 }
 
 // A private-only endpoint is an authoritative 404 on the public install
@@ -1707,6 +1708,17 @@ func TestServeInstallPage_PrivateNetworkUsesControlPlanePage(t *testing.T) {
 	require.Contains(t, rr.Body.String(), "https://private.example.ts.net/mcp/"+mcpSlug)
 	require.NotContains(t, rr.Body.String(), "private.example.ts.net/mcp/"+mcpSlug+"/install")
 	require.NotEqual(t, overrideURL, rr.Header().Get("Location"), "private installs must remain on the authenticated Speakeasy renderer")
+	requireUnindexedPage(t, rr)
+
+	// On another organization's custom domain the selector is not answered,
+	// even though the server is public.
+	foreignDomain := activeCustomDomain(t, ctx, ti, "other-org-"+uuid.NewString()[:8], "foreign-"+uuid.NewString()[:8]+".example.com")
+	foreignHost := httptest.NewRequest("GET", "/mcp/"+mcpSlug+"/install?network=private", nil)
+	foreignHost = foreignHost.WithContext(context.WithValue(customDomainRequestContext(ctx, foreignDomain), chi.RouteCtxKey, rctx))
+	foreignHostResult := httptest.NewRecorder()
+	require.NoError(t, ti.service.ServeInstallPage(foreignHostResult, foreignHost))
+	require.Equal(t, http.StatusNotFound, foreignHostResult.Code)
+	require.NotContains(t, foreignHostResult.Body.String(), "private.example.ts.net")
 
 	unauthenticated := httptest.NewRequest("GET", "/mcp/"+mcpSlug+"/install?network=private", nil)
 	unauthenticated = unauthenticated.WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, rctx))
@@ -1996,11 +2008,11 @@ func TestServeInstallPage_MetaBackedEndpoint_CustomDomainOnPlatformHost(t *testi
 		ctx, ti, slug := setup(t, true)
 		authCtx, ok := contextvalues.GetAuthContext(ctx)
 		require.True(t, ok)
-		noOrgCtx := contextvalues.SetAuthContext(ctx, &contextvalues.AuthContext{
+		noOrgCtx := contextvalues.WithValidatedGramSession(ctx, &contextvalues.AuthContext{
 			ActiveOrganizationID: "",
 			UserID:               authCtx.UserID,
 			SessionID:            authCtx.SessionID,
-		})
+		}, false)
 		rr := serveMetaInstallPageURL(t, noOrgCtx, ti, hinted(slug), slug)
 		require.Equal(t, http.StatusNotFound, rr.Code)
 	})
@@ -2010,12 +2022,12 @@ func TestServeInstallPage_MetaBackedEndpoint_CustomDomainOnPlatformHost(t *testi
 		ctx, ti, slug := setup(t, true)
 		authCtx, ok := contextvalues.GetAuthContext(ctx)
 		require.True(t, ok)
-		otherOrgCtx := contextvalues.SetAuthContext(ctx, &contextvalues.AuthContext{
+		otherOrgCtx := contextvalues.WithValidatedGramSession(ctx, &contextvalues.AuthContext{
 			ActiveOrganizationID: "org-" + uuid.NewString(),
 			UserID:               authCtx.UserID,
 			SessionID:            authCtx.SessionID,
 			ProjectID:            authCtx.ProjectID,
-		})
+		}, false)
 		rr := serveMetaInstallPageURL(t, otherOrgCtx, ti, hinted(slug), slug)
 		require.Equal(t, http.StatusNotFound, rr.Code)
 		require.NotContains(t, rr.Body.String(), "Install Page Gateway")
@@ -2068,8 +2080,8 @@ func TestServeInstallPage_CustomDomainLoginRedirectKeepsNamespace(t *testing.T) 
 	require.Equal(t, http.StatusFound, rr.Code)
 	loginURL, err := url.Parse(rr.Header().Get("Location"))
 	require.NoError(t, err)
-	require.Equal(t, ti.serverURL.Host, loginURL.Host)
-	require.Equal(t, "/mcp/"+slug+"/install?domain=custom", loginURL.Query().Get("redirect"))
+	require.Equal(t, ti.siteURL.Host, loginURL.Host)
+	require.Equal(t, "/mcp/"+slug+"/install?domain="+domain.ID.String(), loginURL.Query().Get("redirect"))
 }
 
 // TestServeInstallPage_PrivateMetaBackedEndpoint_NetworkIngressAdmission verifies
@@ -2172,8 +2184,7 @@ func TestServeInstallPage_MetaBackedEndpoint_DisabledReturnsNotFound(t *testing.
 }
 
 // TestServeInstallPage_MetaBackedEndpoint_RedirectsAnonymousToLogin verifies
-// that a gateway install page is session-gated: gateways have no public
-// visibility, so an unauthenticated request is sent to /login.
+// that an unauthenticated request for a gateway install page is sent to /login.
 func TestServeInstallPage_MetaBackedEndpoint_RedirectsAnonymousToLogin(t *testing.T) {
 	t.Parallel()
 	ctx, testInstance := newTestMCPMetadataService(t)
@@ -2213,7 +2224,7 @@ func TestServeInstallPage_MetaBackedEndpoint_WrongOrgReturnsNotFound(t *testing.
 		ProjectSlug:          nil,
 		APIKeyScopes:         nil,
 	}
-	reqCtx := contextvalues.SetAuthContext(context.Background(), wrongAuthCtx)
+	reqCtx := contextvalues.WithValidatedGramSession(context.Background(), wrongAuthCtx, false)
 
 	rr := serveMetaInstallPage(t, reqCtx, testInstance, mcpSlug)
 	require.Equal(t, http.StatusNotFound, rr.Code)
@@ -2269,7 +2280,7 @@ func TestServeInstallPage_ChatGPTDesktop_NoSecurityInputs(t *testing.T) {
 	req := httptest.NewRequest("GET", "/mcp/"+mcpSlug+"/install", nil)
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("mcpSlug", mcpSlug)
-	req = req.WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, rctx))
+	req = req.WithContext(context.WithValue(ctx, chi.RouteCtxKey, rctx))
 
 	rr := httptest.NewRecorder()
 	err := testInstance.service.ServeInstallPage(rr, req)
@@ -2392,7 +2403,7 @@ func TestServeInstallPage_ChatGPTDesktop_PublicWithHeaders(t *testing.T) {
 	req := httptest.NewRequest("GET", "/mcp/"+mcpSlug+"/install", nil)
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("mcpSlug", mcpSlug)
-	req = req.WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, rctx))
+	req = req.WithContext(context.WithValue(ctx, chi.RouteCtxKey, rctx))
 
 	rr := httptest.NewRecorder()
 	err := ti.service.ServeInstallPage(rr, req)
@@ -2470,14 +2481,14 @@ func TestServeInstallPage_CanonicalServerGate(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "/mcp/"+slug+"/install", nil)
 			rctx := chi.NewRouteContext()
 			rctx.URLParams.Add("mcpSlug", slug)
-			req = req.WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, rctx))
+			req = req.WithContext(context.WithValue(ctx, chi.RouteCtxKey, rctx))
 			rr := httptest.NewRecorder()
 			require.NoError(t, ti.service.ServeInstallPage(rr, req))
 			switch visibility {
 			case mcpservers.VisibilityPublic:
 				require.Equal(t, http.StatusOK, rr.Code)
 			case mcpservers.VisibilityPrivate:
-				require.Equal(t, http.StatusFound, rr.Code, "a private server sends the visitor to sign in")
+				require.Equal(t, http.StatusOK, rr.Code, "a private server renders for its own organization")
 			default:
 				require.Equal(t, http.StatusNotFound, rr.Code, "a toolset without an enabled canonical server endpoint is not hosted")
 			}

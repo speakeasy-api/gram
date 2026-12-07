@@ -36,19 +36,22 @@ var _ = Service("cliAuth", func() {
 			Attribute("code_challenge_method", String, "PKCE challenge method. Only S256 is supported.", func() {
 				Enum("S256")
 			})
+			Attribute("callback_url", String, "Local loopback callback URL that receives the one-time code. Must use http or https on 127.0.0.1, ::1, or localhost with no credentials or fragment.")
+			Attribute("organization_id", String, "Optional organization ID the user confirmed. When set, must match the session's active organization.")
 			Attribute("project_slug", String, "Optional project slug. For agent_user keys it is the project the key is scoped to; for producer keys it is only reported back to the CLI as its default project. Defaults to the org's default (first) project when omitted.")
-			Attribute("key_scope", String, "The kind of key redeem mints. agent_user (the default) is the device agent's per-user project-scoped key. producer is the organization-wide key the Speakeasy CLI uses, and requires org:admin, the same as creating one in the dashboard.", func() {
-				Enum("agent_user", "producer")
+			Attribute("key_scope", String, "The kind of key redeem mints. agent_user (the default) is the device agent's per-user project-scoped key. producer is the organization-wide key the Speakeasy CLI uses, and requires org:admin. hooks is the coding-agent hooks key, available to any member of the active organization.", func() {
+				Enum("agent_user", "producer", "hooks")
 				Default("agent_user")
 			})
-			Required("code_challenge", "code_challenge_method")
+			Required("code_challenge", "code_challenge_method", "callback_url")
 			security.SessionPayload()
 		})
 
 		Result(func() {
 			Attribute("code", String, "The opaque one-time code. Hand this to the device agent, which redeems it with its code_verifier.")
 			Attribute("expires_in", Int, "Lifetime of the code in seconds.")
-			Required("code", "expires_in")
+			Attribute("redirect_url", String, "Validated loopback callback URL with the one-time code attached.")
+			Required("code", "expires_in", "redirect_url")
 		})
 
 		HTTP(func() {
@@ -79,6 +82,7 @@ var _ = Service("cliAuth", func() {
 			Attribute("access_token", String, "The raw gram_ API key, carrying the scope requested at authorize. Returned exactly once.")
 			Attribute("user_email", String, "Email of the user the key was minted for.")
 			Attribute("project_slug", String, "Slug of the project the key is scoped to.")
+			Attribute("organization_id", String, "Organization ID the key was minted for.")
 			Required("access_token", "user_email", "project_slug")
 		})
 

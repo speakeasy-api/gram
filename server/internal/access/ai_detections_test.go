@@ -17,6 +17,7 @@ import (
 	accessserver "github.com/speakeasy-api/gram/server/gen/http/access/server"
 	accessrepo "github.com/speakeasy-api/gram/server/internal/access/repo"
 	"github.com/speakeasy-api/gram/server/internal/authz"
+	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	directoryrepo "github.com/speakeasy-api/gram/server/internal/directory/repo"
@@ -255,6 +256,23 @@ func TestService_ListAIDetections_AllowsValidatedSupportSessionWithPreparedOrgAd
 	require.NoError(t, err)
 	require.Len(t, result.Detections, 1)
 	require.Equal(t, "cursor", result.Detections[0].TargetID)
+}
+
+// The read-only demo has no membership to resolve live; its sessions carry the
+// fixed demo grant set, whose org:demo_admin_read opens the Shadow AI reads.
+func TestService_ListAIDetections_AllowsDemoOrganizationGrants(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestAccessService(t)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	demo := *authCtx
+	demo.ActiveOrganizationID = constants.DemoOrganizationID
+	ctx = contextvalues.SetAuthContext(ctx, &demo)
+	ctx = withRBACGrants(t, ctx, authz.DemoScopeGrants()...)
+
+	_, err := ti.service.ListAIDetections(ctx, &gen.ListAIDetectionsPayload{Category: nil, DirectoryGroupID: nil, SessionToken: nil})
+	require.NoError(t, err)
 }
 
 func TestService_ListAIDetections_FiltersByCategory(t *testing.T) {

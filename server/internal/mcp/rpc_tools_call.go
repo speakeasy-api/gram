@@ -905,7 +905,7 @@ func resolveUserConfiguration(
 	// IMPORTANT: we must only attach gram environments to authenticated payloads. Speakeasy environments contain
 	// secrets owned by Speakeasy projects and should not be usable by public clients
 	if payload.environment != "" && payload.authenticated {
-		storedEnvVars, err := env.Load(ctx, payload.projectID, toolconfig.Slug(payload.environment))
+		storedEnvVars, err := env.Load(ctx, payload.projectID, payload.environmentRef())
 		switch {
 		case errors.Is(err, toolconfig.ErrNotFound):
 			return nil, nil, nil, oops.E(oops.CodeBadRequest, err, "environment not found").LogError(ctx, logger)

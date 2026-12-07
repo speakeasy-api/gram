@@ -37,7 +37,7 @@ func TestApplyCompleteAndIdempotent(t *testing.T) {
 	require.NoError(t, err)
 	documents, err := q.ListDocuments(ctx)
 	require.NoError(t, err)
-	require.Len(t, products, 53)
+	require.Len(t, products, 54)
 	require.Len(t, documents, 27)
 
 	var data snapshot
@@ -237,7 +237,7 @@ func TestApplyCommitsCatalogWhenBackfillFails(t *testing.T) {
 	}))
 	products, err := repo.New(db).ListProducts(ctx)
 	require.NoError(t, err)
-	require.Len(t, products, 53)
+	require.Len(t, products, 54)
 	documents, err := repo.New(db).ListDocuments(ctx)
 	require.NoError(t, err)
 	require.Len(t, documents, 27)

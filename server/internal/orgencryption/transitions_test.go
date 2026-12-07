@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/internal/audit"
@@ -11,6 +13,7 @@ import (
 	auditrepo "github.com/speakeasy-api/gram/server/internal/audit/audittest/repo"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 )
@@ -229,4 +232,87 @@ func TestTransitions_ClearRefusesBeforeFinalize(t *testing.T) {
 
 	_, err := ti.transitions.ClearPlatformCopies(t.Context(), ti.orgID, useCase, []orgencryption.CopyStore{ti.store}, orgencryption.SystemActor())
 	require.ErrorIs(t, err, orgencryption.ErrTransitionNotAllowed)
+}
+
+func TestTransitions_RefuseEveryChangeForAUseCaseAlwaysInOrgKMS(t *testing.T) {
+	t.Parallel()
+
+	ti := newTransitionInstance(t)
+	ctx := t.Context()
+	always := orgencryption.UseCaseAIIntegrationKeys
+	actor := orgencryption.SystemActor()
+	stores := []orgencryption.CopyStore{ti.store}
+
+	_, enrollErr := ti.transitions.Enroll(ctx, ti.orgID, always, actor)
+	_, startErr := ti.transitions.StartInOrgKMS(ctx, ti.orgID, always, actor)
+	_, rollbackErr := ti.transitions.Rollback(ctx, ti.orgID, always, actor)
+	_, finalizeErr := ti.transitions.Finalize(ctx, ti.orgID, always, orgencryption.FinalizeRequest{MinimumDualWrite: 0, Stores: stores, ExpectedUnreadable: nil}, actor)
+	_, clearErr := ti.transitions.ClearPlatformCopies(ctx, ti.orgID, always, stores, actor)
+	_, sweepErr := ti.transitions.SweepPlatformCopies(ctx, ti.orgID, always, stores)
+	_, runErr := ti.runner.Run(ctx, ti.orgID, always, stores)
+	_, migratorErr := orgencryption.NewMigrator(testenv.NewLogger(t), ti.conn, ti.runner, ti.transitions, []orgencryption.UseCaseStores{{UseCase: always, Stores: stores}}, testenv.NewMeterProvider(t))
+	for name, err := range map[string]error{
+		"enroll":                enrollErr,
+		"start in org_kms":      startErr,
+		"rollback":              rollbackErr,
+		"finalize":              finalizeErr,
+		"clear platform copies": clearErr,
+		"sweep platform copies": sweepErr,
+		"run":                   runErr,
+		"new migrator":          migratorErr,
+	} {
+		require.ErrorIs(t, err, orgencryption.ErrTransitionNotAllowed, name)
+	}
+
+	transition, err := ti.transitions.GetFresh(ctx, ti.orgID, always)
+	require.NoError(t, err)
+	require.Equal(t, orgencryption.TransitionStateOrgKMS, transition.State)
+	require.Equal(t, uuid.Nil, transition.ID, "no transition row was written")
+	require.Zero(t, transition.Generation)
+
+	for _, action := range []audit.Action{audit.ActionOrganizationEncryptionTransitionEnroll, audit.ActionOrganizationEncryptionTransitionStartOrgKMS} {
+		audited, err := audittest.AuditLogCountByAction(ctx, ti.conn, action)
+		require.NoError(t, err)
+		require.Zero(t, audited, action)
+	}
+
+	other, err := ti.transitions.GetFresh(ctx, ti.orgID, orgencryption.UseCaseAIProviderKeys)
+	require.NoError(t, err)
+	require.Equal(t, orgencryption.TransitionStatePlatformKey, other.State, "other use cases are unaffected")
+	_, err = ti.transitions.Enroll(ctx, ti.orgID, orgencryption.UseCaseAIProviderKeys, actor)
+	require.NoError(t, err)
+}
+
+func TestTransitions_AUseCaseAlwaysInOrgKMSKeepsAStoredRowsGeneration(t *testing.T) {
+	t.Parallel()
+
+	ti := newTransitionInstance(t)
+	always := orgencryption.UseCaseAIIntegrationKeys
+
+	row, err := repo.New(ti.conn).CreateEncryptionTransition(t.Context(), repo.CreateEncryptionTransitionParams{
+		OrganizationID:          ti.orgID,
+		UseCase:                 string(always),
+		State:                   string(orgencryption.TransitionStatePlatformKey),
+		PlatformCopiesClearedAt: pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
+	})
+	require.NoError(t, err)
+
+	transition, err := ti.transitions.GetFresh(t.Context(), ti.orgID, always)
+	require.NoError(t, err)
+	require.Equal(t, orgencryption.TransitionStateOrgKMS, transition.State, "whatever the row says")
+	require.Equal(t, row.Generation, transition.Generation, "fenced writes still match the row")
+}
+
+func TestCipher_AUseCaseAlwaysInOrgKMSFailsClosedWithoutOrganizationEncryption(t *testing.T) {
+	t.Parallel()
+
+	ti := newTransitionInstance(t)
+	cipher := orgencryption.NewCipher(testenv.NewLogger(t), ti.platform, nil, ti.transitions)
+
+	_, err := cipher.Decide(t.Context(), ti.orgID, orgencryption.UseCaseAIIntegrationKeys)
+	require.ErrorIs(t, err, orgencryption.ErrOrganizationEncryptionUnavailable)
+
+	decision, err := cipher.Decide(t.Context(), ti.orgID, orgencryption.UseCaseAIProviderKeys)
+	require.NoError(t, err)
+	require.Equal(t, orgencryption.TransitionStatePlatformKey, decision.State)
 }

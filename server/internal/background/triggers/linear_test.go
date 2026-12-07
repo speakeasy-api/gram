@@ -60,7 +60,7 @@ func TestLinearSignatureVerification(t *testing.T) {
 	config, err := definition.DecodeConfig(nil)
 	require.NoError(t, err)
 
-	body := []byte(`{"type":"Issue","action":"create","data":{"id":"issue-1"}}`)
+	body := fmt.Appendf(nil, `{"type":"Issue","action":"create","data":{"id":"issue-1"},"webhookTimestamp":%d}`, time.Now().UnixMilli())
 	mac := hmac.New(sha256.New, []byte("shh"))
 	mac.Write(body)
 	headers := http.Header{}
@@ -69,6 +69,65 @@ func TestLinearSignatureVerification(t *testing.T) {
 	require.NoError(t, definition.AuthenticateWebhook(t.Context(), body, headers, map[string]string{
 		"LINEAR_SIGNING_SECRET": "shh",
 	}, config))
+}
+
+func TestLinearAuthenticateRejectsMissingTimestamp(t *testing.T) {
+	t.Parallel()
+
+	definition, ok := GetDefinition("linear")
+	require.True(t, ok)
+
+	config, err := definition.DecodeConfig(nil)
+	require.NoError(t, err)
+
+	body := []byte(`{"type":"Issue","action":"create","data":{"id":"issue-1"}}`)
+	mac := hmac.New(sha256.New, []byte("shh"))
+	mac.Write(body)
+	headers := http.Header{}
+	headers.Set("Linear-Signature", hex.EncodeToString(mac.Sum(nil)))
+
+	err = definition.AuthenticateWebhook(t.Context(), body, headers, map[string]string{
+		"LINEAR_SIGNING_SECRET": "shh",
+	}, config)
+	require.ErrorIs(t, err, ErrAuthFailed)
+	require.Contains(t, err.Error(), "missing linear webhook timestamp")
+}
+
+func TestLinearAuthenticateRejectsStaleAndFutureTimestamps(t *testing.T) {
+	t.Parallel()
+
+	definition, ok := GetDefinition("linear")
+	require.True(t, ok)
+
+	config, err := definition.DecodeConfig(nil)
+	require.NoError(t, err)
+
+	cases := []struct {
+		name      string
+		timestamp int64
+	}{
+		{name: "zero timestamp", timestamp: 0},
+		{name: "negative timestamp", timestamp: -1000},
+		{name: "stale timestamp", timestamp: time.Now().Add(-10 * time.Minute).UnixMilli()},
+		{name: "future timestamp", timestamp: time.Now().Add(10 * time.Minute).UnixMilli()},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			body := fmt.Appendf(nil, `{"type":"Issue","action":"create","data":{"id":"issue-1"},"webhookTimestamp":%d}`, tc.timestamp)
+			mac := hmac.New(sha256.New, []byte("shh"))
+			mac.Write(body)
+			headers := http.Header{}
+			headers.Set("Linear-Signature", hex.EncodeToString(mac.Sum(nil)))
+
+			err := definition.AuthenticateWebhook(t.Context(), body, headers, map[string]string{
+				"LINEAR_SIGNING_SECRET": "shh",
+			}, config)
+			require.ErrorIs(t, err, ErrAuthFailed)
+		})
+	}
 }
 
 func TestLinearSignatureRejectsBadSecret(t *testing.T) {
@@ -101,7 +160,7 @@ func TestLinearIngestIssue(t *testing.T) {
 	config, err := definition.DecodeConfig(nil)
 	require.NoError(t, err)
 
-	body := []byte(`{"type":"Issue","action":"create","data":{"id":"2174add1-f7c8-44e3-bbf3-2d60b5ea8bc9"},"url":"https://linear.app/issue/LIN-1/foo"}`)
+	body := fmt.Appendf(nil, `{"type":"Issue","action":"create","data":{"id":"2174add1-f7c8-44e3-bbf3-2d60b5ea8bc9"},"url":"https://linear.app/issue/LIN-1/foo","webhookTimestamp":%d}`, time.Now().UnixMilli())
 	headers := http.Header{}
 	headers.Set("Linear-Delivery", "delivery-1")
 
@@ -109,7 +168,7 @@ func TestLinearIngestIssue(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, result.Event)
 
-	require.Equal(t, "delivery-1", result.Event.EventID)
+	require.Equal(t, webhookBodyDigest(body), result.Event.EventID)
 	require.Equal(t, "linear:issue:2174add1-f7c8-44e3-bbf3-2d60b5ea8bc9", result.Event.CorrelationID)
 
 	event, ok := result.Event.Event.(linearTriggerEvent)
@@ -131,7 +190,7 @@ func TestLinearIngestCommentFoldsOntoIssue(t *testing.T) {
 
 	// A comment carries its parent issueId; correlation must route to the
 	// issue's conversation so the assistant sees the whole issue thread.
-	body := []byte(`{"type":"Comment","action":"create","data":{"id":"comment-1","issueId":"issue-1"}}`)
+	body := fmt.Appendf(nil, `{"type":"Comment","action":"create","data":{"id":"comment-1","issueId":"issue-1"},"webhookTimestamp":%d}`, time.Now().UnixMilli())
 
 	result, err := definition.HandleWebhook(body, http.Header{}, config)
 	require.NoError(t, err)
@@ -140,7 +199,7 @@ func TestLinearIngestCommentFoldsOntoIssue(t *testing.T) {
 	require.Equal(t, "linear:issue:issue-1", result.Event.CorrelationID)
 }
 
-func TestLinearIngestLeavesEventIDEmptyWithoutDeliveryHeader(t *testing.T) {
+func TestLinearIngestIgnoresUnsignedDeliveryHeaderForEventID(t *testing.T) {
 	t.Parallel()
 
 	definition, ok := GetDefinition("linear")
@@ -149,14 +208,18 @@ func TestLinearIngestLeavesEventIDEmptyWithoutDeliveryHeader(t *testing.T) {
 	config, err := definition.DecodeConfig(nil)
 	require.NoError(t, err)
 
-	body := []byte(`{"type":"Issue","action":"update","data":{"id":"i1"}}`)
+	body := fmt.Appendf(nil, `{"type":"Issue","action":"update","data":{"id":"i1"},"webhookTimestamp":%d}`, time.Now().UnixMilli())
 
-	result, err := definition.HandleWebhook(body, http.Header{}, config)
+	withoutHeader, err := definition.HandleWebhook(body, http.Header{}, config)
 	require.NoError(t, err)
-	require.NotNil(t, result.Event)
-	// No Linear-Delivery header: the event id is left empty here and filled
-	// with an instance-scoped content-hash fallback by the dispatcher.
-	require.Empty(t, result.Event.EventID)
+	require.NotNil(t, withoutHeader.Event)
+	require.Equal(t, webhookBodyDigest(body), withoutHeader.Event.EventID)
+
+	withHeader := http.Header{}
+	withHeader.Set("Linear-Delivery", "delivery-99")
+	firstWithHeader, err := definition.HandleWebhook(body, withHeader, config)
+	require.NoError(t, err)
+	require.Equal(t, withoutHeader.Event.EventID, firstWithHeader.Event.EventID)
 }
 
 func TestLinearFilterDefaultDeny(t *testing.T) {
@@ -257,7 +320,7 @@ func TestLinearIngestCarriesUpdatedFrom(t *testing.T) {
 	// Linear `update` webhooks include `updatedFrom` (prior values of the
 	// changed fields); it must survive into the normalized event so the
 	// assistant can act on the specific transition.
-	body := []byte(`{"type":"Issue","action":"update","data":{"id":"i1"},"updatedFrom":{"stateId":"old-state"}}`)
+	body := fmt.Appendf(nil, `{"type":"Issue","action":"update","data":{"id":"i1"},"updatedFrom":{"stateId":"old-state"},"webhookTimestamp":%d}`, time.Now().UnixMilli())
 
 	result, err := definition.HandleWebhook(body, http.Header{}, config)
 	require.NoError(t, err)

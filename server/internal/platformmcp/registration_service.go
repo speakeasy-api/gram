@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/speakeasy-api/gram/server/internal/assets"
+	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/dashboardlinks"
 )
 
@@ -217,8 +218,8 @@ func (s *RegistrationService) UpdateMCPMetadata(ctx context.Context, principal P
 	return s.lifecycleMetadata.Update(ctx, principal, input)
 }
 
-// WithClientAdmission enables reading and setting the CIMD client admission
-// policy of a registered MCP's session issuer over MCP, which is otherwise
+// WithClientAdmission enables reading and setting the CIMD and DCR client
+// admission policies of a registered MCP's session issuer over MCP, which is otherwise
 // reachable only from the dashboard's Authentication settings.
 func (s *RegistrationService) WithClientAdmission(clientAdmission *ClientAdmissionService) *RegistrationService {
 	if s != nil {
@@ -227,23 +228,63 @@ func (s *RegistrationService) WithClientAdmission(clientAdmission *ClientAdmissi
 	return s
 }
 
-func (s *RegistrationService) GetClientAdmission(ctx context.Context, principal Principal, projectSlug, registrationID string) (ClientAdmission, error) {
+type clientAdmissionProjectCheck func(context.Context, ...authz.Check) error
+
+func (s *RegistrationService) GetClientAdmission(ctx context.Context, principal Principal, projectSlug, registrationID string, proposedRedirectHosts []string, checkProject clientAdmissionProjectCheck) (ClientAdmission, error) {
 	project, parsedID, err := s.clientAdmissionTarget(ctx, principal, projectSlug, registrationID)
 	if err != nil {
 		return ClientAdmission{}, err
 	}
-	return s.clientAdmission.Get(ctx, principal, project, parsedID)
+	// The inventory is an additional project-scoped read. Preserve mode-only
+	// reads for existing callers that do not have project read access.
+	allowed, err := clientAdmissionProjectAllowed(ctx, checkProject, authz.Project(authz.ProjectIDOf(project.ID)).Read())
+	if err != nil {
+		return ClientAdmission{}, err
+	}
+	if !allowed && proposedRedirectHosts != nil {
+		return ClientAdmission{}, ErrForbidden
+	}
+	return s.clientAdmission.Get(ctx, principal, project, parsedID, proposedRedirectHosts, allowed)
 }
 
-// SetClientAdmission applies a confirmed admission-mode change. Confirmation is
+// SetClientAdmission applies a confirmed client admission change. Confirmation is
 // enforced at the tool boundary; this path assumes it and only verifies that
 // the caller may act on the registration.
-func (s *RegistrationService) SetClientAdmission(ctx context.Context, principal Principal, projectSlug, registrationID, mode string) (ClientAdmission, error) {
+func (s *RegistrationService) SetClientAdmission(ctx context.Context, principal Principal, projectSlug, registrationID string, change ClientAdmissionChange, checkProject clientAdmissionProjectCheck) (ClientAdmission, error) {
 	project, parsedID, err := s.clientAdmissionTarget(ctx, principal, projectSlug, registrationID)
 	if err != nil {
 		return ClientAdmission{}, err
 	}
-	return s.clientAdmission.Set(ctx, principal, project, parsedID, mode)
+	projectRef := authz.Project(authz.ProjectIDOf(project.ID))
+	if change.AllowedRedirectHosts != nil {
+		allowed, err := clientAdmissionProjectAllowed(ctx, checkProject, projectRef.Write())
+		if err != nil {
+			return ClientAdmission{}, err
+		}
+		if !allowed {
+			return ClientAdmission{}, ErrForbidden
+		}
+	}
+	// A change of modes only still succeeds without project read, but then does
+	// not report the redirect policy, as the read does not either.
+	canRead, err := clientAdmissionProjectAllowed(ctx, checkProject, projectRef.Read())
+	if err != nil {
+		return ClientAdmission{}, err
+	}
+	return s.clientAdmission.Set(ctx, principal, project, parsedID, change, canRead)
+}
+
+func clientAdmissionProjectAllowed(ctx context.Context, checkProject clientAdmissionProjectCheck, check authz.Check) (bool, error) {
+	if checkProject == nil {
+		return false, nil
+	}
+	if err := checkProject(ctx, check); err != nil {
+		if isAuthorizationDenied(err) {
+			return false, nil
+		}
+		return false, fmt.Errorf("authorize platform mcp redirect host settings: %w", err)
+	}
+	return true, nil
 }
 
 // clientAdmissionTarget applies the shared preconditions of both admission

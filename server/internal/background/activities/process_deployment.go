@@ -190,6 +190,11 @@ func (p *ProcessDeployment) doOpenAPIv3(
 	projectSlug string,
 	deployment *types.Deployment,
 ) error {
+	if len(deployment.Openapiv3Assets) > openapi.MaxDocumentsPerDeployment {
+		limitErr := fmt.Errorf("%w: deployment contains %d OpenAPI documents (maximum %d)", openapi.ErrDocumentLimitExceeded, len(deployment.Openapiv3Assets), openapi.MaxDocumentsPerDeployment)
+		return oops.E(oops.CodeInvalid, oops.Permanent(limitErr), "deployment exceeds the maximum of %d OpenAPI documents", openapi.MaxDocumentsPerDeployment).LogWarn(ctx, p.logger)
+	}
+
 	parser := "speakeasy"
 
 	for _, docInfo := range deployment.Openapiv3Assets {

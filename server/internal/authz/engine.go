@@ -234,7 +234,7 @@ func (e *Engine) prepareContext(ctx context.Context) (context.Context, error) {
 	}
 
 	// Sessions in the shared demo org (which has no membership rows) get the
-	// full user-visible grant set. This must precede scope and admin overrides
+	// read-only DemoScopeGrants set. This must precede scope and admin overrides
 	// so the set a demo session holds is always the one access.ListGrants
 	// reports.
 	if authCtx.ActiveOrganizationID == constants.DemoOrganizationID {

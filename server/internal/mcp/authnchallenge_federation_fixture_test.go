@@ -51,6 +51,8 @@ type federationProvider struct {
 	metadataIssuer            string // Optional issuer override for live configuration drift tests.
 	unsupportedResponseIssuer bool
 	discoveries               int
+	beforeTokenResponse       func() bool
+	beforeDiscoveryResponse   func() bool
 }
 
 func newFederationProvider(t *testing.T) *federationProvider {
@@ -112,7 +114,12 @@ func (p *federationProvider) serveHTTP(issuer string, w http.ResponseWriter, r *
 		metadataIssuer := p.metadataIssuer
 		supportsResponseIssuer := !p.unsupportedResponseIssuer
 		p.discoveries++
+		beforeResponse := p.beforeDiscoveryResponse
 		p.mu.Unlock()
+		if beforeResponse != nil && !beforeResponse() {
+			http.Error(w, "provider unavailable", http.StatusServiceUnavailable)
+			return
+		}
 		if metadataIssuer == "" {
 			metadataIssuer = issuer
 		}
@@ -143,6 +150,10 @@ func (p *federationProvider) serveHTTP(issuer string, w http.ResponseWriter, r *
 			if err := json.NewEncoder(w).Encode(map[string]string{"error": "invalid_grant"}); err != nil {
 				p.errors = append(p.errors, err)
 			}
+			return
+		}
+		if p.beforeTokenResponse != nil && !p.beforeTokenResponse() {
+			http.Error(w, "provider unavailable", http.StatusServiceUnavailable)
 			return
 		}
 		subject := token.subject

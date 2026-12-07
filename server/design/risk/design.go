@@ -2411,6 +2411,7 @@ var RiskPolicyApproval = Type("RiskPolicyApproval", func() {
 	})
 	Attribute("decision_note", String, "The approver's message for the agent.")
 	Attribute("can_decide", Boolean, "Whether the caller can decide this request now.")
+	Attribute("content_withheld", Boolean, "Whether arguments_preview and reason are withheld from this caller. When true, arguments_preview is empty and reason is absent regardless of what the request holds, and the caller cannot decide.")
 	Attribute("requested_at", String, "When the agent requested approval.", func() {
 		Format(FormatDateTime)
 	})

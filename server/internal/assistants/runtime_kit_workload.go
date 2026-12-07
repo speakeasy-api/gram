@@ -124,6 +124,15 @@ func (s *ServiceCore) provisionKitWorkload(ctx context.Context, r assistantRunti
 	if resolved != identity {
 		return nil, assistantidentity.ErrInvalidIdentity
 	}
+	// Held before the agent is checked and the issuer is locked: the assignment
+	// written below names this agent, and a concurrent delete of the agent
+	// withdraws the assignments it finds.
+	if _, err := workloadrepo.New(db).LockAgentForAssignment(ctx, workloadrepo.LockAgentForAssignmentParams{OrganizationID: identity.OrganizationID, ID: identity.AgentID}); errors.Is(err, pgx.ErrNoRows) {
+		return nil, assistantidentity.ErrInvalidIdentity
+	} else if err != nil {
+		return nil, fmt.Errorf("provision kit workload: %w", err)
+	}
+
 	// Check the agent's own effective grants, never the initiating user's grants.
 	// This path intentionally cannot add roles or inference permissions.
 	agentPrincipal := urn.NewPrincipal(urn.PrincipalTypeAgent, identity.AgentID.String())

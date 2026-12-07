@@ -9,6 +9,7 @@ import { Stack } from "@/components/ui/Stack";
 import { Table, type Column } from "@/components/ui/Table";
 import { Text } from "@/components/ui/Text";
 import { formatRelativeTime } from "@/lib/dates";
+import { isDecisionOnly } from "@/components/shadow-ai/access";
 import type { AiScanTarget } from "@gram/client/models/components/aiscantarget.js";
 import type { UpsertAiScanTargetRequestBody } from "@gram/client/models/components/upsertaiscantargetrequestbody.js";
 import { useDeleteAiScanTargetMutation } from "@gram/client/react-query/deleteAiScanTarget.js";
@@ -31,6 +32,8 @@ import {
   emptyDraft,
   type Draft,
 } from "./ai-scan-target-draft";
+import { RequireScope } from "@/components/require-scope";
+import { useRBAC } from "@/hooks/useRBAC";
 
 // Its own tab rather than a section under the configuration form: what agents
 // probe for is a different question from how the fleet is configured.
@@ -187,7 +190,10 @@ function Library(): JSX.Element {
   });
 
   const targets = useMemo(() => {
-    const all = list.data?.targets ?? [];
+    // Devices do not probe for a target listed only for its decision.
+    const all = (list.data?.targets ?? []).filter(
+      (target) => !isDecisionOnly(target),
+    );
     const needle = search.trim().toLowerCase();
     if (!needle) return all;
     return all.filter(
@@ -217,6 +223,8 @@ function Library(): JSX.Element {
     return { custom, builtin };
   }, [targets]);
 
+  // Viewing needs org:demo_admin_read; changing the library needs org:admin.
+  const canEdit = useRBAC().hasScope("org:admin");
   const mutationPending =
     pendingId !== null || save.isPending || remove.isPending;
 
@@ -242,7 +250,7 @@ function Library(): JSX.Element {
       {
         icon: "pencil",
         label: "Edit",
-        disabled: mutationPending,
+        disabled: mutationPending || !canEdit,
         onClick: () => {
           setEditorError(null);
           setEditor({ mode: "edit", draft: draftFromTarget(row) });
@@ -252,7 +260,7 @@ function Library(): JSX.Element {
         icon: "trash",
         label: "Delete",
         destructive: true,
-        disabled: mutationPending,
+        disabled: mutationPending || !canEdit,
         onClick: () => setDeleting(row.id),
       },
     ];
@@ -332,14 +340,16 @@ function Library(): JSX.Element {
             className="max-w-sm"
           />
         </div>
-        <Button
-          onClick={() => {
-            setEditorError(null);
-            setEditor({ mode: "create", draft: emptyDraft() });
-          }}
-        >
-          Add target
-        </Button>
+        <RequireScope scope="org:admin" level="component">
+          <Button
+            onClick={() => {
+              setEditorError(null);
+              setEditor({ mode: "create", draft: emptyDraft() });
+            }}
+          >
+            Add target
+          </Button>
+        </RequireScope>
       </div>
       {/* Custom first, so the Add target button plainly belongs to it. */}
       <OriginSection

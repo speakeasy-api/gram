@@ -5,6 +5,7 @@ import {
   adminMcpPrompt,
   parseScopes,
   admissionLabel,
+  dcrAdmissionLabel,
   bucketSquares,
   callsPerSquare,
   durationLabel,
@@ -88,6 +89,11 @@ describe("labels", () => {
   it("reads an absent admission mode as open", () => {
     expect(admissionLabel(undefined)).toBe("Open");
     expect(admissionLabel("presets")).toBe("Presets only");
+    expect(dcrAdmissionLabel("enabled", false)).toBe("Enabled");
+    expect(dcrAdmissionLabel("disabled", false)).toBe("Disabled");
+    expect(dcrAdmissionLabel("enabled", true)).toBe(
+      "Enabled (stored value unrecognized)",
+    );
   });
 });
 

@@ -42,6 +42,10 @@ const (
 // widgetOwnerOrWriteRequired refuses a change by anyone but the widget's creator or a project writer.
 const widgetOwnerOrWriteRequired = "owner_or_write_required"
 
+// widgetReadOnlyOrganization refuses any widget write in a read-only
+// organization, such as the shared demo organization.
+const widgetReadOnlyOrganization = "read_only_organization"
+
 // widgetDatasetRestricted refuses a save or copy over a dataset the caller may
 // not read, such as risk_findings for anyone but an organization administrator.
 const widgetDatasetRestricted = "dataset_restricted"
@@ -318,6 +322,10 @@ func (s *WidgetService) save(ctx context.Context, principal Principal, operation
 	if err != nil {
 		return widgetWriteOutput{}, err
 	}
+	// A preview refuses what its confirmation would.
+	if err := authz.RequireWritable(ctx); err != nil {
+		return widgetWriteOutput{}, err
+	}
 	out := newWidgetWriteOutput(project, operation)
 	token := widgetTokenProposal{WidgetID: input.WidgetID, Widget: &proposal}
 
@@ -421,6 +429,10 @@ func (s *WidgetService) target(ctx context.Context, principal Principal, operati
 	}
 	ctx, project, err := s.scope(ctx, principal, input.ProjectID)
 	if err != nil {
+		return widgetWriteOutput{}, err
+	}
+	// A preview refuses what its confirmation would.
+	if err := authz.RequireWritable(ctx); err != nil {
 		return widgetWriteOutput{}, err
 	}
 	out := newWidgetWriteOutput(project, operation)
@@ -682,6 +694,9 @@ func (s *WidgetService) boundaryError(ctx context.Context, tool string, err erro
 				return &widgetToolError{Code: "version_changed", Field: "expected_version", Message: "The widget changed after it was read, so nothing was changed. Read it again, show the user what it is now, and preview the change again.", Cause: err}
 			}
 		case oops.CodeForbidden:
+			if errors.Is(err, authz.ErrReadOnlyOrganization) {
+				return &widgetToolError{Code: widgetReadOnlyOrganization, Field: "", Message: "This organization is a read-only demo: widgets can be read here but not created, changed or deleted.", Cause: err}
+			}
 			return &widgetToolError{Code: widgetOwnerOrWriteRequired, Field: "widget_id", Message: "Only the widget's creator, or someone with write access to the project, can change it. Duplicate it to change a copy instead.", Cause: err}
 		case oops.CodeUnauthorized:
 			return &widgetToolError{Code: "permission_denied", Field: "", Message: "Saving a widget needs a signed-in user; this connection has no user identity.", Cause: err}

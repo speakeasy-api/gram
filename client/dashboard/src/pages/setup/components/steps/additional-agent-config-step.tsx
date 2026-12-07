@@ -20,6 +20,10 @@ import {
   type AIIntegrationProvider,
 } from "@/pages/org/ai-integration-providers";
 import { useAIIntegrationConfigForm } from "@/pages/org/use-ai-integration-config-form";
+import {
+  filterVisibleAIIntegrationProviders,
+  useGeminiImportVisible,
+} from "@/pages/org/use-visible-ai-integration-providers";
 import { useAiIntegrationConfig } from "@gram/client/react-query/aiIntegrationConfig";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -52,12 +56,14 @@ export function AdditionalAgentConfigStep({
       ]),
     ),
   );
+  const geminiEnabled = useGeminiImportVisible();
   const availableProviders = useMemo(
     () =>
-      ADDITIONAL_AGENT_CONFIG_PROVIDERS.filter(
-        (provider) => provider.available !== false,
-      ),
-    [],
+      filterVisibleAIIntegrationProviders(
+        ADDITIONAL_AGENT_CONFIG_PROVIDERS,
+        geminiEnabled,
+      ).filter((provider) => provider.available !== false),
+    [geminiEnabled],
   );
   const comingSoonProviders = useMemo(
     () =>
@@ -79,6 +85,11 @@ export function AdditionalAgentConfigStep({
     availableProviders.find(
       (provider) => provider.provider === drawerProviderId,
     ) ?? null;
+  // A flag refresh can hide the open provider. Drop the stale selection so
+  // the drawer closes and does not reopen if the provider comes back.
+  if (drawerProviderId !== null && activeProvider === null) {
+    setDrawerProviderId(null);
+  }
 
   const handleConfigured = useCallback((providerId: string) => {
     setProviderStatus((prev) => ({ ...prev, [providerId]: "complete" }));
@@ -132,7 +143,7 @@ export function AdditionalAgentConfigStep({
       </div>
 
       <Sheet
-        open={!!drawerProviderId}
+        open={activeProvider !== null}
         onOpenChange={(open) => {
           if (!open) closeDrawer();
         }}

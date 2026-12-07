@@ -298,6 +298,12 @@ func (s *StaffOAuthAuthorization) connectPost(w http.ResponseWriter, r *http.Req
 		staffBrowserError(w, r, http.StatusBadRequest, oautherr.CodeInvalidRequest, "authorization confirmation is invalid", oauthui.ReasonSessionChanged)
 		return
 	}
+	// A challenge cached before the capture-host rule shipped still holds its
+	// callback; refuse it inline before any grant or callback response.
+	if oauthwire.IsCaptureRedirectURI(challenge.RedirectURI) {
+		staffBrowserError(w, r, http.StatusBadRequest, oautherr.CodeInvalidRequest, "redirect_uri is not permitted", oauthui.ReasonInvalidClient)
+		return
+	}
 	client, err := s.clients.GetClient(r.Context(), challenge.ClientID)
 	if err != nil || !slices.Contains(client.RedirectURIs, challenge.RedirectURI) {
 		staffBrowserError(w, r, http.StatusBadRequest, oautherr.CodeInvalidClient, "authorization client is unavailable", oauthui.ReasonInvalidClient)

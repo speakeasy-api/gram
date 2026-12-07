@@ -106,6 +106,16 @@ var (
 		"Find the slow query hitting the dashboard.",
 		"Walk me through the last incident timeline.",
 	}
+	// chatQuestionGists say what each chatQuestions entry asked, by index,
+	// for the chat summary.
+	chatQuestionGists = []string{
+		"asked why the checkout flow was erroring",
+		"asked for the latest metrics for the orders service",
+		"asked about a spike in 500 errors since the morning",
+		"asked why the worker queue was backing up",
+		"asked the agent to find a slow query hitting the dashboard",
+		"asked for a walkthrough of the last incident timeline",
+	}
 	chatAnswers = []string{
 		"Done. Metrics look within normal range — nothing alarming.",
 		"Pulled the data: error rate is 0.2%, well under the alert threshold.",
@@ -113,6 +123,16 @@ var (
 		"Queue depth is back to baseline after the worker pool scaled up.",
 		"The slow query was missing an index; noted for a follow-up migration.",
 		"Reconciled — every charge in the batch has a matching ledger entry.",
+	}
+	// chatAnswerGists say what each chatAnswers entry reported, by index,
+	// for the chat summary.
+	chatAnswerGists = []string{
+		"reported that the metrics were within normal range",
+		"reported an error rate of 0.2%, under the alert threshold",
+		"traced a spike to a slow downstream dependency that had recovered",
+		"reported that the queue depth was back to baseline after the worker pool scaled up",
+		"found a slow query that was missing an index and noted a follow-up migration",
+		"confirmed that every charge in the batch had a matching ledger entry",
 	}
 
 	toolNames = []string{

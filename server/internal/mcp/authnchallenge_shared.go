@@ -36,6 +36,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/usersessions/assertion/idjag"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/authserver"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/cimd/admission"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/dcr"
 	usersessions_repo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
 
@@ -239,6 +240,16 @@ type sharedIssuer struct {
 	// admission.ResolveMode.
 	cimdAdmissionModeRaw pgtype.Text
 
+	allowedRedirectHosts []string
+
+	// attachmentScope is the owner kind of the issuer.
+	attachmentScope dcr.IssuerAttachmentScope
+
+	// dcrAdmissionModeRaw is the issuer's stored
+	// dynamic_client_registration_admission_mode, carried verbatim for
+	// dcr.ResolveMode.
+	dcrAdmissionModeRaw pgtype.Text
+
 	// organizationID scopes capability queries to the issuer's organization.
 	organizationID string
 
@@ -294,6 +305,9 @@ func (s *Service) sharedIssuerForRequest(r *http.Request) (*sharedIssuer, error)
 	return &sharedIssuer{
 		authorizationServer:  authorizationServer,
 		cimdAdmissionModeRaw: row.UserSessionIssuer.ClientIDMetadataAdmissionMode,
+		allowedRedirectHosts: row.UserSessionIssuer.AllowedRedirectHosts,
+		attachmentScope:      dcr.IssuerAttachmentScopeOf(row.UserSessionIssuer.ProjectID, row.UserSessionIssuer.OrganizationID),
+		dcrAdmissionModeRaw:  row.UserSessionIssuer.DynamicClientRegistrationAdmissionMode,
 		organizationID:       row.ResolvedOrganizationID,
 		idJAGConfigured:      issuerIDJAGConfigured(row.UserSessionIssuer),
 		logger:               logger.With(attr.SlogOrganizationID(row.ResolvedOrganizationID)),

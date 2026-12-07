@@ -6,13 +6,16 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
+	"github.com/speakeasy-api/gram/server/internal/feature"
 )
 
 type capturedLog struct {
@@ -119,7 +122,7 @@ func TestNewSDKConfigEnablesLocalEvaluationWithPersonalAPIKey(t *testing.T) {
 
 	logger, _ := newCapturingLogger(t, slog.LevelDebug)
 
-	config := newSDKConfig(logger, "https://posthog.example.test", "personal-api-key", &atomic.Int64{})
+	config := newSDKConfig(logger, "https://posthog.example.test", "personal-api-key", &atomic.Pointer[definitionsSnapshot]{})
 	require.Equal(t, "personal-api-key", config.PersonalApiKey)
 	require.Equal(t, time.Minute, config.DefaultFeatureFlagsPollingInterval)
 	require.NotNil(t, config.Logger)
@@ -156,9 +159,9 @@ func TestDefinitionsTransportRecordsSuccessfulDefinitionFetches(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	confirmedAt := &atomic.Int64{}
-	provider := &Posthog{client: &evaluationClient{}, disabled: false, localEvaluation: true, logger: nil, definitionsConfirmedAt: confirmedAt}
-	transport := &definitionsTransport{base: http.DefaultTransport, confirmedAt: confirmedAt}
+	snapshot := &atomic.Pointer[definitionsSnapshot]{}
+	provider := &Posthog{client: &evaluationClient{}, disabled: false, localEvaluation: true, logger: nil, definitions: snapshot}
+	transport := &definitionsTransport{base: http.DefaultTransport, definitions: snapshot}
 	fetch := func(path string) {
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+path, nil)
 		require.NoError(t, err)
@@ -214,12 +217,190 @@ func TestDefinitionsTransportRefusesOversizedDefinitions(t *testing.T) {
 		_, _ = w.Write([]byte(`"}`))
 	}))
 	t.Cleanup(server.Close)
-	confirmedAt := &atomic.Int64{}
-	transport := &definitionsTransport{base: http.DefaultTransport, confirmedAt: confirmedAt}
+	snapshot := &atomic.Pointer[definitionsSnapshot]{}
+	transport := &definitionsTransport{base: http.DefaultTransport, definitions: snapshot}
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+"/api/feature_flag/local_evaluation", nil)
 	require.NoError(t, err)
 	res, err := transport.RoundTrip(req) //nolint:bodyclose // Refused before a body is returned.
 	require.Error(t, err)
 	require.Nil(t, res)
-	require.Zero(t, confirmedAt.Load())
+	require.Nil(t, snapshot.Load())
+}
+
+// The key list and its confirmation come from one response, and a response
+// that makes the SDK drop or empty its definitions clears both, so a flag
+// never reads as missing from definitions the SDK no longer trusts.
+func TestDefinitionsTransportKeepsKeysAndConfirmationTogether(t *testing.T) {
+	t.Parallel()
+
+	status := atomic.Int32{}
+	status.Store(http.StatusOK)
+	body := atomic.Pointer[string]{}
+	withSwitch, withoutFlags := `{"flags":[{"key":"test-feature","active":true}]}`, `{"group_type_mapping":{}}`
+	body.Store(&withSwitch)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(int(status.Load()))
+		_, _ = w.Write([]byte(*body.Load()))
+	}))
+	t.Cleanup(server.Close)
+
+	snapshot := &atomic.Pointer[definitionsSnapshot]{}
+	provider := &Posthog{client: &evaluationClient{}, disabled: false, localEvaluation: true, logger: nil, definitions: snapshot}
+	transport := &definitionsTransport{base: http.DefaultTransport, definitions: snapshot}
+	fetch := func() {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+"/api/feature_flag/local_evaluation", nil)
+		require.NoError(t, err)
+		res, err := transport.RoundTrip(req)
+		require.NoError(t, err)
+		require.NoError(t, res.Body.Close())
+	}
+	requireDefined := func(want bool, msg string) feature.FlagDefinition {
+		t.Helper()
+		definition, err := provider.HasFlagDefinition(t.Context(), testFeatureFlag)
+		require.NoError(t, err, msg)
+		require.Equal(t, want, definition.Defined, msg)
+		at, ok := provider.FlagDefinitionsConfirmedAt()
+		require.True(t, ok, msg)
+		require.Equal(t, at, definition.ConfirmedAt, msg)
+		return definition
+	}
+	requireUnconfirmed := func(msg string) {
+		t.Helper()
+		_, err := provider.HasFlagDefinition(t.Context(), testFeatureFlag)
+		require.Error(t, err, msg)
+		_, ok := provider.FlagDefinitionsConfirmedAt()
+		require.False(t, ok, msg)
+	}
+
+	requireUnconfirmed("nothing fetched yet")
+	fetch()
+	first := requireDefined(true, "a 200 installs its keys")
+
+	status.Store(http.StatusNotModified)
+	fetch()
+	reconfirmed := requireDefined(true, "a 304 confirms the keys already installed")
+	require.Equal(t, first.Generation, reconfirmed.Generation, "a 304 installs nothing new")
+
+	status.Store(http.StatusPaymentRequired)
+	fetch()
+	requireUnconfirmed("a 402 makes the SDK drop its definitions")
+
+	status.Store(http.StatusNotModified)
+	fetch()
+	requireUnconfirmed("a 304 confirms nothing once the definitions are gone")
+
+	status.Store(http.StatusOK)
+	fetch()
+	recovered := requireDefined(true, "a later 200 installs keys again")
+	require.NotEqual(t, first.Generation, recovered.Generation, "an install after a cleared snapshot never reuses a generation")
+
+	body.Store(&withoutFlags)
+	fetch()
+	requireUnconfirmed("a 200 without a flags list makes the SDK install an empty list")
+
+	body.Store(&withSwitch)
+	fetch()
+	requireDefined(true, "a later 200 installs keys again")
+	keyless := `{"flags":[{}]}`
+	body.Store(&keyless)
+	fetch()
+	requireUnconfirmed("a definition without a key confirms nothing")
+
+	// The SDK reads a missing or null active as false, which must not pass
+	// for a confirmed "off".
+	for _, omitted := range []string{`{"flags":[{"key":"test-feature"}]}`, `{"flags":[{"key":"test-feature","active":null}]}`} {
+		body.Store(&withSwitch)
+		fetch()
+		requireDefined(true, "a later 200 installs keys again")
+		body.Store(&omitted)
+		fetch()
+		requireUnconfirmed("a definition without an explicit active confirms nothing: " + omitted)
+	}
+	explicitOff := `{"flags":[{"key":"test-feature","active":false}]}`
+	body.Store(&explicitOff)
+	fetch()
+	requireDefined(true, "an explicit active false is a confirmed definition")
+
+	empty := `{"flags":[]}`
+	body.Store(&empty)
+	fetch()
+	emptied := requireDefined(false, "an explicit empty list is current definitions without the flag")
+
+	// Until the SDK has read and closed a new response, it still evaluates
+	// the old definitions, so neither generation's keys answer and the old
+	// confirmation time stands.
+	before, ok := provider.FlagDefinitionsConfirmedAt()
+	require.True(t, ok)
+	body.Store(&withSwitch)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+"/api/feature_flag/local_evaluation", nil)
+	require.NoError(t, err)
+	res, err := transport.RoundTrip(req)
+	require.NoError(t, err)
+	_, err = provider.HasFlagDefinition(t.Context(), testFeatureFlag)
+	require.Error(t, err, "definitions mid-install answer nothing")
+	during, ok := provider.FlagDefinitionsConfirmedAt()
+	require.True(t, ok)
+	require.Equal(t, before, during, "the definitions the SDK still serves keep their confirmation")
+	require.NoError(t, res.Body.Close())
+	installed := requireDefined(true, "closing the body publishes the installed definitions")
+	require.NotEqual(t, emptied.Generation, installed.Generation, "an install is a new generation")
+}
+
+// A quota response after a good poll leaves the switch undecided through the
+// real SDK: the SDK empties its definitions on a 402, so neither the key list
+// nor the time of the last good poll may answer for them. The idle key sweep
+// reads that as a dry run for every organization.
+func TestQuotaResponseAfterAGoodPollLeavesDefinitionsUnconfirmed(t *testing.T) {
+	t.Parallel()
+
+	withSwitchOn := `{"flags":[{"id":1,"key":"test-feature","active":true,"filters":{"groups":[{"properties":[],"rollout_percentage":100}]}}]}`
+	empty := `{"flags":[]}`
+	status := atomic.Int32{}
+	status.Store(http.StatusOK)
+	body := atomic.Pointer[string]{}
+	body.Store(&withSwitchOn)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.TrimSuffix(r.URL.Path, "/") != "/api/feature_flag/local_evaluation" {
+			_, _ = w.Write([]byte(`{}`))
+			return
+		}
+		w.WriteHeader(int(status.Load()))
+		_, _ = w.Write([]byte(*body.Load()))
+	}))
+	t.Cleanup(server.Close)
+
+	logger := slog.New(slog.DiscardHandler) //nolint:forbidigo // importing testenv would create an import cycle through thirdparty/posthog
+	provider := New(t.Context(), logger, "test-project-key", server.URL, "test-personal-key")
+	require.False(t, provider.disabled)
+	t.Cleanup(func() { _ = provider.client.Close() })
+
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		definition, err := provider.HasFlagDefinition(t.Context(), testFeatureFlag)
+		require.NoError(c, err)
+		require.True(c, definition.Defined)
+	}, 5*time.Second, 10*time.Millisecond, "the first poll installs the switch")
+	evaluation, err := provider.EvaluateFlagLocal(t.Context(), testFeatureFlag, "org-1", nil, nil)
+	require.NoError(t, err)
+	require.Equal(t, feature.EvaluationEnabled, evaluation, "the switch is on for every organization")
+
+	status.Store(http.StatusPaymentRequired)
+	require.NoError(t, provider.client.ReloadFeatureFlags())
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		flags, err := provider.client.GetFeatureFlags()
+		require.NoError(c, err)
+		require.Empty(c, flags)
+	}, 5*time.Second, 10*time.Millisecond, "a 402 makes the SDK drop its definitions")
+	_, err = provider.HasFlagDefinition(t.Context(), testFeatureFlag)
+	require.Error(t, err, "a quota response never reads as the switch being absent")
+	_, ok := provider.FlagDefinitionsConfirmedAt()
+	require.False(t, ok, "the last good poll no longer vouches for the emptied definitions")
+
+	status.Store(http.StatusOK)
+	body.Store(&empty)
+	require.NoError(t, provider.client.ReloadFeatureFlags())
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		definition, err := provider.HasFlagDefinition(t.Context(), testFeatureFlag)
+		require.NoError(c, err)
+		require.False(c, definition.Defined)
+	}, 5*time.Second, 10*time.Millisecond, "an explicit empty list from a good poll confirms the switch is gone")
 }

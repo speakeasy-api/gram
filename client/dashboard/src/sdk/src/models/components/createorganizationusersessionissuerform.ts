@@ -23,6 +23,10 @@ export type AuthnChallengeMode = ClosedEnum<typeof AuthnChallengeMode>;
  */
 export type CreateOrganizationUserSessionIssuerForm = {
   /**
+   * Restrict OAuth client redirects to at most 100 exact hostnames or IP addresses. Do not include a scheme, port, path, or wildcard. An empty list adds no restriction.
+   */
+  allowedRedirectHosts?: Array<string> | undefined;
+  /**
    * How multi-remote authn challenges are presented: chain | interactive.
    */
   authnChallengeMode: AuthnChallengeMode;
@@ -51,6 +55,7 @@ export const AuthnChallengeMode$outboundSchema: z.ZodMiniEnum<
 
 /** @internal */
 export type CreateOrganizationUserSessionIssuerForm$Outbound = {
+  allowed_redirect_hosts?: Array<string> | undefined;
   authn_challenge_mode: string;
   session_duration_hours: number;
   slug: string;
@@ -65,6 +70,7 @@ export const CreateOrganizationUserSessionIssuerForm$outboundSchema:
     CreateOrganizationUserSessionIssuerForm
   > = z.pipe(
     z.object({
+      allowedRedirectHosts: z.optional(z.array(z.string())),
       authnChallengeMode: AuthnChallengeMode$outboundSchema,
       sessionDurationHours: z.int(),
       slug: z.string(),
@@ -73,6 +79,7 @@ export const CreateOrganizationUserSessionIssuerForm$outboundSchema:
     }),
     z.transform((v) => {
       return remap$(v, {
+        allowedRedirectHosts: "allowed_redirect_hosts",
         authnChallengeMode: "authn_challenge_mode",
         sessionDurationHours: "session_duration_hours",
         trustedRemoteSessionClientId: "trusted_remote_session_client_id",

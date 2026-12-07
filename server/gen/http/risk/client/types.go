@@ -1299,6 +1299,10 @@ type GetRiskPolicyApprovalResponseBody struct {
 	DecisionNote *string `form:"decision_note,omitempty" json:"decision_note,omitempty" xml:"decision_note,omitempty"`
 	// Whether the caller can decide this request now.
 	CanDecide *bool `form:"can_decide,omitempty" json:"can_decide,omitempty" xml:"can_decide,omitempty"`
+	// Whether arguments_preview and reason are withheld from this caller. When
+	// true, arguments_preview is empty and reason is absent regardless of what the
+	// request holds, and the caller cannot decide.
+	ContentWithheld *bool `form:"content_withheld,omitempty" json:"content_withheld,omitempty" xml:"content_withheld,omitempty"`
 	// When the agent requested approval.
 	RequestedAt *string `form:"requested_at,omitempty" json:"requested_at,omitempty" xml:"requested_at,omitempty"`
 	// When an approver decided.
@@ -1354,6 +1358,10 @@ type DecideRiskPolicyApprovalResponseBody struct {
 	DecisionNote *string `form:"decision_note,omitempty" json:"decision_note,omitempty" xml:"decision_note,omitempty"`
 	// Whether the caller can decide this request now.
 	CanDecide *bool `form:"can_decide,omitempty" json:"can_decide,omitempty" xml:"can_decide,omitempty"`
+	// Whether arguments_preview and reason are withheld from this caller. When
+	// true, arguments_preview is empty and reason is absent regardless of what the
+	// request holds, and the caller cannot decide.
+	ContentWithheld *bool `form:"content_withheld,omitempty" json:"content_withheld,omitempty" xml:"content_withheld,omitempty"`
 	// When the agent requested approval.
 	RequestedAt *string `form:"requested_at,omitempty" json:"requested_at,omitempty" xml:"requested_at,omitempty"`
 	// When an approver decided.
@@ -13217,6 +13225,10 @@ type RiskPolicyApprovalResponseBody struct {
 	DecisionNote *string `form:"decision_note,omitempty" json:"decision_note,omitempty" xml:"decision_note,omitempty"`
 	// Whether the caller can decide this request now.
 	CanDecide *bool `form:"can_decide,omitempty" json:"can_decide,omitempty" xml:"can_decide,omitempty"`
+	// Whether arguments_preview and reason are withheld from this caller. When
+	// true, arguments_preview is empty and reason is absent regardless of what the
+	// request holds, and the caller cannot decide.
+	ContentWithheld *bool `form:"content_withheld,omitempty" json:"content_withheld,omitempty" xml:"content_withheld,omitempty"`
 	// When the agent requested approval.
 	RequestedAt *string `form:"requested_at,omitempty" json:"requested_at,omitempty" xml:"requested_at,omitempty"`
 	// When an approver decided.
@@ -20701,29 +20713,30 @@ func NewListRiskPolicyApprovalsGatewayError(body *ListRiskPolicyApprovalsGateway
 // "getRiskPolicyApproval" endpoint result from a HTTP "OK" response.
 func NewGetRiskPolicyApprovalRiskPolicyApprovalOK(body *GetRiskPolicyApprovalResponseBody) *risk.RiskPolicyApproval {
 	v := &risk.RiskPolicyApproval{
-		ID:             *body.ID,
-		PolicyID:       *body.PolicyID,
-		PolicyName:     *body.PolicyName,
-		PolicyVersion:  *body.PolicyVersion,
-		Status:         *body.Status,
-		RequesterUrn:   *body.RequesterUrn,
-		Surface:        *body.Surface,
-		ToolsetID:      body.ToolsetID,
-		ChatID:         body.ChatID,
-		ToolName:       *body.ToolName,
-		Reason:         body.Reason,
-		RequestedScope: body.RequestedScope,
-		GrantedScope:   body.GrantedScope,
-		DecidedByUrn:   body.DecidedByUrn,
-		DecidedVia:     body.DecidedVia,
-		DecisionNote:   body.DecisionNote,
-		CanDecide:      *body.CanDecide,
-		RequestedAt:    body.RequestedAt,
-		DecidedAt:      body.DecidedAt,
-		ExpiresAt:      body.ExpiresAt,
-		ConsumedAt:     body.ConsumedAt,
-		CreatedAt:      *body.CreatedAt,
-		UpdatedAt:      *body.UpdatedAt,
+		ID:              *body.ID,
+		PolicyID:        *body.PolicyID,
+		PolicyName:      *body.PolicyName,
+		PolicyVersion:   *body.PolicyVersion,
+		Status:          *body.Status,
+		RequesterUrn:    *body.RequesterUrn,
+		Surface:         *body.Surface,
+		ToolsetID:       body.ToolsetID,
+		ChatID:          body.ChatID,
+		ToolName:        *body.ToolName,
+		Reason:          body.Reason,
+		RequestedScope:  body.RequestedScope,
+		GrantedScope:    body.GrantedScope,
+		DecidedByUrn:    body.DecidedByUrn,
+		DecidedVia:      body.DecidedVia,
+		DecisionNote:    body.DecisionNote,
+		CanDecide:       *body.CanDecide,
+		ContentWithheld: body.ContentWithheld,
+		RequestedAt:     body.RequestedAt,
+		DecidedAt:       body.DecidedAt,
+		ExpiresAt:       body.ExpiresAt,
+		ConsumedAt:      body.ConsumedAt,
+		CreatedAt:       *body.CreatedAt,
+		UpdatedAt:       *body.UpdatedAt,
 	}
 	v.ArgumentsPreview = make(map[string]any, len(body.ArgumentsPreview))
 	for key, val := range body.ArgumentsPreview {
@@ -20889,29 +20902,30 @@ func NewGetRiskPolicyApprovalGatewayError(body *GetRiskPolicyApprovalGatewayErro
 // "decideRiskPolicyApproval" endpoint result from a HTTP "OK" response.
 func NewDecideRiskPolicyApprovalRiskPolicyApprovalOK(body *DecideRiskPolicyApprovalResponseBody) *risk.RiskPolicyApproval {
 	v := &risk.RiskPolicyApproval{
-		ID:             *body.ID,
-		PolicyID:       *body.PolicyID,
-		PolicyName:     *body.PolicyName,
-		PolicyVersion:  *body.PolicyVersion,
-		Status:         *body.Status,
-		RequesterUrn:   *body.RequesterUrn,
-		Surface:        *body.Surface,
-		ToolsetID:      body.ToolsetID,
-		ChatID:         body.ChatID,
-		ToolName:       *body.ToolName,
-		Reason:         body.Reason,
-		RequestedScope: body.RequestedScope,
-		GrantedScope:   body.GrantedScope,
-		DecidedByUrn:   body.DecidedByUrn,
-		DecidedVia:     body.DecidedVia,
-		DecisionNote:   body.DecisionNote,
-		CanDecide:      *body.CanDecide,
-		RequestedAt:    body.RequestedAt,
-		DecidedAt:      body.DecidedAt,
-		ExpiresAt:      body.ExpiresAt,
-		ConsumedAt:     body.ConsumedAt,
-		CreatedAt:      *body.CreatedAt,
-		UpdatedAt:      *body.UpdatedAt,
+		ID:              *body.ID,
+		PolicyID:        *body.PolicyID,
+		PolicyName:      *body.PolicyName,
+		PolicyVersion:   *body.PolicyVersion,
+		Status:          *body.Status,
+		RequesterUrn:    *body.RequesterUrn,
+		Surface:         *body.Surface,
+		ToolsetID:       body.ToolsetID,
+		ChatID:          body.ChatID,
+		ToolName:        *body.ToolName,
+		Reason:          body.Reason,
+		RequestedScope:  body.RequestedScope,
+		GrantedScope:    body.GrantedScope,
+		DecidedByUrn:    body.DecidedByUrn,
+		DecidedVia:      body.DecidedVia,
+		DecisionNote:    body.DecisionNote,
+		CanDecide:       *body.CanDecide,
+		ContentWithheld: body.ContentWithheld,
+		RequestedAt:     body.RequestedAt,
+		DecidedAt:       body.DecidedAt,
+		ExpiresAt:       body.ExpiresAt,
+		ConsumedAt:      body.ConsumedAt,
+		CreatedAt:       *body.CreatedAt,
+		UpdatedAt:       *body.UpdatedAt,
 	}
 	v.ArgumentsPreview = make(map[string]any, len(body.ArgumentsPreview))
 	for key, val := range body.ArgumentsPreview {

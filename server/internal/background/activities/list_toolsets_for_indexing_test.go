@@ -14,9 +14,10 @@ import (
 	deploymentsrepo "github.com/speakeasy-api/gram/server/internal/deployments/repo"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
-	packagesrepo "github.com/speakeasy-api/gram/server/internal/packages/repo"
+	"github.com/speakeasy-api/gram/server/internal/platformtools"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	ragrepo "github.com/speakeasy-api/gram/server/internal/rag/repo"
+	templatesrepo "github.com/speakeasy-api/gram/server/internal/templates/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	openrouterrepo "github.com/speakeasy-api/gram/server/internal/thirdparty/openrouter/repo"
@@ -88,37 +89,32 @@ func TestListToolsetsForIndexingRequiresResolvableToolsAndMissingEmbeddings(t *t
 	packageDeploymentID := createCompletedDeployment(t, db, organizationID, packageProject.ID)
 	packageToolURN := urn.NewTool(urn.ToolKindHTTP, "package-api", "package-tool")
 	createHTTPToolDefinition(t, db, packageProject.ID, packageDeploymentID, packageToolURN)
-	packageID, err := packagesrepo.New(db).CreatePackage(ctx, packagesrepo.CreatePackageParams{
-		Name:            "test-package-" + uuid.NewString()[:8],
-		Title:           pgtype.Text{},
-		Summary:         pgtype.Text{},
-		Url:             pgtype.Text{},
-		DescriptionRaw:  pgtype.Text{},
-		DescriptionHtml: pgtype.Text{},
-		Keywords:        []string{},
-		OrganizationID:  organizationID,
-		ProjectID:       packageProject.ID,
-		ImageAssetID:    uuid.NullUUID{},
+	// A legacy package install no longer makes its tools resolvable, so a
+	// toolset holding only package tools is not indexed.
+	testenv.InstallLegacyPackage(t, ctx, db, testenv.LegacyPackage{
+		Name:                  "test-package-" + uuid.NewString()[:8],
+		OrganizationID:        organizationID,
+		PublisherProjectID:    packageProject.ID,
+		PublisherDeploymentID: packageDeploymentID,
+		ConsumerDeploymentID:  deploymentID,
+		Deleted:               false,
+	})
+	createMCPToolset(t, db, organizationID, project.ID, "package", []urn.Tool{packageToolURN})
+	// Prompt tools resolve from the project, so a toolset that pairs a
+	// retired package tool with a live prompt still needs an index.
+	promptToolURN := urn.NewTool(urn.ToolKindPrompt, "templates", "greet")
+	_, err = templatesrepo.New(db).CreateTemplate(ctx, templatesrepo.CreateTemplateParams{
+		ProjectID: project.ID, ToolUrn: promptToolURN, Name: "greet", Prompt: "Hello", Arguments: []byte("{}"), ToolsHint: []string{}, ToolUrnsHint: []string{},
 	})
 	require.NoError(t, err)
-	packageVersion, err := packagesrepo.New(db).CreatePackageVersion(ctx, packagesrepo.CreatePackageVersionParams{
-		PackageID:    packageID,
-		DeploymentID: packageDeploymentID,
-		Major:        1,
-		Minor:        0,
-		Patch:        0,
-		Prerelease:   pgtype.Text{},
-		Build:        pgtype.Text{},
-		Visibility:   "public",
+	promptToolset := createMCPToolset(t, db, organizationID, project.ID, "prompt", []urn.Tool{packageToolURN, promptToolURN})
+	// Registered built-ins resolve from code, so the same holds for them, but
+	// not for a built-in URN the registry does not know.
+	builtinToolURN := platformtools.ListPlatformTools()[0].ToolURN()
+	builtinToolset := createMCPToolset(t, db, organizationID, project.ID, "builtin", []urn.Tool{packageToolURN, builtinToolURN})
+	createMCPToolset(t, db, organizationID, project.ID, "unregistered-builtin", []urn.Tool{
+		packageToolURN, urn.NewTool(urn.ToolKindPlatform, "unregistered", "missing_tool"),
 	})
-	require.NoError(t, err)
-	_, err = deploymentsrepo.New(db).UpsertDeploymentPackage(ctx, deploymentsrepo.UpsertDeploymentPackageParams{
-		DeploymentID: deploymentID,
-		PackageID:    packageID,
-		VersionID:    packageVersion.ID,
-	})
-	require.NoError(t, err)
-	packageToolset := createMCPToolset(t, db, organizationID, project.ID, "package", []urn.Tool{packageToolURN})
 	createMCPToolset(t, db, organizationID, project.ID, "dangling", []urn.Tool{
 		urn.NewTool(urn.ToolKindHTTP, "test-api", "deleted-tool"),
 	})
@@ -145,8 +141,14 @@ func TestListToolsetsForIndexingRequiresResolvableToolsAndMissingEmbeddings(t *t
 		DeploymentID:   deploymentID,
 	}, {
 		ProjectID:      project.ID,
-		ToolsetID:      packageToolset.ID,
-		ToolsetSlug:    "package",
+		ToolsetID:      promptToolset.ID,
+		ToolsetSlug:    "prompt",
+		ToolsetVersion: 1,
+		DeploymentID:   deploymentID,
+	}, {
+		ProjectID:      project.ID,
+		ToolsetID:      builtinToolset.ID,
+		ToolsetSlug:    "builtin",
 		ToolsetVersion: 1,
 		DeploymentID:   deploymentID,
 	}}, targets)
@@ -182,9 +184,20 @@ func TestListToolsetsForIndexingRequiresResolvableToolsAndMissingEmbeddings(t *t
 	require.NoError(t, err)
 	_, err = ragrepo.New(db).InsertToolsetEmbedding(ctx, ragrepo.InsertToolsetEmbeddingParams{
 		ProjectID:      project.ID,
-		ToolsetID:      packageToolset.ID,
+		ToolsetID:      promptToolset.ID,
 		ToolsetVersion: 1,
-		EntryKey:       "tools:package",
+		EntryKey:       promptToolURN.String(),
+		EmbeddingModel: "test-model",
+		Embedding1536:  pgvector.NewVector(make([]float32, 1536)),
+		Payload:        []byte(fmt.Sprintf(`{"_gramIndexDeploymentId":%q}`, deploymentID)),
+		Tags:           []string{},
+	})
+	require.NoError(t, err)
+	_, err = ragrepo.New(db).InsertToolsetEmbedding(ctx, ragrepo.InsertToolsetEmbeddingParams{
+		ProjectID:      project.ID,
+		ToolsetID:      builtinToolset.ID,
+		ToolsetVersion: 1,
+		EntryKey:       builtinToolURN.String(),
 		EmbeddingModel: "test-model",
 		Embedding1536:  pgvector.NewVector(make([]float32, 1536)),
 		Payload:        []byte(fmt.Sprintf(`{"_gramIndexDeploymentId":%q}`, deploymentID)),
@@ -198,12 +211,6 @@ func TestListToolsetsForIndexingRequiresResolvableToolsAndMissingEmbeddings(t *t
 
 	newDeploymentID := createCompletedDeployment(t, db, organizationID, project.ID)
 	createHTTPToolDefinition(t, db, project.ID, newDeploymentID, validToolURN)
-	_, err = deploymentsrepo.New(db).UpsertDeploymentPackage(ctx, deploymentsrepo.UpsertDeploymentPackageParams{
-		DeploymentID: newDeploymentID,
-		PackageID:    packageID,
-		VersionID:    packageVersion.ID,
-	})
-	require.NoError(t, err)
 	indexed, err = ragrepo.New(db).ToolsetToolsAreIndexed(ctx, ragrepo.ToolsetToolsAreIndexedParams{
 		ProjectID:      project.ID,
 		ToolsetID:      validToolset.ID,
@@ -227,8 +234,14 @@ func TestListToolsetsForIndexingRequiresResolvableToolsAndMissingEmbeddings(t *t
 		DeploymentID:   newDeploymentID,
 	}, {
 		ProjectID:      project.ID,
-		ToolsetID:      packageToolset.ID,
-		ToolsetSlug:    "package",
+		ToolsetID:      promptToolset.ID,
+		ToolsetSlug:    "prompt",
+		ToolsetVersion: 1,
+		DeploymentID:   newDeploymentID,
+	}, {
+		ProjectID:      project.ID,
+		ToolsetID:      builtinToolset.ID,
+		ToolsetSlug:    "builtin",
 		ToolsetVersion: 1,
 		DeploymentID:   newDeploymentID,
 	}}, targets)
@@ -305,11 +318,9 @@ func TestListToolsetsForIndexingSkipsBlockedOrganizations(t *testing.T) {
 	assertEligible(true)
 
 	keyQueries := openrouterrepo.New(db)
-	_, err = keyQueries.CreateOpenRouterAPIKey(ctx, openrouterrepo.CreateOpenRouterAPIKeyParams{
+	_, err = keyQueries.CreateOpenRouterPolicyRow(ctx, openrouterrepo.CreateOpenRouterPolicyRowParams{
 		OrganizationID: organizationID,
 		KeyType:        "internal",
-		KeyEncrypted:   pgtype.Text{String: "fixture", Valid: true},
-		KeyHash:        uuid.NewString(),
 		MonthlyCredits: 0,
 	})
 	require.NoError(t, err)
@@ -322,11 +333,9 @@ func TestListToolsetsForIndexingSkipsBlockedOrganizations(t *testing.T) {
 	}))
 	assertEligible(true)
 
-	_, err = keyQueries.CreateOpenRouterAPIKey(ctx, openrouterrepo.CreateOpenRouterAPIKeyParams{
+	_, err = keyQueries.CreateOpenRouterPolicyRow(ctx, openrouterrepo.CreateOpenRouterPolicyRowParams{
 		OrganizationID: organizationID,
 		KeyType:        "chat",
-		KeyEncrypted:   pgtype.Text{String: "fixture", Valid: true},
-		KeyHash:        uuid.NewString(),
 		MonthlyCredits: 0,
 	})
 	require.NoError(t, err)

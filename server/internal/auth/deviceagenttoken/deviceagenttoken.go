@@ -24,6 +24,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpauthz"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
+	"github.com/speakeasy-api/gram/server/internal/orgserving"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
@@ -101,7 +102,7 @@ func TokenURL(serverURL, organizationID string) string {
 // which projects a hook may name.
 func Ceiling(organizationID string) []authz.Grant {
 	return []authz.Grant{
-		authz.NewGrant(authz.ScopeOrgDeviceAgentSync, organizationID),
+		authz.NewGrant(authz.ScopeDeviceAgentSync, organizationID),
 		authz.NewGrant(authz.ScopeProjectRead, authz.WildcardResource),
 		authz.NewGrant(authz.ScopeOrgHooksIngest, organizationID),
 	}
@@ -187,8 +188,8 @@ func (i *Issuer) Authenticate(ctx context.Context, raw string) (context.Context,
 	if err != nil {
 		return ctx, fmt.Errorf("load device-agent token organization: %w", err)
 	}
-	if org.DisabledAt.Valid {
-		return ctx, fmt.Errorf("%w: organization is disabled", ErrInvalid)
+	if refusal := orgserving.Check(org); refusal != orgserving.RefusalNone {
+		return ctx, fmt.Errorf("%w: %s", ErrInvalid, refusal)
 	}
 	ceiling, version, err := EncodeCeiling(c.OrganizationID)
 	if err != nil {

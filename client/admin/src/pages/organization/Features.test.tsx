@@ -37,7 +37,7 @@ const FEATURES: ProductFeatures = {
   aiPlatformPushIntegrationsEnabled: false,
   authzChallengeLoggingEnabled: true,
   codeModeEnabled: false,
-  customModelKeysEnabled: true,
+  customModelKeysEnabled: false,
   customerManagedEncryptionKeysEnabled: false,
   deviceAgent: false,
   hooksBrowserLoginEnabled: false,
@@ -47,7 +47,7 @@ const FEATURES: ProductFeatures = {
   organizationGatewayDisabled: false,
   platformMcpEnabled: true,
   remoteSessionAutoRefreshEnabled: false,
-  remoteSessionAutoRefreshEnforcedEnabled: false,
+  remoteSessionAutoRefreshEnforcedEnabled: true,
   scimEnabled: false,
   sessionCaptureEnabled: false,
   sessionPortabilityEnabled: false,
@@ -62,7 +62,7 @@ const FEATURES_RESPONSE = {
   ai_platform_push_integrations_enabled: false,
   authz_challenge_logging_enabled: true,
   code_mode_enabled: false,
-  custom_model_keys_enabled: true,
+  custom_model_keys_enabled: false,
   customer_managed_encryption_keys_enabled: false,
   device_agent: false,
   hooks_browser_login_enabled: false,
@@ -72,7 +72,7 @@ const FEATURES_RESPONSE = {
   organization_gateway_disabled: false,
   platform_mcp_enabled: true,
   remote_session_auto_refresh_enabled: false,
-  remote_session_auto_refresh_enforced_enabled: false,
+  remote_session_auto_refresh_enforced_enabled: true,
   scim_enabled: false,
   session_capture_enabled: false,
   session_portability_enabled: false,
@@ -105,11 +105,6 @@ const TOGGLE_FEATURES = [
     label: "Gateway Code Mode",
   },
   {
-    featureName: "custom_model_keys",
-    enabledKey: "customModelKeysEnabled",
-    label: "Custom Model Provider Keys",
-  },
-  {
     featureName: "platform_mcp",
     enabledKey: "platformMcpEnabled",
     label: "Platform MCP access",
@@ -118,11 +113,6 @@ const TOGGLE_FEATURES = [
     featureName: "network_ingress",
     enabledKey: "networkIngressEnabled",
     label: "Tailscale private access",
-  },
-  {
-    featureName: "remote_session_auto_refresh",
-    enabledKey: "remoteSessionAutoRefreshEnabled",
-    label: "Automatic Remote Session Refresh",
   },
   {
     featureName: "session_portability",
@@ -152,7 +142,6 @@ const OMITTED_FEATURES = {
   hooks_fail_open: "omitted",
   skills: "omitted",
   skill_capture_metadata_only: "omitted",
-  remote_session_auto_refresh_enforced: "omitted",
   organization_gateway_disabled: "omitted",
 } as const satisfies Record<Exclude<FeatureName, ToggleFeatureName>, "omitted">;
 

@@ -140,8 +140,8 @@ func BuildSetOrganizationFeaturePayload(adminSetOrganizationFeatureBody string, 
 		if err != nil {
 			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"enabled\": false,\n      \"feature_name\": \"aaa\",\n      \"organization_id\": \"abc123\"\n   }'")
 		}
-		if !(body.FeatureName == "logs" || body.FeatureName == "tool_io_logs" || body.FeatureName == "session_capture" || body.FeatureName == "authz_challenge_logging" || body.FeatureName == "sso" || body.FeatureName == "scim" || body.FeatureName == "hooks_browser_login" || body.FeatureName == "hooks_fail_open" || body.FeatureName == "custom_model_keys" || body.FeatureName == "skills" || body.FeatureName == "skill_capture_metadata_only" || body.FeatureName == "ai_platform_push_integrations" || body.FeatureName == "platform_mcp" || body.FeatureName == "customer_managed_encryption_keys" || body.FeatureName == "remote_session_auto_refresh" || body.FeatureName == "remote_session_auto_refresh_enforced" || body.FeatureName == "session_portability" || body.FeatureName == "network_ingress" || body.FeatureName == "signals_intelligence" || body.FeatureName == "organization_gateway_disabled" || body.FeatureName == "code_mode") {
-			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.feature_name", body.FeatureName, []any{"logs", "tool_io_logs", "session_capture", "authz_challenge_logging", "sso", "scim", "hooks_browser_login", "hooks_fail_open", "custom_model_keys", "skills", "skill_capture_metadata_only", "ai_platform_push_integrations", "platform_mcp", "customer_managed_encryption_keys", "remote_session_auto_refresh", "remote_session_auto_refresh_enforced", "session_portability", "network_ingress", "signals_intelligence", "organization_gateway_disabled", "code_mode"}))
+		if !(body.FeatureName == "logs" || body.FeatureName == "tool_io_logs" || body.FeatureName == "session_capture" || body.FeatureName == "authz_challenge_logging" || body.FeatureName == "sso" || body.FeatureName == "scim" || body.FeatureName == "hooks_browser_login" || body.FeatureName == "hooks_fail_open" || body.FeatureName == "skills" || body.FeatureName == "skill_capture_metadata_only" || body.FeatureName == "ai_platform_push_integrations" || body.FeatureName == "platform_mcp" || body.FeatureName == "customer_managed_encryption_keys" || body.FeatureName == "session_portability" || body.FeatureName == "network_ingress" || body.FeatureName == "signals_intelligence" || body.FeatureName == "organization_gateway_disabled" || body.FeatureName == "code_mode") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.feature_name", body.FeatureName, []any{"logs", "tool_io_logs", "session_capture", "authz_challenge_logging", "sso", "scim", "hooks_browser_login", "hooks_fail_open", "skills", "skill_capture_metadata_only", "ai_platform_push_integrations", "platform_mcp", "customer_managed_encryption_keys", "session_portability", "network_ingress", "signals_intelligence", "organization_gateway_disabled", "code_mode"}))
 		}
 		if utf8.RuneCountInString(body.FeatureName) > 60 {
 			err = goa.MergeErrors(err, goa.InvalidLengthError("body.feature_name", body.FeatureName, utf8.RuneCountInString(body.FeatureName), 60, false))
@@ -2932,6 +2932,181 @@ func BuildSetRegistryEntryPublishedPayload(adminSetRegistryEntryPublishedBody st
 	return v, nil
 }
 
+// BuildListAIProductsPayload builds the payload for the admin listAIProducts
+// endpoint from CLI flags.
+func BuildListAIProductsPayload(adminListAIProductsQuery string, adminListAIProductsIncludeDeleted string, adminListAIProductsAdminSessionToken string) (*admin.ListAIProductsPayload, error) {
+	var err error
+	var query *string
+	{
+		if adminListAIProductsQuery != "" {
+			query = &adminListAIProductsQuery
+			if utf8.RuneCountInString(*query) > 256 {
+				err = goa.MergeErrors(err, goa.InvalidLengthError("query", *query, utf8.RuneCountInString(*query), 256, false))
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	var includeDeleted bool
+	{
+		if adminListAIProductsIncludeDeleted != "" {
+			includeDeleted, err = strconv.ParseBool(adminListAIProductsIncludeDeleted)
+			if err != nil {
+				return nil, fmt.Errorf("invalid value for includeDeleted, must be BOOL")
+			}
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminListAIProductsAdminSessionToken != "" {
+			adminSessionToken = &adminListAIProductsAdminSessionToken
+		}
+	}
+	v := &admin.ListAIProductsPayload{}
+	v.Query = query
+	v.IncludeDeleted = includeDeleted
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildGetAIProductPayload builds the payload for the admin getAIProduct
+// endpoint from CLI flags.
+func BuildGetAIProductPayload(adminGetAIProductID string, adminGetAIProductAdminSessionToken string) (*admin.GetAIProductPayload, error) {
+	var err error
+	var id string
+	{
+		id = adminGetAIProductID
+		if utf8.RuneCountInString(id) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("id", id, utf8.RuneCountInString(id), 1, true))
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminGetAIProductAdminSessionToken != "" {
+			adminSessionToken = &adminGetAIProductAdminSessionToken
+		}
+	}
+	v := &admin.GetAIProductPayload{}
+	v.ID = id
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildListCIMDClientCandidatesPayload builds the payload for the admin
+// listCIMDClientCandidates endpoint from CLI flags.
+func BuildListCIMDClientCandidatesPayload(adminListCIMDClientCandidatesStatus string, adminListCIMDClientCandidatesQuery string, adminListCIMDClientCandidatesAdminSessionToken string) (*admin.ListCIMDClientCandidatesPayload, error) {
+	var err error
+	var status *string
+	{
+		if adminListCIMDClientCandidatesStatus != "" {
+			status = &adminListCIMDClientCandidatesStatus
+			if !(*status == "pending" || *status == "approved" || *status == "dismissed" || *status == "customer_specific") {
+				err = goa.MergeErrors(err, goa.InvalidEnumValueError("status", *status, []any{"pending", "approved", "dismissed", "customer_specific"}))
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	var query *string
+	{
+		if adminListCIMDClientCandidatesQuery != "" {
+			query = &adminListCIMDClientCandidatesQuery
+			if utf8.RuneCountInString(*query) > 256 {
+				err = goa.MergeErrors(err, goa.InvalidLengthError("query", *query, utf8.RuneCountInString(*query), 256, false))
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminListCIMDClientCandidatesAdminSessionToken != "" {
+			adminSessionToken = &adminListCIMDClientCandidatesAdminSessionToken
+		}
+	}
+	v := &admin.ListCIMDClientCandidatesPayload{}
+	if status != nil {
+		tmpstatus := admin.AdminCIMDClientCandidateStatus(*status)
+		v.Status = &tmpstatus
+	}
+	v.Query = query
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildGetCIMDClientCandidatePayload builds the payload for the admin
+// getCIMDClientCandidate endpoint from CLI flags.
+func BuildGetCIMDClientCandidatePayload(adminGetCIMDClientCandidateID string, adminGetCIMDClientCandidateAdminSessionToken string) (*admin.GetCIMDClientCandidatePayload, error) {
+	var err error
+	var id string
+	{
+		id = adminGetCIMDClientCandidateID
+		err = goa.MergeErrors(err, goa.ValidateFormat("id", id, goa.FormatUUID))
+		if err != nil {
+			return nil, err
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminGetCIMDClientCandidateAdminSessionToken != "" {
+			adminSessionToken = &adminGetCIMDClientCandidateAdminSessionToken
+		}
+	}
+	v := &admin.GetCIMDClientCandidatePayload{}
+	v.ID = id
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildDecideCIMDClientCandidatePayload builds the payload for the admin
+// decideCIMDClientCandidate endpoint from CLI flags.
+func BuildDecideCIMDClientCandidatePayload(adminDecideCIMDClientCandidateBody string, adminDecideCIMDClientCandidateAdminSessionToken string) (*admin.DecideCIMDClientCandidatePayload, error) {
+	var err error
+	var body DecideCIMDClientCandidateRequestBody
+	{
+		err = json.Unmarshal([]byte(adminDecideCIMDClientCandidateBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"decision\": \"customer_specific\",\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"reason\": \"aaa\"\n   }'")
+		}
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", body.ID, goa.FormatUUID))
+		if !(body.Decision == "dismissed" || body.Decision == "customer_specific") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.decision", body.Decision, []any{"dismissed", "customer_specific"}))
+		}
+		if body.Reason != nil {
+			if utf8.RuneCountInString(*body.Reason) > 1000 {
+				err = goa.MergeErrors(err, goa.InvalidLengthError("body.reason", *body.Reason, utf8.RuneCountInString(*body.Reason), 1000, false))
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminDecideCIMDClientCandidateAdminSessionToken != "" {
+			adminSessionToken = &adminDecideCIMDClientCandidateAdminSessionToken
+		}
+	}
+	v := &admin.DecideCIMDClientCandidatePayload{
+		ID:       body.ID,
+		Decision: admin.AdminCIMDClientCandidateDecision(body.Decision),
+		Reason:   body.Reason,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
 // BuildListOnboardingStepsPayload builds the payload for the admin
 // listOnboardingSteps endpoint from CLI flags.
 func BuildListOnboardingStepsPayload(adminListOnboardingStepsAdminSessionToken string) (*admin.ListOnboardingStepsPayload, error) {
@@ -3826,6 +4001,46 @@ func BuildRunRunnerKeyOrganizationBackfillPayload(adminRunRunnerKeyOrganizationB
 	}
 	v := &admin.RunRunnerKeyOrganizationBackfillPayload{
 		OrganizationID: body.OrganizationID,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildGetRiskResultsPlaintextCleanupPayload builds the payload for the admin
+// getRiskResultsPlaintextCleanup endpoint from CLI flags.
+func BuildGetRiskResultsPlaintextCleanupPayload(adminGetRiskResultsPlaintextCleanupAdminSessionToken string) (*admin.GetRiskResultsPlaintextCleanupPayload, error) {
+	var adminSessionToken *string
+	{
+		if adminGetRiskResultsPlaintextCleanupAdminSessionToken != "" {
+			adminSessionToken = &adminGetRiskResultsPlaintextCleanupAdminSessionToken
+		}
+	}
+	v := &admin.GetRiskResultsPlaintextCleanupPayload{}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildRunRiskResultsPlaintextCleanupPayload builds the payload for the admin
+// runRiskResultsPlaintextCleanup endpoint from CLI flags.
+func BuildRunRiskResultsPlaintextCleanupPayload(adminRunRiskResultsPlaintextCleanupBody string, adminRunRiskResultsPlaintextCleanupAdminSessionToken string) (*admin.RunRiskResultsPlaintextCleanupPayload, error) {
+	var err error
+	var body RunRiskResultsPlaintextCleanupRequestBody
+	{
+		err = json.Unmarshal([]byte(adminRunRiskResultsPlaintextCleanupBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"after_id\": \"550e8400-e29b-41d4-a716-446655440000\"\n   }'")
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminRunRiskResultsPlaintextCleanupAdminSessionToken != "" {
+			adminSessionToken = &adminRunRiskResultsPlaintextCleanupAdminSessionToken
+		}
+	}
+	v := &admin.RunRiskResultsPlaintextCleanupPayload{
+		AfterID: body.AfterID,
 	}
 	v.AdminSessionToken = adminSessionToken
 
@@ -4811,6 +5026,151 @@ func BuildFinalizeOrganizationEncryptionPayload(adminFinalizeOrganizationEncrypt
 		UseCase:                      body.UseCase,
 		Confirmation:                 body.Confirmation,
 		AcknowledgedUnreadableValues: body.AcknowledgedUnreadableValues,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildListPluginRepositoryMigrationsPayload builds the payload for the admin
+// listPluginRepositoryMigrations endpoint from CLI flags.
+func BuildListPluginRepositoryMigrationsPayload(adminListPluginRepositoryMigrationsAfter string, adminListPluginRepositoryMigrationsSearch string, adminListPluginRepositoryMigrationsProjectID string, adminListPluginRepositoryMigrationsAdminSessionToken string) (*admin.ListPluginRepositoryMigrationsPayload, error) {
+	var err error
+	var after *string
+	{
+		if adminListPluginRepositoryMigrationsAfter != "" {
+			after = &adminListPluginRepositoryMigrationsAfter
+			err = goa.MergeErrors(err, goa.ValidateFormat("after", *after, goa.FormatUUID))
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	var search *string
+	{
+		if adminListPluginRepositoryMigrationsSearch != "" {
+			search = &adminListPluginRepositoryMigrationsSearch
+			if utf8.RuneCountInString(*search) < 2 {
+				err = goa.MergeErrors(err, goa.InvalidLengthError("search", *search, utf8.RuneCountInString(*search), 2, true))
+			}
+			if utf8.RuneCountInString(*search) > 128 {
+				err = goa.MergeErrors(err, goa.InvalidLengthError("search", *search, utf8.RuneCountInString(*search), 128, false))
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	var projectID *string
+	{
+		if adminListPluginRepositoryMigrationsProjectID != "" {
+			projectID = &adminListPluginRepositoryMigrationsProjectID
+			err = goa.MergeErrors(err, goa.ValidateFormat("project_id", *projectID, goa.FormatUUID))
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminListPluginRepositoryMigrationsAdminSessionToken != "" {
+			adminSessionToken = &adminListPluginRepositoryMigrationsAdminSessionToken
+		}
+	}
+	v := &admin.ListPluginRepositoryMigrationsPayload{}
+	v.After = after
+	v.Search = search
+	v.ProjectID = projectID
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildApplyPluginRepositoryMigrationsPayload builds the payload for the admin
+// applyPluginRepositoryMigrations endpoint from CLI flags.
+func BuildApplyPluginRepositoryMigrationsPayload(adminApplyPluginRepositoryMigrationsBody string, adminApplyPluginRepositoryMigrationsAdminSessionToken string) (*admin.ApplyPluginRepositoryMigrationsPayload, error) {
+	var err error
+	var body ApplyPluginRepositoryMigrationsRequestBody
+	{
+		err = json.Unmarshal([]byte(adminApplyPluginRepositoryMigrationsBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"dry_run\": false,\n      \"entries\": [\n         {\n            \"evidence\": \"\\u0001\",\n            \"project_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n            \"replace_repository_id\": \"11\",\n            \"repository_id\": \"11\",\n            \"repository_name\": \"aaa\"\n         },\n         {\n            \"evidence\": \"\\u0001\",\n            \"project_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n            \"replace_repository_id\": \"11\",\n            \"repository_id\": \"11\",\n            \"repository_name\": \"aaa\"\n         }\n      ]\n   }'")
+		}
+		if body.Entries == nil {
+			err = goa.MergeErrors(err, goa.MissingFieldError("entries", "body"))
+		}
+		if len(body.Entries) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.entries", body.Entries, len(body.Entries), 1, true))
+		}
+		if len(body.Entries) > 50 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.entries", body.Entries, len(body.Entries), 50, false))
+		}
+		for _, e := range body.Entries {
+			if e != nil {
+				if err2 := ValidateAdminPluginRepositoryMigrationEntryRequestBody(e); err2 != nil {
+					err = goa.MergeErrors(err, err2)
+				}
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminApplyPluginRepositoryMigrationsAdminSessionToken != "" {
+			adminSessionToken = &adminApplyPluginRepositoryMigrationsAdminSessionToken
+		}
+	}
+	v := &admin.ApplyPluginRepositoryMigrationsPayload{
+		DryRun: body.DryRun,
+	}
+	if body.Entries != nil {
+		v.Entries = make([]*admin.AdminPluginRepositoryMigrationEntry, len(body.Entries))
+		for i, val := range body.Entries {
+			if val == nil {
+				v.Entries[i] = nil
+				continue
+			}
+			v.Entries[i] = marshalAdminPluginRepositoryMigrationEntryRequestBodyToAdminAdminPluginRepositoryMigrationEntry(val)
+		}
+	} else {
+		v.Entries = []*admin.AdminPluginRepositoryMigrationEntry{}
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildReprovisionPluginRepositoryPayload builds the payload for the admin
+// reprovisionPluginRepository endpoint from CLI flags.
+func BuildReprovisionPluginRepositoryPayload(adminReprovisionPluginRepositoryBody string, adminReprovisionPluginRepositoryAdminSessionToken string) (*admin.ReprovisionPluginRepositoryPayload, error) {
+	var err error
+	var body ReprovisionPluginRepositoryRequestBody
+	{
+		err = json.Unmarshal([]byte(adminReprovisionPluginRepositoryBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"project_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"reason\": \"\\u0001\",\n      \"replace_repository_id\": \"11\"\n   }'")
+		}
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.project_id", body.ProjectID, goa.FormatUUID))
+		err = goa.MergeErrors(err, goa.ValidatePattern("body.reason", body.Reason, "\\S"))
+		if body.ReplaceRepositoryID != nil {
+			err = goa.MergeErrors(err, goa.ValidatePattern("body.replace_repository_id", *body.ReplaceRepositoryID, "^[0-9]+$"))
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminReprovisionPluginRepositoryAdminSessionToken != "" {
+			adminSessionToken = &adminReprovisionPluginRepositoryAdminSessionToken
+		}
+	}
+	v := &admin.ReprovisionPluginRepositoryPayload{
+		ProjectID:           body.ProjectID,
+		Reason:              body.Reason,
+		ReplaceRepositoryID: body.ReplaceRepositoryID,
 	}
 	v.AdminSessionToken = adminSessionToken
 

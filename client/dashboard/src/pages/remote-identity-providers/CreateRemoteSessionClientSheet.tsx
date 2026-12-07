@@ -669,6 +669,7 @@ export function CreateRemoteSessionClientSheet({
               audienceOverride={audienceOverride}
               onScopeOverrideChange={setScopeOverride}
               onAudienceOverrideChange={setAudienceOverride}
+              scopeOptions={issuer.scopesSupported}
             />
           </Stack>
 

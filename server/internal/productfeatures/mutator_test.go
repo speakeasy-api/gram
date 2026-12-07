@@ -46,24 +46,6 @@ func TestMutatorSetFeature_ChangesStateAndRecordsActor(t *testing.T) {
 	require.Equal(t, slug, record.ActorSlug)
 }
 
-func TestMutatorSetFeature_RejectsRemoteSessionAutoRefreshEnforced(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestProductFeaturesService(t)
-	organizationID := activeOrganizationID(t, ctx)
-	actor := productfeatures.MutationActor{Principal: urn.NewPrincipal(urn.PrincipalTypeUser, "actor")}
-
-	err := productfeatures.NewMutator(ti.client, audit.NewLogger()).SetFeature(
-		ctx, organizationID, productfeatures.FeatureRemoteSessionAutoRefreshEnforced, true, actor,
-	)
-	require.Error(t, err)
-
-	enabled, queryErr := featurerepo.New(ti.conn).IsFeatureEnabled(ctx, featurerepo.IsFeatureEnabledParams{
-		OrganizationID: organizationID, FeatureName: string(productfeatures.FeatureRemoteSessionAutoRefreshEnforced),
-	})
-	require.NoError(t, queryErr)
-	require.False(t, enabled)
-}
-
 func TestMutatorSetFeature_RefreshesCacheAfterRequestCancellation(t *testing.T) {
 	t.Parallel()
 	baseCtx, ti := newTestProductFeaturesService(t)
@@ -140,53 +122,6 @@ func TestMutatorSetFeature_DisableSkillsIsNoOp(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.True(t, enabled)
-	after, err := audittest.AuditLogCount(ctx, ti.conn)
-	require.NoError(t, err)
-	require.Equal(t, before, after)
-}
-
-func TestMutatorSetRemoteSessionAutoRefreshEnabled_ClearsEnforced(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestProductFeaturesService(t)
-	organizationID := activeOrganizationID(t, ctx)
-	_, err := featurerepo.New(ti.conn).EnableFeature(ctx, featurerepo.EnableFeatureParams{
-		OrganizationID: organizationID, FeatureName: string(productfeatures.FeatureRemoteSessionAutoRefreshEnforced),
-	})
-	require.NoError(t, err)
-	displayName, slug := "Refresh Operator", "refresh-operator"
-	actor := productfeatures.MutationActor{
-		Principal:   urn.NewPrincipal(urn.PrincipalTypeUser, "refresh-operator-id"),
-		DisplayName: &displayName,
-		Slug:        &slug,
-	}
-	mutator := productfeatures.NewMutator(ti.client, audit.NewLogger())
-
-	require.NoError(t, mutator.SetFeature(ctx, organizationID, productfeatures.FeatureRemoteSessionAutoRefresh, true, actor))
-
-	q := featurerepo.New(ti.conn)
-	visible, err := q.IsFeatureEnabled(ctx, featurerepo.IsFeatureEnabledParams{
-		OrganizationID: organizationID, FeatureName: string(productfeatures.FeatureRemoteSessionAutoRefresh),
-	})
-	require.NoError(t, err)
-	require.True(t, visible)
-	enforced, err := q.IsFeatureEnabled(ctx, featurerepo.IsFeatureEnabledParams{
-		OrganizationID: organizationID, FeatureName: string(productfeatures.FeatureRemoteSessionAutoRefreshEnforced),
-	})
-	require.NoError(t, err)
-	require.False(t, enforced)
-
-	record, err := audittest.LatestAuditLogByAction(ctx, ti.conn, audit.ActionOrganizationProductFeatureEnabled)
-	require.NoError(t, err)
-	require.Equal(t, "refresh-operator-id", record.ActorID)
-	require.Equal(t, displayName, record.ActorDisplay)
-	require.Equal(t, slug, record.ActorSlug)
-	metadata, err := audittest.DecodeAuditData(record.Metadata)
-	require.NoError(t, err)
-	require.Equal(t, string(productfeatures.FeatureRemoteSessionAutoRefresh), metadata["feature_name"])
-
-	before, err := audittest.AuditLogCount(ctx, ti.conn)
-	require.NoError(t, err)
-	require.NoError(t, mutator.SetRemoteSessionAutoRefreshEnabled(ctx, organizationID, true, actor))
 	after, err := audittest.AuditLogCount(ctx, ti.conn)
 	require.NoError(t, err)
 	require.Equal(t, before, after)

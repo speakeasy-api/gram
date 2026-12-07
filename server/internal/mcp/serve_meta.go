@@ -64,11 +64,10 @@ type metaGateContext struct {
 	metaServerID uuid.UUID
 	// agentID is the machine caller's effective agent.
 	agentID uuid.UUID
-	// organizationGateway is set only when this request is an organization
-	// gateway, which derives its members from the signed-in user's access
-	// across the organization instead of stored membership rows.
-	organizationGateway bool
-	organizationID      string
+	// kind is the gateway kind served. A derived kind takes its members from
+	// the signed-in caller's access instead of stored membership rows.
+	kind           gatewayKind
+	organizationID string
 	// tokens is the upstream token map every member routes from, unless
 	// projectTokens is set.
 	tokens map[uuid.UUID]remotesessions.UpstreamToken
@@ -139,42 +138,18 @@ type metaGateContext struct {
 	servedCredentials map[uuid.UUID]contextvalues.UpstreamCredential
 }
 
-// metaMembership names where a meta request's members come from. The zero
-// value is a stored gateway, whose members are its meta_mcp_server_members
-// rows.
-type metaMembership struct {
-	// organization is set for an organization gateway: its members are what
-	// the signed-in user can reach across the organization.
-	organization bool
-}
-
-// derived reports whether members come from the caller's access rather than
-// from stored membership rows.
-func (m metaMembership) derived() bool {
-	return m.organization
-}
-
 // serveResolvedMetaMCPEndpoint terminates MCP for a meta-MCP-backed
 // endpoint: it runs the issuer gate when the meta server is issuer-gated,
 // then dispatches the JSON-RPC request. Only POST reaches here — GET/DELETE
 // on /mcp/{slug} stay with their existing handlers, which treat meta-backed
 // endpoints as having no proxied stream and no upstream session.
-// membership says where the members come from. resolvedEndpoint is the
-// issuer-gate endpoint for a gateway that has no mcp_endpoints row behind it,
-// and nil for one that does.
-func (s *Service) serveResolvedMetaMCPEndpoint(
-	w http.ResponseWriter,
-	r *http.Request,
-	logger *slog.Logger,
-	mcpEndpoint *mcpendpointsrepo.McpEndpoint,
-	metaServer *metamcprepo.MetaMcpServer,
-	membership metaMembership,
-	resolvedEndpoint *ResolvedMcpEndpoint,
-) error {
+// Every gateway kind is served here.
+func (s *Service) serveResolvedMetaMCPEndpoint(w http.ResponseWriter, r *http.Request, logger *slog.Logger, gw *metaGateway) error {
 	ctx := r.Context()
+	mcpEndpoint, metaServer := gw.endpoint, gw.metaServer
 
 	// Derived gateways are synthetic and have no network access panel to feed.
-	if !membership.derived() {
+	if !gw.kind.derived() {
 		s.recordMCPNetworkRequest(ctx, mcpEndpoint.ProjectID, uuid.Nil, metaServer.ID, metaServer.OrganizationID)
 	}
 	logger = logger.With(attr.SlogMetaMcpServerID(metaServer.ID.String()))
@@ -227,7 +202,7 @@ func (s *Service) serveResolvedMetaMCPEndpoint(
 	}
 
 	admission := metaGateAdmission{fromRequest: mcpconnectionattempts.FromRequest(r), bearer: httpheaders.AuthorizationBearerToken(r), baseURL: s.BaseURLForRequest(r), sessionID: parseMcpSessionID(r.Header), clientSessionID: r.Header.Get("Mcp-Session-Id"), chatID: r.Header.Get("Gram-Chat-ID"), resolution: resolution}
-	ctx, gate, err := s.admitMetaGate(ctx, w, r, logger, mcpEndpoint, metaServer, membership, resolvedEndpoint, admission)
+	ctx, gate, err := s.admitMetaGate(ctx, w, r, logger, gw, admission)
 	if err != nil {
 		return err
 	}
@@ -258,25 +233,14 @@ func (s *Service) serveResolvedMetaMCPEndpoint(
 		return oops.E(oops.CodeInvalid, nil, "unsupported gateway discovery mode")
 	}
 	if gate.discoveryMode == metamcp.DiscoveryModeCode {
-		endpoint := *mcpEndpoint
-		refresh := metaCodeGateRefresher(func(callbackCtx context.Context, current *metamcprepo.MetaMcpServer) (context.Context, *metaGateContext, error) {
-			return s.admitMetaGate(callbackCtx, &metaCodeSilentResponse{header: make(http.Header)}, r, logger, &endpoint, current, metaMembership{organization: false}, nil, admission)
-		})
-		if membership.organization {
-			// The organization gateway has no stored rows to re-read: reloading
-			// it re-checks the organization and its gateway's availability.
-			organizationSlug, admittedIssuer := mcpEndpoint.Slug, metaServer.UserSessionIssuerID
-			refresh = func(callbackCtx context.Context, _ *metamcprepo.MetaMcpServer) (context.Context, *metaGateContext, error) {
-				fresh, err := s.loadOrganizationGateway(callbackCtx, organizationSlug)
-				if err != nil {
-					return callbackCtx, nil, err
-				}
-				if fresh.metaServer.UserSessionIssuerID != admittedIssuer {
-					return callbackCtx, nil, nil
-				}
-				return s.admitMetaGate(callbackCtx, &metaCodeSilentResponse{header: make(http.Header)}, r, logger, fresh.endpoint, fresh.metaServer, membership, fresh.resolved, admission)
+		surface := requestNetworkSurface(ctx)
+		refresh := metaCodeGateRefresher(func(callbackCtx context.Context) (context.Context, *metaGateContext, error) {
+			fresh, err := s.reloadMetaGateway(callbackCtx, gw, surface)
+			if err != nil {
+				return callbackCtx, nil, err
 			}
-		}
+			return s.admitMetaGate(callbackCtx, &metaCodeSilentResponse{header: make(http.Header)}, r, logger, fresh, admission)
+		})
 		ctx = context.WithValue(ctx, metaCodeRefreshKey{}, refresh)
 		ctx = context.WithValue(ctx, liveSessionPolicyKey{}, true)
 		// admitMetaGate serves Code Mode only to callers the issuer gate
@@ -845,10 +809,9 @@ func recordMetaGatewayAttribution(ctx context.Context, projectID uuid.UUID) {
 	trace.SpanFromContext(ctx).SetAttributes(attrs...)
 }
 
-// membership says where the members come from. resolvedEndpoint is the
-// issuer-gate endpoint for a gateway that has no mcp_endpoints row behind it,
-// and nil for one that does.
-func (s *Service) admitMetaGate(ctx context.Context, w http.ResponseWriter, r *http.Request, logger *slog.Logger, mcpEndpoint *mcpendpointsrepo.McpEndpoint, metaServer *metamcprepo.MetaMcpServer, membership metaMembership, resolvedEndpoint *ResolvedMcpEndpoint, request metaGateAdmission) (context.Context, *metaGateContext, error) {
+// admitMetaGate admits one request to gw, whatever its kind.
+func (s *Service) admitMetaGate(ctx context.Context, w http.ResponseWriter, r *http.Request, logger *slog.Logger, gw *metaGateway, request metaGateAdmission) (context.Context, *metaGateContext, error) {
+	mcpEndpoint, metaServer, resolvedEndpoint := gw.endpoint, gw.metaServer, gw.resolved
 	refreshScope := gatewayScope(metaServer.OrganizationID, mcpEndpoint.ProjectID, metaServer.ID, requestApp(ctx, s.aiCatalog.SnapshotFor(ctx)))
 	skipped := new(remotesessions.SkippedClients)
 
@@ -864,26 +827,6 @@ func (s *Service) admitMetaGate(ctx context.Context, w http.ResponseWriter, r *h
 		if err := s.enforceCustomDomainLockdown(ctx, logger, mcpEndpoint.ProjectID); err != nil {
 			return ctx, nil, err
 		}
-	case membership.organization:
-		// Members span projects, so credentials resolve per member project
-		// when a member first needs them rather than once for the gateway.
-		newCtx, admission, err := s.admitGatewayCaller(ctx, w, r, logger, request.bearer, request.baseURL, resolvedEndpoint)
-		if err != nil {
-			return ctx, nil, fmt.Errorf("authenticate organization gateway: %w", err)
-		}
-		ctx = newCtx
-		authentication := admission.authentication
-		toolSelection := admission.toolSelection
-		gateCaller = admission.caller
-		gateAgentID = admission.agentID
-		authentication.skippedUpstreams = skipped
-		gateProjectTokens = s.newOrganizationGatewayTokens(ctx, r, authentication.endpoint, authentication.subject, skipped)
-		gateMemberChoices, err = s.newMemberChoices(ctx, authentication)
-		if err != nil {
-			return ctx, nil, oops.E(oops.CodeUnexpected, err, "load upstream client choices").LogError(ctx, logger)
-		}
-		gatePolicy = toolSelection
-		gateAuthentication = authentication
 	default:
 		if resolvedEndpoint == nil {
 			built, err := s.BuildResolvedMcpEndpointForMetaServer(ctx, logger, mcpEndpoint, metaServer, mcproute.MCP)
@@ -907,7 +850,9 @@ func (s *Service) admitMetaGate(ctx context.Context, w http.ResponseWriter, r *h
 			return ctx, nil, oops.E(oops.CodeUnexpected, err, "load upstream client choices").LogError(ctx, logger)
 		}
 		// Proxied members resolve only their chosen clients. Hosted members
-		// resolve their exact upstream placement on first use.
+		// resolve their exact upstream placement on first use. Credentials
+		// resolve per member project, since a derived gateway's members span
+		// projects.
 		gateProjectTokens = s.newOrganizationGatewayTokens(ctx, r, authentication.endpoint, authentication.subject, skipped)
 		gatePolicy = toolSelection
 		gateAuthentication = authentication
@@ -945,12 +890,12 @@ func (s *Service) admitMetaGate(ctx context.Context, w http.ResponseWriter, r *h
 		projectID:        mcpEndpoint.ProjectID,
 		metaServerID:     metaServer.ID,
 		// Machine callers use their effective agent's upstream credentials.
-		agentID:             gateAgentID,
-		organizationGateway: membership.organization,
-		organizationID:      metaServer.OrganizationID,
-		tokens:              nil,
-		projectTokens:       gateProjectTokens,
-		memberChoices:       gateMemberChoices,
+		agentID:        gateAgentID,
+		kind:           gw.kind,
+		organizationID: metaServer.OrganizationID,
+		tokens:         nil,
+		projectTokens:  gateProjectTokens,
+		memberChoices:  gateMemberChoices,
 		// Uninitialized when ungated, which disables identity chaining.
 		userSessionIssuerID: metaServer.UserSessionIssuerID.UUID,
 		connectRoot:         connectRoot,
@@ -1000,7 +945,7 @@ func (s *Service) admitMetaGate(ctx context.Context, w http.ResponseWriter, r *h
 		// already authenticated against this organization before dispatch. It
 		// is authenticated by construction; leaving it false would list a
 		// granted private member and then fail to drill into it.
-		if membership.derived() {
+		if gw.kind.derived() {
 			gate.authenticated = authCtx.ActiveOrganizationID == metaServer.OrganizationID
 		} else if authCtx.ActiveOrganizationID != "" {
 			projects, err := s.authRepo.ListProjectsByOrganization(ctx, authCtx.ActiveOrganizationID)

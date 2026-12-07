@@ -1979,6 +1979,59 @@ type ChatUserFeedback struct {
 	CreatedAt pgtype.Timestamptz
 }
 
+// Staff review queue of CIMD client URLs no catalog document covers. One row per URL; rows are never deleted.
+type CimdClientCandidate struct {
+	// @access: confidential
+	ID uuid.UUID
+	// The client_id the client presented, stored exactly as received.
+	// @access: restricted
+	Url string
+	// client_name from the fetched metadata document; null when absent.
+	// @access: opaque-confidential
+	ClientName pgtype.Text
+	// One of pending, approved, dismissed, customer_specific; validated in application code.
+	// @access: confidential
+	Status string
+	// Staff note recorded with the decision.
+	// @access: opaque-restricted
+	Reason pgtype.Text
+	// Subject URN of the staff member who decided; null while pending.
+	// @access: confidential-pii
+	ReviewedBy pgtype.Text
+	// @access: confidential
+	ReviewedAt pgtype.Timestamptz
+	// Catalog document created on approval; null otherwise.
+	// @access: confidential
+	DocumentID uuid.NullUUID
+	// @access: confidential
+	FirstSeenAt pgtype.Timestamptz
+	// @access: confidential
+	LastSeenAt pgtype.Timestamptz
+	// @access: confidential
+	CreatedAt pgtype.Timestamptz
+	// @access: confidential
+	UpdatedAt pgtype.Timestamptz
+}
+
+// Issuers, and their organizations, that saw each CIMD client candidate.
+type CimdClientCandidateSighting struct {
+	// @access: confidential
+	ID uuid.UUID
+	// @access: confidential
+	CandidateID uuid.UUID
+	// @access: confidential
+	UserSessionIssuerID uuid.UUID
+	// The issuer's organization; null for a platform-global issuer.
+	// @access: confidential
+	OrganizationID pgtype.Text
+	// @access: confidential
+	LastSeenAt pgtype.Timestamptz
+	// @access: confidential
+	CreatedAt pgtype.Timestamptz
+	// @access: confidential
+	UpdatedAt pgtype.Timestamptz
+}
+
 type CustomDomain struct {
 	// @access: confidential
 	ID uuid.UUID
@@ -2364,6 +2417,76 @@ type DeviceAgentEnvironmentSync struct {
 	CreatedAt pgtype.Timestamptz
 	// @access: confidential
 	UpdatedAt pgtype.Timestamptz
+}
+
+type DeviceAgentProfile struct {
+	// @access: confidential
+	ID uuid.UUID
+	// @access: confidential
+	OrganizationID string
+	// Admin-facing profile name.
+	// @access: opaque-confidential
+	Name string
+	// Settings layer the profile writes: user or managed.
+	// @access: confidential
+	Layer string
+	// Harnesses the profile configures, such as claude_code.
+	// @access: confidential
+	Harnesses []string
+	// @access: confidential
+	CreatedAt pgtype.Timestamptz
+	// @access: confidential
+	UpdatedAt pgtype.Timestamptz
+	// @access: confidential
+	DeletedAt pgtype.Timestamptz
+	// @access: confidential
+	Deleted bool
+}
+
+type DeviceAgentProfileConfiguration struct {
+	// @access: confidential
+	ID uuid.UUID
+	// @access: confidential
+	OrganizationID string
+	// @access: confidential
+	ProfileID uuid.UUID
+	// Configuration type, such as inference_endpoint or hard_coded_config.
+	// @access: confidential
+	Type string
+	// Admin-authored configuration for the type.
+	// @access: opaque-restricted
+	Body []byte
+	// @access: confidential
+	CreatedAt pgtype.Timestamptz
+	// @access: confidential
+	UpdatedAt pgtype.Timestamptz
+	// @access: confidential
+	DeletedAt pgtype.Timestamptz
+	// @access: confidential
+	Deleted bool
+}
+
+type DeviceAgentProfileRule struct {
+	// @access: confidential
+	ID uuid.UUID
+	// @access: confidential
+	OrganizationID string
+	// Place in the list, from 0 at the top.
+	// @access: confidential
+	Position int32
+	// Audience the rule matches, in plugin_assignments URN form.
+	// @access: confidential-pii
+	PrincipalUrn string
+	// @access: confidential
+	ProfileID uuid.UUID
+	// @access: confidential
+	CreatedAt pgtype.Timestamptz
+	// @access: confidential
+	UpdatedAt pgtype.Timestamptz
+	// @access: confidential
+	DeletedAt pgtype.Timestamptz
+	// @access: confidential
+	Deleted bool
 }
 
 type DeviceAgentStateReport struct {
@@ -4884,12 +5007,6 @@ type OpenrouterApiKey struct {
 	OrganizationID string
 	// @access: confidential
 	KeyType string
-	// @access: secret-restricted
-	KeyEncrypted pgtype.Text
-	// @access: secret-restricted
-	KeyOrgEncrypted pgtype.Text
-	// @access: secret-restricted
-	KeyHash string
 	// @access: restricted
 	MonthlyCredits int64
 	// @access: confidential
@@ -4921,6 +5038,45 @@ type OpenrouterSpendDaily struct {
 	CreatedAt pgtype.Timestamptz
 	// @access: confidential
 	UpdatedAt pgtype.Timestamptz
+}
+
+type OpenrouterUsageDaily struct {
+	// @access: confidential
+	OrganizationID string
+	// @access: confidential
+	KeyType string
+	// @access: confidential
+	Day pgtype.Date
+	// @access: confidential
+	CostUsd pgtype.Numeric
+	// @access: confidential
+	GenerationCount int64
+	// @access: confidential
+	CreatedAt pgtype.Timestamptz
+	// @access: confidential
+	UpdatedAt pgtype.Timestamptz
+}
+
+type OpenrouterUsageLedger struct {
+	// @access: confidential
+	ID string
+	// @access: confidential
+	OrganizationID string
+	// @access: confidential
+	KeyType string
+	// @access: confidential
+	Credential string
+	// @access: confidential
+	Api string
+	// The product surface that made the request. The chat proxy passes the caller's X-Gram-Source header through, so this can hold arbitrary caller text.
+	// @access: opaque-restricted
+	UsageSource pgtype.Text
+	// @access: confidential
+	Day pgtype.Date
+	// @access: confidential
+	CostUsd pgtype.Numeric
+	// @access: confidential
+	CreatedAt pgtype.Timestamptz
 }
 
 type OrganizationEncryptionConfig struct {
@@ -5262,6 +5418,9 @@ type OrganizationUserRelationship struct {
 	UpdatedAt pgtype.Timestamptz
 	// @access: confidential
 	DeletedAt pgtype.Timestamptz
+	// Timestamp recorded when an organization administrator removes the member. Identity-provider sync and WorkOS membership events do not clear this column; explicit re-addition through an invitation or organization provisioning does.
+	// @access: confidential
+	AdminRemovedAt pgtype.Timestamptz
 	// @access: confidential
 	Deleted bool
 }
@@ -7212,8 +7371,6 @@ type RiskResult struct {
 	RuleID pgtype.Text
 	// @access: opaque-restricted
 	Description pgtype.Text
-	// @access: secret-restricted
-	Match pgtype.Text
 	// Start offset of the primary match in the scanned content. Security finding.
 	// @access: restricted
 	StartPos pgtype.Int4
@@ -7226,8 +7383,6 @@ type RiskResult struct {
 	// Detector tags for the finding. Security finding.
 	// @access: restricted
 	Tags []string
-	// @access: secret-restricted
-	Spans []byte
 	// @access: opaque-restricted
 	DeadLetterReason pgtype.Text
 	// @access: confidential
@@ -9282,6 +9437,8 @@ type UserSessionIssuer struct {
 	Classification string
 	// @access: confidential
 	ClientIDMetadataAdmissionMode pgtype.Text
+	// @access: confidential
+	DynamicClientRegistrationAdmissionMode pgtype.Text
 	// @access: confidential
 	TrustedRemoteSessionIssuerID uuid.NullUUID
 	// @access: confidential

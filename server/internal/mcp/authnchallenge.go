@@ -53,6 +53,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/networkingress"
 	"github.com/speakeasy-api/gram/server/internal/oautherr"
 	"github.com/speakeasy-api/gram/server/internal/oauthui"
+	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/requestorigin"
@@ -60,6 +61,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/userblock"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/authserver"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/dcr"
 	usersessions_repo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
 
@@ -146,10 +148,6 @@ type EndpointRef struct {
 // round-trip through the IDP and land on /connect, short enough that
 // abandoned flows don't pile up.
 type AuthnChallengeState struct {
-	// ConsentBrowserHash binds automatic approval to the browser that started
-	// this shared authorization request, independently of IdP callback cookies.
-	ConsentBrowserHash string `json:"consent_browser_hash,omitempty"`
-
 	Browser    *ChallengeBrowserBinding `json:"browser,omitempty"`
 	Federation *FederatedChallenge      `json:"federation,omitempty"`
 	// Preserve only non-secret login binding and retry budget through consent.
@@ -1541,7 +1539,11 @@ func (s *Service) RequireUserSessionIssuer(ctx context.Context, endpoint *Resolv
 	// Carried verbatim, NULL included; admission.ResolveMode is the one
 	// place that decides what an absent or unrecognized value means.
 	endpoint.CIMDAdmissionModeRaw = issuer.ClientIDMetadataAdmissionMode
+	endpoint.allowedRedirectHosts = issuer.AllowedRedirectHosts
 	endpoint.idJAGConfigured = issuerIDJAGConfigured(issuer)
+	endpoint.issuerAttachmentScope = dcr.IssuerAttachmentScopeOf(issuer.ProjectID, issuer.OrganizationID)
+	// Verbatim, NULL included; dcr.ResolveMode decides what it means.
+	endpoint.dcrAdmissionModeRaw = issuer.DynamicClientRegistrationAdmissionMode
 	endpoint.useAuthenticationHost = issuer.UseAuthenticationHost
 	// A shared-mode issuer whose shared authorization server cannot be built
 	// keeps its MCP servers on their per-endpoint authorization servers, which
@@ -1655,4 +1657,22 @@ func connectionScope(endpoint *ResolvedMcpEndpoint, app mcpconnectionattempts.Ap
 	default:
 		return mcpconnectionattempts.ToolsetScope(endpoint.OrganizationID, endpoint.ProjectID, endpoint.ToolsetID.UUID, app)
 	}
+}
+
+// currentChallengeRedirectAllowed reads fresh issuer policy at an OAuth response boundary.
+func currentChallengeRedirectAllowed(ctx context.Context, q *usersessions_repo.Queries, endpoint *ResolvedMcpEndpoint, state AuthnChallengeState) (bool, error) {
+	if state.FirstParty {
+		return true, nil
+	}
+	return currentIssuerRedirectAllowed(ctx, q, endpoint, state.RedirectURI)
+}
+
+func currentIssuerRedirectAllowed(ctx context.Context, q *usersessions_repo.Queries, endpoint *ResolvedMcpEndpoint, redirectURI string) (bool, error) {
+	issuer, err := q.GetUserSessionIssuerByID(ctx, usersessions_repo.GetUserSessionIssuerByIDParams{
+		ID: endpoint.UserSessionIssuerID, ProjectID: endpoint.ProjectID, OrganizationID: endpoint.OrganizationID,
+	})
+	if err != nil {
+		return false, fmt.Errorf("load issuer redirect policy: %w", err)
+	}
+	return oauthwire.RedirectHostAllowed(issuer.AllowedRedirectHosts, redirectURI), nil
 }

@@ -3,6 +3,7 @@ package activities
 import (
 	"context"
 	"fmt"
+	"time"
 )
 
 // StartupSeed is reference data that workers keep applied without an operator
@@ -19,6 +20,10 @@ type StartupSeed struct {
 	// Apply writes the data. It must be idempotent, because a retry or a
 	// rerun after a failed attempt repeats it.
 	Apply func(ctx context.Context) error
+
+	// Timeout bounds one apply. Zero means the default for seeds that write
+	// tens of rows.
+	Timeout time.Duration
 }
 
 // ApplyStartupSeedArgs names the seed version a workflow wants applied.
@@ -29,6 +34,9 @@ type ApplyStartupSeedArgs struct {
 	// Version is the Version carried by the worker build that started the
 	// workflow.
 	Version string
+
+	// Timeout is the seed's Timeout; zero means the default.
+	Timeout time.Duration
 }
 
 // ValidateStartupSeeds rejects a list that repeats a Name. Seeds are looked up
@@ -79,6 +87,8 @@ func (a *ApplyStartupSeed) Do(ctx context.Context, args ApplyStartupSeedArgs) er
 	if seed.Version != args.Version {
 		return fmt.Errorf("startup seed %q: this worker build carries version %s, not %s", args.Name, seed.Version, args.Version)
 	}
+	stopHeartbeat := startActivityHeartbeat(ctx)
+	defer stopHeartbeat()
 	if err := seed.Apply(ctx); err != nil {
 		return fmt.Errorf("apply startup seed %q: %w", args.Name, err)
 	}

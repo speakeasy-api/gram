@@ -66,6 +66,14 @@ vi.mock("./CimdCustomClientsField", () => ({
   CimdCustomClientsField: () => null,
 }));
 
+// Self-registration has its own suite; this one covers the CIMD mode choice.
+vi.mock("./SelfRegistrationField", () => ({
+  SelfRegistrationField: () => null,
+}));
+vi.mock("@/components/sessions/ClientLockoutWarning", () => ({
+  ClientLockoutWarning: () => null,
+}));
+
 vi.mock("@tanstack/react-query", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-query")>()),
   useQueryClient: () => ({}),
@@ -86,6 +94,7 @@ function issuer(
     authnChallengeMode: "chain",
     authorizationServerMode: "endpoint",
     clientIdMetadataAdmissionMode: mode,
+    dynamicClientRegistrationAdmissionMode: "enabled",
     createdAt: new Date(0),
     id: "issuer-1",
     organizationId: "org-1",
@@ -93,6 +102,7 @@ function issuer(
     sessionDurationHours: 24,
     useAuthenticationHost: false,
     issuerUrlPinned: false,
+    allowedRedirectHosts: [],
     slug: "issuer",
     updatedAt: new Date(0),
   };

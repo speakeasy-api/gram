@@ -6,6 +6,7 @@ import type {
 } from "@gram/client/models/operations/downloadpluginpackage.js";
 import type { Gram } from "@gram/client";
 import { toast } from "sonner";
+import { apiErrorMessage } from "@/lib/api-error";
 import {
   downloadBlob,
   filenameFromContentDisposition,
@@ -80,8 +81,10 @@ export function usePluginPackageDownload(
     setDownloadingPluginId(pluginId);
     try {
       await downloadPluginPackage(client, pluginId, platform, scope);
-    } catch (_err) {
-      toast.error("Failed to download plugin package");
+    } catch (error) {
+      toast.error(
+        apiErrorMessage(error) ?? "Failed to download plugin package",
+      );
     } finally {
       if (activeRequestRef.current?.request === request) {
         activeRequestRef.current = null;

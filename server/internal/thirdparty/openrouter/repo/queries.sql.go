@@ -67,33 +67,23 @@ SET disable_causes = CASE
     END
 WHERE organization_id = $2
   AND key_type = $3
-  AND key_hash = $4
   AND disable_causes IS NOT NULL
   AND deleted IS FALSE
-RETURNING organization_id, key_type, key_encrypted, key_org_encrypted, key_hash, monthly_credits, disabled, disable_causes, created_at, updated_at, deleted_at, deleted
+RETURNING organization_id, key_type, monthly_credits, disabled, disable_causes, created_at, updated_at, deleted_at, deleted
 `
 
 type AddOpenRouterAPIKeyDisableCauseParams struct {
 	DisableCause   string
 	OrganizationID string
 	KeyType        string
-	KeyHash        string
 }
 
 func (q *Queries) AddOpenRouterAPIKeyDisableCause(ctx context.Context, arg AddOpenRouterAPIKeyDisableCauseParams) (OpenrouterApiKey, error) {
-	row := q.db.QueryRow(ctx, addOpenRouterAPIKeyDisableCause,
-		arg.DisableCause,
-		arg.OrganizationID,
-		arg.KeyType,
-		arg.KeyHash,
-	)
+	row := q.db.QueryRow(ctx, addOpenRouterAPIKeyDisableCause, arg.DisableCause, arg.OrganizationID, arg.KeyType)
 	var i OpenrouterApiKey
 	err := row.Scan(
 		&i.OrganizationID,
 		&i.KeyType,
-		&i.KeyEncrypted,
-		&i.KeyOrgEncrypted,
-		&i.KeyHash,
 		&i.MonthlyCredits,
 		&i.Disabled,
 		&i.DisableCauses,
@@ -105,105 +95,38 @@ func (q *Queries) AddOpenRouterAPIKeyDisableCause(ctx context.Context, arg AddOp
 	return i, err
 }
 
-const compareAndSetOpenRouterKeyMonthlyCredits = `-- name: CompareAndSetOpenRouterKeyMonthlyCredits :execrows
-UPDATE openrouter_api_keys
-SET monthly_credits = $1,
-    updated_at = GREATEST(clock_timestamp(), updated_at + INTERVAL '1 microsecond')
-WHERE organization_id = $2
-  AND key_type = $3
-  AND monthly_credits = $4
-  AND (extract(epoch FROM updated_at) * 1000000)::bigint = $5::bigint
-  AND deleted IS FALSE
-`
-
-type CompareAndSetOpenRouterKeyMonthlyCreditsParams struct {
-	MonthlyCredits        int64
-	OrganizationID        string
-	KeyType               string
-	CurrentMonthlyCredits int64
-	CurrentGeneration     int64
-}
-
-// Reconciles an upstream observation only while the local mirror still equals
-// what the caller observed. A concurrent explicit cap change wins this CAS.
-func (q *Queries) CompareAndSetOpenRouterKeyMonthlyCredits(ctx context.Context, arg CompareAndSetOpenRouterKeyMonthlyCreditsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, compareAndSetOpenRouterKeyMonthlyCredits,
-		arg.MonthlyCredits,
-		arg.OrganizationID,
-		arg.KeyType,
-		arg.CurrentMonthlyCredits,
-		arg.CurrentGeneration,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const createOpenRouterAPIKey = `-- name: CreateOpenRouterAPIKey :one
+const createOpenRouterPolicyRow = `-- name: CreateOpenRouterPolicyRow :one
 INSERT INTO openrouter_api_keys (
     organization_id
   , key_type
-  , key_encrypted
-  , key_org_encrypted
-  , key_hash
   , monthly_credits
   , disable_causes
-)
-SELECT
-    v.organization_id
-  , v.key_type
-  , v.key_encrypted
-  , v.key_org_encrypted
-  , v.key_hash
-  , v.monthly_credits
+) VALUES (
+    $1::text
+  , $2::text
+  , $3::bigint
   , '{}'::text[]
-FROM (
-  SELECT
-      $1::text AS organization_id
-    , $2::text AS key_type
-    , $3::text AS key_encrypted
-    , $4::text AS key_org_encrypted
-    , $5::text AS key_hash
-    , $6::bigint AS monthly_credits
-) AS v
-WHERE COALESCE((
-  SELECT t.generation FROM organization_encryption_transitions AS t
-  WHERE t.organization_id = v.organization_id AND t.use_case = 'ai-provider-keys'
-  FOR KEY SHARE
-), 0) = $7
-RETURNING organization_id, key_type, key_encrypted, key_org_encrypted, key_hash, monthly_credits, disabled, disable_causes, created_at, updated_at, deleted_at, deleted
+)
+ON CONFLICT (organization_id, key_type) DO NOTHING
+RETURNING organization_id, key_type, monthly_credits, disabled, disable_causes, created_at, updated_at, deleted_at, deleted
 `
 
-type CreateOpenRouterAPIKeyParams struct {
-	OrganizationID    string
-	KeyType           string
-	KeyEncrypted      pgtype.Text
-	KeyOrgEncrypted   pgtype.Text
-	KeyHash           string
-	MonthlyCredits    int64
-	DecidedGeneration int64
+type CreateOpenRouterPolicyRowParams struct {
+	OrganizationID string
+	KeyType        string
+	MonthlyCredits int64
 }
 
-// Stores both copies of the key sealed under the decided transition
-// generation. No rows means the transition moved; aiproviderkeys seals again.
-func (q *Queries) CreateOpenRouterAPIKey(ctx context.Context, arg CreateOpenRouterAPIKeyParams) (OpenrouterApiKey, error) {
-	row := q.db.QueryRow(ctx, createOpenRouterAPIKey,
-		arg.OrganizationID,
-		arg.KeyType,
-		arg.KeyEncrypted,
-		arg.KeyOrgEncrypted,
-		arg.KeyHash,
-		arg.MonthlyCredits,
-		arg.DecidedGeneration,
-	)
+// Stores an organization's limit and disable causes for a key type it uses
+// through federated access tokens. The row holds no key material and no key
+// upstream key of its own. No rows means a row already exists, so the caller
+// re-reads it.
+func (q *Queries) CreateOpenRouterPolicyRow(ctx context.Context, arg CreateOpenRouterPolicyRowParams) (OpenrouterApiKey, error) {
+	row := q.db.QueryRow(ctx, createOpenRouterPolicyRow, arg.OrganizationID, arg.KeyType, arg.MonthlyCredits)
 	var i OpenrouterApiKey
 	err := row.Scan(
 		&i.OrganizationID,
 		&i.KeyType,
-		&i.KeyEncrypted,
-		&i.KeyOrgEncrypted,
-		&i.KeyHash,
 		&i.MonthlyCredits,
 		&i.Disabled,
 		&i.DisableCauses,
@@ -245,7 +168,7 @@ func (q *Queries) DisableOpenRouterAPIKey(ctx context.Context, arg DisableOpenRo
 }
 
 const getOpenRouterAPIKey = `-- name: GetOpenRouterAPIKey :one
-SELECT organization_id, key_type, key_encrypted, key_org_encrypted, key_hash, monthly_credits, disabled, disable_causes, created_at, updated_at, deleted_at, deleted
+SELECT organization_id, key_type, monthly_credits, disabled, disable_causes, created_at, updated_at, deleted_at, deleted
 FROM openrouter_api_keys
 WHERE organization_id = $1
   AND key_type = $2
@@ -263,9 +186,6 @@ func (q *Queries) GetOpenRouterAPIKey(ctx context.Context, arg GetOpenRouterAPIK
 	err := row.Scan(
 		&i.OrganizationID,
 		&i.KeyType,
-		&i.KeyEncrypted,
-		&i.KeyOrgEncrypted,
-		&i.KeyHash,
 		&i.MonthlyCredits,
 		&i.Disabled,
 		&i.DisableCauses,
@@ -273,6 +193,55 @@ func (q *Queries) GetOpenRouterAPIKey(ctx context.Context, arg GetOpenRouterAPIK
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.Deleted,
+	)
+	return i, err
+}
+
+const getOpenRouterUsageDaily = `-- name: GetOpenRouterUsageDaily :one
+SELECT organization_id, key_type, day, cost_usd, generation_count, created_at, updated_at FROM openrouter_usage_daily
+WHERE organization_id = $1
+  AND key_type = $2
+  AND day = $3
+`
+
+type GetOpenRouterUsageDailyParams struct {
+	OrganizationID string
+	KeyType        string
+	Day            pgtype.Date
+}
+
+func (q *Queries) GetOpenRouterUsageDaily(ctx context.Context, arg GetOpenRouterUsageDailyParams) (OpenrouterUsageDaily, error) {
+	row := q.db.QueryRow(ctx, getOpenRouterUsageDaily, arg.OrganizationID, arg.KeyType, arg.Day)
+	var i OpenrouterUsageDaily
+	err := row.Scan(
+		&i.OrganizationID,
+		&i.KeyType,
+		&i.Day,
+		&i.CostUsd,
+		&i.GenerationCount,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getOpenRouterUsageLedgerEntry = `-- name: GetOpenRouterUsageLedgerEntry :one
+SELECT id, organization_id, key_type, credential, api, usage_source, day, cost_usd, created_at FROM openrouter_usage_ledger WHERE id = $1
+`
+
+func (q *Queries) GetOpenRouterUsageLedgerEntry(ctx context.Context, id string) (OpenrouterUsageLedger, error) {
+	row := q.db.QueryRow(ctx, getOpenRouterUsageLedgerEntry, id)
+	var i OpenrouterUsageLedger
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.KeyType,
+		&i.Credential,
+		&i.Api,
+		&i.UsageSource,
+		&i.Day,
+		&i.CostUsd,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -295,7 +264,7 @@ func (q *Queries) LockOpenRouterKeyProvisioning(ctx context.Context, arg LockOpe
 
 const prepareAPIKeyPolicy = `-- name: PrepareAPIKeyPolicy :one
 WITH existing AS MATERIALIZED (
-  SELECT keys.key_type, keys.key_hash, keys.monthly_credits, keys.disabled, keys.disable_causes
+  SELECT keys.key_type, keys.monthly_credits, keys.disabled, keys.disable_causes
   FROM openrouter_api_keys AS keys
   WHERE keys.organization_id = $1
     AND keys.key_type = $2
@@ -304,7 +273,6 @@ WITH existing AS MATERIALIZED (
 ), desired AS (
   SELECT
     key_type,
-    key_hash,
     COALESCE($3::bigint, GREATEST(monthly_credits, $4::bigint)) AS monthly_credits,
     ARRAY(SELECT cause FROM unnest(disable_causes) WITH ORDINALITY AS causes(cause, position)
       WHERE NOT (cause = ANY($5::text[])) ORDER BY position) AS disable_causes
@@ -324,19 +292,15 @@ WITH existing AS MATERIALIZED (
   FROM desired
   WHERE keys.organization_id = $1
     AND keys.key_type = $2
-    AND keys.key_hash = desired.key_hash
-    AND keys.key_hash = $6
     AND keys.deleted IS FALSE
     AND keys.disable_causes IS NOT NULL
-  RETURNING keys.key_hash, keys.monthly_credits, keys.disabled, keys.disable_causes
+  RETURNING keys.monthly_credits, keys.disabled, keys.disable_causes
 )
 SELECT
   existing.key_type,
-  existing.key_hash AS before_key_hash,
   existing.monthly_credits AS before_monthly_credits,
   existing.disabled AS before_disabled,
   existing.disable_causes AS before_disable_causes,
-  updated.key_hash AS after_key_hash,
   updated.monthly_credits AS after_monthly_credits,
   updated.disabled AS after_disabled,
   updated.disable_causes AS after_disable_causes
@@ -350,16 +314,13 @@ type PrepareAPIKeyPolicyParams struct {
 	MonthlyCredits  pgtype.Int8
 	EnterpriseFloor pgtype.Int8
 	RemoveCauses    []string
-	ExpectedKeyHash string
 }
 
 type PrepareAPIKeyPolicyRow struct {
 	KeyType              string
-	BeforeKeyHash        string
 	BeforeMonthlyCredits int64
 	BeforeDisabled       bool
 	BeforeDisableCauses  []string
-	AfterKeyHash         pgtype.Text
 	AfterMonthlyCredits  pgtype.Int8
 	AfterDisabled        pgtype.Bool
 	AfterDisableCauses   []string
@@ -374,21 +335,81 @@ func (q *Queries) PrepareAPIKeyPolicy(ctx context.Context, arg PrepareAPIKeyPoli
 		arg.MonthlyCredits,
 		arg.EnterpriseFloor,
 		arg.RemoveCauses,
-		arg.ExpectedKeyHash,
 	)
 	var i PrepareAPIKeyPolicyRow
 	err := row.Scan(
 		&i.KeyType,
-		&i.BeforeKeyHash,
 		&i.BeforeMonthlyCredits,
 		&i.BeforeDisabled,
 		&i.BeforeDisableCauses,
-		&i.AfterKeyHash,
 		&i.AfterMonthlyCredits,
 		&i.AfterDisabled,
 		&i.AfterDisableCauses,
 	)
 	return i, err
+}
+
+const recordOpenRouterUsage = `-- name: RecordOpenRouterUsage :execrows
+WITH inserted AS (
+  INSERT INTO openrouter_usage_ledger (
+      id
+    , organization_id
+    , key_type
+    , credential
+    , api
+    , usage_source
+    , day
+    , cost_usd
+  ) VALUES (
+      $1::text
+    , $2::text
+    , $3::text
+    , $4::text
+    , $5::text
+    , $6::text
+    , $7::date
+    , $8::numeric
+  )
+  ON CONFLICT (id) DO NOTHING
+  RETURNING organization_id, key_type, day, cost_usd
+)
+INSERT INTO openrouter_usage_daily (organization_id, key_type, day, cost_usd, generation_count)
+SELECT organization_id, key_type, day, cost_usd, 1 FROM inserted
+ON CONFLICT (organization_id, key_type, day) DO UPDATE SET
+    cost_usd = openrouter_usage_daily.cost_usd + EXCLUDED.cost_usd
+  , generation_count = openrouter_usage_daily.generation_count + 1
+  , updated_at = clock_timestamp()
+`
+
+type RecordOpenRouterUsageParams struct {
+	ID             string
+	OrganizationID string
+	KeyType        string
+	Credential     string
+	Api            string
+	UsageSource    pgtype.Text
+	Day            pgtype.Date
+	CostUsd        pgtype.Numeric
+}
+
+// Records one platform-billed generation and adds it to its organization's
+// daily total in the same statement. A generation already recorded affects no
+// rows, so a retried or duplicated record is not counted twice.
+func (q *Queries) RecordOpenRouterUsage(ctx context.Context, arg RecordOpenRouterUsageParams) (int64, error) {
+	result, err := q.db.Exec(ctx, recordOpenRouterUsage,
+		arg.ID,
+		arg.OrganizationID,
+		arg.KeyType,
+		arg.Credential,
+		arg.Api,
+		arg.UsageSource,
+		arg.Day,
+		arg.CostUsd,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const releaseOpenRouterKeyBillingLock = `-- name: ReleaseOpenRouterKeyBillingLock :one
@@ -442,10 +463,9 @@ SET disable_causes = CASE
     END
 WHERE organization_id = $4
   AND key_type = $5
-  AND key_hash = $6
   AND disable_causes IS NOT NULL
   AND deleted IS FALSE
-RETURNING organization_id, key_type, key_encrypted, key_org_encrypted, key_hash, monthly_credits, disabled, disable_causes, created_at, updated_at, deleted_at, deleted
+RETURNING organization_id, key_type, monthly_credits, disabled, disable_causes, created_at, updated_at, deleted_at, deleted
 `
 
 type RemoveOpenRouterAPIKeyDisableCauseParams struct {
@@ -454,7 +474,6 @@ type RemoveOpenRouterAPIKeyDisableCauseParams struct {
 	MonthlyCredits       int64
 	OrganizationID       string
 	KeyType              string
-	KeyHash              string
 }
 
 func (q *Queries) RemoveOpenRouterAPIKeyDisableCause(ctx context.Context, arg RemoveOpenRouterAPIKeyDisableCauseParams) (OpenrouterApiKey, error) {
@@ -464,15 +483,11 @@ func (q *Queries) RemoveOpenRouterAPIKeyDisableCause(ctx context.Context, arg Re
 		arg.MonthlyCredits,
 		arg.OrganizationID,
 		arg.KeyType,
-		arg.KeyHash,
 	)
 	var i OpenrouterApiKey
 	err := row.Scan(
 		&i.OrganizationID,
 		&i.KeyType,
-		&i.KeyEncrypted,
-		&i.KeyOrgEncrypted,
-		&i.KeyHash,
 		&i.MonthlyCredits,
 		&i.Disabled,
 		&i.DisableCauses,
@@ -484,37 +499,58 @@ func (q *Queries) RemoveOpenRouterAPIKeyDisableCause(ctx context.Context, arg Re
 	return i, err
 }
 
+const sumOpenRouterUsage = `-- name: SumOpenRouterUsage :one
+SELECT COALESCE(SUM(cost_usd), 0)::float8 AS cost_usd
+FROM openrouter_usage_daily
+WHERE organization_id = $1
+  AND key_type = $2
+  AND day >= $3::date
+  AND day < $4::date
+`
+
+type SumOpenRouterUsageParams struct {
+	OrganizationID string
+	KeyType        string
+	StartDay       pgtype.Date
+	EndDay         pgtype.Date
+}
+
+// Metered usage for one organization and key type over the half-open UTC day
+// range [start_day, end_day).
+func (q *Queries) SumOpenRouterUsage(ctx context.Context, arg SumOpenRouterUsageParams) (float64, error) {
+	row := q.db.QueryRow(ctx, sumOpenRouterUsage,
+		arg.OrganizationID,
+		arg.KeyType,
+		arg.StartDay,
+		arg.EndDay,
+	)
+	var cost_usd float64
+	err := row.Scan(&cost_usd)
+	return cost_usd, err
+}
+
 const updateOpenRouterKey = `-- name: UpdateOpenRouterKey :one
 UPDATE openrouter_api_keys
-SET monthly_credits = $1, key_hash = $2,
+SET monthly_credits = $1,
     updated_at = GREATEST(clock_timestamp(), updated_at + INTERVAL '1 microsecond')
-WHERE organization_id = $3
-  AND key_type = $4
+WHERE organization_id = $2
+  AND key_type = $3
   AND deleted IS FALSE
-RETURNING organization_id, key_type, key_encrypted, key_org_encrypted, key_hash, monthly_credits, disabled, disable_causes, created_at, updated_at, deleted_at, deleted
+RETURNING organization_id, key_type, monthly_credits, disabled, disable_causes, created_at, updated_at, deleted_at, deleted
 `
 
 type UpdateOpenRouterKeyParams struct {
 	MonthlyCredits int64
-	KeyHash        string
 	OrganizationID string
 	KeyType        string
 }
 
 func (q *Queries) UpdateOpenRouterKey(ctx context.Context, arg UpdateOpenRouterKeyParams) (OpenrouterApiKey, error) {
-	row := q.db.QueryRow(ctx, updateOpenRouterKey,
-		arg.MonthlyCredits,
-		arg.KeyHash,
-		arg.OrganizationID,
-		arg.KeyType,
-	)
+	row := q.db.QueryRow(ctx, updateOpenRouterKey, arg.MonthlyCredits, arg.OrganizationID, arg.KeyType)
 	var i OpenrouterApiKey
 	err := row.Scan(
 		&i.OrganizationID,
 		&i.KeyType,
-		&i.KeyEncrypted,
-		&i.KeyOrgEncrypted,
-		&i.KeyHash,
 		&i.MonthlyCredits,
 		&i.Disabled,
 		&i.DisableCauses,
@@ -541,11 +577,7 @@ type UpdateOpenRouterKeyMonthlyCreditsParams struct {
 	KeyType        string
 }
 
-// Updates only monthly_credits for the given organization. Used by the
-// metrics-collection reconciliation path when the upstream OpenRouter limit
-// diverges from the locally cached value (e.g. after a manual change on the
-// OpenRouter dashboard). Distinct from UpdateOpenRouterKey, which is the
-// key-provisioning write path and also mutates key_hash.
+// Updates only monthly_credits for the given organization and key type.
 func (q *Queries) UpdateOpenRouterKeyMonthlyCredits(ctx context.Context, arg UpdateOpenRouterKeyMonthlyCreditsParams) error {
 	_, err := q.db.Exec(ctx, updateOpenRouterKeyMonthlyCredits, arg.MonthlyCredits, arg.OrganizationID, arg.KeyType)
 	return err

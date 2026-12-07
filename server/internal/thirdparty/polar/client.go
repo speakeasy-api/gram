@@ -157,14 +157,22 @@ func (p *Client) getMeterQuantitiesRaw(ctx context.Context, meterID, externalCus
 }
 
 func (p *Client) ValidateAndParseWebhookEvent(ctx context.Context, payload []byte, webhookHeader http.Header) (*billing.PolarWebhookPayload, error) {
-	base64Secret := base64.StdEncoding.EncodeToString([]byte(p.webhookSecret))
-	wh, err := standardwebhooks.NewWebhook(base64Secret)
-	if err != nil {
-		return nil, fmt.Errorf("create webhook verifier: %w", err)
+	if p.webhookSecret == "" {
+		return nil, errors.New("verify webhook: missing configured secret")
 	}
 
-	if err := wh.Verify(payload, webhookHeader); err != nil {
-		return nil, fmt.Errorf("verify webhook: %w", err)
+	// Polar uses the same secret prefix for Standard Webhooks and legacy keys.
+	// Try both derivations of the currently configured secret, never an old key.
+	verified := false
+	for _, secret := range []string{p.webhookSecret, base64.StdEncoding.EncodeToString([]byte(p.webhookSecret))} {
+		wh, err := standardwebhooks.NewWebhook(secret)
+		if err == nil && wh.Verify(payload, webhookHeader) == nil {
+			verified = true
+			break
+		}
+	}
+	if !verified {
+		return nil, errors.New("verify webhook: invalid signature or headers")
 	}
 
 	var webhookPayload billing.PolarWebhookPayload

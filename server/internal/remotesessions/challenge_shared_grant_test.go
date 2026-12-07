@@ -165,33 +165,6 @@ func TestRemoteSessionStatuses_FindsGrantMintedByDifferentIssuer(t *testing.T) {
 	require.Equal(t, remotesessions.RemoteSessionActive, statuses[fx.clientID].Status)
 }
 
-func TestSetAuthClientRemoteSessionAutoRefresh_FindsGrantMintedByDifferentIssuer(t *testing.T) {
-	t.Parallel()
-
-	ctx, fx := seedSharedGrantAcrossIssuers(t)
-
-	require.False(t, fx.session.AutoRefresh)
-
-	bound := listBoundClientIDs(t, ctx, fx, fx.issuerB)
-	requireBoundClient(t, bound, fx.clientID)
-
-	n, err := fx.mgr.SetRemoteSessionAutoRefresh(ctx, fx.subject, fx.projectID, fx.organizationID, fx.issuerB, fx.clientID, true)
-	require.NoError(t, err)
-	require.Zero(t, n, "a compatibility link must not authorize a cross-issuer preference change")
-
-	n, err = fx.mgr.SetAuthClientRemoteSessionAutoRefresh(ctx, fx.subject, fx.projectID, fx.organizationID, fx.clientID, true)
-	require.NoError(t, err)
-	require.Equal(t, int64(1), n)
-
-	active, err := repo.New(fx.ti.conn).GetActiveRemoteSession(ctx, repo.GetActiveRemoteSessionParams{
-		SubjectUrn:            fx.subject,
-		RemoteSessionClientID: fx.clientID,
-	})
-	require.NoError(t, err)
-	require.True(t, active.AutoRefresh)
-	require.Equal(t, fx.issuerA, active.UserSessionIssuerID)
-}
-
 func TestDisconnectAuthClientRemoteSession_FindsGrantMintedByDifferentIssuer(t *testing.T) {
 	t.Parallel()
 
@@ -313,26 +286,6 @@ func TestRemoteSessionStatuses_FindsGrantAfterMintingIssuerSoftDeleted(t *testin
 	require.Equal(t, remotesessions.RemoteSessionActive, statuses[fx.clientID].Status)
 }
 
-func TestSetAuthClientRemoteSessionAutoRefresh_FindsGrantAfterMintingIssuerSoftDeleted(t *testing.T) {
-	t.Parallel()
-
-	ctx, fx := seedSharedGrantThenSoftDeleteMintingIssuer(t)
-
-	bound := listBoundClientIDs(t, ctx, fx, fx.issuerB)
-	requireBoundClient(t, bound, fx.clientID)
-
-	n, err := fx.mgr.SetAuthClientRemoteSessionAutoRefresh(ctx, fx.subject, fx.projectID, fx.organizationID, fx.clientID, true)
-	require.NoError(t, err)
-	require.Equal(t, int64(1), n)
-
-	active, err := repo.New(fx.ti.conn).GetActiveRemoteSession(ctx, repo.GetActiveRemoteSessionParams{
-		SubjectUrn:            fx.subject,
-		RemoteSessionClientID: fx.clientID,
-	})
-	require.NoError(t, err)
-	require.True(t, active.AutoRefresh)
-}
-
 func TestDisconnectAuthClientRemoteSession_FindsGrantAfterMintingIssuerSoftDeleted(t *testing.T) {
 	t.Parallel()
 
@@ -437,34 +390,13 @@ func TestListClients_ResolvesSharedClientThroughSecondIssuer(t *testing.T) {
 	requireUnboundClient(t, bound, otherClientID)
 
 	// ListClients is the allowlist ServeConsentAction re-resolves posted
-	// client_id against. A UUID from another project is not returned, so a
-	// crafted form posting it never reaches the typed preference write.
+	// client_id against. A UUID from another project is not returned.
 
 	statuses, err := fx.mgr.RemoteSessionStatuses(ctx, fx.subject, fx.projectID, fx.organizationID, fx.issuerB)
 	require.NoError(t, err)
 	require.Equal(t, remotesessions.RemoteSessionActive, statuses[fx.clientID].Status)
 	_, leaked := statuses[otherClientID]
 	require.False(t, leaked)
-
-	for _, clientID := range bound {
-		n, err := fx.mgr.SetAuthClientRemoteSessionAutoRefresh(ctx, fx.subject, fx.projectID, fx.organizationID, clientID, true)
-		require.NoError(t, err)
-		require.Equal(t, int64(1), n)
-	}
-
-	home, err := repo.New(fx.ti.conn).GetActiveRemoteSession(ctx, repo.GetActiveRemoteSessionParams{
-		SubjectUrn:            fx.subject,
-		RemoteSessionClientID: fx.clientID,
-	})
-	require.NoError(t, err)
-	require.True(t, home.AutoRefresh)
-
-	other, err := repo.New(fx.ti.conn).GetActiveRemoteSession(ctx, repo.GetActiveRemoteSessionParams{
-		SubjectUrn:            fx.subject,
-		RemoteSessionClientID: otherClientID,
-	})
-	require.NoError(t, err)
-	require.False(t, other.AutoRefresh)
 }
 
 func TestListClients_ResolvesSharedClientAfterMintingIssuerSoftDeleted(t *testing.T) {
@@ -506,11 +438,7 @@ func TestListClients_ResolvesSharedClientAfterLookupIssuerSoftDeleted(t *testing
 	require.NoError(t, err)
 	require.Equal(t, remotesessions.RemoteSessionActive, statuses[fx.clientID].Status)
 
-	n, err := fx.mgr.SetRemoteSessionAutoRefresh(ctx, fx.subject, fx.projectID, fx.organizationID, fx.issuerA, fx.clientID, true)
-	require.NoError(t, err)
-	require.Equal(t, int64(1), n)
-
-	n, err = fx.mgr.DisconnectRemoteSession(ctx, fx.subject, fx.projectID, fx.organizationID, fx.issuerA, fx.clientID)
+	n, err := fx.mgr.DisconnectRemoteSession(ctx, fx.subject, fx.projectID, fx.organizationID, fx.issuerA, fx.clientID)
 	require.NoError(t, err)
 	require.Equal(t, int64(1), n)
 }

@@ -26,6 +26,10 @@ type CreateUserSessionIssuerRequestBody struct {
 	AuthnChallengeMode *string `form:"authn_challenge_mode,omitempty" json:"authn_challenge_mode,omitempty" xml:"authn_challenge_mode,omitempty"`
 	// Maximum issued user session lifetime, in hours.
 	SessionDurationHours *int `form:"session_duration_hours,omitempty" json:"session_duration_hours,omitempty" xml:"session_duration_hours,omitempty"`
+	// Restrict OAuth client redirects to at most 100 exact hostnames or IP
+	// addresses. Do not include a scheme, port, path, or wildcard. An empty list
+	// adds no restriction.
+	AllowedRedirectHosts []string `form:"allowed_redirect_hosts,omitempty" json:"allowed_redirect_hosts,omitempty" xml:"allowed_redirect_hosts,omitempty"`
 }
 
 // UpdateUserSessionIssuerRequestBody is the type of the "userSessionIssuers"
@@ -39,11 +43,22 @@ type UpdateUserSessionIssuerRequestBody struct {
 	AuthnChallengeMode *string `form:"authn_challenge_mode,omitempty" json:"authn_challenge_mode,omitempty" xml:"authn_challenge_mode,omitempty"`
 	// Maximum issued user session lifetime, in hours.
 	SessionDurationHours *int `form:"session_duration_hours,omitempty" json:"session_duration_hours,omitempty" xml:"session_duration_hours,omitempty"`
+	// Restrict OAuth client redirects to at most 100 exact hostnames or IP
+	// addresses. Omit to leave unchanged; pass an empty array to remove the
+	// restriction.
+	AllowedRedirectHosts []string `json:"allowed_redirect_hosts,omitzero"`
 	// Which CIMD (OAuth Client ID Metadata Document) clients this issuer admits.
 	// 'presets' admits Speakeasy's curated catalog plus this issuer's custom URLs;
 	// 'open' admits any spec-valid document; 'disabled' admits none and stops
 	// advertising CIMD support. Omit to leave unchanged.
 	ClientIDMetadataAdmissionMode *string `form:"client_id_metadata_admission_mode,omitempty" json:"client_id_metadata_admission_mode,omitempty" xml:"client_id_metadata_admission_mode,omitempty"`
+	// Whether this issuer accepts RFC 7591 Dynamic Client Registration. 'enabled'
+	// accepts any client; 'disabled' refuses new registrations with access_denied
+	// and stops advertising registration_endpoint. Clients registered before it
+	// was disabled keep working; revoke one with userSessionClients.revoke. With
+	// client_id_metadata_admission_mode also 'disabled', no new client can onboard
+	// by itself. Omit to leave unchanged.
+	DynamicClientRegistrationAdmissionMode *string `form:"dynamic_client_registration_admission_mode,omitempty" json:"dynamic_client_registration_admission_mode,omitempty" xml:"dynamic_client_registration_admission_mode,omitempty"`
 }
 
 // CreateUserSessionIssuerResponseBody is the type of the "userSessionIssuers"
@@ -62,6 +77,14 @@ type CreateUserSessionIssuerResponseBody struct {
 	AuthnChallengeMode string `form:"authn_challenge_mode" json:"authn_challenge_mode" xml:"authn_challenge_mode"`
 	// Maximum issued user session lifetime, in hours.
 	SessionDurationHours int `form:"session_duration_hours" json:"session_duration_hours" xml:"session_duration_hours"`
+	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
+	// list adds no restriction.
+	AllowedRedirectHosts []string `form:"allowed_redirect_hosts" json:"allowed_redirect_hosts" xml:"allowed_redirect_hosts"`
+	// Complete active client redirect inventory, included only when requested in
+	// organization issuer detail and the caller can read all registration
+	// projects. An empty array confirms there are no active registrations with
+	// redirect URIs.
+	RegisteredRedirectClients []*UserSessionIssuerRegisteredRedirectClientResponseBody `json:"registered_redirect_clients,omitzero"`
 	// The EFFECTIVE CIMD admission policy in force for this issuer: disabled |
 	// presets | reporting | open. Always populated, so clients never have to
 	// reason about an unset state. 'open' is the resting policy an issuer carries
@@ -71,6 +94,10 @@ type CreateUserSessionIssuerResponseBody struct {
 	// legacy value that admits exactly what 'open' admits, and no issuer is
 	// created with it.
 	ClientIDMetadataAdmissionMode string `form:"client_id_metadata_admission_mode" json:"client_id_metadata_admission_mode" xml:"client_id_metadata_admission_mode"`
+	// The EFFECTIVE Dynamic Client Registration admission policy in force for this
+	// issuer: enabled | disabled. Always populated: an issuer that never had one
+	// set reports 'enabled', as does a stored value Speakeasy does not recognize.
+	DynamicClientRegistrationAdmissionMode string `form:"dynamic_client_registration_admission_mode" json:"dynamic_client_registration_admission_mode" xml:"dynamic_client_registration_admission_mode"`
 	// The organization-level or global remote_session_issuer whose assertions this
 	// issuer trusts. Absent when enterprise-managed authorization is disabled.
 	TrustedRemoteSessionIssuerID *string `form:"trusted_remote_session_issuer_id,omitempty" json:"trusted_remote_session_issuer_id,omitempty" xml:"trusted_remote_session_issuer_id,omitempty"`
@@ -135,6 +162,14 @@ type UpdateUserSessionIssuerResponseBody struct {
 	AuthnChallengeMode string `form:"authn_challenge_mode" json:"authn_challenge_mode" xml:"authn_challenge_mode"`
 	// Maximum issued user session lifetime, in hours.
 	SessionDurationHours int `form:"session_duration_hours" json:"session_duration_hours" xml:"session_duration_hours"`
+	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
+	// list adds no restriction.
+	AllowedRedirectHosts []string `form:"allowed_redirect_hosts" json:"allowed_redirect_hosts" xml:"allowed_redirect_hosts"`
+	// Complete active client redirect inventory, included only when requested in
+	// organization issuer detail and the caller can read all registration
+	// projects. An empty array confirms there are no active registrations with
+	// redirect URIs.
+	RegisteredRedirectClients []*UserSessionIssuerRegisteredRedirectClientResponseBody `json:"registered_redirect_clients,omitzero"`
 	// The EFFECTIVE CIMD admission policy in force for this issuer: disabled |
 	// presets | reporting | open. Always populated, so clients never have to
 	// reason about an unset state. 'open' is the resting policy an issuer carries
@@ -144,6 +179,10 @@ type UpdateUserSessionIssuerResponseBody struct {
 	// legacy value that admits exactly what 'open' admits, and no issuer is
 	// created with it.
 	ClientIDMetadataAdmissionMode string `form:"client_id_metadata_admission_mode" json:"client_id_metadata_admission_mode" xml:"client_id_metadata_admission_mode"`
+	// The EFFECTIVE Dynamic Client Registration admission policy in force for this
+	// issuer: enabled | disabled. Always populated: an issuer that never had one
+	// set reports 'enabled', as does a stored value Speakeasy does not recognize.
+	DynamicClientRegistrationAdmissionMode string `form:"dynamic_client_registration_admission_mode" json:"dynamic_client_registration_admission_mode" xml:"dynamic_client_registration_admission_mode"`
 	// The organization-level or global remote_session_issuer whose assertions this
 	// issuer trusts. Absent when enterprise-managed authorization is disabled.
 	TrustedRemoteSessionIssuerID *string `form:"trusted_remote_session_issuer_id,omitempty" json:"trusted_remote_session_issuer_id,omitempty" xml:"trusted_remote_session_issuer_id,omitempty"`
@@ -216,6 +255,14 @@ type GetUserSessionIssuerResponseBody struct {
 	AuthnChallengeMode string `form:"authn_challenge_mode" json:"authn_challenge_mode" xml:"authn_challenge_mode"`
 	// Maximum issued user session lifetime, in hours.
 	SessionDurationHours int `form:"session_duration_hours" json:"session_duration_hours" xml:"session_duration_hours"`
+	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
+	// list adds no restriction.
+	AllowedRedirectHosts []string `form:"allowed_redirect_hosts" json:"allowed_redirect_hosts" xml:"allowed_redirect_hosts"`
+	// Complete active client redirect inventory, included only when requested in
+	// organization issuer detail and the caller can read all registration
+	// projects. An empty array confirms there are no active registrations with
+	// redirect URIs.
+	RegisteredRedirectClients []*UserSessionIssuerRegisteredRedirectClientResponseBody `json:"registered_redirect_clients,omitzero"`
 	// The EFFECTIVE CIMD admission policy in force for this issuer: disabled |
 	// presets | reporting | open. Always populated, so clients never have to
 	// reason about an unset state. 'open' is the resting policy an issuer carries
@@ -225,6 +272,10 @@ type GetUserSessionIssuerResponseBody struct {
 	// legacy value that admits exactly what 'open' admits, and no issuer is
 	// created with it.
 	ClientIDMetadataAdmissionMode string `form:"client_id_metadata_admission_mode" json:"client_id_metadata_admission_mode" xml:"client_id_metadata_admission_mode"`
+	// The EFFECTIVE Dynamic Client Registration admission policy in force for this
+	// issuer: enabled | disabled. Always populated: an issuer that never had one
+	// set reports 'enabled', as does a stored value Speakeasy does not recognize.
+	DynamicClientRegistrationAdmissionMode string `form:"dynamic_client_registration_admission_mode" json:"dynamic_client_registration_admission_mode" xml:"dynamic_client_registration_admission_mode"`
 	// The organization-level or global remote_session_issuer whose assertions this
 	// issuer trusts. Absent when enterprise-managed authorization is disabled.
 	TrustedRemoteSessionIssuerID *string `form:"trusted_remote_session_issuer_id,omitempty" json:"trusted_remote_session_issuer_id,omitempty" xml:"trusted_remote_session_issuer_id,omitempty"`
@@ -1432,6 +1483,21 @@ type DeleteUserSessionIssuerGatewayErrorResponseBody struct {
 	Fault bool `form:"fault" json:"fault" xml:"fault"`
 }
 
+// UserSessionIssuerRegisteredRedirectClientResponseBody is used to define
+// fields on response body types.
+type UserSessionIssuerRegisteredRedirectClientResponseBody struct {
+	// The internal registration id.
+	ID string `form:"id" json:"id" xml:"id"`
+	// The registered client name.
+	Name   string `form:"name" json:"name" xml:"name"`
+	Source string `form:"source" json:"source" xml:"source"`
+	// Distinct normalized HTTP and HTTPS hostnames or IP addresses.
+	Hosts []string `form:"hosts" json:"hosts" xml:"hosts"`
+	// Whether at least one registered redirect cannot be represented by an allowed
+	// host.
+	HasUnsupportedRedirect bool `form:"has_unsupported_redirect" json:"has_unsupported_redirect" xml:"has_unsupported_redirect"`
+}
+
 // UserSessionIssuerResponseBody is used to define fields on response body
 // types.
 type UserSessionIssuerResponseBody struct {
@@ -1448,6 +1514,14 @@ type UserSessionIssuerResponseBody struct {
 	AuthnChallengeMode string `form:"authn_challenge_mode" json:"authn_challenge_mode" xml:"authn_challenge_mode"`
 	// Maximum issued user session lifetime, in hours.
 	SessionDurationHours int `form:"session_duration_hours" json:"session_duration_hours" xml:"session_duration_hours"`
+	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
+	// list adds no restriction.
+	AllowedRedirectHosts []string `form:"allowed_redirect_hosts" json:"allowed_redirect_hosts" xml:"allowed_redirect_hosts"`
+	// Complete active client redirect inventory, included only when requested in
+	// organization issuer detail and the caller can read all registration
+	// projects. An empty array confirms there are no active registrations with
+	// redirect URIs.
+	RegisteredRedirectClients []*UserSessionIssuerRegisteredRedirectClientResponseBody `json:"registered_redirect_clients,omitzero"`
 	// The EFFECTIVE CIMD admission policy in force for this issuer: disabled |
 	// presets | reporting | open. Always populated, so clients never have to
 	// reason about an unset state. 'open' is the resting policy an issuer carries
@@ -1457,6 +1531,10 @@ type UserSessionIssuerResponseBody struct {
 	// legacy value that admits exactly what 'open' admits, and no issuer is
 	// created with it.
 	ClientIDMetadataAdmissionMode string `form:"client_id_metadata_admission_mode" json:"client_id_metadata_admission_mode" xml:"client_id_metadata_admission_mode"`
+	// The EFFECTIVE Dynamic Client Registration admission policy in force for this
+	// issuer: enabled | disabled. Always populated: an issuer that never had one
+	// set reports 'enabled', as does a stored value Speakeasy does not recognize.
+	DynamicClientRegistrationAdmissionMode string `form:"dynamic_client_registration_admission_mode" json:"dynamic_client_registration_admission_mode" xml:"dynamic_client_registration_admission_mode"`
 	// The organization-level or global remote_session_issuer whose assertions this
 	// issuer trusts. Absent when enterprise-managed authorization is disabled.
 	TrustedRemoteSessionIssuerID *string `form:"trusted_remote_session_issuer_id,omitempty" json:"trusted_remote_session_issuer_id,omitempty" xml:"trusted_remote_session_issuer_id,omitempty"`
@@ -1510,25 +1588,44 @@ type UserSessionIssuerResponseBody struct {
 // "userSessionIssuers" service.
 func NewCreateUserSessionIssuerResponseBody(res *types.UserSessionIssuer) *CreateUserSessionIssuerResponseBody {
 	body := &CreateUserSessionIssuerResponseBody{
-		ID:                                   res.ID,
-		ProjectID:                            res.ProjectID,
-		OrganizationID:                       res.OrganizationID,
-		Slug:                                 res.Slug,
-		AuthnChallengeMode:                   res.AuthnChallengeMode,
-		SessionDurationHours:                 res.SessionDurationHours,
-		ClientIDMetadataAdmissionMode:        res.ClientIDMetadataAdmissionMode,
-		TrustedRemoteSessionIssuerID:         res.TrustedRemoteSessionIssuerID,
-		TrustedRemoteSessionClientID:         res.TrustedRemoteSessionClientID,
-		AuthorizationServerMode:              res.AuthorizationServerMode,
-		UseAuthenticationHost:                res.UseAuthenticationHost,
-		IssuerURLPinned:                      res.IssuerURLPinned,
-		IssuerURL:                            res.IssuerURL,
-		TokenEndpoint:                        res.TokenEndpoint,
-		AuthorizationServerUnavailableReason: res.AuthorizationServerUnavailableReason,
-		ProjectName:                          res.ProjectName,
-		AuthenticationHostAvailable:          res.AuthenticationHostAvailable,
-		CreatedAt:                            res.CreatedAt,
-		UpdatedAt:                            res.UpdatedAt,
+		ID:                                     res.ID,
+		ProjectID:                              res.ProjectID,
+		OrganizationID:                         res.OrganizationID,
+		Slug:                                   res.Slug,
+		AuthnChallengeMode:                     res.AuthnChallengeMode,
+		SessionDurationHours:                   res.SessionDurationHours,
+		ClientIDMetadataAdmissionMode:          res.ClientIDMetadataAdmissionMode,
+		DynamicClientRegistrationAdmissionMode: res.DynamicClientRegistrationAdmissionMode,
+		TrustedRemoteSessionIssuerID:           res.TrustedRemoteSessionIssuerID,
+		TrustedRemoteSessionClientID:           res.TrustedRemoteSessionClientID,
+		AuthorizationServerMode:                res.AuthorizationServerMode,
+		UseAuthenticationHost:                  res.UseAuthenticationHost,
+		IssuerURLPinned:                        res.IssuerURLPinned,
+		IssuerURL:                              res.IssuerURL,
+		TokenEndpoint:                          res.TokenEndpoint,
+		AuthorizationServerUnavailableReason:   res.AuthorizationServerUnavailableReason,
+		ProjectName:                            res.ProjectName,
+		AuthenticationHostAvailable:            res.AuthenticationHostAvailable,
+		CreatedAt:                              res.CreatedAt,
+		UpdatedAt:                              res.UpdatedAt,
+	}
+	if res.AllowedRedirectHosts != nil {
+		body.AllowedRedirectHosts = make([]string, len(res.AllowedRedirectHosts))
+		for i, val := range res.AllowedRedirectHosts {
+			body.AllowedRedirectHosts[i] = val
+		}
+	} else {
+		body.AllowedRedirectHosts = []string{}
+	}
+	if res.RegisteredRedirectClients != nil {
+		body.RegisteredRedirectClients = make([]*UserSessionIssuerRegisteredRedirectClientResponseBody, len(res.RegisteredRedirectClients))
+		for i, val := range res.RegisteredRedirectClients {
+			if val == nil {
+				body.RegisteredRedirectClients[i] = nil
+				continue
+			}
+			body.RegisteredRedirectClients[i] = marshalTypesUserSessionIssuerRegisteredRedirectClientToUserSessionIssuerRegisteredRedirectClientResponseBody(val)
+		}
 	}
 	return body
 }
@@ -1538,25 +1635,44 @@ func NewCreateUserSessionIssuerResponseBody(res *types.UserSessionIssuer) *Creat
 // "userSessionIssuers" service.
 func NewUpdateUserSessionIssuerResponseBody(res *types.UserSessionIssuer) *UpdateUserSessionIssuerResponseBody {
 	body := &UpdateUserSessionIssuerResponseBody{
-		ID:                                   res.ID,
-		ProjectID:                            res.ProjectID,
-		OrganizationID:                       res.OrganizationID,
-		Slug:                                 res.Slug,
-		AuthnChallengeMode:                   res.AuthnChallengeMode,
-		SessionDurationHours:                 res.SessionDurationHours,
-		ClientIDMetadataAdmissionMode:        res.ClientIDMetadataAdmissionMode,
-		TrustedRemoteSessionIssuerID:         res.TrustedRemoteSessionIssuerID,
-		TrustedRemoteSessionClientID:         res.TrustedRemoteSessionClientID,
-		AuthorizationServerMode:              res.AuthorizationServerMode,
-		UseAuthenticationHost:                res.UseAuthenticationHost,
-		IssuerURLPinned:                      res.IssuerURLPinned,
-		IssuerURL:                            res.IssuerURL,
-		TokenEndpoint:                        res.TokenEndpoint,
-		AuthorizationServerUnavailableReason: res.AuthorizationServerUnavailableReason,
-		ProjectName:                          res.ProjectName,
-		AuthenticationHostAvailable:          res.AuthenticationHostAvailable,
-		CreatedAt:                            res.CreatedAt,
-		UpdatedAt:                            res.UpdatedAt,
+		ID:                                     res.ID,
+		ProjectID:                              res.ProjectID,
+		OrganizationID:                         res.OrganizationID,
+		Slug:                                   res.Slug,
+		AuthnChallengeMode:                     res.AuthnChallengeMode,
+		SessionDurationHours:                   res.SessionDurationHours,
+		ClientIDMetadataAdmissionMode:          res.ClientIDMetadataAdmissionMode,
+		DynamicClientRegistrationAdmissionMode: res.DynamicClientRegistrationAdmissionMode,
+		TrustedRemoteSessionIssuerID:           res.TrustedRemoteSessionIssuerID,
+		TrustedRemoteSessionClientID:           res.TrustedRemoteSessionClientID,
+		AuthorizationServerMode:                res.AuthorizationServerMode,
+		UseAuthenticationHost:                  res.UseAuthenticationHost,
+		IssuerURLPinned:                        res.IssuerURLPinned,
+		IssuerURL:                              res.IssuerURL,
+		TokenEndpoint:                          res.TokenEndpoint,
+		AuthorizationServerUnavailableReason:   res.AuthorizationServerUnavailableReason,
+		ProjectName:                            res.ProjectName,
+		AuthenticationHostAvailable:            res.AuthenticationHostAvailable,
+		CreatedAt:                              res.CreatedAt,
+		UpdatedAt:                              res.UpdatedAt,
+	}
+	if res.AllowedRedirectHosts != nil {
+		body.AllowedRedirectHosts = make([]string, len(res.AllowedRedirectHosts))
+		for i, val := range res.AllowedRedirectHosts {
+			body.AllowedRedirectHosts[i] = val
+		}
+	} else {
+		body.AllowedRedirectHosts = []string{}
+	}
+	if res.RegisteredRedirectClients != nil {
+		body.RegisteredRedirectClients = make([]*UserSessionIssuerRegisteredRedirectClientResponseBody, len(res.RegisteredRedirectClients))
+		for i, val := range res.RegisteredRedirectClients {
+			if val == nil {
+				body.RegisteredRedirectClients[i] = nil
+				continue
+			}
+			body.RegisteredRedirectClients[i] = marshalTypesUserSessionIssuerRegisteredRedirectClientToUserSessionIssuerRegisteredRedirectClientResponseBody(val)
+		}
 	}
 	return body
 }
@@ -1588,25 +1704,44 @@ func NewListUserSessionIssuersResponseBody(res *usersessionissuers.ListUserSessi
 // service.
 func NewGetUserSessionIssuerResponseBody(res *types.UserSessionIssuer) *GetUserSessionIssuerResponseBody {
 	body := &GetUserSessionIssuerResponseBody{
-		ID:                                   res.ID,
-		ProjectID:                            res.ProjectID,
-		OrganizationID:                       res.OrganizationID,
-		Slug:                                 res.Slug,
-		AuthnChallengeMode:                   res.AuthnChallengeMode,
-		SessionDurationHours:                 res.SessionDurationHours,
-		ClientIDMetadataAdmissionMode:        res.ClientIDMetadataAdmissionMode,
-		TrustedRemoteSessionIssuerID:         res.TrustedRemoteSessionIssuerID,
-		TrustedRemoteSessionClientID:         res.TrustedRemoteSessionClientID,
-		AuthorizationServerMode:              res.AuthorizationServerMode,
-		UseAuthenticationHost:                res.UseAuthenticationHost,
-		IssuerURLPinned:                      res.IssuerURLPinned,
-		IssuerURL:                            res.IssuerURL,
-		TokenEndpoint:                        res.TokenEndpoint,
-		AuthorizationServerUnavailableReason: res.AuthorizationServerUnavailableReason,
-		ProjectName:                          res.ProjectName,
-		AuthenticationHostAvailable:          res.AuthenticationHostAvailable,
-		CreatedAt:                            res.CreatedAt,
-		UpdatedAt:                            res.UpdatedAt,
+		ID:                                     res.ID,
+		ProjectID:                              res.ProjectID,
+		OrganizationID:                         res.OrganizationID,
+		Slug:                                   res.Slug,
+		AuthnChallengeMode:                     res.AuthnChallengeMode,
+		SessionDurationHours:                   res.SessionDurationHours,
+		ClientIDMetadataAdmissionMode:          res.ClientIDMetadataAdmissionMode,
+		DynamicClientRegistrationAdmissionMode: res.DynamicClientRegistrationAdmissionMode,
+		TrustedRemoteSessionIssuerID:           res.TrustedRemoteSessionIssuerID,
+		TrustedRemoteSessionClientID:           res.TrustedRemoteSessionClientID,
+		AuthorizationServerMode:                res.AuthorizationServerMode,
+		UseAuthenticationHost:                  res.UseAuthenticationHost,
+		IssuerURLPinned:                        res.IssuerURLPinned,
+		IssuerURL:                              res.IssuerURL,
+		TokenEndpoint:                          res.TokenEndpoint,
+		AuthorizationServerUnavailableReason:   res.AuthorizationServerUnavailableReason,
+		ProjectName:                            res.ProjectName,
+		AuthenticationHostAvailable:            res.AuthenticationHostAvailable,
+		CreatedAt:                              res.CreatedAt,
+		UpdatedAt:                              res.UpdatedAt,
+	}
+	if res.AllowedRedirectHosts != nil {
+		body.AllowedRedirectHosts = make([]string, len(res.AllowedRedirectHosts))
+		for i, val := range res.AllowedRedirectHosts {
+			body.AllowedRedirectHosts[i] = val
+		}
+	} else {
+		body.AllowedRedirectHosts = []string{}
+	}
+	if res.RegisteredRedirectClients != nil {
+		body.RegisteredRedirectClients = make([]*UserSessionIssuerRegisteredRedirectClientResponseBody, len(res.RegisteredRedirectClients))
+		for i, val := range res.RegisteredRedirectClients {
+			if val == nil {
+				body.RegisteredRedirectClients[i] = nil
+				continue
+			}
+			body.RegisteredRedirectClients[i] = marshalTypesUserSessionIssuerRegisteredRedirectClientToUserSessionIssuerRegisteredRedirectClientResponseBody(val)
+		}
 	}
 	return body
 }
@@ -2540,6 +2675,12 @@ func NewCreateUserSessionIssuerPayload(body *CreateUserSessionIssuerRequestBody,
 	if body.AuthorizationServerMode == nil {
 		v.AuthorizationServerMode = "endpoint"
 	}
+	if body.AllowedRedirectHosts != nil {
+		v.AllowedRedirectHosts = make([]string, len(body.AllowedRedirectHosts))
+		for i, val := range body.AllowedRedirectHosts {
+			v.AllowedRedirectHosts[i] = val
+		}
+	}
 	v.SessionToken = sessionToken
 	v.ApikeyToken = apikeyToken
 	v.ProjectSlugInput = projectSlugInput
@@ -2551,11 +2692,18 @@ func NewCreateUserSessionIssuerPayload(body *CreateUserSessionIssuerRequestBody,
 // updateUserSessionIssuer endpoint payload.
 func NewUpdateUserSessionIssuerPayload(body *UpdateUserSessionIssuerRequestBody, sessionToken *string, apikeyToken *string, projectSlugInput *string) *usersessionissuers.UpdateUserSessionIssuerPayload {
 	v := &usersessionissuers.UpdateUserSessionIssuerPayload{
-		ID:                            *body.ID,
-		Slug:                          body.Slug,
-		AuthnChallengeMode:            body.AuthnChallengeMode,
-		SessionDurationHours:          body.SessionDurationHours,
-		ClientIDMetadataAdmissionMode: body.ClientIDMetadataAdmissionMode,
+		ID:                                     *body.ID,
+		Slug:                                   body.Slug,
+		AuthnChallengeMode:                     body.AuthnChallengeMode,
+		SessionDurationHours:                   body.SessionDurationHours,
+		ClientIDMetadataAdmissionMode:          body.ClientIDMetadataAdmissionMode,
+		DynamicClientRegistrationAdmissionMode: body.DynamicClientRegistrationAdmissionMode,
+	}
+	if body.AllowedRedirectHosts != nil {
+		v.AllowedRedirectHosts = make([]string, len(body.AllowedRedirectHosts))
+		for i, val := range body.AllowedRedirectHosts {
+			v.AllowedRedirectHosts[i] = val
+		}
 	}
 	v.SessionToken = sessionToken
 	v.ApikeyToken = apikeyToken
@@ -2680,6 +2828,11 @@ func ValidateUpdateUserSessionIssuerRequestBody(body *UpdateUserSessionIssuerReq
 	if body.ClientIDMetadataAdmissionMode != nil {
 		if !(*body.ClientIDMetadataAdmissionMode == "disabled" || *body.ClientIDMetadataAdmissionMode == "presets" || *body.ClientIDMetadataAdmissionMode == "open") {
 			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.client_id_metadata_admission_mode", *body.ClientIDMetadataAdmissionMode, []any{"disabled", "presets", "open"}))
+		}
+	}
+	if body.DynamicClientRegistrationAdmissionMode != nil {
+		if !(*body.DynamicClientRegistrationAdmissionMode == "enabled" || *body.DynamicClientRegistrationAdmissionMode == "disabled") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.dynamic_client_registration_admission_mode", *body.DynamicClientRegistrationAdmissionMode, []any{"enabled", "disabled"}))
 		}
 	}
 	return

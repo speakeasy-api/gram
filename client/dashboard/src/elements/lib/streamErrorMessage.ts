@@ -1,3 +1,5 @@
+import { DEMO_READ_ONLY_MESSAGE, isDemoOrgPath } from "@/lib/demo";
+
 // Shown verbatim in the chat thread when the gateway rejects a request for
 // lack of chat credits. The "Get Support" wording matches the dashboard's
 // top-header button label so the prompt is directly actionable.
@@ -103,7 +105,18 @@ const walk = (error: unknown, seen: WeakSet<object>): boolean => {
   return false;
 };
 
+const statusOf = (error: unknown): number | undefined => {
+  if (!error || typeof error !== "object") return undefined;
+  const obj = error as ErrorBag;
+  if (typeof obj.statusCode === "number") return obj.statusCode;
+  if (typeof obj.status === "number") return obj.status;
+  return undefined;
+};
+
 export const describeStreamError = (error: unknown): string | undefined => {
   if (walk(error, new WeakSet())) return CREDITS_EXHAUSTED_MESSAGE;
+  // The demo organization refuses every model call; say why instead of
+  // "An error occurred".
+  if (statusOf(error) === 403 && isDemoOrgPath()) return DEMO_READ_ONLY_MESSAGE;
   return undefined;
 };

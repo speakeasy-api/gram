@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 
 	mockidp "github.com/speakeasy-api/gram/dev-idp/pkg/testidp"
@@ -15,6 +16,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/platformmcp"
+	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
@@ -214,6 +216,8 @@ func TestRequestAccess_BlockedServer(t *testing.T) {
 	plugin := seedPlugin(t, ctx, ti.conn, ti.orgID, ti.projectID, "engineering")
 	assignPlugin(t, ctx, ti.conn, plugin, ti.orgID, "*")
 	server, _ := seedPluginMCPServer(t, ctx, ti.conn, ti.orgID, ti.projectID, plugin, "Linear", 1)
+	// The status below names the server by its own name, as the platform does.
+	require.NoError(t, testrepo.New(ti.conn).SetMCPServerNameFixture(ctx, testrepo.SetMCPServerNameFixtureParams{Name: pgtype.Text{String: "Linear", Valid: true}, ID: server, ProjectID: ti.projectID}))
 	ti.service.WithConnectionStatuses(&stubConnectionStatuses{byMCP: map[uuid.UUID]platformmcp.GetMyMCPConnectionStatusOutput{
 		server: {
 			MCPID: server.String(), MCPName: "Linear",

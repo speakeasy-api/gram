@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -15,23 +16,141 @@ import (
 	"github.com/alicebob/miniredis/v2"
 	redisCache "github.com/go-redis/cache/v9"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
+	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpmetrics"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcproute"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/mcpconnectionattemptstest"
+	"github.com/speakeasy-api/gram/server/internal/oautherr"
+	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/sessiontokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	usersessions_repo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
+
+func TestAuthorizationCodeGrantRequiresMatchingRegistration(t *testing.T) {
+	t.Parallel()
+	service, endpoint, _ := newTokenDispatchTestService(t)
+	service.userSessionGrantCache = cache.NewTypedObjectCache[UserSessionGrant](service.logger, testenv.NewMemoryCache(), cache.SuffixNone)
+	client := &usersessions_repo.UserSessionClient{ID: uuid.New(), ClientID: "test-client"}
+	grant := UserSessionGrant{
+		Code:                "test-code",
+		UserSessionIssuerID: endpoint.UserSessionIssuerID,
+		UserSessionClientID: uuid.New(),
+		ClientID:            client.ClientID,
+		RedirectURI:         "https://client.example/callback",
+		Subject:             urn.NewUserSubject("test-user"),
+	}
+	require.NoError(t, service.userSessionGrantCache.Store(t.Context(), grant))
+	r := newTokenDispatchRequest(t, url.Values{
+		"code":          {grant.Code},
+		"redirect_uri":  {grant.RedirectURI},
+		"code_verifier": {strings.Repeat("a", 43)},
+	})
+	w := httptest.NewRecorder()
+	require.NoError(t, service.handleTokenAuthorizationCodeGrant(t.Context(), w, r, endpoint, nil, client, service.serverURL.String(), "none", service.logger))
+	require.Equal(t, http.StatusBadRequest, w.Code)
+	require.JSONEq(t, `{"error":"invalid_grant","error_description":"code was issued to a different client"}`, w.Body.String())
+	_, err := service.userSessionGrantCache.Get(t.Context(), grant.CacheKey())
+	require.ErrorIs(t, err, redisCache.ErrCacheMiss)
+}
+
+// A code redeemed by a client other than the one it was issued to fails the
+// flow of the client it was issued to, so the failure lands under that
+// client's registration kind.
+func TestAuthorizationCodeGrantClientMismatchCountsTheGrantsClient(t *testing.T) {
+	t.Parallel()
+	service, endpoint, _ := newTokenDispatchTestService(t)
+	reader := sdkmetric.NewManualReader()
+	service.metrics = mcpmetrics.NewMetrics(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)).Meter("test"), service.logger)
+	service.userSessionGrantCache = cache.NewTypedObjectCache[UserSessionGrant](service.logger, testenv.NewMemoryCache(), cache.SuffixNone)
+	presenting := &usersessions_repo.UserSessionClient{ID: uuid.New(), ClientID: "client_" + uuid.NewString()}
+	grant := UserSessionGrant{
+		Code:                "test-code",
+		UserSessionIssuerID: endpoint.UserSessionIssuerID,
+		UserSessionClientID: uuid.New(),
+		ClientID:            "https://client.example/oauth/client.json",
+		RedirectURI:         "https://client.example/callback",
+		Subject:             urn.NewUserSubject("test-user"),
+	}
+	require.NoError(t, service.userSessionGrantCache.Store(t.Context(), grant))
+	r := newTokenDispatchRequest(t, url.Values{
+		"code":          {grant.Code},
+		"redirect_uri":  {grant.RedirectURI},
+		"code_verifier": {strings.Repeat("a", 43)},
+	})
+	w := httptest.NewRecorder()
+	require.NoError(t, service.handleTokenAuthorizationCodeGrant(t.Context(), w, r, endpoint, nil, presenting, service.serverURL.String(), "none", service.logger))
+	require.Equal(t, http.StatusBadRequest, w.Code)
+
+	var rm metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(t.Context(), &rm))
+	kinds := map[string]int64{}
+	for _, scope := range rm.ScopeMetrics {
+		for _, m := range scope.Metrics {
+			if m.Name != "oauth.flow.failed" {
+				continue
+			}
+			sum, ok := m.Data.(metricdata.Sum[int64])
+			require.True(t, ok)
+			for _, dp := range sum.DataPoints {
+				kind, _ := dp.Attributes.Value(attr.InboundSessionClientRegistrationKindKey)
+				kinds[kind.AsString()] += dp.Value
+			}
+		}
+	}
+	require.Equal(t, map[string]int64{"cimd": 1}, kinds)
+}
+
+type unavailableSessionAuthorizationDB struct {
+	usersessions_repo.DBTX
+	t *testing.T
+}
+
+func (db unavailableSessionAuthorizationDB) QueryRow(_ context.Context, query string, _ ...any) pgx.Row {
+	db.t.Helper()
+	require.Contains(db.t, query, "-- name: CreateUserSession :one")
+	return issuerFailureRow{err: pgx.ErrNoRows}
+}
+
+func TestIssueSessionNoRowIsAuthorizationRefusal(t *testing.T) {
+	t.Parallel()
+	service, endpoint, _ := newTokenDispatchTestService(t)
+	service.userSessionSigner = sessiontokens.NewSigner("test-jwt-secret")
+	queries := usersessions_repo.New(unavailableSessionAuthorizationDB{t: t})
+	client := &usersessions_repo.UserSessionClient{ID: uuid.New(), ClientID: "test-client"}
+	expiresAt := time.Now().Add(time.Hour)
+	response := httptest.NewRecorder()
+	var minted *mintedSession
+	var issueErr error
+	oops.OAuthErrHandle(service.logger, func(w http.ResponseWriter, r *http.Request) error {
+		minted, issueErr = service.issueSession(r.Context(), client, queries, sessionIssuance{
+			UserSessionIssuerID:    endpoint.UserSessionIssuerID,
+			AuthorizationExpiresAt: &expiresAt,
+			Subject:                urn.NewUserSubject("test-user"),
+		}, service.logger)
+		return issueErr
+	}).ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/token", nil))
+	require.Nil(t, minted)
+	require.ErrorIs(t, issueErr, pgx.ErrNoRows)
+	require.Equal(t, http.StatusBadRequest, response.Code)
+	var body oautherr.RFC6749Error
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
+	require.Equal(t, oautherr.CodeInvalidGrant, body.Code)
+	require.Equal(t, "authorization is no longer available; start authorization again", body.Description)
+}
 
 func TestWriteRefreshTokenReplayRejectsDifferentCacheKey(t *testing.T) {
 	t.Parallel()

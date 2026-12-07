@@ -426,3 +426,83 @@ func TestMSTeamsAuthenticateNegativeCachesMetadataFailure(t *testing.T) {
 	err = authenticator.authenticate(t.Context(), []byte(`{"type":"message"}`), bearerHeaders("x.y.z"), "app-1")
 	require.ErrorContains(t, err, "retrying later")
 }
+
+func TestMSTeamsAuthenticateRejectsMultiAudienceToken(t *testing.T) {
+	t.Parallel()
+
+	server := newBotFrameworkTestServer(t)
+	token := server.sign(t, jwt.MapClaims{
+		"iss":        botFrameworkIssuer,
+		"aud":        []string{"other-app", "app-1"},
+		"exp":        time.Now().Add(time.Hour).Unix(),
+		"serviceurl": "https://smba.trafficmanager.net/teams",
+	})
+
+	body := []byte(`{"type":"message","serviceUrl":"https://smba.trafficmanager.net/teams"}`)
+	err := server.authenticator.authenticate(t.Context(), body, bearerHeaders(token), "app-1")
+	require.Error(t, err)
+}
+
+func TestMSTeamsAuthenticateRejectsSlashOnlyServiceURL(t *testing.T) {
+	t.Parallel()
+
+	server := newBotFrameworkTestServer(t)
+	token := server.sign(t, jwt.MapClaims{
+		"iss":        botFrameworkIssuer,
+		"aud":        "app-1",
+		"exp":        time.Now().Add(time.Hour).Unix(),
+		"serviceurl": "/",
+	})
+
+	body := []byte(`{"type":"message","serviceUrl":""}`)
+	err := server.authenticator.authenticate(t.Context(), body, bearerHeaders(token), "app-1")
+	require.Error(t, err)
+}
+
+func TestMSTeamsAuthenticateRejectsNonHTTPSServiceURL(t *testing.T) {
+	t.Parallel()
+
+	server := newBotFrameworkTestServer(t)
+	token := server.sign(t, jwt.MapClaims{
+		"iss":        botFrameworkIssuer,
+		"aud":        "app-1",
+		"exp":        time.Now().Add(time.Hour).Unix(),
+		"serviceurl": "http://smba.trafficmanager.net/teams",
+	})
+
+	body := []byte(`{"type":"message","serviceUrl":"http://smba.trafficmanager.net/teams"}`)
+	err := server.authenticator.authenticate(t.Context(), body, bearerHeaders(token), "app-1")
+	require.Error(t, err)
+}
+
+func TestMSTeamsAuthenticateRejectsFutureNotBefore(t *testing.T) {
+	t.Parallel()
+
+	server := newBotFrameworkTestServer(t)
+	token := server.sign(t, jwt.MapClaims{
+		"iss":        botFrameworkIssuer,
+		"aud":        "app-1",
+		"nbf":        time.Now().Add(10 * time.Minute).Unix(),
+		"exp":        time.Now().Add(time.Hour).Unix(),
+		"serviceurl": "https://smba.trafficmanager.net/teams",
+	})
+
+	body := []byte(`{"type":"message","serviceUrl":"https://smba.trafficmanager.net/teams"}`)
+	err := server.authenticator.authenticate(t.Context(), body, bearerHeaders(token), "app-1")
+	require.Error(t, err)
+}
+
+func TestMSTeamsAuthenticateRejectsMissingExpiry(t *testing.T) {
+	t.Parallel()
+
+	server := newBotFrameworkTestServer(t)
+	token := server.sign(t, jwt.MapClaims{
+		"iss":        botFrameworkIssuer,
+		"aud":        "app-1",
+		"serviceurl": "https://smba.trafficmanager.net/teams",
+	})
+
+	body := []byte(`{"type":"message","serviceUrl":"https://smba.trafficmanager.net/teams"}`)
+	err := server.authenticator.authenticate(t.Context(), body, bearerHeaders(token), "app-1")
+	require.Error(t, err)
+}

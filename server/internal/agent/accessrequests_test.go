@@ -27,6 +27,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/orghost"
 	"github.com/speakeasy-api/gram/server/internal/ratelimit"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
+	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
@@ -88,7 +89,7 @@ func TestListPendingAccessRequests_RefusesDeviceAgentToken(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestAgentService(t)
 	attachAccessRequests(t, ti, true)
-	device := newWorkloadDevice(t, ctx, ti, []authz.Grant{authz.NewGrant(authz.ScopeOrgDeviceAgentSync, ti.orgID)})
+	device := newWorkloadDevice(t, ctx, ti, []authz.Grant{authz.NewGrant(authz.ScopeDeviceAgentSync, ti.orgID)})
 
 	_, err := ti.service.JWTAuth(context.WithValue(t.Context(), goa.MethodKey, "listPendingAccessRequests"), device.token, deviceAgentTokenScheme)
 	requireCode(t, err, oops.CodeForbidden)
@@ -229,6 +230,10 @@ func TestListPendingAccessRequests_ShowsDeadlinesAndServerProjects(t *testing.T)
 	publishMarketplace(t, ctx, ti.conn, ti.projectID, "tok")
 	plugin := seedPlugin(t, ctx, ti.conn, ti.orgID, ti.projectID, "engineering")
 	server, _ := seedPluginMCPServer(t, ctx, ti.conn, ti.orgID, ti.projectID, plugin, "Linear", 1)
+	// The server's own name is the label members see for it when they connect.
+	require.NoError(t, testrepo.New(ti.conn).SetMCPServerNameFixture(ctx, testrepo.SetMCPServerNameFixtureParams{Name: pgtype.Text{String: "Linear", Valid: true}, ID: server, ProjectID: ti.projectID}))
+	// The queue names a server only to an administrator who may read it.
+	grantUserScope(t, ctx, ti, mockidp.MockUserID, authz.ScopeMCPRead, authz.WildcardResource)
 	until := time.Now().Add(6 * time.Hour).UTC().Truncate(time.Second)
 
 	selector, err := authz.NewSelector(authz.ScopeMCPConnect, server.String()).MarshalJSON()

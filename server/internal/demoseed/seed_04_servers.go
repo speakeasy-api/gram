@@ -903,3 +903,31 @@ func (s *seeder) seedServersShadowOfficial(ctx context.Context) error {
 	}
 	return nil
 }
+
+// seedPluginServers fills the plugins once every server exists (the
+// connection health phase adds the last of them): the Default plugin, whose
+// copy says every server is added automatically, gets every publishable
+// server, and the role plugins get the servers their roles can connect to
+// that were created after the "mcp servers" phase wrote their first
+// memberships.
+func (s *seeder) seedPluginServers(ctx context.Context) error {
+	n, err := s.q.ServersInsertDefaultPluginServers(ctx, repo.ServersInsertDefaultPluginServersParams{
+		OrgID:           s.orgID(),
+		ProjectID:       s.projectID(),
+		SupportServerID: s.supportServer(),
+	})
+	if err != nil {
+		return fmt.Errorf("insert demo default plugin servers: %w", err)
+	}
+	if n < 10 {
+		return fmt.Errorf("demo seed: expected at least 10 default plugin servers, found %d", n)
+	}
+	if _, err := s.q.ServersFillRolePluginServers(ctx, repo.ServersFillRolePluginServersParams{
+		OrgID:           s.orgID(),
+		ProjectID:       s.projectID(),
+		SupportServerID: s.supportServer(),
+	}); err != nil {
+		return fmt.Errorf("fill demo role plugin servers: %w", err)
+	}
+	return nil
+}

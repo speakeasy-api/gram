@@ -1,6 +1,7 @@
 package principalcredential_test
 
 import (
+	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"testing"
 
 	"github.com/google/uuid"
@@ -23,7 +24,7 @@ import (
 func seedTenant(t *testing.T, db *pgxpool.Pool, users ...string) uuid.UUID {
 	t.Helper()
 	ctx := t.Context()
-	_, err := orgrepo.New(db).UpsertOrganizationMetadata(ctx, orgrepo.UpsertOrganizationMetadataParams{ID: "org-test", Name: "Credential tests", Slug: "credential-tests", WorkosID: pgtype.Text{}, Whitelisted: pgtype.Bool{}, CreationSource: pgtype.Text{}})
+	_, err := orgrepo.New(db).UpsertOrganizationMetadata(ctx, orgrepo.UpsertOrganizationMetadataParams{ID: "org-test", Name: "Credential tests", Slug: "credential-tests", WorkosID: pgtype.Text{}, Whitelisted: pgtype.Bool{Bool: true, Valid: true}, CreationSource: pgtype.Text{}})
 	require.NoError(t, err)
 	project, err := projectsrepo.New(db).CreateProject(ctx, projectsrepo.CreateProjectParams{Name: "Credentials", Slug: "credentials", OrganizationID: "org-test"})
 	require.NoError(t, err)
@@ -87,6 +88,21 @@ func TestAuthenticateRejectsDisabledOrganizations(t *testing.T) {
 
 	_, err = adminrepo.New(db).AdminDisableOrganization(t.Context(), "org-test")
 	require.NoError(t, err)
+	_, err = issuer.Authenticate(t.Context(), raw)
+	require.ErrorIs(t, err, principalcredential.ErrInvalid)
+}
+
+func TestAuthenticateRejectsUnwhitelistedOrganizations(t *testing.T) {
+	t.Parallel()
+	db, err := infra.CloneTestDatabase(t, "principal_credential_unwhitelisted")
+	require.NoError(t, err)
+	project := seedTenant(t, db, "user-1")
+	issuer := principalcredential.New(newSigner(t), db)
+	raw := mintFor(t, issuer, project, "user-1")
+	_, err = issuer.Authenticate(t.Context(), raw)
+	require.NoError(t, err)
+
+	require.NoError(t, testrepo.New(db).SetOrganizationServingStateFixture(t.Context(), testrepo.SetOrganizationServingStateFixtureParams{Whitelisted: false, Disabled: false, ID: "org-test"}))
 	_, err = issuer.Authenticate(t.Context(), raw)
 	require.ErrorIs(t, err, principalcredential.ErrInvalid)
 }

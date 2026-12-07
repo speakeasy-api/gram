@@ -8,7 +8,10 @@ import (
 // AgentEventRow is one row of the agent_events table: one observed agent
 // occurrence, in agent vocabulary. Column order follows the DDL in
 // clickhouse/schema.sql. Empty strings and zero numbers mean the producer did
-// not state the value; nothing here is ever invented.
+// not state the value; nothing here is ever invented. There are no fields for
+// the table's content columns (text, outcome_message, input_content,
+// output_content, attributes): conversation content is not stored here, so
+// inserts leave those columns to their defaults until a migration drops them.
 type AgentEventRow struct {
 	OrganizationID     string `ch:"organization_id"`
 	ProjectID          string `ch:"project_id"`
@@ -56,14 +59,8 @@ type AgentEventRow struct {
 	MCPToolName   string `ch:"mcp_tool_name"`
 	ToolName      string `ch:"tool_name"`
 
-	Text string `ch:"text"`
-
-	Outcome        string `ch:"outcome"`
-	OutcomeMessage string `ch:"outcome_message"`
-	DurationNano   int64  `ch:"duration_nano"`
-
-	InputContent  string `ch:"input_content"`
-	OutputContent string `ch:"output_content"`
+	Outcome      string `ch:"outcome"`
+	DurationNano int64  `ch:"duration_nano"`
 
 	InputTokens      int64   `ch:"input_tokens"`
 	OutputTokens     int64   `ch:"output_tokens"`
@@ -71,7 +68,6 @@ type AgentEventRow struct {
 	CacheWriteTokens int64   `ch:"cache_write_tokens"`
 	CostUSD          float64 `ch:"cost_usd"`
 
-	Attributes         string `ch:"attributes"`
 	ResourceAttributes string `ch:"resource_attributes"`
 	ScopeAttributes    string `ch:"scope_attributes"`
 }
@@ -117,18 +113,13 @@ var agentEventColumns = []string{
 	"mcp_server_name",
 	"mcp_tool_name",
 	"tool_name",
-	"text",
 	"outcome",
-	"outcome_message",
 	"duration_nano",
-	"input_content",
-	"output_content",
 	"input_tokens",
 	"output_tokens",
 	"cache_read_tokens",
 	"cache_write_tokens",
 	"cost_usd",
-	"attributes",
 	"resource_attributes",
 	"scope_attributes",
 }
@@ -182,18 +173,13 @@ func (q *Queries) InsertAgentEvents(ctx context.Context, rows []AgentEventRow) e
 			row.MCPServerName,
 			row.MCPToolName,
 			row.ToolName,
-			row.Text,
 			row.Outcome,
-			row.OutcomeMessage,
 			row.DurationNano,
-			row.InputContent,
-			row.OutputContent,
 			row.InputTokens,
 			row.OutputTokens,
 			row.CacheReadTokens,
 			row.CacheWriteTokens,
 			row.CostUSD,
-			row.Attributes,
 			row.ResourceAttributes,
 			row.ScopeAttributes,
 		)

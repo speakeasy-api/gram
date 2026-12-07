@@ -40,7 +40,7 @@ func TestFeatureWriteChangesOnlyTheExactFeatureAndOrganization(t *testing.T) {
 	writer, features := newFeatureWriterFixture(t, f)
 	ctx := writeContext(t, f)
 
-	for _, unreviewed := range []string{"custom_model_keys", "remote_session_auto_refresh_enforced", "session_portability", "platform_mcp", "skills", "automatic-role-distribution", ""} {
+	for _, unreviewed := range []string{"remote_session_auto_refresh", "remote_session_auto_refresh_enforced", "session_portability", "platform_mcp", "skills", "automatic-role-distribution", ""} {
 		_, err := writer.apply(ctx, FeatureInput{OrganizationID: f.orgA, Feature: unreviewed, Enabled: true})
 		require.ErrorContains(t, err, "available for this write", "unreviewed feature %q stays disabled", unreviewed)
 	}
@@ -49,7 +49,7 @@ func TestFeatureWriteChangesOnlyTheExactFeatureAndOrganization(t *testing.T) {
 
 	// Sequential, not subtests: features share one organization so each run
 	// can check that the others are left alone.
-	writable := []productfeatures.Feature{productfeatures.FeatureLogs, productfeatures.FeatureRemoteSessionAutoRefresh, productfeatures.FeatureSSO, productfeatures.FeatureSCIM}
+	writable := []productfeatures.Feature{productfeatures.FeatureLogs, productfeatures.FeatureSSO, productfeatures.FeatureSCIM}
 	for _, orgID := range []string{f.orgA, f.orgB} {
 		for _, feature := range writable {
 			if featureEnabled(t, f, orgID, feature) {
@@ -139,36 +139,6 @@ func TestFeatureWriteRequiresStaffWriteAuthority(t *testing.T) {
 			require.ErrorIs(t, err, tc.want)
 		})
 	}
-}
-
-func TestFeatureWriteRefreshLeavesEnforcementAlone(t *testing.T) {
-	t.Parallel()
-	f := newWriteFixture(t, "admin_mcp_refresh_feature")
-	writer, features := newFeatureWriterFixture(t, f)
-	ctx := writeContext(t, f)
-	for _, enabled := range []bool{true, false} {
-		receipt, err := writer.apply(ctx, FeatureInput{OrganizationID: f.orgA, Feature: string(productfeatures.FeatureRemoteSessionAutoRefresh), Enabled: enabled})
-		require.NoError(t, err)
-		require.Contains(t, receipt.SideEffects, "enforcement is not changed")
-		require.Equal(t, enabled, featureEnabled(t, f, f.orgA, productfeatures.FeatureRemoteSessionAutoRefresh))
-		require.False(t, featureEnabled(t, f, f.orgA, productfeatures.FeatureRemoteSessionAutoRefreshEnforced))
-		enforcedCache, err := features.IsFeatureEnabled(ctx, f.orgA, productfeatures.FeatureRemoteSessionAutoRefreshEnforced)
-		require.NoError(t, err)
-		require.False(t, enforcedCache)
-	}
-}
-
-func TestFeatureWriteRefreshRefusesEnforcedOrganizations(t *testing.T) {
-	t.Parallel()
-	f := newWriteFixture(t, "admin_mcp_refresh_enforced")
-	writer, _ := newFeatureWriterFixture(t, f)
-	_, err := featurerepo.New(f.db).EnableFeature(t.Context(), featurerepo.EnableFeatureParams{OrganizationID: f.orgA, FeatureName: string(productfeatures.FeatureRemoteSessionAutoRefreshEnforced)})
-	require.NoError(t, err)
-	for _, enabled := range []bool{true, false} {
-		_, err := writer.apply(writeContext(t, f), FeatureInput{OrganizationID: f.orgA, Feature: string(productfeatures.FeatureRemoteSessionAutoRefresh), Enabled: enabled})
-		require.ErrorContains(t, err, "cannot change enforcement")
-	}
-	require.True(t, featureEnabled(t, f, f.orgA, productfeatures.FeatureRemoteSessionAutoRefreshEnforced))
 }
 
 func TestFeatureWriteEntitlementsPreserveConnectionState(t *testing.T) {

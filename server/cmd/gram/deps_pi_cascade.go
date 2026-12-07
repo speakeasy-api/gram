@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/judgemessage"
@@ -28,7 +29,19 @@ func newPICascade(ctx context.Context, logger *slog.Logger, tracerProvider trace
 				return "", fmt.Errorf("provision Jev internal key: %w", err)
 			}
 			return key, nil
-		}, endpoints.Inference)
+		}, endpoints.Inference, typesafe.WithUsageRecorder(func(ctx context.Context, orgID string, generationID string, costUSD *float64) {
+			// Jev bills to the organization's internal key: the same key its
+			// token was resolved for above.
+			openrouter.MeterPlatformUsage(ctx, logger, provisioner, openrouter.UsageRecord{
+				GenerationID: generationID,
+				OrgID:        orgID,
+				KeyType:      openrouter.KeyTypeInternal,
+				API:          openrouter.UsageAPIDecision,
+				UsageSource:  "",
+				CostUSD:      0,
+				CompletedAt:  time.Now(),
+			}, costUSD)
+		}))
 	} else {
 		logger.WarnContext(ctx, "prompt injection detection is unavailable: OpenRouter serves no Decisions models in this partition")
 	}

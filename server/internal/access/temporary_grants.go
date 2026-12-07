@@ -472,6 +472,11 @@ func (s *Service) RevokeTemporaryGrant(ctx context.Context, payload *gen.RevokeT
 	}
 	trace.SpanFromContext(ctx).SetAttributes(attr.OrganizationID(ac.ActiveOrganizationID), attr.UserID(ac.UserID))
 	logger := s.logger.With(attr.SlogOrganizationID(ac.ActiveOrganizationID))
+	// A recipient ending their own grant checks no write scope, so a
+	// read-only organization is refused before the grant is looked up.
+	if err := authz.RequireWritable(ctx); err != nil {
+		return nil, err
+	}
 
 	id, err := uuid.Parse(payload.ID)
 	if err != nil {

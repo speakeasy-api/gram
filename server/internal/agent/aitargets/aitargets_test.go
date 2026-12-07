@@ -16,7 +16,7 @@ func TestDefaultsAreValid(t *testing.T) {
 	t.Parallel()
 
 	defaults := aitargets.Defaults(aivendors.CompiledSnapshot())
-	require.Len(t, defaults, 41)
+	require.Len(t, defaults, 42)
 	require.NoError(t, aitargets.Validate(aivendors.CompiledSnapshot(), defaults))
 }
 

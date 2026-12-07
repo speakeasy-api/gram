@@ -170,10 +170,39 @@ func (a *Reconcile) Do(ctx context.Context, args ReconcileArgs) (err error) {
 	// — see the WindowDays doc.
 	pgPhases := args.WindowDays == 0
 
-	// 1. Postgres reverse: clear any flags this exclusion previously set.
-	// Skipped if a prior attempt already advanced past it.
+	// 1. Load current state before touching any flag, so a failed lookup
+	// returns an error for Temporal to retry instead of reversing flags blind.
+	// Scoped by the project from args; applies use the row's own project_id so
+	// a bad project argument can never touch another tenant's findings.
+	ex, err := q.GetRiskExclusionForReconcile(ctx, repo.GetRiskExclusionForReconcileParams{
+		ID:        args.ExclusionID,
+		ProjectID: args.ProjectID,
+	})
+	exGone := errors.Is(err, pgx.ErrNoRows)
+	if err != nil && !exGone {
+		return fmt.Errorf("load exclusion: %w", err)
+	}
+	active := !exGone && !ex.Deleted && ex.Enabled
+
+	// 2. Postgres reverse: clear any flags this exclusion previously set.
+	// Skipped if a prior attempt already advanced past it. An active exact or
+	// regex exclusion only clears flags outside its current policy, rule and
+	// source scope: Postgres findings no longer store the matched text, so
+	// flags inside the scope could not be set again.
 	if pgPhases && !phaseDone(resume.Phase, phaseReverse) {
+		textFlags := active && (ex.MatchType == "exact" || ex.MatchType == "regex")
 		if err := a.batchLoop(ctx, phaseReverse, resume.Cursor, func(bctx context.Context, cursor uuid.UUID) ([]uuid.UUID, error) {
+			if textFlags {
+				return q.ReverseExclusionFlagsOutsideScopeBatch(bctx, repo.ReverseExclusionFlagsOutsideScopeBatchParams{
+					ExclusionID:  exclusionID,
+					ProjectID:    ex.ProjectID,
+					PolicyID:     ex.RiskPolicyID,
+					RuleIDFilter: ex.RuleIDFilter,
+					SourceFilter: ex.SourceFilter,
+					Cursor:       cursor,
+					BatchLimit:   reconcileBatchLimit,
+				})
+			}
 			return q.ReverseExclusionFlagsBatch(bctx, repo.ReverseExclusionFlagsBatchParams{
 				ExclusionID: exclusionID,
 				Cursor:      cursor,
@@ -184,23 +213,13 @@ func (a *Reconcile) Do(ctx context.Context, args ReconcileArgs) (err error) {
 		}
 	}
 
-	// 2. Load current state. Scoped by the project from args; applies use the
-	// row's own project_id so a bad project argument can never touch another
-	// tenant's findings. A hard-deleted row (project cascade — the API only
-	// soft-deletes) leaves no tenant scope for the ClickHouse reverse; those
-	// findings age out with the project's data.
-	ex, err := q.GetRiskExclusionForReconcile(ctx, repo.GetRiskExclusionForReconcileParams{
-		ID:        args.ExclusionID,
-		ProjectID: args.ProjectID,
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
+	// A hard-deleted row (project cascade, since the API only soft-deletes)
+	// leaves no tenant scope for the ClickHouse reverse; those findings age
+	// out with the project's data.
+	if exGone {
 		a.logger.WarnContext(ctx, "exclusion row gone; skipping clickhouse reverse", attr.SlogRiskExclusionID(args.ExclusionID.String()))
 		return nil
 	}
-	if err != nil {
-		return fmt.Errorf("load exclusion: %w", err)
-	}
-	active := !ex.Deleted && ex.Enabled
 
 	// 3. Postgres apply: flag findings matching the current predicate.
 	if pgPhases && active && !phaseDone(resume.Phase, phaseApply) {
@@ -317,18 +336,10 @@ func (a *Reconcile) pgApplyBatchFn(q *repo.Queries, ex repo.RiskExclusion, exclu
 
 	return func(bctx context.Context, cursor uuid.UUID) ([]uuid.UUID, error) {
 		switch ex.MatchType {
-		case "exact":
-			return q.ApplyExactExclusionBatch(bctx, repo.ApplyExactExclusionBatchParams{
-				ExclusionID: exclusionID, ProjectID: projectID, PolicyID: policyID,
-				MatchValue: matchValue, RuleIDFilter: ex.RuleIDFilter, SourceFilter: ex.SourceFilter,
-				Cursor: cursor, BatchLimit: reconcileBatchLimit,
-			})
-		case "regex":
-			return q.ApplyRegexExclusionBatch(bctx, repo.ApplyRegexExclusionBatchParams{
-				ExclusionID: exclusionID, ProjectID: projectID, PolicyID: policyID,
-				Pattern: matchValue, RuleIDFilter: ex.RuleIDFilter, SourceFilter: ex.SourceFilter,
-				Cursor: cursor, BatchLimit: reconcileBatchLimit,
-			})
+		case "exact", "regex":
+			// Postgres findings no longer store the matched text, so there is
+			// nothing to compare. The ClickHouse phases cover these.
+			return []uuid.UUID{}, nil
 		case "rule_id":
 			return q.ApplyRuleIDExclusionBatch(bctx, repo.ApplyRuleIDExclusionBatchParams{
 				ExclusionID: exclusionID, ProjectID: projectID, PolicyID: policyID,

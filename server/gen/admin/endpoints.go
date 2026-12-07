@@ -95,6 +95,11 @@ type Endpoints struct {
 	CreateRegistryEntry                        goa.Endpoint
 	SaveRegistryEntry                          goa.Endpoint
 	SetRegistryEntryPublished                  goa.Endpoint
+	ListAIProducts                             goa.Endpoint
+	GetAIProduct                               goa.Endpoint
+	ListCIMDClientCandidates                   goa.Endpoint
+	GetCIMDClientCandidate                     goa.Endpoint
+	DecideCIMDClientCandidate                  goa.Endpoint
 	ListOnboardingSteps                        goa.Endpoint
 	GetOnboardingStackOptions                  goa.Endpoint
 	GetOrganizationOnboardingStack             goa.Endpoint
@@ -129,6 +134,8 @@ type Endpoints struct {
 	GetSecretBackfills                         goa.Endpoint
 	RunMarketplaceTokenBackfill                goa.Endpoint
 	RunRunnerKeyOrganizationBackfill           goa.Endpoint
+	GetRiskResultsPlaintextCleanup             goa.Endpoint
+	RunRiskResultsPlaintextCleanup             goa.Endpoint
 	GetProjectRedeployPreview                  goa.Endpoint
 	RedeployProject                            goa.Endpoint
 	ListCustomDomains                          goa.Endpoint
@@ -163,6 +170,9 @@ type Endpoints struct {
 	RollbackOrganizationEncryption             goa.Endpoint
 	RunOrganizationEncryption                  goa.Endpoint
 	FinalizeOrganizationEncryption             goa.Endpoint
+	ListPluginRepositoryMigrations             goa.Endpoint
+	ApplyPluginRepositoryMigrations            goa.Endpoint
+	ReprovisionPluginRepository                goa.Endpoint
 }
 
 // UploadPlatformImageRequestData holds both the payload and the HTTP request
@@ -266,6 +276,11 @@ func NewEndpoints(s Service) *Endpoints {
 		CreateRegistryEntry:                        NewCreateRegistryEntryEndpoint(s, a.APIKeyAuth),
 		SaveRegistryEntry:                          NewSaveRegistryEntryEndpoint(s, a.APIKeyAuth),
 		SetRegistryEntryPublished:                  NewSetRegistryEntryPublishedEndpoint(s, a.APIKeyAuth),
+		ListAIProducts:                             NewListAIProductsEndpoint(s, a.APIKeyAuth),
+		GetAIProduct:                               NewGetAIProductEndpoint(s, a.APIKeyAuth),
+		ListCIMDClientCandidates:                   NewListCIMDClientCandidatesEndpoint(s, a.APIKeyAuth),
+		GetCIMDClientCandidate:                     NewGetCIMDClientCandidateEndpoint(s, a.APIKeyAuth),
+		DecideCIMDClientCandidate:                  NewDecideCIMDClientCandidateEndpoint(s, a.APIKeyAuth),
 		ListOnboardingSteps:                        NewListOnboardingStepsEndpoint(s, a.APIKeyAuth),
 		GetOnboardingStackOptions:                  NewGetOnboardingStackOptionsEndpoint(s, a.APIKeyAuth),
 		GetOrganizationOnboardingStack:             NewGetOrganizationOnboardingStackEndpoint(s, a.APIKeyAuth),
@@ -300,6 +315,8 @@ func NewEndpoints(s Service) *Endpoints {
 		GetSecretBackfills:                         NewGetSecretBackfillsEndpoint(s, a.APIKeyAuth),
 		RunMarketplaceTokenBackfill:                NewRunMarketplaceTokenBackfillEndpoint(s, a.APIKeyAuth),
 		RunRunnerKeyOrganizationBackfill:           NewRunRunnerKeyOrganizationBackfillEndpoint(s, a.APIKeyAuth),
+		GetRiskResultsPlaintextCleanup:             NewGetRiskResultsPlaintextCleanupEndpoint(s, a.APIKeyAuth),
+		RunRiskResultsPlaintextCleanup:             NewRunRiskResultsPlaintextCleanupEndpoint(s, a.APIKeyAuth),
 		GetProjectRedeployPreview:                  NewGetProjectRedeployPreviewEndpoint(s, a.APIKeyAuth),
 		RedeployProject:                            NewRedeployProjectEndpoint(s, a.APIKeyAuth),
 		ListCustomDomains:                          NewListCustomDomainsEndpoint(s, a.APIKeyAuth),
@@ -334,6 +351,9 @@ func NewEndpoints(s Service) *Endpoints {
 		RollbackOrganizationEncryption:             NewRollbackOrganizationEncryptionEndpoint(s, a.APIKeyAuth),
 		RunOrganizationEncryption:                  NewRunOrganizationEncryptionEndpoint(s, a.APIKeyAuth),
 		FinalizeOrganizationEncryption:             NewFinalizeOrganizationEncryptionEndpoint(s, a.APIKeyAuth),
+		ListPluginRepositoryMigrations:             NewListPluginRepositoryMigrationsEndpoint(s, a.APIKeyAuth),
+		ApplyPluginRepositoryMigrations:            NewApplyPluginRepositoryMigrationsEndpoint(s, a.APIKeyAuth),
+		ReprovisionPluginRepository:                NewReprovisionPluginRepositoryEndpoint(s, a.APIKeyAuth),
 	}
 }
 
@@ -417,6 +437,11 @@ func (e *Endpoints) Use(m func(goa.Endpoint) goa.Endpoint) {
 	e.CreateRegistryEntry = m(e.CreateRegistryEntry)
 	e.SaveRegistryEntry = m(e.SaveRegistryEntry)
 	e.SetRegistryEntryPublished = m(e.SetRegistryEntryPublished)
+	e.ListAIProducts = m(e.ListAIProducts)
+	e.GetAIProduct = m(e.GetAIProduct)
+	e.ListCIMDClientCandidates = m(e.ListCIMDClientCandidates)
+	e.GetCIMDClientCandidate = m(e.GetCIMDClientCandidate)
+	e.DecideCIMDClientCandidate = m(e.DecideCIMDClientCandidate)
 	e.ListOnboardingSteps = m(e.ListOnboardingSteps)
 	e.GetOnboardingStackOptions = m(e.GetOnboardingStackOptions)
 	e.GetOrganizationOnboardingStack = m(e.GetOrganizationOnboardingStack)
@@ -451,6 +476,8 @@ func (e *Endpoints) Use(m func(goa.Endpoint) goa.Endpoint) {
 	e.GetSecretBackfills = m(e.GetSecretBackfills)
 	e.RunMarketplaceTokenBackfill = m(e.RunMarketplaceTokenBackfill)
 	e.RunRunnerKeyOrganizationBackfill = m(e.RunRunnerKeyOrganizationBackfill)
+	e.GetRiskResultsPlaintextCleanup = m(e.GetRiskResultsPlaintextCleanup)
+	e.RunRiskResultsPlaintextCleanup = m(e.RunRiskResultsPlaintextCleanup)
 	e.GetProjectRedeployPreview = m(e.GetProjectRedeployPreview)
 	e.RedeployProject = m(e.RedeployProject)
 	e.ListCustomDomains = m(e.ListCustomDomains)
@@ -485,6 +512,9 @@ func (e *Endpoints) Use(m func(goa.Endpoint) goa.Endpoint) {
 	e.RollbackOrganizationEncryption = m(e.RollbackOrganizationEncryption)
 	e.RunOrganizationEncryption = m(e.RunOrganizationEncryption)
 	e.FinalizeOrganizationEncryption = m(e.FinalizeOrganizationEncryption)
+	e.ListPluginRepositoryMigrations = m(e.ListPluginRepositoryMigrations)
+	e.ApplyPluginRepositoryMigrations = m(e.ApplyPluginRepositoryMigrations)
+	e.ReprovisionPluginRepository = m(e.ReprovisionPluginRepository)
 }
 
 // NewLoginEndpoint returns an endpoint function that calls the method "login"
@@ -2242,6 +2272,121 @@ func NewSetRegistryEntryPublishedEndpoint(s Service, authAPIKeyFn security.AuthA
 	}
 }
 
+// NewListAIProductsEndpoint returns an endpoint function that calls the method
+// "listAIProducts" of service "admin".
+func NewListAIProductsEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*ListAIProductsPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.ListAIProducts(ctx, p)
+	}
+}
+
+// NewGetAIProductEndpoint returns an endpoint function that calls the method
+// "getAIProduct" of service "admin".
+func NewGetAIProductEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*GetAIProductPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.GetAIProduct(ctx, p)
+	}
+}
+
+// NewListCIMDClientCandidatesEndpoint returns an endpoint function that calls
+// the method "listCIMDClientCandidates" of service "admin".
+func NewListCIMDClientCandidatesEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*ListCIMDClientCandidatesPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.ListCIMDClientCandidates(ctx, p)
+	}
+}
+
+// NewGetCIMDClientCandidateEndpoint returns an endpoint function that calls
+// the method "getCIMDClientCandidate" of service "admin".
+func NewGetCIMDClientCandidateEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*GetCIMDClientCandidatePayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.GetCIMDClientCandidate(ctx, p)
+	}
+}
+
+// NewDecideCIMDClientCandidateEndpoint returns an endpoint function that calls
+// the method "decideCIMDClientCandidate" of service "admin".
+func NewDecideCIMDClientCandidateEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*DecideCIMDClientCandidatePayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.DecideCIMDClientCandidate(ctx, p)
+	}
+}
+
 // NewListOnboardingStepsEndpoint returns an endpoint function that calls the
 // method "listOnboardingSteps" of service "admin".
 func NewListOnboardingStepsEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
@@ -3023,6 +3168,52 @@ func NewRunRunnerKeyOrganizationBackfillEndpoint(s Service, authAPIKeyFn securit
 			return nil, err
 		}
 		return s.RunRunnerKeyOrganizationBackfill(ctx, p)
+	}
+}
+
+// NewGetRiskResultsPlaintextCleanupEndpoint returns an endpoint function that
+// calls the method "getRiskResultsPlaintextCleanup" of service "admin".
+func NewGetRiskResultsPlaintextCleanupEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*GetRiskResultsPlaintextCleanupPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.GetRiskResultsPlaintextCleanup(ctx, p)
+	}
+}
+
+// NewRunRiskResultsPlaintextCleanupEndpoint returns an endpoint function that
+// calls the method "runRiskResultsPlaintextCleanup" of service "admin".
+func NewRunRiskResultsPlaintextCleanupEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*RunRiskResultsPlaintextCleanupPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.RunRiskResultsPlaintextCleanup(ctx, p)
 	}
 }
 
@@ -3810,5 +4001,74 @@ func NewFinalizeOrganizationEncryptionEndpoint(s Service, authAPIKeyFn security.
 			return nil, err
 		}
 		return s.FinalizeOrganizationEncryption(ctx, p)
+	}
+}
+
+// NewListPluginRepositoryMigrationsEndpoint returns an endpoint function that
+// calls the method "listPluginRepositoryMigrations" of service "admin".
+func NewListPluginRepositoryMigrationsEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*ListPluginRepositoryMigrationsPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.ListPluginRepositoryMigrations(ctx, p)
+	}
+}
+
+// NewApplyPluginRepositoryMigrationsEndpoint returns an endpoint function that
+// calls the method "applyPluginRepositoryMigrations" of service "admin".
+func NewApplyPluginRepositoryMigrationsEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*ApplyPluginRepositoryMigrationsPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.ApplyPluginRepositoryMigrations(ctx, p)
+	}
+}
+
+// NewReprovisionPluginRepositoryEndpoint returns an endpoint function that
+// calls the method "reprovisionPluginRepository" of service "admin".
+func NewReprovisionPluginRepositoryEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*ReprovisionPluginRepositoryPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.ReprovisionPluginRepository(ctx, p)
 	}
 }

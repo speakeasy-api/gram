@@ -172,12 +172,12 @@ func (r Registry) DeriveScopeExclusions() map[Scope]Scope {
 }
 
 // DeriveScopeVisibility marks every declared permission user-visible, and
-// generated blocks and root internal.
+// generated blocks, demo-only permissions and root internal.
 func (r Registry) DeriveScopeVisibility() map[Scope]Visibility {
 	out := make(map[Scope]Visibility)
 	out[r.Root.Scope] = VisibilityInternal
 	for _, s := range r.Scopes() {
-		if s.Block {
+		if s.Block || s.Permission.Source == GrantSourceDemo {
 			out[s.Scope] = VisibilityInternal
 			continue
 		}

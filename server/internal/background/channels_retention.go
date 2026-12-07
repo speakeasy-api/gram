@@ -15,6 +15,7 @@ import (
 // channelsRetention is the hourly sweep's schedule and retry policy.
 var channelsRetention = hourlyCleanup{
 	name:               "channels-retention",
+	interval:           hourlyCleanupInterval,
 	activityTimeout:    10 * time.Minute,
 	maxAttempts:        3,
 	retryInterval:      time.Minute,

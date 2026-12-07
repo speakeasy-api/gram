@@ -77,8 +77,13 @@ func TestDashboardInspectOAuthClient(t *testing.T) {
 		stateID := loc.Query().Get("state")
 		require.NotEmpty(t, stateID)
 
+		cookies := w.Result().Cookies()
+		request := route(http.MethodGet, "/connect?state="+stateID, "")
+		for _, cookie := range cookies {
+			request.AddCookie(cookie)
+		}
 		w = httptest.NewRecorder()
-		require.NoError(t, ti.service.HandleConsent(w, route(http.MethodGet, "/connect?state="+stateID, "")))
+		require.NoError(t, ti.service.HandleConsent(w, request))
 		require.Equal(t, http.StatusOK, w.Code)
 		require.Contains(t, w.Body.String(), "Speakeasy Dashboard Inspect")
 
@@ -86,8 +91,12 @@ func TestDashboardInspectOAuthClient(t *testing.T) {
 		require.NoError(t, err)
 		require.False(t, stored.FirstParty, "the dashboard client uses OAuth consent, not the first-party connect shortcut")
 		form := url.Values{"state": {stateID}, "csrf_token": {stored.CSRFToken}, "action": {"approve"}}
+		request = route(http.MethodPost, "/connect", form.Encode())
+		for _, cookie := range cookies {
+			request.AddCookie(cookie)
+		}
 		w = httptest.NewRecorder()
-		require.NoError(t, ti.service.HandleConsent(w, route(http.MethodPost, "/connect", form.Encode())))
+		require.NoError(t, ti.service.HandleConsent(w, request))
 		require.Equal(t, http.StatusSeeOther, w.Code)
 		loc, err = url.Parse(w.Header().Get("Location"))
 		require.NoError(t, err)

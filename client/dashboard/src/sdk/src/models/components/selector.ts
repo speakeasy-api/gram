@@ -57,6 +57,7 @@ export const ResourceKind = {
   Inference: "inference",
   Agent: "agent",
   Workload: "workload",
+  DeviceAgent: "device_agent",
   McpAuthClient: "mcp_auth_client",
   Wildcard: "*",
 } as const;

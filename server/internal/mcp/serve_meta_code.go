@@ -132,7 +132,7 @@ func codeExecutionScope(ctx context.Context, gate *metaGateContext, id mcpjsonrp
 	if err != nil {
 		return codemode.Scope{}, fmt.Errorf("encode execution request ID: %w", err)
 	}
-	return codemode.Scope{Organization: gate.organizationID, Project: gate.projectID, OrganizationWide: gate.organizationGateway, Gateway: gate.metaServerID, Caller: []string{gate.userID, gate.externalUserID, gate.apiKeyID, credential}, Session: session, Request: raw}, nil
+	return codemode.Scope{Organization: gate.organizationID, Project: gate.projectID, OrganizationWide: gate.kind.derived(), Gateway: gate.metaServerID, Caller: []string{gate.userID, gate.externalUserID, gate.apiKeyID, credential}, Session: session, Request: raw}, nil
 }
 
 func (s *Service) executeMetaCode(ctx context.Context, logger *slog.Logger, endpoint *endpointrepo.McpEndpoint, server *metamcprepo.MetaMcpServer, gate *metaGateContext, members []metaMember, req *rawRequest, params toolsCallParams) (json.RawMessage, error) {
@@ -164,7 +164,7 @@ func (s *Service) executeMetaCode(ctx context.Context, logger *slog.Logger, endp
 		return nil, oops.E(oops.CodeInvalid, err, "invalid execution request ID")
 	}
 	refresh, _ := ctx.Value(metaCodeRefreshKey{}).(metaCodeGateRefresher)
-	backend, err := newMetaCodeBackend(ctx, s, gate, members, *endpoint, server.UserSessionIssuerID, params.Meta, refresh)
+	backend, err := newMetaCodeBackend(ctx, s, gate, members, params.Meta, refresh)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "code admission is unavailable").LogError(ctx, logger)
 	}

@@ -513,14 +513,6 @@
                       <span class="text-xs text-muted-foreground" data-validation-reason
                         >{{.ValidationReason}}</span
                       >
-                      {{end}} {{if $panel.ShowLapse}}
-                      <span class="text-xs text-muted-foreground" data-lapse-line
-                        >Lapses in
-                        <time datetime="{{.RefreshExpiresAt}}"
-                          >{{.RefreshExpiresIn}}</time
-                        >
-                        if unused.</span
-                      >
                       {{end}} {{if $panel.ShowAutoRefresh}}
                       <span class="text-xs text-muted-foreground" data-auto-refresh-line
                         >Auto refresh on.</span
@@ -579,12 +571,6 @@
                 />
                 <input type="hidden" name="client_id" value="{{.ClientID}}" />
                 {{if and $.Gateway $.Gateway.Focus}}<input type="hidden" name="server" value="{{$.Gateway.Focus.Slug}}" />{{end}}
-                <input
-                  type="hidden"
-                  name="auto_refresh"
-                  value="{{if $.AutoRefreshOn}}on{{else}}off{{end}}"
-                  data-auto-refresh-input
-                />
                 {{if or .Connected .Unroutable}} {{if .CanRefresh}}
                 <button
                   type="submit"
@@ -607,7 +593,6 @@
                 </button>
                 {{end}} {{if or (not .Connected) (and .Unavailable (not .UnavailableTunnel)) .IdentityReconnect .AttachmentReconnect .Rejected .Inactive}}
                 {{if .Chained}}
-                {{if $.AccountSwitch}}
                 {{/* Shown by the page script only when the check offers it. */}}
                 <button
                   type="submit"
@@ -619,7 +604,6 @@
                 >
                   Sign in with your company account
                 </button>
-                {{end}}
                 {{/* Every company sign-in card offers the same outlined action in every
                 state. The short label never overflows a narrow card; the page script
                 names the service when it fits. */}}
@@ -887,62 +871,10 @@
               <dd class="ml-0 text-muted-foreground text-sm">The code runtime is unavailable. Progressive discovery is available for this connection.</dd>
             </div>
             {{end}}
-            {{if .RemoteSessionCards}}
-            <div>
-              <dt class="text-eyebrow">Auto refresh</dt>
-              <dd class="mt-1 ml-0">
-                {{if .AutoRefreshPolicy.IsUserControlled}}
-                <select
-                  name="auto_refresh"
-                  form="auto-refresh-form"
-                  aria-label="Auto refresh"
-                  data-auto-refresh-select
-                  class="bg-card border px-2 py-1.5 font-mono text-sm"
-                >
-                  <option value="on" {{if .AutoRefreshOn}}selected{{end}}>
-                    On
-                  </option>
-                  <option value="off" {{if not .AutoRefreshOn}}selected{{end}}>
-                    Off
-                  </option>
-                </select>
-                {{else if .AutoRefreshPolicy.IsEnforced}}
-                <span class="text-sm" data-auto-refresh-managed
-                  >On · managed by your organization</span
-                >
-                {{else}}
-                <span
-                  class="text-sm text-muted-foreground"
-                  data-auto-refresh-managed
-                  >Off · managed by your organization</span
-                >
-                {{end}}
-                <p class="text-xs text-muted-foreground mt-1">
-                  Renews connections in the background so they don't expire from
-                  inactivity. When off, idle connections lapse and need
-                  reconnecting.
-                </p>
-              </dd>
-            </div>
-            {{end}}
           </dl>
         </details>
 
-        {{if .AutoRefreshPolicy.IsUserControlled}}
-        <form
-          method="POST"
-          action="{{.ConsentPath}}/remote-session"
-          id="auto-refresh-form"
-          class="sr-only"
-          {{if .AutoRefreshHasSessions}}data-auto-refresh-persist{{end}}
-        >
-          <input type="hidden" name="state" value="{{.State}}" />
-          <input type="hidden" name="csrf_token" value="{{.CSRFToken}}" />
-          <input type="hidden" name="action" value="set_auto_refresh" />
-          {{if and .Gateway .Gateway.Focus}}<input type="hidden" name="server" value="{{.Gateway.Focus.Slug}}" />{{end}}
-          <button type="submit" tabindex="-1" aria-hidden="true"></button>
-        </form>
-        {{end}} {{if .AutoClose}}
+        {{if .AutoClose}}
         <p class="text-sm text-muted-foreground px-6 py-6 sm:px-8">
           Connection complete. This tab will close automatically.
         </p>

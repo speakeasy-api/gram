@@ -157,12 +157,6 @@ WHERE id = @id
   AND deleted_at IS NULL
 RETURNING id;
 
--- name: SetOrganizationWhitelist :exec
-UPDATE organization_metadata
-SET whitelisted = @whitelisted,
-    updated_at = clock_timestamp()
-WHERE id = @organization_id;
-
 -- name: LockProjectForEMADeletion :one
 SELECT id FROM projects WHERE id = @project_id AND organization_id = @organization_id AND deleted IS FALSE FOR UPDATE;
 
@@ -181,4 +175,14 @@ WHERE organization_id = @organization_id
   AND deleted IS FALSE
   AND id <> @project_id
 LIMIT 1
+FOR SHARE;
+
+-- name: LockLiveProjectForWorkloadGrant :one
+-- FOR SHARE orders a device-agent token exchange against a concurrent project
+-- delete: the exchange waits for it, then sees the project gone.
+SELECT id
+FROM projects
+WHERE id = @project_id
+  AND organization_id = @organization_id
+  AND deleted IS FALSE
 FOR SHARE;

@@ -7,7 +7,13 @@ package oauthwire
 import (
 	"fmt"
 	"net/url"
+	"slices"
+	"strconv"
 	"strings"
+	"sync/atomic"
+
+	"golang.org/x/net/idna"
+	"golang.org/x/net/publicsuffix"
 )
 
 // OAuth identifiers as they appear in requests and authorization-server
@@ -72,6 +78,14 @@ const (
 	// TokenTypeIDToken identifies an OpenID Connect ID token as an RFC 8693
 	// subject or issued token (RFC 8693 §3).
 	TokenTypeIDToken = "urn:ietf:params:oauth:token-type:id_token" //nolint:gosec // standardized public token type identifier, not a credential
+
+	// TokenTypeJWT identifies a JSON Web Token as an RFC 8693 subject or
+	// issued token (RFC 8693 §3).
+	TokenTypeJWT = "urn:ietf:params:oauth:token-type:jwt" //nolint:gosec // standardized public token type identifier, not a credential
+
+	// TokenTypeAccessToken identifies an OAuth 2.0 access token as an RFC 8693
+	// subject or issued token (RFC 8693 §3).
+	TokenTypeAccessToken = "urn:ietf:params:oauth:token-type:access_token" //nolint:gosec // standardized public token type identifier, not a credential
 
 	// TokenTypeIDJAG identifies an identity assertion JWT authorization grant
 	// (draft-ietf-oauth-identity-assertion-authz-grant §3).
@@ -207,7 +221,12 @@ func IsOIDCReservedScope(scope string) bool {
 type Error struct {
 	Code        string
 	Description string
+
+	redirectHostDenied bool
 }
+
+// IsRedirectHostDenied distinguishes issuer policy from invalid client metadata.
+func (e *Error) IsRedirectHostDenied() bool { return e.redirectHostDenied }
 
 func (e *Error) Error() string { return e.Code + ": " + e.Description }
 
@@ -228,13 +247,16 @@ func (e *Error) Error() string { return e.Code + ": " + e.Description }
 func ValidateRedirectURI(raw string) error {
 	parsed, err := url.Parse(raw)
 	if err != nil || parsed.Scheme == "" {
-		return &Error{Code: "invalid_redirect_uri", Description: "redirect_uri must be an absolute URL"}
+		return &Error{redirectHostDenied: false, Code: "invalid_redirect_uri", Description: "redirect_uri must be an absolute URL"}
 	}
 	scheme := strings.ToLower(parsed.Scheme)
 	switch scheme {
 	case "https":
 		if parsed.Host == "" {
-			return &Error{Code: "invalid_redirect_uri", Description: "redirect_uri must include a host"}
+			return &Error{redirectHostDenied: false, Code: "invalid_redirect_uri", Description: "redirect_uri must include a host"}
+		}
+		if IsCaptureHost(parsed.Hostname()) {
+			return &Error{Code: "invalid_redirect_uri", Description: "redirect_uri host is not permitted", redirectHostDenied: false}
 		}
 		return nil
 	case "http":
@@ -245,7 +267,7 @@ func ValidateRedirectURI(raw string) error {
 		case "127.0.0.1", "::1", "localhost":
 			return nil
 		default:
-			return &Error{Code: "invalid_redirect_uri", Description: "http redirect_uri is only allowed for loopback hosts (127.0.0.1, ::1, localhost)"}
+			return &Error{redirectHostDenied: false, Code: "invalid_redirect_uri", Description: "http redirect_uri is only allowed for loopback hosts (127.0.0.1, ::1, localhost)"}
 		}
 	default:
 		// Native-app custom scheme. Only the well-known dangerous schemes
@@ -255,10 +277,175 @@ func ValidateRedirectURI(raw string) error {
 		// rather than folded into an unrelated change.
 		switch scheme {
 		case "javascript", "data", "vbscript", "file", "blob", "view-source":
-			return &Error{Code: "invalid_redirect_uri", Description: fmt.Sprintf("redirect_uri scheme %q is not permitted", scheme)}
+			return &Error{redirectHostDenied: false, Code: "invalid_redirect_uri", Description: fmt.Sprintf("redirect_uri scheme %q is not permitted", scheme)}
 		}
 		return nil
 	}
+}
+
+// captureHostSuffixes are public request-capture services. Their only use as
+// an OAuth redirect_uri is to collect another person's authorization code, so
+// a client may not register one or be sent to one.
+var captureHostSuffixes = []string{
+	"webhook.site",
+	"oastify.com",
+	"burpcollaborator.net",
+	"interact.sh",
+	"oast.fun",
+	"oast.live",
+	"oast.me",
+	"oast.online",
+	"oast.pro",
+	"oast.site",
+	"pipedream.net",
+	"requestbin.com",
+	"requestbin.net",
+	"requestcatcher.com",
+}
+
+// extraCaptureHosts holds the host suffixes SetExtraCaptureHosts adds to
+// captureHostSuffixes. It is set once at startup and read on every check.
+var extraCaptureHosts atomic.Pointer[[]string]
+
+// SetExtraCaptureHosts replaces the hosts added to the built-in capture host
+// list and returns them normalized. An invalid entry changes nothing.
+func SetExtraCaptureHosts(hosts []string) ([]string, error) {
+	normalized := make([]string, 0, len(hosts))
+	for _, raw := range hosts {
+		if strings.TrimSpace(raw) == "" {
+			continue
+		}
+		host, err := normalizeCaptureHost(raw)
+		if err != nil {
+			return nil, err
+		}
+		normalized = append(normalized, host)
+	}
+
+	if len(normalized) == 0 {
+		extraCaptureHosts.Store(nil)
+		return nil, nil
+	}
+	stored := slices.Clone(normalized)
+	extraCaptureHosts.Store(&stored)
+	return normalized, nil
+}
+
+// normalizeCaptureHost accepts a hostname already in the form IsCaptureHost
+// compares against: lowercase, no wildcard or trailing dot. The registration
+// profile refuses any input that lookup mapping would rewrite, enforces DNS
+// label and name lengths, and refuses empty labels and non-LDH characters, so
+// a configured entry cannot canonicalize differently from the host it names.
+func normalizeCaptureHost(raw string) (string, error) {
+	ascii, err := idna.Registration.ToASCII(strings.TrimSpace(raw))
+	if err != nil {
+		return "", fmt.Errorf("capture host %q must be a lowercase hostname, without a scheme, path, port or wildcard: %w", raw, err)
+	}
+	labels := strings.Split(ascii, ".")
+	if len(labels) < 2 {
+		return "", fmt.Errorf("capture host %q must contain a dot", raw)
+	}
+	// A URL parser reads a host whose last label is a number as an IPv4
+	// literal (WHATWG "ends in a number": decimal, or hex with a 0x prefix).
+	// Suffix matching would mangle it.
+	if last := labels[len(labels)-1]; strings.Trim(last, "0123456789") == "" ||
+		(strings.HasPrefix(last, "0x") && strings.Trim(last[2:], "0123456789abcdef") == "") {
+		return "", fmt.Errorf("capture host %q is an IP address, not a hostname", raw)
+	}
+	if suffix, icann := publicsuffix.PublicSuffix(ascii); icann && suffix == ascii {
+		return "", fmt.Errorf("capture host %q is a public suffix", raw)
+	}
+	return ascii, nil
+}
+
+// browserHostProfile maps a host the way a WHATWG URL parser does before it
+// resolves it: UTS #46 non-transitional mapping without the STD3 character
+// rules or hyphen checks. idna.Lookup enforces STD3, so it fails on hosts a
+// browser still resolves, such as one with an underscore label, and the raw
+// spelling would then miss a configured IDN or a lookalike of a listed host.
+var browserHostProfile = idna.New(
+	idna.MapForLookup(),
+	idna.BidiRule(),
+	idna.CheckJoiners(true),
+	idna.CheckHyphens(false),
+	idna.StrictDomainName(false),
+	idna.Transitional(false),
+)
+
+// IsCaptureHost reports whether host is, or is a subdomain of, a public
+// request-capture service: one on the built-in list or one added by
+// SetExtraCaptureHosts. The host is first mapped to the ASCII form a
+// browser resolves (UTS #46 lookup mapping: width folding, case folding,
+// ideographic full stops), so a lookalike spelling of a listed host is
+// classified the same as the host it reaches.
+func IsCaptureHost(host string) bool {
+	if ascii, err := browserHostProfile.ToASCII(host); err == nil {
+		host = ascii
+	}
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	if hasCaptureHostSuffix(host, captureHostSuffixes) {
+		return true
+	}
+	if extra := extraCaptureHosts.Load(); extra != nil {
+		return hasCaptureHostSuffix(host, *extra)
+	}
+	return false
+}
+
+func hasCaptureHostSuffix(host string, suffixes []string) bool {
+	for _, suffix := range suffixes {
+		if host == suffix || strings.HasSuffix(host, "."+suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsCaptureRedirectURI reports whether raw is an http or https redirect URI
+// whose host is a public request-capture service. It applies only the capture-host rule, so it
+// can recheck a stored redirect URI without refusing one that predates other
+// ValidateRedirectURI rules.
+func IsCaptureRedirectURI(raw string) bool {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	// A native-app custom scheme goes to the app's handler, not to the host in
+	// its authority, so only http and https callbacks can reach a capture host.
+	switch strings.ToLower(parsed.Scheme) {
+	case "http", "https":
+		return IsCaptureHost(parsed.Hostname())
+	default:
+		return false
+	}
+}
+
+// ParseLoopbackHTTPURL parses raw and verifies it is an absolute HTTP or HTTPS
+// URL targeting a loopback host (127.0.0.1, ::1, or localhost), with no
+// userinfo, fragment, or opaque form, and a valid port when specified.
+func ParseLoopbackHTTPURL(raw string) (*url.URL, error) {
+	uri, err := url.Parse(raw)
+	if err != nil {
+		return nil, fmt.Errorf("parse callback url: %w", err)
+	}
+	if uri.User != nil || uri.Fragment != "" || uri.Opaque != "" {
+		return nil, fmt.Errorf("callback url must not include credentials, fragments, or opaque parts")
+	}
+	if uri.Scheme != "http" && uri.Scheme != "https" {
+		return nil, fmt.Errorf("callback url scheme must be http or https")
+	}
+	switch strings.ToLower(uri.Hostname()) {
+	case "127.0.0.1", "::1", "localhost":
+	default:
+		return nil, fmt.Errorf("callback url host must be 127.0.0.1, ::1, or localhost")
+	}
+	if rawPort := uri.Port(); rawPort != "" {
+		port, err := strconv.Atoi(rawPort)
+		if err != nil || port < 1 || port > 65535 {
+			return nil, fmt.Errorf("callback url port must be between 1 and 65535")
+		}
+	}
+	return uri, nil
 }
 
 // MayAutoRedirectBeforeAuthentication permits automatic error callbacks only
@@ -267,19 +454,8 @@ func ValidateRedirectURI(raw string) error {
 // Callers must first resolve the client and match its registered redirect URIs;
 // this predicate does not relax registration matching or port restrictions.
 func MayAutoRedirectBeforeAuthentication(raw string) bool {
-	uri, err := url.Parse(raw)
-	if err != nil || uri.User != nil || uri.Fragment != "" || uri.Opaque != "" {
-		return false
-	}
-	if uri.Scheme != "http" && uri.Scheme != "https" {
-		return false
-	}
-	switch strings.ToLower(uri.Hostname()) {
-	case "127.0.0.1", "::1", "localhost":
-		return true
-	default:
-		return false
-	}
+	_, err := ParseLoopbackHTTPURL(raw)
+	return err == nil
 }
 
 // ResourceIndicatorsFrom extracts every RFC 8707 `resource` parameter from a
@@ -326,7 +502,7 @@ func ValidateResourceIndicators(resources []string, canonical string) error {
 			// leg this description is carried in a redirect the client renders.
 			// The expected value is already public in the protected-resource
 			// metadata.
-			return &Error{Code: "invalid_target", Description: fmt.Sprintf("resource does not identify this MCP server (expected %q)", canonical)}
+			return &Error{redirectHostDenied: false, Code: "invalid_target", Description: fmt.Sprintf("resource does not identify this MCP server (expected %q)", canonical)}
 		}
 	}
 	return nil

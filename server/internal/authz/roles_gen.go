@@ -10,3 +10,13 @@ const (
 	SystemRoleMember = "member"
 	WildcardResource = "*"
 )
+
+// The names of the API key presets: the grants a new key starts from. Each is
+// a chosen baseline for keys with that legacy transport scope, not a copy of
+// everything the transport scope reaches; definitions.go says what each
+// preset leaves out.
+const (
+	APIKeyPresetConsumer = "consumer"
+	APIKeyPresetProducer = "producer"
+	APIKeyPresetHooks    = "hooks"
+)

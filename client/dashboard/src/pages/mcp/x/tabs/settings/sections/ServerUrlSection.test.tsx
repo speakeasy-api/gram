@@ -159,13 +159,18 @@ function confirmWithServerName(buttonName: string) {
   fireEvent.click(screen.getByRole("button", { name: buttonName }));
 }
 
-function renderSection(mcpServer: McpServer, endpoints: McpEndpoint[]) {
+function renderSection(
+  mcpServer: McpServer,
+  endpoints: McpEndpoint[],
+  endpointsFailed = false,
+) {
   render(
     <TooltipProvider>
       <ServerUrlSection
         backend={{ mcpServerId: mcpServer.id }}
         endpoints={endpoints}
         isLoadingEndpoints={false}
+        endpointsFailed={endpointsFailed}
         mcpServer={mcpServer}
       />
     </TooltipProvider>,
@@ -295,6 +300,18 @@ describe("ServerUrlSection", () => {
     fireEvent.click(platformRemove!);
     expect(deleteEndpoint).not.toHaveBeenCalled();
     expect(screen.getByText("Remove this server's only address?")).toBeTruthy();
+  });
+
+  it("says the addresses could not be loaded instead of offering to add one", () => {
+    renderSection(server({ toolsetId: "toolset-1" }), [], true);
+
+    expect(
+      screen.getByText(
+        "This server's addresses could not be loaded. You may not have access to view them.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("No hosted address")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
   });
 
   it("keeps add and remove for other servers", () => {

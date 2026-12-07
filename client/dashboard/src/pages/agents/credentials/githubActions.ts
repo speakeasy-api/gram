@@ -141,7 +141,7 @@ export const WORKFLOW_AGENT_OPTIONS: {
 export const ACTION_DEFAULT_CONTROL_PLANE = "https://ai.speakeasy.com";
 
 /** What the device agent needs from the agent, beyond its MCP servers. */
-export const DEVICE_AGENT_SYNC_SCOPE = "org:device_agent_sync";
+export const DEVICE_AGENT_SYNC_SCOPE = "device_agent:sync";
 
 /**
  * The grants a job's device agent needs: polling for the agent's plugins
@@ -158,7 +158,7 @@ export function githubActionsAgentGrants(
     {
       effect: "allow",
       scope: DEVICE_AGENT_SYNC_SCOPE,
-      selector: { resourceKind: "org", resourceId: "*" },
+      selector: { resourceKind: "device_agent", resourceId: "*" },
     },
     hooksIngestPolicyGrant(organizationId, projectId),
   ];

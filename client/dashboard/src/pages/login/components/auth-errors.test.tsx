@@ -54,6 +54,10 @@ describe("SigninErrorNotice", () => {
       "transfer_temporary_error",
       "We couldn't complete sign-in right now. Please try again.",
     ],
+    [
+      "pending_invitation",
+      "You have a pending invitation to a Speakeasy organization. Accept it from your invitation email, then sign in again.",
+    ],
   ])("explains the sign-in failure %s", (code, message) => {
     const params = new URLSearchParams({
       signin_error: code,

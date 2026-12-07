@@ -1,4 +1,5 @@
 import type { AiScanTarget } from "@gram/client/models/components/aiscantarget.js";
+import { isDecisionOnly } from "@/components/shadow-ai/access";
 import { TARGET_CATEGORIES } from "@/pages/device-agent/ai-scan-target-draft";
 
 /**
@@ -11,8 +12,9 @@ import { TARGET_CATEGORIES } from "@/pages/device-agent/ai-scan-target-draft";
 export function shadowAITargetsInsightsContext(data: {
   targets: AiScanTarget[];
 }): string {
-  const builtIn = data.targets.filter((target) => target.origin === "default");
-  const custom = data.targets.filter((target) => target.origin !== "default");
+  const scanned = data.targets.filter((target) => !isDecisionOnly(target));
+  const builtIn = scanned.filter((target) => target.origin === "default");
+  const custom = scanned.filter((target) => target.origin !== "default");
   const byKind = (targets: AiScanTarget[]) =>
     TARGET_CATEGORIES.map(
       (category) =>

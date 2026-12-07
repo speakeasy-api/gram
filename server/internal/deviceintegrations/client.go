@@ -1,7 +1,6 @@
 package deviceintegrations
 
 import (
-	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -16,6 +15,10 @@ import (
 // syncErrorMaxLen truncates stored provider errors: last_poll_error and the
 // testConnection message are dashboard surfaces, not log sinks.
 const syncErrorMaxLen = 500
+
+// providerMaxRedirects caps redirects on one provider request. Device
+// management APIs answer directly; a short chain covers a moved instance.
+const providerMaxRedirects = 3
 
 // boundedProviderClient is the SSRF-hardened guardian client with a
 // redirect cap layered on: a hostile vendor must not chase arbitrary
@@ -46,13 +49,7 @@ func boundedProviderClient(policy *guardian.Policy) *guardian.HTTPClient {
 		},
 		ErrorHandler: nil,
 		PrepareRetry: nil,
-	}))
-	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		if len(via) >= 3 {
-			return fmt.Errorf("stopped after 3 redirects")
-		}
-		return nil
-	}
+	}), guardian.WithCheckRedirect(policy.HTTPSRedirectPolicy(providerMaxRedirects)))
 	return client
 }
 

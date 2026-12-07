@@ -15,12 +15,9 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
-	"goa.design/goa/v3/security"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/consentpage"
-	"github.com/speakeasy-api/gram/server/internal/constants"
-	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/customdomains"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -79,18 +76,15 @@ func (s *Service) ServeOrganizationGatewayPage(w http.ResponseWriter, r *http.Re
 		return s.serveNotFoundPage(w, organizationSlug)
 	}
 
-	sessionToken, _ := contextvalues.GetSessionTokenFromContext(ctx)
-	ctx, _ = s.auth.Authorize(ctx, sessionToken, &security.APIKeyScheme{
-		Name:           constants.SessionSecurityScheme,
-		Scopes:         []string{},
-		RequiredScopes: []string{},
-	})
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	if !ok || authCtx == nil || authCtx.UserID == "" {
+	ctx, authCtx, err := s.authorizeSession(ctx)
+	if err != nil {
+		return err
+	}
+	if authCtx == nil {
 		if s.serverURL == nil {
 			return s.serveNotFoundPage(w, organizationSlug)
 		}
-		http.Redirect(w, r, s.loginRedirectURL(r), http.StatusFound)
+		http.Redirect(w, r, s.loginRedirectURL(r, r.URL.Path), http.StatusFound)
 		return nil
 	}
 

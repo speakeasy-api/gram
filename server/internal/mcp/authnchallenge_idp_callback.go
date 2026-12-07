@@ -26,12 +26,14 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/networkingress"
 	"github.com/speakeasy-api/gram/server/internal/oautherr"
 	"github.com/speakeasy-api/gram/server/internal/oauthui"
+	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/requestorigin"
 	"github.com/speakeasy-api/gram/server/internal/signins"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/userblock"
+	usersessions_repo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
 
 // HandleIDPCallback is the GET endpoint the IDP redirects back to after the
@@ -79,6 +81,10 @@ func (s *Service) HandleIDPCallback(w http.ResponseWriter, r *http.Request) (ret
 		defer func() { retErr = s.firstPartyBrowserError(retErr) }()
 	}
 
+	if managedRestartAtConsent(challengeState) {
+		return invalidManagedRestartBrowser()
+	}
+
 	if challengeState.Subject != nil || challengeState.AuthorizerUserID != "" {
 		// Resolved identities cannot be replaced, even in malformed legacy state.
 		// Consume the invalid callback key before rejecting it.
@@ -98,7 +104,7 @@ func (s *Service) HandleIDPCallback(w http.ResponseWriter, r *http.Request) (ret
 	if mcpSlug == "" {
 		// Corrupted in-flight state (a code/data integrity failure), terminal
 		// for the flow.
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageIDPCallback)
+		s.metrics.RecordOAuthFlowFailed(ctx, challengeState.oauthFlow(mcpSlug), mcpmetrics.OAuthFlowStageIDPCallback)
 		return oops.E(oops.CodeBadRequest, nil, "mcp slug is missing from authn challenge state").LogError(ctx, logger)
 	}
 	if routeMcpSlug != "" && routeMcpSlug != mcpSlug {
@@ -122,7 +128,7 @@ func (s *Service) HandleIDPCallback(w http.ResponseWriter, r *http.Request) (ret
 	if err != nil {
 		// The endpoint backing an in-flight challenge could not be re-resolved
 		// (e.g. toolset removed mid-flow) — a config-class terminal failure.
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageIDPCallback)
+		s.metrics.RecordOAuthFlowFailed(ctx, challengeState.oauthFlow(mcpSlug), mcpmetrics.OAuthFlowStageIDPCallback)
 		if errors.Is(err, errToolsetEndpointMismatch) {
 			return fmt.Errorf("validate sign-in callback: %w", oops.WithBrowserReason(oops.E(oops.CodeBadRequest, err, "authn challenge endpoint does not match the endpoint that started the flow").LogWarn(ctx, logger), oauthui.ReasonInvalidLink))
 		}
@@ -136,7 +142,7 @@ func (s *Service) HandleIDPCallback(w http.ResponseWriter, r *http.Request) (ret
 			s.metrics.RecordOAuthAuthorityUnavailable(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageIDPCallback)
 			return oops.E(oops.CodeUnavailable, err, "private OAuth authority lookup is unavailable").LogError(ctx, logger)
 		}
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageIDPCallback)
+		s.metrics.RecordOAuthFlowFailed(ctx, challengeState.oauthFlow(mcpSlug), mcpmetrics.OAuthFlowStageIDPCallback)
 		return fmt.Errorf("validate sign-in callback: %w", oops.WithBrowserReason(oops.E(oops.CodeBadRequest, err, "authn challenge endpoint authority changed while the flow was in progress").LogWarn(ctx, logger), oauthui.ReasonInvalidLink))
 	}
 	s.recordPrivateOAuthAuthority(ctx, challengeState.Endpoint.Authority, authorityStarted, nil)
@@ -146,6 +152,16 @@ func (s *Service) HandleIDPCallback(w http.ResponseWriter, r *http.Request) (ret
 	// prevent the initiating browser from completing its login (including retries).
 	if federation := challengeState.Federation; federation != nil && federation.StartPhase == "ready" {
 		if err := validateChallengeBrowser(r, challengeState, true); err != nil {
+			// An unbound request must neither consume state nor redirect to a
+			// destination the issuer no longer permits. The authority check
+			// above reads the database, so the policy is read live here.
+			allowed, err := currentChallengeRedirectAllowed(ctx, usersessions_repo.New(s.db), endpoint, challengeState)
+			if err != nil {
+				return oops.E(oops.CodeUnavailable, err, "read issuer redirect policy").LogError(ctx, logger)
+			}
+			if !allowed {
+				return redirectHostCallbackError(ctx, logger)
+			}
 			s.connections.Step(ctx, challengeState.connectionAttempt(s.aiCatalog.SnapshotFor(ctx), endpoint), mcpconnectionattempts.StepInboundSignIn, mcpconnectionattempts.CodeSessionChanged, mcpconnectionattempts.FromRequest(r))
 			return s.finishFederatedFailure(w, r, endpoint, challengeState, mcpmetrics.OAuthFlowStageIDPCallback, oops.CodeUnauthorized, remotesessions.ErrFederatedIdentity, "Login browser binding is invalid. Restart login", false)
 		}
@@ -202,6 +218,12 @@ func (s *Service) HandleIDPCallback(w http.ResponseWriter, r *http.Request) (ret
 	// at the resolved endpoint's canonical slug for the flow-metric dimension.
 	mcpSlug = endpoint.Slug
 
+	if challengeRedirectHostDenied(endpoint, challengeState) {
+		s.metrics.RecordOAuthFlowFailed(ctx, challengeState.oauthFlow(mcpSlug), mcpmetrics.OAuthFlowStageIDPCallback)
+		t.Refuse(ctx, mcpconnectionattempts.CodeRedirectHostDenied)
+		return redirectHostCallbackError(ctx, logger)
+	}
+
 	// This handler is registered at a global URL and so has no
 	// customdomains.Context of its own; every URL it emits hangs off the
 	// mint-time origin instead. Both responses it can produce — the forwarded
@@ -209,7 +231,24 @@ func (s *Service) HandleIDPCallback(w http.ResponseWriter, r *http.Request) (ret
 	// sees the same origin whichever way the flow goes.
 	baseURL := challengeState.mintOriginOr(s.serverURL.String())
 
+	checkErrorRedirect := func() error {
+		allowed, err := currentChallengeRedirectAllowed(ctx, usersessions_repo.New(s.db), endpoint, challengeState)
+		if err != nil {
+			s.metrics.RecordOAuthFlowFailed(ctx, challengeState.oauthFlow(mcpSlug), mcpmetrics.OAuthFlowStageIDPCallback)
+			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
+			return oops.E(oops.CodeUnavailable, err, "read issuer redirect policy").LogError(ctx, logger)
+		}
+		if !allowed {
+			s.metrics.RecordOAuthFlowFailed(ctx, challengeState.oauthFlow(mcpSlug), mcpmetrics.OAuthFlowStageIDPCallback)
+			t.Refuse(ctx, mcpconnectionattempts.CodeRedirectHostDenied)
+			return redirectHostCallbackError(ctx, logger)
+		}
+		return nil
+	}
 	finishFederation := func(what mcpconnectionattempts.Code, code oops.Code, cause error, message string, declined bool) error {
+		if err := checkErrorRedirect(); err != nil {
+			return err
+		}
 		t.Refuse(ctx, what)
 		return s.finishFederatedFailure(w, r, endpoint, challengeState, mcpmetrics.OAuthFlowStageIDPCallback, code, cause, message, declined)
 	}
@@ -294,14 +333,14 @@ func (s *Service) HandleIDPCallback(w http.ResponseWriter, r *http.Request) (ret
 		if challengeState.FirstParty {
 			if idpErr == "access_denied" {
 				t.Refuse(ctx, mcpconnectionattempts.CodeProviderDenied)
-				s.metrics.RecordOAuthFlowDeclined(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageIDPCallback)
+				s.metrics.RecordOAuthFlowDeclined(ctx, challengeState.oauthFlow(mcpSlug), mcpmetrics.OAuthFlowStageIDPCallback)
 				logger.InfoContext(ctx, "oauth flow declined at idp", attr.SlogOAuthError(idpErr), attr.SlogOAuthErrorDescription(errDescription))
 				return fmt.Errorf("validate sign-in callback: %w", oops.WithBrowserReason(oops.E(oops.CodeForbidden, nil, "login was declined").LogWarn(ctx, logger), oauthui.ReasonCanceled))
 			}
 			label := oautherr.RegisteredCodeLabel(idpErr)
 			failure := firstPartyIDPFailureOf(label)
 			t.Refuse(ctx, failure.what, mcpconnectionattempts.Detail(label))
-			s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageIDPCallback)
+			s.metrics.RecordOAuthFlowFailed(ctx, challengeState.oauthFlow(mcpSlug), mcpmetrics.OAuthFlowStageIDPCallback)
 			logger.InfoContext(ctx, "oauth flow failed at idp callback", attr.SlogOAuthError(idpErr), attr.SlogOAuthErrorDescription(errDescription))
 			refusal := oops.E(failure.code, nil, "sign-in provider returned an error: %s", label)
 			if failure.code == oops.CodeUnexpected {
@@ -313,9 +352,12 @@ func (s *Service) HandleIDPCallback(w http.ResponseWriter, r *http.Request) (ret
 		}
 		issuer, err := s.issuerURL(endpoint, baseURL)
 		if err != nil {
-			s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageIDPCallback)
+			s.metrics.RecordOAuthFlowFailed(ctx, challengeState.oauthFlow(mcpSlug), mcpmetrics.OAuthFlowStageIDPCallback)
 			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 			return oops.E(oops.CodeUnexpected, err, "build authorization response issuer").LogError(ctx, logger)
+		}
+		if err := checkErrorRedirect(); err != nil {
+			return err
 		}
 		clientRedirect, err := buildClientRedirect(clientRedirectParams{
 			RedirectURI:      challengeState.RedirectURI,
@@ -329,7 +371,7 @@ func (s *Service) HandleIDPCallback(w http.ResponseWriter, r *http.Request) (ret
 			// Recorded as failed even for access_denied: the IDP error never
 			// reached the client, so this flow ended on a fault. Exactly one
 			// terminal outcome is counted per started flow either way.
-			s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageIDPCallback)
+			s.metrics.RecordOAuthFlowFailed(ctx, challengeState.oauthFlow(mcpSlug), mcpmetrics.OAuthFlowStageIDPCallback)
 			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 			return oops.E(oops.CodeUnexpected, err, "build client redirect").LogError(ctx, logger)
 		}
@@ -339,11 +381,11 @@ func (s *Service) HandleIDPCallback(w http.ResponseWriter, r *http.Request) (ret
 		// accordingly before bouncing the error back to the client.
 		if idpErr == "access_denied" {
 			t.Refuse(ctx, mcpconnectionattempts.CodeProviderDenied)
-			s.metrics.RecordOAuthFlowDeclined(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageIDPCallback)
+			s.metrics.RecordOAuthFlowDeclined(ctx, challengeState.oauthFlow(mcpSlug), mcpmetrics.OAuthFlowStageIDPCallback)
 			logger.InfoContext(ctx, "oauth flow declined at idp", attr.SlogOAuthError(idpErr), attr.SlogOAuthErrorDescription(errDescription))
 		} else {
 			t.Refuse(ctx, mcpconnectionattempts.CodeSignInProviderError, mcpconnectionattempts.Detail(oautherr.RegisteredCodeLabel(idpErr)))
-			s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageIDPCallback)
+			s.metrics.RecordOAuthFlowFailed(ctx, challengeState.oauthFlow(mcpSlug), mcpmetrics.OAuthFlowStageIDPCallback)
 			logger.InfoContext(ctx, "oauth flow failed at idp callback", attr.SlogOAuthError(idpErr), attr.SlogOAuthErrorDescription(errDescription))
 		}
 		http.Redirect(w, r, clientRedirect, http.StatusFound)
@@ -357,7 +399,7 @@ func (s *Service) HandleIDPCallback(w http.ResponseWriter, r *http.Request) (ret
 		}
 		// IDP returned neither code nor error — a broken IDP redirect.
 		t.Refuse(ctx, mcpconnectionattempts.CodeSignInProviderError, mcpconnectionattempts.Detail("no_code"))
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageIDPCallback)
+		s.metrics.RecordOAuthFlowFailed(ctx, challengeState.oauthFlow(mcpSlug), mcpmetrics.OAuthFlowStageIDPCallback)
 		return oops.E(oops.CodeBadRequest, nil, "code is required").LogError(ctx, logger)
 	}
 
@@ -406,7 +448,7 @@ func (s *Service) HandleIDPCallback(w http.ResponseWriter, r *http.Request) (ret
 		authenticatedAt := time.Now()
 		idpUser, err := s.identityResolver.ExchangeCodeForTokens(ctx, code)
 		if err != nil {
-			s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageIDPCallback)
+			s.metrics.RecordOAuthFlowFailed(ctx, challengeState.oauthFlow(mcpSlug), mcpmetrics.OAuthFlowStageIDPCallback)
 			if !errors.Is(err, identity.ErrCodeRejected) {
 				t.Refuse(ctx, mcpconnectionattempts.CodeIDPUnavailable, mcpconnectionattempts.Detail("code_exchange"))
 				return oops.E(oops.CodeUnavailable, err, "failed to exchange IDP code").LogError(ctx, logger)
@@ -417,12 +459,12 @@ func (s *Service) HandleIDPCallback(w http.ResponseWriter, r *http.Request) (ret
 		login, err := s.identityResolver.CompleteIDPLogin(ctx, idpUser, identity.IDPLoginOptions{SkipMembershipSync: false, Attribution: nil})
 		if errors.Is(err, identity.ErrUserBlocked) {
 			userblock.LogRefusal(ctx, logger, "mcp_login", idpUser.Sub)
-			s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageIDPCallback)
+			s.metrics.RecordOAuthFlowFailed(ctx, challengeState.oauthFlow(mcpSlug), mcpmetrics.OAuthFlowStageIDPCallback)
 			t.Refuse(ctx, mcpconnectionattempts.CodeSignInProviderError, mcpconnectionattempts.Detail("code_rejected"))
 			return oops.E(oops.CodeBadRequest, nil, "failed to exchange IDP code")
 		}
 		if err != nil {
-			s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageIDPCallback)
+			s.metrics.RecordOAuthFlowFailed(ctx, challengeState.oauthFlow(mcpSlug), mcpmetrics.OAuthFlowStageIDPCallback)
 			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 			return oops.E(oops.CodeUnexpected, err, "failed to bootstrap user").LogError(ctx, logger)
 		}
@@ -453,7 +495,7 @@ func (s *Service) HandleIDPCallback(w http.ResponseWriter, r *http.Request) (ret
 	// Resolve identity first, then enforce the reconnect owner before recording
 	// a sign-in or handing federated credentials to any consumer.
 	if err := challengeState.CodeReconnect.authorize(gramUserID, impersonated, time.Now()); err != nil {
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageIDPCallback)
+		s.metrics.RecordOAuthFlowFailed(ctx, challengeState.oauthFlow(mcpSlug), mcpmetrics.OAuthFlowStageIDPCallback)
 		logger.WarnContext(ctx, "code reconnect owner authorization rejected", attr.SlogError(err))
 		if challengeState.CodeReconnect.expired(time.Now()) {
 			t.Refuse(ctx, mcpconnectionattempts.CodeExpired)
@@ -472,7 +514,7 @@ func (s *Service) HandleIDPCallback(w http.ResponseWriter, r *http.Request) (ret
 		}
 	}
 	if err := challengeState.WorkloadReconnect.authorize(gramUserID, impersonated, time.Now()); err != nil {
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageIDPCallback)
+		s.metrics.RecordOAuthFlowFailed(ctx, challengeState.oauthFlow(mcpSlug), mcpmetrics.OAuthFlowStageIDPCallback)
 		logger.WarnContext(ctx, "workload reconnect owner authorization rejected", attr.SlogError(err))
 		if challengeState.WorkloadReconnect.expired(time.Now()) {
 			t.Refuse(ctx, mcpconnectionattempts.CodeExpired)
@@ -493,7 +535,7 @@ func (s *Service) HandleIDPCallback(w http.ResponseWriter, r *http.Request) (ret
 		if challengeState.Federation != nil {
 			return failFederationDependency(err, "Organization membership verification is temporarily unavailable. Restart login")
 		}
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageIDPCallback)
+		s.metrics.RecordOAuthFlowFailed(ctx, challengeState.oauthFlow(mcpSlug), mcpmetrics.OAuthFlowStageIDPCallback)
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		return oops.E(oops.CodeUnexpected, err, "failed to check organization membership").LogError(ctx, logger)
 	}
@@ -507,14 +549,14 @@ func (s *Service) HandleIDPCallback(w http.ResponseWriter, r *http.Request) (ret
 		recorded := signins.RecordExchange(ctx, logger, s.db, *exchange)
 		signInID = recorded.ID
 		if recorded.Failed && enforced {
-			s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageIDPCallback)
+			s.metrics.RecordOAuthFlowFailed(ctx, challengeState.oauthFlow(mcpSlug), mcpmetrics.OAuthFlowStageIDPCallback)
 			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 			return oops.E(oops.CodeUnavailable, nil, "sign-in could not be recorded; try again").LogError(ctx, logger)
 		}
 		if recorded.Revoked && enforced {
 			if challengeState.FreshLoginForced {
 				t.Refuse(ctx, mcpconnectionattempts.CodeSignInRevoked)
-				s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageIDPCallback)
+				s.metrics.RecordOAuthFlowFailed(ctx, challengeState.oauthFlow(mcpSlug), mcpmetrics.OAuthFlowStageIDPCallback)
 				return oops.E(oops.CodeBadRequest, nil, "this sign-in was revoked; sign in again from the start").LogWarn(ctx, logger)
 			}
 			challengeState.FreshLoginForced = true
@@ -612,7 +654,7 @@ func (s *Service) HandleIDPCallback(w http.ResponseWriter, r *http.Request) (ret
 	challengeState.Federation = nil // Drop nonce and PKCE; Browser must survive consent and remote linking.
 	challengeState.AuthorizerImpersonated = &impersonated
 	if err := s.authnChallengeCache.Store(ctx, challengeState); err != nil {
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageIDPCallback)
+		s.metrics.RecordOAuthFlowFailed(ctx, challengeState.oauthFlow(mcpSlug), mcpmetrics.OAuthFlowStageIDPCallback)
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		return oops.E(oops.CodeUnexpected, err, "failed to update authn challenge state").LogError(ctx, logger)
 	}
@@ -622,7 +664,7 @@ func (s *Service) HandleIDPCallback(w http.ResponseWriter, r *http.Request) (ret
 	// authentication host when the endpoint's issuer lives there.
 	consentURL, err := s.challengeConsentURL(endpoint, challengeState)
 	if err != nil {
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageIDPCallback)
+		s.metrics.RecordOAuthFlowFailed(ctx, challengeState.oauthFlow(mcpSlug), mcpmetrics.OAuthFlowStageIDPCallback)
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		return oops.E(oops.CodeUnexpected, err, "build consent URL").LogError(ctx, logger)
 	}
@@ -661,7 +703,7 @@ func (r signInRestart) reason() string {
 // consent page.
 func (s *Service) restartSignIn(w http.ResponseWriter, r *http.Request, logger *slog.Logger, endpoint *ResolvedMcpEndpoint, challengeState AuthnChallengeState, restart signInRestart) error {
 	ctx := r.Context()
-	issuerID, mcpSlug, stage := challengeState.UserSessionIssuerID.String(), endpoint.Slug, restart.Stage
+	mcpSlug, stage := endpoint.Slug, restart.Stage
 	// Ended even when another organization uses it: AuthKit would otherwise
 	// hand it back and the user could never get past this login.
 	revokeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), revokedSignInRevokeTimeout)
@@ -679,14 +721,20 @@ func (s *Service) restartSignIn(w http.ResponseWriter, r *http.Request, logger *
 	// The person's browser is here: its binding starts over, so the restart
 	// does not inherit the time already spent.
 	handoff := ""
-	if challengeState.FirstParty && challengeState.Federation == nil && challengeState.Browser != nil {
+	var renewedCookie *http.Cookie
+	if !challengeState.FirstParty && challengeState.Federation == nil {
+		renewedCookie, handoff, err = s.prepareManagedRestart(r, endpoint, &challengeState, restart, time.Now())
+		if err != nil {
+			return err
+		}
+	} else if challengeState.FirstParty && challengeState.Federation == nil && challengeState.Browser != nil {
 		if handoff, err = s.rebindFirstPartyBrowser(w, endpoint, &challengeState, time.Now()); err != nil {
-			s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, stage)
+			s.metrics.RecordOAuthFlowFailed(ctx, challengeState.oauthFlow(mcpSlug), stage)
 			return oops.E(oops.CodeUnexpected, err, "rebind sign-in browser").LogError(ctx, logger)
 		}
 	}
 	if err = s.authnChallengeCache.Store(ctx, challengeState); err != nil {
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, stage)
+		s.metrics.RecordOAuthFlowFailed(ctx, challengeState.oauthFlow(mcpSlug), stage)
 		return oops.E(oops.CodeUnexpected, err, "failed to update authn challenge state").LogError(ctx, logger)
 	}
 	if handoff != "" {
@@ -696,10 +744,15 @@ func (s *Service) restartSignIn(w http.ResponseWriter, r *http.Request, logger *
 		http.Redirect(w, r, handoff, http.StatusFound)
 		return nil
 	}
+	return s.redirectRestartedSignIn(ctx, w, r, logger, endpoint, challengeState, restart, renewedCookie)
+}
+
+func (s *Service) redirectRestartedSignIn(ctx context.Context, w http.ResponseWriter, r *http.Request, logger *slog.Logger, endpoint *ResolvedMcpEndpoint, challengeState AuthnChallengeState, restart signInRestart, cookie *http.Cookie) error {
+	mcpSlug, stage := endpoint.Slug, restart.Stage
 	callbackURL, err := endpoint.IDPCallbackURL(s.outboundOrigin().String())
 	if err != nil {
 		s.dropRestartedChallenge(ctx, logger, challengeState.ID)
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, stage)
+		s.metrics.RecordOAuthFlowFailed(ctx, challengeState.oauthFlow(mcpSlug), stage)
 		return oops.E(oops.CodeUnexpected, err, "build IDP callback URL").LogError(ctx, logger)
 	}
 	idpURL, err := s.identityResolver.BuildAuthorizationURL(ctx, identity.AuthorizationURLParams{
@@ -708,13 +761,13 @@ func (s *Service) restartSignIn(w http.ResponseWriter, r *http.Request, logger *
 		State:           challengeState.ID,
 		ScopesSupported: nil,
 		LoginHint:       restart.LoginHint,
-		ScreenHint:      "",
+		ScreenHint:      identity.ScreenHintSignIn,
 		Prompt:          "login",
 		OrganizationID:  restart.WorkOSOrganizationID,
 	})
 	if err != nil {
 		s.dropRestartedChallenge(ctx, logger, challengeState.ID)
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, stage)
+		s.metrics.RecordOAuthFlowFailed(ctx, challengeState.oauthFlow(mcpSlug), stage)
 		return oops.E(oops.CodeUnexpected, err, "build IDP authorization URL").LogError(ctx, logger)
 	}
 	logger.InfoContext(ctx, "requiring a fresh login", attr.SlogReason(restart.reason()))
@@ -723,7 +776,11 @@ func (s *Service) restartSignIn(w http.ResponseWriter, r *http.Request, logger *
 	if r.Method == http.MethodPost {
 		status = http.StatusSeeOther
 	}
+	if cookie != nil {
+		http.SetCookie(w, cookie)
+	}
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
 	http.Redirect(w, r, idpURL.String(), status)
 	return nil
 }
@@ -788,4 +845,8 @@ func firstPartyIDPFailureOf(label string) firstPartyIDPFailure {
 	default:
 		return firstPartyIDPFailure{what: mcpconnectionattempts.CodeSignInProviderError, code: oops.CodeBadRequest, page: oauthui.ReasonDefault}
 	}
+}
+
+func redirectHostCallbackError(ctx context.Context, logger *slog.Logger) error {
+	return fmt.Errorf("validate sign-in callback: %w", oops.WithBrowserReason(oops.E(oops.CodeBadRequest, nil, oauthwire.RedirectHostDeniedDescription).LogWarn(ctx, logger), oauthui.ReasonInvalidClient))
 }

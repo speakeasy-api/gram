@@ -10,7 +10,7 @@ import "github.com/speakeasy-api/gram/server/internal/authz"
 var constructors = []constructor{
 	{name: "org", method: "read", scope: "org:read", parent: "", ref: "", keys: []string{""}, build: func(args []string) authz.Check { return authz.Org(authz.OrgIDFrom(args[0])).Read() }},
 	{name: "org", method: "admin", scope: "org:admin", parent: "", ref: "", keys: []string{""}, build: func(args []string) authz.Check { return authz.Org(authz.OrgIDFrom(args[0])).Admin() }},
-	{name: "org", method: "deviceAgentSync", scope: "org:device_agent_sync", parent: "", ref: "", keys: []string{""}, build: func(args []string) authz.Check { return authz.Org(authz.OrgIDFrom(args[0])).DeviceAgentSync() }},
+	{name: "org", method: "demoAdminRead", scope: "org:demo_admin_read", parent: "", ref: "", keys: []string{""}, build: func(args []string) authz.Check { return authz.Org(authz.OrgIDFrom(args[0])).DemoAdminRead() }},
 	{name: "org", method: "hooksIngest", scope: "org:hooks_ingest", parent: "", ref: "", keys: []string{"", "project_id"}, build: func(args []string) authz.Check {
 		return authz.Org(authz.OrgIDFrom(args[0])).HooksIngest(authz.ProjectIDFrom(args[1]))
 	}},
@@ -67,6 +67,12 @@ var constructors = []constructor{
 	{name: "agents", method: "write", scope: "agent:write", parent: "org", ref: "agent", keys: []string{""}, build: func(args []string) authz.Check { return authz.Agents(authz.OrgIDFrom(args[0])).Write() }},
 	{name: "agents", method: "authorize", scope: "agent:authorize", parent: "org", ref: "agent", keys: []string{""}, build: func(args []string) authz.Check { return authz.Agents(authz.OrgIDFrom(args[0])).Authorize() }},
 	{name: "agents", method: "transfer", scope: "agent:transfer", parent: "org", ref: "agent", keys: []string{""}, build: func(args []string) authz.Check { return authz.Agents(authz.OrgIDFrom(args[0])).Transfer() }},
+	{name: "deviceAgent", method: "authorize", scope: "device_agent:authorize", parent: "", ref: "", keys: []string{""}, build: func(args []string) authz.Check {
+		return authz.DeviceAgent(authz.DeviceAgentIDFrom(args[0])).Authorize()
+	}},
+	{name: "deviceAgent", method: "sync", scope: "device_agent:sync", parent: "", ref: "", keys: []string{""}, build: func(args []string) authz.Check { return authz.DeviceAgent(authz.DeviceAgentIDFrom(args[0])).Sync() }},
+	{name: "deviceAgents", method: "authorize", scope: "device_agent:authorize", parent: "org", ref: "deviceAgent", keys: []string{""}, build: func(args []string) authz.Check { return authz.DeviceAgents(authz.OrgIDFrom(args[0])).Authorize() }},
+	{name: "deviceAgents", method: "sync", scope: "device_agent:sync", parent: "org", ref: "deviceAgent", keys: []string{""}, build: func(args []string) authz.Check { return authz.DeviceAgents(authz.OrgIDFrom(args[0])).Sync() }},
 	{name: "workload", method: "read", scope: "workload:read", parent: "", ref: "", keys: []string{""}, build: func(args []string) authz.Check { return authz.Workload(authz.WorkloadIDFrom(args[0])).Read() }},
 	{name: "workload", method: "write", scope: "workload:write", parent: "", ref: "", keys: []string{""}, build: func(args []string) authz.Check { return authz.Workload(authz.WorkloadIDFrom(args[0])).Write() }},
 	{name: "workloads", method: "read", scope: "workload:read", parent: "org", ref: "workload", keys: []string{""}, build: func(args []string) authz.Check { return authz.Workloads(authz.OrgIDFrom(args[0])).Read() }},

@@ -109,17 +109,6 @@ func TestMetrics_RecordDeliveryFailureFillsEmptyDimensions(t *testing.T) {
 	require.False(t, ok, "an empty org slug is omitted, matching the duration histogram")
 }
 
-func TestClaudeHookDecision(t *testing.T) {
-	t.Parallel()
-
-	require.Equal(t, hookMetricDecisionNone, claudeHookDecision(nil))
-	require.Equal(t, hookMetricDecisionAllow, claudeHookDecision(makeHookResult("Stop")))
-	require.Equal(t, hookMetricDecisionAllow, claudeHookDecision(makeHookResult("PreToolUse")))
-	require.Equal(t, hookMetricDecisionDeny, claudeHookDecision(constructBlockResponse("UserPromptSubmit", "blocked")))
-	require.Equal(t, hookMetricDecisionDeny, claudeHookDecision(constructBlockResponse("PreToolUse", "blocked")))
-	require.Equal(t, hookMetricDecisionDeny, claudeHookDecision(constructWarnChallengeResponse("PreToolUse", "agent", "user")))
-}
-
 func TestCursorHookDecision(t *testing.T) {
 	t.Parallel()
 
@@ -141,20 +130,6 @@ func TestCursorHookDecision(t *testing.T) {
 		UserMessage:       nil,
 		AdditionalContext: nil,
 		AgentMessage:      nil,
-	}))
-}
-
-func TestCodexHookDecision(t *testing.T) {
-	t.Parallel()
-
-	require.Equal(t, hookMetricDecisionNone, codexHookDecision(nil))
-	require.Equal(t, hookMetricDecisionAllow, codexHookDecision(&gen.CodexHookResult{
-		Decision: nil,
-		Reason:   nil,
-	}))
-	require.Equal(t, hookMetricDecisionDeny, codexHookDecision(&gen.CodexHookResult{
-		Decision: new("deny"),
-		Reason:   nil,
 	}))
 }
 

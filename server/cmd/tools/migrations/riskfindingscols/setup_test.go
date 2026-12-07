@@ -194,7 +194,6 @@ func (tn *tenant) newFinding(t *testing.T, messageID uuid.UUID, createdAt time.T
 		Found:             true,
 		RuleID:            conv.ToPGText("pii.email_address"),
 		Description:       conv.ToPGText("an email"),
-		Match:             conv.ToPGText("alice@example.com"),
 		Tags:              []string{"pii"},
 	}})
 	require.NoError(t, err)
@@ -261,7 +260,6 @@ func (tn *tenant) newContentPartFinding(t *testing.T, chatID uuid.UUID, createdA
 		Source:            "presidio",
 		RuleID:            conv.ToPGText("pii.email_address"),
 		Description:       conv.ToPGText("an email"),
-		Match:             conv.ToPGText("alice@example.com"),
 		Tags:              []string{"pii"},
 	}))
 	require.NoError(t, repo.UpdateRiskResultCreatedAt(ctx, testrepo.UpdateRiskResultCreatedAtParams{

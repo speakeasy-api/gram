@@ -202,6 +202,7 @@ var (
 
 	// App signs in to Speakeasy.
 	CodeCIMDAdmissionDenied      = define("cimd_admission_denied", OutcomeBlocked, WhoAdmin, "This server does not allow this app to connect this way.", "Ask for this app to be allowed.")
+	CodeRegistrationDisabled     = define("registration_disabled", OutcomeBlocked, WhoAdmin, "This server does not let apps register themselves.", "Ask for this app to be registered for you, or for self-registration to be turned on.")
 	CodeAIToolBlocked            = define("ai_tool_blocked", OutcomeBlocked, WhoAdmin, "Your organization has blocked this AI app.", "Use an approved app, or ask for this one to be approved.")
 	CodeNotOrgMember             = define("not_org_member", OutcomeBlocked, WhoAdmin, "This account is not a member of the organization.", "Ask to be added to the organization.")
 	CodeNoServerAccess           = define("no_server_access", OutcomeBlocked, WhoAdmin, "This account does not have access to this server.", "Ask for access to the server.")
@@ -215,6 +216,8 @@ var (
 	CodeRegistrationInvalid      = define("registration_invalid", OutcomeFailed, WhoApp, "This app could not register with the server.", "Update the app, or report the problem to its makers.")
 	CodeUnknownClientID          = define("unknown_client_id", OutcomeFailed, WhoPerson, "The server does not recognize this app.", "Remove the server from your app and add it again.")
 	CodeRedirectURIMismatch      = define("redirect_uri_mismatch", OutcomeFailed, WhoApp, "The app asked to return to an address it did not register.", "Update the app, or report the problem to its makers.")
+	CodeRedirectHostDenied       = define("redirect_host_denied", OutcomeBlocked, WhoAdmin, "This sign-in does not allow the address this app uses to finish signing in.", "Ask your admin to check the allowed addresses for this sign-in.")
+	CodeRedirectURIBlocked       = define("redirect_uri_blocked", OutcomeFailed, WhoApp, "The app asked to return to an address that is not allowed.", "Report the problem to the app's makers.")
 	CodeResourceMismatch         = define("resource_mismatch", OutcomeFailed, WhoApp, "The app asked to connect to a different server than this one.", "Check the server address set in your app.")
 	CodePKCEMismatch             = define("pkce_mismatch", OutcomeFailed, WhoApp, "The app could not complete a sign-in safety check.", "Try again. If it keeps failing, the app needs fixing.")
 	CodeCodeNotFoundOrExpired    = define("code_not_found_or_expired", OutcomeFailed, WhoApp, "The app took too long to finish signing in, or tried twice.", "Try connecting again.")

@@ -41,6 +41,4 @@ This CLA will remain in effect for all future Contributions You make to the Proj
 
 ---
 
-By commenting "I have read the CLA Document and I hereby sign the CLA" on the pull request, You are signing this CLA electronically and agreeing to its terms.
-
-For questions about this CLA, please contact the project maintainers.
+This repository does not record CLA signatures through pull request comments. For signing instructions or questions about this CLA, please contact the project maintainers.

@@ -272,10 +272,10 @@ func TestAuthenticationHostSharedAuthorizationServer_BrowserSignIn(t *testing.T)
 	stored, err := ti.authnChallengeCache.Get(ctx, "authnChallenge:"+consentURL.Query().Get("state"))
 	require.NoError(t, err)
 
-	page := harness.serve(t, http.MethodGet, "auth.example.com", consentURL.RequestURI(), nil)
+	page := harness.serve(t, http.MethodGet, "auth.example.com", consentURL.RequestURI(), nil, authorized.Result().Cookies()...)
 	require.Equal(t, http.StatusOK, page.Code, page.Body.String())
 
-	consented := harness.serve(t, http.MethodPost, "auth.example.com", "/oauth/usi/"+issuerID+"/connect", url.Values{"state": {stored.ID}, "csrf_token": {stored.CSRFToken}, "action": {"approve"}})
+	consented := harness.serve(t, http.MethodPost, "auth.example.com", "/oauth/usi/"+issuerID+"/connect", url.Values{"state": {stored.ID}, "csrf_token": {stored.CSRFToken}, "action": {"approve"}}, authorized.Result().Cookies()...)
 	require.Equal(t, http.StatusSeeOther, consented.Code, consented.Body.String())
 	redirect, err := url.Parse(consented.Header().Get("Location"))
 	require.NoError(t, err)

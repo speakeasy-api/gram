@@ -8,6 +8,7 @@ import {
   posthogConfig,
 } from "@/lib/runtime-config";
 import { getServerURL } from "@/lib/utils";
+import { type FeatureFlag, SERVER_FAIL_CLOSED_FLAGS } from "@/lib/featureFlags";
 import posthog from "posthog-js";
 import { type ReactNode, useEffect } from "react";
 import { datadogRum } from "@datadog/browser-rum";
@@ -46,6 +47,9 @@ export function failOpenMissingFlags(telemetry: Telemetry): Telemetry {
   return {
     isFeatureEnabled: ((flag, options) => {
       const result = telemetry.isFeatureEnabled(flag, options);
+      // A flag the server reads fail-closed stays missing, matching the
+      // server's off.
+      if (SERVER_FAIL_CLOSED_FLAGS.has(flag as FeatureFlag)) return result;
       return result === undefined ? true : result;
     }) as Telemetry["isFeatureEnabled"],
     // Variants pass through untouched: a missing multivariate key stays

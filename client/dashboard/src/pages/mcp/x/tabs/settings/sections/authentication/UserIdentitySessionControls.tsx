@@ -4,8 +4,12 @@ import {
   SettingsSection,
 } from "@/components/detail/settings-section";
 import { RequireScope } from "@/components/require-scope";
+import { ClientLockoutWarning } from "@/components/sessions/ClientLockoutWarning";
 import type { UserSessionIssuer } from "@gram/client/models/components/usersessionissuer.js";
-import { UpdateUserSessionIssuerFormClientIdMetadataAdmissionMode as WritableMode } from "@gram/client/models/components/updateusersessionissuerform.js";
+import {
+  UpdateUserSessionIssuerFormClientIdMetadataAdmissionMode as WritableMode,
+  type UpdateUserSessionIssuerFormDynamicClientRegistrationAdmissionMode as SelfRegistrationMode,
+} from "@gram/client/models/components/updateusersessionissuerform.js";
 import { invalidateAllGetMcpServer } from "@gram/client/react-query/getMcpServer.js";
 import { invalidateAllMcpServers } from "@gram/client/react-query/mcpServers.js";
 import { invalidateAllRemoteSessionClients } from "@gram/client/react-query/remoteSessionClients.js";
@@ -17,12 +21,13 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { CimdAdmissionModeField } from "./CimdAdmissionModeField";
 import { CimdCustomClientsField } from "./CimdCustomClientsField";
+import { SelfRegistrationField } from "./SelfRegistrationField";
 import { DURATION_UNIT_HOURS, splitIntoUnit } from "./sessionSettings";
 import { UserSessionDurationField } from "./UserSessionDurationField";
 
 /**
- * Session length and client access, with one footer Save for both, like every
- * other settings panel. Render it last in its panel: the footer closes it.
+ * Session length, client access and self-registration, with one footer Save
+ * for all of them, like every other settings panel. Render it last in its panel: the footer closes it.
  */
 export function UserIdentitySessionControls({
   userSessionIssuer,
@@ -32,6 +37,8 @@ export function UserIdentitySessionControls({
   const queryClient = useQueryClient();
   const savedHours = userSessionIssuer.sessionDurationHours;
   const savedMode = userSessionIssuer.clientIdMetadataAdmissionMode;
+  const savedSelfRegistration =
+    userSessionIssuer.dynamicClientRegistrationAdmissionMode;
 
   const [duration, setDuration] = useState(() => splitIntoUnit(savedHours));
   useEffect(() => {
@@ -45,6 +52,11 @@ export function UserIdentitySessionControls({
   useEffect(() => {
     setDraftMode(null);
   }, [savedMode, userSessionIssuer.id]);
+  const [draftSelfRegistration, setDraftSelfRegistration] =
+    useState<SelfRegistrationMode | null>(null);
+  useEffect(() => {
+    setDraftSelfRegistration(null);
+  }, [savedSelfRegistration, userSessionIssuer.id]);
 
   // An organization-owned issuer is managed at the org level; a project
   // surface may read it but must not rewrite it.
@@ -55,7 +67,11 @@ export function UserIdentitySessionControls({
   const durationValid = draftHours > 0;
   const modeDirty =
     !organizationOwned && draftMode !== null && draftMode !== savedMode;
-  const dirty = durationDirty || modeDirty;
+  const selfRegistrationDirty =
+    !organizationOwned &&
+    draftSelfRegistration !== null &&
+    draftSelfRegistration !== savedSelfRegistration;
+  const dirty = durationDirty || modeDirty || selfRegistrationDirty;
   useReportUnsavedChanges(dirty);
 
   const update = useUpdateUserSessionIssuerMutation({
@@ -86,6 +102,9 @@ export function UserIdentitySessionControls({
           ...(modeDirty && draftMode
             ? { clientIdMetadataAdmissionMode: draftMode }
             : {}),
+          ...(selfRegistrationDirty && draftSelfRegistration
+            ? { dynamicClientRegistrationAdmissionMode: draftSelfRegistration }
+            : {}),
         },
       },
     });
@@ -115,6 +134,21 @@ export function UserIdentitySessionControls({
           <CimdCustomClientsField userSessionIssuer={userSessionIssuer} />
         ) : null}
       </CimdAdmissionModeField>
+      <SelfRegistrationField
+        readOnly={organizationOwned}
+        savedMode={savedSelfRegistration}
+        draftMode={draftSelfRegistration}
+        onDraftModeChange={setDraftSelfRegistration}
+      />
+      {/* Follows the unsaved selection too, so the warning appears before
+          Save rather than after it. */}
+      <div className="px-6 pb-5 empty:hidden">
+        <ClientLockoutWarning
+          issuerId={userSessionIssuer.id}
+          clientDocumentMode={shownMode}
+          selfRegistrationMode={draftSelfRegistration ?? savedSelfRegistration}
+        />
+      </div>
       <SettingsSection.Footer>
         <SettingsSection.FooterHint>
           {update.isError ? (

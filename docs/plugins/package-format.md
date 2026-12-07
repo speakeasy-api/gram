@@ -324,15 +324,15 @@ Directory: `<org-slug>-observability/`
 }
 ```
 
-**`hooks/hook.sh`** — forwards event JSON to Speakeasy:
+**Sending events** — the plugin's `hooks/bootstrap.sh` installs the `speakeasy-hooks` binary, which sends each event to `/rpc/hooks.ingest` as a `hook.ingest.v1` envelope, authenticated with the `Gram-Key` and `Gram-Project` headers. A hand-written sender makes the same request, passing the headers on stdin so the key does not show in `ps`:
 
 ```bash
 #!/usr/bin/env bash
-curl -s -X POST \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer <hooks-api-key>" \
-  -d @- \
-  "https://app.getgram.ai/rpc/hooks.claude"
+printf 'header = "Gram-Key: %s"\nheader = "Gram-Project: %s"\n' "$SPEAKEASY_API_KEY" "$SPEAKEASY_PROJECT" |
+  curl --config - --silent -X POST \
+    -H "Content-Type: application/json" \
+    --data @envelope.json \
+    "https://app.getgram.ai/rpc/hooks.ingest"
 ```
 
 ### Cursor observability

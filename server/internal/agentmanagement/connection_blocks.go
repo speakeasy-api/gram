@@ -110,6 +110,9 @@ func (s *Service) BlockAgentOnConnection(ctx context.Context, payload *gen.Block
 		if err != nil {
 			return err
 		}
+		if err := authz.RequireWritable(ctx); err != nil {
+			return err
+		}
 		organizationID, ownerUserID := human.Auth.ActiveOrganizationID, human.Auth.UserID
 		// A block names upstream_client, which replicas older than the
 		// dimension drop and whose policy edits do not protect, so new blocks
@@ -194,6 +197,9 @@ func (s *Service) RemoveConnectionBlock(ctx context.Context, payload *gen.Remove
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		human, err := s.authorizer.RequireHuman(ctx, tx)
 		if err != nil {
+			return err
+		}
+		if err := authz.RequireWritable(ctx); err != nil {
 			return err
 		}
 		organizationID, ownerUserID := human.Auth.ActiveOrganizationID, human.Auth.UserID

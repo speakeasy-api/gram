@@ -25,8 +25,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/dev-idp/pkg/devidptest"
-	"github.com/speakeasy-api/gram/server/internal/attr"
-	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	customdomains_repo "github.com/speakeasy-api/gram/server/internal/customdomains/repo"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
@@ -372,17 +370,12 @@ func attachCustomDomainToToolset(
 func buildChallengeManagerForTest(
 	t *testing.T,
 	ti *testInstance,
-) (*remotesessions.ChallengeManager, cache.TypedCacheObject[mcp.AuthnChallengeState]) {
+) (*remotesessions.ChallengeManager, fixtureAuthnCache) {
 	t.Helper()
 
 	policy, err := guardian.NewUnsafePolicy(ti.tracerProvider, []string{})
 	require.NoError(t, err)
 
 	mgr := remotesessions.NewChallengeManager(ti.logger, ti.tracerProvider, testenv.NewMeterProvider(t), ti.conn, ti.enc, policy, nil, ti.cacheAdapter, ti.serverURL)
-	authnCache := cache.NewTypedObjectCache[mcp.AuthnChallengeState](
-		ti.logger.With(attr.SlogCacheNamespace("authn_challenge")),
-		ti.cacheAdapter,
-		cache.SuffixNone,
-	)
-	return mgr, authnCache
+	return mgr, ti.authnChallengeCache
 }

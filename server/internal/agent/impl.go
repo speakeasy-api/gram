@@ -36,10 +36,12 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/auth/deviceagenttoken"
 	"github.com/speakeasy-api/gram/server/internal/auth/sessions"
 	"github.com/speakeasy-api/gram/server/internal/authz"
+	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/deviceagentversions"
 	"github.com/speakeasy-api/gram/server/internal/deviceidentity"
+	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/growthsignals"
 	"github.com/speakeasy-api/gram/server/internal/marketplace"
 	"github.com/speakeasy-api/gram/server/internal/mcp"
@@ -134,6 +136,9 @@ type Service struct {
 	// crashReports counts forwarded crash reports. Nil only logs them.
 	crashReports metric.Int64Counter
 
+	// features evaluates rollout flags. Nil leaves every flagged behavior off.
+	features feature.Provider
+
 	// marketplaceTokens opens each served project's marketplace token into
 	// its install URL.
 	marketplaceTokens *marketplacetokens.Tokens
@@ -197,6 +202,7 @@ func NewService(aiCatalog *aivendors.Store,
 		stateReportLimiter:           nil,
 		newStateReportLimiter:        nil,
 		marketplaceTokens:            marketplaceTokens,
+		features:                     nil,
 	}
 }
 
@@ -204,6 +210,12 @@ func NewService(aiCatalog *aivendors.Store,
 // server's token endpoint.
 func (s *Service) WithWorkloadTokenTargets(targets WorkloadTokenTargets) *Service {
 	s.workloadTokens = targets
+	return s
+}
+
+// WithFeatures sets the rollout flag provider.
+func (s *Service) WithFeatures(features feature.Provider) *Service {
+	s.features = features
 	return s
 }
 
@@ -239,21 +251,23 @@ func (s *Service) APIKeyAuth(ctx context.Context, key string, schema *security.A
 	if err != nil {
 		return ctx, err
 	}
-	if mode, ok := contextvalues.APIKeyAuthorization(ctx); !ok || mode != contextvalues.APIKeyAuthorizationModePrincipal {
+	// Session routes for fleet admins run their own checks in the handler.
+	if schema.Name != constants.KeySecurityScheme {
 		return ctx, nil
 	}
 
-	// Agent-principal keys may only call agentPrincipalMethods, and only with
-	// an explicit grant.
-	if method, _ := ctx.Value(goa.MethodKey).(string); !slices.Contains(agentPrincipalMethods, method) {
-		return ctx, oops.C(oops.CodeForbidden)
+	// Agent-principal keys poll plugins and report crashes, nothing else.
+	if mode, ok := contextvalues.APIKeyAuthorization(ctx); ok && mode == contextvalues.APIKeyAuthorizationModePrincipal {
+		if method, _ := ctx.Value(goa.MethodKey).(string); !slices.Contains(agentPrincipalMethods, method) {
+			return ctx, oops.C(oops.CodeForbidden)
+		}
 	}
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil {
 		return ctx, oops.C(oops.CodeUnauthorized)
 	}
-	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).DeviceAgentSync()); err != nil {
-		return ctx, fmt.Errorf("authorize agent device sync: %w", err)
+	if err := s.authz.Require(ctx, authz.DeviceAgents(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Sync()); err != nil {
+		return ctx, fmt.Errorf("authorize device agent sync: %w", err)
 	}
 	return ctx, nil
 }
@@ -286,7 +300,7 @@ func (s *Service) JWTAuth(ctx context.Context, token string, _ *security.JWTSche
 	if !ok || authCtx == nil {
 		return ctx, oops.C(oops.CodeUnauthorized)
 	}
-	if err := s.authz.Require(admitted, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).DeviceAgentSync()); err != nil {
+	if err := s.authz.Require(admitted, authz.DeviceAgents(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Sync()); err != nil {
 		err = fmt.Errorf("authorize workload device sync: %w", err)
 		return deviceagenttoken.WithAuthFailure(ctx, err), err
 	}
@@ -434,6 +448,9 @@ func (s *Service) GetPlugins(ctx context.Context, payload *gen.GetPluginsPayload
 
 	result, _, err := s.pluginSetFor(ctx, authCtx, principals)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.attachDeviceProfiles(ctx, authCtx, principals, result); err != nil {
 		return nil, err
 	}
 

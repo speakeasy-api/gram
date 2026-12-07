@@ -36,6 +36,39 @@ describe("handleError", () => {
     expect(toast.error).toHaveBeenCalledOnce();
   });
 
+  // The demo org is read-only for everyone, so a refusal there must not tell
+  // the visitor to ask an admin for a permission.
+  it("shows the read-only message for a refusal in the demo org", () => {
+    vi.stubGlobal("location", { pathname: "/acme-demo/projects/default" });
+    try {
+      handleError(gramError(403), { title: "Request failed" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    const [content, options] = vi.mocked(toast.error).mock.calls[0] ?? [];
+    const html = renderToStaticMarkup(content as ReactElement);
+    expect(html).toContain("This demo is read-only");
+    expect(html).toContain("Create your own organization");
+    expect(html).not.toContain("Request failed");
+    expect(options).toMatchObject({ id: "demo-read-only" });
+  });
+
+  it("keeps the usual message for a refusal outside the demo org", () => {
+    vi.stubGlobal("location", { pathname: "/acme/projects/default" });
+    try {
+      handleError(gramError(403), { title: "Request failed" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    const [content, options] = vi.mocked(toast.error).mock.calls[0] ?? [];
+    const html = renderToStaticMarkup(content as ReactElement);
+    expect(html).toContain("Request failed");
+    expect(html).not.toContain("read-only");
+    expect(options).toMatchObject({ id: undefined });
+  });
+
   it("logs a 5xx as an error", () => {
     handleError(gramError(503));
 

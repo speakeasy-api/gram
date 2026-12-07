@@ -4173,7 +4173,7 @@ paths:
         type: mutation
   /rpc/access.setAIToolDecision:
     post:
-      description: 'Record whether a detected AI tool may reach this organization''s MCP gateway. The decision is organization-level and applies to every server: a blocked tool is refused when it authenticates, so its users see an error their client cannot recover from. Enforcement needs a credential Speakeasy can verify, so a tool that carries no verifiable gateway matcher — one linked only by a self-reported client name, or by nothing at all — cannot be decided on: the request is rejected with bad_request, nothing is recorded, and no summary is returned. An id the organization''s scan target catalog does not know is rejected with not_found. Requires an authenticated session authorized for org:admin on the active organization.'
+      description: 'Record whether a detected AI tool may reach this organization''s MCP gateway. The decision is organization-level and applies to every server: a blocked tool is refused when it authenticates, so its users see an error their client cannot recover from. Enforcement needs a credential Speakeasy can verify, so a tool that carries no verifiable gateway matcher — one linked only by a self-reported client name, or by nothing at all — cannot be decided on: the request is rejected with bad_request, nothing is recorded, and no summary is returned. An id the organization''s scan target catalog does not know is rejected with not_found. A tool Speakeasy removed from its catalog, or whose sign-in documents are all turned off, is still recognized through them, so a decision already recorded about it (anything other than unreviewed) can be changed or cleared; with no such decision the request is rejected, with failed_precondition for a removed tool and bad_request otherwise. A decision already recorded about any other Speakeasy built-in can always be cleared by setting it to unreviewed. Requires an authenticated session authorized for org:admin on the active organization.'
       operationId: setAIToolDecision
       parameters:
         - allowEmptyValue: true
@@ -5838,7 +5838,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ListKeysResponseBody2'
+                $ref: '#/components/schemas/ListKeysResponseBody'
           description: OK response.
         "400":
           content:
@@ -25581,6 +25581,774 @@ paths:
       x-speakeasy-name-override: upsertConfig
       x-speakeasy-react-hook:
         name: UpsertDeviceIntegrationConfig
+  /rpc/deviceProfiles.checkPerson:
+    get:
+      description: 'Preview the settings the organization''s rules select for a person, for each harness and layer: where each value comes from, and which matching rules contribute nothing. It evaluates the rules only and does not confirm that the person''s devices receive the settings. Requires org:admin.'
+      operationId: checkDeviceProfilePerson
+      parameters:
+        - allowEmptyValue: true
+          description: The person's email address.
+          in: query
+          name: email
+          required: true
+          schema:
+            description: The person's email address.
+            format: email
+            type: string
+        - allowEmptyValue: true
+          description: API Key header
+          in: header
+          name: Gram-Key
+          schema:
+            description: API Key header
+            type: string
+        - allowEmptyValue: true
+          description: Session header
+          in: header
+          name: Gram-Session
+          schema:
+            description: Session header
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckDeviceProfilePersonResult'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      security:
+        - apikey_header_Gram-Key: []
+        - session_header_Gram-Session: []
+        - {}
+      summary: checkPerson deviceProfiles
+      tags:
+        - deviceProfiles
+      x-speakeasy-name-override: checkPerson
+      x-speakeasy-react-hook:
+        name: DeviceProfilePersonCheck
+  /rpc/deviceProfiles.createProfile:
+    post:
+      description: Create a device profile. Requires org:admin.
+      operationId: createDeviceProfile
+      parameters:
+        - allowEmptyValue: true
+          description: API Key header
+          in: header
+          name: Gram-Key
+          schema:
+            description: API Key header
+            type: string
+        - allowEmptyValue: true
+          description: Session header
+          in: header
+          name: Gram-Session
+          schema:
+            description: Session header
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProfileRequestBody'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceProfile'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      security:
+        - apikey_header_Gram-Key: []
+        - session_header_Gram-Session: []
+        - {}
+      summary: createProfile deviceProfiles
+      tags:
+        - deviceProfiles
+      x-speakeasy-name-override: createProfile
+      x-speakeasy-react-hook:
+        name: CreateDeviceProfile
+  /rpc/deviceProfiles.deleteProfile:
+    delete:
+      description: Delete a device profile. Refused while any rule applies it. Requires org:admin.
+      operationId: deleteDeviceProfile
+      parameters:
+        - allowEmptyValue: true
+          description: Profile ID.
+          in: query
+          name: id
+          required: true
+          schema:
+            description: Profile ID.
+            format: uuid
+            type: string
+        - allowEmptyValue: true
+          description: The version the caller read. When set, a profile that changed since is refused with a conflict.
+          in: query
+          name: expected_version
+          schema:
+            description: The version the caller read. When set, a profile that changed since is refused with a conflict.
+            type: string
+        - allowEmptyValue: true
+          description: API Key header
+          in: header
+          name: Gram-Key
+          schema:
+            description: API Key header
+            type: string
+        - allowEmptyValue: true
+          description: Session header
+          in: header
+          name: Gram-Session
+          schema:
+            description: Session header
+            type: string
+      responses:
+        "204":
+          description: No Content response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      security:
+        - apikey_header_Gram-Key: []
+        - session_header_Gram-Session: []
+        - {}
+      summary: deleteProfile deviceProfiles
+      tags:
+        - deviceProfiles
+      x-speakeasy-name-override: deleteProfile
+      x-speakeasy-react-hook:
+        name: DeleteDeviceProfile
+  /rpc/deviceProfiles.getProfile:
+    get:
+      description: Get one device profile. Requires org:read.
+      operationId: getDeviceProfile
+      parameters:
+        - allowEmptyValue: true
+          description: Profile ID.
+          in: query
+          name: id
+          required: true
+          schema:
+            description: Profile ID.
+            format: uuid
+            type: string
+        - allowEmptyValue: true
+          description: API Key header
+          in: header
+          name: Gram-Key
+          schema:
+            description: API Key header
+            type: string
+        - allowEmptyValue: true
+          description: Session header
+          in: header
+          name: Gram-Session
+          schema:
+            description: Session header
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceProfile'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      security:
+        - apikey_header_Gram-Key: []
+        - session_header_Gram-Session: []
+        - {}
+      summary: getProfile deviceProfiles
+      tags:
+        - deviceProfiles
+      x-speakeasy-name-override: getProfile
+      x-speakeasy-react-hook:
+        name: DeviceProfile
+  /rpc/deviceProfiles.listProfiles:
+    get:
+      description: List the organization's device profiles. Requires org:read.
+      operationId: listDeviceProfiles
+      parameters:
+        - allowEmptyValue: true
+          description: API Key header
+          in: header
+          name: Gram-Key
+          schema:
+            description: API Key header
+            type: string
+        - allowEmptyValue: true
+          description: Session header
+          in: header
+          name: Gram-Session
+          schema:
+            description: Session header
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListDeviceProfilesResult'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      security:
+        - apikey_header_Gram-Key: []
+        - session_header_Gram-Session: []
+        - {}
+      summary: listProfiles deviceProfiles
+      tags:
+        - deviceProfiles
+      x-speakeasy-name-override: listProfiles
+      x-speakeasy-react-hook:
+        name: DeviceProfiles
+  /rpc/deviceProfiles.listRules:
+    get:
+      description: List the organization's device profile rules, top first, with warnings. Requires org:read.
+      operationId: listDeviceProfileRules
+      parameters:
+        - allowEmptyValue: true
+          description: API Key header
+          in: header
+          name: Gram-Key
+          schema:
+            description: API Key header
+            type: string
+        - allowEmptyValue: true
+          description: Session header
+          in: header
+          name: Gram-Session
+          schema:
+            description: Session header
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceProfileRulesResult'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      security:
+        - apikey_header_Gram-Key: []
+        - session_header_Gram-Session: []
+        - {}
+      summary: listRules deviceProfiles
+      tags:
+        - deviceProfiles
+      x-speakeasy-name-override: listRules
+      x-speakeasy-react-hook:
+        name: DeviceProfileRules
+  /rpc/deviceProfiles.replaceRules:
+    post:
+      description: 'Replace the organization''s whole rule list. Rules apply top first: a higher rule''s top-level setting replaces a lower rule''s, and env is combined per variable, except that the highest inference endpoint for each harness and layer is taken whole and lower inference endpoints contribute nothing. Reorder by sending the list in its new order. Requires org:admin.'
+      operationId: replaceDeviceProfileRules
+      parameters:
+        - allowEmptyValue: true
+          description: API Key header
+          in: header
+          name: Gram-Key
+          schema:
+            description: API Key header
+            type: string
+        - allowEmptyValue: true
+          description: Session header
+          in: header
+          name: Gram-Session
+          schema:
+            description: Session header
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReplaceRulesRequestBody'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceProfileRulesResult'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      security:
+        - apikey_header_Gram-Key: []
+        - session_header_Gram-Session: []
+        - {}
+      summary: replaceRules deviceProfiles
+      tags:
+        - deviceProfiles
+      x-speakeasy-name-override: replaceRules
+      x-speakeasy-react-hook:
+        name: ReplaceDeviceProfileRules
+  /rpc/deviceProfiles.updateProfile:
+    post:
+      description: Replace a device profile's name, layer, harnesses and configurations. Requires org:admin.
+      operationId: updateDeviceProfile
+      parameters:
+        - allowEmptyValue: true
+          description: API Key header
+          in: header
+          name: Gram-Key
+          schema:
+            description: API Key header
+            type: string
+        - allowEmptyValue: true
+          description: Session header
+          in: header
+          name: Gram-Session
+          schema:
+            description: Session header
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProfileRequestBody'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceProfile'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      security:
+        - apikey_header_Gram-Key: []
+        - session_header_Gram-Session: []
+        - {}
+      summary: updateProfile deviceProfiles
+      tags:
+        - deviceProfiles
+      x-speakeasy-name-override: updateProfile
+      x-speakeasy-react-hook:
+        name: UpdateDeviceProfile
   /rpc/domain.checkHealth:
     post:
       description: Check the routing and certificate health of the organization's custom domain
@@ -30293,37 +31061,37 @@ paths:
       tags:
         - hooks
       summary: claude hooks
-      description: Unified endpoint for all Claude Code hook events. Handles SessionStart, PreToolUse, PostToolUse, and PostToolUseFailure.
+      description: Deprecated. Always answers HTTP 200 with an empty result. The request is not read, authenticated, recorded, or checked against policies. Send hook events to `hooks.ingest` instead.
       operationId: hooks#claude
       parameters:
         - name: Gram-Key
           in: header
-          description: Optional API key for plugin-driven attribution.
+          description: Ignored. Accepted for compatibility with installed hook scripts.
           allowEmptyValue: true
           schema:
             type: string
-            description: Optional API key for plugin-driven attribution.
+            description: Ignored. Accepted for compatibility with installed hook scripts.
         - name: Gram-Project
           in: header
-          description: Optional project slug for plugin-driven attribution.
+          description: Ignored. Accepted for compatibility with installed hook scripts.
           allowEmptyValue: true
           schema:
             type: string
-            description: Optional project slug for plugin-driven attribution.
+            description: Ignored. Accepted for compatibility with installed hook scripts.
         - name: X-Gram-Hook-Hostname
           in: header
-          description: Optional endpoint hostname supplied by the Speakeasy hook plugin.
+          description: Ignored. Accepted for compatibility with installed hook scripts.
           allowEmptyValue: true
           schema:
             type: string
-            description: Optional endpoint hostname supplied by the Speakeasy hook plugin.
+            description: Ignored. Accepted for compatibility with installed hook scripts.
         - name: Idempotency-Key
           in: header
-          description: Optional per-invocation token reused across retries so the server stores a redelivered event exactly once.
+          description: Ignored. Accepted for compatibility with installed hook scripts.
           allowEmptyValue: true
           schema:
             type: string
-            description: Optional per-invocation token reused across retries so the server stores a redelivered event exactly once.
+            description: Ignored. Accepted for compatibility with installed hook scripts.
       requestBody:
         required: true
         content:
@@ -30391,115 +31159,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-  /rpc/hooks.codex:
-    post:
-      tags:
-        - hooks
-      summary: codex hooks
-      description: Endpoint for Codex hook events. Handles SessionStart, PreToolUse, PermissionRequest, PostToolUse, UserPromptSubmit, and Stop.
-      operationId: hooks#codex
-      parameters:
-        - name: Gram-Key
-          in: header
-          description: API Key header
-          allowEmptyValue: true
-          schema:
-            type: string
-            description: API Key header
-        - name: Gram-Project
-          in: header
-          description: project header
-          allowEmptyValue: true
-          schema:
-            type: string
-            description: project header
-        - name: X-Gram-Hook-Hostname
-          in: header
-          description: Optional endpoint hostname supplied by the Speakeasy hook plugin.
-          allowEmptyValue: true
-          schema:
-            type: string
-            description: Optional endpoint hostname supplied by the Speakeasy hook plugin.
-        - name: Idempotency-Key
-          in: header
-          description: Optional per-invocation token reused across retries so the server stores a redelivered event exactly once.
-          allowEmptyValue: true
-          schema:
-            type: string
-            description: Optional per-invocation token reused across retries so the server stores a redelivered event exactly once.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CodexHookPayload'
-      responses:
-        "200":
-          description: OK response.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CodexHookResult'
-        "400":
-          description: 'bad_request: request is invalid'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        "401":
-          description: 'unauthorized: unauthorized access'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        "403":
-          description: 'forbidden: permission denied'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        "404":
-          description: 'not_found: resource not found'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        "409":
-          description: 'conflict: resource already exists'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        "415":
-          description: 'unsupported_media: unsupported media type'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        "422":
-          description: 'invalid: request contains one or more invalidation fields'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        "500":
-          description: 'unexpected: an unexpected error occurred'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        "502":
-          description: 'gateway_error: an unexpected error occurred'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-      security:
-        - device_agent_token_header_Authorization: []
-          project_slug_header_Gram-Project: []
-        - apikey_header_Gram-Key: []
-          project_slug_header_Gram-Project: []
-        - {}
+      deprecated: true
   /rpc/hooks.cursor:
     post:
       tags:
@@ -30808,22 +31468,22 @@ paths:
         name: GetHooksStatus
   /rpc/hooks.ingest:
     post:
-      description: Feature-first unified endpoint for hook events from supported coding assistants.
+      description: Feature-first unified endpoint for hook events from supported coding assistants. Callers must send either a `Gram-Key` API key or a device-agent `Bearer` token in `Authorization`. A request with neither gets 401 before its payload is read. `Gram-Project` is required with a device-agent token, and with an API key unless the organization has exactly one project.
       operationId: ingestHookEvent
       parameters:
         - allowEmptyValue: true
-          description: Optional API key for plugin-driven attribution.
+          description: API key. Required unless a device-agent token is sent.
           in: header
           name: Gram-Key
           schema:
-            description: Optional API key for plugin-driven attribution.
+            description: API key. Required unless a device-agent token is sent.
             type: string
         - allowEmptyValue: true
-          description: Optional project slug for plugin-driven attribution.
+          description: Project slug. Required with a device-agent token, and with an API key unless the organization has exactly one project.
           in: header
           name: Gram-Project
           schema:
-            description: Optional project slug for plugin-driven attribution.
+            description: Project slug. Required with a device-agent token, and with an API key unless the organization has exactly one project.
             type: string
         - allowEmptyValue: true
           description: Optional per-invocation token reused across retries so the server stores a redelivered event exactly once.
@@ -32605,207 +33265,6 @@ paths:
       x-speakeasy-name-override: verify
       x-speakeasy-react-hook:
         name: VerifyIdentityProviderConnection
-  /rpc/integrations.get:
-    get:
-      tags:
-        - integrations
-      summary: get integrations
-      description: Get a third-party integration by ID or name.
-      operationId: integrations#get
-      parameters:
-        - name: id
-          in: query
-          description: The ID of the integration to get (refers to a package id).
-          allowEmptyValue: true
-          schema:
-            type: string
-            description: The ID of the integration to get (refers to a package id).
-        - name: name
-          in: query
-          description: The name of the integration to get (refers to a package name).
-          allowEmptyValue: true
-          schema:
-            type: string
-            description: The name of the integration to get (refers to a package name).
-        - name: Gram-Session
-          in: header
-          description: Session header
-          allowEmptyValue: true
-          schema:
-            type: string
-            description: Session header
-        - name: Gram-Project
-          in: header
-          description: project header
-          allowEmptyValue: true
-          schema:
-            type: string
-            description: project header
-      responses:
-        "200":
-          description: OK response.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/GetIntegrationResult'
-        "400":
-          description: 'bad_request: request is invalid'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        "401":
-          description: 'unauthorized: unauthorized access'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        "403":
-          description: 'forbidden: permission denied'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        "404":
-          description: 'not_found: resource not found'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        "409":
-          description: 'conflict: resource already exists'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        "415":
-          description: 'unsupported_media: unsupported media type'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        "422":
-          description: 'invalid: request contains one or more invalidation fields'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        "500":
-          description: 'unexpected: an unexpected error occurred'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        "502":
-          description: 'gateway_error: an unexpected error occurred'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-      security:
-        - project_slug_header_Gram-Project: []
-          session_header_Gram-Session: []
-        - {}
-  /rpc/integrations.list:
-    get:
-      description: List available third-party integrations.
-      operationId: listIntegrations
-      parameters:
-        - allowEmptyValue: true
-          description: Keywords to filter integrations by
-          in: query
-          name: keywords
-          schema:
-            description: Keywords to filter integrations by
-            items:
-              maxLength: 20
-              type: string
-            type: array
-        - allowEmptyValue: true
-          description: Session header
-          in: header
-          name: Gram-Session
-          schema:
-            description: Session header
-            type: string
-        - allowEmptyValue: true
-          description: project header
-          in: header
-          name: Gram-Project
-          schema:
-            description: project header
-            type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ListIntegrationsResult'
-          description: OK response.
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'bad_request: request is invalid'
-        "401":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unauthorized: unauthorized access'
-        "403":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'forbidden: permission denied'
-        "404":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'not_found: resource not found'
-        "409":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'conflict: resource already exists'
-        "415":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unsupported_media: unsupported media type'
-        "422":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'invalid: request contains one or more invalidation fields'
-        "500":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unexpected: an unexpected error occurred'
-        "502":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'gateway_error: an unexpected error occurred'
-      security:
-        - project_slug_header_Gram-Project: []
-          session_header_Gram-Session: []
-        - {}
-      summary: list integrations
-      tags:
-        - integrations
-      x-speakeasy-name-override: list
-      x-speakeasy-react-hook:
-        name: ListIntegrations
   /rpc/intentPolicies.analyzeSession:
     post:
       description: Label every tool call of one chat session and evaluate the guardrail contracts. Synchronous, judges at most the first 200 calls of the latest generation by default, and persists nothing. Use offset and limit to analyze in batches. Requires the caller to be in the intent-policies rollout.
@@ -34532,11 +34991,11 @@ paths:
       operationId: listAPIKeys
       parameters:
         - allowEmptyValue: true
-          description: When set, list keys for this first-class agent. Cannot be combined with cursor, limit or search.
+          description: When set, list keys for this first-class agent. Cannot be combined with cursor, limit, search or the filters.
           in: query
           name: agent_id
           schema:
-            description: When set, list keys for this first-class agent. Cannot be combined with cursor, limit or search.
+            description: When set, list keys for this first-class agent. Cannot be combined with cursor, limit, search or the filters.
             format: uuid
             type: string
         - allowEmptyValue: true
@@ -34564,6 +35023,47 @@ paths:
           schema:
             description: Only return keys whose name contains this text, ignoring case.
             maxLength: 255
+            type: string
+        - allowEmptyValue: true
+          description: Only return keys bound to this project. Cannot be combined with organization_wide.
+          in: query
+          name: project_id
+          schema:
+            description: Only return keys bound to this project. Cannot be combined with organization_wide.
+            format: uuid
+            type: string
+        - allowEmptyValue: true
+          description: When true, only return keys with no project binding. Cannot be combined with project_id.
+          in: query
+          name: organization_wide
+          schema:
+            description: When true, only return keys with no project binding. Cannot be combined with project_id.
+            type: boolean
+        - allowEmptyValue: true
+          description: Only return keys that carry this scope.
+          in: query
+          name: scope
+          schema:
+            description: Only return keys that carry this scope.
+            enum:
+              - consumer
+              - producer
+              - chat
+              - hooks
+              - agent
+              - agent_user
+            type: string
+        - allowEmptyValue: true
+          description: 'Only return keys by when they were last used: never, within the last 30 days, or more than 30 or 90 days ago. Keys that were never used only match never.'
+          in: query
+          name: last_used
+          schema:
+            description: 'Only return keys by when they were last used: never, within the last 30 days, or more than 30 or 90 days ago. Keys that were never used only match never.'
+            enum:
+              - never
+              - within_30_days
+              - over_30_days
+              - over_90_days
             type: string
         - allowEmptyValue: true
           description: Session header
@@ -37624,6 +38124,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
           description: 'gateway_error: an unexpected error occurred'
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unavailable: service temporarily unavailable'
       security:
         - project_slug_header_Gram-Project: []
           session_header_Gram-Session: []
@@ -37846,6 +38352,117 @@ paths:
       x-speakeasy-name-override: listDeniedClients
       x-speakeasy-react-hook:
         name: McpDeniedClients
+  /rpc/mcpConnectionHealth.listProjectSuspectedProblems:
+    post:
+      description: List the project's suspected problems across all its MCP sign-ins, grouped and counted from this project's failures only, in the same order as one MCP sign-in's list. A problem names an MCP sign-in, and an MCP server, only when that page lists the same problem. A member without log:read gets an empty list. A legacy API key, an API key without log:read, or an impersonation session outside the demo organization gets 403.
+      operationId: listMcpProjectSuspectedProblems
+      parameters:
+        - allowEmptyValue: true
+          description: Session header
+          in: header
+          name: Gram-Session
+          schema:
+            description: Session header
+            type: string
+        - allowEmptyValue: true
+          description: API Key header
+          in: header
+          name: Gram-Key
+          schema:
+            description: API Key header
+            type: string
+        - allowEmptyValue: true
+          description: project header
+          in: header
+          name: Gram-Project
+          schema:
+            description: project header
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ListProjectSuspectedProblemsRequestBody'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListProjectSuspectedProblemsResult'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unavailable: service temporarily unavailable'
+      security:
+        - project_slug_header_Gram-Project: []
+          session_header_Gram-Session: []
+        - apikey_header_Gram-Key: []
+          project_slug_header_Gram-Project: []
+        - {}
+      summary: listProjectSuspectedProblems mcpConnectionHealth
+      tags:
+        - mcpConnectionHealth
+      x-speakeasy-name-override: listProjectSuspectedProblems
+      x-speakeasy-react-hook:
+        name: McpProjectSuspectedProblems
   /rpc/mcpConnectionHealth.listSuspectedProblems:
     post:
       description: 'List suspected problems for a provider: 2 or more people who cannot connect now and failed the same way on one MCP server, one service or one app version, or one person failing for 24 hours. Only failures on the provider''s servers, gateways and authorization server count. Empty without log:read.'
@@ -37939,6 +38556,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
           description: 'gateway_error: an unexpected error occurred'
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unavailable: service temporarily unavailable'
       security:
         - project_slug_header_Gram-Project: []
           session_header_Gram-Session: []
@@ -42418,419 +43041,6 @@ paths:
       x-speakeasy-name-override: updateMember
       x-speakeasy-react-hook:
         name: UpdateMetaMcpMember
-  /rpc/modelKeys.deleteKey:
-    delete:
-      description: Delete a model provider key. Completions on the affected slot fall back to the project default key or the platform key.
-      operationId: deleteModelProviderKey
-      parameters:
-        - allowEmptyValue: true
-          description: The ID of the key to delete.
-          in: query
-          name: id
-          required: true
-          schema:
-            description: The ID of the key to delete.
-            format: uuid
-            type: string
-        - allowEmptyValue: true
-          description: Session header
-          in: header
-          name: Gram-Session
-          schema:
-            description: Session header
-            type: string
-        - allowEmptyValue: true
-          description: API Key header
-          in: header
-          name: Gram-Key
-          schema:
-            description: API Key header
-            type: string
-        - allowEmptyValue: true
-          description: project header
-          in: header
-          name: Gram-Project
-          schema:
-            description: project header
-            type: string
-      responses:
-        "204":
-          description: No Content response.
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'bad_request: request is invalid'
-        "401":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unauthorized: unauthorized access'
-        "403":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'forbidden: permission denied'
-        "404":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'not_found: resource not found'
-        "409":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'conflict: resource already exists'
-        "415":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unsupported_media: unsupported media type'
-        "422":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'invalid: request contains one or more invalidation fields'
-        "500":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unexpected: an unexpected error occurred'
-        "502":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'gateway_error: an unexpected error occurred'
-      security:
-        - project_slug_header_Gram-Project: []
-          session_header_Gram-Session: []
-        - apikey_header_Gram-Key: []
-          project_slug_header_Gram-Project: []
-        - {}
-      summary: deleteKey modelKeys
-      tags:
-        - modelKeys
-      x-speakeasy-name-override: deleteKey
-      x-speakeasy-react-hook:
-        name: DeleteModelProviderKey
-  /rpc/modelKeys.listKeys:
-    get:
-      description: List the model provider keys configured for a project. Key material is never returned.
-      operationId: listModelProviderKeys
-      parameters:
-        - allowEmptyValue: true
-          description: Session header
-          in: header
-          name: Gram-Session
-          schema:
-            description: Session header
-            type: string
-        - allowEmptyValue: true
-          description: API Key header
-          in: header
-          name: Gram-Key
-          schema:
-            description: API Key header
-            type: string
-        - allowEmptyValue: true
-          description: project header
-          in: header
-          name: Gram-Project
-          schema:
-            description: project header
-            type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ListKeysResponseBody'
-          description: OK response.
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'bad_request: request is invalid'
-        "401":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unauthorized: unauthorized access'
-        "403":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'forbidden: permission denied'
-        "404":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'not_found: resource not found'
-        "409":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'conflict: resource already exists'
-        "415":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unsupported_media: unsupported media type'
-        "422":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'invalid: request contains one or more invalidation fields'
-        "500":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unexpected: an unexpected error occurred'
-        "502":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'gateway_error: an unexpected error occurred'
-      security:
-        - project_slug_header_Gram-Project: []
-          session_header_Gram-Session: []
-        - apikey_header_Gram-Key: []
-          project_slug_header_Gram-Project: []
-        - {}
-      summary: listKeys modelKeys
-      tags:
-        - modelKeys
-      x-speakeasy-name-override: listKeys
-      x-speakeasy-react-hook:
-        name: ModelProviderKeys
-  /rpc/modelKeys.setKeyEnabled:
-    post:
-      description: Enable or disable a model provider key without replacing its key material.
-      operationId: setModelProviderKeyEnabled
-      parameters:
-        - allowEmptyValue: true
-          description: Session header
-          in: header
-          name: Gram-Session
-          schema:
-            description: Session header
-            type: string
-        - allowEmptyValue: true
-          description: API Key header
-          in: header
-          name: Gram-Key
-          schema:
-            description: API Key header
-            type: string
-        - allowEmptyValue: true
-          description: project header
-          in: header
-          name: Gram-Project
-          schema:
-            description: project header
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SetKeyEnabledRequestBody'
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ModelProviderKey'
-          description: OK response.
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'bad_request: request is invalid'
-        "401":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unauthorized: unauthorized access'
-        "403":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'forbidden: permission denied'
-        "404":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'not_found: resource not found'
-        "409":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'conflict: resource already exists'
-        "415":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unsupported_media: unsupported media type'
-        "422":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'invalid: request contains one or more invalidation fields'
-        "500":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unexpected: an unexpected error occurred'
-        "502":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'gateway_error: an unexpected error occurred'
-      security:
-        - project_slug_header_Gram-Project: []
-          session_header_Gram-Session: []
-        - apikey_header_Gram-Key: []
-          project_slug_header_Gram-Project: []
-        - {}
-      summary: setKeyEnabled modelKeys
-      tags:
-        - modelKeys
-      x-speakeasy-name-override: setKeyEnabled
-      x-speakeasy-react-hook:
-        name: SetModelProviderKeyEnabled
-  /rpc/modelKeys.upsertKey:
-    post:
-      description: Create or replace the model provider key for a slot. The key is validated with the provider, then stored encrypted.
-      operationId: upsertModelProviderKey
-      parameters:
-        - allowEmptyValue: true
-          description: Session header
-          in: header
-          name: Gram-Session
-          schema:
-            description: Session header
-            type: string
-        - allowEmptyValue: true
-          description: API Key header
-          in: header
-          name: Gram-Key
-          schema:
-            description: API Key header
-            type: string
-        - allowEmptyValue: true
-          description: project header
-          in: header
-          name: Gram-Project
-          schema:
-            description: project header
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UpsertKeyRequestBody'
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ModelProviderKey'
-          description: OK response.
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'bad_request: request is invalid'
-        "401":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unauthorized: unauthorized access'
-        "403":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'forbidden: permission denied'
-        "404":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'not_found: resource not found'
-        "409":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'conflict: resource already exists'
-        "415":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unsupported_media: unsupported media type'
-        "422":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'invalid: request contains one or more invalidation fields'
-        "500":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unexpected: an unexpected error occurred'
-        "502":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'gateway_error: an unexpected error occurred'
-      security:
-        - project_slug_header_Gram-Project: []
-          session_header_Gram-Session: []
-        - apikey_header_Gram-Key: []
-          project_slug_header_Gram-Project: []
-        - {}
-      summary: upsertKey modelKeys
-      tags:
-        - modelKeys
-      x-speakeasy-name-override: upsertKey
-      x-speakeasy-react-hook:
-        name: UpsertModelProviderKey
   /rpc/networkIngress.checkHealth:
     post:
       description: Signal reconciliation and return the latest observed ingress health.
@@ -48667,7 +48877,7 @@ paths:
         name: DeleteOrganizationUserSessionIssuerCimdClient
   /rpc/organizationUserSessionIssuers.get:
     get:
-      description: Get any user_session_issuer in the caller's organization, organization-owned or project-specific, by id. Requires org:read.
+      description: Get any user_session_issuer in the caller's organization, organization-owned or project-specific, by id. Requires org:read. Registered redirect clients are optional and require read access to all registration projects.
       operationId: getOrganizationUserSessionIssuer
       parameters:
         - allowEmptyValue: true
@@ -48679,6 +48889,13 @@ paths:
             description: The user_session_issuer id.
             format: uuid
             type: string
+        - allowEmptyValue: true
+          description: Include the complete active client redirect inventory when authorized. The inventory is omitted unless requested and fully readable.
+          in: query
+          name: include_registered_redirect_clients
+          schema:
+            description: Include the complete active client redirect inventory when authorized. The inventory is omitted unless requested and fully readable.
+            type: boolean
         - allowEmptyValue: true
           description: Session header
           in: header
@@ -51001,7 +51218,7 @@ paths:
         name: RevokeOrganizationMemberSignIns
   /rpc/organizations.sendEnterpriseAdminOnboardingEmail:
     post:
-      description: Send the enterprise admin onboarding email to one or more recipients. The email links each recipient to the wizard for the active organization. Used by the Platform Admin onboarding tools.
+      description: Send the enterprise admin onboarding email to one or more recipients. The email links each recipient to the wizard for the active organization. Requires a signed-in platform administrator session; recipients are bounded, validated, deduplicated, and suppressed on repeat delivery per organization and recipient.
       operationId: sendEnterpriseAdminOnboardingEmail
       parameters:
         - allowEmptyValue: true
@@ -51795,533 +52012,6 @@ paths:
       x-speakeasy-react-hook:
         name: ListEventLog
         type: query
-  /rpc/packages.create:
-    post:
-      description: Create a new package for a project.
-      operationId: createPackage
-      parameters:
-        - allowEmptyValue: true
-          description: API Key header
-          in: header
-          name: Gram-Key
-          schema:
-            description: API Key header
-            type: string
-        - allowEmptyValue: true
-          description: Session header
-          in: header
-          name: Gram-Session
-          schema:
-            description: Session header
-            type: string
-        - allowEmptyValue: true
-          description: project header
-          in: header
-          name: Gram-Project
-          schema:
-            description: project header
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreatePackageForm'
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CreatePackageResult'
-          description: OK response.
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'bad_request: request is invalid'
-        "401":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unauthorized: unauthorized access'
-        "403":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'forbidden: permission denied'
-        "404":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'not_found: resource not found'
-        "409":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'conflict: resource already exists'
-        "415":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unsupported_media: unsupported media type'
-        "422":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'invalid: request contains one or more invalidation fields'
-        "500":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unexpected: an unexpected error occurred'
-        "502":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'gateway_error: an unexpected error occurred'
-      security:
-        - apikey_header_Gram-Key: []
-          project_slug_header_Gram-Project: []
-        - project_slug_header_Gram-Project: []
-          session_header_Gram-Session: []
-        - {}
-      summary: createPackage packages
-      tags:
-        - packages
-      x-speakeasy-name-override: create
-      x-speakeasy-react-hook:
-        name: CreatePackage
-  /rpc/packages.list:
-    get:
-      description: List all packages for a project.
-      operationId: listPackages
-      parameters:
-        - allowEmptyValue: true
-          description: API Key header
-          in: header
-          name: Gram-Key
-          schema:
-            description: API Key header
-            type: string
-        - allowEmptyValue: true
-          description: Session header
-          in: header
-          name: Gram-Session
-          schema:
-            description: Session header
-            type: string
-        - allowEmptyValue: true
-          description: project header
-          in: header
-          name: Gram-Project
-          schema:
-            description: project header
-            type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ListPackagesResult'
-          description: OK response.
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'bad_request: request is invalid'
-        "401":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unauthorized: unauthorized access'
-        "403":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'forbidden: permission denied'
-        "404":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'not_found: resource not found'
-        "409":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'conflict: resource already exists'
-        "415":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unsupported_media: unsupported media type'
-        "422":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'invalid: request contains one or more invalidation fields'
-        "500":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unexpected: an unexpected error occurred'
-        "502":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'gateway_error: an unexpected error occurred'
-      security:
-        - apikey_header_Gram-Key: []
-          project_slug_header_Gram-Project: []
-        - project_slug_header_Gram-Project: []
-          session_header_Gram-Session: []
-        - {}
-      summary: listPackages packages
-      tags:
-        - packages
-      x-speakeasy-name-override: list
-      x-speakeasy-react-hook:
-        name: ListPackages
-  /rpc/packages.listVersions:
-    get:
-      description: List published versions of a package.
-      operationId: listVersions
-      parameters:
-        - allowEmptyValue: true
-          description: The name of the package
-          in: query
-          name: name
-          required: true
-          schema:
-            description: The name of the package
-            type: string
-        - allowEmptyValue: true
-          description: API Key header
-          in: header
-          name: Gram-Key
-          schema:
-            description: API Key header
-            type: string
-        - allowEmptyValue: true
-          description: Session header
-          in: header
-          name: Gram-Session
-          schema:
-            description: Session header
-            type: string
-        - allowEmptyValue: true
-          description: project header
-          in: header
-          name: Gram-Project
-          schema:
-            description: project header
-            type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ListVersionsResult'
-          description: OK response.
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'bad_request: request is invalid'
-        "401":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unauthorized: unauthorized access'
-        "403":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'forbidden: permission denied'
-        "404":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'not_found: resource not found'
-        "409":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'conflict: resource already exists'
-        "415":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unsupported_media: unsupported media type'
-        "422":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'invalid: request contains one or more invalidation fields'
-        "500":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unexpected: an unexpected error occurred'
-        "502":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'gateway_error: an unexpected error occurred'
-      security:
-        - apikey_header_Gram-Key: []
-          project_slug_header_Gram-Project: []
-        - project_slug_header_Gram-Project: []
-          session_header_Gram-Session: []
-        - {}
-      summary: listVersions packages
-      tags:
-        - packages
-      x-speakeasy-name-override: listVersions
-      x-speakeasy-react-hook:
-        name: ListVersions
-  /rpc/packages.publish:
-    post:
-      description: Publish a new version of a package.
-      operationId: publish
-      parameters:
-        - allowEmptyValue: true
-          description: API Key header
-          in: header
-          name: Gram-Key
-          schema:
-            description: API Key header
-            type: string
-        - allowEmptyValue: true
-          description: Session header
-          in: header
-          name: Gram-Session
-          schema:
-            description: Session header
-            type: string
-        - allowEmptyValue: true
-          description: project header
-          in: header
-          name: Gram-Project
-          schema:
-            description: project header
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PublishPackageForm'
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PublishPackageResult'
-          description: OK response.
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'bad_request: request is invalid'
-        "401":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unauthorized: unauthorized access'
-        "403":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'forbidden: permission denied'
-        "404":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'not_found: resource not found'
-        "409":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'conflict: resource already exists'
-        "415":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unsupported_media: unsupported media type'
-        "422":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'invalid: request contains one or more invalidation fields'
-        "500":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unexpected: an unexpected error occurred'
-        "502":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'gateway_error: an unexpected error occurred'
-      security:
-        - apikey_header_Gram-Key: []
-          project_slug_header_Gram-Project: []
-        - project_slug_header_Gram-Project: []
-          session_header_Gram-Session: []
-        - {}
-      summary: publish packages
-      tags:
-        - packages
-      x-speakeasy-name-override: publish
-      x-speakeasy-react-hook:
-        name: PublishPackage
-  /rpc/packages.update:
-    put:
-      description: Update package details.
-      operationId: updatePackage
-      parameters:
-        - allowEmptyValue: true
-          description: API Key header
-          in: header
-          name: Gram-Key
-          schema:
-            description: API Key header
-            type: string
-        - allowEmptyValue: true
-          description: Session header
-          in: header
-          name: Gram-Session
-          schema:
-            description: Session header
-            type: string
-        - allowEmptyValue: true
-          description: project header
-          in: header
-          name: Gram-Project
-          schema:
-            description: project header
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UpdatePackageForm'
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/UpdatePackageResult'
-          description: OK response.
-        "304":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/NotModified'
-          description: 'not_modified: Not Modified response.'
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'bad_request: request is invalid'
-        "401":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unauthorized: unauthorized access'
-        "403":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'forbidden: permission denied'
-        "404":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'not_found: resource not found'
-        "409":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'conflict: resource already exists'
-        "415":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unsupported_media: unsupported media type'
-        "422":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'invalid: request contains one or more invalidation fields'
-        "500":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unexpected: an unexpected error occurred'
-        "502":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'gateway_error: an unexpected error occurred'
-      security:
-        - apikey_header_Gram-Key: []
-          project_slug_header_Gram-Project: []
-        - project_slug_header_Gram-Project: []
-          session_header_Gram-Session: []
-        - {}
-      summary: updatePackage packages
-      tags:
-        - packages
-      x-speakeasy-name-override: update
-      x-speakeasy-react-hook:
-        name: UpdatePackage
   /rpc/platformKillswitches.activatePrescription:
     post:
       tags:
@@ -55297,6 +54987,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
           description: 'conflict: resource already exists'
+        "412":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'failed_precondition: resource is not in a valid state for this operation'
         "415":
           content:
             application/json:
@@ -55507,6 +55203,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
           description: 'conflict: resource already exists'
+        "412":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'failed_precondition: resource is not in a valid state for this operation'
         "415":
           content:
             application/json:
@@ -55711,6 +55413,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
           description: 'conflict: resource already exists'
+        "412":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'failed_precondition: resource is not in a valid state for this operation'
         "415":
           content:
             application/json:
@@ -56133,90 +55841,6 @@ paths:
       tags:
         - features
       x-speakeasy-name-override: set
-  /rpc/productFeatures.setRemoteSessionAutoRefreshPolicy:
-    post:
-      description: Set the organization policy for automatic remote-session refresh.
-      operationId: setRemoteSessionAutoRefreshPolicy
-      parameters:
-        - allowEmptyValue: true
-          description: Session header
-          in: header
-          name: Gram-Session
-          schema:
-            description: Session header
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SetRemoteSessionAutoRefreshPolicyRequestBody'
-        required: true
-      responses:
-        "200":
-          description: OK response.
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'bad_request: request is invalid'
-        "401":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unauthorized: unauthorized access'
-        "403":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'forbidden: permission denied'
-        "404":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'not_found: resource not found'
-        "409":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'conflict: resource already exists'
-        "415":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unsupported_media: unsupported media type'
-        "422":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'invalid: request contains one or more invalidation fields'
-        "500":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unexpected: an unexpected error occurred'
-        "502":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'gateway_error: an unexpected error occurred'
-      security:
-        - session_header_Gram-Session: []
-        - {}
-      summary: setRemoteSessionAutoRefreshPolicy features
-      tags:
-        - features
-      x-speakeasy-name-override: setRemoteSessionAutoRefreshPolicy
-      x-speakeasy-react-hook:
-        name: SetRemoteSessionAutoRefreshPolicy
   /rpc/projects.create:
     post:
       description: Create a new project.
@@ -56810,88 +56434,6 @@ paths:
       x-speakeasy-name-override: setLogo
       x-speakeasy-react-hook:
         name: setProjectLogo
-  /rpc/projects.setOrganizationWhitelist:
-    post:
-      description: Set organization whitelist status (admin only - requires speakeasy-team API key)
-      operationId: setOrganizationWhitelist
-      parameters:
-        - allowEmptyValue: true
-          description: API Key header
-          in: header
-          name: Gram-Key
-          schema:
-            description: API Key header
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SetOrganizationWhitelistRequestBody'
-        required: true
-      responses:
-        "204":
-          description: No Content response.
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'bad_request: request is invalid'
-        "401":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unauthorized: unauthorized access'
-        "403":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'forbidden: permission denied'
-        "404":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'not_found: resource not found'
-        "409":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'conflict: resource already exists'
-        "415":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unsupported_media: unsupported media type'
-        "422":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'invalid: request contains one or more invalidation fields'
-        "500":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unexpected: an unexpected error occurred'
-        "502":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'gateway_error: an unexpected error occurred'
-      security:
-        - apikey_header_Gram-Key: []
-        - {}
-      summary: setOrganizationWhitelist projects
-      tags:
-        - projects
-      x-speakeasy-name-override: setOrganizationWhitelist
   /rpc/projects.update:
     post:
       description: Update the display name of the current project.
@@ -90044,7 +89586,7 @@ paths:
         name: WorkloadTokenEndpoints
   /rpc/workloadIdentities.registerDevice:
     post:
-      description: 'Enroll a device with its public key, redeeming a join token. No session or API key: the single-use join token is the credential, and an unknown, expired, or already redeemed token returns 401. A key already registered to another device returns 409, and an agent whose policy no longer grants org:device_agent_sync returns a failed precondition without spending the token. In one transaction the device''s key is registered, the device is admitted under the organization''s Speakeasy device issuer, and it is assigned the token''s agent.'
+      description: 'Enroll a device with its public key, redeeming a join token. No session or API key: the single-use join token is the credential, and an unknown, expired, or already redeemed token returns 401. A key already registered to another device returns 409, and an agent whose policy no longer grants device_agent:sync returns a failed precondition without spending the token. In one transaction the device''s key is registered, the device is admitted under the organization''s Speakeasy device issuer, and it is assigned the token''s agent.'
       operationId: registerWorkloadDevice
       requestBody:
         content:
@@ -90431,7 +89973,7 @@ paths:
         name: UpdateWorkloadSubject
   /rpc/workloadIdentities.withdrawIssuer:
     delete:
-      description: Stop trusting an issuer. Every subject admitted under it is withdrawn in the same transaction, so no admission can outlive the issuer it names. Requires workload:write.
+      description: Stop trusting an issuer. Every subject admitted under it is withdrawn in the same transaction, so no admission can outlive the issuer it names. Pass check_expected_rules with expected_rules to refuse with a conflict when the admissions under the issuer, or the agents assigned to them, are no longer exactly those. Requires workload:write.
       operationId: withdrawWorkloadIssuer
       parameters:
         - allowEmptyValue: true
@@ -90443,6 +89985,22 @@ paths:
             description: The workload issuer id.
             format: uuid
             type: string
+        - allowEmptyValue: true
+          description: When true, the withdrawal is refused with a conflict unless the issuer's active admissions and their assigned agents are exactly expected_rules. An empty expected_rules then means none.
+          in: query
+          name: check_expected_rules
+          schema:
+            description: When true, the withdrawal is refused with a conflict unless the issuer's active admissions and their assigned agents are exactly expected_rules. An empty expected_rules then means none.
+            type: boolean
+        - allowEmptyValue: true
+          description: The rules the caller reviewed, each as admission_id:agent_id, with an empty agent_id for an admission with no assigned agent. Read only when check_expected_rules is true.
+          in: query
+          name: expected_rules
+          schema:
+            description: The rules the caller reviewed, each as admission_id:agent_id, with an empty agent_id for an admission with no assigned agent. Read only when check_expected_rules is true.
+            items:
+              type: string
+            type: array
         - allowEmptyValue: true
           description: Session header
           in: header
@@ -91019,11 +90577,12 @@ components:
           $ref: '#/components/schemas/AIToolAccessSummary'
         category:
           type: string
-          description: 'Detection target category: harness (an AI coding tool), assistant (a general-purpose AI assistant or agent), or local_model (an open model run locally). From the catalog for ids it knows, otherwise as recorded at detection time.'
+          description: 'Detection target category: harness (an AI coding tool), assistant (a general-purpose AI assistant or agent), or local_model (an open model run locally). From the catalog for ids it knows, otherwise as recorded at detection time. other when the catalog entry of a tool listed for its decision has no category.'
           enum:
             - harness
             - assistant
             - local_model
+            - other
         device_count:
           type: integer
           description: Distinct devices, by hardware serial, this tool was detected on. Devices that report no serial are not counted.
@@ -91292,16 +90851,22 @@ components:
     AIToolAccessSummary:
       type: object
       properties:
+        catalog_status:
+          type: string
+          description: 'Set only when the Speakeasy catalog no longer admits this tool but a decision the organization recorded still applies: removed when Speakeasy removed the tool from its catalog, documents_disabled when every sign-in document for it is turned off. The decision can be changed or cleared, but once cleared it cannot be set again. Absent for every other tool.'
+          enum:
+            - removed
+            - documents_disabled
         decision:
           type: string
-          description: The effective organization decision behind state, which is not always the stored one. Absent rows read as unreviewed, so every tool has a value, and a tool that is not enforceable reads as unreviewed however it was decided — the stored decision is left untouched and takes effect again if the tool gains a verifiable gateway matcher.
+          description: The effective organization decision behind state, which is not always the stored one. Absent rows read as unreviewed, so every tool has a value, and a tool that is not enforceable reads as unreviewed however it was decided — the stored decision is left untouched and takes effect again if the tool gains a verifiable gateway matcher. A tool with catalog_status set reads its stored decision, because that decision still applies.
           enum:
             - unreviewed
             - approved
             - blocked
         enforceable:
           type: boolean
-          description: 'Whether a block on this tool would actually reach the gateway. False when the tool is linked only by a self-reported client name, or by nothing at all: the decision is recorded honestly and enforces nothing. Surfaced so an admin is never told a tool is blocked when it is not.'
+          description: 'Whether a decision about this tool reaches the gateway, and so whether one can be recorded or changed. False when the tool has no verifiable gateway matcher (it is linked only by a self-reported client name, or by nothing at all) and no stored decision applies through a removed or turned-off sign-in document: no decision can be recorded, and any decision stored earlier enforces nothing and reads as unreviewed. True for a tool with catalog_status set: Speakeasy no longer admits it, but its stored decision still applies and can be changed or cleared. Surfaced so an admin is never told a tool is blocked when it is not.'
         rationale:
           type: string
           description: Why the decision was made, when an admin gave a reason. Who recorded it and when are in the audit log rather than here, so there is one record of that and not two.
@@ -91703,17 +91268,6 @@ components:
       required:
         - id
         - widget_id
-    AddDeploymentPackageForm:
-      type: object
-      properties:
-        name:
-          type: string
-          description: The name of the package.
-        version:
-          type: string
-          description: The version of the package.
-      required:
-        - name
     AddExternalOAuthServerRequestBody:
       type: object
       properties:
@@ -91792,17 +91346,6 @@ components:
         - asset_id
         - name
         - slug
-    AddPackageForm:
-      type: object
-      properties:
-        name:
-          type: string
-          description: The name of the package to add.
-        version:
-          type: string
-          description: The version of the package to add. If omitted, the latest version will be used.
-      required:
-        - name
     AddPluginServerForm:
       type: object
       properties:
@@ -92508,6 +92051,7 @@ components:
             - chat
             - inference
             - agent
+            - device_agent
             - mcp_auth_client
             - '*'
         server_identity:
@@ -92916,11 +92460,12 @@ components:
           $ref: '#/components/schemas/AIToolAccessSummary'
         category:
           type: string
-          description: 'Target category: harness (an AI coding tool), assistant (a general-purpose AI assistant or agent), or local_model (an open model run locally).'
+          description: 'Target category: harness (an AI coding tool), assistant (a general-purpose AI assistant or agent), or local_model (an open model run locally). other only on a built-in listed for its decision whose catalog entry has no category.'
           enum:
             - harness
             - assistant
             - local_model
+            - other
         created_at:
           type: string
           description: When the organization's row was created; absent for an untouched default.
@@ -92940,7 +92485,7 @@ components:
           pattern: ^[a-z0-9][a-z0-9-]{0,63}$
         origin:
           type: string
-          description: 'Where the target comes from: default (a Speakeasy built-in, whose definition is read-only) or organization (added by the organization, fully editable). Every target listed here is probed for; a built-in leaves the list by being removed from Speakeasy''s catalog, an organization target by being deleted.'
+          description: 'Where the target comes from: default (a Speakeasy built-in, whose definition is read-only) or organization (added by the organization, fully editable). Every target listed here is probed for, including a built-in whose sign-in documents are turned off (access.catalog_status documents_disabled) and that has signatures, except a built-in with no signatures, such as one removed from Speakeasy''s catalog (access.catalog_status removed), which is listed only while the organization''s decision on it still applies. Otherwise a built-in leaves the list by being removed from Speakeasy''s catalog, an organization target by being deleted.'
           enum:
             - default
             - organization
@@ -94819,6 +94364,9 @@ components:
     AuthorizeRequestBody:
       type: object
       properties:
+        callback_url:
+          type: string
+          description: Local loopback callback URL that receives the one-time code. Must use http or https on 127.0.0.1, ::1, or localhost with no credentials or fragment.
         code_challenge:
           type: string
           description: 'PKCE code challenge: base64url(sha256(code_verifier)).'
@@ -94831,17 +94379,22 @@ components:
             - S256
         key_scope:
           type: string
-          description: The kind of key redeem mints. agent_user (the default) is the device agent's per-user project-scoped key. producer is the organization-wide key the Speakeasy CLI uses, and requires org:admin, the same as creating one in the dashboard.
+          description: The kind of key redeem mints. agent_user (the default) is the device agent's per-user project-scoped key. producer is the organization-wide key the Speakeasy CLI uses, and requires org:admin. hooks is the coding-agent hooks key, available to any member of the active organization.
           default: agent_user
           enum:
             - agent_user
             - producer
+            - hooks
+        organization_id:
+          type: string
+          description: Optional organization ID the user confirmed. When set, must match the session's active organization.
         project_slug:
           type: string
           description: Optional project slug. For agent_user keys it is the project the key is scoped to; for producer keys it is only reported back to the CLI as its default project. Defaults to the org's default (first) project when omitted.
       required:
         - code_challenge
         - code_challenge_method
+        - callback_url
     AuthorizeResponseBody:
       type: object
       properties:
@@ -94852,9 +94405,13 @@ components:
           type: integer
           description: Lifetime of the code in seconds.
           format: int64
+        redirect_url:
+          type: string
+          description: Validated loopback callback URL with the one-time code attached.
       required:
         - code
         - expires_in
+        - redirect_url
     AuthzChallenge:
       type: object
       properties:
@@ -96262,6 +95819,20 @@ components:
           description: One answer per requested grant, in request order.
       required:
         - results
+    CheckDeviceProfilePersonResult:
+      type: object
+      properties:
+        email:
+          type: string
+          description: The person checked.
+        resolutions:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeviceProfileResolution'
+          description: Resolved settings for each harness and layer that a matching rule configures.
+      required:
+        - email
+        - resolutions
     CimdClientPreset:
       type: object
       properties:
@@ -96509,67 +96080,6 @@ components:
           description: The name for the new cloned environment
       required:
         - new_name
-    CodexHookPayload:
-      type: object
-      properties:
-        additional_data:
-          type: object
-          description: Additional hook-specific data
-          additionalProperties: true
-        cwd:
-          type: string
-          description: The working directory when the event fired
-        hook_event_name:
-          type: string
-          description: The type of hook event
-          enum:
-            - SessionStart
-            - PreToolUse
-            - PermissionRequest
-            - PostToolUse
-            - UserPromptSubmit
-            - Stop
-        last_assistant_message:
-          type: string
-          description: The final assistant message text for the turn (Stop only)
-        model:
-          type: string
-          description: The model identifier
-        permission_type:
-          type: string
-          description: The type of permission being requested (PermissionRequest only)
-        prompt:
-          type: string
-          description: The user's prompt text (UserPromptSubmit only)
-        session_id:
-          type: string
-          description: The Codex session ID
-        tool_input:
-          description: The input to the tool (PreToolUse only)
-        tool_name:
-          type: string
-          description: The name of the tool
-        tool_output:
-          description: The output from the tool (PostToolUse only)
-        transcript_path:
-          type: string
-          description: Path to the conversation transcript file
-        user_email:
-          type: string
-          description: Email of the authenticated Codex user, if available
-      description: Payload for Codex hook events
-      required:
-        - hook_event_name
-    CodexHookResult:
-      type: object
-      properties:
-        decision:
-          type: string
-          description: 'Permission decision for blocking events: allow or deny'
-        reason:
-          type: string
-          description: Reason for the decision, shown to the user
-      description: Result for Codex hook events
     Commandresourceindex:
       type: object
       properties:
@@ -97823,10 +97333,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/AddOpenAPIv3DeploymentAssetForm'
-        packages:
-          type: array
-          items:
-            $ref: '#/components/schemas/AddDeploymentPackageForm'
     CreateDeploymentResult:
       type: object
       properties:
@@ -98413,6 +97919,11 @@ components:
     CreateOrganizationUserSessionIssuerForm:
       type: object
       properties:
+        allowed_redirect_hosts:
+          type: array
+          items:
+            type: string
+          description: Restrict OAuth client redirects to at most 100 exact hostnames or IP addresses. Do not include a scheme, port, path, or wildcard. An empty list adds no restriction.
         authn_challenge_mode:
           type: string
           description: 'How multi-remote authn challenges are presented: chain | interactive.'
@@ -98470,51 +97981,6 @@ components:
       required:
         - endpoint_url
         - headers
-    CreatePackageForm:
-      type: object
-      properties:
-        description:
-          type: string
-          description: The description of the package. Limited markdown syntax is supported.
-          maxLength: 10000
-        image_asset_id:
-          type: string
-          description: The asset ID of the image to show for this package
-          maxLength: 50
-        keywords:
-          type: array
-          items:
-            type: string
-          description: The keywords of the package
-          maxItems: 5
-        name:
-          type: string
-          description: The name of the package
-          pattern: ^[a-z0-9_-]{1,128}$
-          maxLength: 100
-        summary:
-          type: string
-          description: The summary of the package
-          maxLength: 80
-        title:
-          type: string
-          description: The title of the package
-          maxLength: 100
-        url:
-          type: string
-          description: External URL for the package owner
-          maxLength: 100
-      required:
-        - name
-        - title
-        - summary
-    CreatePackageResult:
-      type: object
-      properties:
-        package:
-          $ref: '#/components/schemas/Package'
-      required:
-        - package
     CreatePluginForm:
       type: object
       properties:
@@ -98547,6 +98013,33 @@ components:
       required:
         - url
         - token
+    CreateProfileRequestBody:
+      type: object
+      properties:
+        configurations:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeviceProfileConfiguration'
+          description: Typed configurations, at most one of each type.
+        harnesses:
+          type: array
+          items:
+            type: string
+          description: 'Harnesses the profile configures. Supported: claude_code.'
+        layer:
+          type: string
+          description: Where devices write the settings.
+          enum:
+            - user
+            - managed
+        name:
+          type: string
+          description: Admin-facing name, unique in the organization.
+      required:
+        - name
+        - layer
+        - harnesses
+        - configurations
     CreateProjectRequestBody:
       type: object
       properties:
@@ -99536,6 +99029,11 @@ components:
     CreateUserSessionIssuerForm:
       type: object
       properties:
+        allowed_redirect_hosts:
+          type: array
+          items:
+            type: string
+          description: Restrict OAuth client redirects to at most 100 exact hostnames or IP addresses. Do not include a scheme, port, path, or wildcard. An empty list adds no restriction.
         authn_challenge_mode:
           type: string
           description: 'How multi-remote authn challenges are presented: chain | interactive.'
@@ -100245,7 +99743,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/DeploymentPackage'
-          description: The packages that were deployed.
+          description: 'Always empty: deployments no longer include packages. Kept so older clients that required it keep working.'
         project_id:
           type: string
           description: The ID of the project that the deployment belongs to.
@@ -100755,6 +100253,221 @@ components:
       description: Outcome of probing the provider with the stored credentials.
       required:
         - ok
+    DeviceProfile:
+      type: object
+      properties:
+        configurations:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeviceProfileConfiguration'
+          description: The profile's typed configurations.
+        created_at:
+          type: string
+          format: date-time
+        harnesses:
+          type: array
+          items:
+            type: string
+          description: Harnesses the profile configures.
+        id:
+          type: string
+          description: Profile ID.
+          format: uuid
+        layer:
+          type: string
+          description: 'Where devices write the settings: user (the harness''s user settings) or managed (its managed settings, which people cannot override).'
+          enum:
+            - user
+            - managed
+        name:
+          type: string
+          description: Admin-facing name, unique in the organization.
+        rule_count:
+          type: integer
+          description: How many rules apply this profile.
+          format: int64
+        updated_at:
+          type: string
+          format: date-time
+        version:
+          type: string
+          description: Opaque version of the profile. Pass it as expected_version to updateProfile or deleteProfile to refuse the write if the profile changed since it was read.
+      description: A named bundle of harness settings that rules assign to audiences.
+      required:
+        - id
+        - name
+        - layer
+        - harnesses
+        - configurations
+        - rule_count
+        - created_at
+        - updated_at
+        - version
+    DeviceProfileConfiguration:
+      type: object
+      properties:
+        body:
+          type: object
+          description: 'The configuration. inference_endpoint: provider (bedrock, vertex or gateway), region, aws_profile, vertex_project_id, models {main, fast} and base_url. hard_coded_config: Claude Code settings limited to the env and permissions keys; keys that run commands, credential variables and the variables an inference endpoint manages are refused.'
+          additionalProperties: true
+        type:
+          type: string
+          description: Configuration type.
+          enum:
+            - inference_endpoint
+            - hard_coded_config
+      description: One typed configuration of a device profile. A profile holds at most one configuration of each type.
+      required:
+        - type
+        - body
+    DeviceProfileResolution:
+      type: object
+      properties:
+        harness:
+          type: string
+          description: Harness the settings are for.
+        layer:
+          type: string
+          description: Settings layer.
+          enum:
+            - user
+            - managed
+        overridden_rules:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeviceProfileValueSource'
+          description: Rules that match this person but whose every value higher rules override.
+        provenance:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeviceProfileValueSource'
+          description: Where each resolved value came from, by pointer.
+        settings:
+          type: object
+          description: The merged settings, as the device receives them.
+          additionalProperties: true
+      description: The settings one harness receives at one layer.
+      required:
+        - harness
+        - layer
+        - settings
+        - provenance
+        - overridden_rules
+    DeviceProfileRule:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Rule ID.
+          format: uuid
+        position:
+          type: integer
+          description: Place in the list, from 0 at the top. Higher rules win.
+          format: int64
+        principal_urn:
+          type: string
+          description: Audience the rule matches.
+        profile_id:
+          type: string
+          description: Profile the rule applies.
+          format: uuid
+        profile_name:
+          type: string
+          description: That profile's name.
+      description: One rule in the organization's ordered list.
+      required:
+        - id
+        - position
+        - principal_urn
+        - profile_id
+        - profile_name
+    DeviceProfileRuleInput:
+      type: object
+      properties:
+        principal_urn:
+          type: string
+          description: 'Audience, in plugin assignment form: email:<address>, user:<id>, role:<urn>, a directory group or attribute, or * for everyone.'
+        profile_id:
+          type: string
+          description: Profile the audience receives.
+          format: uuid
+      description: 'One rule to save: the profile an audience receives.'
+      required:
+        - principal_urn
+        - profile_id
+    DeviceProfileRuleWarning:
+      type: object
+      properties:
+        kind:
+          type: string
+          description: 'Kind of problem. rule_contributes_nothing: higher rules override every value the rule sets for everyone it matches.'
+          enum:
+            - rule_contributes_nothing
+        message:
+          type: string
+          description: What is wrong, for the admin.
+        position:
+          type: integer
+          description: That rule's place in the list.
+          format: int64
+        rule_id:
+          type: string
+          description: Rule the warning is about.
+          format: uuid
+      description: A problem with a rule. Warnings never block a save.
+      required:
+        - kind
+        - rule_id
+        - position
+        - message
+    DeviceProfileRulesResult:
+      type: object
+      properties:
+        rules:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeviceProfileRule'
+          description: The organization's rules, top first.
+        version:
+          type: string
+          description: Opaque version of the rule list. Pass it as expected_version to replaceRules to refuse the write if the list changed since it was read.
+        warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeviceProfileRuleWarning'
+          description: Problems with the list.
+      required:
+        - rules
+        - warnings
+        - version
+    DeviceProfileValueSource:
+      type: object
+      properties:
+        pointer:
+          type: string
+          description: 'JSON Pointer of the value: /env/<NAME> for an environment variable, /<key> for any other top-level key. Omitted when the source describes a whole rule.'
+        position:
+          type: integer
+          description: The rule's place in the list.
+          format: int64
+        principal_urn:
+          type: string
+          description: The rule's audience.
+        profile_id:
+          type: string
+          format: uuid
+        profile_name:
+          type: string
+        rule_id:
+          type: string
+          format: uuid
+      description: The rule and profile that set a resolved value.
+      required:
+        - rule_id
+        - position
+        - principal_urn
+        - profile_id
+        - profile_name
     DimensionValuesRequestBody:
       type: object
       properties:
@@ -101883,11 +101596,6 @@ components:
           items:
             type: string
           description: The OpenAPI 3.x documents, identified by slug, to exclude from the new deployment when cloning a previous deployment.
-        exclude_packages:
-          type: array
-          items:
-            type: string
-          description: The packages to exclude from the new deployment when cloning a previous deployment.
         non_blocking:
           type: boolean
           description: If true, the deployment will be created in non-blocking mode where the request will return immediately and the deployment will proceed asynchronously.
@@ -101902,11 +101610,6 @@ components:
           items:
             $ref: '#/components/schemas/AddOpenAPIv3DeploymentAssetForm'
           description: The OpenAPI 3.x documents to upsert in the new deployment.
-        upsert_packages:
-          type: array
-          items:
-            $ref: '#/components/schemas/AddPackageForm'
-          description: The packages to upsert in the new deployment.
     EvolveResult:
       type: object
       properties:
@@ -103431,7 +103134,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/DeploymentPackage'
-          description: The packages that were deployed.
+          description: 'Always empty: deployments no longer include packages. Kept so older clients that required it keep working.'
         project_id:
           type: string
           description: The ID of the project that the deployment belongs to.
@@ -103691,11 +103394,6 @@ components:
         connection:
           $ref: '#/components/schemas/OktaIdentityProviderConnection'
       description: The organization's Okta connection, or nothing when none is connected.
-    GetIntegrationResult:
-      type: object
-      properties:
-        integration:
-          $ref: '#/components/schemas/Integration'
     GetKeyUsageResponseBody:
       type: object
       properties:
@@ -103977,7 +103675,13 @@ components:
           $ref: '#/components/schemas/DeviceAgentConfiguration'
         etag:
           type: string
-          description: Opaque revision identifier covering the marketplace, plugin, MCP server (including each server's token endpoint, audience and resource), remote-configuration, and organization-gateway set. The agent stores this to detect changes between polls.
+          description: Opaque revision identifier covering the marketplace, plugin, MCP server (including each server's token endpoint, audience and resource), remote-configuration, user and managed tool configuration, and organization-gateway set. The agent stores this to detect changes between polls.
+        managed_tool_config:
+          type: object
+          description: Managed-layer settings for individual AI tools, keyed by stable tool id, resolved from the device config profiles whose rules match the caller. The agent writes the claude_code value to Claude Code's managed settings through its privileged helper, which users cannot override, and removes the leaves it wrote when they disappear from this map. Absent when no managed-layer profile applies to the caller.
+          additionalProperties:
+            type: object
+            additionalProperties: true
         marketplaces:
           type: array
           items:
@@ -103999,6 +103703,12 @@ components:
           description: 'Plugins for the caller: the observability plugin of each listed marketplace, when enabled, and the plugins assigned to the caller. Each entry''s install_mode says whether the agent installs it (`required`, `default`) or only offers it for the user to turn on (`available`). Each entry references one of the marketplaces above by name.'
         principal:
           $ref: '#/components/schemas/AgentPollingPrincipal'
+        tool_config:
+          type: object
+          description: User-layer settings for individual AI tools, keyed by stable tool id, resolved from the device config profiles whose rules match the caller. The claude_code value is merged into the user's Claude Code settings; the agent removes the leaves it wrote when they disappear from this map. Absent when no profile applies to the caller.
+          additionalProperties:
+            type: object
+            additionalProperties: true
       required:
         - etag
         - marketplaces
@@ -104909,9 +104619,6 @@ components:
         openapiv3_operation:
           type: string
           description: OpenAPI v3 operation
-        package_name:
-          type: string
-          description: The name of the source package
         path:
           type: string
           description: Path for the request
@@ -106219,96 +105926,6 @@ components:
       required:
         - input_type
         - request_data
-    Integration:
-      type: object
-      properties:
-        package_description:
-          type: string
-        package_description_raw:
-          type: string
-        package_id:
-          type: string
-        package_image_asset_id:
-          type: string
-        package_keywords:
-          type: array
-          items:
-            type: string
-        package_name:
-          type: string
-        package_summary:
-          type: string
-        package_title:
-          type: string
-        package_url:
-          type: string
-        tool_names:
-          type: array
-          items:
-            type: string
-        version:
-          type: string
-          description: The latest version of the integration
-        version_created_at:
-          type: string
-          format: date-time
-        versions:
-          type: array
-          items:
-            $ref: '#/components/schemas/IntegrationVersion'
-      required:
-        - package_id
-        - package_name
-        - package_title
-        - package_summary
-        - version
-        - version_created_at
-        - tool_names
-    IntegrationEntry:
-      type: object
-      properties:
-        package_id:
-          type: string
-        package_image_asset_id:
-          type: string
-        package_keywords:
-          type: array
-          items:
-            type: string
-        package_name:
-          type: string
-        package_summary:
-          type: string
-        package_title:
-          type: string
-        package_url:
-          type: string
-        tool_names:
-          type: array
-          items:
-            type: string
-        version:
-          type: string
-        version_created_at:
-          type: string
-          format: date-time
-      required:
-        - package_id
-        - package_name
-        - version
-        - version_created_at
-        - tool_names
-    IntegrationVersion:
-      type: object
-      properties:
-        created_at:
-          type: string
-          format: date-time
-        version:
-          type: string
-      required:
-        - version
-        - created_at
     IntentAnalysisTotals:
       type: object
       properties:
@@ -108096,6 +107713,16 @@ components:
         - organization_id
         - provider
         - schedules
+    ListDeviceProfilesResult:
+      type: object
+      properties:
+        profiles:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeviceProfile'
+          description: The organization's profiles, by name.
+      required:
+        - profiles
     ListDirectoryPeopleResult:
       type: object
       properties:
@@ -108455,14 +108082,6 @@ components:
             $ref: '#/components/schemas/LiteLLMInstance'
       required:
         - instances
-    ListIntegrationsResult:
-      type: object
-      properties:
-        integrations:
-          type: array
-          items:
-            $ref: '#/components/schemas/IntegrationEntry'
-          description: List of available third-party integrations
     ListInvitesResult:
       type: object
       properties:
@@ -108516,16 +108135,6 @@ components:
       required:
         - keys
     ListKeysResponseBody:
-      type: object
-      properties:
-        keys:
-          type: array
-          items:
-            $ref: '#/components/schemas/ModelProviderKey'
-          description: The model provider keys configured for the project.
-      required:
-        - keys
-    ListKeysResponseBody2:
       type: object
       properties:
         keys:
@@ -108820,16 +108429,6 @@ components:
       description: Result type for listing the user_session_issuers in an organization.
       required:
         - items
-    ListPackagesResult:
-      type: object
-      properties:
-        packages:
-          type: array
-          items:
-            $ref: '#/components/schemas/Package'
-          description: The list of packages
-      required:
-        - packages
     ListPendingAccessRequestsResult:
       type: object
       properties:
@@ -108875,6 +108474,42 @@ components:
             $ref: '#/components/schemas/PlatformKillswitchPrescription'
       required:
         - prescriptions
+    ListProjectSuspectedProblemsRequestBody:
+      type: object
+      properties:
+        limit:
+          type: integer
+          description: Return at most this many problems, default 100.
+          format: int64
+          minimum: 1
+          maximum: 100
+    ListProjectSuspectedProblemsResult:
+      type: object
+      properties:
+        logging_enabled:
+          type: boolean
+          description: False when the organization has logging off. Nothing else is returned then.
+        problems:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProjectSuspectedProblem'
+          description: Problems each person fixes themselves come last; most people first within each group.
+        problems_total:
+          type: integer
+          description: Problems before the limit.
+          format: int64
+        viewer_scope:
+          description: all when the caller reads the whole project, own when only their own attempts.
+          enum:
+            - all
+            - own
+          type: string
+          x-speakeasy-name-override: ConnectionViewerScope
+      required:
+        - logging_enabled
+        - viewer_scope
+        - problems
+        - problems_total
     ListProjectsResult:
       type: object
       properties:
@@ -109105,8 +108740,10 @@ components:
             - org:blocked_read
             - org:admin
             - org:blocked_admin
-            - org:device_agent_sync
+            - org:demo_admin_read
             - org:hooks_ingest
+            - device_agent:authorize
+            - device_agent:sync
             - channels:connect
             - channels:admin
             - channels:read_all
@@ -109167,8 +108804,10 @@ components:
               - org:blocked_read
               - org:admin
               - org:blocked_admin
-              - org:device_agent_sync
+              - org:demo_admin_read
               - org:hooks_ingest
+              - device_agent:authorize
+              - device_agent:sync
               - channels:connect
               - channels:admin
               - channels:read_all
@@ -110080,18 +109719,6 @@ components:
             $ref: '#/components/schemas/ToolVariation'
       required:
         - variations
-    ListVersionsResult:
-      type: object
-      properties:
-        package:
-          $ref: '#/components/schemas/Package'
-        versions:
-          type: array
-          items:
-            $ref: '#/components/schemas/PackageVersion'
-      required:
-        - package
-        - versions
     ListWidgetsResult:
       type: object
       properties:
@@ -111851,43 +111478,6 @@ components:
       required:
         - access_token
         - expires_in
-    ModelProviderKey:
-      type: object
-      properties:
-        created_at:
-          type: string
-          description: ISO 8601 timestamp when the key was created.
-          format: date-time
-        enabled:
-          type: boolean
-          description: Whether the key participates in key resolution.
-        id:
-          type: string
-          description: The ID of the key
-          format: uuid
-        project_id:
-          type: string
-          description: The project the key belongs to
-          format: uuid
-        provider:
-          type: string
-          description: The model provider the key authenticates with. Supported values include openrouter.
-        slot:
-          type: string
-          description: The responsibility slot the key applies to. The 'default' slot covers every slot without a dedicated override.
-        updated_at:
-          type: string
-          description: ISO 8601 timestamp of the most recent change.
-          format: date-time
-      description: A customer-supplied model provider API key bound to a project and responsibility slot. Key material is write-only and never returned.
-      required:
-        - id
-        - project_id
-        - slot
-        - provider
-        - enabled
-        - created_at
-        - updated_at
     ModelUsage:
       type: object
       properties:
@@ -112037,13 +111627,6 @@ components:
       description: The redirect URI a newly created remote_session_client registers.
       required:
         - callback_url
-    NotModified:
-      type: object
-      properties:
-        location:
-          type: string
-      required:
-        - location
     OAuthEnablementMetadata:
       type: object
       properties:
@@ -113660,95 +113243,6 @@ components:
       required:
         - name
         - has_value
-    Package:
-      type: object
-      properties:
-        created_at:
-          type: string
-          description: The creation date of the package
-          format: date-time
-        deleted_at:
-          type: string
-          description: The deletion date of the package
-          format: date-time
-        description:
-          type: string
-          description: The description of the package. This contains HTML content.
-        description_raw:
-          type: string
-          description: The unsanitized, user-supplied description of the package. Limited markdown syntax is supported.
-        id:
-          type: string
-          description: The ID of the package
-        image_asset_id:
-          type: string
-          description: The asset ID of the image to show for this package
-        keywords:
-          type: array
-          items:
-            type: string
-          description: The keywords of the package
-        latest_version:
-          type: string
-          description: The latest version of the package
-        name:
-          type: string
-          description: The name of the package
-        organization_id:
-          type: string
-          description: The ID of the organization that owns the package
-        project_id:
-          type: string
-          description: The ID of the project that owns the package
-        summary:
-          type: string
-          description: The summary of the package
-        title:
-          type: string
-          description: The title of the package
-        updated_at:
-          type: string
-          description: The last update date of the package
-          format: date-time
-        url:
-          type: string
-          description: External URL for the package owner
-      required:
-        - id
-        - name
-        - project_id
-        - organization_id
-        - created_at
-        - updated_at
-    PackageVersion:
-      type: object
-      properties:
-        created_at:
-          type: string
-          description: The creation date of the package version
-          format: date-time
-        deployment_id:
-          type: string
-          description: The ID of the deployment that the version belongs to
-        id:
-          type: string
-          description: The ID of the package version
-        package_id:
-          type: string
-          description: The ID of the package that the version belongs to
-        semver:
-          type: string
-          description: The semantic version value
-        visibility:
-          type: string
-          description: The visibility of the package version
-      required:
-        - id
-        - package_id
-        - deployment_id
-        - visibility
-        - semver
-        - created_at
     PaygBillingSummary:
       type: object
       properties:
@@ -114364,6 +113858,15 @@ components:
     PluginServer:
       type: object
       properties:
+        address_issue:
+          type: string
+          description: Why this server has no usable address, so plugin packages cannot include it. Absent when its address resolves. Set only on plugin reads.
+          enum:
+            - private_network_not_set_up
+            - no_private_endpoint
+            - no_public_endpoint
+            - unproxied_requires_public_only
+            - unknown_network_mode
         created_at:
           type: string
           format: date-time
@@ -114701,7 +114204,7 @@ components:
           description: Whether the organization has the staff-managed gateway Code Mode entitlement
         custom_model_keys_enabled:
           type: boolean
-          description: Whether the organization can supply its own model provider API keys (BYOK)
+          description: Deprecated compatibility field for already-open clients; always false. Customer-supplied model provider keys are retired.
         customer_managed_encryption_keys_enabled:
           type: boolean
           description: Whether the organization can manage the external credentials and cloud KMS keys backing customer-managed encryption
@@ -114731,10 +114234,10 @@ components:
           description: Whether the organization can use the Speakeasy Platform MCP capability
         remote_session_auto_refresh_enabled:
           type: boolean
-          description: Whether consent screens expose automatic remote-session refresh for the organization
+          description: Deprecated compatibility field for already-open clients; always false. Automatic connection refresh is always on and has no setting.
         remote_session_auto_refresh_enforced_enabled:
           type: boolean
-          description: 'Whether automatic remote-session refresh is enforced as the organization default: forced on for every user, shown locked on consent screens, and applied by the keepalive regardless of per-session preference'
+          description: Deprecated compatibility field for already-open clients; always true. Automatic connection refresh is always on and has no setting.
         scim_enabled:
           type: boolean
           description: Whether SCIM/directory sync setup is enabled for the organization
@@ -115107,6 +114610,80 @@ components:
         - distinct_providers
         - models
         - tools
+    ProjectSuspectedProblem:
+      type: object
+      properties:
+        fact:
+          type: string
+          description: What the data establishes about it, in plain words.
+        filters:
+          $ref: '#/components/schemas/SuspectedProblemFilters'
+        headline:
+          type: string
+          description: Who cannot do what, in plain words.
+        id:
+          type: string
+          description: Stable for the same kind of failure on the same scope. It can change when the problem is regrouped.
+        last_failed_at:
+          type: string
+          format: date-time
+        part:
+          description: speakeasy when the app's sign-in to Speakeasy fails; service when signing in to the service or the server answering fails.
+          enum:
+            - speakeasy
+            - service
+          type: string
+          x-speakeasy-name-override: SuspectedProblemPart
+        people_count:
+          type: integer
+          format: int64
+        people_on_server_count:
+          type: integer
+          description: People failing on the server asked for. Only with server_id.
+          format: int64
+        rule:
+          description: The rule a problem was listed by.
+          enum:
+            - same_server
+            - same_service
+            - same_app_version
+            - one_person
+          type: string
+          x-speakeasy-name-override: SuspectedProblemRule
+        scope:
+          $ref: '#/components/schemas/SuspectedProblemScope'
+        server:
+          $ref: '#/components/schemas/SuspectedProblemServerLink'
+        since:
+          type: string
+          description: When its earliest failure ended.
+          format: date-time
+        user_session_issuer_id:
+          type: string
+          description: 'The MCP sign-in whose list has this problem: set only when every failure in it belongs to that one MCP sign-in, so its Overview or Connection Logs show the same problem.'
+          format: uuid
+        who_fixes:
+          description: Who has to fix it, unknown when that is not known.
+          enum:
+            - person
+            - admin
+            - provider
+            - app
+            - speakeasy
+            - unknown
+          type: string
+          x-speakeasy-name-override: SuspectedProblemWhoFixes
+      required:
+        - id
+        - rule
+        - part
+        - scope
+        - since
+        - last_failed_at
+        - people_count
+        - headline
+        - fact
+        - filters
     PromoteRequestBody:
       type: object
       properties:
@@ -115400,39 +114977,6 @@ components:
       required:
         - code
         - message
-    PublishPackageForm:
-      type: object
-      properties:
-        deployment_id:
-          type: string
-          description: The deployment ID to associate with the package version
-        name:
-          type: string
-          description: The name of the package
-        version:
-          type: string
-          description: The new semantic version of the package to publish
-        visibility:
-          type: string
-          description: The visibility of the package version
-          enum:
-            - public
-            - private
-      required:
-        - name
-        - version
-        - deployment_id
-        - visibility
-    PublishPackageResult:
-      type: object
-      properties:
-        package:
-          $ref: '#/components/schemas/Package'
-        version:
-          $ref: '#/components/schemas/PackageVersion'
-      required:
-        - package
-        - version
     PublishPluginsRequestBody:
       type: object
       properties:
@@ -115896,6 +115440,9 @@ components:
         access_token:
           type: string
           description: The raw gram_ API key, carrying the scope requested at authorize. Returned exactly once.
+        organization_id:
+          type: string
+          description: Organization ID the key was minted for.
         project_slug:
           type: string
           description: Slug of the project the key is scoped to.
@@ -116842,6 +116389,19 @@ components:
       required:
         - id
         - client_secret
+    ReplaceRulesRequestBody:
+      type: object
+      properties:
+        expected_version:
+          type: string
+          description: The version the caller read. When set, a list that changed since is refused with a conflict.
+        rules:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeviceProfileRuleInput'
+          description: The new list, top first. A rule whose audience is already in the stored list is kept as is, even if that audience no longer resolves, so stale rules can be reordered or removed.
+      required:
+        - rules
     ReportAIScanRequestBody:
       type: object
       properties:
@@ -117024,7 +116584,7 @@ components:
             - agent:transfer
             - workload:read
             - workload:write
-            - org:device_agent_sync
+            - device_agent:sync
             - org:hooks_ingest
             - channels:connect
             - channels:admin
@@ -118221,6 +117781,9 @@ components:
           type: string
           description: When a retry used the approval.
           format: date-time
+        content_withheld:
+          type: boolean
+          description: Whether arguments_preview and reason are withheld from this caller. When true, arguments_preview is empty and reason is absent regardless of what the request holds, and the caller cannot decide.
         created_at:
           type: string
           description: When the call was first held.
@@ -119254,8 +118817,10 @@ components:
             - org:blocked_read
             - org:admin
             - org:blocked_admin
-            - org:device_agent_sync
+            - org:demo_admin_read
             - org:hooks_ingest
+            - device_agent:authorize
+            - device_agent:sync
             - channels:connect
             - channels:admin
             - channels:read_all
@@ -119666,6 +119231,7 @@ components:
             - inference
             - agent
             - workload
+            - device_agent
             - mcp_auth_client
         sensitive:
           type: boolean
@@ -119685,8 +119251,10 @@ components:
             - org:blocked_read
             - org:admin
             - org:blocked_admin
-            - org:device_agent_sync
+            - org:demo_admin_read
             - org:hooks_ingest
+            - device_agent:authorize
+            - device_agent:sync
             - channels:connect
             - channels:admin
             - channels:read_all
@@ -119774,8 +119342,10 @@ components:
               - org:blocked_read
               - org:admin
               - org:blocked_admin
-              - org:device_agent_sync
+              - org:demo_admin_read
               - org:hooks_ingest
+              - device_agent:authorize
+              - device_agent:sync
               - channels:connect
               - channels:admin
               - channels:read_all
@@ -120326,6 +119896,7 @@ components:
             - inference
             - agent
             - workload
+            - device_agent
             - mcp_auth_client
             - '*'
         server_url:
@@ -120349,9 +119920,14 @@ components:
           type: array
           items:
             type: string
+            example: admin@example.com
             format: email
+            maxLength: 254
           description: Recipient email addresses.
+          example:
+            - admin@example.com
           minItems: 1
+          maxItems: 25
       required:
         - recipients
     SendEnterpriseAdminOnboardingEmailResult:
@@ -121146,19 +120722,6 @@ components:
         - user_session_issuer_id
         - name
         - choices
-    SetKeyEnabledRequestBody:
-      type: object
-      properties:
-        enabled:
-          type: boolean
-          description: Whether the key participates in key resolution.
-        id:
-          type: string
-          description: The ID of the key to update.
-          format: uuid
-      required:
-        - id
-        - enabled
     SetMcpMetadataRequestBody:
       type: object
       properties:
@@ -121209,18 +120772,6 @@ components:
       required:
         - mcp_server_id
         - requires_upstream_auth
-    SetOrganizationWhitelistRequestBody:
-      type: object
-      properties:
-        organization_id:
-          type: string
-          description: The ID of the organization to update
-        whitelisted:
-          type: boolean
-          description: Whether the organization should be whitelisted
-      required:
-        - organization_id
-        - whitelisted
     SetPinnedRequestBody:
       type: object
       properties:
@@ -121284,14 +120835,11 @@ components:
             - scim
             - hooks_browser_login
             - hooks_fail_open
-            - custom_model_keys
             - skills
             - skill_capture_metadata_only
             - ai_platform_push_integrations
             - platform_mcp
             - customer_managed_encryption_keys
-            - remote_session_auto_refresh
-            - remote_session_auto_refresh_enforced
             - session_portability
             - network_ingress
             - signals_intelligence
@@ -121312,22 +120860,6 @@ components:
           $ref: '#/components/schemas/Project'
       required:
         - project
-    SetRemoteSessionAutoRefreshPolicyRequestBody:
-      type: object
-      properties:
-        organization_id:
-          type: string
-          description: Organization whose automatic remote-session refresh policy to update.
-        policy:
-          type: string
-          description: Organization policy for automatic remote-session refresh
-          enum:
-            - disabled
-            - user_controlled
-            - enforced
-      required:
-        - organization_id
-        - policy
     SetResourceAudienceEntry:
       type: object
       properties:
@@ -124758,6 +124290,21 @@ components:
       required:
         - server
         - attempts
+    SuspectedProblemServerLink:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          description: Missing when the MCP server has no name or slug.
+        slug:
+          type: string
+          description: Missing when the MCP server has none.
+      description: An MCP server whose Sessions tab lists the problem.
+      required:
+        - id
     SwitchOrgEncryptionKeyRequestBody:
       type: object
       properties:
@@ -128000,7 +127547,7 @@ components:
       properties:
         config:
           type: object
-          description: Shareable device-agent settings. Supported keys include platforms, update_channel, auto_update, pinned_target, blocked_versions, sync_interval_seconds, ai_scan_interval_seconds, disable_ai_scan, and disable_crash_reports. update_channel and blocked_versions can only be set by Speakeasy platform administrators; per-device identity and secret keys are forbidden, as is ai_scan, which Speakeasy injects from the organization's scan target list when serving agents.
+          description: Shareable device-agent settings. Supported keys include platforms, update_channel, auto_update, pinned_target, blocked_versions, sync_interval_seconds, ai_scan_interval_seconds, disable_ai_scan, disable_crash_reports, and organization_gateway (required, preferred, opt_in, or unavailable). update_channel and blocked_versions can only be set by Speakeasy platform administrators; per-device identity and secret keys are forbidden, as is ai_scan, which Speakeasy injects from the organization's scan target list when serving agents.
           additionalProperties: true
       required:
         - config
@@ -128458,6 +128005,11 @@ components:
     UpdateOrganizationUserSessionIssuerForm:
       type: object
       properties:
+        allowed_redirect_hosts:
+          type: array
+          items:
+            type: string
+          description: Restrict OAuth client redirects to at most 100 exact hostnames or IP addresses. Omit to leave unchanged; pass an empty array to remove the restriction.
         authn_challenge_mode:
           type: string
           description: chain | interactive.
@@ -128471,6 +128023,12 @@ components:
             - disabled
             - presets
             - open
+        dynamic_client_registration_admission_mode:
+          type: string
+          description: Whether this issuer accepts RFC 7591 Dynamic Client Registration. 'enabled' accepts any client; 'disabled' refuses new registrations with access_denied and stops advertising registration_endpoint. Clients registered before it was disabled keep working; revoke one with userSessionClients.revoke. With client_id_metadata_admission_mode also 'disabled', no new client can onboard by itself. Omit to leave unchanged.
+          enum:
+            - enabled
+            - disabled
         id:
           type: string
           description: The user_session_issuer id.
@@ -128521,48 +128079,6 @@ components:
       required:
         - endpoint_url
         - headers
-    UpdatePackageForm:
-      type: object
-      properties:
-        description:
-          type: string
-          description: The description of the package. Limited markdown syntax is supported.
-          maxLength: 10000
-        id:
-          type: string
-          description: The id of the package to update
-          maxLength: 50
-        image_asset_id:
-          type: string
-          description: The asset ID of the image to show for this package
-          maxLength: 50
-        keywords:
-          type: array
-          items:
-            type: string
-          description: The keywords of the package
-          maxItems: 5
-        summary:
-          type: string
-          description: The summary of the package
-          maxLength: 80
-        title:
-          type: string
-          description: The title of the package
-          maxLength: 100
-        url:
-          type: string
-          description: External URL for the package owner
-          maxLength: 100
-      required:
-        - id
-    UpdatePackageResult:
-      type: object
-      properties:
-        package:
-          $ref: '#/components/schemas/Package'
-      required:
-        - package
     UpdatePluginForm:
       type: object
       properties:
@@ -128613,6 +128129,41 @@ components:
         - id
         - plugin_id
         - display_name
+    UpdateProfileRequestBody:
+      type: object
+      properties:
+        configurations:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeviceProfileConfiguration'
+          description: Typed configurations, at most one of each type.
+        expected_version:
+          type: string
+          description: The version the caller read. When set, a profile that changed since is refused with a conflict.
+        harnesses:
+          type: array
+          items:
+            type: string
+          description: 'Harnesses the profile configures. Supported: claude_code.'
+        id:
+          type: string
+          description: Profile ID.
+          format: uuid
+        layer:
+          type: string
+          description: Where devices write the settings.
+          enum:
+            - user
+            - managed
+        name:
+          type: string
+          description: Admin-facing name, unique in the organization.
+      required:
+        - id
+        - name
+        - layer
+        - harnesses
+        - configurations
     UpdateProjectForm:
       type: object
       properties:
@@ -129477,6 +129028,11 @@ components:
     UpdateUserSessionIssuerForm:
       type: object
       properties:
+        allowed_redirect_hosts:
+          type: array
+          items:
+            type: string
+          description: Restrict OAuth client redirects to at most 100 exact hostnames or IP addresses. Omit to leave unchanged; pass an empty array to remove the restriction.
         authn_challenge_mode:
           type: string
           description: chain | interactive.
@@ -129490,6 +129046,12 @@ components:
             - disabled
             - presets
             - open
+        dynamic_client_registration_admission_mode:
+          type: string
+          description: Whether this issuer accepts RFC 7591 Dynamic Client Registration. 'enabled' accepts any client; 'disabled' refuses new registrations with access_denied and stops advertising registration_endpoint. Clients registered before it was disabled keep working; revoke one with userSessionClients.revoke. With client_id_metadata_admission_mode also 'disabled', no new client can onboard by itself. Omit to leave unchanged.
+          enum:
+            - enabled
+            - disabled
         id:
           type: string
           description: The user_session_issuer id.
@@ -129874,26 +129436,6 @@ components:
           $ref: '#/components/schemas/ToolVariation'
       required:
         - variation
-    UpsertKeyRequestBody:
-      type: object
-      properties:
-        api_key:
-          type: string
-          description: The provider API key. Stored encrypted at rest; never returned on reads.
-        enabled:
-          type: boolean
-          description: Whether the key participates in key resolution.
-          default: true
-        provider:
-          type: string
-          description: The model provider the key authenticates with. Supported values include openrouter.
-        slot:
-          type: string
-          description: The responsibility slot the key applies to. Use 'default' to cover every slot without a dedicated override.
-      required:
-        - slot
-        - provider
-        - api_key
     UpsertRequestBody:
       type: object
       properties:
@@ -130220,6 +129762,11 @@ components:
     UserSessionIssuer:
       type: object
       properties:
+        allowed_redirect_hosts:
+          type: array
+          items:
+            type: string
+          description: Exact hostnames or IP addresses allowed for OAuth client redirects. An empty list adds no restriction.
         authentication_host_available:
           type: boolean
           description: Whether this deployment has an authentication host the issuer can be moved onto. Present on responses, not audit snapshots.
@@ -130249,6 +129796,12 @@ components:
         created_at:
           type: string
           format: date-time
+        dynamic_client_registration_admission_mode:
+          type: string
+          description: 'The EFFECTIVE Dynamic Client Registration admission policy in force for this issuer: enabled | disabled. Always populated: an issuer that never had one set reports ''enabled'', as does a stored value Speakeasy does not recognize.'
+          enum:
+            - enabled
+            - disabled
         id:
           type: string
           description: The user_session_issuer id.
@@ -130268,6 +129821,11 @@ components:
         project_name:
           type: string
           description: The owning project's name. Present on organization-level reads of project-specific issuers.
+        registered_redirect_clients:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserSessionIssuerRegisteredRedirectClient'
+          description: Complete active client redirect inventory, included only when requested in organization issuer detail and the caller can read all registration projects. An empty array confirms there are no active registrations with redirect URIs.
         session_duration_hours:
           type: integer
           description: Maximum issued user session lifetime, in hours.
@@ -130300,7 +129858,9 @@ components:
         - slug
         - authn_challenge_mode
         - session_duration_hours
+        - allowed_redirect_hosts
         - client_id_metadata_admission_mode
+        - dynamic_client_registration_admission_mode
         - authorization_server_mode
         - use_authentication_host
         - issuer_url_pinned
@@ -130524,6 +130084,32 @@ components:
         - clients_after
         - pinned_client_ids
         - hosted
+    UserSessionIssuerRegisteredRedirectClient:
+      type: object
+      properties:
+        has_unsupported_redirect:
+          type: boolean
+          description: Whether at least one registered redirect cannot be represented by an allowed host.
+        hosts:
+          type: array
+          items:
+            type: string
+          description: Distinct normalized HTTP and HTTPS hostnames or IP addresses.
+        id:
+          type: string
+          description: The internal registration id.
+          format: uuid
+        name:
+          type: string
+          description: The registered client name.
+        source: {$ref: "#/components/schemas/UserSessionIssuerRegisteredRedirectClientSource"}
+      description: A credential-free summary of redirect destinations for a registered OAuth client.
+      required:
+        - id
+        - name
+        - source
+        - hosts
+        - has_unsupported_redirect
     UserSessionUpstream:
       type: object
       properties:
@@ -130537,7 +130123,7 @@ components:
           format: date-time
         auto_refresh:
           type: boolean
-          description: Whether the subject opted this connection into automated keepalive.
+          description: Deprecated compatibility field for already-open clients; always true. Automatic connection refresh is always on and has no setting.
         has_refresh_token:
           type: boolean
           description: Whether a refresh grant is held. Gates 'refresh now'; refresh_expires_at is insufficient because an upstream may issue a non-expiring refresh token.
@@ -131649,6 +131235,10 @@ components:
       type: string
       description: The part of the MCP an OpenAPI change affects.
       enum: [security, tools, server]
+    UserSessionIssuerRegisteredRedirectClientSource:
+      type: string
+      enum: [cimd, registered]
+      x-speakeasy-unknown-values: disallow
     KillswitchScopeAllServersType: {type: string, enum: [all_servers]}
     KillswitchScopeSelectedServersType: {type: string, enum: [selected_servers]}
     KillswitchScheduleStartNow: {type: string, enum: [now], x-speakeasy-unknown-values: disallow}
@@ -131788,6 +131378,8 @@ tags:
     description: Manages deployments of tools from upstream sources.
   - name: deviceIntegrations
     description: 'Manage organization-level device integrations: MDM inventory sources and compliance evidence sinks.'
+  - name: deviceProfiles
+    description: 'Manage device config profiles: what each harness gets on managed devices, and the ordered rules that assign profiles to audiences.'
   - name: domains
     description: Manage custom domains for gram.
   - name: environments
@@ -131810,8 +131402,6 @@ tags:
     description: Resolves the identifiers Speakeasy records activity under into a single identity.
   - name: identityProviderConnections
     description: 'Manage the organization''s Okta connection: provision the private_key_jwt credential, submit the Okta client ID, verify granted scopes, and revoke.'
-  - name: integrations
-    description: Explore third-party tools in Speakeasy.
   - name: intentPolicies
     description: Staff-only retroactive analysis of recorded tool calls against the intent-based guardrail. Read-only apart from storing uploaded transcripts; nothing is enforced.
   - name: internalSessionIssuers
@@ -131825,7 +131415,7 @@ tags:
   - name: mcpApproval
     description: Dashboard API for reviewing and deciding MCP server approval requests.
   - name: mcpConnectionHealth
-    description: Read MCP connection attempts, sign-in activity and sessions for one MCP authentication provider in a project.
+    description: Read MCP connection attempts, sign-in activity, sessions and suspected problems for one MCP sign-in in a project, and a project's suspected problems across its MCP sign-ins.
   - name: mcpEndpoints
     description: Managing MCP endpoints, the url-friendly slug identifiers that address MCP servers and meta MCP servers.
   - name: mcpFeedback
@@ -131838,8 +131428,6 @@ tags:
     description: Managing MCP servers, which configure authentication, environment, and backend selection for an MCP server.
   - name: metaMcp
     description: 'Managing meta MCP servers: aggregate servers that front an explicitly managed set of MCP servers through a single endpoint.'
-  - name: modelKeys
-    description: Manage customer-supplied model provider API keys, scoped per project and responsibility slot.
   - name: networkIngress
     description: Manage an organization's private network ingress desired state.
   - name: oktaResourceConnections
@@ -131852,8 +131440,6 @@ tags:
     description: 'Manage the key encryption key that protects an organization''s data: Speakeasy-managed by default, or a customer-managed GCP KMS key.'
   - name: otel
     description: Receives OpenTelemetry signals from LLM providers and harnesses.
-  - name: packages
-    description: Manages packages in Speakeasy.
   - name: adminAssets
     description: Platform-admin management of platform-tier assets — files shared across every organization (project_id NULL, organization_id NULL). Speakeasy-staff only; every method requires the platform-admin flag.
   - name: adminChatAnalysis

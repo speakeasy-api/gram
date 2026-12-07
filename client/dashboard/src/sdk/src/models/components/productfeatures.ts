@@ -26,7 +26,7 @@ export type ProductFeatures = {
    */
   codeModeEnabled: boolean;
   /**
-   * Whether the organization can supply its own model provider API keys (BYOK)
+   * Deprecated compatibility field for already-open clients; always false. Customer-supplied model provider keys are retired.
    */
   customModelKeysEnabled: boolean;
   /**
@@ -66,11 +66,11 @@ export type ProductFeatures = {
    */
   platformMcpEnabled: boolean;
   /**
-   * Whether consent screens expose automatic remote-session refresh for the organization
+   * Deprecated compatibility field for already-open clients; always false. Automatic connection refresh is always on and has no setting.
    */
   remoteSessionAutoRefreshEnabled: boolean;
   /**
-   * Whether automatic remote-session refresh is enforced as the organization default: forced on for every user, shown locked on consent screens, and applied by the keepalive regardless of per-session preference
+   * Deprecated compatibility field for already-open clients; always true. Automatic connection refresh is always on and has no setting.
    */
   remoteSessionAutoRefreshEnforcedEnabled: boolean;
   /**

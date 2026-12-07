@@ -14,7 +14,6 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/cache"
-	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpmetrics"
 	"github.com/speakeasy-api/gram/server/internal/oauthui"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -52,15 +51,6 @@ const (
 	accountSwitchExpired
 )
 
-// accountSwitchEnabled evaluates FlagMCPConsentAccountSwitch locally for the owning organization; it fails closed.
-func (s *Service) accountSwitchEnabled(ctx context.Context, organizationID string) bool {
-	if s.features == nil || organizationID == "" {
-		return false
-	}
-	enabled, err := s.features.IsFlagEnabledLocal(ctx, feature.FlagMCPConsentAccountSwitch, organizationID, nil, nil)
-	return err == nil && enabled
-}
-
 // accountSwitchAllowed reports whether a consent can send its person back to
 // sign in to Speakeasy with another account: a WorkOS sign-in of their own,
 // not one a dashboard, workload, code-mode or federated flow is bound to.
@@ -77,7 +67,7 @@ func accountSwitchAllowed(state AuthnChallengeState) bool {
 
 // accountSwitchTooLate reports an attempt without time left for a fresh sign-in.
 func accountSwitchTooLate(state AuthnChallengeState, now time.Time) bool {
-	return state.CreatedAt.IsZero() || now.After(state.CreatedAt.Add(state.TTL()-switchAccountMinRemaining))
+	return browserBindingRemaining(state, now) < switchAccountMinRemaining
 }
 
 // accountSwitchOffered is the one predicate both the check's offer and the
@@ -106,7 +96,7 @@ func (s *Service) accountSwitchOffered(r *http.Request, endpoint *ResolvedMcpEnd
 // action was checked against.
 func sameAccountSwitch(consumed, checked AuthnChallengeState) bool {
 	return consumed.ID == checked.ID && consumed.FlowID == checked.FlowID &&
-		consumed.CSRFToken == checked.CSRFToken && consumed.ConsentBrowserHash == checked.ConsentBrowserHash &&
+		consumed.CSRFToken == checked.CSRFToken &&
 		consumed.AuthorizerUserID == checked.AuthorizerUserID &&
 		consumed.Subject != nil && *consumed.Subject == *checked.Subject &&
 		consumed.SignInID != nil && *consumed.SignInID == *checked.SignInID &&
@@ -187,7 +177,7 @@ func (s *Service) switchSignInAccount(w http.ResponseWriter, r *http.Request, en
 	case err != nil:
 		return switchRefused(oops.E(oops.CodeUnavailable, err, switchAccountRetry).LogError(ctx, logger))
 	}
-	if !sameAccountSwitch(consumed, state) {
+	if !sameAccountSwitch(consumed, state) || !consentBrowserMatches(r, consumed, time.Now()) {
 		s.restoreConsentChallenge(r, logger, consumed)
 		return switchRefused(oops.E(oops.CodeBadRequest, nil, switchAccountChanged).LogWarn(ctx, logger))
 	}
@@ -259,11 +249,8 @@ func (m accountSwitchMarker) TTL() time.Duration {
 }
 
 // switchedConsentError explains a consent page an account switch spent, or
-// returns nil when no switch did or the switch is off for the organization.
+// returns nil when no switch did.
 func (s *Service) switchedConsentError(ctx context.Context, logger *slog.Logger, endpoint *ResolvedMcpEndpoint, stateID string) error {
-	if stateID == "" || !s.accountSwitchEnabled(ctx, endpoint.OrganizationID) {
-		return nil
-	}
 	return s.switchedChallengeError(ctx, logger, endpoint.UserSessionIssuerID, endpoint.Slug, stateID)
 }
 

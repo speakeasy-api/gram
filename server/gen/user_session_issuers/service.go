@@ -78,6 +78,10 @@ type CreateUserSessionIssuerPayload struct {
 	AuthnChallengeMode string
 	// Maximum issued user session lifetime, in hours.
 	SessionDurationHours int
+	// Restrict OAuth client redirects to at most 100 exact hostnames or IP
+	// addresses. Do not include a scheme, port, path, or wildcard. An empty list
+	// adds no restriction.
+	AllowedRedirectHosts []string
 }
 
 // DeleteUserSessionIssuerPayload is the payload type of the userSessionIssuers
@@ -156,11 +160,22 @@ type UpdateUserSessionIssuerPayload struct {
 	AuthnChallengeMode *string
 	// Maximum issued user session lifetime, in hours.
 	SessionDurationHours *int
+	// Restrict OAuth client redirects to at most 100 exact hostnames or IP
+	// addresses. Omit to leave unchanged; pass an empty array to remove the
+	// restriction.
+	AllowedRedirectHosts []string `json:"allowed_redirect_hosts,omitzero"`
 	// Which CIMD (OAuth Client ID Metadata Document) clients this issuer admits.
 	// 'presets' admits Speakeasy's curated catalog plus this issuer's custom URLs;
 	// 'open' admits any spec-valid document; 'disabled' admits none and stops
 	// advertising CIMD support. Omit to leave unchanged.
 	ClientIDMetadataAdmissionMode *string
+	// Whether this issuer accepts RFC 7591 Dynamic Client Registration. 'enabled'
+	// accepts any client; 'disabled' refuses new registrations with access_denied
+	// and stops advertising registration_endpoint. Clients registered before it
+	// was disabled keep working; revoke one with userSessionClients.revoke. With
+	// client_id_metadata_admission_mode also 'disabled', no new client can onboard
+	// by itself. Omit to leave unchanged.
+	DynamicClientRegistrationAdmissionMode *string
 }
 
 // UserSessionIssuerAttachImpact is the result type of the userSessionIssuers

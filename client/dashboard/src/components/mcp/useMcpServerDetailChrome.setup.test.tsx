@@ -296,6 +296,28 @@ it("doesn't count a plugin as included while the marketplace has no collaborator
   expect(readiness("Included in a plugin")).toBe("false");
 });
 
+it("doesn't count a plugin as included while its server has no usable address", () => {
+  state.canReadPlugins = true;
+  state.plugins = [
+    {
+      id: "p1",
+      servers: [
+        {
+          id: "e1",
+          mcpServerId: "server",
+          addressIssue: "no_private_endpoint",
+        },
+      ],
+    },
+  ];
+  state.publishStatus = { repoOwner: "acme", repoName: "plugins" };
+  renderReadiness();
+  expect(readiness("Included in a plugin")).toBe("false");
+  expect(
+    screen.getByText(/Add a private endpoint for this private-only server/),
+  ).toBeTruthy();
+});
+
 it("reports a turned-off server as broken, not as a setup step", () => {
   state.server = { ...HOSTED_SERVER, visibility: "disabled" };
   state.hostedToolset = HOSTED_TOOLSET;

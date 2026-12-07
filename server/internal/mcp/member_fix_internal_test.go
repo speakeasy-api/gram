@@ -64,7 +64,7 @@ func TestMemberFix_PerGatewayKind(t *testing.T) {
 	}{
 		{name: "Platform gateway person", gate: metaGateContext{connectRoot: root, userID: "user-1"}, member: member, want: memberFix{agent: false, url: page, accessURL: ""}},
 		{name: "person, member signs in through no service", gate: metaGateContext{connectRoot: root, userID: "user-1"}, member: gatewayTestMember("docs", "Docs", uuid.Nil, uuid.New()), want: none},
-		{name: "org gateway with a connect root", gate: metaGateContext{connectRoot: root, organizationGateway: true, authentication: user}, member: member, want: memberFix{agent: false, url: page, accessURL: ""}},
+		{name: "org gateway with a connect root", gate: metaGateContext{connectRoot: root, kind: gatewayKindOrganization, authentication: user}, member: member, want: memberFix{agent: false, url: page, accessURL: ""}},
 		{name: "Code Mode user", gate: metaGateContext{connectRoot: root, discoveryMode: metamcp.DiscoveryModeCode, authentication: user}, member: member, want: memberFix{agent: false, url: page, accessURL: ""}},
 		{name: "signed-in user without a connect root", gate: metaGateContext{authentication: user}, member: member, want: none},
 		{name: "agent key on a server's own gateway", gate: metaGateContext{connectRoot: root, authentication: &issuerGateAuthentication{subject: urn.NewAgentSubject(uuid.New())}}, member: member, want: none},

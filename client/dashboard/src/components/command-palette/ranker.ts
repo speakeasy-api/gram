@@ -110,6 +110,38 @@ const SHORT_TITLE_LENGTH = 40;
 // A keyword that is the whole multi-word query outranks the same words
 // matched separately.
 const WHOLE_KEYWORD_BONUS = 0.05;
+// A multi-word query that is a candidate's title or keyword, stop words
+// included, names that candidate. Stop-word filtering would otherwise tie it
+// with names that differ only in stop words ("acme" and "acme-server"), and a
+// shorter title would then win. The bonus is scaled by how much of the query
+// the name covers, so the full name outranks a shorter one that leaves its
+// remaining words to filler ("open acme-server" against "acme").
+const EXACT_NAME_BONUS = 0.03;
+
+/**
+ * Bonus for the candidate name the query spells out: the title or a keyword
+ * whose tokens appear as one contiguous run of the query with only stop words
+ * around it, weighted by the share of the query the run covers.
+ */
+function exactNameBonus(
+  all: string[],
+  c: Pick<LauncherCandidate, "title" | "keywords">,
+): number {
+  if (all.length < 2) return 0;
+  let best = 0;
+  for (const name of [c.title, ...c.keywords]) {
+    const run = tokens(name);
+    if (run.length === 0 || run.length > all.length) continue;
+    for (let start = 0; start + run.length <= all.length; start++) {
+      if (!run.every((token, i) => all[start + i] === token)) continue;
+      const rest = [...all.slice(0, start), ...all.slice(start + run.length)];
+      if (rest.every((token) => STOP_WORDS.has(token))) {
+        best = Math.max(best, (EXACT_NAME_BONUS * run.length) / all.length);
+      }
+    }
+  }
+  return best;
+}
 
 /**
  * Fraction of adjacent matched positions when `token` is matched greedily as
@@ -132,6 +164,10 @@ interface CandidateTerms {
   joinedTitle: string;
   initials: string;
 }
+
+// Ranks a section shortcut just below the resource it opens on equal
+// matches: more than the short-title bonus, less than a whole-keyword match.
+export const SHORTCUT_RANK_OFFSET = -0.03;
 
 function candidateTerms(
   c: Pick<LauncherCandidate, "title" | "keywords">,
@@ -180,7 +216,7 @@ function tokenScore(
  */
 export function fuzzyScore(
   query: string,
-  c: Pick<LauncherCandidate, "title" | "keywords">,
+  c: Pick<LauncherCandidate, "title" | "keywords" | "rankOffset">,
 ): number {
   const all = tokens(query);
   if (all.length === 0) return 0;
@@ -213,7 +249,8 @@ export function fuzzyScore(
   ) {
     score += WHOLE_KEYWORD_BONUS;
   }
-  return score;
+  score += exactNameBonus(all, c);
+  return score + (c.rankOffset ?? 0);
 }
 
 interface Prefiltered {

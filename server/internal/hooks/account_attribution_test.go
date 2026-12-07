@@ -401,61 +401,6 @@ func TestLogs_StampsAccountAttributionOnTelemetry(t *testing.T) {
 	require.Contains(t, logs[0].Attributes, "stamp-ent-org")
 }
 
-// TestClaude_LinksChatToUserAccount confirms a captured chat is stamped with the
-// user_accounts id attributed on the OTEL path, so chats can be filtered/grouped
-// by the AI account that produced them.
-func TestClaude_LinksChatToUserAccount(t *testing.T) {
-	t.Parallel()
-
-	ctx, ti := newTestHooksService(t)
-	ti.service.productFeatures = alwaysEnabledFeatures{}
-
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	require.True(t, ok)
-	require.NotNil(t, authCtx.ProjectID)
-
-	sessionID := uuid.NewString()
-	chatID := sessionIDToUUID(sessionID)
-	prompt := "hello from a personal-account session"
-	userAccountID := uuid.NewString()
-
-	// Seed session metadata as the OTEL path would for a personal account: a
-	// non-resolving email, but the device bridge already attributed it to an
-	// employee and the account entity is linked.
-	require.NoError(t, ti.service.cache.Set(ctx, sessionCacheKey(sessionID), SessionMetadata{
-		SessionID:     sessionID,
-		ServiceName:   "claude-code",
-		UserEmail:     "personal@gmail.com",
-		UserID:        "bridged-employee",
-		Provider:      providerAnthropic,
-		AccountType:   accountTypePersonal,
-		UserAccountID: userAccountID,
-		GramOrgID:     authCtx.ActiveOrganizationID,
-		ProjectID:     authCtx.ProjectID.String(),
-	}, time.Hour))
-
-	result, err := ti.service.Claude(ctx, &gen.ClaudePayload{
-		HookEventName: "UserPromptSubmit",
-		SessionID:     &sessionID,
-		Prompt:        &prompt,
-	})
-	require.NoError(t, err)
-	require.NotNil(t, result)
-
-	var chat chatRepo.GetChatRow
-	require.Eventually(t, func() bool {
-		var err error
-		chat, err = chatRepo.New(ti.conn).GetChat(ctx, chatRepo.GetChatParams{ID: chatID, ProjectID: *authCtx.ProjectID})
-		return err == nil
-	}, 2*time.Second, 25*time.Millisecond)
-
-	require.True(t, chat.UserAccountID.Valid)
-	require.Equal(t, userAccountID, chat.UserAccountID.UUID.String())
-	// The bridged owner is preserved through hook persistence (not discarded by
-	// re-resolving the non-resolving personal email).
-	require.Equal(t, "bridged-employee", chat.UserID.String)
-}
-
 // TestLogs_BackfillsChatAccountLinkOnExistingChat covers the hook-first
 // ordering: the session's first persisted message creates the chat before OTEL
 // attribution lands, and chat creation happens only once — so attribution must

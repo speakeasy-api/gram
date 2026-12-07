@@ -65,13 +65,13 @@ func TestUpdateDomain_Activated_PersistsThenReconciles(t *testing.T) {
 	require.Equal(t, []string{"1.2.3.4", "10.0.0.0/8"}, row.IpAllowlist)
 }
 
-func TestUpdateDomain_NotActivated_ReconcilesRegistrationDesiredState(t *testing.T) {
+func TestUpdateDomain_Unverified_PersistsWithoutReconciling(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestCustomDomainsService(t)
 	authCtx := testAuthContext(t, ctx)
 
-	created, err := ti.repo.CreateCustomDomain(ctx, cdrepo.CreateCustomDomainParams{
+	_, err := ti.repo.CreateCustomDomain(ctx, cdrepo.CreateCustomDomainParams{
 		OrganizationID:  authCtx.ActiveOrganizationID,
 		Domain:          "update-pending.example.com",
 		IngressName:     pgtype.Text{},
@@ -93,6 +93,42 @@ func TestUpdateDomain_NotActivated_ReconcilesRegistrationDesiredState(t *testing
 	})
 	require.NoError(t, err)
 	require.Equal(t, []string{"1.2.3.4"}, res.IPAllowlist)
+	require.Equal(t, "not_started", res.ReconciliationStatus)
+
+	require.Zero(t, ti.temporal.reconcileCalls)
+}
+
+func TestUpdateDomain_VerifiedNotActivated_ReconcilesDesiredState(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestCustomDomainsService(t)
+	authCtx := testAuthContext(t, ctx)
+
+	created, err := ti.repo.CreateCustomDomain(ctx, cdrepo.CreateCustomDomainParams{
+		OrganizationID:  authCtx.ActiveOrganizationID,
+		Domain:          "update-verified.example.com",
+		IngressName:     pgtype.Text{},
+		CertSecretName:  pgtype.Text{},
+		ProvisionerKind: "ingress",
+		IpAllowlist:     []string{},
+	})
+	require.NoError(t, err)
+	_, err = ti.repo.SetCustomDomainVerified(ctx, created.ID)
+	require.NoError(t, err)
+
+	ctx = authztest.WithExactGrants(t, ctx, authz.Grant{
+		Scope:    authz.ScopeOrgAdmin,
+		Selector: authz.NewSelector(authz.ScopeOrgAdmin, authCtx.ActiveOrganizationID),
+	})
+
+	res, err := ti.service.UpdateDomain(ctx, &gen.UpdateDomainPayload{
+		SessionToken:             nil,
+		IPAllowlist:              []string{"1.2.3.4"},
+		OpenaiAppsChallengeToken: nil,
+	})
+	require.NoError(t, err)
+	require.Equal(t, []string{"1.2.3.4"}, res.IPAllowlist)
+	require.Equal(t, "reconciled", res.ReconciliationStatus)
 
 	require.Equal(t, 1, ti.temporal.reconcileCalls)
 	require.Equal(t, created.ID, ti.temporal.lastReconcileID)
@@ -103,7 +139,7 @@ func TestUpdateDomain_OpenAIAppsChallengeTokenSetReplaceClearAndAudit(t *testing
 
 	ctx, ti := newTestCustomDomainsService(t)
 	authCtx := testAuthContext(t, ctx)
-	_, err := ti.repo.CreateCustomDomain(ctx, cdrepo.CreateCustomDomainParams{
+	created, err := ti.repo.CreateCustomDomain(ctx, cdrepo.CreateCustomDomainParams{
 		OrganizationID:  authCtx.ActiveOrganizationID,
 		Domain:          "challenge-token.example.com",
 		IngressName:     pgtype.Text{},
@@ -111,6 +147,8 @@ func TestUpdateDomain_OpenAIAppsChallengeTokenSetReplaceClearAndAudit(t *testing
 		ProvisionerKind: "ingress",
 		IpAllowlist:     []string{"10.0.0.0/8"},
 	})
+	require.NoError(t, err)
+	_, err = ti.repo.SetCustomDomainVerified(ctx, created.ID)
 	require.NoError(t, err)
 	ctx = authztest.WithExactGrants(t, ctx, authz.NewGrant(authz.ScopeOrgAdmin, authCtx.ActiveOrganizationID))
 

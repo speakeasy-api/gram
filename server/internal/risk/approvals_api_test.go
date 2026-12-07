@@ -13,6 +13,7 @@ import (
 	"github.com/speakeasy-api/gram/server/gen/types"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/authz"
+	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -87,6 +88,7 @@ func TestApprovalRequestsListGetAndDecide(t *testing.T) {
 	require.NoError(t, err)
 	require.JSONEq(t, `{"channel":"C1","text":"Deploy finished"}`, string(preview))
 	require.True(t, got.CanDecide)
+	require.False(t, *got.ContentWithheld)
 
 	fetched, err := ti.service.GetRiskPolicyApproval(ctx, &gen.GetRiskPolicyApprovalPayload{ID: got.ID})
 	require.NoError(t, err)
@@ -190,6 +192,32 @@ func TestDecideApprovalNeedsSignedInPerson(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, offered.Approvals, 1)
 	require.False(t, offered.Approvals[0].CanDecide)
+
+	still, err := ti.service.GetRiskPolicyApproval(ctx, &gen.GetRiskPolicyApprovalPayload{ID: listed.Approvals[0].ID})
+	require.NoError(t, err)
+	require.Equal(t, "pending", still.Status)
+}
+
+// Deciding checks approver membership, not a write scope, so the read-only
+// demo organization must refuse it by organization.
+func TestDecideApprovalRefusedInDemoOrganization(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestRiskService(t)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	ti.flags.SetFlag(feature.FlagToolApprovals, authCtx.ActiveOrganizationID, true)
+	policy := createApprovalPolicy(t, ctx, ti, "Approve posts", "user:"+authCtx.UserID)
+	pendingApproval(t, ctx, ti, policy.ID, `{}`)
+	listed, err := ti.service.ListRiskPolicyApprovals(ctx, &gen.ListRiskPolicyApprovalsPayload{Limit: 50})
+	require.NoError(t, err)
+	require.Len(t, listed.Approvals, 1)
+
+	demo := *authCtx
+	demo.ActiveOrganizationID = constants.DemoOrganizationID
+	demoCtx := contextvalues.SetAuthContext(ctx, &demo)
+	_, err = ti.service.DecideRiskPolicyApproval(demoCtx, &gen.DecideRiskPolicyApprovalPayload{ID: listed.Approvals[0].ID, Decision: "approve", Note: nil})
+	requireOopsCode(t, err, oops.CodeForbidden)
+	require.ErrorContains(t, err, "read-only")
 
 	still, err := ti.service.GetRiskPolicyApproval(ctx, &gen.GetRiskPolicyApprovalPayload{ID: listed.Approvals[0].ID})
 	require.NoError(t, err)

@@ -31,6 +31,8 @@ import {
   IDENTITY_TABS,
   type IdentityPageTab,
 } from "./identity-provider/tabs";
+import { isDemoOrgPath } from "@/lib/demo";
+import { showDemoReadOnlyToast } from "@/lib/errors";
 
 const UPSELL_COPY = "Contact our team to setup SSO and Directory Sync";
 
@@ -87,6 +89,11 @@ function ConfigureButton({ sectionId }: { sectionId: IdentitySectionId }) {
         variant="secondary"
         size="sm"
         onClick={() => {
+          // Nobody is contacted from the read-only demo.
+          if (isDemoOrgPath()) {
+            showDemoReadOnlyToast();
+            return;
+          }
           captureInterest();
           toast.success(
             "Our team has been contacted to enable SSO and Directory Sync",

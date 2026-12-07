@@ -114,6 +114,11 @@ func TestLogSafeURL(t *testing.T) {
 			want: "/rpc/commandSearch.search?q=REDACTED",
 		},
 		{
+			name: "admin review queue search redacted",
+			in:   "/admin/cimdClientCandidates.list?status=pending&q=https%3A%2F%2Frestricted.example.test%2Fclient.json",
+			want: "/admin/cimdClientCandidates.list?status=pending&q=REDACTED",
+		},
+		{
 			name: "credential and personal data redacted together",
 			in:   "/rpc/auth.login?email=dev%40acme.corp&token=supersecret",
 			want: "/rpc/auth.login?email=REDACTED&token=REDACTED",

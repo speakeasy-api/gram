@@ -21,7 +21,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
-	featurerepo "github.com/speakeasy-api/gram/server/internal/productfeatures/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 )
@@ -37,7 +36,6 @@ var adminGenericWritableFeatures = []productfeatures.Feature{
 	productfeatures.FeatureSCIM,
 	productfeatures.FeatureHooksBrowserLogin,
 	productfeatures.FeatureHooksFailOpen,
-	productfeatures.FeatureCustomModelKeys,
 	productfeatures.FeatureSkillCaptureMetadataOnly,
 	productfeatures.FeatureAIPlatformPushIntegrations,
 	productfeatures.FeaturePlatformMCP,
@@ -110,8 +108,8 @@ func TestGetOrganizationFeatures_ReturnsEveryField(t *testing.T) {
 	wantKeys := map[string]struct{}{
 		"logs_enabled": {}, "tool_io_logs_enabled": {}, "session_capture_enabled": {},
 		"authz_challenge_logging_enabled": {}, "sso_enabled": {}, "scim_enabled": {},
-		"hooks_browser_login_enabled": {}, "hooks_fail_open_enabled": {}, "custom_model_keys_enabled": {},
-		"skills_enabled": {}, "skill_capture_metadata_only": {}, "ai_platform_push_integrations_enabled": {},
+		"hooks_browser_login_enabled": {}, "hooks_fail_open_enabled": {},
+		"custom_model_keys_enabled": {}, "skills_enabled": {}, "skill_capture_metadata_only": {}, "ai_platform_push_integrations_enabled": {},
 		"platform_mcp_enabled": {}, "customer_managed_encryption_keys_enabled": {},
 		"remote_session_auto_refresh_enabled": {}, "remote_session_auto_refresh_enforced_enabled": {},
 		"network_ingress_enabled": {}, "session_portability_enabled": {}, "device_agent": {},
@@ -150,21 +148,11 @@ func TestSetOrganizationFeature_SkillsAndRefreshSemantics(t *testing.T) {
 	result = setAdminOrganizationFeature(t, handler, sessionID, orgID, productfeatures.FeatureSkills, true)
 	require.True(t, result.SkillsEnabled)
 
-	_, err := featurerepo.New(conn).EnableFeature(ctx, featurerepo.EnableFeatureParams{
-		OrganizationID: orgID, FeatureName: string(productfeatures.FeatureRemoteSessionAutoRefreshEnforced),
-	})
-	require.NoError(t, err)
-	svc.productFeatures.UpdateFeatureCache(ctx, orgID, productfeatures.FeatureRemoteSessionAutoRefreshEnforced, true)
-
-	result = setAdminOrganizationFeature(t, handler, sessionID, orgID, productfeatures.FeatureRemoteSessionAutoRefresh, true)
-	require.True(t, result.RemoteSessionAutoRefreshEnabled)
-	require.False(t, result.RemoteSessionAutoRefreshEnforcedEnabled)
-	result = setAdminOrganizationFeature(t, handler, sessionID, orgID, productfeatures.FeatureRemoteSessionAutoRefresh, false)
 	require.False(t, result.RemoteSessionAutoRefreshEnabled)
-	require.False(t, result.RemoteSessionAutoRefreshEnforcedEnabled)
+	require.True(t, result.RemoteSessionAutoRefreshEnforcedEnabled)
 }
 
-func TestSetOrganizationFeature_RejectsDirectEnforcementMutation(t *testing.T) {
+func TestSetOrganizationFeature_RejectsRetiredRemoteSessionRefreshFeatures(t *testing.T) {
 	t.Parallel()
 
 	ctx, svc, conn := newTestAdminService(t)
@@ -179,16 +167,17 @@ func TestSetOrganizationFeature_RejectsDirectEnforcementMutation(t *testing.T) {
 	handler := SessionMiddleware(mux)
 	sessionID := makeAdminFeatureSession(t, ctx, svc, "operator@example.com")
 	enabled := true
-	feature := string(productfeatures.FeatureRemoteSessionAutoRefreshEnforced)
-	body, err := json.Marshal(adminserver.SetOrganizationFeatureRequestBody{
-		OrganizationID: &orgID, FeatureName: &feature, Enabled: &enabled,
-	})
-	require.NoError(t, err)
-	req := httptest.NewRequest(http.MethodPost, "/admin/organization.features", bytes.NewReader(body))
-	req.AddCookie(&http.Cookie{Name: constants.AdminSessionCookie, Value: sessionID})
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-	require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+	for _, feature := range []string{"remote_session_auto_refresh", "remote_session_auto_refresh_enforced"} {
+		body, err := json.Marshal(adminserver.SetOrganizationFeatureRequestBody{
+			OrganizationID: &orgID, FeatureName: &feature, Enabled: &enabled,
+		})
+		require.NoError(t, err)
+		req := httptest.NewRequest(http.MethodPost, "/admin/organization.features", bytes.NewReader(body))
+		req.AddCookie(&http.Cookie{Name: constants.AdminSessionCookie, Value: sessionID})
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusBadRequest, rec.Code, feature)
+	}
 }
 
 func TestSetOrganizationFeature_RecordsAdminActor(t *testing.T) {
@@ -230,7 +219,7 @@ func TestSetOrganizationFeature_EnableThenDisableEveryGenericWritableFeature(t *
 	Attach(mux, svc)
 	handler := SessionMiddleware(mux)
 	sessionID := makeAdminFeatureSession(t, ctx, svc, "operator@example.com")
-	require.Len(t, adminGenericWritableFeatures, 14)
+	require.Len(t, adminGenericWritableFeatures, 13)
 	for _, feature := range adminGenericWritableFeatures {
 		setAdminOrganizationFeature(t, handler, sessionID, orgID, feature, true)
 	}

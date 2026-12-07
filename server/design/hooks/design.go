@@ -107,38 +107,6 @@ var CursorHookResult = Type("CursorHookResult", func() {
 	Attribute("agent_message", String, "Message sent back to the agent (beforeMCPExecution only)")
 })
 
-// Codex hook payload
-var CodexHookPayload = Type("CodexHookPayload", func() {
-	Description("Payload for Codex hook events")
-	Required("hook_event_name")
-	Attribute("hook_event_name", String, "The type of hook event", func() {
-		Enum("SessionStart", "PreToolUse", "PermissionRequest", "PostToolUse", "UserPromptSubmit", "Stop")
-	})
-	Attribute("session_id", String, "The Codex session ID")
-	Attribute("user_email", String, "Email of the authenticated Codex user, if available")
-	Attribute("additional_data", MapOf(String, Any), "Additional hook-specific data")
-	Attribute("transcript_path", String, "Path to the conversation transcript file")
-	Attribute("cwd", String, "The working directory when the event fired")
-	Attribute("model", String, "The model identifier")
-	// PreToolUse / PostToolUse fields
-	Attribute("tool_name", String, "The name of the tool")
-	Attribute("tool_input", Any, "The input to the tool (PreToolUse only)")
-	Attribute("tool_output", Any, "The output from the tool (PostToolUse only)")
-	// PermissionRequest fields
-	Attribute("permission_type", String, "The type of permission being requested (PermissionRequest only)")
-	// UserPromptSubmit fields
-	Attribute("prompt", String, "The user's prompt text (UserPromptSubmit only)")
-	// Stop fields
-	Attribute("last_assistant_message", String, "The final assistant message text for the turn (Stop only)")
-})
-
-// Codex hook result
-var CodexHookResult = Type("CodexHookResult", func() {
-	Description("Result for Codex hook events")
-	Attribute("decision", String, "Permission decision for blocking events: allow or deny")
-	Attribute("reason", String, "Reason for the decision, shown to the user")
-})
-
 var HookIngestSource = Type("HookIngestSource", func() {
 	Description("Metadata about the local hook adapter that translated a provider event into the Speakeasy hook contract.")
 	Required("adapter")
@@ -398,27 +366,22 @@ var _ = Service("hooks", func() {
 	shared.DeclareErrorResponses()
 
 	Method("claude", func() {
-		Description("Unified endpoint for all Claude Code hook events. Handles SessionStart, PreToolUse, PostToolUse, and PostToolUseFailure.")
+		Description("Deprecated. Always answers HTTP 200 with an empty result. The request is not read, authenticated, recorded, or checked against policies. Send hook events to `hooks.ingest` instead.")
 
-		// Gram-Key + Gram-Project are OPTIONAL on this endpoint during the
-		// migration off the OTEL-only attribution flow. When both are set
-		// (e.g. by the per-org observability plugin's hook script) the handler uses
-		// them to attribute hooks directly. When absent, the handler falls
-		// back to looking up Redis session metadata seeded by the OTEL
-		// /rpc/hooks.otel/v1/logs endpoint. Once all customers move to
-		// plugin-based attribution, this method should switch to the same
-		// Security() block as Method("cursor").
+		// No Security(): the endpoint is deprecated and server/internal/hooks
+		// mounts a handler that answers 200 without reading the request.
 		Payload(func() {
 			Extend(ClaudeHookPayload)
-			Attribute("apikey_token", String, "Optional API key for plugin-driven attribution.")
-			Attribute("project_slug_input", String, "Optional project slug for plugin-driven attribution.")
-			Attribute("device_agent_token", String, "Optional `Bearer` device-agent token a headless device presents in place of an API key.")
-			Attribute("hook_hostname", String, "Optional endpoint hostname supplied by the Speakeasy hook plugin.")
-			Attribute("idempotency_key", String, "Optional per-invocation token reused across retries so the server stores a redelivered event exactly once.")
+			Attribute("apikey_token", String, "Ignored. Accepted for compatibility with installed hook scripts.")
+			Attribute("project_slug_input", String, "Ignored. Accepted for compatibility with installed hook scripts.")
+			Attribute("device_agent_token", String, "Ignored. Accepted for compatibility with installed hook scripts.")
+			Attribute("hook_hostname", String, "Ignored. Accepted for compatibility with installed hook scripts.")
+			Attribute("idempotency_key", String, "Ignored. Accepted for compatibility with installed hook scripts.")
 		})
 		Result(ClaudeHookResult)
 		HTTP(func() {
 			POST("/rpc/hooks.claude")
+			Deprecated()
 			Header("device_agent_token:Authorization")
 			Header("apikey_token:Gram-Key")
 			Header("project_slug_input:Gram-Project")
@@ -459,54 +422,22 @@ var _ = Service("hooks", func() {
 		})
 	})
 
-	Method("codex", func() {
-		Description("Endpoint for Codex hook events. Handles SessionStart, PreToolUse, PermissionRequest, PostToolUse, UserPromptSubmit, and Stop.")
-
-		// A headless device that authenticates as a workload presents a
-		// device-agent token; tried first so a request without one keeps the
-		// API key's errors.
-		Security(security.DeviceAgentToken, security.ProjectSlug)
-		Security(security.ByKey, security.ProjectSlug, func() {
-			Scope("hooks")
-		})
-
-		Payload(func() {
-			Extend(CodexHookPayload)
-			security.DeviceAgentTokenPayload()
-			security.ByKeyPayload()
-			security.ProjectPayload()
-			Attribute("hook_hostname", String, "Optional endpoint hostname supplied by the Speakeasy hook plugin.")
-			Attribute("idempotency_key", String, "Optional per-invocation token reused across retries so the server stores a redelivered event exactly once.")
-		})
-
-		Result(CodexHookResult)
-
-		HTTP(func() {
-			POST("/rpc/hooks.codex")
-			security.DeviceAgentTokenHeader()
-			security.ByKeyHeader()
-			security.ProjectHeader()
-			Header("hook_hostname:X-Gram-Hook-Hostname")
-			Header("idempotency_key:Idempotency-Key")
-		})
-	})
-
 	Method("ingest", func() {
-		Description("Feature-first unified endpoint for hook events from supported coding assistants.")
+		Description("Feature-first unified endpoint for hook events from supported coding assistants. Callers must send either a `Gram-Key` API key or a device-agent `Bearer` token in `Authorization`. A request with neither gets 401 before its payload is read. `Gram-Project` is required with a device-agent token, and with an API key unless the organization has exactly one project.")
 
 		// A headless device sends a device-agent token in Authorization in place
 		// of Gram-Key; it is then required to name its Gram-Project.
 		//
-		// Gram-Key + Gram-Project are OPTIONAL: hook senders must stay
-		// non-blocking for machines that never signed in. A request with no
-		// key is acknowledged without processing (fail open); a request that
-		// presents a key gets it validated and receives a 401 on rejection so
-		// the sender's credential-recovery path can react.
+		// Credentials are checked in the handler rather than through Security()
+		// so that AHP, which authenticates before calling ingest, can reuse it.
+		// A request with a missing or rejected credential gets the same 401
+		// before its payload is inspected. Senders never call without one: the
+		// relay skips the request on a machine that never signed in.
 		Payload(func() {
 			Extend(IngestHookPayload)
-			Attribute("apikey_token", String, "Optional API key for plugin-driven attribution.")
-			Attribute("project_slug_input", String, "Optional project slug for plugin-driven attribution.")
-			Attribute("device_agent_token", String, "Optional `Bearer` device-agent token a headless device presents in place of an API key.")
+			Attribute("apikey_token", String, "API key. Required unless a device-agent token is sent.")
+			Attribute("project_slug_input", String, "Project slug. Required with a device-agent token, and with an API key unless the organization has exactly one project.")
+			Attribute("device_agent_token", String, "`Bearer` device-agent token a headless device presents in place of an API key. Requires `Gram-Project`.")
 			Attribute("replayed", Boolean, "Set when the event is redelivered from a device's offline spool after control-plane downtime, under its original Idempotency-Key and occurred_at.")
 		})
 

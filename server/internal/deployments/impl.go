@@ -38,8 +38,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mv"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
-	packagesRepo "github.com/speakeasy-api/gram/server/internal/packages/repo"
-	"github.com/speakeasy-api/gram/server/internal/packages/semver"
 	"github.com/speakeasy-api/gram/server/internal/temporal"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/posthog"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -55,7 +53,6 @@ type Service struct {
 	auth         *auth.Auth
 	authz        *authz.Engine
 	assets       *assetsRepo.Queries
-	packages     *packagesRepo.Queries
 	assetStorage assets.BlobStore
 	temporalEnv  *temporal.Environment
 	posthog      *posthog.Posthog
@@ -95,7 +92,6 @@ func NewService(
 		auth:         auth.New(logger, db, sessions, authzEngine),
 		authz:        authzEngine,
 		assets:       assetsRepo.New(db),
-		packages:     packagesRepo.New(db),
 		assetStorage: assetStorage,
 		temporalEnv:  temporalEnv,
 		posthog:      posthog,
@@ -452,30 +448,8 @@ func (s *Service) CreateDeployment(ctx context.Context, form *gen.CreateDeployme
 		})
 	}
 
-	pkgInputs := make([][2]string, 0, len(form.Packages))
-	for _, add := range form.Packages {
-		pkgInputs = append(pkgInputs, [2]string{add.Name, conv.PtrValOr(add.Version, "")})
-	}
-
-	resolved, err := s.resolvePackages(ctx, s.packages.WithTx(dbtx), pkgInputs)
-	if err != nil {
-		return nil, err
-	}
-
-	newPackages := make([]upsertPackage, 0, len(resolved))
-	for i, pkg := range resolved {
-		if err := validatePackageInclusion(ctx, logger, projectID, pkgInputs[i], pkg); err != nil {
-			return nil, err
-		}
-
-		newPackages = append(newPackages, upsertPackage{
-			packageID: pkg.packageID,
-			versionID: pkg.versionID,
-		})
-	}
-
-	if len(newPackages) == 0 && len(newOpenAPIAssets) == 0 && len(newFunctions) == 0 {
-		return nil, oops.E(oops.CodeInvalid, nil, "at least one openapi document, functions file, or package is required").LogError(ctx, logger)
+	if len(newOpenAPIAssets) == 0 && len(newFunctions) == 0 {
+		return nil, oops.E(oops.CodeInvalid, nil, "at least one openapi document or functions file is required").LogError(ctx, logger)
 	}
 
 	newID, err := createDeployment(
@@ -493,7 +467,6 @@ func (s *Service) CreateDeployment(ctx context.Context, form *gen.CreateDeployme
 		},
 		newOpenAPIAssets,
 		newFunctions,
-		newPackages,
 	)
 	if err != nil {
 		return nil, err
@@ -583,7 +556,6 @@ func (s *Service) Evolve(ctx context.Context, form *gen.EvolvePayload) (*gen.Evo
 	})
 
 	tx := s.repo.WithTx(dbtx)
-	pkgTx := s.packages.WithTx(dbtx)
 
 	openapiv3ToUpsert := make([]upsertOpenAPIv3, 0, len(form.UpsertOpenapiv3Assets))
 	for _, add := range form.UpsertOpenapiv3Assets {
@@ -634,43 +606,11 @@ func (s *Service) Evolve(ctx context.Context, form *gen.EvolvePayload) (*gen.Evo
 		functionsToExclude = append(functionsToExclude, id)
 	}
 
-	pkgInputs := make([][2]string, 0, len(form.UpsertPackages))
-	for _, add := range form.UpsertPackages {
-		pkgInputs = append(pkgInputs, [2]string{add.Name, conv.PtrValOr(add.Version, "")})
-	}
-
-	resolved, err := s.resolvePackages(ctx, pkgTx, pkgInputs)
-	if err != nil {
-		return nil, err
-	}
-
-	packagesToUpsert := make([]upsertPackage, 0, len(resolved))
-	for i, pkg := range resolved {
-		if err := validatePackageInclusion(ctx, logger, projectID, pkgInputs[i], pkg); err != nil {
-			return nil, err
-		}
-
-		packagesToUpsert = append(packagesToUpsert, upsertPackage{
-			packageID: pkg.packageID,
-			versionID: pkg.versionID,
-		})
-	}
-
-	packagesToExclude := make([]uuid.UUID, 0, len(form.ExcludePackages))
-	for _, pkgID := range form.ExcludePackages {
-		id, err := uuid.Parse(pkgID)
-		if err != nil {
-			return nil, oops.E(oops.CodeBadRequest, err, "error parsing package id to exclude").LogError(ctx, s.logger)
-		}
-		packagesToExclude = append(packagesToExclude, id)
-	}
-
-	packagesChanged := len(packagesToUpsert) > 0 || len(packagesToExclude) > 0
 	openapiChanged := len(openapiv3ToUpsert) > 0 || len(openapiv3ToExclude) > 0
 	functionsChanged := len(functionsToUpsert) > 0 || len(functionsToExclude) > 0
 
-	if !packagesChanged && !openapiChanged && !functionsChanged {
-		return nil, oops.E(oops.CodeInvalid, nil, "at least one asset or package to upsert or exclude is required").LogError(ctx, logger)
+	if !openapiChanged && !functionsChanged {
+		return nil, oops.E(oops.CodeInvalid, nil, "at least one asset to upsert or exclude is required").LogError(ctx, logger)
 	}
 
 	var cloneID uuid.UUID
@@ -695,7 +635,6 @@ func (s *Service) Evolve(ctx context.Context, form *gen.EvolvePayload) (*gen.Evo
 			},
 			openapiv3ToUpsert,
 			functionsToUpsert,
-			packagesToUpsert,
 		)
 		if err != nil {
 			return nil, err
@@ -725,12 +664,13 @@ func (s *Service) Evolve(ctx context.Context, form *gen.EvolvePayload) (*gen.Evo
 			ProjectID(projectID), DeploymentID(latestDeploymentID),
 			openapiv3ToUpsert,
 			functionsToUpsert,
-			packagesToUpsert,
 			openapiv3ToExclude,
 			functionsToExclude,
-			packagesToExclude,
 		)
 		if err != nil {
+			if _, ok := errors.AsType[*oops.ShareableError](err); ok {
+				return nil, err
+			}
 			return nil, oops.E(oops.CodeUnexpected, err, "error cloning deployment").LogError(ctx, logger)
 		}
 
@@ -870,12 +810,13 @@ func prepareRedeploy(ctx context.Context, tracer trace.Tracer, logger *slog.Logg
 		ProjectID(req.ProjectID), DeploymentID(req.SourceDeploymentID),
 		[]upsertOpenAPIv3{},
 		[]upsertFunctions{},
-		[]upsertPackage{},
-		[]uuid.UUID{},
 		[]uuid.UUID{},
 		[]uuid.UUID{},
 	)
 	if err != nil {
+		if _, ok := errors.AsType[*oops.ShareableError](err); ok {
+			return nil, err
+		}
 		return nil, oops.E(oops.CodeUnexpected, err, "error cloning deployment").LogError(ctx, logger)
 	}
 
@@ -1002,78 +943,6 @@ func (s *Service) Redeploy(ctx context.Context, payload *gen.RedeployPayload) (*
 	return s.ProcessRedeploy(ctx, dep.ID)
 }
 
-type resolvedPackage struct {
-	packageID uuid.UUID
-	projectID uuid.UUID
-	versionID uuid.UUID
-}
-
-func (s *Service) resolvePackages(ctx context.Context, tx *packagesRepo.Queries, requirements [][2]string) ([]resolvedPackage, error) {
-	res := make([]resolvedPackage, 0, len(requirements))
-
-	for _, p := range requirements {
-		name, version := p[0], p[1]
-
-		var packageID uuid.UUID
-		var projectID uuid.UUID
-		var versionID uuid.UUID
-
-		if version == "" {
-			row, err := tx.PeekLatestPackageVersionByName(ctx, name)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return nil, oops.E(oops.CodeBadRequest, err, "no versions found for package: %s", name).LogError(ctx, s.logger, attr.SlogPackageName(name))
-			}
-			if err != nil {
-				return nil, oops.E(oops.CodeUnexpected, err, "error getting latest package version").LogError(ctx, s.logger, attr.SlogPackageName(name))
-			}
-
-			packageID = row.PackageID
-			projectID = row.ProjectID
-			versionID = row.PackageVersionID
-		} else {
-			semver, err := semver.ParseSemver(version)
-			if err != nil {
-				return nil, oops.E(oops.CodeBadRequest, err, "error parsing semver").LogError(ctx, s.logger)
-			}
-
-			if err := inv.Check("semver", "semver must be valid", semver.Valid); err != nil {
-				return nil, oops.E(oops.CodeInvariantViolation, err, "package version incorrectly parsed").LogError(ctx, s.logger)
-			}
-
-			row, err := tx.PeekPackageByNameAndVersion(ctx, packagesRepo.PeekPackageByNameAndVersionParams{
-				Name:       name,
-				Major:      semver.Major,
-				Minor:      semver.Minor,
-				Patch:      semver.Patch,
-				Prerelease: conv.ToPGTextEmpty(semver.Prerelease),
-				Build:      conv.ToPGTextEmpty(semver.Build),
-			})
-			if errors.Is(err, pgx.ErrNoRows) {
-				return nil, oops.E(oops.CodeBadRequest, err, "package version not found: %s@%s", name, version).LogError(ctx, s.logger, attr.SlogPackageName(name), attr.SlogPackageVersion(version))
-			}
-			if err != nil {
-				return nil, oops.E(oops.CodeBadRequest, err, "error getting package by name and version").LogError(ctx, s.logger, attr.SlogPackageName(name), attr.SlogPackageVersion(version))
-			}
-
-			packageID = row.PackageID
-			projectID = row.ProjectID
-			versionID = row.PackageVersionID
-		}
-
-		if packageID == uuid.Nil || versionID == uuid.Nil {
-			return nil, oops.E(oops.CodeBadRequest, nil, "could not resolve package version: %s@%s", name, conv.Default(version, "latest")).LogError(ctx, s.logger, attr.SlogPackageName(name), attr.SlogPackageVersion(conv.Default(version, "latest")))
-		}
-
-		res = append(res, resolvedPackage{
-			packageID: packageID,
-			projectID: projectID,
-			versionID: versionID,
-		})
-	}
-
-	return res, nil
-}
-
 func (s *Service) startDeployment(ctx context.Context, logger *slog.Logger, projectID uuid.UUID, deploymentID uuid.UUID, dep *types.Deployment, nonBlocking bool) (string, error) {
 	return startDeploymentWithExpectedActive(ctx, s.temporalEnv, logger, projectID, deploymentID, dep, nonBlocking, nil)
 }
@@ -1112,24 +981,6 @@ func startDeploymentWithExpectedActive(ctx context.Context, temporalEnv *tempora
 	logger.InfoContext(ctx, "processed deployment", attr.SlogDeploymentID(deploymentID.String()), attr.SlogDeploymentStatus(res.Status), attr.SlogProjectID(projectID.String()))
 
 	return res.Status, nil
-}
-
-// validatePackageInclusion validates that a package can be added to a project
-// through a deployment. It checks the package data is well formed and guards
-// against adding a package to its own project causing a circular dependency.
-func validatePackageInclusion(ctx context.Context, logger *slog.Logger, targetProjectID uuid.UUID, requirement [2]string, resolved resolvedPackage) error {
-	if err := inv.Check(
-		"resolved package state",
-		"package id cannot be nil", resolved.packageID != uuid.Nil,
-		"version id cannot be nil", resolved.versionID != uuid.Nil,
-	); err != nil {
-		return oops.E(oops.CodeInvariantViolation, err, "error resolving package: %s@%s", requirement[0], requirement[1]).LogError(ctx, logger)
-	}
-	if resolved.projectID == targetProjectID {
-		return oops.E(oops.CodeInvalid, nil, "cannot add package to its own project: %s", requirement[0]).LogError(ctx, logger)
-	}
-
-	return nil
 }
 
 func (s *Service) captureDeploymentProcessedEvent(

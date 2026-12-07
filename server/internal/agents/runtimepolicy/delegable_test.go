@@ -67,11 +67,11 @@ func TestDelegableGrants(t *testing.T) {
 	})
 	t.Run("current registry scopes are discoverable", func(t *testing.T) {
 		t.Parallel()
-		sync := authz.NewGrant(authz.ScopeOrgDeviceAgentSync, "example-org")
+		sync := authz.NewGrant(authz.ScopeDeviceAgentSync, "example-org")
 		grants, err := DelegableGrants([]authz.Grant{sync}, []authz.Grant{sync}, []authz.Grant{sync})
 		require.NoError(t, err)
 		require.Len(t, grants, 1)
-		require.Equal(t, authz.ScopeOrgDeviceAgentSync, grants[0].Scope)
+		require.Equal(t, authz.ScopeDeviceAgentSync, grants[0].Scope)
 		_, err = NewDelegatedPolicy(CurrentDelegatedPolicyVersion, grants)
 		require.NoError(t, err)
 	})

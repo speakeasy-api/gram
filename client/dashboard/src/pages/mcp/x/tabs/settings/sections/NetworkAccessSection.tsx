@@ -51,6 +51,7 @@ import { invalidateAllToolset } from "@gram/client/react-query/toolset.js";
 import { useNetworkIngress } from "@gram/client/react-query/networkIngress.js";
 import { useListDomains } from "@gram/client/react-query/listDomains.js";
 import { invalidateAllMcpServers } from "@gram/client/react-query/mcpServers.js";
+import { invalidateAllPlugins } from "@gram/client/react-query/plugins.js";
 import { useProductFeatures } from "@gram/client/react-query/productFeatures.js";
 import { useUpdateMcpServerMutation } from "@gram/client/react-query/updateMcpServer.js";
 
@@ -290,6 +291,8 @@ function NetworkAccessSectionContent({
       await Promise.all([
         invalidateAllGetMcpServer(queryClient, { refetchType: "all" }),
         invalidateAllMcpServers(queryClient, { refetchType: "all" }),
+        // Plugin reads carry each member's address issue.
+        invalidateAllPlugins(queryClient, { refetchType: "all" }),
         ...(toolset
           ? [
               invalidateAllToolset(queryClient, { refetchType: "all" }),
@@ -307,6 +310,7 @@ function NetworkAccessSectionContent({
       await Promise.all([
         invalidateAllGetMetaMcpServer(queryClient, { refetchType: "all" }),
         invalidateAllMetaMcpServers(queryClient, { refetchType: "all" }),
+        invalidateAllPlugins(queryClient, { refetchType: "all" }),
       ]);
       toast.success("Network access updated");
     },

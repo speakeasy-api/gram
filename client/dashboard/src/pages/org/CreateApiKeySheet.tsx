@@ -31,6 +31,7 @@ import {
   ORGANIZATION_WIDE,
   projectBindingLabel,
 } from "./api-key-project-binding";
+import { useIdleKeyRevocationNotice } from "./idle-key-revocation";
 
 // CreateApiKeySheet runs the whole creation in one pane: the form, then the
 // key itself. The secret is shown once, so the pane holds it rather than
@@ -44,6 +45,7 @@ export function CreateApiKeySheet({
 }): JSX.Element {
   const organization = useOrganization();
   const queryClient = useQueryClient();
+  const idleKeyNotice = useIdleKeyRevocationNotice();
 
   const [projectId, setProjectId] = useState(ORGANIZATION_WIDE);
   const [createdKey, setCreatedKey] = useState<Key | null>(null);
@@ -143,6 +145,7 @@ export function CreateApiKeySheet({
               <Alert variant="warning">
                 You will not be able to see this token value again once you
                 close this panel. Copy it now and store it securely.
+                {idleKeyNotice && ` ${idleKeyNotice}`}
               </Alert>
               <Text variant="body">
                 Project binding:{" "}
@@ -188,6 +191,7 @@ export function CreateApiKeySheet({
               <InputField
                 label="Key name"
                 name="name"
+                hint={idleKeyNotice}
                 required
                 autoFocus
                 autoCapitalize="off"

@@ -3,7 +3,6 @@ package auth_test
 import (
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"net/url"
 	"strings"
 	"testing"
@@ -458,94 +457,38 @@ func TestService_LoginRejectsOrgNameWithTooFewLetters(t *testing.T) {
 	require.Contains(t, err.Error(), "organization name must contain at least 2 letters or numbers")
 }
 
-func TestService_LoginSignupExistingWorkOSUserUsesSignIn(t *testing.T) {
+// Sign-up always gets the hosted sign-up screen and never looks the email up,
+// so the response is the same whether or not the email has a WorkOS account.
+func TestService_LoginSignupResponseDoesNotRevealExistingUser(t *testing.T) {
 	t.Parallel()
 
 	userInfo := defaultMockUserInfo()
-	email := "someone@example.com"
+	existing := "someone@example.com"
+	fresh := "new@example.com"
 	orgName := "Acme Inc"
 	fetcher := &mockWorkOSFetcher{
 		members: map[string][]workos.Member{},
 		orgs:    map[string]*workos.Organization{},
 		usersByEmail: map[string]*workos.User{
-			email: {ID: "user_existing", Email: email},
+			existing: {ID: "user_existing", Email: existing},
 		},
 	}
 	ctx, instance := newTestAuthServiceWithWorkOSClient(t, userInfo, fetcher)
 
-	result, err := instance.service.Login(ctx, &gen.LoginPayload{
-		OrgName: &orgName,
-		Email:   &email,
-	})
-	require.NoError(t, err)
+	for _, email := range []string{existing, fresh} {
+		result, err := instance.service.Login(ctx, &gen.LoginPayload{
+			OrgName: &orgName,
+			Email:   &email,
+		})
+		require.NoError(t, err)
 
-	parsed, err := url.Parse(result.Location)
-	require.NoError(t, err)
-	q := parsed.Query()
-	require.Equal(t, email, q.Get("login_hint"))
-	require.False(t, q.Has("screen_hint"), "existing WorkOS users must land on sign-in, not hosted sign-up")
-	require.Equal(t, 1, fetcher.getUserByEmailCalls)
-}
-
-func TestService_LoginSignupNewWorkOSUserUsesSignUp(t *testing.T) {
-	t.Parallel()
-
-	userInfo := defaultMockUserInfo()
-	email := "new@example.com"
-	orgName := "Acme Inc"
-	fetcher := &mockWorkOSFetcher{
-		members:      map[string][]workos.Member{},
-		orgs:         map[string]*workos.Organization{},
-		usersByEmail: map[string]*workos.User{},
+		parsed, err := url.Parse(result.Location)
+		require.NoError(t, err)
+		q := parsed.Query()
+		require.Equal(t, email, q.Get("login_hint"))
+		require.Equal(t, "sign-up", q.Get("screen_hint"))
 	}
-	ctx, instance := newTestAuthServiceWithWorkOSClient(t, userInfo, fetcher)
-
-	result, err := instance.service.Login(ctx, &gen.LoginPayload{
-		OrgName: &orgName,
-		Email:   &email,
-	})
-	require.NoError(t, err)
-
-	parsed, err := url.Parse(result.Location)
-	require.NoError(t, err)
-	q := parsed.Query()
-	require.Equal(t, email, q.Get("login_hint"))
-	require.Equal(t, "sign-up", q.Get("screen_hint"))
-	require.Equal(t, 1, fetcher.getUserByEmailCalls)
-
-	nonce := nonceFromLocation(t, result.Location)
-	var intent struct {
-		OrgName string
-	}
-	require.NoError(t, instance.nonceStore.Get(ctx, "auth:signup_intent:"+nonce, &intent))
-	require.Equal(t, "Acme Inc", intent.OrgName)
-}
-
-func TestService_LoginSignupLookupFailureFailsOpenToSignUp(t *testing.T) {
-	t.Parallel()
-
-	userInfo := defaultMockUserInfo()
-	email := "someone@example.com"
-	orgName := "Acme Inc"
-	fetcher := &mockWorkOSFetcher{
-		members:           map[string][]workos.Member{},
-		orgs:              map[string]*workos.Organization{},
-		getUserByEmailErr: errors.New("workos unavailable"),
-	}
-	ctx, instance := newTestAuthServiceWithWorkOSClient(t, userInfo, fetcher)
-
-	result, err := instance.service.Login(ctx, &gen.LoginPayload{
-		OrgName: &orgName,
-		Email:   &email,
-	})
-	require.NoError(t, err, "a WorkOS lookup failure must not block signup")
-
-	parsed, err := url.Parse(result.Location)
-	require.NoError(t, err)
-	q := parsed.Query()
-	require.Equal(t, email, q.Get("login_hint"))
-	require.Equal(t, "sign-up", q.Get("screen_hint"))
-	require.Equal(t, 1, fetcher.getUserByEmailCalls)
+	require.Equal(t, 0, fetcher.getUserByEmailCalls, "sign-up must not look up WorkOS users")
 }
 
 func TestService_LoginSignupExistingUserPreservesSignupIntent(t *testing.T) {

@@ -15,7 +15,7 @@ Time-kind schedules share one runner: the generic poller in `time_window_poller.
 
 Configuration and sync state are separate because provider credentials are user-managed settings, while polling metadata is operational state owned by background workers.
 
-Cursor setup is organization-level. Anthropic and Codex compliance imports also require `external_organization_id`: Anthropic uses the Claude organization ID, while Codex cost import uses the OpenAI API organization ID (`org-*`). Today each integration attaches to the organization's first-created project automatically. A new config's time-kind schedules start at the epoch watermark, so the first poll covers the initial lookback (24 hours); replacing a key resets the provider-named schedule's watermark to one lookback ago. Either way `next_poll_after` is in the past, so the config is due immediately.
+Cursor setup is organization-level. Anthropic and Codex compliance imports also require `external_organization_id`: Anthropic uses the Claude organization ID, while Codex cost import uses the OpenAI API organization ID (`org-*`). Today each integration attaches to the organization's first-created project automatically. A new config's time-kind schedules start at the epoch watermark, so the first poll covers the initial lookback (24 hours); replacing a key resets the provider-named schedule's watermark to one lookback ago. Re-entering a key that could no longer be read is different: if the scope is unchanged, each schedule resumes where it stopped, as long as that position is under 30 days old. Either way `next_poll_after` is in the past, so the config is due immediately.
 
 Replacing an API key creates a new config generation: the old active `ai_integration_configs` row is soft-deleted, and a new active row is inserted with its own sync row. Settings-only updates, such as toggling `enabled` without supplying a new key, update the active row in place. Imported telemetry is not deleted when keys are replaced or integrations are deleted; each imported row carries `gram.ai_integration.config_id` so historical usage can be traced back to the config generation that imported it.
 
@@ -134,6 +134,20 @@ When adding a provider:
 `gemini_compliance` imports managed `gemini.google.com` text transcripts through
 Google Vault. It does not import Gemini API/Vertex AI traffic, Workspace side-panel
 conversations, attachments, media, or token/cost estimates.
+
+The import is behind the `gemini-conversations-import` flag, targeted by
+organization slug, while it is rebuilt to work without an uploaded service
+account key. With the flag off, the dashboard hides setup (AI Integrations keeps a
+delete-only row for a saved connection) and the server refuses
+saves, `listOrgUnits`, retries and resuming a paused sync. Scheduled syncs
+record a "turned off" message and check again an hour later instead of calling
+Google. A sync already running when the flag turns off stops before its next
+download or export, keeping its saved progress. These skips don't count as
+failures, so they never lead to an auto-pause. Reading, pausing and deleting a saved connection still work, so an
+admin can remove a stored key. An "on" counts only if the flag definitions were
+confirmed in the last five minutes, so turning the flag off works even while
+PostHog refreshes are failing. Local dev turns the flag on, as the dashboard
+does there; PR previews treat a missing flag as off, as the server does.
 
 Setup is two saves. The encrypted `api_key` holds only the Google service
 account JSON key file, unchanged; the non-secret settings live in the config's

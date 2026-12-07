@@ -18,6 +18,9 @@ describe("write-only header form helpers", () => {
     expect(header.hasStoredValue).toBe(true);
     expect(preservesStoredHeaderValue(header)).toBe(true);
     expect(hasValidWriteOnlyHeaders([header])).toBe(true);
+    expect(hasValidWriteOnlyHeaders([header], { allowPreserved: false })).toBe(
+      false,
+    );
     expect(writeOnlyHeaderInput(header)).toEqual({ name: "Authorization" });
   });
 

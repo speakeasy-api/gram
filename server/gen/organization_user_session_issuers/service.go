@@ -25,7 +25,8 @@ type Service interface {
 	// its owning project name. Requires org:read.
 	ListIssuers(context.Context, *ListIssuersPayload) (res *ListOrganizationUserSessionIssuersResult, err error)
 	// Get any user_session_issuer in the caller's organization, organization-owned
-	// or project-specific, by id. Requires org:read.
+	// or project-specific, by id. Requires org:read. Registered redirect clients
+	// are optional and require read access to all registration projects.
 	GetIssuer(context.Context, *GetIssuerPayload) (res *types.UserSessionIssuer, err error)
 	// Update an organization-owned user_session_issuer. Requires org:admin.
 	UpdateIssuer(context.Context, *UpdateIssuerPayload) (res *types.UserSessionIssuer, err error)
@@ -135,6 +136,10 @@ type CreateIssuerPayload struct {
 	AuthnChallengeMode string
 	// Maximum issued user session lifetime, in hours.
 	SessionDurationHours int
+	// Restrict OAuth client redirects to at most 100 exact hostnames or IP
+	// addresses. Do not include a scheme, port, path, or wildcard. An empty list
+	// adds no restriction.
+	AllowedRedirectHosts []string
 	// Organization-level or global remote_session_issuer whose assertions this
 	// issuer trusts. Omit to leave enterprise-managed authorization disabled.
 	TrustedRemoteSessionIssuerID *string
@@ -207,8 +212,11 @@ type GetIssuerMigratePreflightPayload struct {
 // service getIssuer method.
 type GetIssuerPayload struct {
 	// The user_session_issuer id.
-	ID           string
-	SessionToken *string
+	ID string
+	// Include the complete active client redirect inventory when authorized. The
+	// inventory is omitted unless requested and fully readable.
+	IncludeRegisteredRedirectClients *bool
+	SessionToken                     *string
 }
 
 // ListCimdClientsPayload is the payload type of the
@@ -464,11 +472,22 @@ type UpdateIssuerPayload struct {
 	AuthnChallengeMode *string
 	// Maximum issued user session lifetime, in hours.
 	SessionDurationHours *int
+	// Restrict OAuth client redirects to at most 100 exact hostnames or IP
+	// addresses. Omit to leave unchanged; pass an empty array to remove the
+	// restriction.
+	AllowedRedirectHosts []string `json:"allowed_redirect_hosts,omitzero"`
 	// Which CIMD (OAuth Client ID Metadata Document) clients this issuer admits.
 	// 'presets' admits Speakeasy's curated catalog plus this issuer's custom URLs;
 	// 'open' admits any spec-valid document; 'disabled' admits none and stops
 	// advertising CIMD support. Omit to leave unchanged.
 	ClientIDMetadataAdmissionMode *string
+	// Whether this issuer accepts RFC 7591 Dynamic Client Registration. 'enabled'
+	// accepts any client; 'disabled' refuses new registrations with access_denied
+	// and stops advertising registration_endpoint. Clients registered before it
+	// was disabled keep working; revoke one with userSessionClients.revoke. With
+	// client_id_metadata_admission_mode also 'disabled', no new client can onboard
+	// by itself. Omit to leave unchanged.
+	DynamicClientRegistrationAdmissionMode *string
 }
 
 // UserSessionIssuerAuthenticationHostImpact is the result type of the

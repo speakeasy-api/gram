@@ -227,11 +227,26 @@ func TestRegisterDevice_RechecksTheDeviceAgentGrants(t *testing.T) {
 
 	_, err := registerDevice(ctx, ti, token, publicJWK(t, newDeviceKey(t).Public()))
 	requireOopsCode(t, err, oops.CodeFailedPrecondition)
-	require.ErrorContains(t, err, "org:device_agent_sync")
+	require.ErrorContains(t, err, "device_agent:sync")
 
-	seedAgentGrant(t, ctx, ti, agentID, authz.ScopeOrgDeviceAgentSync)
+	seedAgentGrant(t, ctx, ti, agentID, authz.ScopeDeviceAgentSync)
 	_, err = registerDevice(ctx, ti, token, publicJWK(t, newDeviceKey(t).Public()))
 	require.NoError(t, err, "the refused attempt must not have spent the token")
+}
+
+// An agent grant stored under the permission's old name, before the SQL
+// script rewrites it, still lets a device enroll.
+func TestRegisterDevice_AcceptsTheOldDeviceAgentSyncName(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+	agentID := newAgent(t, ctx, ti, "old-sync-name")
+	token := createJoinToken(t, ctx, ti, agentID)
+
+	removeDeviceAgentSyncGrant(t, ctx, ti, agentID)
+	seedAgentGrant(t, ctx, ti, agentID, "org:device_agent_sync")
+
+	_, err := registerDevice(ctx, ti, token, publicJWK(t, newDeviceKey(t).Public()))
+	require.NoError(t, err)
 }
 
 // A same-key retry is not reported as a working enrollment once the grant the
@@ -250,7 +265,7 @@ func TestRegisterDevice_SameKeyRetryRechecksTheDeviceAgentGrants(t *testing.T) {
 
 	_, err = registerDevice(ctx, ti, token, jwk)
 	requireOopsCode(t, err, oops.CodeFailedPrecondition)
-	require.ErrorContains(t, err, "org:device_agent_sync")
+	require.ErrorContains(t, err, "device_agent:sync")
 }
 
 // A join token issued before the organization was disabled cannot enroll a
@@ -299,12 +314,12 @@ func TestRegisterDevice_SameKeyRetryRefusesADisabledOrganization(t *testing.T) {
 func removeDeviceAgentSyncGrant(t *testing.T, ctx context.Context, ti *testInstance, agentID uuid.UUID) {
 	t.Helper()
 
-	selectors, err := authz.NewSelector(authz.ScopeOrgDeviceAgentSync, ti.orgID).MarshalJSON()
+	selectors, err := authz.NewSelector(authz.ScopeDeviceAgentSync, ti.orgID).MarshalJSON()
 	require.NoError(t, err)
 	_, err = accessrepo.New(ti.conn).DeletePrincipalGrantByIdentity(ctx, accessrepo.DeletePrincipalGrantByIdentityParams{
 		OrganizationID: ti.orgID,
 		PrincipalUrn:   urn.NewPrincipal(urn.PrincipalTypeAgent, agentID.String()),
-		Scope:          string(authz.ScopeOrgDeviceAgentSync),
+		Scope:          string(authz.ScopeDeviceAgentSync),
 		Selectors:      selectors,
 	})
 	require.NoError(t, err)
@@ -430,12 +445,12 @@ func TestCreateDeviceJoinToken_RequiresOnlyDeviceAgentSync(t *testing.T) {
 	seedAgentGrant(t, ctx, ti, bare, authz.ScopeOrgHooksIngest)
 	_, err := ti.service.CreateDeviceJoinToken(ctx, payload(bare))
 	requireOopsCode(t, err, oops.CodeFailedPrecondition)
-	require.ErrorContains(t, err, "the agent's policy must grant org:device_agent_sync on the organization")
+	require.ErrorContains(t, err, "the agent's policy must grant device_agent:sync on the organization")
 
 	// Device-agent sync with no hooks grant enrolls: hooks are checked per
 	// request, so the device can still use MCP.
 	mcpOnly := newAgentWithoutDeviceGrants(t, ctx, ti, "mcp-only")
-	seedAgentGrant(t, ctx, ti, mcpOnly, authz.ScopeOrgDeviceAgentSync)
+	seedAgentGrant(t, ctx, ti, mcpOnly, authz.ScopeDeviceAgentSync)
 	join, err := ti.service.CreateDeviceJoinToken(ctx, payload(mcpOnly))
 	require.NoError(t, err)
 	reg, err := registerDevice(ctx, ti, join.Token, publicJWK(t, newDeviceKey(t).Public()))

@@ -1104,11 +1104,9 @@ func TestCreateStripeCheckoutAbandonedRetryPreservesEnterpriseTrialLifecycle(t *
 	require.NoError(t, err)
 
 	keyQueries := openrouterrepo.New(ti.db)
-	_, err = keyQueries.CreateOpenRouterAPIKey(t.Context(), openrouterrepo.CreateOpenRouterAPIKeyParams{
+	_, err = keyQueries.CreateOpenRouterPolicyRow(t.Context(), openrouterrepo.CreateOpenRouterPolicyRowParams{
 		OrganizationID: ti.orgID,
 		KeyType:        string(openrouter.KeyTypeChat),
-		KeyEncrypted:   pgtype.Text{String: "encrypted-placeholder", Valid: true},
-		KeyHash:        "hash-placeholder",
 		MonthlyCredits: 17,
 	})
 	require.NoError(t, err)

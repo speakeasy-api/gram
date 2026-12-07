@@ -5,12 +5,16 @@ import (
 	"math/big"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	mockidp "github.com/speakeasy-api/gram/dev-idp/pkg/testidp"
 	gen "github.com/speakeasy-api/gram/server/gen/keys"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/audit/audittest"
+	"github.com/speakeasy-api/gram/server/internal/auth/sessions"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
+	keysrepo "github.com/speakeasy-api/gram/server/internal/keys/repo"
 	"github.com/speakeasy-api/gram/server/internal/must"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 )
@@ -324,4 +328,136 @@ func TestKeysService_CreateKey_AuditLogMetadata(t *testing.T) {
 	afterCount, err := audittest.AuditLogCountByAction(ctx, ti.conn, audit.ActionKeyCreate)
 	require.NoError(t, err)
 	require.Equal(t, beforeCount+1, afterCount)
+}
+
+func TestKeysService_CreateKey_RefusesSupportAndImpersonatedSessions(t *testing.T) {
+	t.Parallel()
+
+	t.Run("support session refused for consumer scope", func(t *testing.T) {
+		t.Parallel()
+		ctx, ti := newTestKeysService(t)
+		authCtx, ok := contextvalues.GetAuthContext(ctx)
+		require.True(t, ok)
+
+		supportAuth := *authCtx
+		supportAuth.IsAdmin = true
+		supportAuth.SupportOrganizationID = authCtx.ActiveOrganizationID
+		supportCtx := contextvalues.WithValidatedSupportSession(ctx, &supportAuth)
+
+		beforeAudit, err := audittest.AuditLogCountByAction(ctx, ti.conn, audit.ActionKeyCreate)
+		require.NoError(t, err)
+		beforeKeys, err := keysrepo.New(ti.conn).ListAPIKeysByOrganization(ctx, authCtx.ActiveOrganizationID)
+		require.NoError(t, err)
+
+		key, err := ti.service.CreateKey(supportCtx, &gen.CreateKeyPayload{
+			SessionToken: nil,
+			Name:         "support-consumer-key" + randstr(6),
+			Scopes:       []string{"consumer"},
+		})
+		require.Nil(t, key)
+		var oopsErr *oops.ShareableError
+		require.ErrorAs(t, err, &oopsErr)
+		require.Equal(t, oops.CodeForbidden, oopsErr.Code)
+
+		afterKeys, err := keysrepo.New(ti.conn).ListAPIKeysByOrganization(ctx, authCtx.ActiveOrganizationID)
+		require.NoError(t, err)
+		require.Len(t, afterKeys, len(beforeKeys))
+
+		afterAudit, err := audittest.AuditLogCountByAction(ctx, ti.conn, audit.ActionKeyCreate)
+		require.NoError(t, err)
+		require.Equal(t, beforeAudit, afterAudit)
+	})
+
+	t.Run("support session refused for hooks scope", func(t *testing.T) {
+		t.Parallel()
+		ctx, ti := newTestKeysService(t)
+		authCtx, ok := contextvalues.GetAuthContext(ctx)
+		require.True(t, ok)
+
+		supportAuth := *authCtx
+		supportAuth.IsAdmin = true
+		supportAuth.SupportOrganizationID = authCtx.ActiveOrganizationID
+		supportCtx := contextvalues.WithValidatedSupportSession(ctx, &supportAuth)
+
+		beforeAudit, err := audittest.AuditLogCountByAction(ctx, ti.conn, audit.ActionKeyCreate)
+		require.NoError(t, err)
+		beforeKeys, err := keysrepo.New(ti.conn).ListAPIKeysByOrganization(ctx, authCtx.ActiveOrganizationID)
+		require.NoError(t, err)
+
+		key, err := ti.service.CreateKey(supportCtx, &gen.CreateKeyPayload{
+			SessionToken: nil,
+			Name:         "support-hooks-key" + randstr(6),
+			Scopes:       []string{"hooks"},
+		})
+		require.Nil(t, key)
+		var oopsErr *oops.ShareableError
+		require.ErrorAs(t, err, &oopsErr)
+		require.Equal(t, oops.CodeForbidden, oopsErr.Code)
+
+		afterKeys, err := keysrepo.New(ti.conn).ListAPIKeysByOrganization(ctx, authCtx.ActiveOrganizationID)
+		require.NoError(t, err)
+		require.Len(t, afterKeys, len(beforeKeys))
+
+		afterAudit, err := audittest.AuditLogCountByAction(ctx, ti.conn, audit.ActionKeyCreate)
+		require.NoError(t, err)
+		require.Equal(t, beforeAudit, afterAudit)
+	})
+
+	t.Run("impersonated user session refused", func(t *testing.T) {
+		t.Parallel()
+		ctx, ti := newTestKeysService(t)
+		authCtx, ok := contextvalues.GetAuthContext(ctx)
+		require.True(t, ok)
+
+		sessionID := uuid.NewString()
+		require.NoError(t, ti.sessionManager.StoreSession(ctx, sessions.Session{
+			SessionID:            sessionID,
+			UserID:               mockidp.MockUserID,
+			ActiveOrganizationID: authCtx.ActiveOrganizationID,
+			ImpersonatorEmail:    "support-admin@example.com",
+		}))
+		impersonatedCtx, err := ti.sessionManager.Authenticate(ctx, sessionID)
+		require.NoError(t, err)
+		impersonatedCtx = withDefaultOrgAdminGrant(t, impersonatedCtx, ti.conn)
+
+		beforeKeys, err := keysrepo.New(ti.conn).ListAPIKeysByOrganization(ctx, authCtx.ActiveOrganizationID)
+		require.NoError(t, err)
+
+		for _, scopes := range [][]string{{"consumer"}, {"hooks"}} {
+			key, createErr := ti.service.CreateKey(impersonatedCtx, &gen.CreateKeyPayload{
+				SessionToken: nil,
+				Name:         "impersonated-key" + randstr(6),
+				Scopes:       scopes,
+			})
+			require.Nil(t, key)
+			var oopsErr *oops.ShareableError
+			require.ErrorAs(t, createErr, &oopsErr)
+			require.Equal(t, oops.CodeForbidden, oopsErr.Code)
+		}
+
+		afterKeys, err := keysrepo.New(ti.conn).ListAPIKeysByOrganization(ctx, authCtx.ActiveOrganizationID)
+		require.NoError(t, err)
+		require.Len(t, afterKeys, len(beforeKeys))
+	})
+
+	t.Run("admin with support session on another organization succeeds on own organization", func(t *testing.T) {
+		t.Parallel()
+		ctx, ti := newTestKeysService(t)
+		authCtx, ok := contextvalues.GetAuthContext(ctx)
+		require.True(t, ok)
+
+		ownOrgAuth := *authCtx
+		ownOrgAuth.IsAdmin = true
+		ownOrgAuth.SupportOrganizationID = "other-organization"
+		ownOrgCtx := contextvalues.WithValidatedSupportSession(ctx, &ownOrgAuth)
+
+		key, err := ti.service.CreateKey(ownOrgCtx, &gen.CreateKeyPayload{
+			SessionToken: nil,
+			Name:         "own-org-key" + randstr(6),
+			Scopes:       []string{"consumer"},
+		})
+		require.NoError(t, err)
+		require.NotNil(t, key)
+		require.NotEmpty(t, key.ID)
+	})
 }

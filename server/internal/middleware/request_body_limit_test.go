@@ -86,6 +86,34 @@ func TestRequestBodyLimit_RejectsDeclaredOversizeBody(t *testing.T) {
 	requireRequestTooLarge(t, rec)
 }
 
+// The deprecated Claude hooks endpoint answers 200 to every request, because
+// installed hook scripts turn any other status into a blocked tool call.
+// Only that exact route skips the limit.
+func TestRequestBodyLimit_SkipsDeprecatedClaudeHook(t *testing.T) {
+	t.Parallel()
+
+	handler := RequestBodyLimit(testenv.NewLogger(t), testBodyLimit)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	claude := httptest.NewRequest(http.MethodPost, "/rpc/hooks.claude", bytes.NewReader(make([]byte, testBodyLimit+1)))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, claude)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	for _, path := range []string{"/rpc/hooks.ingest", "/rpc/hooks.claude/x", "/rpc/hooks.claudex"} {
+		request := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(make([]byte, testBodyLimit+1)))
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, request)
+		requireRequestTooLarge(t, rec)
+	}
+
+	put := httptest.NewRequest(http.MethodPut, "/rpc/hooks.claude", bytes.NewReader(make([]byte, testBodyLimit+1)))
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, put)
+	requireRequestTooLarge(t, rec)
+}
+
 func TestRequestBodyLimit_RejectsChunkedOversizeBody(t *testing.T) {
 	t.Parallel()
 

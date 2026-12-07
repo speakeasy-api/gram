@@ -426,7 +426,12 @@ type PostgresReader struct {
 	analytics                 *AnalyticsService
 	widgets                   *WidgetService
 	dashboards                *DashboardsService
+	deviceProfiles            *DeviceProfilesService
 	codeModeAvailable         CodeModeAvailability
+
+	// organizationGatewayListing reports whether the organization gateway
+	// lists a server. Nil leaves connection settings without that section.
+	organizationGatewayListing OrganizationGatewayListingReader
 
 	// functionsDisabled is true when the deployment runs with the disabled
 	// Functions provider, so tools that work with function tools refuse.
@@ -435,58 +440,60 @@ type PostgresReader struct {
 
 func NewPostgresReader(logger *slog.Logger, db *pgxpool.Pool) *PostgresReader {
 	return &PostgresReader{
-		customDomainTargetSuffix:  "",
-		logger:                    logger.With(attr.SlogComponent("platformmcp")),
-		db:                        db,
-		reader:                    readmodel.New(db),
-		inventory:                 platformrepo.New(db),
-		inventoryCursor:           nil,
-		metadataVersionKey:        nil,
-		riskReads:                 nil,
-		riskAnalysisStatus:        nil,
-		riskFindings:              nil,
-		riskFindingList:           nil,
-		chatMetadata:              nil,
-		chatSearch:                nil,
-		teamMemory:                nil,
-		mcpFeedback:               nil,
-		organizationGateway:       nil,
-		inboundEMATrust:           nil,
-		gatewaySessions:           nil,
-		agentIdentityReads:        nil,
-		channelsAccess:            nil,
-		dataExports:               nil,
-		dataExportMutations:       nil,
-		dataExportRouteToggle:     nil,
-		dataExportTestEvent:       nil,
-		recentToolCalls:           nil,
-		networkTraffic:            nil,
-		networkTrafficLogsEnabled: nil,
-		eventFeed:                 nil,
-		networkIngress:            nil,
-		xaaReadiness:              nil,
-		freeTrial:                 nil,
-		issuerGate:                nil,
-		authz:                     nil,
-		identityGate:              nil,
-		shadowInventory:           nil,
-		shadowDecisions:           nil,
-		shadowAI:                  nil,
-		deviceCoverage:            nil,
-		gatewayActivity:           nil,
-		reviewRequests:            nil,
-		reviewRequestBudget:       OperationBudget{Connection: nil, Organization: nil},
-		reviewLinks:               nil,
-		toolExposure:              nil,
-		gateways:                  nil,
-		deploymentRedeploy:        nil,
-		workloadAssertionReuse:    nil,
-		projectLifecycle:          nil,
-		analytics:                 nil,
-		widgets:                   nil,
-		dashboards:                nil,
-		codeModeAvailable:         nil,
-		functionsDisabled:         false,
+		customDomainTargetSuffix:   "",
+		logger:                     logger.With(attr.SlogComponent("platformmcp")),
+		db:                         db,
+		reader:                     readmodel.New(db),
+		inventory:                  platformrepo.New(db),
+		inventoryCursor:            nil,
+		metadataVersionKey:         nil,
+		riskReads:                  nil,
+		riskAnalysisStatus:         nil,
+		riskFindings:               nil,
+		riskFindingList:            nil,
+		chatMetadata:               nil,
+		chatSearch:                 nil,
+		teamMemory:                 nil,
+		mcpFeedback:                nil,
+		organizationGateway:        nil,
+		inboundEMATrust:            nil,
+		gatewaySessions:            nil,
+		agentIdentityReads:         nil,
+		channelsAccess:             nil,
+		dataExports:                nil,
+		dataExportMutations:        nil,
+		dataExportRouteToggle:      nil,
+		dataExportTestEvent:        nil,
+		recentToolCalls:            nil,
+		networkTraffic:             nil,
+		networkTrafficLogsEnabled:  nil,
+		eventFeed:                  nil,
+		networkIngress:             nil,
+		xaaReadiness:               nil,
+		freeTrial:                  nil,
+		issuerGate:                 nil,
+		authz:                      nil,
+		identityGate:               nil,
+		shadowInventory:            nil,
+		shadowDecisions:            nil,
+		shadowAI:                   nil,
+		deviceCoverage:             nil,
+		gatewayActivity:            nil,
+		reviewRequests:             nil,
+		reviewRequestBudget:        OperationBudget{Connection: nil, Organization: nil},
+		reviewLinks:                nil,
+		toolExposure:               nil,
+		gateways:                   nil,
+		deploymentRedeploy:         nil,
+		workloadAssertionReuse:     nil,
+		projectLifecycle:           nil,
+		analytics:                  nil,
+		widgets:                    nil,
+		dashboards:                 nil,
+		deviceProfiles:             nil,
+		codeModeAvailable:          nil,
+		organizationGatewayListing: nil,
+		functionsDisabled:          false,
 	}
 }
 
@@ -510,6 +517,15 @@ func (r *PostgresReader) WithFunctionsDisabled(disabled bool) *PostgresReader {
 func (r *PostgresReader) WithCodeModeAvailability(check CodeModeAvailability) *PostgresReader {
 	if r != nil {
 		r.codeModeAvailable = check
+	}
+	return r
+}
+
+// WithOrganizationGatewayListing lets MCP server connection settings report
+// whether the organization gateway lists the server.
+func (r *PostgresReader) WithOrganizationGatewayListing(reader OrganizationGatewayListingReader) *PostgresReader {
+	if r != nil {
+		r.organizationGatewayListing = reader
 	}
 	return r
 }
@@ -685,6 +701,15 @@ func (r *PostgresReader) WithAnalytics(service *AnalyticsService) *PostgresReade
 func (r *PostgresReader) WithDashboards(service *DashboardsService) *PostgresReader {
 	if r != nil && service.valid() {
 		r.dashboards = service
+	}
+	return r
+}
+
+// WithDeviceProfiles attaches the device profile tools. A nil or incomplete
+// service leaves them listed with the same contract, answering unavailable.
+func (r *PostgresReader) WithDeviceProfiles(service *DeviceProfilesService) *PostgresReader {
+	if r != nil && service.valid() {
+		r.deviceProfiles = service
 	}
 	return r
 }

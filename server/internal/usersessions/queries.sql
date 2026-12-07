@@ -7,7 +7,8 @@ INSERT INTO user_session_issuers (
     session_duration,
     client_id_metadata_admission_mode,
     authorization_server_mode,
-    use_authentication_host
+    use_authentication_host,
+    allowed_redirect_hosts
 )
 VALUES (
     @project_id::uuid,
@@ -22,7 +23,8 @@ VALUES (
     -- the mode afterwards through the update endpoint.
     'open',
     COALESCE(sqlc.narg('authorization_server_mode')::text, 'endpoint'),
-    COALESCE(sqlc.narg('use_authentication_host')::boolean, false)
+    COALESCE(sqlc.narg('use_authentication_host')::boolean, false),
+    COALESCE(sqlc.narg('allowed_redirect_hosts')::text[], '{}'::text[])
 )
 RETURNING *;
 
@@ -35,7 +37,8 @@ INSERT INTO user_session_issuers (
     session_duration,
     client_id_metadata_admission_mode,
     trusted_remote_session_issuer_id,
-    trusted_remote_session_client_id
+    trusted_remote_session_client_id,
+    allowed_redirect_hosts
 )
 VALUES (
     NULL,
@@ -45,7 +48,8 @@ VALUES (
     @session_duration,
     'open',
     sqlc.narg('trusted_remote_session_issuer_id')::uuid,
-    sqlc.narg('trusted_remote_session_client_id')::uuid
+    sqlc.narg('trusted_remote_session_client_id')::uuid,
+    COALESCE(sqlc.narg('allowed_redirect_hosts')::text[], '{}'::text[])
 )
 RETURNING *;
 
@@ -184,11 +188,49 @@ SET
     -- backfill converges them, and nothing here needs to care: the API
     -- reports the resolved effective mode either way.
     client_id_metadata_admission_mode = COALESCE(sqlc.narg('client_id_metadata_admission_mode')::text, client_id_metadata_admission_mode),
+    allowed_redirect_hosts = COALESCE(sqlc.narg('allowed_redirect_hosts')::text[], allowed_redirect_hosts),
+    -- Omitting it keeps the stored value, NULL included; NULL resolves to
+    -- enabled in application code (dcr.ResolveMode). An explicit 'enabled'
+    -- cannot be reset to NULL here, so a future change to what NULL resolves
+    -- to would not reach rows an operator set to 'enabled'.
+    dynamic_client_registration_admission_mode = COALESCE(sqlc.narg('dynamic_client_registration_admission_mode')::text, dynamic_client_registration_admission_mode),
     updated_at = clock_timestamp()
 WHERE id = @id
   AND project_id = @project_id::uuid
   AND deleted IS FALSE
 RETURNING *;
+
+-- name: LockUserSessionIssuerRedirectHosts :one
+-- Reads an issuer's redirect host policy inside a management write that
+-- stores client redirect URIs. FOR SHARE conflicts with the row lock every
+-- issuer UPDATE takes, so a policy change either commits before this read or
+-- waits for the client write to commit, and the stored URIs always passed the
+-- policy in force when they were written. The owner must still be the one the
+-- caller was authorized against: an issuer moved to another owner meanwhile
+-- yields no row, so the write is refused instead of landing under the new
+-- owner.
+SELECT allowed_redirect_hosts
+FROM user_session_issuers
+WHERE id = @id
+  AND project_id IS NOT DISTINCT FROM sqlc.narg('project_id')::uuid
+  AND organization_id IS NOT DISTINCT FROM sqlc.narg('organization_id')::text
+  AND deleted IS FALSE
+FOR SHARE;
+
+-- name: LockUserSessionIssuerRedirectHostsForIssuance :one
+-- Reads an issuer's redirect host policy in a transaction that issues a
+-- sign-in artifact for a callback: the consent approval that precedes an
+-- authorization code, and the exchange that redeems one. FOR SHARE conflicts
+-- with the row lock every issuer UPDATE takes, so a host removed before this
+-- read is seen here, and a removal that starts later waits for the
+-- transaction to commit. Taken before any other row lock in the transaction,
+-- matching the issuer-first lock order of issuer migrations.
+SELECT allowed_redirect_hosts
+FROM user_session_issuers
+WHERE id = @id
+  AND (project_id = @project_id::uuid OR (project_id IS NULL AND organization_id = @organization_id::text))
+  AND deleted IS FALSE
+FOR SHARE;
 
 -- name: UpdateOrganizationUserSessionIssuer :one
 UPDATE user_session_issuers
@@ -197,6 +239,12 @@ SET
     authn_challenge_mode = COALESCE(sqlc.narg('authn_challenge_mode')::text, authn_challenge_mode),
     session_duration = COALESCE(sqlc.narg('session_duration')::interval, session_duration),
     client_id_metadata_admission_mode = COALESCE(sqlc.narg('client_id_metadata_admission_mode')::text, client_id_metadata_admission_mode),
+    allowed_redirect_hosts = COALESCE(sqlc.narg('allowed_redirect_hosts')::text[], allowed_redirect_hosts),
+    -- Omitting it keeps the stored value, NULL included; NULL resolves to
+    -- enabled in application code (dcr.ResolveMode). An explicit 'enabled'
+    -- cannot be reset to NULL here, so a future change to what NULL resolves
+    -- to would not reach rows an operator set to 'enabled'.
+    dynamic_client_registration_admission_mode = COALESCE(sqlc.narg('dynamic_client_registration_admission_mode')::text, dynamic_client_registration_admission_mode),
     trusted_remote_session_issuer_id = CASE
         WHEN sqlc.narg('trusted_remote_session_issuer_id')::text IS NULL THEN trusted_remote_session_issuer_id
         WHEN BTRIM(sqlc.narg('trusted_remote_session_issuer_id')::text) = '' THEN NULL
@@ -291,6 +339,33 @@ WHERE issuer.id = @id
     (issuer.project_id IS NULL AND issuer.organization_id = @organization_id::text)
     OR (issuer.project_id IS NOT NULL AND project.organization_id = @organization_id::text AND project.deleted IS FALSE)
   );
+
+-- name: ListOrganizationUserSessionIssuerRedirectClients :many
+-- Read callback registrations for a visible issuer without selecting OAuth credentials.
+SELECT client.id, client.client_id, client.project_id, client.client_name, client.redirect_uris,
+       (client.client_id_metadata_uri IS NOT NULL)::boolean AS is_cimd
+FROM user_session_clients AS client
+JOIN user_session_issuers AS issuer ON issuer.id = client.user_session_issuer_id
+LEFT JOIN projects AS issuer_project ON issuer_project.id = issuer.project_id
+LEFT JOIN projects AS client_project ON client_project.id = client.project_id
+WHERE issuer.id = @user_session_issuer_id::uuid
+  AND issuer.deleted IS FALSE
+  AND (
+    (issuer.project_id IS NULL AND issuer.organization_id = @organization_id::text)
+    OR (issuer_project.organization_id = @organization_id::text AND issuer_project.deleted IS FALSE)
+  )
+  AND client.deleted IS FALSE
+  AND cardinality(client.redirect_uris) > 0
+  AND (client.organization_id IS NULL OR client.organization_id = @organization_id::text)
+  AND (
+    client.project_id IS NULL
+    OR (
+      client_project.organization_id = @organization_id::text
+      AND client_project.deleted IS FALSE
+      AND (issuer.project_id IS NULL OR issuer.project_id = client.project_id)
+    )
+  )
+ORDER BY client.id;
 
 -- name: ListOrganizationManagedUserSessionIssuerMCPServers :many
 -- The live MCP servers and meta MCP servers attached to an issuer, each read
@@ -1670,6 +1745,20 @@ RETURNING c.*
 )
 SELECT * FROM revoked;
 
+-- name: LockLiveUserSessionClientForChildWrite :one
+-- After locking the issuer, take this lock before any child row that client
+-- revocation can update (for example the old session during refresh). SHARE
+-- conflicts with the client's soft-delete while allowing concurrent issuance.
+SELECT client.id
+FROM user_session_clients AS client
+JOIN user_session_issuers AS issuer ON issuer.id = client.user_session_issuer_id
+WHERE client.id = @user_session_client_id
+  AND issuer.id = @user_session_issuer_id
+  AND (issuer.project_id = @project_id::uuid OR (issuer.project_id IS NULL AND issuer.organization_id = @organization_id::text))
+  AND client.deleted IS FALSE
+  AND issuer.deleted IS FALSE
+FOR SHARE OF client;
+
 -- name: GetUserSessionClientByID :one
 SELECT cli.*
 FROM user_session_clients AS cli
@@ -2381,6 +2470,11 @@ RETURNING *;
 -- LockLiveUserSessionIssuerForChildWrite first so this wait never sits behind
 -- a lock the migration is queued on.
 --
+-- A non-null client must still be live and belong to this issuer. FOR SHARE
+-- conflicts with a soft-delete, unlike the foreign key's KEY SHARE. If
+-- issuance locks first, revocation's subsequent cascade sees the session;
+-- if revocation locks first, this read rechecks liveness after the wait.
+--
 -- The sign-in link is kept only for a sign-in of the same organization
 -- and user, read FOR SHARE so a concurrent revocation waits for this insert
 -- and then soft-deletes it. A sign-in revoked other than by a single
@@ -2393,6 +2487,14 @@ WITH issuer AS (
     WHERE issuer.id = @user_session_issuer_id
       AND issuer.deleted IS FALSE
     FOR KEY SHARE OF issuer
+),
+client AS (
+    SELECT client.id
+    FROM user_session_clients AS client
+    JOIN issuer ON issuer.id = client.user_session_issuer_id
+    WHERE client.id = sqlc.narg('user_session_client_id')::uuid
+      AND client.deleted IS FALSE
+    FOR SHARE OF client
 ),
 sign_in AS (
     SELECT
@@ -2434,7 +2536,7 @@ SELECT
     issuer.project_id,
     issuer.organization_id,
     issuer.id,
-    @user_session_client_id,
+    sqlc.narg('user_session_client_id')::uuid,
     @subject_urn,
     @authorizer_user_id,
     @delegated_grants,
@@ -2448,7 +2550,8 @@ SELECT
     (SELECT sign_in.id FROM sign_in),
     sqlc.narg('credential_id')
 FROM issuer
-WHERE NOT EXISTS (
+WHERE (sqlc.narg('user_session_client_id')::uuid IS NULL OR EXISTS (SELECT 1 FROM client))
+  AND NOT EXISTS (
     SELECT 1
     FROM sign_in
     WHERE sign_in.fenced
@@ -2575,7 +2678,6 @@ SELECT rs.id,
        -- Cast so sqlc types this as bool rather than interface{}; the token
        -- itself is never projected, only whether a refresh grant exists.
        ((rs.refresh_token_encrypted IS NOT NULL OR rs.refresh_token_org_encrypted IS NOT NULL))::boolean AS has_refresh_token,
-       rs.auto_refresh,
        rs.last_used_at,
        rs.scopes
 FROM remote_sessions AS rs

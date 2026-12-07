@@ -1,15 +1,23 @@
 package jwks
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/go-jose/go-jose/v4"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/speakeasy-api/gram/server/internal/ratelimit"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
@@ -767,4 +775,374 @@ func TestNewKeyResolver_RequiresDependencies(t *testing.T) {
 	require.Error(t, err)
 	_, err = NewKeyResolver(resolver, NewMemoryCache(), limiter, nil, nil)
 	require.Error(t, err)
+}
+
+// gatedDoer holds each key set request until released, so a test can hang up
+// a caller while the shared fetch is in flight. Build it inside the synctest
+// bubble so goroutines blocked on it count as durably blocked.
+type gatedDoer struct {
+	started chan struct{}
+	release chan struct{}
+	status  int
+	body    []byte
+	calls   atomic.Int32
+}
+
+func newGatedDoer(status int, body []byte) *gatedDoer {
+	return &gatedDoer{
+		started: make(chan struct{}, 1),
+		release: make(chan struct{}),
+		status:  status,
+		body:    body,
+		calls:   atomic.Int32{},
+	}
+}
+
+func (d *gatedDoer) Do(req *http.Request) (*http.Response, error) {
+	if d.calls.Add(1) == 1 {
+		d.started <- struct{}{}
+	}
+	select {
+	case <-req.Context().Done():
+		return nil, fmt.Errorf("gated key set request: %w", req.Context().Err())
+	case <-d.release:
+	}
+	return &http.Response{
+		StatusCode: d.status,
+		Header:     http.Header{"Content-Type": []string{"application/json"}},
+		Body:       io.NopCloser(bytes.NewReader(d.body)),
+		Request:    req,
+	}, nil
+}
+
+// newGatedKeyResolver returns a resolver whose only upstream is doer. The
+// limiter is built by the caller outside any synctest bubble.
+func newGatedKeyResolver(t *testing.T, limiter *ratelimit.Limiter, doer *gatedDoer) (*KeyResolver, *MemoryCache, Source) {
+	t.Helper()
+
+	cache := NewMemoryCache()
+	kr, err := NewKeyResolver(newResolver(nil, testenv.NewMeterProvider(t), testenv.NewLogger(t)), cache, limiter, nil, testenv.NewLogger(t))
+	require.NoError(t, err)
+	source, err := NewRemoteSource("https://keys.example.com/jwks.json")
+	require.NoError(t, err)
+	return kr, cache, source.WithTransport(doer)
+}
+
+type keyOutcome struct {
+	key *jose.JSONWebKey
+	err error
+}
+
+func verifyAsync(ctx context.Context, kr *KeyResolver, source Source, kid string) <-chan keyOutcome {
+	out := make(chan keyOutcome, 1)
+	go func() {
+		key, err := kr.VerificationKey(ctx, source, kid)
+		out <- keyOutcome{key: key, err: err}
+	}()
+	return out
+}
+
+func TestVerificationKey_WaiterSurvivesFirstCallerHangUp(t *testing.T) {
+	t.Parallel()
+
+	limiter := newTestLimiter(t, generousRate())
+	synctest.Test(t, func(t *testing.T) {
+		doer := newGatedDoer(http.StatusOK, keySetJSON(t, testKey(t, "a")))
+		kr, _, source := newGatedKeyResolver(t, limiter, doer)
+
+		firstCtx, hangUp := context.WithCancel(t.Context())
+		first := verifyAsync(firstCtx, kr, source, "a")
+		<-doer.started
+		second := verifyAsync(t.Context(), kr, source, "a")
+		synctest.Wait()
+
+		hangUp()
+		require.ErrorIs(t, (<-first).err, context.Canceled, "the caller that hung up gets its own cancellation without waiting for the fetch")
+
+		close(doer.release)
+		got := <-second
+		require.NoError(t, got.err, "a live waiter must not inherit another caller's cancellation")
+		require.Equal(t, "a", got.key.KeyID)
+		require.Equal(t, int32(1), doer.calls.Load(), "both callers shared one fetch")
+	})
+}
+
+func TestVerificationKey_WaiterGetsTransientErrorWhenUpstreamHangs(t *testing.T) {
+	t.Parallel()
+
+	limiter := newTestLimiter(t, generousRate())
+	synctest.Test(t, func(t *testing.T) {
+		doer := newGatedDoer(http.StatusOK, keySetJSON(t, testKey(t, "a")))
+		kr, _, source := newGatedKeyResolver(t, limiter, doer)
+
+		start := time.Now()
+		firstCtx, hangUp := context.WithCancel(t.Context())
+		first := verifyAsync(firstCtx, kr, source, "a")
+		<-doer.started
+		second := verifyAsync(t.Context(), kr, source, "a")
+		synctest.Wait()
+
+		hangUp()
+		require.ErrorIs(t, (<-first).err, context.Canceled)
+
+		// The upstream never answers; the fetch's own timeout ends the flight.
+		require.ErrorIs(t, (<-second).err, ErrKeySetUnavailable)
+		require.Equal(t, fetchTimeout, time.Since(start), "the fetch timeout, not the flight's, ends it")
+	})
+}
+
+func TestVerificationKey_HungUpFetchStillStoresKeys(t *testing.T) {
+	t.Parallel()
+
+	limiter := newTestLimiter(t, generousRate())
+	synctest.Test(t, func(t *testing.T) {
+		doer := newGatedDoer(http.StatusOK, keySetJSON(t, testKey(t, "a")))
+		kr, cache, source := newGatedKeyResolver(t, limiter, doer)
+
+		ctx, hangUp := context.WithCancel(t.Context())
+		first := verifyAsync(ctx, kr, source, "a")
+		<-doer.started
+
+		hangUp()
+		require.ErrorIs(t, (<-first).err, context.Canceled)
+
+		close(doer.release)
+		synctest.Wait()
+
+		state, err := cache.Get(t.Context(), source.CacheKey())
+		require.NoError(t, err)
+		require.NotEmpty(t, state.Document, "the detached fetch completes and stores the key set")
+		require.Empty(t, state.LastError, "a hang-up records no consult failure")
+
+		key, err := kr.VerificationKey(t.Context(), source, "a")
+		require.NoError(t, err)
+		require.Equal(t, "a", key.KeyID)
+		require.Equal(t, int32(1), doer.calls.Load(), "the next caller is served from the stored set")
+	})
+}
+
+// hookedCache runs its hooks ahead of each read and conditional write, so a
+// test can stall or break the store inside a shared flight. A nil hook does
+// nothing.
+type hookedCache struct {
+	*MemoryCache
+	beforeGet func(ctx context.Context) error
+	beforePut func(ctx context.Context) error
+}
+
+func (c *hookedCache) Get(ctx context.Context, key string) (CacheState, error) {
+	if c.beforeGet != nil {
+		if err := c.beforeGet(ctx); err != nil {
+			return CacheState{}, err
+		}
+	}
+	return c.MemoryCache.Get(ctx, key)
+}
+
+func (c *hookedCache) PutIfUnchanged(ctx context.Context, key string, prior, next CacheState) (bool, error) {
+	if c.beforePut != nil {
+		if err := c.beforePut(ctx); err != nil {
+			return false, err
+		}
+	}
+	return c.MemoryCache.PutIfUnchanged(ctx, key, prior, next)
+}
+
+// newHookedKeyResolver returns a resolver over cache whose only upstream is
+// doer, with no fetch limiter. Build the limiter outside the synctest bubble
+// and the rest inside it.
+func newHookedKeyResolver(t *testing.T, logger *slog.Logger, limiter *ratelimit.Limiter, cache *hookedCache, doer *gatedDoer) (*KeyResolver, Source) {
+	t.Helper()
+
+	kr, err := NewKeyResolver(newResolver(nil, testenv.NewMeterProvider(t), logger), cache, limiter, nil, logger)
+	require.NoError(t, err)
+	source, err := NewRemoteSource("https://keys.example.com/jwks.json")
+	require.NoError(t, err)
+	return kr, source.WithTransport(doer)
+}
+
+// waitUntil returns nil after d, or the context's error if it ends first.
+func waitUntil(ctx context.Context, d time.Duration) error {
+	select {
+	case <-time.After(d):
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("wait: %w", ctx.Err())
+	}
+}
+
+func TestVerificationKey_FlightPanicIsAResolverFault(t *testing.T) {
+	t.Parallel()
+
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logs, nil))
+	limiter := newTestLimiter(t, generousRate())
+	synctest.Test(t, func(t *testing.T) {
+		doer := newGatedDoer(http.StatusOK, keySetJSON(t, testKey(t, "a")))
+		close(doer.release)
+		release := make(chan struct{})
+		var panicked atomic.Bool
+		cache := &hookedCache{MemoryCache: NewMemoryCache(), beforeGet: func(context.Context) error {
+			if panicked.CompareAndSwap(false, true) {
+				<-release
+				panic("broken key set store")
+			}
+			return nil
+		}, beforePut: nil}
+		kr, source := newHookedKeyResolver(t, logger, limiter, cache, doer)
+
+		first := verifyAsync(t.Context(), kr, source, "a")
+		second := verifyAsync(t.Context(), kr, source, "a")
+		synctest.Wait()
+		close(release)
+
+		for _, got := range []keyOutcome{<-first, <-second} {
+			require.ErrorIs(t, got.err, ErrKeyResolverFault)
+			require.NotErrorIs(t, got.err, ErrKeySetUnavailable, "a fault of ours must not unlock stale keys or blame the host")
+			require.NotErrorIs(t, got.err, ErrKeyStoreUnavailable)
+			require.NotContains(t, got.err.Error(), "broken key set store", "the panic value is logged, not returned")
+		}
+		require.Zero(t, doer.calls.Load())
+		state, err := cache.MemoryCache.Get(t.Context(), source.CacheKey())
+		require.NoError(t, err)
+		require.Empty(t, state.LastError, "a fault of ours records no consult failure")
+
+		key, err := kr.VerificationKey(t.Context(), source, "a")
+		require.NoError(t, err, "the next call starts a new flight")
+		require.Equal(t, "a", key.KeyID)
+	})
+
+	require.Equal(t, 1, strings.Count(logs.String(), "jwks key set flight panicked"), "one flight logs its panic once")
+	require.Contains(t, logs.String(), "broken key set store")
+	require.Contains(t, logs.String(), "runtime/debug.Stack")
+}
+
+func TestAwaitFlight_HungUpCallerIgnoresReadyResult(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, done := range []singleflight.Result{
+		{Val: &Result{Outcome: CacheOutcomeCached, KeySet: jose.JSONWebKeySet{Keys: nil}, Document: nil, ETag: "", TTL: 0}, Err: nil, Shared: true},
+		{Val: nil, Err: ErrKeySetUnavailable, Shared: true},
+		{Val: nil, Err: ErrKeyResolverFault, Shared: true},
+	} {
+		// The select picks a ready case at random, so repeat to cover both orders.
+		for range 64 {
+			flight := make(chan singleflight.Result, 1)
+			flight <- done
+			resolved, err := awaitFlight(ctx, flight)
+			require.Nil(t, resolved)
+			require.ErrorIs(t, err, context.Canceled)
+			require.ErrorContains(t, err, "await key set flight")
+			require.NotErrorIs(t, err, ErrKeySetUnavailable)
+		}
+	}
+}
+
+func TestVerificationKey_StoreStalledPastFlightDeadlineIsStoreOutage(t *testing.T) {
+	t.Parallel()
+
+	limiter := newTestLimiter(t, generousRate())
+	synctest.Test(t, func(t *testing.T) {
+		doer := newGatedDoer(http.StatusOK, keySetJSON(t, testKey(t, "a")))
+		cache := &hookedCache{MemoryCache: NewMemoryCache(), beforeGet: func(ctx context.Context) error {
+			<-ctx.Done()
+			return ctx.Err()
+		}, beforePut: nil}
+		kr, source := newHookedKeyResolver(t, testenv.NewLogger(t), limiter, cache, doer)
+
+		_, err := kr.VerificationKey(t.Context(), source, "a")
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.ErrorIs(t, err, ErrKeyStoreUnavailable)
+		require.NotErrorIs(t, err, ErrKeySetUnavailable, "our store timing out is not the key set host being down")
+		require.Zero(t, doer.calls.Load())
+	})
+}
+
+func TestVerificationKey_StoreAnsweringLateIsLocal(t *testing.T) {
+	t.Parallel()
+
+	limiter := newTestLimiter(t, generousRate())
+	synctest.Test(t, func(t *testing.T) {
+		doer := newGatedDoer(http.StatusOK, keySetJSON(t, testKey(t, "a")))
+		// The read succeeds, but only once the flight's time is gone.
+		cache := &hookedCache{MemoryCache: NewMemoryCache(), beforeGet: func(ctx context.Context) error {
+			<-ctx.Done()
+			return nil
+		}, beforePut: nil}
+		kr, source := newHookedKeyResolver(t, testenv.NewLogger(t), limiter, cache, doer)
+
+		_, err := kr.VerificationKey(t.Context(), source, "a")
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.ErrorIs(t, err, ErrKeyStoreUnavailable)
+		require.NotErrorIs(t, err, ErrKeySetUnavailable, "our store running out the time is not the host being down")
+		state, err := cache.MemoryCache.Get(t.Context(), source.CacheKey())
+		require.NoError(t, err)
+		require.Empty(t, state.LastError, "no marker")
+		require.True(t, state.LastErrorAt.IsZero())
+	})
+}
+
+func TestVerificationKey_FetchCutOffByFlightDeadlineIsLocal(t *testing.T) {
+	t.Parallel()
+
+	limiter := newTestLimiter(t, generousRate())
+	synctest.Test(t, func(t *testing.T) {
+		doer := newGatedDoer(http.StatusOK, keySetJSON(t, testKey(t, "a")))
+		var reads atomic.Int32
+		// The slow read leaves the fetch less time than its own timeout, so the flight's deadline ends it.
+		cache := &hookedCache{MemoryCache: NewMemoryCache(), beforeGet: func(ctx context.Context) error {
+			if reads.Add(1) != 1 {
+				return nil
+			}
+			return waitUntil(ctx, sharedFlightTimeout-fetchTimeout/2)
+		}, beforePut: nil}
+		kr, source := newHookedKeyResolver(t, testenv.NewLogger(t), limiter, cache, doer)
+
+		_, err := kr.VerificationKey(t.Context(), source, "a")
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.ErrorIs(t, err, ErrKeyStoreUnavailable)
+		require.NotErrorIs(t, err, ErrKeySetUnavailable, "our store used the time, so the host is not blamed")
+		require.Equal(t, int32(1), doer.calls.Load())
+		state, err := cache.MemoryCache.Get(t.Context(), source.CacheKey())
+		require.NoError(t, err)
+		require.Empty(t, state.LastError, "no marker, so no cooldown")
+
+		close(doer.release)
+		key, err := kr.VerificationKey(t.Context(), source, "a")
+		require.NoError(t, err, "the next lookup fetches normally")
+		require.Equal(t, "a", key.KeyID)
+		require.Equal(t, int32(2), doer.calls.Load())
+	})
+}
+
+func TestVerificationKey_LateFailureStillRecordsItsMarker(t *testing.T) {
+	t.Parallel()
+
+	limiter := newTestLimiter(t, generousRate())
+	synctest.Test(t, func(t *testing.T) {
+		doer := newGatedDoer(http.StatusServiceUnavailable, nil)
+		var reads atomic.Int32
+		cache := &hookedCache{MemoryCache: NewMemoryCache(), beforeGet: func(ctx context.Context) error {
+			if reads.Add(1) != 1 {
+				return nil
+			}
+			return waitUntil(ctx, sharedFlightTimeout-fetchTimeout/2)
+		}, beforePut: func(ctx context.Context) error {
+			// The marker write needs longer than the flight has left.
+			return waitUntil(ctx, consultFailureMarkTimeout*3/4)
+		}}
+		kr, source := newHookedKeyResolver(t, testenv.NewLogger(t), limiter, cache, doer)
+
+		got := verifyAsync(t.Context(), kr, source, "a")
+		<-doer.started
+		<-time.After(fetchTimeout/2 - consultFailureMarkTimeout/2)
+		close(doer.release)
+
+		require.ErrorIs(t, (<-got).err, ErrKeySetUnavailable)
+		state, err := cache.MemoryCache.Get(t.Context(), source.CacheKey())
+		require.NoError(t, err)
+		require.True(t, recentTransientFailure(state), "the 503 is recorded: %q", state.LastError)
+	})
 }

@@ -7,6 +7,7 @@ import (
 
 	gen "github.com/speakeasy-api/gram/server/gen/access"
 	"github.com/speakeasy-api/gram/server/internal/authz"
+	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -47,19 +48,50 @@ var expectedFullAccessScopes = []string{
 	string(authz.ScopeAgentTransfer),
 	string(authz.ScopeWorkloadRead),
 	string(authz.ScopeWorkloadWrite),
-	string(authz.ScopeOrgDeviceAgentSync),
+	string(authz.ScopeDeviceAgentSync),
 	string(authz.ScopeOrgHooksIngest),
+	string(authz.ScopeDeviceAgentAuthorize),
 }
 
-// TestDemoGrantsMatchEnforcedScopes holds the set ListGrants reports to the
-// dashboard against the set authz.Engine.PrepareContext enforces. Different
+var expectedDemoScopes = []string{
+	string(authz.ScopeOrgRead),
+	string(authz.ScopeOrgDemoAdminRead),
+	string(authz.ScopeProjectRead),
+	string(authz.ScopeMCPRead),
+	string(authz.ScopeEnvironmentRead),
+	string(authz.ScopeSkillRead),
+	string(authz.ScopeAssistantRead),
+	string(authz.ScopeChatRead),
+	string(authz.ScopeChannelsReadAll),
+	string(authz.ScopeLogRead),
+	string(authz.ScopeMemoryRead),
+	string(authz.ScopeAgentRead),
+	string(authz.ScopeWorkloadRead),
+}
+
+// TestDemoGrantsMatchEnforcedScopes holds the set ListGrants reports to a demo
+// session against the set authz.Engine.PrepareContext enforces. Different
 // functions produce them on the same condition, and any drift lets the demo
 // org render pages whose handlers then return 403.
 func TestDemoGrantsMatchEnforcedScopes(t *testing.T) {
 	t.Parallel()
 
-	reported := make([]string, 0, len(userVisibleScopeGrants()))
-	for _, grant := range userVisibleScopeGrants() {
+	ctx, ti := newTestAccessService(t)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	require.NotNil(t, authCtx)
+	authCtx.ActiveOrganizationID = constants.DemoOrganizationID
+	ctx = contextvalues.SetAuthContext(ctx, authCtx)
+	// A scope override must neither widen nor narrow what a demo session is
+	// told, as it does not change what the engine enforces.
+	ctx = contextvalues.SetRBACScopeOverride(ctx, "org:admin")
+
+	result, err := ti.service.ListGrants(ctx, &gen.ListGrantsPayload{})
+	require.NoError(t, err)
+
+	reported := make([]string, 0, len(result.Grants))
+	for _, grant := range result.Grants {
+		require.Nil(t, grant.Selectors, "demo grant %q must cover every resource", grant.Scope)
 		reported = append(reported, grant.Scope)
 	}
 
@@ -69,7 +101,7 @@ func TestDemoGrantsMatchEnforcedScopes(t *testing.T) {
 	}
 
 	require.ElementsMatch(t, reported, enforced)
-	require.ElementsMatch(t, expectedFullAccessScopes, enforced)
+	require.ElementsMatch(t, expectedDemoScopes, enforced)
 }
 
 func TestService_ListGrants(t *testing.T) {

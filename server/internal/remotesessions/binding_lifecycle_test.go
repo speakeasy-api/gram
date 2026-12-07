@@ -13,7 +13,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	mcpendpointsrepo "github.com/speakeasy-api/gram/server/internal/mcpendpoints/repo"
-	"github.com/speakeasy-api/gram/server/internal/productfeatures"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -25,14 +24,14 @@ import (
 // but only while its exact grant, owner, tenant and configuration remain live.
 func TestRemoteSessionSweeps_AttachmentReachParity(t *testing.T) {
 	t.Parallel()
-	states := []string{"detach", "session-revoked", "agent-suspended", "agent-revoked", "owner-reassignment", "owner-departed", "owner-deleted", "owner-transfer", "config-deleted", "source-deleted", "client-deleted", "registration-retired", "issuer-deleted", "project-deleted", "opt-out", "policy-disabled"}
+	states := []string{"detach", "session-revoked", "agent-suspended", "agent-revoked", "owner-reassignment", "owner-departed", "owner-deleted", "owner-transfer", "config-deleted", "source-deleted", "client-deleted", "registration-retired", "issuer-deleted", "project-deleted", "opt-out"}
 	for _, state := range states {
 		t.Run("refresh/"+state, func(t *testing.T) {
 			t.Parallel()
 			checkAttachmentReachLifecycle(t, state, false)
 		})
-		// Refresh policy is intentionally not part of recheck reach.
-		if state != "opt-out" && state != "policy-disabled" {
+		// The stored preference is not part of recheck reach.
+		if state != "opt-out" {
 			t.Run("recheck/"+state, func(t *testing.T) {
 				t.Parallel()
 				checkAttachmentReachLifecycle(t, state, true)
@@ -62,7 +61,6 @@ func checkAttachmentReachLifecycle(t *testing.T, state string, checkRecheck bool
 	if !checkRecheck {
 		_, err = fixtures.EnableAttachmentSourceRefreshFixture(ctx, testrepo.EnableAttachmentSourceRefreshFixtureParams{ID: session.ID, UpdatedAt: conv.ToPGTimestamptz(time.Now().Add(-25 * time.Hour))})
 		require.NoError(t, err)
-		enableOrgAutoRefreshFeature(t, ctx, ti, org, productfeatures.FeatureRemoteSessionAutoRefresh)
 	} else {
 		require.NoError(t, fixtures.SetRemoteSessionValidationTrackingFixture(ctx, testrepo.SetRemoteSessionValidationTrackingFixtureParams{
 			ID: session.ID, ProjectID: conv.ToNullUUID(project), CreatedAt: conv.ToPGTimestamptz(time.Now().Add(-25 * time.Hour)),
@@ -153,11 +151,10 @@ func checkAttachmentReachLifecycle(t *testing.T, state string, checkRecheck bool
 		_, err = testrepo.New(ti.conn).SoftDeleteAttachmentProjectFixture(ctx, *auth.ProjectID)
 	case "opt-out":
 		_, err = testrepo.New(ti.conn).DisableAttachmentSourceRefreshFixture(ctx, session.ID)
-	case "policy-disabled":
-		_, err = testrepo.New(ti.conn).DisableAttachmentRefreshFeatureFixture(ctx, auth.ActiveOrganizationID)
 	}
 	require.NoError(t, err)
-	stillAttached := state == "owner-transfer"
+	// Auto refresh is always on, so an opted-out preference keeps refresh reach.
+	stillAttached := state == "owner-transfer" || state == "opt-out"
 	if !checkRecheck {
 		requireAttachmentRefreshReach(t, ctx, q, window, session.ID, org, stillAttached)
 	} else {
@@ -178,7 +175,7 @@ func checkAttachmentReachLifecycle(t *testing.T, state string, checkRecheck bool
 		eligible, err = q.ListEligiblePrincipalRemoteSessionBindings(ctx, bulkLookup)
 		require.NoError(t, err)
 		require.Len(t, eligible, 1)
-	} else if state != "opt-out" && state != "policy-disabled" {
+	} else {
 		_, err = q.GetPrincipalRemoteSessionBinding(ctx, lookup)
 		require.ErrorIs(t, err, pgx.ErrNoRows)
 		eligible, err = q.ListEligiblePrincipalRemoteSessionBindings(ctx, bulkLookup)

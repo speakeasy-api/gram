@@ -1,6 +1,7 @@
 package assistants
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	identityrepo "github.com/speakeasy-api/gram/server/internal/assistantidentity/repo"
@@ -646,4 +647,46 @@ func TestKitAssistantUpdateSucceeds(t *testing.T) {
 	rows, err = assistantrepo.New(db).LoadAssistantMcpServers(t.Context(), assistantrepo.LoadAssistantMcpServersParams{ProjectID: key.ProjectID, AssistantIds: []uuid.UUID{key.AssistantID}})
 	require.NoError(t, err)
 	require.Empty(t, rows)
+}
+
+// A runtime's workload is a first assignment for its agent under the Kit
+// issuer, so a delete of the agent in flight has nothing to lock on that
+// issuer. Provisioning waits on the agent itself and then writes nothing.
+func TestKitWorkloadDBWaitsForADeleteOfItsAgentAndIsRefused(t *testing.T) {
+	t.Parallel()
+	core, db, r, identity, c, _ := kitWorkloadDBFixture(t)
+	ctx := t.Context()
+	forAgent := workloadrepo.ListWorkloadAgentAssignmentsForAgentParams{OrganizationID: identity.OrganizationID, AgentID: identity.AgentID}
+	baseline, err := workloadrepo.New(db).ListWorkloadAgentAssignmentsForAgent(ctx, forAgent)
+	require.NoError(t, err)
+
+	// The delete, held open at the point it has locked the agent.
+	holder := testenv.BeginTx(t, ctx, db)
+	_, err = agentrepo.New(holder).GetAgentByIDForUpdate(ctx, agentrepo.GetAgentByIDForUpdateParams{OrganizationID: identity.OrganizationID, ID: identity.AgentID})
+	require.NoError(t, err)
+	holderPID, err := testrepo.New(holder).BackendPIDFixture(ctx)
+	require.NoError(t, err)
+
+	bounded, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() {
+		_, err := core.provisionKitWorkload(bounded, r, c, identity, "generation-one")
+		result <- err
+	}()
+
+	require.Eventually(t, func() bool {
+		blocked, err := testrepo.New(db).CountBackendsBlockedByFixture(ctx, holderPID)
+		return err == nil && blocked > 0
+	}, 5*time.Second, 10*time.Millisecond, "provisioning did not wait for the agent's row lock")
+
+	_, err = agentrepo.New(holder).DeleteAgent(ctx, agentrepo.DeleteAgentParams{OrganizationID: identity.OrganizationID, ID: identity.AgentID})
+	require.NoError(t, err)
+	require.NoError(t, holder.Commit(ctx))
+
+	require.ErrorIs(t, <-result, assistantidentity.ErrInvalidIdentity)
+
+	after, err := workloadrepo.New(db).ListWorkloadAgentAssignmentsForAgent(ctx, forAgent)
+	require.NoError(t, err)
+	require.Len(t, after, len(baseline), "provisioning assigned a workload to the deleted agent")
 }

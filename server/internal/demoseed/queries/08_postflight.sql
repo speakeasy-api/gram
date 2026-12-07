@@ -308,7 +308,9 @@ SELECT count(*)
 FROM risk_results WHERE organization_id = @org_id::text AND false_positive_at IS NOT NULL;
 
 -- An exclusion whose match_value no finding carries would make the
--- suppressed rows above untraceable to the rule that claims them.
+-- suppressed rows above untraceable to the rule that claims them. Findings
+-- no longer store the matched text, so it is read back from the message at
+-- the finding's 0-based offsets.
 
 -- name: PostflightCountIdleExactExclusions :one
 SELECT count(*) FROM risk_exclusions e
@@ -316,8 +318,9 @@ WHERE e.organization_id = @org_id::text AND e.deleted IS FALSE
   AND e.match_type = 'exact'
   AND NOT EXISTS (
     SELECT 1 FROM risk_results r
+    JOIN chat_messages cm ON cm.id = r.chat_message_id
     WHERE r.organization_id = @org_id::text AND r.excluded_exclusion_id = e.id
-      AND r.match = e.match_value);
+      AND substring(cm.content FROM r.start_pos + 1 FOR r.end_pos - r.start_pos) = e.match_value);
 
 -- Both checks guard an opaque string that fails silently: an unrecognized
 -- source disables scanning for the policy ('regex' shipped that way once),
@@ -607,3 +610,34 @@ SELECT count(*) FROM (
   GROUP BY lower(name)
   HAVING count(*) > 1
 ) duplicates;
+
+-- name: PostflightCountSkillFeedback :one
+SELECT count(*) FROM skill_feedback WHERE project_id = @project_id::uuid;
+
+-- Feedback rows whose session is a demo chat with a transcript, so every
+-- report links to the conversation it describes.
+-- name: PostflightCountSkillFeedbackWithTranscript :one
+SELECT count(*) FROM skill_feedback f
+WHERE f.project_id = @project_id::uuid
+  AND EXISTS (
+    SELECT 1 FROM chats c
+    JOIN chat_messages m ON m.chat_id = c.id
+    WHERE c.project_id = f.project_id AND c.id::text = f.session_id
+  );
+
+-- name: PostflightCountSkillSuggestionFeedback :one
+SELECT count(*) FROM skill_edit_suggestion_feedback WHERE project_id = @project_id::uuid;
+
+-- Publishable servers (live, with an endpoint) missing from the Default
+-- plugin, whose copy says every server is added automatically. The one hosted
+-- wrapper the seed creates is the distributed OpenAPI Server, so no wrapper
+-- exception is needed here.
+-- name: PostflightCountServersMissingFromDefaultPlugin :one
+SELECT count(*)
+FROM mcp_servers s
+JOIN plugins p ON p.project_id = s.project_id AND p.is_default AND NOT p.deleted
+WHERE s.project_id = @project_id::uuid AND NOT s.deleted
+  AND EXISTS (SELECT 1 FROM mcp_endpoints e
+              WHERE e.mcp_server_id = s.id AND e.project_id = s.project_id AND NOT e.deleted)
+  AND NOT EXISTS (SELECT 1 FROM plugin_servers ps
+                  WHERE ps.plugin_id = p.id AND ps.mcp_server_id = s.id AND NOT ps.deleted);

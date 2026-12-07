@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 	otelv1 "github.com/speakeasy-api/gram/infra/gen/gram/otel/v1"
@@ -235,6 +236,19 @@ func newIdentityChainer(logger *slog.Logger, meter metric.MeterProvider, db *pgx
 	chainer.SetMeterProvider(meter)
 	chainer.SetObserver(oktaresourceconnections.NewObserver(logger, meter, db, auditLogger))
 	return chainer, nil
+}
+
+// platformMCPOrganizationGatewayListing lets Platform MCP report the
+// organization gateway's serving rules for one server, which only the MCP
+// service can evaluate.
+func platformMCPOrganizationGatewayListing(service *mcp.Service) platformmcp.OrganizationGatewayListingReader {
+	return func(ctx context.Context, organizationID string, projectID, serverID uuid.UUID) (string, error) {
+		reason, err := service.OrganizationGatewayListing(ctx, organizationID, projectID, serverID)
+		if err != nil {
+			return "", fmt.Errorf("evaluate organization gateway listing: %w", err)
+		}
+		return string(reason), nil
+	}
 }
 
 // newTunnelMetrics starts request metrics for an MCP server.

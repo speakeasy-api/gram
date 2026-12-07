@@ -8,9 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	repo "github.com/speakeasy-api/gram/server/internal/background/activities/repo"
-	"github.com/speakeasy-api/gram/server/internal/conv"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
-	"github.com/speakeasy-api/gram/server/internal/testenv"
 	openrouterrepo "github.com/speakeasy-api/gram/server/internal/thirdparty/openrouter/repo"
 )
 
@@ -25,12 +23,6 @@ func TestGetOpenRouterCreditsMonitoringTargets_OneRowPerKeyType(t *testing.T) {
 	conn, err := infra.CloneTestDatabase(t, "targetstest")
 	require.NoError(t, err)
 
-	enc := testenv.NewEncryptionClient(t)
-	chatCiphertext, err := enc.Encrypt([]byte("sk-chat"))
-	require.NoError(t, err)
-	internalCiphertext, err := enc.Encrypt([]byte("sk-internal"))
-	require.NoError(t, err)
-
 	orgID := "org-" + uuid.NewString()[:8]
 	_, err = orgrepo.New(conn).UpsertOrganizationMetadata(ctx, orgrepo.UpsertOrganizationMetadataParams{
 		ID:          orgID,
@@ -42,39 +34,32 @@ func TestGetOpenRouterCreditsMonitoringTargets_OneRowPerKeyType(t *testing.T) {
 	require.NoError(t, err)
 
 	orKeys := openrouterrepo.New(conn)
-	_, err = orKeys.CreateOpenRouterAPIKey(ctx, openrouterrepo.CreateOpenRouterAPIKeyParams{
+	_, err = orKeys.CreateOpenRouterPolicyRow(ctx, openrouterrepo.CreateOpenRouterPolicyRowParams{
 		OrganizationID: orgID,
 		KeyType:        "chat",
-		KeyEncrypted:   conv.ToPGText(chatCiphertext),
-		KeyHash:        "hash-chat",
 		MonthlyCredits: 100,
 	})
 	require.NoError(t, err)
-	_, err = orKeys.CreateOpenRouterAPIKey(ctx, openrouterrepo.CreateOpenRouterAPIKeyParams{
+	_, err = orKeys.CreateOpenRouterPolicyRow(ctx, openrouterrepo.CreateOpenRouterPolicyRowParams{
 		OrganizationID: orgID,
 		KeyType:        "internal",
-		KeyEncrypted:   conv.ToPGText(internalCiphertext),
-		KeyHash:        "hash-internal",
-		MonthlyCredits: 100,
+		MonthlyCredits: 40,
 	})
 	require.NoError(t, err)
 
 	rows, err := repo.New(conn).GetOpenRouterCreditsMonitoringTargets(ctx, []string{"free"})
 	require.NoError(t, err)
 
-	byKeyType := map[string]string{}
+	byKeyType := map[string]int64{}
 	for _, row := range rows {
 		if row.OrganizationID != orgID {
 			continue
 		}
-		require.True(t, row.ApiKeyEncrypted.Valid)
-		decrypted, decErr := enc.Decrypt(row.ApiKeyEncrypted.String)
-		require.NoError(t, decErr)
-		byKeyType[row.KeyType] = decrypted
+		byKeyType[row.KeyType] = row.MonthlyCredits
 	}
-	require.Equal(t, map[string]string{
-		"chat":     "sk-chat",
-		"internal": "sk-internal",
+	require.Equal(t, map[string]int64{
+		"chat":     100,
+		"internal": 40,
 	}, byKeyType)
 
 	// The single-key lookup discriminates by type: each read returns its own
@@ -84,12 +69,12 @@ func TestGetOpenRouterCreditsMonitoringTargets_OneRowPerKeyType(t *testing.T) {
 		KeyType:        "chat",
 	})
 	require.NoError(t, err)
-	require.Equal(t, chatCiphertext, chatKey.KeyEncrypted.String)
+	require.Equal(t, int64(100), chatKey.MonthlyCredits)
 
 	internalKey, err := orKeys.GetOpenRouterAPIKey(ctx, openrouterrepo.GetOpenRouterAPIKeyParams{
 		OrganizationID: orgID,
 		KeyType:        "internal",
 	})
 	require.NoError(t, err)
-	require.Equal(t, internalCiphertext, internalKey.KeyEncrypted.String)
+	require.Equal(t, int64(40), internalKey.MonthlyCredits)
 }

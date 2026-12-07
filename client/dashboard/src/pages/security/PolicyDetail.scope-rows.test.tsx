@@ -14,8 +14,10 @@ import { useState, type ReactNode } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/Tooltip";
+import * as authz from "@/lib/authz.gen";
 import { PolicyMCPScopePicker } from "./PolicyMCPScopePicker";
 import { StandardPolicyEditor } from "./PolicyDetail";
+import { PolicyReadOnlyContext } from "./policy-read-only";
 import {
   initialPolicyMCPScopeValue,
   policyMCPScopeComplete,
@@ -403,12 +405,16 @@ function testQueryClient(): QueryClient {
   return new QueryClient({ defaultOptions: { queries: { retry: false } } });
 }
 
-function renderEditor(p: RiskPolicy | null) {
+function renderEditor(p: RiskPolicy | null, readOnly = false) {
   return render(
     <MemoryRouter>
       <QueryClientProvider client={testQueryClient()}>
         <TooltipProvider>
-          <StandardPolicyEditor policy={p} />
+          <PolicyReadOnlyContext.Provider
+            value={readOnly ? authz.org("org-1").admin() : null}
+          >
+            <StandardPolicyEditor policy={p} />
+          </PolicyReadOnlyContext.Provider>
         </TooltipProvider>
       </QueryClientProvider>
     </MemoryRouter>,
@@ -1003,6 +1009,27 @@ describe("StandardPolicyEditor scope rows", () => {
     expect(screen.queryByText(expression)).toBeNull();
     fireEvent.click(screen.getByText("Client sessions"));
     expect(screen.getByText(expression)).toBeTruthy();
+  });
+
+  it("shows stored CEL scope to a read-only viewer without editing controls", () => {
+    const include = 'content.contains("access token")';
+    const exempt = 'kind == "tool_response"';
+    renderEditor(
+      policy({
+        sources: ["gitleaks"],
+        detectionScopes: [
+          { category: "secrets", scopeInclude: include, scopeExempt: exempt },
+        ],
+      }),
+      true,
+    );
+
+    expect(screen.getByText(include)).toBeTruthy();
+    expect(screen.getByText(exempt)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Edit as CEL" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Edit expression" }),
+    ).toBeNull();
   });
 
   it("configures the global annotation rule", () => {

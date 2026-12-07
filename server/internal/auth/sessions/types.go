@@ -1,6 +1,8 @@
 package sessions
 
 import (
+	"context"
+	"fmt"
 	"time"
 
 	"github.com/speakeasy-api/gram/server/internal/cache"
@@ -65,6 +67,27 @@ type CachedUserInfo struct {
 
 func UserInfoCacheKey(userID string) string {
 	return "userInfo:" + userID
+}
+
+// InvalidateCachedUserInfo deletes a user's cached user info. Call it after
+// the change that makes the entry stale commits. A cache fill rereads the
+// database after its write: a reread before the commit means the write
+// happened before this delete, and a reread after the commit sees the change
+// and makes the fill delete its own entry.
+func InvalidateCachedUserInfo(ctx context.Context, userInfoCache *cache.TypedCacheObject[CachedUserInfo], userID string) error {
+	err := userInfoCache.Delete(ctx, CachedUserInfo{
+		UserID:             userID,
+		Admin:              false,
+		Email:              "",
+		DisplayName:        nil,
+		PhotoURL:           nil,
+		UserPylonSignature: nil,
+		Organizations:      nil,
+	})
+	if err != nil {
+		return fmt.Errorf("invalidate user info: %w", err)
+	}
+	return nil
 }
 
 func (c CachedUserInfo) CacheKey() string {

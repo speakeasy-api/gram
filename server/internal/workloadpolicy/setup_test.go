@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	accessrepo "github.com/speakeasy-api/gram/server/internal/access/repo"
+	"github.com/speakeasy-api/gram/server/internal/agentmanagement"
 	agentsRepo "github.com/speakeasy-api/gram/server/internal/agents/repo"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/authz"
@@ -20,6 +21,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/ratelimit"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/workos"
@@ -65,7 +67,12 @@ func TestMain(m *testing.M) {
 }
 
 type testInstance struct {
-	service   *workloadpolicy.Service
+	service *workloadpolicy.Service
+
+	// agents is the agent management service over the same database, for
+	// lifecycle changes that reach into the workload policy.
+	agents *agentmanagement.Service
+
 	conn      *pgxpool.Pool
 	orgID     string
 	projectID uuid.UUID
@@ -97,8 +104,11 @@ func newTestService(t *testing.T) (context.Context, *testInstance) {
 	authzEngine := authz.NewEngine(logger, conn, authztest.ChallengeLoggingAlwaysDisabled, workos.NewStubClient())
 	service := workloadpolicy.NewService(logger, tracerProvider, conn, sessionManager, authzEngine, audit.NewLogger(), authserver.Hosts{ServerURL: testServerURL, AuthenticationHostBaseURL: testAuthenticationHostURL, PlatformHosts: nil}, ratelimit.NewRedisStore(redisClient))
 
+	agents := agentmanagement.NewService(logger, tracerProvider, conn, sessionManager, authzEngine, audit.NewLogger(), nil, nil)
+
 	return ctx, &testInstance{
 		service:   service,
+		agents:    agents,
 		conn:      conn,
 		orgID:     authCtx.ActiveOrganizationID,
 		projectID: *authCtx.ProjectID,
@@ -107,12 +117,12 @@ func newTestService(t *testing.T) (context.Context, *testInstance) {
 }
 
 // newAgent creates an agent whose policy grants what enrolling a device needs:
-// org:device_agent_sync, and no hooks grant.
+// device_agent:sync, and no hooks grant.
 func newAgent(t *testing.T, ctx context.Context, ti *testInstance, name string) uuid.UUID {
 	t.Helper()
 
 	agentID := newAgentWithoutDeviceGrants(t, ctx, ti, name)
-	seedAgentGrant(t, ctx, ti, agentID, authz.ScopeOrgDeviceAgentSync)
+	seedAgentGrant(t, ctx, ti, agentID, authz.ScopeDeviceAgentSync)
 	return agentID
 }
 
@@ -170,6 +180,17 @@ func withoutProject(t *testing.T, ctx context.Context) context.Context {
 	orgOnly.ProjectSlug = nil
 
 	return contextvalues.SetAuthContext(ctx, &orgOnly)
+}
+
+// selectedProject returns the test project's slug, for a session payload that
+// selects the project explicitly and so reads and writes both tiers.
+func selectedProject(t *testing.T, ctx context.Context, ti *testInstance) *string {
+	t.Helper()
+
+	project, err := projectsrepo.New(ti.conn).GetProjectByID(ctx, ti.projectID)
+	require.NoError(t, err)
+
+	return &project.Slug
 }
 
 // asAPIKey returns ctx as a legacy API key arrives: the key names the project

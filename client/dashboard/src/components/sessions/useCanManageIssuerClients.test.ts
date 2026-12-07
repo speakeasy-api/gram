@@ -1,14 +1,22 @@
 import { renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { useCanManageIssuerClients } from "./useCanManageIssuerClients";
+import {
+  useCanManageIssuerClients,
+  useIssuerClientManagement,
+} from "./useCanManageIssuerClients";
 
 const state = vi.hoisted(() => ({
   issuer: undefined as { projectId?: string } | undefined,
+  issuerError: false,
   scopes: [] as string[],
+  grantsLoading: false,
 }));
 
 vi.mock("@gram/client/react-query/userSessionIssuer.js", () => ({
-  useUserSessionIssuer: () => ({ data: state.issuer }),
+  useUserSessionIssuer: () => ({
+    data: state.issuer,
+    isError: state.issuerError,
+  }),
 }));
 vi.mock("@/contexts/Auth", () => ({
   useOrganization: () => ({ id: "org_1" }),
@@ -17,13 +25,16 @@ vi.mock("@/hooks/useRBAC", () => ({
   useRBAC: () => ({
     hasScope: (scope: string, resource: string) =>
       state.scopes.includes(`${scope}@${resource}`),
+    isLoading: state.grantsLoading,
   }),
 }));
 
 describe("useCanManageIssuerClients", () => {
   afterEach(() => {
     state.issuer = undefined;
+    state.issuerError = false;
     state.scopes = [];
+    state.grantsLoading = false;
   });
 
   it("reads false until the issuer has loaded", () => {
@@ -56,5 +67,44 @@ describe("useCanManageIssuerClients", () => {
     expect(
       renderHook(() => useCanManageIssuerClients("issuer_1")).result.current,
     ).toBe(true);
+  });
+});
+
+describe("useIssuerClientManagement", () => {
+  afterEach(() => {
+    state.issuer = undefined;
+    state.issuerError = false;
+    state.scopes = [];
+    state.grantsLoading = false;
+  });
+
+  it("is unresolved while the issuer loads", () => {
+    expect(
+      renderHook(() => useIssuerClientManagement("issuer_1")).result.current,
+    ).toEqual({ canManage: false, resolved: false });
+  });
+
+  it("is unresolved while the viewer's grants load", () => {
+    state.issuer = { projectId: "project_1" };
+    state.scopes = ["project:write@project_1"];
+    state.grantsLoading = true;
+    expect(
+      renderHook(() => useIssuerClientManagement("issuer_1")).result.current,
+    ).toEqual({ canManage: false, resolved: false });
+  });
+
+  it("resolves to the answer once both have loaded", () => {
+    state.issuer = { projectId: "project_1" };
+    state.scopes = ["project:write@project_1"];
+    expect(
+      renderHook(() => useIssuerClientManagement("issuer_1")).result.current,
+    ).toEqual({ canManage: true, resolved: true });
+  });
+
+  it("resolves to no when the issuer cannot be read", () => {
+    state.issuerError = true;
+    expect(
+      renderHook(() => useIssuerClientManagement("issuer_1")).result.current,
+    ).toEqual({ canManage: false, resolved: true });
   });
 });

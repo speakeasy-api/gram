@@ -70,6 +70,8 @@ const ISSUER = {
   authn_challenge_mode: "interactive",
   session_duration_hours: 720,
   attachment_scope: "project",
+  dynamic_client_registration_admission_mode: "disabled",
+  dynamic_client_registration_admission_mode_unrecognized: false,
   use_authentication_host: false,
   authorization_server_mode: "shared",
   issuer_url_pinned: false,
@@ -265,6 +267,13 @@ describe("McpServerHealth", () => {
     expect(
       screen.getByText("Shared by the issuer · issuer URL not pinned"),
     ).toBeTruthy();
+    const issuerRegion = screen.getByRole("region", {
+      name: "User session issuer",
+    });
+    expect(
+      within(issuerRegion).getByText("DCR admission").nextElementSibling
+        ?.textContent,
+    ).toBe("Disabled");
     expect(card("People signed in").textContent).toContain("12 ever");
     expect(card("People signed in").textContent).toContain(
       "4 in window · 3 live sessions",

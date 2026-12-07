@@ -32,7 +32,8 @@ func TestVerifyClientAssertion_NoVerifierRefuses(t *testing.T) {
 		ClientJwks:              []byte(`{"keys":[]}`),
 	}
 	urls := AuthorizationServerURLs{Issuer: "https://gram.example.com/mcp/example", Token: "https://gram.example.com/mcp/example/token"}
-	reason := svc.verifyClientAssertion(t.Context(), testenv.NewLogger(t), uuid.New(), urls, clientAssertionAtToken, row, privatekeyjwt.Assertion{Value: "x", Type: privatekeyjwt.AssertionType})
+	reason, err := svc.verifyClientAssertion(t.Context(), testenv.NewLogger(t), uuid.New(), urls, clientAssertionAtToken, row, privatekeyjwt.Assertion{Value: "x", Type: privatekeyjwt.AssertionType})
+	require.NoError(t, err)
 	require.Equal(t, "assertion_verifier_unavailable", reason)
 }
 
@@ -51,7 +52,8 @@ func TestAuthenticateOAuthClientRejectsObsoleteRuntimeClients(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			for _, endpoint := range []clientAssertionEndpoint{clientAssertionAtToken, clientAssertionAtRevoke} {
-				reason := (&Service{aiCatalog: aivendorstest.NewStore()}).authenticateOAuthClient(t.Context(), testenv.NewLogger(t), uuid.New(), AuthorizationServerURLs{}, endpoint, &tc.row, presentedClientCredentials{method: oauthwire.AuthMethodNone})
+				reason, err := (&Service{aiCatalog: aivendorstest.NewStore()}).authenticateOAuthClient(t.Context(), testenv.NewLogger(t), uuid.New(), AuthorizationServerURLs{}, endpoint, &tc.row, presentedClientCredentials{method: oauthwire.AuthMethodNone})
+				require.NoError(t, err)
 				if tc.rejected {
 					require.Equal(t, "obsolete_runtime_client", reason)
 				} else {

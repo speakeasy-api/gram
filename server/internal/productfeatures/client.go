@@ -412,7 +412,6 @@ var EnterpriseAccessBundle = []Feature{
 	FeatureSSO,
 	FeatureSCIM,
 	FeatureHooksBrowserLogin,
-	FeatureCustomModelKeys,
 	FeatureAIPlatformPushIntegrations,
 	FeatureCustomerManagedEncryptionKeys,
 }

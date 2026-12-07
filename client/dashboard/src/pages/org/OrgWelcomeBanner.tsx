@@ -3,14 +3,18 @@ import {
   BrandMeshLayers,
 } from "@/components/brand-mesh";
 import { DEFAULT_DATE_RANGE_PRESET } from "@/components/observe/useDateRangeFilter";
-import { buildProjectOverviewQuery } from "@/components/project/projectOverviewQuery";
+import { buildProjectActivityQuery } from "@/components/project/projectActivityQuery";
 import { PROJECT_GUIDE_ENTRY_PATH } from "@/components/project-guide/GuideEntryRedirect";
 import { Button } from "@/components/ui/Button";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { useOrganization, useSession, useUser } from "@/contexts/Auth";
 import { useTelemetry } from "@/contexts/Telemetry";
 import { useSlugs } from "@/contexts/Sdk";
 import { useCanSetUpOrg } from "@/hooks/useCanSetUpOrg";
-import { createDismissedCtaStore } from "@/hooks/useDismissedCtaStore";
+import {
+  createDismissedCtaStore,
+  createScopedStorageStore,
+} from "@/hooks/useDismissedCtaStore";
 import { useOrganizationPlatformMCPOnboarding } from "@/hooks/useOrganizationPlatformMCPOnboarding";
 import { useOrgSetupStarted } from "@/hooks/useOrgSetupStarted";
 import { useOrgWelcomeBanner } from "@/hooks/useOrgWelcomeBanner";
@@ -23,11 +27,14 @@ import {
   useOrgHomeAnnouncement,
 } from "@/pages/org/orgHomeAnnouncements";
 import {
-  isOverviewZeroData,
+  decodeRememberedWelcomeBanner,
+  encodeRememberedWelcomeBanner,
+  isActivityZeroData,
+  isWelcomeBannerLoading,
   recommendedWelcomeCardId,
   selectWelcomeCardIds,
   welcomeHeadline,
-  type WelcomeCardId,
+  type WelcomeBannerCardId,
 } from "@/pages/org/orgWelcomeBannerState";
 import { useOrgRoutes, useRoutes } from "@/routes";
 import {
@@ -38,7 +45,7 @@ import { useGramContext } from "@gram/client/react-query/_context.js";
 import { useProductFeatures } from "@gram/client/react-query/productFeatures.js";
 import { useRecordPlatformMCPDashboardCtaEventMutation } from "@gram/client/react-query/recordPlatformMCPDashboardCtaEvent.js";
 import { useQuery } from "@tanstack/react-query";
-import { Fragment, useEffect, useRef } from "react";
+import { Fragment, useEffect, useMemo, useRef } from "react";
 import { Link } from "react-router";
 
 // Matches the page column OrgHome applies to everything below the banner.
@@ -50,8 +57,15 @@ const dismissedMemberCta = createDismissedCtaStore(
   "gram:platform-mcp-member-promotion:v1",
 );
 
+const rememberedBanner = createScopedStorageStore<string | undefined>(
+  "gram-org-welcome-banner-last",
+  undefined,
+  (stored) => stored ?? undefined,
+  (value) => value ?? null,
+);
+
 type RouteCard = {
-  id: WelcomeCardId | "memberPlatformMcp";
+  id: WelcomeBannerCardId;
   index: string;
   title: string;
   body: string;
@@ -77,9 +91,11 @@ export function OrgWelcomeBanner(): JSX.Element | null {
   const { hasScope, isLoading: grantsLoading, error: grantsError } = useRBAC();
   const { setupStarted, markSetupStarted } = useOrgSetupStarted(orgSlug);
   const canSetUpOrg = useCanSetUpOrg();
-  const { data: featuresData } = useProductFeatures({
-    organizationId: organization.id,
-  });
+  const { data: featuresData, isPending: featuresPending } = useProductFeatures(
+    {
+      organizationId: organization.id,
+    },
+  );
   const logsEnabled = featuresData?.logsEnabled === true;
   const platformMcpEnabled = featuresData?.platformMcpEnabled === true;
   const recordCta = useRecordPlatformMCPDashboardCtaEventMutation();
@@ -92,17 +108,31 @@ export function OrgWelcomeBanner(): JSX.Element | null {
     organization.projects.find((project) => project.slug === "default") ??
     organization.projects[0];
 
+  const isTrial = getTrialLifecycleFromDates(trial, new Date()) === "active";
   const gramClient = useGramContext();
-  const { data: overview, isPending: isOverviewPending } = useQuery({
-    ...buildProjectOverviewQuery(gramClient, {
+  const {
+    data: activity,
+    isPending: activityQueryPending,
+    errorUpdateCount: activityErrorCount,
+  } = useQuery({
+    ...buildProjectActivityQuery(gramClient, {
       organization: organization.slug,
       project: startProject?.slug ?? "",
-      range: { preset: DEFAULT_DATE_RANGE_PRESET },
+      preset: DEFAULT_DATE_RANGE_PRESET,
     }),
-    enabled: logsEnabled && Boolean(organization.slug && startProject?.slug),
+    // A failed summary falls back to the guide instead of the error page.
+    throwOnError: false,
+    // A trial's cards don't depend on activity.
+    enabled:
+      visible &&
+      !isTrial &&
+      logsEnabled &&
+      Boolean(organization.slug && startProject?.slug),
   });
 
-  const isTrial = getTrialLifecycleFromDates(trial, new Date()) === "active";
+  // A refetch after a failure stays on the fallback instead of loading again.
+  const activityFailed = activity === undefined && activityErrorCount > 0;
+  const activityPending = activityQueryPending && !activityFailed;
   const isAdmin = hasScope("org:admin");
   const memberEligible =
     !grantsLoading &&
@@ -118,7 +148,17 @@ export function OrgWelcomeBanner(): JSX.Element | null {
   const memberKey =
     user.id && organization.id ? `${user.id}:${organization.id}` : undefined;
   const memberDismissed = dismissedMemberCta.useDismissed(memberKey);
-  const showMemberCard =
+  const loading = isWelcomeBannerLoading({
+    grantsLoading,
+    memberEligible: memberEligible && !memberDismissed,
+    onboardingPending: onboarding.isPending,
+    isTrial,
+    hasStartProject: Boolean(startProject),
+    featuresPending,
+    logsEnabled,
+    activityPending,
+  });
+  const memberCardQualifies =
     visible &&
     !!memberKey &&
     memberEligible &&
@@ -129,20 +169,12 @@ export function OrgWelcomeBanner(): JSX.Element | null {
       onboarding.data.connectionAuthState === "active"
     ) &&
     !onboarding.isError;
-  const memberImpression = useRef<string | null>(null);
-  useEffect(() => {
-    if (!showMemberCard || memberImpression.current === memberKey) return;
-    memberImpression.current = memberKey;
-    telemetry.capture("platform_mcp_member_cta", {
-      action: "impression",
-      workflow: "organization_home",
-    });
-  }, [showMemberCard, memberKey, telemetry]);
+  const showMemberCard = memberCardQualifies && !loading;
   const isZeroData =
     !startProject ||
     !logsEnabled ||
-    isOverviewPending ||
-    isOverviewZeroData(overview);
+    activityPending ||
+    isActivityZeroData(activity);
 
   const cardIds = selectWelcomeCardIds({
     isTrial,
@@ -151,11 +183,65 @@ export function OrgWelcomeBanner(): JSX.Element | null {
     canSetUpOrg,
     platformMcpEnabled,
   });
-  const recommendedId = recommendedWelcomeCardId(cardIds);
+  const liveIds: WelcomeBannerCardId[] = showMemberCard
+    ? [...cardIds, "memberPlatformMcp"]
+    : cardIds;
+
+  // While loading, show what this person saw last time instead of a skeleton.
+  const rememberedRaw = rememberedBanner.useValue(memberKey);
+  const remembered = useMemo(
+    () => decodeRememberedWelcomeBanner(rememberedRaw),
+    [rememberedRaw],
+  );
+  const liveRaw = encodeRememberedWelcomeBanner({
+    cardIds: liveIds,
+    isZeroData,
+  });
+  // Read through a ref so another tab's write never triggers a write back.
+  const rememberedRawRef = useRef(rememberedRaw);
+  rememberedRawRef.current = rememberedRaw;
+  useEffect(() => {
+    if (!visible || loading || activityFailed || !memberKey) return;
+    if (liveRaw === rememberedRawRef.current) return;
+    rememberedBanner.write(memberKey, liveRaw);
+  }, [visible, loading, activityFailed, memberKey, liveRaw]);
+
+  // Drop remembered cards that inputs which have already loaded rule out.
+  const rememberedIds = (remembered?.cardIds ?? []).filter((id) => {
+    if (id === "demo") return isTrial;
+    if (grantsLoading) return true;
+    if (id === "enterprise") return canSetUpOrg;
+    if (id === "platformMcp") {
+      return isAdmin && (featuresPending || platformMcpEnabled);
+    }
+    if (id === "memberPlatformMcp") {
+      if (!memberEligible || memberDismissed) return false;
+      return onboarding.isPending || memberCardQualifies;
+    }
+    return true;
+  });
+  const showRemembered = loading && rememberedIds.length > 0;
+  const showSkeleton = loading && !showRemembered;
+  const shownIds = loading ? rememberedIds : liveIds;
+  const shownZeroData =
+    showRemembered && remembered ? remembered.isZeroData : isZeroData;
+
+  const showsMemberCard = visible && shownIds.includes("memberPlatformMcp");
+  const memberImpression = useRef<string | null>(null);
+  useEffect(() => {
+    if (!showsMemberCard || !memberKey) return;
+    if (memberImpression.current === memberKey) return;
+    memberImpression.current = memberKey;
+    telemetry.capture("platform_mcp_member_cta", {
+      action: "impression",
+      workflow: "organization_home",
+    });
+  }, [showsMemberCard, memberKey, telemetry]);
+  const recommendedId = recommendedWelcomeCardId(shownIds);
 
   const projectRoutes = useRoutes({ projectSlug: startProject?.slug });
   const platformMcpHref = `${orgRoutes.headless.href()}?entrySource=organization_home`;
-  const cards: RouteCard[] = cardIds.map((id, i) => {
+  const cards: RouteCard[] = shownIds.map((id, i) => {
     const recommended = id === recommendedId;
     const index = String(i + 1).padStart(2, "0");
     switch (id) {
@@ -226,33 +312,34 @@ export function OrgWelcomeBanner(): JSX.Element | null {
           to: startProject ? projectRoutes.home.href() : orgRoutes.home.href(),
           recommended,
         };
+      case "memberPlatformMcp":
+        return {
+          id,
+          index,
+          title: "Use Speakeasy from your agent",
+          body: "Work with the projects and tools your role can access, right from your agent.",
+          cta: "Connect your agent",
+          to: platformMcpHref,
+          onClick: () => {
+            telemetry.capture("platform_mcp_member_cta", {
+              action: "selected",
+              workflow: "organization_home",
+            });
+          },
+        };
     }
   });
-
-  if (showMemberCard) {
-    cards.push({
-      id: "memberPlatformMcp",
-      index: String(cards.length + 1).padStart(2, "0"),
-      title: "Use Speakeasy from your agent",
-      body: "Work with the projects and tools your role can access, right from your agent.",
-      cta: "Connect your agent",
-      to: platformMcpHref,
-      onClick: () => {
-        telemetry.capture("platform_mcp_member_cta", {
-          action: "selected",
-          workflow: "organization_home",
-        });
-      },
-    });
-  }
 
   const showAnnouncement =
     announcement !== null && !isTrial && !announcementDismissed;
   const recordedImpression = useRef(false);
 
+  // The impression endpoint rejects the call unless the feature is on.
+  const showsPlatformMcp =
+    shownIds.includes("platformMcp") && platformMcpEnabled;
   useEffect(() => {
     if (!visible || recordedImpression.current) return;
-    if (!cardIds.includes("platformMcp")) return;
+    if (!showsPlatformMcp) return;
     recordedImpression.current = true;
     recordCta.mutate({
       request: {
@@ -262,12 +349,24 @@ export function OrgWelcomeBanner(): JSX.Element | null {
         },
       },
     });
-  }, [visible, cardIds, recordCta]);
+  }, [visible, showsPlatformMcp, recordCta]);
 
   if (!visible) return null;
 
-  const columnCount = cards.length + (showAnnouncement ? 1 : 0);
-  const headlineLines = welcomeHeadline({ columnCount, isTrial, isZeroData });
+  const cardCount = cards.length + (showAnnouncement ? 1 : 0);
+  // Once grants load the card count is known, even while the cards are not.
+  const columnCount = !showSkeleton
+    ? cardCount
+    : grantsLoading
+      ? 2
+      : cardIds.length +
+        (showAnnouncement ? 1 : 0) +
+        (memberCardQualifies ? 1 : 0);
+  const headlineLines = welcomeHeadline({
+    columnCount: cardCount,
+    isTrial,
+    isZeroData: shownZeroData,
+  });
 
   return (
     // Section runs the full width of the content area; the column class below
@@ -282,14 +381,24 @@ export function OrgWelcomeBanner(): JSX.Element | null {
         )}
       >
         <span className="text-eyebrow">Welcome to Speakeasy</span>
-        <h2 className="text-foreground font-display text-[40px] leading-[0.98] font-thin tracking-[-0.04em] lg:text-[60px]">
-          {headlineLines.map((line, i) => (
-            <Fragment key={line}>
-              {i > 0 ? <br /> : null}
-              {line}
-            </Fragment>
-          ))}
-        </h2>
+        {/* Always two lines tall, so nothing below moves when the headline loads. */}
+        <div className="min-h-[2lh] text-[40px] leading-[0.98] lg:text-[60px]">
+          {showSkeleton ? (
+            <Skeleton
+              label="Loading your next steps"
+              className="h-[1lh] w-72 max-w-full lg:w-[36rem]"
+            />
+          ) : (
+            <h2 className="text-foreground font-display font-thin tracking-[-0.04em]">
+              {headlineLines.map((line, i) => (
+                <Fragment key={line}>
+                  {i > 0 ? <br /> : null}
+                  {line}
+                </Fragment>
+              ))}
+            </h2>
+          )}
+        </div>
       </div>
 
       <div className="bg-background/50 flow-root w-full border-border border-y">
@@ -301,6 +410,11 @@ export function OrgWelcomeBanner(): JSX.Element | null {
               columnCount > 2 ? "lg:grid-cols-3" : "lg:grid-cols-2",
             )}
           >
+            {showSkeleton
+              ? Array.from({ length: columnCount }, (_, i) => (
+                  <Skeleton key={i} className="h-[250px]" />
+                ))
+              : null}
             {cards.map((card) =>
               card.id === "memberPlatformMcp" ? (
                 <div key={card.id} className="relative">
@@ -326,7 +440,7 @@ export function OrgWelcomeBanner(): JSX.Element | null {
                 <RouteCardLink key={card.id} card={card} />
               ),
             )}
-            {showAnnouncement && announcement ? (
+            {!showSkeleton && showAnnouncement && announcement ? (
               <AnnouncementCard
                 onDismiss={dismissAnnouncement}
                 to={announcement.to}

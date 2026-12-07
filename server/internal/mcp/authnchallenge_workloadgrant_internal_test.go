@@ -6,6 +6,8 @@ import (
 	"crypto/rsa"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -20,6 +22,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/feature"
+	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/assertion/workload"
@@ -124,6 +127,26 @@ func TestAdmitWorkloadAssertion_UnknownKeyIsRefused(t *testing.T) {
 	require.True(t, ok, "%v", err)
 	require.Equal(t, workloadGrantRefused, refusal.outcome)
 	require.Equal(t, string(workload.ReasonKeyUnknown), refusal.reason)
+}
+
+// A key resolver fault is ours: an internal server_error, not invalid_grant
+// and not the retryable 503 a dependency outage gets.
+func TestAdmitWorkloadAssertion_KeyResolverFaultIsInternal(t *testing.T) {
+	t.Parallel()
+
+	err := admitWithFailingKeys(t, fmt.Errorf("resolve key: %w", jwks.ErrKeyResolverFault))
+	require.ErrorIs(t, err, jwks.ErrKeyResolverFault)
+	_, refused := errors.AsType[*workloadGrantError](err)
+	require.False(t, refused, "%v", err)
+
+	logger := testenv.NewLogger(t)
+	w := httptest.NewRecorder()
+	oops.OAuthErrHandle(logger, func(w http.ResponseWriter, r *http.Request) error {
+		return (&Service{logger: logger}).writeWorkloadGrantRefusal(r.Context(), w, logger, presentedWorkload{}, err)
+	}).ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/token", nil))
+	require.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
+	require.JSONEq(t, `{"error":"server_error","error_description":"the request could not be completed"}`, w.Body.String())
+	require.Empty(t, w.Header().Get("Retry-After"))
 }
 
 func TestWorkloadAssertionPolicyRejectsChangedVerificationSource(t *testing.T) {

@@ -126,11 +126,6 @@ const ROUTE_STRUCTURE = {
       },
     },
   },
-  integrations: {
-    title: "Integrations",
-    url: "integrations",
-    icon: "package",
-  },
   prompts: {
     title: "Prompts",
     url: "prompts",
@@ -1383,6 +1378,23 @@ const ORG_ROUTE_STRUCTURE = {
       mdmDetail: {
         title: "MDM Integration",
         url: "mdm-integrations/:provider",
+      },
+    },
+  },
+  deviceProfiles: {
+    title: "Profiles",
+    url: "device-profiles",
+    icon: "sliders-horizontal",
+    stage: "preview",
+    keywords: ["device profiles", "device agent", "inference endpoint"],
+    subPages: {
+      new: {
+        title: "New profile",
+        url: "new",
+      },
+      detail: {
+        title: "Profile",
+        url: ":profileId",
       },
     },
   },

@@ -2,6 +2,9 @@ package dataexports_test
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -10,6 +13,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/audit/audittest"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
+	"github.com/speakeasy-api/gram/server/internal/dataexports"
 	"github.com/speakeasy-api/gram/server/internal/dataexports/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 )
@@ -56,7 +60,7 @@ func TestDestinationCRUDPreservesWriteOnlyHeadersAndAuditsSafeSnapshots(t *testi
 		DestinationType:  "otel",
 		SensitiveData:    "exclude",
 		Otel: &gen.UpdateOtelDestinationInput{
-			EndpointURL: "https://collector.example.test/new-base",
+			EndpointURL: "https://collector.example.test/otlp",
 			Headers: []*gen.UpdateOtelDestinationHeaderInput{
 				{Name: "authorization", Value: nil},
 				{Name: "x-api-key", Value: &cleared},
@@ -299,6 +303,186 @@ func TestOtelDestinationRequiresOtelConfiguration(t *testing.T) {
 	payload.Otel = nil
 	_, err := ti.service.CreateDestination(ctx, payload)
 	requireOopsCode(t, err, oops.CodeInvalid)
+}
+
+func TestDestinationUpdateRequiresHeaderReentryWhenEndpointChanges(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+	const canarySecret = "canary-destination-secret"
+
+	var originalHits atomic.Int64
+	originalServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Dd-Api-Key") == canarySecret {
+			originalHits.Add(1)
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(originalServer.Close)
+
+	var otherHits atomic.Int64
+	var otherSawCanary atomic.Bool
+	otherServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		otherHits.Add(1)
+		if r.Header.Get("Dd-Api-Key") == canarySecret {
+			otherSawCanary.Store(true)
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(otherServer.Close)
+
+	created, err := ti.service.CreateDestination(ctx, &gen.CreateDestinationPayload{
+		SessionToken:     nil,
+		ApikeyToken:      nil,
+		ProjectSlugInput: nil,
+		Name:             "Primary collector",
+		DestinationType:  "otel",
+		SensitiveData:    "exclude",
+		Otel: &gen.CreateOtelDestinationInput{
+			EndpointURL: originalServer.URL,
+			Headers:     []*gen.CreateOtelDestinationHeaderInput{{Name: "DD-API-KEY", Value: canarySecret}},
+		},
+	})
+	require.NoError(t, err)
+
+	route, err := ti.service.CreateRoute(ctx, &gen.CreateRoutePayload{
+		SessionToken:      nil,
+		ApikeyToken:       nil,
+		ProjectSlugInput:  nil,
+		DataSource:        dataexports.DataSourceMCPConnectionLogs,
+		Enabled:           true,
+		OtelDestinationID: &created.ID,
+	})
+	require.NoError(t, err)
+
+	// Pointing the destination at another host while omitting the header value is refused.
+	_, err = ti.service.UpdateDestination(ctx, &gen.UpdateDestinationPayload{
+		SessionToken:     nil,
+		ApikeyToken:      nil,
+		ProjectSlugInput: nil,
+		ID:               created.ID,
+		Name:             created.Name,
+		DestinationType:  "otel",
+		SensitiveData:    created.SensitiveData,
+		Otel: &gen.UpdateOtelDestinationInput{
+			EndpointURL: otherServer.URL,
+			Headers:     []*gen.UpdateOtelDestinationHeaderInput{{Name: "DD-API-KEY", Value: nil}},
+		},
+	})
+	requireOopsCode(t, err, oops.CodeInvalid)
+
+	// A route test continues sending to the original destination and never contacts the other host.
+	testRes, err := testRoute(ctx, ti, route.ID)
+	require.NoError(t, err)
+	require.Equal(t, "accepted", testRes.Outcome)
+	require.EqualValues(t, 1, originalHits.Load())
+	require.Zero(t, otherHits.Load())
+	require.False(t, otherSawCanary.Load())
+
+	// Same-endpoint metadata updates keep working with omitted header values.
+	renamed, err := ti.service.UpdateDestination(ctx, &gen.UpdateDestinationPayload{
+		SessionToken:     nil,
+		ApikeyToken:      nil,
+		ProjectSlugInput: nil,
+		ID:               created.ID,
+		Name:             "Renamed collector",
+		DestinationType:  "otel",
+		SensitiveData:    "include",
+		Otel: &gen.UpdateOtelDestinationInput{
+			EndpointURL: " " + originalServer.URL + " ",
+			Headers:     []*gen.UpdateOtelDestinationHeaderInput{{Name: "dd-api-key", Value: nil}},
+		},
+	})
+	require.NoError(t, err)
+	require.Equal(t, "Renamed collector", renamed.Name)
+	require.Equal(t, []*gen.OtelDestinationHeader{{Name: "dd-api-key", HasValue: true}}, renamed.Otel.Headers)
+
+	// Changing endpoint URL with a re-entered header value succeeds and replaces the stored secret.
+	const replacementSecret = "replacement-destination-secret"
+	repointed, err := ti.service.UpdateDestination(ctx, &gen.UpdateDestinationPayload{
+		SessionToken:     nil,
+		ApikeyToken:      nil,
+		ProjectSlugInput: nil,
+		ID:               created.ID,
+		Name:             renamed.Name,
+		DestinationType:  "otel",
+		SensitiveData:    renamed.SensitiveData,
+		Otel: &gen.UpdateOtelDestinationInput{
+			EndpointURL: otherServer.URL,
+			Headers:     []*gen.UpdateOtelDestinationHeaderInput{{Name: "DD-API-KEY", Value: new(replacementSecret)}},
+		},
+	})
+	require.NoError(t, err)
+	require.Equal(t, otherServer.URL, repointed.Otel.EndpointURL)
+
+	testRes, err = testRoute(ctx, ti, route.ID)
+	require.NoError(t, err)
+	require.Equal(t, "accepted", testRes.Outcome)
+	require.EqualValues(t, 1, otherHits.Load())
+	require.False(t, otherSawCanary.Load())
+}
+
+func TestDestinationUpdateRequiresHeaderReentryAcrossEndpointChanges(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name        string
+		initialURL  string
+		endpointURL string
+		allowed     bool
+	}{
+		{name: "identical endpoint", initialURL: "https://collector.example.com/otlp", endpointURL: "https://collector.example.com/otlp", allowed: true},
+		{name: "surrounding whitespace", initialURL: "https://collector.example.com/otlp", endpointURL: "  https://collector.example.com/otlp  ", allowed: true},
+		{name: "trailing slash", initialURL: "https://collector.example.com/otlp", endpointURL: "https://collector.example.com/otlp/", allowed: false},
+		{name: "uppercase host", initialURL: "https://collector.example.com/otlp", endpointURL: "https://COLLECTOR.EXAMPLE.COM/otlp", allowed: false},
+		{name: "uppercase scheme", initialURL: "https://collector.example.com/otlp", endpointURL: "HTTPS://collector.example.com/otlp", allowed: false},
+		{name: "explicit default port", initialURL: "https://collector.example.com/otlp", endpointURL: "https://collector.example.com:443/otlp", allowed: false},
+		{name: "scheme downgrade", initialURL: "https://collector.example.com/otlp", endpointURL: "http://collector.example.com/otlp", allowed: false},
+		{name: "different host", initialURL: "https://collector.example.com/otlp", endpointURL: "https://other.example.com/otlp", allowed: false},
+		{name: "different port", initialURL: "https://collector.example.com/otlp", endpointURL: "https://collector.example.com:8443/otlp", allowed: false},
+		{name: "different path", initialURL: "https://collector.example.com/otlp", endpointURL: "https://collector.example.com/new-base", allowed: false},
+		{name: "dot-segment path", initialURL: "https://collector.example.com/otlp", endpointURL: "https://collector.example.com/otlp/../other", allowed: false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, ti := newTestService(t)
+			created, err := ti.service.CreateDestination(ctx, &gen.CreateDestinationPayload{
+				SessionToken:     nil,
+				ApikeyToken:      nil,
+				ProjectSlugInput: nil,
+				Name:             "Collector",
+				DestinationType:  "otel",
+				SensitiveData:    "exclude",
+				Otel: &gen.CreateOtelDestinationInput{
+					EndpointURL: tc.initialURL,
+					Headers:     []*gen.CreateOtelDestinationHeaderInput{{Name: "Authorization", Value: "Bearer secret"}},
+				},
+			})
+			require.NoError(t, err)
+
+			_, err = ti.service.UpdateDestination(ctx, &gen.UpdateDestinationPayload{
+				SessionToken:     nil,
+				ApikeyToken:      nil,
+				ProjectSlugInput: nil,
+				ID:               created.ID,
+				Name:             created.Name,
+				DestinationType:  "otel",
+				SensitiveData:    created.SensitiveData,
+				Otel: &gen.UpdateOtelDestinationInput{
+					EndpointURL: tc.endpointURL,
+					Headers:     []*gen.UpdateOtelDestinationHeaderInput{{Name: "Authorization", Value: nil}},
+				},
+			})
+			if tc.allowed {
+				require.NoError(t, err)
+			} else {
+				requireOopsCode(t, err, oops.CodeInvalid)
+			}
+		})
+	}
 }
 
 func otelDestinationPayload(endpointURL string) *gen.CreateDestinationPayload {

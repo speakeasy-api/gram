@@ -4,10 +4,12 @@ import (
 	"fmt"
 	"github.com/speakeasy-api/gram/server/internal/otel/enrich"
 	"google.golang.org/protobuf/proto"
+	"reflect"
 	"strings"
 	"testing"
 
 	otelv1 "github.com/speakeasy-api/gram/infra/gen/gram/otel/v1"
+	"github.com/speakeasy-api/gram/server/internal/otel/chrepo"
 	"github.com/speakeasy-api/gram/server/internal/otel/dialect"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/stretchr/testify/require"
@@ -202,11 +204,9 @@ func TestAgentEventRowFromLog(t *testing.T) {
 		require.InDelta(t, 0.0125, row.CostUSD, 1e-9)
 		require.Equal(t, int64(1_500_000_000), row.DurationNano)
 		require.Empty(t, row.Outcome, "a request records that a call was made, not how it went")
-		require.Empty(t, row.Text, "api_request puts everything in attributes")
 		require.Equal(t, "Platform", row.DepartmentName)
 		require.Equal(t, []string{"admin", "member"}, row.Roles)
 		require.Equal(t, []string{"eng"}, row.Groups)
-		require.Contains(t, row.Attributes, `"input_tokens":120`)
 		require.Contains(t, row.ResourceAttributes, `"service.name":"claude-code"`)
 		require.Contains(t, row.ScopeAttributes, `"scope.key":"scope-value"`)
 	})
@@ -223,9 +223,7 @@ func TestAgentEventRowFromLog(t *testing.T) {
 		require.Empty(t, skip)
 		require.Equal(t, string(dialect.EventTypePrompt), row.EventType)
 		require.Equal(t, "claude_code.user_prompt", row.RawEventName)
-		require.Equal(t, "fix the tests", row.Text)
-		require.Empty(t, row.InputContent, "the content columns are deprecated and no longer filled")
-		require.Empty(t, row.OutputContent)
+		requireNoContentInRow(t, row, "fix the tests")
 	})
 
 	t.Run("it projects a failed Claude Code tool_result with its natural id", func(t *testing.T) {
@@ -246,8 +244,8 @@ func TestAgentEventRowFromLog(t *testing.T) {
 		require.Equal(t, "Bash", row.Name, "the tool is the subject of the result")
 		require.Equal(t, "Bash", row.ToolName, "and the deprecated column says the same")
 		require.Equal(t, string(dialect.OutcomeError), row.Outcome)
-		require.Equal(t, "exit status 1", row.OutcomeMessage)
 		require.Equal(t, int64(12_000_000), row.DurationNano)
+		requireNoContentInRow(t, row, "exit status 1")
 	})
 
 	t.Run("it projects a successful tool_result as ok", func(t *testing.T) {
@@ -259,7 +257,6 @@ func TestAgentEventRowFromLog(t *testing.T) {
 		row, skip := agentEventRowFromLog(record, testObservedAt)
 		require.Empty(t, skip)
 		require.Equal(t, string(dialect.OutcomeOK), row.Outcome)
-		require.Empty(t, row.OutcomeMessage)
 	})
 
 	t.Run("it projects an assistant_response with its transcript message as the subject", func(t *testing.T) {
@@ -275,9 +272,7 @@ func TestAgentEventRowFromLog(t *testing.T) {
 		require.Empty(t, skip)
 		require.Equal(t, string(dialect.EventTypeAPIResponse), row.EventType)
 		require.Equal(t, "msg-9", row.EventID)
-		require.Equal(t, "Done. Two files changed.", row.Text)
-		require.Empty(t, row.OutputContent, "the content columns are deprecated and no longer filled")
-		require.Empty(t, row.InputContent)
+		requireNoContentInRow(t, row, "Done. Two files changed.")
 		require.Empty(t, row.QuerySource, "query_source describes a request, not its response")
 		require.Equal(t, string(dialect.OutcomeOK), row.Outcome)
 	})
@@ -310,10 +305,9 @@ func TestAgentEventRowFromLog(t *testing.T) {
 		require.Equal(t, string(dialect.EventTypeToolDecision), row.EventType)
 		require.Equal(t, "toolu_2", row.EventID)
 		require.Equal(t, string(dialect.OutcomeRejected), row.Outcome)
-		require.Equal(t, "reject", row.Text)
 		require.Equal(t, "github", row.MCPServerName)
 		require.Equal(t, "create_issue", row.MCPToolName)
-		require.Contains(t, row.Attributes, `"decision_source":"user_reject"`, "the source stays in the payload")
+		requireNoContentInRow(t, row, "user_reject")
 	})
 
 	t.Run("it reads tool attribution out of tool_parameters on a tool_result", func(t *testing.T) {
@@ -341,7 +335,7 @@ func TestAgentEventRowFromLog(t *testing.T) {
 		row, skip := agentEventRowFromLog(record, testObservedAt)
 		require.Empty(t, skip)
 		require.Equal(t, string(dialect.OutcomeError), row.Outcome)
-		require.Equal(t, "ShellError", row.OutcomeMessage)
+		requireNoContentInRow(t, row, "ShellError")
 	})
 
 	t.Run("it normalizes Codex response.completed usage to disjoint tokens", func(t *testing.T) {
@@ -384,7 +378,7 @@ func TestAgentEventRowFromLog(t *testing.T) {
 		require.Equal(t, "codex", row.Surface, "the producer is still known even when the event is not")
 	})
 
-	t.Run("it keeps a record no dialect recognises, with its body as the text", func(t *testing.T) {
+	t.Run("it keeps a record no dialect recognises, without its body", func(t *testing.T) {
 		t.Parallel()
 		record := agentEventTestLog(t, "com.example.app", "")
 		record.SetBody((&otelv1.LogRecord_AnyValue_builder{StringValue: new("something happened")}).Build())
@@ -393,11 +387,10 @@ func TestAgentEventRowFromLog(t *testing.T) {
 		require.Empty(t, skip)
 		require.Equal(t, string(dialect.EventTypeUnclassified), row.EventType)
 		require.Empty(t, row.RawEventName)
-		require.Equal(t, "something happened", row.Text)
 		require.Equal(t, row.RecordID, row.EventID)
 		require.Empty(t, row.Provider)
 		require.Empty(t, row.Surface)
-		require.Contains(t, row.Attributes, `"speakeasy.original_instrumentation_scope.name":"com.example.app"`, "the payload survives verbatim")
+		requireNoContentInRow(t, row, "something happened")
 	})
 
 	t.Run("it prefers pipeline-resolved attribution over what the dialect infers", func(t *testing.T) {
@@ -501,9 +494,7 @@ func TestAgentEventRowFromSpan(t *testing.T) {
 		require.Equal(t, testObservedAt, row.ObservedAtUnixNano)
 		require.Equal(t, int64(500), row.DurationNano)
 		require.Empty(t, row.Outcome, "an api_request is not in the outcome table")
-		require.Empty(t, row.OutcomeMessage)
 		require.Equal(t, "litellm", row.Source)
-		require.Empty(t, row.Text)
 	})
 
 	t.Run("it projects a semconv execute_tool span into a tool_call row", func(t *testing.T) {
@@ -598,12 +589,13 @@ func TestAgentEventRowFromLogReadsWhatClaudeCodeActuallySends(t *testing.T) {
 	require.Equal(t, "dev@example.com", row.UserEmail)
 	require.Equal(t, "acct-1", row.ExternalUserID)
 	require.Equal(t, "anthropic-org-1", row.ExternalOrgID)
-	require.Equal(t, "fix the tests", row.Text)
+	requireNoContentInRow(t, row, "fix the tests")
 }
 
-// An unclassified Claude Code event whose body is only its name again, under
-// the legacy claude_code. prefix, has no words worth keeping as text.
-func TestAgentEventRowFromLogDropsABodyThatRepeatsTheEventName(t *testing.T) {
+// An unclassified Claude Code event, with its name repeated as a legacy
+// claude_code.-prefixed body, is classified from the event.name attribute and
+// its body stays out of the row.
+func TestAgentEventRowFromLogKeepsAnUnclassifiedBodyOutOfTheRow(t *testing.T) {
 	t.Parallel()
 
 	record := agentEventTestLog(t, claudeCodeScopeName, "",
@@ -617,7 +609,7 @@ func TestAgentEventRowFromLogDropsABodyThatRepeatsTheEventName(t *testing.T) {
 	require.Empty(t, skip)
 	require.Equal(t, dialect.EventTypeUnclassified, row.EventType)
 	require.Equal(t, "hook_registered", row.RawEventName)
-	require.Empty(t, row.Text)
+	requireNoContentInRow(t, row, "claude_code.hook_registered")
 }
 
 // An MCP tool as a 2.1 CLI reports it with tool details on: the tool is
@@ -668,7 +660,7 @@ func TestAgentEventRowFromLogClassifiesPayloadsAndCompaction(t *testing.T) {
 		require.Equal(t, "claude-sonnet-4", row.Model)
 		require.Empty(t, row.QuerySource, "query_source describes a request; a capture keeps it in the payload")
 		require.Empty(t, row.Outcome, "the request states the outcome, not its payload")
-		require.Contains(t, row.Attributes, `"body"`, "the payload stays in the attributes")
+		requireNoContentInRow(t, row, `{"content":[{"type":"text","text":"done"}]}`)
 	})
 
 	t.Run("it keeps a request body under its own record id", func(t *testing.T) {
@@ -704,11 +696,9 @@ func TestAgentEventRowFromLogClassifiesPayloadsAndCompaction(t *testing.T) {
 		require.Equal(t, "compaction", row.RawEventName)
 		require.Equal(t, "session-1", row.SessionID)
 		require.Equal(t, string(dialect.OutcomeOK), row.Outcome)
-		require.Zero(t, row.DurationNano, "a compaction's duration is housekeeping and stays in the payload")
-		require.Contains(t, row.Attributes, `"duration_ms":2500`)
+		require.Zero(t, row.DurationNano, "a compaction's duration is housekeeping, not a column")
 		require.Zero(t, row.InputTokens, "compaction's token counts are not a request's usage")
 		require.Zero(t, row.OutputTokens)
-		require.Contains(t, row.Attributes, `"pre_tokens":150000`)
 	})
 
 	t.Run("it records why a compaction failed", func(t *testing.T) {
@@ -723,8 +713,30 @@ func TestAgentEventRowFromLogClassifiesPayloadsAndCompaction(t *testing.T) {
 		row, skip := agentEventRowFromLog(record, testObservedAt)
 		require.Empty(t, skip)
 		require.Equal(t, string(dialect.OutcomeError), row.Outcome)
-		require.Equal(t, "context window exceeded", row.OutcomeMessage)
+		requireNoContentInRow(t, row, "context window exceeded")
 	})
+}
+
+// requireNoContentInRow fails when any text column of the row carries the
+// given piece of conversation content. agent_events stores no conversation
+// content: the words, error messages and attribute payloads of a record stay
+// out of every column.
+func requireNoContentInRow(t *testing.T, row chrepo.AgentEventRow, content string) {
+	t.Helper()
+	value := reflect.ValueOf(row)
+	for i := range value.NumField() {
+		field := value.Field(i)
+		name := value.Type().Field(i).Name
+		switch field.Kind() {
+		case reflect.String:
+			require.NotContains(t, field.String(), content, "column %s carries conversation content", name)
+		case reflect.Slice:
+			for j := range field.Len() {
+				require.NotContains(t, field.Index(j).String(), content, "column %s carries conversation content", name)
+			}
+		default:
+		}
+	}
 }
 
 // inboundLogFromRecord round-trips a normalized record back to its inbound
@@ -855,6 +867,5 @@ func TestAgentEventRowFromLogReadsWhatTheHooksEndpointRecords(t *testing.T) {
 	require.Equal(t, "shell", row.ToolName)
 	require.Empty(t, row.MCPServerName)
 	require.Equal(t, dialect.OutcomeOK, row.Outcome)
-	require.Empty(t, row.OutcomeMessage)
 	require.Equal(t, int64(750_000_000), row.DurationNano)
 }

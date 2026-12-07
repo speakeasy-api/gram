@@ -47,6 +47,17 @@ import {
 import { queryKeyAdminListOrganizationActivityInfinite } from "@gram/admin-client/react-query/adminListOrganizationActivity.core";
 import { buildAdminListCustomDomainsQuery } from "@gram/admin-client/react-query/adminListCustomDomains.core";
 import type { AdminListCustomDomainsRequest } from "@gram/admin-client/models/operations/adminlistcustomdomains";
+import { buildAdminListAIProductsQuery } from "@gram/admin-client/react-query/adminListAIProducts.core";
+import { buildAdminGetAIProductQuery } from "@gram/admin-client/react-query/adminGetAIProduct.core";
+import type { AdminListAIProductsRequest } from "@gram/admin-client/models/operations/adminlistaiproducts";
+import { buildAdminListCIMDClientCandidatesQuery } from "@gram/admin-client/react-query/adminListCIMDClientCandidates.core";
+import { buildAdminGetCIMDClientCandidateQuery } from "@gram/admin-client/react-query/adminGetCIMDClientCandidate.core";
+import type { AdminListCIMDClientCandidatesRequest } from "@gram/admin-client/models/operations/adminlistcimdclientcandidates";
+import { cimdCandidateName } from "@/lib/cimdCandidateName";
+import { adminListPluginRepositoryMigrations } from "@gram/admin-client/funcs/adminListPluginRepositoryMigrations";
+import type { AdminListPluginRepositoryMigrationsRequest } from "@gram/admin-client/models/operations/adminlistpluginrepositorymigrations";
+import type { AdminPluginRepositoryMigrationList } from "@gram/admin-client/models/components/adminpluginrepositorymigrationlist";
+import { unwrapAsync } from "@gram/admin-client/types/fp";
 import { redirecting, redirectingClient } from "@/lib/adminSdkClient";
 
 // What queryOptions infers, named so the exports can carry the return type that
@@ -485,4 +496,135 @@ export function assistantMigrationOrganizationsQuery(): AdminQuery<
     queryKey: ["admin", "assistant-migration-organizations"] as const,
     queryFn: listAssistantMigrationOrganizations,
   });
+}
+
+function createAIProductsListQuery(request: AdminListAIProductsRequest) {
+  const generated = buildAdminListAIProductsQuery(redirectingClient(), request);
+  return queryOptions({
+    ...generated,
+    queryFn: (context) => redirecting(generated.queryFn(context)),
+  });
+}
+
+// Products in the AI client catalog. The server applies both filters.
+export function aiProductsListQuery(
+  request: AdminListAIProductsRequest = {},
+): ReturnType<typeof createAIProductsListQuery> {
+  return createAIProductsListQuery(request);
+}
+
+// The crumb watches this key, since a product names itself displayName.
+export function aiProductNameKey(id: string): readonly [string, string] {
+  return ["gram-admin-ai-product-name", id] as const;
+}
+
+function createAIProductQuery(id: string) {
+  const generated = buildAdminGetAIProductQuery(redirectingClient(), { id });
+  return queryOptions({
+    ...generated,
+    queryFn: async (context) => {
+      const product = await redirecting(generated.queryFn(context));
+      context.client.setQueryData(aiProductNameKey(id), {
+        name: product.displayName,
+      });
+      return product;
+    },
+  });
+}
+
+export function aiProductQuery(
+  id: string,
+): ReturnType<typeof createAIProductQuery> {
+  return createAIProductQuery(id);
+}
+
+function createCIMDCandidatesListQuery(
+  request: AdminListCIMDClientCandidatesRequest,
+) {
+  const generated = buildAdminListCIMDClientCandidatesQuery(
+    redirectingClient(),
+    request,
+  );
+  return queryOptions({
+    ...generated,
+    queryFn: (context) => redirecting(generated.queryFn(context)),
+  });
+}
+
+// The review queue of uncovered CIMD clients. The server applies both filters.
+export function cimdCandidatesListQuery(
+  request: AdminListCIMDClientCandidatesRequest = {},
+): ReturnType<typeof createCIMDCandidatesListQuery> {
+  return createCIMDCandidatesListQuery(request);
+}
+
+// Every list of the queue, whatever its filters, for invalidation.
+export const cimdCandidatesListKey = [
+  "@gram/admin-client",
+  "admin",
+  "listCIMDClientCandidates",
+] as const;
+
+// The crumb watches this key, since a candidate names itself by client name
+// or URL.
+export function cimdCandidateNameKey(id: string): readonly [string, string] {
+  return ["gram-admin-cimd-candidate-name", id] as const;
+}
+
+function createCIMDCandidateQuery(id: string) {
+  const generated = buildAdminGetCIMDClientCandidateQuery(redirectingClient(), {
+    id,
+  });
+  return queryOptions({
+    ...generated,
+    queryFn: async (context) => {
+      const detail = await redirecting(generated.queryFn(context));
+      context.client.setQueryData(cimdCandidateNameKey(id), {
+        name: cimdCandidateName(detail.candidate),
+      });
+      return detail;
+    },
+  });
+}
+
+export function cimdCandidateQuery(
+  id: string,
+): ReturnType<typeof createCIMDCandidateQuery> {
+  return createCIMDCandidateQuery(id);
+}
+
+export const pluginRepositoryMigrationInventoryKey = [
+  "plugin-repository-migrations",
+] as const;
+
+export function pluginRepositoryMigrationsListQuery(
+  request: AdminListPluginRepositoryMigrationsRequest = {},
+): AdminQuery<
+  AdminPluginRepositoryMigrationList,
+  readonly [
+    ...typeof pluginRepositoryMigrationInventoryKey,
+    AdminListPluginRepositoryMigrationsRequest,
+  ]
+> {
+  return queryOptions({
+    queryKey: [...pluginRepositoryMigrationInventoryKey, request] as const,
+    queryFn: ({ signal }) =>
+      redirecting(
+        unwrapAsync(
+          adminListPluginRepositoryMigrations(redirectingClient(), request, {
+            signal,
+          }),
+        ),
+      ),
+  });
+}
+
+export function pluginRepositoryMigrationsSearchQuery(
+  search: string,
+): ReturnType<typeof pluginRepositoryMigrationsListQuery> {
+  return {
+    ...pluginRepositoryMigrationsListQuery({ search }),
+    staleTime: 30_000,
+    retry: false,
+  };
 }

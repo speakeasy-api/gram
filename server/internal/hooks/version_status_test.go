@@ -78,21 +78,3 @@ func TestWithVersionStatusOffWithoutPolicy(t *testing.T) {
 	res := svc.withVersionStatus(ctx, &gen.IngestHookResult{Decision: "allow"})
 	require.Nil(t, res.Effects)
 }
-
-func TestClaudeSessionStartNoticesLegacyEndpoint(t *testing.T) {
-	t.Parallel()
-	_, ti := newTestHooksService(t)
-	sessionID := "legacy-session"
-
-	result, err := ti.service.Claude(t.Context(), &gen.ClaudePayload{HookEventName: "SessionStart", SessionID: &sessionID})
-	require.NoError(t, err)
-	require.Nil(t, result.SystemMessage, "no notice without a version policy")
-
-	ti.service.SetVersionPolicy(hookversions.Policy{Latest: semver.MustParse("0.3.46"), Minimum: semver.MustParse("0.3.0")})
-	result, err = ti.service.Claude(t.Context(), &gen.ClaudePayload{HookEventName: "SessionStart", SessionID: &sessionID})
-	require.NoError(t, err)
-	require.NotNil(t, result.Continue)
-	require.True(t, *result.Continue)
-	require.NotNil(t, result.SystemMessage)
-	require.Equal(t, legacyHooksNotice, *result.SystemMessage)
-}

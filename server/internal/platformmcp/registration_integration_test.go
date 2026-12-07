@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -1642,4 +1643,184 @@ func TestRegistrationStoreRecordsTypedAuthClientsForConfiguredHeaders(t *testing
 	require.NoError(t, err)
 	require.NotEmpty(t, offered,
 		"the configured credential header is offered through a typed auth client")
+}
+
+func TestRegistrationSkipsSlugOwnedByLongerOrgPrefix(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	conn, err := platformMCPInfra.CloneTestDatabase(t, "platform_mcp_registration_longer_org_prefix")
+	require.NoError(t, err)
+
+	principal, project := seedRegistrationLifecycle(t, ctx, conn)
+	orgSlug := projectOrganizationSlug(ctx, conn, principal.OrganizationID)
+
+	for _, suffix := range []string{"-corp", "-platform"} {
+		otherOrgID := "org_other_" + uuid.NewString()[:8]
+		_, err := organizationsrepo.New(conn).UpsertOrganizationMetadata(ctx, organizationsrepo.UpsertOrganizationMetadataParams{
+			ID:          otherOrgID,
+			Name:        "Other Org",
+			Slug:        orgSlug + suffix,
+			WorkosID:    pgtype.Text{String: otherOrgID, Valid: true},
+			Whitelisted: pgtype.Bool{Bool: true, Valid: true},
+		})
+		require.NoError(t, err)
+	}
+
+	store, err := NewRegistrationStore(conn)
+	require.NoError(t, err)
+	remoteURL := "https://corp-linear.example.test/mcp"
+	request := CatalogRegistrationRequest{
+		ProjectSlug:      project.Slug,
+		SourceKind:       directRemoteSourceKind,
+		CatalogProvider:  directRemoteProviderKey,
+		CatalogReference: remoteURL,
+		IdempotencyKey:   "registration-longer-prefix-key",
+		InputHash:        catalogRegistrationInputHash(project.Slug, directRemoteSourceKind, directRemoteProviderKey, remoteURL),
+	}
+
+	receipt, err := store.BeginReceipt(ctx, principal, project, request, time.Now().UTC())
+	require.NoError(t, err)
+	receipt, err = store.ConvergeRegistration(ctx, principal, project, request, receipt)
+	require.NoError(t, err)
+
+	_, err = store.CompleteRegistration(ctx, principal, project, request, receipt, resolvedCatalogConfiguration{
+		remoteURL:   remoteURL,
+		displayName: "Corp Linear",
+	})
+	require.NoError(t, err)
+
+	registration, err := platformrepo.New(conn).GetActivePlatformMCPCatalogRegistration(ctx, platformrepo.GetActivePlatformMCPCatalogRegistrationParams{
+		OrganizationID:   principal.OrganizationID,
+		ProjectID:        project.ID,
+		SourceKind:       request.SourceKind,
+		CatalogProvider:  request.CatalogProvider,
+		CatalogReference: request.CatalogReference,
+	})
+	require.NoError(t, err)
+	require.True(t, registration.McpEndpointID.Valid)
+
+	endpoint, err := mcpendpointsrepo.New(conn).GetMCPEndpointByID(ctx, mcpendpointsrepo.GetMCPEndpointByIDParams{
+		ID:        registration.McpEndpointID.UUID,
+		ProjectID: project.ID,
+	})
+	require.NoError(t, err)
+	require.True(t, strings.HasPrefix(endpoint.Slug, orgSlug+"-"))
+	require.False(t, strings.HasPrefix(endpoint.Slug, orgSlug+"-corp-"), "readable slug under another org prefix must be skipped")
+	require.False(t, strings.HasPrefix(endpoint.Slug, orgSlug+"-platform-"), "fallback slug under another org prefix must fall back to a single-segment suffix")
+}
+
+func TestRegistrationFallbackFitsLongOrganizationSlugWithinLimit(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	conn, err := platformMCPInfra.CloneTestDatabase(t, "platform_mcp_registration_long_org_slug")
+	require.NoError(t, err)
+
+	principal, project := seedRegistrationLifecycle(t, ctx, conn)
+	longOrgSlug := strings.Repeat("a", 112)
+	_, err = organizationsrepo.New(conn).UpsertOrganizationMetadata(ctx, organizationsrepo.UpsertOrganizationMetadataParams{
+		ID:          principal.OrganizationID,
+		Name:        "Long Slug Org",
+		Slug:        longOrgSlug,
+		WorkosID:    pgtype.Text{String: principal.OrganizationID, Valid: true},
+		Whitelisted: pgtype.Bool{Bool: true, Valid: true},
+	})
+	require.NoError(t, err)
+
+	store, err := NewRegistrationStore(conn)
+	require.NoError(t, err)
+	request := CatalogRegistrationRequest{
+		ProjectSlug:      project.Slug,
+		SourceKind:       "catalog",
+		CatalogProvider:  "fixture",
+		CatalogReference: "long-slug-reference",
+		IdempotencyKey:   "registration-long-slug-key",
+		InputHash:        catalogRegistrationInputHash(project.Slug, "catalog", "fixture", "long-slug-reference"),
+	}
+
+	receipt, err := store.BeginReceipt(ctx, principal, project, request, time.Now().UTC())
+	require.NoError(t, err)
+	receipt, err = store.ConvergeRegistration(ctx, principal, project, request, receipt)
+	require.NoError(t, err)
+
+	_, err = store.CompleteRegistration(ctx, principal, project, request, receipt, resolvedCatalogConfiguration{
+		remoteURL:   "https://long-slug.example.test/mcp",
+		displayName: "Long Slug MCP",
+	})
+	require.NoError(t, err)
+
+	registration, err := platformrepo.New(conn).GetActivePlatformMCPCatalogRegistration(ctx, platformrepo.GetActivePlatformMCPCatalogRegistrationParams{
+		OrganizationID:   principal.OrganizationID,
+		ProjectID:        project.ID,
+		SourceKind:       request.SourceKind,
+		CatalogProvider:  request.CatalogProvider,
+		CatalogReference: request.CatalogReference,
+	})
+	require.NoError(t, err)
+	require.True(t, registration.McpEndpointID.Valid)
+
+	endpoint, err := mcpendpointsrepo.New(conn).GetMCPEndpointByID(ctx, mcpendpointsrepo.GetMCPEndpointByIDParams{
+		ID:        registration.McpEndpointID.UUID,
+		ProjectID: project.ID,
+	})
+	require.NoError(t, err)
+	require.True(t, strings.HasPrefix(endpoint.Slug, longOrgSlug+"-"))
+	require.Greater(t, utf8.RuneCountInString(endpoint.Slug), len(longOrgSlug)+1)
+	require.LessOrEqual(t, utf8.RuneCountInString(endpoint.Slug), maxMCPEndpointSlugLength)
+}
+
+func TestClaimFallbackRegistrationEndpointSlugSingleCharFindsZero(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	conn, err := platformMCPInfra.CloneTestDatabase(t, "platform_mcp_registration_single_char_fallback")
+	require.NoError(t, err)
+
+	principal, project := seedRegistrationLifecycle(t, ctx, conn)
+	orgSlug := strings.Repeat("a", 126)
+	_, err = organizationsrepo.New(conn).UpsertOrganizationMetadata(ctx, organizationsrepo.UpsertOrganizationMetadataParams{
+		ID:          principal.OrganizationID,
+		Name:        "Max Prefix Org",
+		Slug:        orgSlug,
+		WorkosID:    pgtype.Text{String: principal.OrganizationID, Valid: true},
+		Whitelisted: pgtype.Bool{Bool: true, Valid: true},
+	})
+	require.NoError(t, err)
+
+	remoteID, err := uuid.NewV7()
+	require.NoError(t, err)
+	remote, err := remotemcprepo.New(conn).CreateServer(ctx, remotemcprepo.CreateServerParams{
+		ID:            remoteID,
+		ProjectID:     project.ID,
+		Name:          optionalText("Occupier Source"),
+		Slug:          optionalText("occupier-source"),
+		TransportType: "streamable-http",
+		Url:           "https://occupier.example.test/mcp",
+	})
+	require.NoError(t, err)
+
+	serverID, err := uuid.NewV7()
+	require.NoError(t, err)
+	_, err = mcpserversrepo.New(conn).CreateMCPServer(ctx, mcpserversrepo.CreateMCPServerParams{
+		ID:                serverID,
+		ProjectID:         project.ID,
+		Name:              optionalText("Occupier"),
+		Slug:              optionalText("occupier"),
+		RemoteMcpServerID: uuid.NullUUID{UUID: remote.ID, Valid: true},
+		Visibility:        "private",
+	})
+	require.NoError(t, err)
+
+	for _, ch := range "123456789abcdefghijklmnopqrstuvwxyz" {
+		_, err = mcpendpointsrepo.New(conn).CreateMCPEndpoint(ctx, mcpendpointsrepo.CreateMCPEndpointParams{
+			ProjectID:   project.ID,
+			McpServerID: uuid.NullUUID{UUID: serverID, Valid: true},
+			Slug:        orgSlug + "-" + string(ch),
+		})
+		require.NoError(t, err)
+	}
+
+	tx := testenv.BeginTx(t, ctx, conn)
+	slug, err := claimFallbackRegistrationEndpointSlug(ctx, tx, principal.OrganizationID, orgSlug, "a123456789abcdef")
+	require.NoError(t, err)
+	require.Equal(t, orgSlug+"-0", slug)
+	require.NoError(t, tx.Rollback(ctx))
 }

@@ -147,6 +147,12 @@ func (e *Engine) requireAll(ctx context.Context, q question, checks []Check, exp
 			refusal := e.refusal(ctx, q, d)
 			row.Outcome, row.Reason, row.Focus, row.Matches = authzrepo.OutcomeDeny, challengeReason(q, d), refusal.focus, nil
 			row.Log(ctx, e.db, e.logger, e.challengeLoggingEnabled)
+			// A refused change in the read-only demo is not a missing grant:
+			// no admin can give one, so the caller is told the demo is
+			// read-only instead of which permission to ask for.
+			if err := readOnlyRefusal(ctx, refusal.focus); err != nil {
+				return err
+			}
 			if explain && refusal.explained != nil {
 				recordDenial(ctx, refusal.explained)
 			}

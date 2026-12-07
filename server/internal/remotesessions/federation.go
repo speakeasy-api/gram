@@ -26,6 +26,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/jwks"
 )
 
 // Federation errors deliberately omit upstream response bodies and credentials.
@@ -391,7 +392,11 @@ func (m *ChallengeManager) verifyFederatedIdentityMode(ctx context.Context, p *F
 	if err != nil {
 		// Keep dependency failures distinguishable without exposing upstream URLs,
 		// bodies, or claims. Missing/mismatched keys and bad signatures are not
-		// tagged by the resolver as key-set unavailability.
+		// tagged by the resolver as key-set unavailability. A resolver fault
+		// is ours: neither the provider being down nor the token being bad.
+		if errors.Is(err, jwks.ErrKeyResolverFault) {
+			return nil, fmt.Errorf("verify federated id token: %w", err)
+		}
 		if errors.Is(err, ErrJWTKeySetUnavailable) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 			return nil, ErrFederatedUnavailable
 		}

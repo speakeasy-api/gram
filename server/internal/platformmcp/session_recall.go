@@ -501,7 +501,11 @@ func maskFindingSpans(rows []platformrepo.ListOwnedChatTranscriptMessagesForReca
 			continue
 		}
 		switch surface {
-		case scanners.SurfaceContent:
+		case scanners.SurfaceContent, scanners.SurfaceScanSurface:
+			// A composed scan surface starts with the message content, so a
+			// span that ends inside the content indexes it directly; a span
+			// that reaches into the appended tool arguments fails the bounds
+			// check and withholds the message.
 			start, end := int(finding.StartPos), int(finding.EndPos)
 			if start < 0 || end <= start || end > len(content) || finding.MatchLen == 0 || end-start != conv.SafeInt(int64(finding.MatchLen)) {
 				ms.unappliable++

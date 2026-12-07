@@ -23,6 +23,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
+	"github.com/speakeasy-api/gram/server/internal/urls"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
 )
@@ -193,7 +194,16 @@ type File struct {
 	MD5Hash    string `json:"md5Hash"`
 }
 
-func (c *Client) matterPath() string { return c.baseURL + "/matters/" + url.PathEscape(c.matterID) }
+func (c *Client) matterURL(segments ...string) (*url.URL, error) {
+	all := make([]string, 0, 2+len(segments))
+	all = append(all, "matters", c.matterID)
+	all = append(all, segments...)
+	u, err := urls.JoinPath(c.baseURL, all...)
+	if err != nil {
+		return nil, fmt.Errorf("build vault matter url: %w", err)
+	}
+	return u, nil
+}
 
 // errNoMatter guards matter-scoped calls on a client built for setup only.
 var errNoMatter = errors.New("vault matter ID is not configured")
@@ -331,7 +341,12 @@ func (c *Client) GetMatter(ctx context.Context) error {
 	if c.matterID == "" {
 		return errNoMatter
 	}
-	data, err := c.request(ctx, http.MethodGet, c.matterPath()+"?view=BASIC", nil, c.maxAPIBytes)
+	endpoint, err := c.matterURL()
+	if err != nil {
+		return errors.New("invalid Vault matter ID")
+	}
+	endpoint.RawQuery = url.Values{"view": {"BASIC"}}.Encode()
+	data, err := c.request(ctx, http.MethodGet, endpoint.String(), nil, c.maxAPIBytes)
 	if err != nil {
 		return err
 	}
@@ -360,7 +375,11 @@ func (c *Client) CreateExport(ctx context.Context, name string, start, end time.
 		return nil, errors.New("vault export requires a name and valid time window")
 	}
 	body := map[string]any{"name": name, "query": map[string]any{"corpus": "GEMINI", "dataScope": "ALL_DATA", "searchMethod": "ORG_UNIT", "orgUnitInfo": map[string]string{"orgUnitId": c.orgUnitID}, "startTime": start.UTC().Format(time.RFC3339Nano), "endTime": end.UTC().Format(time.RFC3339Nano)}, "exportOptions": map[string]any{"geminiOptions": map[string]string{"exportFormat": "XML"}}}
-	data, err := c.request(ctx, http.MethodPost, c.matterPath()+"/exports", body, c.maxAPIBytes)
+	endpoint, err := c.matterURL("exports")
+	if err != nil {
+		return nil, errors.New("invalid Vault matter ID")
+	}
+	data, err := c.request(ctx, http.MethodPost, endpoint.String(), body, c.maxAPIBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -371,10 +390,11 @@ func (c *Client) GetExport(ctx context.Context, id string) (*Export, error) {
 	if c.matterID == "" {
 		return nil, errNoMatter
 	}
-	if id == "" || id == "." || id == ".." {
+	endpoint, err := c.matterURL("exports", id)
+	if err != nil {
 		return nil, errors.New("invalid Vault export ID")
 	}
-	data, err := c.request(ctx, http.MethodGet, c.matterPath()+"/exports/"+url.PathEscape(id), nil, c.maxAPIBytes)
+	data, err := c.request(ctx, http.MethodGet, endpoint.String(), nil, c.maxAPIBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -387,10 +407,11 @@ func (c *Client) DeleteExport(ctx context.Context, id string) error {
 	if c.matterID == "" {
 		return errNoMatter
 	}
-	if id == "" || id == "." || id == ".." {
+	endpoint, err := c.matterURL("exports", id)
+	if err != nil {
 		return errors.New("invalid Vault export ID")
 	}
-	_, err := c.request(ctx, http.MethodDelete, c.matterPath()+"/exports/"+url.PathEscape(id), nil, c.maxAPIBytes)
+	_, err = c.request(ctx, http.MethodDelete, endpoint.String(), nil, c.maxAPIBytes)
 	return err
 }
 
@@ -411,7 +432,12 @@ func (c *Client) FindExport(ctx context.Context, name string) (*Export, error) {
 		if pageToken != "" {
 			query.Set("pageToken", pageToken)
 		}
-		data, err := c.request(ctx, http.MethodGet, c.matterPath()+"/exports?"+query.Encode(), nil, c.maxAPIBytes)
+		endpoint, err := c.matterURL("exports")
+		if err != nil {
+			return nil, errors.New("invalid Vault matter ID")
+		}
+		endpoint.RawQuery = query.Encode()
+		data, err := c.request(ctx, http.MethodGet, endpoint.String(), nil, c.maxAPIBytes)
 		if err != nil {
 			return nil, err
 		}
@@ -485,13 +511,18 @@ func parseExport(data []byte) (*Export, error) {
 // Download reads a bounded GCS object on a fixed host. No upstream-supplied URL
 // is followed, and slash-containing object names are escaped as one path segment.
 func (c *Client) Download(ctx context.Context, file File) ([]byte, error) {
-	if file.BucketName == "" || file.ObjectName == "" || file.BucketName == "." || file.BucketName == ".." || file.ObjectName == "." || file.ObjectName == ".." || file.Size < 0 {
+	if file.Size < 0 {
+		return nil, errors.New("invalid Vault export file")
+	}
+	endpoint, err := urls.JoinPath(c.storageURL, "b", file.BucketName, "o", file.ObjectName)
+	if err != nil {
 		return nil, errors.New("invalid Vault export file")
 	}
 	if file.Size > c.maxDownloadBytes {
 		return nil, fmt.Errorf("oversized Vault export file: %w", ErrTooLarge)
 	}
-	data, err := c.request(ctx, http.MethodGet, c.storageURL+"/b/"+url.PathEscape(file.BucketName)+"/o/"+url.PathEscape(file.ObjectName)+"?alt=media", nil, c.maxDownloadBytes)
+	endpoint.RawQuery = url.Values{"alt": {"media"}}.Encode()
+	data, err := c.request(ctx, http.MethodGet, endpoint.String(), nil, c.maxDownloadBytes)
 	if err != nil {
 		return nil, err
 	}

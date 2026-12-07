@@ -62,6 +62,16 @@ const (
 	// Removed once device-level matching is GA.
 	FlagDeviceLevelCoverage Flag = "device-level-coverage"
 
+	// FlagDeviceConfigProfiles serves device config profiles to device agents:
+	// agent.getPlugins fills tool_config and managed_tool_config from the
+	// profiles whose rules match the polling person. Evaluated server-side on
+	// every person poll with local evaluation only; targeted by PostHog
+	// organization group (org slug). A disabled flag sends neither field. A
+	// flag that errors, is missing from the cached definitions or cannot be
+	// decided from them fails the poll when the person has settings to lose,
+	// so devices keep them. Removed once device config profiles are GA.
+	FlagDeviceConfigProfiles Flag = "device-config-profiles"
+
 	// FlagPlatformMCPRiskMutations is the exact-project kill switch for risk
 	// policy and exclusion writes exposed through Platform MCP. It is evaluated
 	// at invocation time and fails closed when absent, disabled, or indeterminate.
@@ -189,17 +199,6 @@ const (
 	// list of organization ids; a group-aggregated flag never matches.
 	FlagSignInEnforcement Flag = "sign-in-enforcement"
 
-	// FlagMCPConsentAccountSwitch lets a person whose personal account company
-	// sign-in refused switch to their company account from the MCP connect
-	// page: the offer and the switch action, the spent-page message, and the
-	// browser binding /authorize sets on the WorkOS sign-in path. Evaluated
-	// locally for the organization that owns the MCP server, with its id as
-	// the distinct id and no groups, so the PostHog flag must be
-	// person-aggregated and match distinct_id in a list of organization ids.
-	// Off, missing or failing, the connect page behaves as before. Removed
-	// once the switch is GA.
-	FlagMCPConsentAccountSwitch Flag = "mcp-consent-account-switch"
-
 	// FlagEMAProviders gates changing a vendor's EMA provider order while the
 	// Speakeasy issuer is dogfooded. Targeted by PostHog organization group.
 	FlagEMAProviders Flag = "ema-providers"
@@ -260,6 +259,28 @@ const (
 	// mcp_tool_call_summaries; turn on after its backfill. Server-side, by
 	// organization or project slug group; off or failing reads telemetry_logs.
 	FlagMCPOverviewSummaryTable Flag = "mcp-overview-summary-table"
+
+	// FlagGeminiConversationsImport gates the Gemini conversations import
+	// (gemini_compliance) while it is rebuilt to work without an uploaded
+	// service account key. Evaluated server-side on save, org unit listing,
+	// manual retry and every scheduled sync, and in the dashboard; targeted by
+	// PostHog organization group (org slug). Fails closed: off, missing or
+	// indeterminate hides the setup and stops syncing. Admins can still read
+	// and delete a saved connection.
+	FlagGeminiConversationsImport Flag = "gemini-conversations-import"
+
+	// FlagIdleAPIKeyRevocationDryRun is the kill switch for the daily idle
+	// key revocation job, which revokes API keys nobody has used for 30 days.
+	// A boolean flag targeted by PostHog organization group (org slug). The
+	// worker evaluates it before each organization and before each revocation
+	// batch, from locally cached definitions only (PostHog personal API key);
+	// the dashboard hides its notice about revocation while it is on. On for
+	// an organization, the job only logs the keys it would revoke there.
+	// Defined and off, or not defined at all, the job revokes. Definitions not
+	// confirmed within keys.IdleAPIKeyFlagMaxAge, no local definitions, a
+	// failed lookup or an undecided evaluation also mean a dry run for that
+	// organization, because a revocation cannot be undone.
+	FlagIdleAPIKeyRevocationDryRun Flag = "idle-api-key-revocation-dry-run" //nolint:gosec // G101: a flag key, not a credential
 )
 
 // Variants of FlagPlatformMCPDiscoveryMode. Anything else — no variant, an

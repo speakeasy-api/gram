@@ -744,25 +744,6 @@ active_deployment AS (
   ORDER BY d.seq DESC
   LIMIT 1
 ),
-http_source_deployments AS (
-  SELECT ad.id
-  FROM active_deployment ad
-  UNION ALL
-  SELECT pv.deployment_id
-  FROM active_deployment ad
-  JOIN deployments_packages dp ON dp.deployment_id = ad.id
-  JOIN package_versions pv
-    ON pv.id = dp.version_id
-   AND pv.package_id = dp.package_id
-   AND pv.deleted IS FALSE
-  JOIN packages p
-    ON p.id = pv.package_id
-   AND p.project_id = $2
-   AND p.deleted IS FALSE
-  JOIN deployments package_deployment
-    ON package_deployment.id = pv.deployment_id
-   AND package_deployment.project_id = $2
-),
 source_annotations AS (
   SELECT
     h.tool_urn,
@@ -773,7 +754,7 @@ source_annotations AS (
     h.open_world_hint
   FROM latest_toolset_version tv
   JOIN http_tool_definitions h ON h.tool_urn = ANY(tv.tool_urns)
-  JOIN http_source_deployments sd ON sd.id = h.deployment_id
+  JOIN active_deployment sd ON sd.id = h.deployment_id
   WHERE h.project_id = $2
     AND h.deleted IS FALSE
   UNION ALL
@@ -1349,6 +1330,60 @@ func (q *Queries) ListMCPServerUsageSubjects(ctx context.Context, arg ListMCPSer
 			&i.UserPhotoUrl,
 			&i.ApiKeyName,
 			&i.AgentName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMCPServersByIDsAndProjectID = `-- name: ListMCPServersByIDsAndProjectID :many
+SELECT id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, created_at, updated_at, deleted_at, deleted
+FROM mcp_servers
+WHERE id = ANY($1::uuid[]) AND project_id = $2 AND deleted IS FALSE
+`
+
+type ListMCPServersByIDsAndProjectIDParams struct {
+	Ids       []uuid.UUID
+	ProjectID uuid.UUID
+}
+
+// GetMCPServerByIDAndProjectID for several ids at once.
+func (q *Queries) ListMCPServersByIDsAndProjectID(ctx context.Context, arg ListMCPServersByIDsAndProjectIDParams) ([]McpServer, error) {
+	rows, err := q.db.Query(ctx, listMCPServersByIDsAndProjectID, arg.Ids, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []McpServer
+	for rows.Next() {
+		var i McpServer
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.Name,
+			&i.Slug,
+			&i.EnvironmentID,
+			&i.UserSessionIssuerID,
+			&i.RemoteSessionIssuerID,
+			&i.RemoteMcpServerID,
+			&i.TunneledMcpServerID,
+			&i.ToolsetID,
+			&i.UnproxiedMcpServerID,
+			&i.BuiltinBackend,
+			&i.ToolVariationsGroupID,
+			&i.Visibility,
+			&i.NetworkAccessMode,
+			&i.RequiresUpstreamAuth,
+			&i.SetupGuideCompletedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DeletedAt,
+			&i.Deleted,
 		); err != nil {
 			return nil, err
 		}
@@ -1976,14 +2011,7 @@ SELECT
       (
         SELECT COUNT(DISTINCT h.name)
         FROM http_tool_definitions h
-        WHERE h.deployment_id = ANY(ARRAY(
-            SELECT ad.id
-            UNION ALL
-            SELECT pv.deployment_id
-            FROM deployments_packages dp
-            JOIN package_versions pv ON pv.id = dp.version_id
-            WHERE dp.deployment_id = ad.id
-          ))
+        WHERE h.deployment_id = ad.id
           AND h.tool_urn = ANY(lv.tool_urns)
           AND h.deleted IS FALSE
       )

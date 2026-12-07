@@ -9,6 +9,7 @@ import (
 	gen "github.com/speakeasy-api/gram/server/gen/command_search"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/authztest"
+	"github.com/speakeasy-api/gram/server/internal/commandsearch/repo"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/workos"
@@ -48,4 +49,36 @@ func TestSearchWithEnforcedGrantsSucceeds(t *testing.T) {
 	require.True(t, kinds["gateway"], "a project-wide mcp:read grant must surface gateways")
 	require.True(t, kinds["mcp"], "a project-wide mcp:read grant must surface MCP servers")
 	require.True(t, kinds["environment"])
+}
+
+func TestSearchShowsOnlyTheGatewaysTheCallerCanRead(t *testing.T) {
+	t.Parallel()
+
+	project := uuid.New()
+	readable, hidden := uuid.New(), uuid.New()
+	session := "session-test"
+	ctx := contextvalues.SetAuthContext(t.Context(), &contextvalues.AuthContext{ProjectID: &project, ActiveOrganizationID: "org_test", SessionID: &session})
+	ctx = authztest.WithExactGrants(t, ctx, authz.NewGrantWithSelector(authz.ScopeMCPRead, authz.Selector{
+		authz.SelectorKeyResourceKind: authz.ResourceKindMCP,
+		authz.SelectorKeyResourceID:   readable.String(),
+		authz.SelectorKeyProjectID:    project.String(),
+	}))
+
+	logger := testenv.NewLogger(t)
+	engine := authz.NewEngine(logger, nil, authztest.ChallengeLoggingAlwaysDisabled, workos.NewStubClient())
+	store := storeWithAllKinds()
+	store.gateways = []repo.ListCommandIndexGatewaysRow{{ID: readable, Name: "Gateway one"}, {ID: hidden, Name: "Gateway two"}}
+	svc := service(t, store, fakeAuthz{})
+	svc.authz = engine
+
+	result, err := svc.Search(ctx, &gen.SearchPayload{Q: "ga"})
+	require.NoError(t, err)
+
+	var gateways []string
+	for _, item := range result.Items {
+		if item.Kind == "gateway" {
+			gateways = append(gateways, item.ID)
+		}
+	}
+	require.Equal(t, []string{readable.String()}, gateways)
 }

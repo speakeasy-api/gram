@@ -67,7 +67,7 @@ func hookEndpointGeneration(r *http.Request) string {
 			return HookEndpointGenerationIngestBinary
 		}
 		return HookEndpointGenerationIngestScript
-	case "/rpc/hooks.claude", "/rpc/hooks.cursor", "/rpc/hooks.codex":
+	case "/rpc/hooks.claude", "/rpc/hooks.cursor":
 		if r.Header.Get("Gram-Key") != "" || r.Header.Get("Authorization") != "" {
 			return HookEndpointGenerationLegacyKeyed
 		}

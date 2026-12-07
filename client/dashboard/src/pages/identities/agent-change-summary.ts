@@ -1,5 +1,7 @@
 import type { AuditLog } from "@gram/client/models/components/auditlog.js";
 
+import { isOrganizationWideKind } from "@/pages/agents/agent-policy-grants";
+
 /** Names the summary can use; any of them may be missing. */
 export type AgentChangeNames = {
   /** An MCP server's name, by the id a grant stores for it. */
@@ -50,7 +52,7 @@ function grantResource(
 ): string {
   const kind = selector.resource_kind;
   const id = selector.resource_id;
-  if (kind === "org") return "the organization";
+  if (isOrganizationWideKind(kind)) return "the organization";
   if (typeof id !== "string" || id === "*") {
     return `${wildcardResource(kind)}${projectQualifier(selector, names)}`;
   }

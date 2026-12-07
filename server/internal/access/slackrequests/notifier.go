@@ -146,10 +146,6 @@ func (n *Notifier) Notify(ctx context.Context, target Target) (NotifyResult, err
 	if err != nil {
 		return recorded(), err
 	}
-	content, err := n.cards.input(ctx, row)
-	if err != nil {
-		return recorded(), err
-	}
 	requesterZone := n.requesterZone(ctx, row.AccessRequest, workspaces)
 
 	var retry error
@@ -165,6 +161,10 @@ func (n *Notifier) Notify(ctx context.Context, target Target) (NotifyResult, err
 		if workspace == nil {
 			logger.InfoContext(ctx, "administrator has no Slack account in a connected workspace", attr.SlogUserID(person.ID))
 			continue
+		}
+		content, err := n.cards.input(ctx, row, person.ID)
+		if err != nil {
+			return recorded(), err
 		}
 		zone := requesterZone
 		if zone == nil {
@@ -200,7 +200,8 @@ func (n *Notifier) Notify(ctx context.Context, target Target) (NotifyResult, err
 
 // Finish replaces every administrator's DM of a request that is no longer
 // pending with the outcome, without buttons, and tells the requester how it
-// ended. A request still pending is left alone.
+// ended. A recipient who is not an active administrator gets a closed card
+// instead. A pending request is left alone.
 func (n *Notifier) Finish(ctx context.Context, target Target) error {
 	row, err := n.cards.request(ctx, target)
 	if errors.Is(err, access.ErrAccessRequestNotFound) {
@@ -216,11 +217,6 @@ func (n *Notifier) Finish(ctx context.Context, target Target) error {
 	if err != nil {
 		return fmt.Errorf("list access request messages: %w", err)
 	}
-	content, err := n.cards.input(ctx, row)
-	if err != nil {
-		return err
-	}
-	final := decidedCard(content)
 	workspaces, unavailable := n.workspaces.MessagingWorkspaces(ctx, target.OrganizationID, slackscopes.ChatWrite)
 	tokens := make(map[string]string, len(workspaces))
 	for _, workspace := range workspaces {
@@ -243,7 +239,11 @@ func (n *Notifier) Finish(ctx context.Context, target Target) error {
 			skipped = true
 			continue
 		}
-		if err := n.slack.Update(ctx, token, message.SlackChannelID.String, message.SlackMessageTs.String, final); err != nil {
+		card, err := n.cards.finishedCard(ctx, row, message.RecipientUserID)
+		if err != nil {
+			return err
+		}
+		if err := n.slack.Update(ctx, token, message.SlackChannelID.String, message.SlackMessageTs.String, card); err != nil {
 			if slackdm.Retryable(err) {
 				retry = errors.Join(retry, err)
 				continue
@@ -252,7 +252,11 @@ func (n *Notifier) Finish(ctx context.Context, target Target) error {
 		}
 	}
 	if !toldRequester && len(messages) > 0 {
-		if err := n.tellRequester(ctx, target, row.AccessRequest, content, workspaces); err != nil {
+		requesterContent, err := n.cards.input(ctx, row, row.AccessRequest.RequesterUserID)
+		if err != nil {
+			return err
+		}
+		if err := n.tellRequester(ctx, target, row.AccessRequest, requesterContent, workspaces); err != nil {
 			retry = errors.Join(retry, err)
 		}
 	}
@@ -362,6 +366,37 @@ func (n *Notifier) zone(ctx context.Context, token, slackUserID string) *time.Lo
 	return loc
 }
 
+// finishedCard is what a recipient's DM shows once the request has left
+// pending: the outcome for an active organization administrator who may decide
+// access requests (a member with the admin role, org:admin by their live
+// grants and an unblocked account), and a closed card for anyone else, such as
+// an administrator who has left the organization, lost the role or been
+// blocked since the DM was sent.
+func (c *Cards) finishedCard(ctx context.Context, row repo.GetAccessRequestRow, recipientUserID string) (slackdm.Message, error) {
+	_, err := repo.New(c.db).GetActiveOrganizationAdmin(ctx, repo.GetActiveOrganizationAdminParams{
+		OrganizationID: row.AccessRequest.OrganizationID,
+		UserID:         conv.ToPGText(recipientUserID),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return closedCard(), nil
+	}
+	if err != nil {
+		return slackdm.Message{Text: "", Blocks: nil}, fmt.Errorf("check access request recipient is an administrator: %w", err)
+	}
+	decider, err := access.IsActiveAccessRequestDecider(ctx, c.db, row.AccessRequest.OrganizationID, recipientUserID)
+	if err != nil {
+		return slackdm.Message{Text: "", Blocks: nil}, fmt.Errorf("check access request recipient may decide: %w", err)
+	}
+	if !decider {
+		return closedCard(), nil
+	}
+	content, err := c.input(ctx, row, recipientUserID)
+	if err != nil {
+		return slackdm.Message{Text: "", Blocks: nil}, err
+	}
+	return decidedCard(content), nil
+}
+
 // request reads one request with the deadline of the grant an approval gave.
 func (c *Cards) request(ctx context.Context, target Target) (repo.GetAccessRequestRow, error) {
 	row, err := repo.New(c.db).GetAccessRequest(ctx, repo.GetAccessRequestParams{OrganizationID: target.OrganizationID, ID: target.RequestID})
@@ -385,7 +420,7 @@ func (c *Cards) email(ctx context.Context, userID string) (string, error) {
 	return people[0].Email, nil
 }
 
-func (c *Cards) input(ctx context.Context, row repo.GetAccessRequestRow) (cardInput, error) {
+func (c *Cards) input(ctx context.Context, row repo.GetAccessRequestRow, viewerUserID string) (cardInput, error) {
 	request := row.AccessRequest
 	ids := []string{request.RequesterUserID}
 	if request.DecidedByUserID.Valid {
@@ -399,13 +434,22 @@ func (c *Cards) input(ctx context.Context, row repo.GetAccessRequestRow) (cardIn
 	for _, person := range people {
 		names[person.ID] = conv.Default(person.DisplayName, person.Email)
 	}
+	selector, err := authz.SelectorFromRow(request.Selector)
+	if err != nil {
+		return cardInput{}, fmt.Errorf("unmarshal access request selector: %w", err)
+	}
+	status := access.EffectiveAccessRequestStatus(request, time.Now())
+	resourceName, err := access.AccessRequestResourceLabel(ctx, c.db, request.OrganizationID, authz.Scope(request.Scope), selector, request.Status, request.ResourceName, viewerUserID)
+	if err != nil {
+		return cardInput{}, fmt.Errorf("resolve access request resource label: %w", err)
+	}
 	content := cardInput{
 		RequestID:         request.ID,
-		Status:            access.EffectiveAccessRequestStatus(request, time.Now()),
+		Status:            status,
 		RequesterName:     conv.Default(names[request.RequesterUserID], "A former member"),
 		PermissionLabel:   request.Scope,
 		PermissionScope:   request.Scope,
-		ResourceName:      request.ResourceName.String,
+		ResourceName:      resourceName,
 		Message:           request.Message.String,
 		DeciderName:       "",
 		ExpiresAt:         request.ExpiresAt.Time,

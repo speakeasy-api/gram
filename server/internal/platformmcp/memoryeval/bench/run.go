@@ -353,7 +353,6 @@ func completionRequest(model string, messages []or.ChatMessages, tools []openrou
 		HTTPMetadata:              nil,
 		APIKeyID:                  "",
 		KeyType:                   openrouter.KeyTypeInternal,
-		KeySlot:                   "",
 		JSONSchema:                nil,
 		Reasoning:                 nil,
 		CacheControl:              nil,

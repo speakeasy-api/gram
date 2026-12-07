@@ -20,7 +20,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
+	"github.com/speakeasy-api/gram/server/internal/aivendors"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	platformoauth "github.com/speakeasy-api/gram/server/internal/platformmcp/oauth"
@@ -67,6 +67,13 @@ func startCIMDDocServer(t *testing.T) *cimdDocServer {
 		requests:     atomic.Int64{},
 	}
 	mux := http.NewServeMux()
+	// Every other path is counted too, so a test can present a client_id on
+	// this TLS-valid host that is not the listed one and still observe any
+	// fetch attempt.
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		ds.requests.Add(1)
+		http.NotFound(w, r)
+	})
 	mux.HandleFunc("/oauth/client.json", func(w http.ResponseWriter, r *http.Request) {
 		ds.requests.Add(1)
 		conditional := r.Header.Get("If-None-Match")
@@ -118,6 +125,8 @@ func (ds *cimdDocServer) certPool() *x509.CertPool {
 // authorization server whose guardian policy trusts that server's TLS
 // certificate. The policy is the unsafe variant because the document host is
 // a loopback httptest server, which the default policy's SSRF rules refuse.
+// The AI catalog lists the document server's client_id, because the server
+// runs ModePresets and refuses any client_id outside the catalog.
 func newTestCIMDOAuthHTTP(t *testing.T) (*OAuthHTTP, *cimdDocServer) {
 	t.Helper()
 
@@ -128,7 +137,9 @@ func newTestCIMDOAuthHTTP(t *testing.T) (*OAuthHTTP, *cimdDocServer) {
 	base, err := url.Parse("https://gram.example")
 	require.NoError(t, err)
 	service, err := NewOAuthHTTP(OAuthHTTPConfig{
-		AICatalog:      aivendorstest.NewStore(),
+		AICatalog: aivendors.NewStore(aivendors.NewSnapshot([]aivendors.Product{
+			{ID: "cimd-test", VendorKey: "cimd-test", Documents: []aivendors.Document{{URL: ds.clientID, Enabled: true}}},
+		})),
 		BaseURL:        base,
 		Cache:          &memoryCache{values: map[string]any{}},
 		Store:          platformoauth.NewInMemoryStore(),
@@ -265,6 +276,24 @@ func TestCIMDAuthorize_OversizedClientIDDeniedBeforeAnyLookup(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, response.Code)
 	require.Contains(t, response.Body.String(), `"invalid_client"`)
 	require.Zero(t, ds.requests.Load(), "an oversized client_id must not reach the document host")
+}
+
+func TestCIMDAuthorize_UnlistedClientIDDeniedBeforeAnyFetch(t *testing.T) {
+	t.Parallel()
+
+	service, ds := newTestCIMDOAuthHTTP(t)
+	// Same host as the listed document, so TLS would succeed and any fetch
+	// attempt would reach the counting catch-all route.
+	unlisted := ds.srv.URL + "/oauth/unlisted.json"
+
+	response := doCIMDAuthorize(t, service, unlisted, "http://127.0.0.1:33418/callback")
+	require.Equal(t, http.StatusBadRequest, response.Code)
+	require.Contains(t, response.Body.String(), `"invalid_client"`)
+	// The catalog is server-wide, so the page must not send the user to
+	// organization administrators who cannot change it.
+	require.Contains(t, response.Body.String(), "or its return address")
+	require.NotContains(t, response.Body.String(), "Ask your organization")
+	require.Zero(t, ds.requests.Load(), "a client_id outside the catalog must not reach the document host")
 }
 
 func TestCIMDAuthorize_DocumentClientIDMismatchRejected(t *testing.T) {

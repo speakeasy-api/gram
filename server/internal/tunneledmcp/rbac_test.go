@@ -5,12 +5,14 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
 	gen "github.com/speakeasy-api/gram/server/gen/tunneled_mcp"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/authztest"
+	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/tunneledmcp/repo"
 )
@@ -22,12 +24,13 @@ func TestListAndGetServersAllowProjectScopedMCPReadGrant(t *testing.T) {
 	authCtx := requireAuthContext(t, ctx)
 	server := seedTunneledMcpServer(t, ctx, ti.conn, *authCtx.ProjectID)
 
-	_, err := ti.service.ListServers(authztest.WithExactGrants(t, ctx), &gen.ListServersPayload{
+	unreadable, err := ti.service.ListServers(authztest.WithExactGrants(t, ctx), &gen.ListServersPayload{
 		SessionToken:     nil,
 		ApikeyToken:      nil,
 		ProjectSlugInput: nil,
 	})
-	requireOopsCode(t, err, oops.CodeForbidden)
+	require.NoError(t, err)
+	require.Empty(t, unreadable.TunneledMcpServers)
 
 	readCtx := authztest.WithExactGrants(t, ctx, projectScopedMCPGrant(authz.ScopeMCPRead, *authCtx.ProjectID))
 	listResult, err := ti.service.ListServers(readCtx, &gen.ListServersPayload{
@@ -154,4 +157,146 @@ func seedTunneledMcpServer(t *testing.T, ctx context.Context, conn *pgxpool.Pool
 	})
 	require.NoError(t, err)
 	return server
+}
+
+func TestReadOnAServerUsingTheTunnelShowsTheTunnel(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+	authCtx := requireAuthContext(t, ctx)
+	tunnel := seedTunneledMcpServer(t, ctx, ti.conn, *authCtx.ProjectID)
+	fronting := seedMcpServerUsingTunnel(t, ctx, ti.conn, *authCtx.ProjectID, tunnel.ID)
+	otherTunnel := seedTunneledMcpServer(t, ctx, ti.conn, *authCtx.ProjectID)
+
+	readCtx := authztest.WithExactGrants(t, ctx, authz.NewGrantWithSelector(authz.ScopeMCPRead, authz.Selector{
+		authz.SelectorKeyResourceKind: authz.ResourceKindMCP,
+		authz.SelectorKeyResourceID:   fronting.String(),
+		authz.SelectorKeyProjectID:    authCtx.ProjectID.String(),
+	}))
+
+	got, err := ti.service.GetServer(readCtx, &gen.GetServerPayload{
+		ID:               tunnel.ID.String(),
+		SessionToken:     nil,
+		ApikeyToken:      nil,
+		ProjectSlugInput: nil,
+	})
+	require.NoError(t, err)
+	require.Equal(t, tunnel.ID.String(), got.ID)
+
+	_, err = ti.service.ListServerConnections(readCtx, &gen.ListServerConnectionsPayload{
+		ID:               tunnel.ID.String(),
+		SessionToken:     nil,
+		ApikeyToken:      nil,
+		ProjectSlugInput: nil,
+	})
+	require.NoError(t, err)
+
+	_, err = ti.service.GetServerMetrics(readCtx, &gen.GetServerMetricsPayload{ID: tunnel.ID.String(), Window: "hour"})
+	require.NoError(t, err)
+
+	_, err = ti.service.GetServerMetrics(readCtx, &gen.GetServerMetricsPayload{ID: otherTunnel.ID.String(), Window: "hour"})
+	requireOopsCode(t, err, oops.CodeForbidden)
+
+	_, err = ti.service.GetServer(readCtx, &gen.GetServerPayload{
+		ID:               otherTunnel.ID.String(),
+		SessionToken:     nil,
+		ApikeyToken:      nil,
+		ProjectSlugInput: nil,
+	})
+	requireOopsCode(t, err, oops.CodeForbidden)
+
+	listed, err := ti.service.ListServers(readCtx, &gen.ListServersPayload{
+		SessionToken:     nil,
+		ApikeyToken:      nil,
+		ProjectSlugInput: nil,
+	})
+	require.NoError(t, err)
+	require.Len(t, listed.TunneledMcpServers, 1)
+	require.Equal(t, tunnel.ID.String(), listed.TunneledMcpServers[0].ID)
+}
+
+func seedMcpServerUsingTunnel(t *testing.T, ctx context.Context, conn *pgxpool.Pool, projectID uuid.UUID, tunnelID uuid.UUID) uuid.UUID {
+	t.Helper()
+
+	server, err := mcpserversrepo.New(conn).CreateMCPServer(ctx, mcpserversrepo.CreateMCPServerParams{
+		ID:                    uuid.New(),
+		ProjectID:             projectID,
+		Name:                  pgtype.Text{String: "tunneled server", Valid: true},
+		Slug:                  pgtype.Text{String: "tunneled-server-" + uuid.NewString(), Valid: true},
+		EnvironmentID:         uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+		UserSessionIssuerID:   uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+		RemoteMcpServerID:     uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+		TunneledMcpServerID:   uuid.NullUUID{UUID: tunnelID, Valid: true},
+		ToolsetID:             uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+		UnproxiedMcpServerID:  uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+		ToolVariationsGroupID: uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+		Visibility:            "disabled",
+		NetworkAccessMode:     pgtype.Text{String: "", Valid: false},
+	})
+	require.NoError(t, err)
+	return server.ID
+}
+
+func TestTunnelReadsHonourABlockOnAServerUsingTheTunnel(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+	authCtx := requireAuthContext(t, ctx)
+	projectID := *authCtx.ProjectID
+
+	blockedOnly := seedTunneledMcpServer(t, ctx, ti.conn, projectID)
+	blocked := seedMcpServerUsingTunnel(t, ctx, ti.conn, projectID, blockedOnly.ID)
+	shared := seedTunneledMcpServer(t, ctx, ti.conn, projectID)
+	blockedOnShared := seedMcpServerUsingTunnel(t, ctx, ti.conn, projectID, shared.ID)
+	seedMcpServerUsingTunnel(t, ctx, ti.conn, projectID, shared.ID)
+	unused := seedTunneledMcpServer(t, ctx, ti.conn, projectID)
+
+	readCtx := authztest.WithExactGrants(t, ctx,
+		projectScopedMCPGrant(authz.ScopeMCPRead, projectID),
+		authz.NewGrant(authz.ScopeMCPBlockedRead, blocked.String()),
+		authz.NewGrant(authz.ScopeMCPBlockedRead, blockedOnShared.String()),
+	)
+
+	// A block on any server in front of a tunnel refuses reading it, even when
+	// another server in front of it is readable.
+	for _, tunnel := range []repo.TunneledMcpServer{blockedOnly, shared} {
+		_, err := ti.service.GetServer(readCtx, &gen.GetServerPayload{
+			ID:               tunnel.ID.String(),
+			SessionToken:     nil,
+			ApikeyToken:      nil,
+			ProjectSlugInput: nil,
+		})
+		requireOopsCode(t, err, oops.CodeForbidden)
+
+		_, err = ti.service.ListServerConnections(readCtx, &gen.ListServerConnectionsPayload{
+			ID:               tunnel.ID.String(),
+			SessionToken:     nil,
+			ApikeyToken:      nil,
+			ProjectSlugInput: nil,
+		})
+		requireOopsCode(t, err, oops.CodeForbidden)
+	}
+
+	got, err := ti.service.GetServer(readCtx, &gen.GetServerPayload{
+		ID:               unused.ID.String(),
+		SessionToken:     nil,
+		ApikeyToken:      nil,
+		ProjectSlugInput: nil,
+	})
+	require.NoError(t, err)
+	require.Equal(t, unused.ID.String(), got.ID)
+
+	// The list applies the same rule, so it never shows a tunnel the caller
+	// cannot open.
+	listed, err := ti.service.ListServers(readCtx, &gen.ListServersPayload{
+		SessionToken:     nil,
+		ApikeyToken:      nil,
+		ProjectSlugInput: nil,
+	})
+	require.NoError(t, err)
+	ids := make([]string, 0, len(listed.TunneledMcpServers))
+	for _, server := range listed.TunneledMcpServers {
+		ids = append(ids, server.ID)
+	}
+	require.ElementsMatch(t, []string{unused.ID.String()}, ids)
 }

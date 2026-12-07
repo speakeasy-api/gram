@@ -146,23 +146,28 @@ const (
 	// SigintEventKindKey namespaces the event identity within its tenant.
 	SigintEventKindKey = attribute.Key("gram.sigint.event.kind")
 
-	RegistryEntryIDKey               = attribute.Key("gram.registry.entry.id")
-	RegistryUpdatedAtKey             = attribute.Key("gram.registry.entry.updated_at")
-	RegistryInvalidPathsKey          = attribute.Key("gram.registry.entry.invalid_paths") // JSON Pointers to the record fields that failed validation
-	RegistryEntryNameKey             = attribute.Key("gram.registry.entry.name")
-	RegistrySeedOutcomeKey           = attribute.Key("gram.registry.seed.outcome")
-	AICatalogSeedVersionKey          = attribute.Key("gram.ai_catalog.seed.version")
-	AICatalogProductsInsertedKey     = attribute.Key("gram.ai_catalog.products_inserted")
-	AICatalogDocumentsInsertedKey    = attribute.Key("gram.ai_catalog.documents_inserted")
-	AICatalogDecisionsLinkedKey      = attribute.Key("gram.ai_catalog.decisions_linked")
-	AdminOIDCSubjectKey              = attribute.Key("gram.admin.oidc_subject")
-	AuthSourceKey                    = attribute.Key("gram.auth.source")
-	AuthorizationOrganizationIDKey   = attribute.Key("gram.authorization.organization_id")
-	AuthorizationActorTypeKey        = attribute.Key("gram.authorization.actor.type")
-	AuthorizationActorIDKey          = attribute.Key("gram.authorization.actor.id")
-	AuthorizationAPIKeyIDKey         = attribute.Key("gram.authorization.api_key_id")
-	AuthorizationAuthorizerUserIDKey = attribute.Key("gram.authorization.authorizer_user_id")
-	AuthorizationOwnerUserIDKey      = attribute.Key("gram.authorization.owner_user_id")
+	RegistryEntryIDKey                = attribute.Key("gram.registry.entry.id")
+	RegistryUpdatedAtKey              = attribute.Key("gram.registry.entry.updated_at")
+	RegistryInvalidPathsKey           = attribute.Key("gram.registry.entry.invalid_paths") // JSON Pointers to the record fields that failed validation
+	RegistryEntryNameKey              = attribute.Key("gram.registry.entry.name")
+	RegistrySeedOutcomeKey            = attribute.Key("gram.registry.seed.outcome")
+	AICatalogSeedVersionKey           = attribute.Key("gram.ai_catalog.seed.version")
+	AICatalogProductsInsertedKey      = attribute.Key("gram.ai_catalog.products_inserted")
+	AICatalogDocumentsInsertedKey     = attribute.Key("gram.ai_catalog.documents_inserted")
+	AICatalogDecisionsLinkedKey       = attribute.Key("gram.ai_catalog.decisions_linked")
+	CIMDCandidateRowsScannedKey       = attribute.Key("gram.cimd.candidate_rows_scanned")
+	CIMDCandidateSightingsRecordedKey = attribute.Key("gram.cimd.candidate_sightings_recorded")
+	CIMDCandidateRowsSkippedKey       = attribute.Key("gram.cimd.candidate_rows_skipped")
+	CIMDCandidateRowsHeldKey          = attribute.Key("gram.cimd.candidate_rows_held")
+	CIMDClientCandidateIDKey          = attribute.Key("gram.cimd.candidate.id")
+	AdminOIDCSubjectKey               = attribute.Key("gram.admin.oidc_subject")
+	AuthSourceKey                     = attribute.Key("gram.auth.source")
+	AuthorizationOrganizationIDKey    = attribute.Key("gram.authorization.organization_id")
+	AuthorizationActorTypeKey         = attribute.Key("gram.authorization.actor.type")
+	AuthorizationActorIDKey           = attribute.Key("gram.authorization.actor.id")
+	AuthorizationAPIKeyIDKey          = attribute.Key("gram.authorization.api_key_id")
+	AuthorizationAuthorizerUserIDKey  = attribute.Key("gram.authorization.authorizer_user_id")
+	AuthorizationOwnerUserIDKey       = attribute.Key("gram.authorization.owner_user_id")
 
 	WideEventKey = attribute.Key("gram.wide_event")
 
@@ -174,6 +179,11 @@ const (
 	ErrorKindKey                     = attribute.Key("error.kind")
 	ExternalUserIDKey                = attribute.Key("gram.external_user.id")
 	APIKeyIDKey                      = attribute.Key("gram.api_key.id")
+	APIKeyCreatedAtKey               = attribute.Key("gram.api_key.created_at")
+	APIKeyLastAccessedAtKey          = attribute.Key("gram.api_key.last_accessed_at")
+	IdleAPIKeysRevokedKey            = attribute.Key("gram.idle_api_keys.revoked")
+	IdleAPIKeysDryRunKey             = attribute.Key("gram.idle_api_keys.dry_run")
+	IdleAPIKeysOutOfTimeKey          = attribute.Key("gram.idle_api_keys.out_of_time")
 	ContainerIDKey                   = semconv.ContainerIDKey
 	ContainerNetworkIDKey            = attribute.Key("container.network.id")
 	FilePathKey                      = semconv.FilePathKey
@@ -416,6 +426,33 @@ const (
 	// Alert on it alongside "denied_not_listed".
 	CIMDAdmissionOutcomeKey = attribute.Key("gram.cimd.admission_outcome")
 
+	// CIMDCandidateOutcomeKey is what happened to one candidate write on
+	// cimd.candidates.writes: "recorded", "capped" (the issuer is at its
+	// pending cap or no longer exists), "dropped" (too many writes in
+	// flight), or "failed".
+	CIMDCandidateOutcomeKey = attribute.Key("gram.cimd.candidate_outcome")
+
+	// DCRRegistrationOutcomeKey is the outcome of one RFC 7591 Dynamic Client
+	// Registration request, the per-outcome dimension on dynamic client
+	// registration metrics: "registered", "invalid", "malformed", "error",
+	// "rate_limited", "denied_disabled", and "denied_redirect_host".
+	DCRRegistrationOutcomeKey = attribute.Key("gram.dcr.registration_outcome")
+
+	// DCRRegistrationReasonKey is the bounded reason behind a dynamic client
+	// registration outcome other than "registered" and "rate_limited", which
+	// carry none: the malformation ("content_type", "body_too_large",
+	// "invalid_json"), the RFC 7591 error code of an invalid request
+	// ("invalid_client_metadata", "invalid_redirect_uri", or "other" for any
+	// other code), "disabled" for a refusal by admission policy,
+	// "redirect_host" for a refusal by the issuer's redirect host policy, or
+	// "internal" and "canceled" for an error.
+	DCRRegistrationReasonKey = attribute.Key("gram.dcr.registration_reason")
+
+	// DCRAdmissionModeKey is a user session issuer's stored dynamic client
+	// registration admission mode, logged when the stored value is not one
+	// the application recognizes. Operator-chosen, never attacker-influenced.
+	DCRAdmissionModeKey = attribute.Key("gram.dcr.admission_mode")
+
 	// JWKSOriginKey is the host of a remote JWK Set URL — the per-key-host
 	// dimension on jwks.fetch.* metrics. Omitted for inline key sets, which
 	// have no fetch and no origin.
@@ -575,6 +612,11 @@ const (
 	// McpSkillTargetIDKey is the id of the stored MCP surface a skill
 	// resolution served, or the nil UUID for a row-less surface.
 	McpSkillTargetIDKey = attribute.Key("gram.mcp.skill.target_id")
+	// AIToolTargetIDKey is the AI scan target id a gateway block resolved to.
+	AIToolTargetIDKey = attribute.Key("gram.ai_tool.target_id")
+	// AIToolBlockMatchKey is how a gateway block found its target: "live" for a
+	// target the catalog admits, "last_known" for a removed or disabled document.
+	AIToolBlockMatchKey = attribute.Key("gram.ai_tool.block_match")
 	// McpKillswitchSurfaceKey is the kill-switch enforcement surface a covered
 	// MCP tools/call reached: "hosted" or "private_proxy".
 	McpKillswitchSurfaceKey = attribute.Key("gram.mcp.killswitch.surface")
@@ -837,6 +879,10 @@ const (
 	OpenRouterKeyLimitKey           = attribute.Key("gram.openrouter.key.limit")
 	OpenRouterKeyPreviousLimitKey   = attribute.Key("gram.openrouter.key.previous_limit")
 	OpenRouterKeyTypeKey            = attribute.Key("gram.openrouter.key.type")
+	OpenRouterFederationIdentityKey = attribute.Key("gram.openrouter.federation.identity")
+	OpenRouterUsageAPIKey           = attribute.Key("gram.openrouter.usage.api")
+	OpenRouterUsageCredentialKey    = attribute.Key("gram.openrouter.usage.credential")
+	OpenRouterUsageDriftUSDKey      = attribute.Key("gram.openrouter.usage.drift_usd")
 	OpenRouterResponseBodyKey       = attribute.Key("gram.openrouter.response.body")
 	OpenRouterTimeToFirstChunkKey   = attribute.Key("gram.openrouter.time_to_first_chunk_ms")
 	OpenRouterUpstreamProviderKey   = attribute.Key("gram.openrouter.upstream_provider")
@@ -931,6 +977,7 @@ const (
 	PKCEMethodKey                     = attribute.Key("gram.pkce.method")
 	PKCESupportKey                    = attribute.Key("gram.pkce.support")
 	PluginSlugKey                     = attribute.Key("gram.plugin.slug")
+	PluginServerIDsKey                = attribute.Key("gram.plugin_server.ids")
 	ProductFeatureNameKey             = attribute.Key("gram.product.feature.name")
 	ProjectIDKey                      = attribute.Key("gram.project.id")
 	ProjectNameKey                    = attribute.Key("gram.project.name")
@@ -944,6 +991,16 @@ const (
 	UserSessionClientMigratedCountKey = attribute.Key("gram.user_session_client.migrated_count")
 	UserSessionIDKey                  = attribute.Key("gram.user_session.id")
 	UserSessionSubjectKindKey         = attribute.Key("gram.user_session.subject_kind")
+
+	// InboundSessionIssuerAttachmentScopeKey is the kind of owner an inbound
+	// session issuer is attached to: "project", "organization", or "global". Never the
+	// owner's id, so it is safe as a metric dimension.
+	InboundSessionIssuerAttachmentScopeKey = attribute.Key("gram.inbound_session_issuer.attachment_scope")
+
+	// InboundSessionClientRegistrationKindKey is how an inbound session client
+	// came to exist, as told by its client_id: "dcr", "cimd", "first_party", and
+	// the reserved "operator".
+	InboundSessionClientRegistrationKindKey = attribute.Key("gram.inbound_session_client.registration_kind")
 
 	// WorkloadIssuerIDKey is the workload_issuers row that vouches for a
 	// workload, never its issuer URL.
@@ -1054,6 +1111,7 @@ const (
 	HookSourceKey               = attribute.Key("gram.hook.source")
 	HookServerNameOverrideIDKey = attribute.Key("gram.hook.server_name_override_id")
 	HookHasPluginAuthKey        = attribute.Key("gram.hook.has_plugin_auth")
+	HookHasAPIKeyKey            = attribute.Key("gram.hook.has_api_key")
 	HookHostnameKey             = attribute.Key("gram.hook.hostname")
 	// The hooks ingest endpoint stamps these on the copy of a hook row it
 	// republishes into the OTel pipeline, so the row says where it came
@@ -1176,6 +1234,7 @@ const (
 	// signals the trace should render as "blocked" in dashboards.
 	HookBlockReasonKey                   = attribute.Key("gram.hook.block_reason")
 	IdentityMapEntryCountKey             = attribute.Key("gram.identity_map.entry_count")
+	OAuthCaptureHostsKey                 = attribute.Key("gram.oauth.capture_hosts")
 	TenantDimensionOrganizationCountKey  = attribute.Key("gram.tenant_dimensions.organization_count")
 	TenantDimensionProjectCountKey       = attribute.Key("gram.tenant_dimensions.project_count")
 	TenantDimensionOrphanProjectCountKey = attribute.Key("gram.tenant_dimensions.orphan_project_count")
@@ -1199,8 +1258,7 @@ const (
 	// (as fallback) the `mcp__<server>__` prefix from the tool name. Set on
 	// the PreToolUse log so the offline risk batch scanner can read the
 	// same identifier the hook saw, instead of trying to re-derive it from
-	// the stored chat_message alone. Mirrors the value written to the
-	// risk_results.match column by hook-time blocks.
+	// the stored chat_message alone.
 	MCPMatchKey = attribute.Key("gram.mcp.match")
 	// MCPServerURLKey is the MCP server URL resolved from the SessionStart
 	// inventory snapshot (HTTP/SSE servers only). Empty for stdio servers.
@@ -1400,6 +1458,8 @@ const (
 	AIIntegrationUsagePollNextAfterKey      = attribute.Key("gram.ai_integration.usage_poll.next_after")
 	AIIntegrationPollProviderRejectedKey    = attribute.Key("gram.ai_integration.poll.provider_rejected")
 	AIIntegrationPollProviderUnavailableKey = attribute.Key("gram.ai_integration.poll.provider_unavailable")
+	AIIntegrationReplacedConfigIDKey        = attribute.Key("gram.ai_integration.replaced_config_id")
+	AIIntegrationResumedSchedulesKey        = attribute.Key("gram.ai_integration.resumed_schedules")
 
 	ResilienceBreakerStateKey           = attribute.Key("gram.circuit_breaker.state")
 	ResilienceBreakerPreviousStateKey   = attribute.Key("gram.circuit_breaker.previous_state")
@@ -1809,6 +1869,8 @@ func SlogHookBlockReason(v string) slog.Attr      { return slog.String(string(Ho
 func IdentityMapEntryCount(v int) attribute.KeyValue { return IdentityMapEntryCountKey.Int(v) }
 func SlogIdentityMapEntryCount(v int) slog.Attr      { return slog.Int(string(IdentityMapEntryCountKey), v) }
 
+func SlogOAuthCaptureHosts(v []string) slog.Attr { return slog.Any(string(OAuthCaptureHostsKey), v) }
+
 func TenantDimensionOrganizationCount(v int) attribute.KeyValue {
 	return TenantDimensionOrganizationCountKey.Int(v)
 }
@@ -1835,6 +1897,9 @@ func SlogTenantDimensionOrphanProjectCount(v int) slog.Attr {
 
 func HookHasPluginAuth(v bool) attribute.KeyValue { return HookHasPluginAuthKey.Bool(v) }
 func SlogHookHasPluginAuth(v bool) slog.Attr      { return slog.Bool(string(HookHasPluginAuthKey), v) }
+
+func HookHasAPIKey(v bool) attribute.KeyValue { return HookHasAPIKeyKey.Bool(v) }
+func SlogHookHasAPIKey(v bool) slog.Attr      { return slog.Bool(string(HookHasAPIKeyKey), v) }
 
 func HookHostname(v string) attribute.KeyValue { return HookHostnameKey.String(v) }
 func SlogHookHostname(v string) slog.Attr      { return slog.String(string(HookHostnameKey), v) }
@@ -2107,6 +2172,20 @@ func SlogRequestCustomDomainName(v string) slog.Attr {
 
 func APIKeyID(v string) attribute.KeyValue { return APIKeyIDKey.String(v) }
 func SlogAPIKeyID(v string) slog.Attr      { return slog.String(string(APIKeyIDKey), v) }
+func SlogAPIKeyCreatedAt(v time.Time) slog.Attr {
+	return slog.Time(string(APIKeyCreatedAtKey), v)
+}
+
+// SlogAPIKeyLastAccessedAt records when a key was last used; a key never used
+// is recorded as the zero time.
+func SlogAPIKeyLastAccessedAt(v time.Time) slog.Attr {
+	return slog.Time(string(APIKeyLastAccessedAtKey), v)
+}
+func SlogIdleAPIKeysRevoked(v int) slog.Attr { return slog.Int(string(IdleAPIKeysRevokedKey), v) }
+func SlogIdleAPIKeysDryRun(v int) slog.Attr  { return slog.Int(string(IdleAPIKeysDryRunKey), v) }
+func SlogIdleAPIKeysOutOfTime(v bool) slog.Attr {
+	return slog.Bool(string(IdleAPIKeysOutOfTimeKey), v)
+}
 
 func Actual(v any) attribute.KeyValue { return ActualKey.String(fmt.Sprintf("%v", v)) }
 func SlogActual(v any) slog.Attr      { return slog.Any(string(ActualKey), v) }
@@ -2367,6 +2446,38 @@ func CIMDAdmissionOutcome[V ~string](v V) attribute.KeyValue {
 
 func SlogCIMDAdmissionOutcome[V ~string](v V) slog.Attr {
 	return slog.String(string(CIMDAdmissionOutcomeKey), string(v))
+}
+
+func CIMDCandidateOutcome[V ~string](v V) attribute.KeyValue {
+	return CIMDCandidateOutcomeKey.String(string(v))
+}
+
+func SlogCIMDCandidateOutcome[V ~string](v V) slog.Attr {
+	return slog.String(string(CIMDCandidateOutcomeKey), string(v))
+}
+
+func DCRRegistrationOutcome[V ~string](v V) attribute.KeyValue {
+	return DCRRegistrationOutcomeKey.String(string(v))
+}
+
+func SlogDCRRegistrationOutcome[V ~string](v V) slog.Attr {
+	return slog.String(string(DCRRegistrationOutcomeKey), string(v))
+}
+
+func DCRRegistrationReason[V ~string](v V) attribute.KeyValue {
+	return DCRRegistrationReasonKey.String(string(v))
+}
+
+func SlogDCRRegistrationReason[V ~string](v V) slog.Attr {
+	return slog.String(string(DCRRegistrationReasonKey), string(v))
+}
+
+func DCRAdmissionMode[V ~string](v V) attribute.KeyValue {
+	return DCRAdmissionModeKey.String(string(v))
+}
+
+func SlogDCRAdmissionMode[V ~string](v V) slog.Attr {
+	return slog.String(string(DCRAdmissionModeKey), string(v))
 }
 
 func JWKSOrigin(v string) attribute.KeyValue { return JWKSOriginKey.String(v) }
@@ -2747,6 +2858,12 @@ func OAuthAuthorizationEndpoint(v string) attribute.KeyValue {
 func SlogOAuthAuthorizationEndpoint(v string) slog.Attr {
 	return slog.String(string(OAuthAuthorizationEndpointKey), v)
 }
+
+func AIToolTargetID(v string) attribute.KeyValue { return AIToolTargetIDKey.String(v) }
+func SlogAIToolTargetID(v string) slog.Attr      { return slog.String(string(AIToolTargetIDKey), v) }
+
+func AIToolBlockMatch(v string) attribute.KeyValue { return AIToolBlockMatchKey.String(v) }
+func SlogAIToolBlockMatch(v string) slog.Attr      { return slog.String(string(AIToolBlockMatchKey), v) }
 
 func OAuthClientID(v string) attribute.KeyValue { return OAuthClientIDKey.String(v) }
 func SlogOAuthClientID(v string) slog.Attr      { return slog.String(string(OAuthClientIDKey), v) }
@@ -3200,6 +3317,30 @@ func SlogOpenRouterKeyLimit(v int) slog.Attr      { return slog.Int(string(OpenR
 
 func OpenRouterKeyType(v string) attribute.KeyValue { return OpenRouterKeyTypeKey.String(v) }
 func SlogOpenRouterKeyType(v string) slog.Attr      { return slog.String(string(OpenRouterKeyTypeKey), v) }
+
+func OpenRouterFederationIdentity(v string) attribute.KeyValue {
+	return OpenRouterFederationIdentityKey.String(v)
+}
+func SlogOpenRouterFederationIdentity(v string) slog.Attr {
+	return slog.String(string(OpenRouterFederationIdentityKey), v)
+}
+
+func OpenRouterUsageAPI(v string) attribute.KeyValue { return OpenRouterUsageAPIKey.String(v) }
+func SlogOpenRouterUsageAPI(v string) slog.Attr      { return slog.String(string(OpenRouterUsageAPIKey), v) }
+
+func OpenRouterUsageCredential(v string) attribute.KeyValue {
+	return OpenRouterUsageCredentialKey.String(v)
+}
+func SlogOpenRouterUsageCredential(v string) slog.Attr {
+	return slog.String(string(OpenRouterUsageCredentialKey), v)
+}
+
+func OpenRouterUsageDriftUSD(v float64) attribute.KeyValue {
+	return OpenRouterUsageDriftUSDKey.Float64(v)
+}
+func SlogOpenRouterUsageDriftUSD(v float64) slog.Attr {
+	return slog.Float64(string(OpenRouterUsageDriftUSDKey), v)
+}
 
 func OpenRouterKeyPreviousLimit(v int) attribute.KeyValue {
 	return OpenRouterKeyPreviousLimitKey.Int(v)
@@ -3698,6 +3839,22 @@ func SlogUserSessionIssuerID(v string) slog.Attr {
 	return slog.String(string(UserSessionIssuerIDKey), v)
 }
 
+func InboundSessionIssuerAttachmentScope[V ~string](v V) attribute.KeyValue {
+	return InboundSessionIssuerAttachmentScopeKey.String(string(v))
+}
+
+func SlogInboundSessionIssuerAttachmentScope[V ~string](v V) slog.Attr {
+	return slog.String(string(InboundSessionIssuerAttachmentScopeKey), string(v))
+}
+
+func InboundSessionClientRegistrationKind[V ~string](v V) attribute.KeyValue {
+	return InboundSessionClientRegistrationKindKey.String(string(v))
+}
+
+func SlogInboundSessionClientRegistrationKind[V ~string](v V) slog.Attr {
+	return slog.String(string(InboundSessionClientRegistrationKindKey), string(v))
+}
+
 func UserSessionSubjectKind(v string) attribute.KeyValue { return UserSessionSubjectKindKey.String(v) }
 func SlogUserSessionSubjectKind(v string) slog.Attr {
 	return slog.String(string(UserSessionSubjectKindKey), v)
@@ -4150,6 +4307,9 @@ func SlogToolsetID(v string) slog.Attr      { return slog.String(string(ToolsetI
 
 func PluginSlug(v string) attribute.KeyValue { return PluginSlugKey.String(v) }
 func SlogPluginSlug(v string) slog.Attr      { return slog.String(string(PluginSlugKey), v) }
+
+func PluginServerIDs(v []string) attribute.KeyValue { return PluginServerIDsKey.StringSlice(v) }
+func SlogPluginServerIDs(v []string) slog.Attr      { return slog.Any(string(PluginServerIDsKey), v) }
 
 func ToolsetSlug(v string) attribute.KeyValue { return ToolsetSlugKey.String(v) }
 func SlogToolsetSlug(v string) slog.Attr      { return slog.String(string(ToolsetSlugKey), v) }
@@ -4682,6 +4842,20 @@ func SlogAIIntegrationPollProviderUnavailable(v bool) slog.Attr {
 	return slog.Bool(string(AIIntegrationPollProviderUnavailableKey), v)
 }
 
+func AIIntegrationReplacedConfigID(v string) attribute.KeyValue {
+	return AIIntegrationReplacedConfigIDKey.String(v)
+}
+func SlogAIIntegrationReplacedConfigID(v string) slog.Attr {
+	return slog.String(string(AIIntegrationReplacedConfigIDKey), v)
+}
+
+func AIIntegrationResumedSchedules(v int64) attribute.KeyValue {
+	return AIIntegrationResumedSchedulesKey.Int64(v)
+}
+func SlogAIIntegrationResumedSchedules(v int64) slog.Attr {
+	return slog.Int64(string(AIIntegrationResumedSchedulesKey), v)
+}
+
 func AIIntegrationUsagePollNextAfter(v time.Time) attribute.KeyValue {
 	return AIIntegrationUsagePollNextAfterKey.String(v.Format(time.RFC3339))
 }
@@ -4811,4 +4985,19 @@ func SlogAICatalogDocumentsInserted(v int64) slog.Attr {
 }
 func SlogAICatalogDecisionsLinked(v int64) slog.Attr {
 	return slog.Int64(string(AICatalogDecisionsLinkedKey), v)
+}
+func SlogCIMDClientCandidateID(v string) slog.Attr {
+	return slog.String(string(CIMDClientCandidateIDKey), v)
+}
+func SlogCIMDCandidateRowsScanned(v int64) slog.Attr {
+	return slog.Int64(string(CIMDCandidateRowsScannedKey), v)
+}
+func SlogCIMDCandidateSightingsRecorded(v int64) slog.Attr {
+	return slog.Int64(string(CIMDCandidateSightingsRecordedKey), v)
+}
+func SlogCIMDCandidateRowsSkipped(v int64) slog.Attr {
+	return slog.Int64(string(CIMDCandidateRowsSkippedKey), v)
+}
+func SlogCIMDCandidateRowsHeld(v int64) slog.Attr {
+	return slog.Int64(string(CIMDCandidateRowsHeldKey), v)
 }

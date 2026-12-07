@@ -15,6 +15,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/risk/chrepo"
+	"github.com/speakeasy-api/gram/server/internal/risk/maskdisplay"
 	"github.com/speakeasy-api/gram/server/internal/risk/repo"
 	"github.com/speakeasy-api/gram/server/internal/toolref"
 )
@@ -35,6 +36,9 @@ const (
 	surfaceLegacyPresidio = "legacy_presidio"
 	surfaceNone           = "none"
 )
+
+// sourceGitleaks is the risk_findings.source value of Gitleaks findings.
+const sourceGitleaks = "gitleaks"
 
 // maxUnmaskAssetReadSize caps content-part asset reads for reveal. Batch
 // analysis scans only a 50 KiB prefix, so finding offsets always fall inside it.
@@ -258,6 +262,33 @@ func sliceCandidate(text string, start, end int32) ([]byte, bool) {
 	return []byte(text)[start:end], true
 }
 
+// legacyGitleaksScanSurfaceCandidate covers Gitleaks rows on tool-call
+// messages that were stamped "content" while their offsets index the composed
+// scan surface (content plus tool arguments). Only Gitleaks scanned that
+// composed text, so other sources never get this slice.
+func legacyGitleaksScanSurfaceCandidate(row *chrepo.RiskFindingUnmaskRow, anchor RevealAnchor) ([]byte, bool) {
+	if row.Source != sourceGitleaks || !anchor.isToolRequest {
+		return nil, false
+	}
+	cand, ok := sliceCandidate(anchor.scanSurfaceText(), row.StartPos, row.EndPos)
+	if !ok || !gitleaksDisplayMatches(row, cand) {
+		return nil, false
+	}
+	return cand, true
+}
+
+// gitleaksDisplayMatches reports whether a reconstructed Gitleaks candidate
+// reproduces the row's ingest-time display string. A tool-call message can be
+// edited in place, so a slice that passes the offset and length checks may
+// still be replacement text; the stored display rejects it. Rows from other
+// sources, and rows with no stored display, are not checked.
+func gitleaksDisplayMatches(row *chrepo.RiskFindingUnmaskRow, cand []byte) bool {
+	if row.Source != sourceGitleaks || row.MatchRedacted == "" {
+		return true
+	}
+	return maskdisplay.Display(row.Source, row.RuleID, string(cand)) == row.MatchRedacted
+}
+
 // Candidates assembles the ordered reconstruction candidates for a finding
 // per its surface metadata. Every candidate still has to pass the
 // match-length gate (MatchingReconstruction) before it is used.
@@ -267,7 +298,18 @@ func (m *RevealMatcher) Candidates(ctx context.Context, chatID uuid.UUID, row *c
 		if !anchor.contentOK {
 			return nil
 		}
+		// The composed scan surface starts with the prose, so offsets that fit
+		// the prose give the same bytes there: the tool arguments are only
+		// rebuilt for offsets past it. Prose candidates on Gitleaks tool
+		// requests are checked against the stored display, because an edit
+		// can make prose cover an old argument span.
 		if cand, ok := sliceCandidate(anchor.content, row.StartPos, row.EndPos); ok {
+			if anchor.isToolRequest && !gitleaksDisplayMatches(row, cand) {
+				return nil
+			}
+			return [][]byte{cand}
+		}
+		if cand, ok := legacyGitleaksScanSurfaceCandidate(row, anchor); ok {
 			return [][]byte{cand}
 		}
 		return nil
@@ -276,7 +318,7 @@ func (m *RevealMatcher) Candidates(ctx context.Context, chatID uuid.UUID, row *c
 		if !anchor.contentOK {
 			return nil
 		}
-		if cand, ok := sliceCandidate(anchor.scanSurfaceText(), row.StartPos, row.EndPos); ok {
+		if cand, ok := sliceCandidate(anchor.scanSurfaceText(), row.StartPos, row.EndPos); ok && gitleaksDisplayMatches(row, cand) {
 			return [][]byte{cand}
 		}
 		return nil

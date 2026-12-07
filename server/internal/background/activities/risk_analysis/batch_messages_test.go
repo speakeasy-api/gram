@@ -270,6 +270,74 @@ func TestPublishPresidioScanRequestsCarriesMeterReading(t *testing.T) {
 	require.Equal(t, request.GetChatMessageId(), envelope.GetAttributes()[metering.AttributeChatMessageID])
 }
 
+func TestPublishGitleaksScanRequestsStampsFindingSurface(t *testing.T) {
+	t.Parallel()
+
+	analyzer := &AnalyzeBatch{
+		logger:             testenv.NewLogger(t),
+		tracer:             nil,
+		metrics:            nil,
+		db:                 nil,
+		assetStorage:       nil,
+		stokenCodec:        stokens.NewCodec(),
+		flags:              nil,
+		presidioPub:        nil,
+		gitleaksPub:        nil,
+		promptInjectionPub: nil,
+		promptPolicyPub:    nil,
+		customRulesPub:     nil,
+		llmPub:             nil,
+		toolCallPub:        nil,
+		accountIdentityPub: nil,
+		llmAnalyzerEnabled: false,
+		celEng:             nil,
+		recommended:        RecommendedSet{},
+	}
+	chatID := uuid.MustParse("00000000-0000-0000-0000-000000000601")
+	messages := []batchMessage{msg(message.User), toolReq("Bash"), msg(message.User), msg(message.Assistant)}
+	for i := range messages {
+		messages[i].ID = uuid.MustParse(fmt.Sprintf("00000000-0000-0000-0000-%012d", i+1))
+		messages[i].ChatID = chatID
+	}
+	args := AnalyzeBatchArgs{
+		ProjectID:              uuid.MustParse("00000000-0000-0000-0000-000000000602"),
+		OrganizationID:         "org",
+		RiskPolicyID:           uuid.MustParse("00000000-0000-0000-0000-000000000603"),
+		PolicyVersion:          4,
+		MessageIDs:             nil,
+		ContentPartIDs:         nil,
+		Sources:                nil,
+		PresidioEntities:       nil,
+		PresidioScoreThreshold: 0,
+		CustomRuleIds:          nil,
+		ApprovedEmailDomains:   nil,
+		DetectionScopes:        nil,
+	}
+	gitleaksPublisher := gcp.NewMockPublisher[*riskv1.GitleaksAnalysis]()
+	var requests []*riskv1.GitleaksAnalysis
+	gitleaksPublisher.On("Publish", mock.Anything, mock.Anything).
+		Return(gcp.NewSuccessPublishResult()).
+		Run(func(call mock.Arguments) {
+			request, ok := call.Get(1).(*riskv1.GitleaksAnalysis)
+			require.True(t, ok)
+			requests = append(requests, request)
+		})
+	analyzer.gitleaksPub = gitleaksPublisher
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestActivityEnvironment()
+	publish := func(ctx context.Context) error {
+		return analyzer.publishGitleaksScanRequests(ctx, args, messages[:2])
+	}
+	env.RegisterActivity(publish)
+	_, err := env.ExecuteActivity(publish)
+	require.NoError(t, err)
+	require.Len(t, requests, 2)
+	require.Equal(t, messages[0].scanSurface(), requests[0].GetContent())
+	require.Equal(t, "content", requests[0].GetFindingSurface())
+	require.Equal(t, messages[1].scanSurface(), requests[1].GetContent())
+	require.Equal(t, "scan_surface", requests[1].GetFindingSurface())
+}
+
 func TestBatchJudgeParentlessPartHasNoLiveHistory(t *testing.T) {
 	t.Parallel()
 	var msg batchMessage

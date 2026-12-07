@@ -408,7 +408,6 @@ type ShowSlackGuideArgs = {
   bot_events?: string[];
   webhook_url?: string;
 };
-type ListIntegrationsArgs = { keywords?: string[] };
 type ReadDocsArgs = { slug: string };
 type FinishArgs = { message?: string };
 type ProposeNameArgs = {
@@ -2011,40 +2010,6 @@ export function buildAssistantTools(
     "show_slack_app_guide",
   );
 
-  const list_integrations = defineFrontendTool<
-    ListIntegrationsArgs,
-    ToolResult
-  >(
-    {
-      description:
-        "List Speakeasy integrations (packaged toolsets) the user can install. Returns name, summary, keywords, and tool names. Use this to discover what an assistant could do.",
-      parameters: z.object({
-        keywords: z.array(z.string()).optional(),
-      }),
-      execute: async (args) => {
-        const { keywords } = args as ListIntegrationsArgs;
-        try {
-          const res = await sdk.integrations.list({ keywords });
-          const items = res.integrations ?? [];
-          return okResult({
-            integrations: items.map((i) => ({
-              name: i.packageName,
-              title: i.packageTitle,
-              summary: i.packageSummary,
-              keywords: i.packageKeywords,
-              tool_names: i.toolNames,
-            })),
-          });
-        } catch (e) {
-          return errResult(
-            e instanceof Error ? e.message : "list integrations failed",
-          );
-        }
-      },
-    },
-    "list_integrations",
-  );
-
   const list_docs = defineFrontendTool<Record<string, never>, ToolResult>(
     {
       description:
@@ -2705,7 +2670,6 @@ export function buildAssistantTools(
     show_slack_app_guide,
     propose_slack_setup,
     choose_slack_reply_mode,
-    list_integrations,
     list_docs,
     read_docs,
     finish_onboarding,
@@ -2746,7 +2710,6 @@ export type OnboardingToolName =
   | "show_slack_app_guide"
   | "propose_slack_setup"
   | "choose_slack_reply_mode"
-  | "list_integrations"
   | "list_docs"
   | "read_docs"
   | "finish_onboarding";
@@ -2776,7 +2739,6 @@ const ASSISTANT_READ_TOOLS = new Set<OnboardingToolName>([
   "list_triggers",
   "show_webhook_url",
   "show_slack_app_guide",
-  "list_integrations",
   "list_docs",
   "read_docs",
   "finish_onboarding",

@@ -77,7 +77,7 @@ func NewUpsertGlobalEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) go
 			sc := security.APIKeyScheme{
 				Name:           "apikey",
 				Scopes:         []string{"consumer", "producer", "chat", "hooks", "agent", "agent_user"},
-				RequiredScopes: []string{},
+				RequiredScopes: []string{"producer"},
 			}
 			var key string
 			if p.ApikeyToken != nil {
@@ -88,7 +88,7 @@ func NewUpsertGlobalEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) go
 				sc := security.APIKeyScheme{
 					Name:           "project_slug",
 					Scopes:         []string{},
-					RequiredScopes: []string{},
+					RequiredScopes: []string{"producer"},
 				}
 				var key string
 				if p.ProjectSlugInput != nil {
@@ -136,7 +136,7 @@ func NewDeleteGlobalEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) go
 			sc := security.APIKeyScheme{
 				Name:           "apikey",
 				Scopes:         []string{"consumer", "producer", "chat", "hooks", "agent", "agent_user"},
-				RequiredScopes: []string{},
+				RequiredScopes: []string{"producer"},
 			}
 			var key string
 			if p.ApikeyToken != nil {
@@ -147,7 +147,7 @@ func NewDeleteGlobalEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) go
 				sc := security.APIKeyScheme{
 					Name:           "project_slug",
 					Scopes:         []string{},
-					RequiredScopes: []string{},
+					RequiredScopes: []string{"producer"},
 				}
 				var key string
 				if p.ProjectSlugInput != nil {
@@ -195,7 +195,7 @@ func NewListGlobalEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.
 			sc := security.APIKeyScheme{
 				Name:           "apikey",
 				Scopes:         []string{"consumer", "producer", "chat", "hooks", "agent", "agent_user"},
-				RequiredScopes: []string{},
+				RequiredScopes: []string{"producer"},
 			}
 			var key string
 			if p.ApikeyToken != nil {
@@ -206,7 +206,7 @@ func NewListGlobalEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.
 				sc := security.APIKeyScheme{
 					Name:           "project_slug",
 					Scopes:         []string{},
-					RequiredScopes: []string{},
+					RequiredScopes: []string{"producer"},
 				}
 				var key string
 				if p.ProjectSlugInput != nil {
@@ -254,7 +254,7 @@ func NewListGroupsEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.
 			sc := security.APIKeyScheme{
 				Name:           "apikey",
 				Scopes:         []string{"consumer", "producer", "chat", "hooks", "agent", "agent_user"},
-				RequiredScopes: []string{},
+				RequiredScopes: []string{"producer"},
 			}
 			var key string
 			if p.ApikeyToken != nil {
@@ -265,7 +265,7 @@ func NewListGroupsEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.
 				sc := security.APIKeyScheme{
 					Name:           "project_slug",
 					Scopes:         []string{},
-					RequiredScopes: []string{},
+					RequiredScopes: []string{"producer"},
 				}
 				var key string
 				if p.ProjectSlugInput != nil {
@@ -313,7 +313,7 @@ func NewCreateGlobalEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) go
 			sc := security.APIKeyScheme{
 				Name:           "apikey",
 				Scopes:         []string{"consumer", "producer", "chat", "hooks", "agent", "agent_user"},
-				RequiredScopes: []string{},
+				RequiredScopes: []string{"producer"},
 			}
 			var key string
 			if p.ApikeyToken != nil {
@@ -324,7 +324,7 @@ func NewCreateGlobalEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) go
 				sc := security.APIKeyScheme{
 					Name:           "project_slug",
 					Scopes:         []string{},
-					RequiredScopes: []string{},
+					RequiredScopes: []string{"producer"},
 				}
 				var key string
 				if p.ProjectSlugInput != nil {

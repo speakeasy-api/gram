@@ -289,6 +289,19 @@ type Service interface {
 	SaveRegistryEntry(context.Context, *SaveRegistryEntryPayload) (res *AdminRegistryEntry, err error)
 	// Staff-only registry administration.
 	SetRegistryEntryPublished(context.Context, *SetRegistryEntryPublishedPayload) (res *AdminRegistryEntry, err error)
+	// Staff-only: list products in the AI client catalog.
+	ListAIProducts(context.Context, *ListAIProductsPayload) (res *ListAIProductsResult, err error)
+	// Staff-only: get one product in the AI client catalog, deleted or not.
+	GetAIProduct(context.Context, *GetAIProductPayload) (res *AdminAIProduct, err error)
+	// Staff-only: list CIMD clients no catalog document covers. Pending clients
+	// come widest reach first; decided ones most recently decided first.
+	ListCIMDClientCandidates(context.Context, *ListCIMDClientCandidatesPayload) (res *ListCIMDClientCandidatesResult, err error)
+	// Staff-only: get one CIMD client candidate with the issuers that saw it.
+	GetCIMDClientCandidate(context.Context, *GetCIMDClientCandidatePayload) (res *AdminCIMDClientCandidateDetail, err error)
+	// Staff-only: dismiss a pending candidate or mark it customer-specific. A
+	// decision is final; a different or second staff decision is a conflict, while
+	// the same staff member repeating their own decision gets it back.
+	DecideCIMDClientCandidate(context.Context, *DecideCIMDClientCandidatePayload) (res *AdminCIMDClientCandidateDetail, err error)
 	// Read the onboarding steps the code defines, mirrored into the database, with
 	// their groups, methods and prerequisites.
 	ListOnboardingSteps(context.Context, *ListOnboardingStepsPayload) (res *AdminOnboardingStepList, err error)
@@ -409,6 +422,16 @@ type Service interface {
 	// runners do not change. Safe to run again; an interrupted run continues where
 	// it stopped. Refused while another run of it is in progress.
 	RunRunnerKeyOrganizationBackfill(context.Context, *RunRunnerKeyOrganizationBackfillPayload) (res *AdminRunnerKeyOrganizationBackfill, err error)
+	// Previews the risk results plaintext cleanup: counts what is left to clean
+	// across the whole table. Writes nothing.
+	GetRiskResultsPlaintextCleanup(context.Context, *GetRiskResultsPlaintextCleanupPayload) (res *AdminRiskResultsPlaintextCleanup, err error)
+	// Applies the risk results plaintext cleanup to every organization for a
+	// bounded time: clears match and spans and rewrites affected descriptions,
+	// walking risk_results in id order one page per statement. Each page commits
+	// on its own. Call again with the returned next_after_id until it is absent.
+	// There is no undo. Safe to run again. Refused while another call of it is in
+	// progress.
+	RunRiskResultsPlaintextCleanup(context.Context, *RunRiskResultsPlaintextCleanupPayload) (res *AdminRiskResultsPlaintextCleanupRun, err error)
 	// Returns what redeploying a project would act on, for review before
 	// redeployProject.
 	GetProjectRedeployPreview(context.Context, *GetProjectRedeployPreviewPayload) (res *AdminProjectRedeployPreview, err error)
@@ -551,6 +574,18 @@ type Service interface {
 	// spent the minimum time in dual_write, the confirmation matches, and the
 	// acknowledged unreadable count matches the count when finalize runs.
 	FinalizeOrganizationEncryption(context.Context, *FinalizeOrganizationEncryptionPayload) (res *AdminOrganizationEncryptionFinalizeResult, err error)
+	// Lists plugin repositories across organizations for verified staff and
+	// reports whether each is bound to a trusted GitHub repository ID.
+	ListPluginRepositoryMigrations(context.Context, *ListPluginRepositoryMigrationsPayload) (res *AdminPluginRepositoryMigrationList, err error)
+	// Verifies repository bindings and, unless dry_run is true, records them for
+	// the specified projects. An entry with replace_repository_id retires the
+	// project's current binding and records the verified repository in its place.
+	ApplyPluginRepositoryMigrations(context.Context, *ApplyPluginRepositoryMigrationsPayload) (res *AdminPluginRepositoryMigrationApplyResult, err error)
+	// Provisions a new private repository for one project as a separate recovery
+	// operation. Without replace_repository_id the project must be unbound; with
+	// it, the current binding is retired and replaced. Requires the organization
+	// to be cleared for the current hooks version.
+	ReprovisionPluginRepository(context.Context, *ReprovisionPluginRepositoryPayload) (res *AdminPluginRepositoryReprovisionResult, err error)
 }
 
 // Auther defines the authorization functions to be implemented by the service.
@@ -573,7 +608,73 @@ const ServiceName = "admin"
 // MethodNames lists the service method names as defined in the design. These
 // are the same values that are set in the endpoint request contexts under the
 // MethodKey key.
-var MethodNames = [146]string{"login", "callback", "logout", "getSession", "getOrganizationFeatures", "setOrganizationFeature", "getOrganizationChatAnalysisSettings", "setOrganizationChatAnalysisSettings", "triggerOrganizationChatAnalysis", "openOrganizationInDashboard", "getProject", "updateOrganization", "bulkUpdateAccountType", "disableOrganization", "enableOrganization", "resolveOrganizations", "bulkDisableOrganizations", "getOrganization", "listOrganizationMembers", "listOrganizationProjects", "listProjectMcpServers", "listOrganizationActivity", "listUsers", "listUserOrganizations", "listOrganizations", "extendTrial", "createOrganization", "rearmTrial", "getOrganizationStats", "repairInferenceKey", "getInferenceKeys", "setInferenceKeyMonthlyLimit", "getInferenceSpendHistory", "getPaygBillingSummary", "getStripeCustomer", "setStripeCustomer", "setAdoptionDashboardUrl", "getStripeSubscription", "cancelStripeSubscription", "resumeStripeSubscription", "markEnterpriseTrialConverted", "createGlobalIssuer", "getGlobalIssuerDuplicatePreflight", "listGlobalIssuers", "getGlobalIssuer", "updateGlobalIssuer", "deleteGlobalIssuer", "fetchGlobalIssuerMetadata", "refreshGlobalIssuerMetadata", "listGlobalIssuerConvergenceCandidates", "getGlobalIssuerMigratePreflight", "migrateToGlobalIssuer", "uploadPlatformImage", "serveImage", "startTrial", "changeTrialEndDate", "getMeterUsage", "getSpendBreakdown", "getSupportMatrix", "updateSupportMatrix", "getSupportCoverage", "describeMcpServerHealth", "setMcpServerScopePin", "getMcpServerToolCalls", "getHookClients", "getOrganizationHookFleet", "listRegistryPromotionCandidates", "getRegistryPromotionCandidate", "promoteRegistryCandidate", "curateRegistryPromotionCandidate", "retryRegistryPromotionDocs", "getRegistryOktaCandidates", "listRegistryOktaUnmapped", "listRegistryEntries", "getRegistryEntry", "createRegistryEntry", "saveRegistryEntry", "setRegistryEntryPublished", "listOnboardingSteps", "getOnboardingStackOptions", "getOrganizationOnboardingStack", "setOrganizationOnboardingStack", "listOnboardingUseCases", "createOnboardingUseCase", "updateOnboardingUseCase", "deleteOnboardingUseCase", "listOnboardingPlaybooks", "createOnboardingPlaybook", "updateOnboardingPlaybook", "deleteOnboardingPlaybook", "cloneOnboardingPlaybook", "getOrganizationOnboardingPlaybook", "assignOrganizationOnboardingPlaybook", "listSignupOffers", "createSignupOffer", "updateSignupOffer", "getSelfServeStatus", "setSelfServeDisabled", "listPlatformMcpFeedback", "getStripeSubscriptionCandidate", "setStripeSubscription", "listCustomerUsage", "listUpstreamOAuthMigrationOrganizations", "getUpstreamOAuthMigrationStatus", "runUpstreamOAuthMigration", "enableUpstreamAuthEnforcement", "disableUpstreamAuthEnforcement", "backfillMcpAuthGrants", "backfillMcpConnectGrants", "getSecretBackfills", "runMarketplaceTokenBackfill", "runRunnerKeyOrganizationBackfill", "getProjectRedeployPreview", "redeployProject", "listCustomDomains", "listPlatformExternalCredentials", "getGcpIamPlatformCredential", "createGcpIamPlatformCredential", "updateGcpIamPlatformCredential", "verifyGcpIamPlatformCredential", "deleteGcpIamPlatformCredential", "getMemoryEvalOptions", "listMemoryEvalRuns", "getMemoryEvalRun", "startMemoryEvalRun", "listAssistantOrganizations", "repairOrganizationAssistantAgentNames", "backfillOrganizationAssistantBuiltinGrants", "migrateOrganizationAssistantSlack", "listOrganizationAssistants", "migrateOrganizationAssistantIdentities", "migrateOrganizationAssistantsToKit", "getHooksRollout", "getHooksReleaseProgress", "setHooksRolloutDefault", "getOrganizationHooksRollout", "setOrganizationHooksRollout", "clearOrganizationHooksRollout", "listTailscaleOAuthMigration", "runTailscaleOAuthMigrationStep", "getOrganizationEncryption", "listOrganizationEncryptionTransitions", "enrollOrganizationEncryption", "rollbackOrganizationEncryption", "runOrganizationEncryption", "finalizeOrganizationEncryption"}
+var MethodNames = [156]string{"login", "callback", "logout", "getSession", "getOrganizationFeatures", "setOrganizationFeature", "getOrganizationChatAnalysisSettings", "setOrganizationChatAnalysisSettings", "triggerOrganizationChatAnalysis", "openOrganizationInDashboard", "getProject", "updateOrganization", "bulkUpdateAccountType", "disableOrganization", "enableOrganization", "resolveOrganizations", "bulkDisableOrganizations", "getOrganization", "listOrganizationMembers", "listOrganizationProjects", "listProjectMcpServers", "listOrganizationActivity", "listUsers", "listUserOrganizations", "listOrganizations", "extendTrial", "createOrganization", "rearmTrial", "getOrganizationStats", "repairInferenceKey", "getInferenceKeys", "setInferenceKeyMonthlyLimit", "getInferenceSpendHistory", "getPaygBillingSummary", "getStripeCustomer", "setStripeCustomer", "setAdoptionDashboardUrl", "getStripeSubscription", "cancelStripeSubscription", "resumeStripeSubscription", "markEnterpriseTrialConverted", "createGlobalIssuer", "getGlobalIssuerDuplicatePreflight", "listGlobalIssuers", "getGlobalIssuer", "updateGlobalIssuer", "deleteGlobalIssuer", "fetchGlobalIssuerMetadata", "refreshGlobalIssuerMetadata", "listGlobalIssuerConvergenceCandidates", "getGlobalIssuerMigratePreflight", "migrateToGlobalIssuer", "uploadPlatformImage", "serveImage", "startTrial", "changeTrialEndDate", "getMeterUsage", "getSpendBreakdown", "getSupportMatrix", "updateSupportMatrix", "getSupportCoverage", "describeMcpServerHealth", "setMcpServerScopePin", "getMcpServerToolCalls", "getHookClients", "getOrganizationHookFleet", "listRegistryPromotionCandidates", "getRegistryPromotionCandidate", "promoteRegistryCandidate", "curateRegistryPromotionCandidate", "retryRegistryPromotionDocs", "getRegistryOktaCandidates", "listRegistryOktaUnmapped", "listRegistryEntries", "getRegistryEntry", "createRegistryEntry", "saveRegistryEntry", "setRegistryEntryPublished", "listAIProducts", "getAIProduct", "listCIMDClientCandidates", "getCIMDClientCandidate", "decideCIMDClientCandidate", "listOnboardingSteps", "getOnboardingStackOptions", "getOrganizationOnboardingStack", "setOrganizationOnboardingStack", "listOnboardingUseCases", "createOnboardingUseCase", "updateOnboardingUseCase", "deleteOnboardingUseCase", "listOnboardingPlaybooks", "createOnboardingPlaybook", "updateOnboardingPlaybook", "deleteOnboardingPlaybook", "cloneOnboardingPlaybook", "getOrganizationOnboardingPlaybook", "assignOrganizationOnboardingPlaybook", "listSignupOffers", "createSignupOffer", "updateSignupOffer", "getSelfServeStatus", "setSelfServeDisabled", "listPlatformMcpFeedback", "getStripeSubscriptionCandidate", "setStripeSubscription", "listCustomerUsage", "listUpstreamOAuthMigrationOrganizations", "getUpstreamOAuthMigrationStatus", "runUpstreamOAuthMigration", "enableUpstreamAuthEnforcement", "disableUpstreamAuthEnforcement", "backfillMcpAuthGrants", "backfillMcpConnectGrants", "getSecretBackfills", "runMarketplaceTokenBackfill", "runRunnerKeyOrganizationBackfill", "getRiskResultsPlaintextCleanup", "runRiskResultsPlaintextCleanup", "getProjectRedeployPreview", "redeployProject", "listCustomDomains", "listPlatformExternalCredentials", "getGcpIamPlatformCredential", "createGcpIamPlatformCredential", "updateGcpIamPlatformCredential", "verifyGcpIamPlatformCredential", "deleteGcpIamPlatformCredential", "getMemoryEvalOptions", "listMemoryEvalRuns", "getMemoryEvalRun", "startMemoryEvalRun", "listAssistantOrganizations", "repairOrganizationAssistantAgentNames", "backfillOrganizationAssistantBuiltinGrants", "migrateOrganizationAssistantSlack", "listOrganizationAssistants", "migrateOrganizationAssistantIdentities", "migrateOrganizationAssistantsToKit", "getHooksRollout", "getHooksReleaseProgress", "setHooksRolloutDefault", "getOrganizationHooksRollout", "setOrganizationHooksRollout", "clearOrganizationHooksRollout", "listTailscaleOAuthMigration", "runTailscaleOAuthMigrationStep", "getOrganizationEncryption", "listOrganizationEncryptionTransitions", "enrollOrganizationEncryption", "rollbackOrganizationEncryption", "runOrganizationEncryption", "finalizeOrganizationEncryption", "listPluginRepositoryMigrations", "applyPluginRepositoryMigrations", "reprovisionPluginRepository"}
+
+// AdminAIProduct is the result type of the admin service getAIProduct method.
+type AdminAIProduct struct {
+	ID          string
+	DisplayName string
+	Category    *string
+	VendorKey   string
+	// macOS bundle identifiers.
+	BundleIds []string
+	// Command names resolved on the device PATH.
+	Binaries []string
+	// Directories whose existence marks the product installed.
+	ConfigDirs []string
+	// Process names checked for the running signal.
+	ProcessNames []string
+	// Info.plist key read for the version. Absent means CFBundleShortVersionString.
+	VersionPlistKey *string
+	// Names the product reports at MCP initialize. Self-reported, attribution only.
+	ClientInfoNames []string
+	CreatedBy       *string
+	UpdatedBy       *string
+	Deleted         bool
+	CreatedAt       string
+	UpdatedAt       string
+	// How many organizations block the product. A count only, never which ones.
+	BlockedOrganizationCount int
+	// Every document, deleted ones included.
+	Documents []*AdminAIProductDocument
+}
+
+// One Client ID Metadata Document a catalog product publishes.
+type AdminAIProductDocument struct {
+	ID string
+	// The client_id, or a pattern where * stands for one path segment.
+	URL         string
+	DisplayName string
+	Enabled     bool
+	IsPattern   bool
+	// When the live document was last checked. Absent if never.
+	VerifiedAt *string
+	// Reason code from the last check. Absent when it passed or never ran.
+	VerificationError *string
+	// Staff subject who created the row. Absent for seeded rows.
+	CreatedBy *string
+	// Staff subject who last changed the row. Absent for seeded rows.
+	UpdatedBy *string
+	Deleted   bool
+	CreatedAt string
+	UpdatedAt string
+}
+
+// One product in the AI client catalog, as the catalog list shows it.
+type AdminAIProductSummary struct {
+	// Stable product identifier, e.g. claude-code.
+	ID          string
+	DisplayName string
+	// harness, assistant or local_model. Absent for a product known only as an
+	// OAuth client.
+	Category *string
+	// Groups the products a vendor ships.
+	VendorKey string
+	// Documents not deleted, enabled or not.
+	DocumentCount int
+	Deleted       bool
+	UpdatedAt     string
+}
 
 type AdminAssistantAgentNameRepairResult struct {
 	AssistantID string
@@ -834,6 +935,63 @@ type AdminBulkUpdateAccountTypeResult struct {
 	// request order. Nothing was written for these.
 	MissingIds []string
 }
+
+// A CIMD client that sign-in admitted although no catalog document covers it,
+// as the review queue lists it.
+type AdminCIMDClientCandidate struct {
+	ID string
+	// The client_id the client presented.
+	URL string
+	// client_name from the fetched document. Absent when the document had none.
+	ClientName *string
+	// A candidate's review state.
+	Status      string
+	FirstSeenAt string
+	LastSeenAt  string
+	// When staff decided. Absent while pending.
+	ReviewedAt *string
+	// Distinct issuers that saw the client and still exist.
+	IssuerCount int
+	// Distinct organizations whose issuers saw the client and still exist.
+	OrganizationCount int
+	// Whether a platform-wide issuer, one with no organization, saw the client and
+	// still exists.
+	PlatformWide bool
+}
+
+// A decision staff can record from the review queue.
+type AdminCIMDClientCandidateDecision string
+
+// AdminCIMDClientCandidateDetail is the result type of the admin service
+// getCIMDClientCandidate method.
+type AdminCIMDClientCandidateDetail struct {
+	Candidate *AdminCIMDClientCandidate
+	// Staff note recorded with the decision.
+	Reason *string
+	// Staff subject who decided. Absent while pending.
+	ReviewedBy *string
+	// Catalog document created on approval.
+	DocumentID *string
+	// Most recent first.
+	Sightings []*AdminCIMDClientCandidateSighting
+	// Whether more issuers saw the client than the list returns.
+	SightingsTruncated bool
+}
+
+// One issuer that saw a candidate.
+type AdminCIMDClientCandidateSighting struct {
+	UserSessionIssuerID string
+	IssuerSlug          string
+	IssuerDeleted       bool
+	// Absent for a platform-wide issuer.
+	OrganizationID   *string
+	OrganizationName *string
+	OrganizationSlug *string
+	LastSeenAt       string
+}
+
+// A candidate's review state.
+type AdminCIMDClientCandidateStatus string
 
 // AdminChatAnalysisSettings is the result type of the admin service
 // getOrganizationChatAnalysisSettings method.
@@ -1586,6 +1744,12 @@ type AdminMcpServerHealthUserSessionIssuer struct {
 	AttachmentScope string
 	// The stored CIMD admission mode. Absent when unset, which admits as open.
 	ClientIDMetadataAdmissionMode *string
+	// The effective Dynamic Client Registration admission mode. enabled when
+	// unset, and when the stored value is unrecognized.
+	DynamicClientRegistrationAdmissionMode string
+	// Whether the stored Dynamic Client Registration admission mode is a value
+	// Speakeasy does not recognize. Registration then stays enabled.
+	DynamicClientRegistrationAdmissionModeUnrecognized bool
 	// Whether the issuer announces the authentication host as its origin.
 	UseAuthenticationHost bool
 	// Which OAuth authorization server the issuer's MCP servers point clients to:
@@ -2294,6 +2458,77 @@ type AdminPlatformMCPFeedback struct {
 	ExpiresAt string
 }
 
+type AdminPluginRepositoryMigration struct {
+	// Project ID.
+	ProjectID string
+	// Organization that owns the project.
+	OrganizationID string
+	// Project display name.
+	ProjectName string
+	// Project slug.
+	ProjectSlug string
+	// Stored GitHub repository owner.
+	RepoOwner string
+	// Stored GitHub repository name.
+	RepoName string
+	// Whether the project has a trusted repository ID binding.
+	Bound bool
+	// The bound GitHub repository ID as a decimal string. Absent when the project
+	// is unbound.
+	RepositoryID *string
+}
+
+// AdminPluginRepositoryMigrationApplyResult is the result type of the admin
+// service applyPluginRepositoryMigrations method.
+type AdminPluginRepositoryMigrationApplyResult struct {
+	// Outcome for each entry, in request order.
+	Items []*AdminPluginRepositoryMigrationOutcome
+}
+
+type AdminPluginRepositoryMigrationEntry struct {
+	// Project ID.
+	ProjectID string
+	// The historically verified GitHub repository ID as a decimal string.
+	RepositoryID string
+	// Reference to trusted historical evidence that identifies this repository for
+	// the project.
+	Evidence string
+	// Replace an existing binding. Set to the repository ID the project is
+	// currently bound to; the entry is refused unless it matches. Omit to bind an
+	// unbound project.
+	ReplaceRepositoryID *string
+	// Current name of the repository to verify, under the configured owner. Only
+	// allowed with replace_repository_id; defaults to the recorded name.
+	RepositoryName *string
+}
+
+// AdminPluginRepositoryMigrationList is the result type of the admin service
+// listPluginRepositoryMigrations method.
+type AdminPluginRepositoryMigrationList struct {
+	// Projects with a plugin repository, ordered by project ID.
+	Items []*AdminPluginRepositoryMigration
+	// Pass as after for the next page; absent on the last page.
+	NextCursor *string
+}
+
+type AdminPluginRepositoryMigrationOutcome struct {
+	// Project ID.
+	ProjectID string
+	// Outcome of verifying or applying the binding.
+	Status string
+	// Details of the outcome.
+	Message string
+}
+
+// AdminPluginRepositoryReprovisionResult is the result type of the admin
+// service reprovisionPluginRepository method.
+type AdminPluginRepositoryReprovisionResult struct {
+	// Reprovisioning outcome.
+	Status string
+	// Details of the outcome.
+	Message string
+}
+
 // Project summary surfaced to admin operators.
 type AdminProject struct {
 	// The ID of the project
@@ -2563,6 +2798,31 @@ type AdminResolvedOrganization struct {
 	Whitelisted bool
 	// When the organization was disabled. Absent while it is active.
 	DisabledAt *string
+}
+
+// AdminRiskResultsPlaintextCleanup is the result type of the admin service
+// getRiskResultsPlaintextCleanup method.
+type AdminRiskResultsPlaintextCleanup struct {
+	// Findings that still have a match or spans value.
+	Plaintext int64
+	// Shadow MCP findings whose description still names a URL or command, or ends
+	// in a URL-valued server label.
+	ShadowMcpLocations int64
+	// Personal account and unapproved domain findings whose description still
+	// names an email.
+	AccountEmails int64
+}
+
+// AdminRiskResultsPlaintextCleanupRun is the result type of the admin service
+// runRiskResultsPlaintextCleanup method.
+type AdminRiskResultsPlaintextCleanupRun struct {
+	// Findings this call read.
+	Scanned int64
+	// Findings this call updated.
+	Scrubbed int64
+	// The finding id to continue after. Absent once the walk reached the end of
+	// the table.
+	NextAfterID *string
 }
 
 // AdminRunnerKeyOrganizationBackfill is the result type of the admin service
@@ -3095,6 +3355,16 @@ type AdminUserOrganization struct {
 	DisabledAt *string
 }
 
+// ApplyPluginRepositoryMigrationsPayload is the payload type of the admin
+// service applyPluginRepositoryMigrations method.
+type ApplyPluginRepositoryMigrationsPayload struct {
+	AdminSessionToken *string
+	// Repository bindings to verify or apply.
+	Entries []*AdminPluginRepositoryMigrationEntry
+	// Verify bindings without recording them.
+	DryRun bool
+}
+
 type Asset struct {
 	// The ID of the asset
 	ID   string
@@ -3416,6 +3686,16 @@ type CurateRegistryPromotionCandidatePayload struct {
 	RetryKey          string
 }
 
+// DecideCIMDClientCandidatePayload is the payload type of the admin service
+// decideCIMDClientCandidate method.
+type DecideCIMDClientCandidatePayload struct {
+	AdminSessionToken *string
+	ID                string
+	Decision          AdminCIMDClientCandidateDecision
+	// Why. Required to dismiss.
+	Reason *string
+}
+
 // DeleteGcpIamPlatformCredentialPayload is the payload type of the admin
 // service deleteGcpIamPlatformCredential method.
 type DeleteGcpIamPlatformCredentialPayload struct {
@@ -3584,6 +3864,21 @@ type GcpIamCredential struct {
 	CreatedAt string
 	// When the credential was last updated.
 	UpdatedAt string
+}
+
+// GetAIProductPayload is the payload type of the admin service getAIProduct
+// method.
+type GetAIProductPayload struct {
+	AdminSessionToken *string
+	// Stored product ids have no length limit, so none is imposed here.
+	ID string
+}
+
+// GetCIMDClientCandidatePayload is the payload type of the admin service
+// getCIMDClientCandidate method.
+type GetCIMDClientCandidatePayload struct {
+	AdminSessionToken *string
+	ID                string
 }
 
 // GetGcpIamPlatformCredentialPayload is the payload type of the admin service
@@ -3826,6 +4121,12 @@ type GetRegistryPromotionCandidatePayload struct {
 	McpServerID       string
 }
 
+// GetRiskResultsPlaintextCleanupPayload is the payload type of the admin
+// service getRiskResultsPlaintextCleanup method.
+type GetRiskResultsPlaintextCleanupPayload struct {
+	AdminSessionToken *string
+}
+
 // GetSecretBackfillsPayload is the payload type of the admin service
 // getSecretBackfills method.
 type GetSecretBackfillsPayload struct {
@@ -3989,10 +4290,47 @@ type IssuerMigratePreflight struct {
 	TargetTenantClientCount int
 }
 
+// ListAIProductsPayload is the payload type of the admin service
+// listAIProducts method.
+type ListAIProductsPayload struct {
+	AdminSessionToken *string
+	// Matches part of the product id or name, ignoring case.
+	Query *string
+	// Include deleted products.
+	IncludeDeleted bool
+}
+
+// ListAIProductsResult is the result type of the admin service listAIProducts
+// method.
+type ListAIProductsResult struct {
+	// Live products first, then by name.
+	Products []*AdminAIProductSummary
+	// Whether more products matched than the list returns.
+	Truncated bool
+}
+
 // ListAssistantOrganizationsPayload is the payload type of the admin service
 // listAssistantOrganizations method.
 type ListAssistantOrganizationsPayload struct {
 	AdminSessionToken *string
+}
+
+// ListCIMDClientCandidatesPayload is the payload type of the admin service
+// listCIMDClientCandidates method.
+type ListCIMDClientCandidatesPayload struct {
+	AdminSessionToken *string
+	// Review state to list. Absent means pending.
+	Status *AdminCIMDClientCandidateStatus
+	// Matches part of the URL or client name, ignoring case.
+	Query *string
+}
+
+// ListCIMDClientCandidatesResult is the result type of the admin service
+// listCIMDClientCandidates method.
+type ListCIMDClientCandidatesResult struct {
+	Candidates []*AdminCIMDClientCandidate
+	// Whether more candidates matched than the list returns.
+	Truncated bool
 }
 
 // ListCustomDomainsPayload is the payload type of the admin service
@@ -4244,6 +4582,19 @@ type ListPlatformMcpFeedbackResult struct {
 	Feedback []*AdminPlatformMCPFeedback
 }
 
+// ListPluginRepositoryMigrationsPayload is the payload type of the admin
+// service listPluginRepositoryMigrations method.
+type ListPluginRepositoryMigrationsPayload struct {
+	AdminSessionToken *string
+	// Continue after this project ID.
+	After *string
+	// Case-insensitive substring of the repository, project ID, name, or slug.
+	// Returns up to eight matches per page.
+	Search *string
+	// Look up the inventory row for exactly this project ID.
+	ProjectID *string
+}
+
 // ListProjectMcpServersPayload is the payload type of the admin service
 // listProjectMcpServers method.
 type ListProjectMcpServersPayload struct {
@@ -4454,7 +4805,8 @@ type ProductFeatures struct {
 	// Whether hooks fail open when the Speakeasy control plane is unreachable or
 	// erroring — blocking policies are not enforced for the duration of the outage
 	HooksFailOpenEnabled bool
-	// Whether the organization can supply its own model provider API keys (BYOK)
+	// Deprecated compatibility field for already-open clients; always false.
+	// Customer-supplied model provider keys are retired.
 	CustomModelKeysEnabled bool
 	// Whether the Skills page is enabled for the organization
 	SkillsEnabled bool
@@ -4468,12 +4820,11 @@ type ProductFeatures struct {
 	// Whether the organization can manage the external credentials and cloud KMS
 	// keys backing customer-managed encryption
 	CustomerManagedEncryptionKeysEnabled bool
-	// Whether consent screens expose automatic remote-session refresh for the
-	// organization
+	// Deprecated compatibility field for already-open clients; always false.
+	// Automatic connection refresh is always on and has no setting.
 	RemoteSessionAutoRefreshEnabled bool
-	// Whether automatic remote-session refresh is enforced as the organization
-	// default: forced on for every user, shown locked on consent screens, and
-	// applied by the keepalive regardless of per-session preference
+	// Deprecated compatibility field for already-open clients; always true.
+	// Automatic connection refresh is always on and has no setting.
 	RemoteSessionAutoRefreshEnforcedEnabled bool
 	// Whether agent session portability is enabled for the organization: session
 	// sharing links, move reporting with lineage, and picker title enrichment via
@@ -4582,6 +4933,19 @@ type RepairOrganizationAssistantAgentNamesPayload struct {
 	OrganizationID    string
 }
 
+// ReprovisionPluginRepositoryPayload is the payload type of the admin service
+// reprovisionPluginRepository method.
+type ReprovisionPluginRepositoryPayload struct {
+	AdminSessionToken *string
+	// Project ID.
+	ProjectID string
+	// Staff reason for reprovisioning.
+	Reason string
+	// Retire the current binding and replace it. Set to the repository ID the
+	// project is currently bound to; the request is refused unless it matches.
+	ReplaceRepositoryID *string
+}
+
 // ResolveOrganizationsPayload is the payload type of the admin service
 // resolveOrganizations method.
 type ResolveOrganizationsPayload struct {
@@ -4640,6 +5004,15 @@ type RunOrganizationEncryptionPayload struct {
 	OrganizationID string
 	// The use case, such as oauth-client-secrets.
 	UseCase string
+}
+
+// RunRiskResultsPlaintextCleanupPayload is the payload type of the admin
+// service runRiskResultsPlaintextCleanup method.
+type RunRiskResultsPlaintextCleanupPayload struct {
+	AdminSessionToken *string
+	// Continues the walk after this finding id. Omit it to start from the
+	// beginning of the table.
+	AfterID *string
 }
 
 // RunRunnerKeyOrganizationBackfillPayload is the payload type of the admin
@@ -5223,6 +5596,11 @@ func MakeUnavailable(err error) *goa.ServiceError {
 // MakeRateLimitExceeded builds a goa.ServiceError from an error.
 func MakeRateLimitExceeded(err error) *goa.ServiceError {
 	return goa.NewServiceError(err, "rate_limit_exceeded", false, false, false)
+}
+
+// MakeFailedPrecondition builds a goa.ServiceError from an error.
+func MakeFailedPrecondition(err error) *goa.ServiceError {
+	return goa.NewServiceError(err, "failed_precondition", false, false, false)
 }
 
 // NewProductFeatures initializes result type ProductFeatures from viewed

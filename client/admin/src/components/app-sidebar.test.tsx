@@ -223,6 +223,7 @@ describe("AppSidebar", () => {
         label: "Platform Management",
         links: [
           { label: "MCP Registry", href: "/registry" },
+          { label: "AI clients", href: "/ai-clients/products" },
           { label: "Support matrix", href: "/integration-coverage" },
           { label: "Self-serve signup", href: "/self-serve" },
           { label: "Signup offers", href: "/signup-offers" },
@@ -243,6 +244,10 @@ describe("AppSidebar", () => {
           {
             label: "Encryption transitions",
             href: "/encryption-transitions",
+          },
+          {
+            label: "Plugin repository migrations",
+            href: "/plugin-repository-migrations",
           },
           { label: "Platform credentials", href: "/platform-credentials" },
           { label: "Custom domains", href: "/custom-domains" },

@@ -113,7 +113,7 @@ type destinationHeaderInput struct {
 	valid    bool
 }
 
-func normalizeHeaderInputs(inputs []destinationHeaderInput, existing map[string]string) (map[string]string, error) {
+func normalizeHeaderInputs(inputs []destinationHeaderInput, existing map[string]string, allowPreserved bool) (map[string]string, error) {
 	headers := make(map[string]string, len(inputs))
 	seen := make(map[string]struct{}, len(inputs))
 	existingByFoldedName := make(map[string]string, len(existing))
@@ -146,6 +146,9 @@ func normalizeHeaderInputs(inputs []destinationHeaderInput, existing map[string]
 		value, exists := existingByFoldedName[folded]
 		if !exists {
 			return nil, oops.E(oops.CodeInvalid, nil, "header value is required for new header %q", name)
+		}
+		if !allowPreserved {
+			return nil, oops.E(oops.CodeInvalid, nil, "header value must be re-entered for %q when endpoint_url changes", name)
 		}
 		headers[name] = value
 	}

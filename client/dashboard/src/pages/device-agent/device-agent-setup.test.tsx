@@ -29,6 +29,17 @@ vi.mock("@/lib/utils", async (importOriginal) => ({
 vi.mock("@/components/code", () => ({
   CodeBlock: ({ children }: { children: string }) => <pre>{children}</pre>,
 }));
+// The idle API key revocation dry-run switch, which hides the notice beside
+// minted agent tokens; every other flag reads as disabled.
+const flags = vi.hoisted(() => ({ idleKeyRevocationDryRun: "disabled" }));
+vi.mock("@/hooks/useFeatureFlag", () => ({
+  useFeatureFlag: (flag: string) => ({
+    status:
+      flag === "idle-api-key-revocation-dry-run"
+        ? flags.idleKeyRevocationDryRun
+        : "disabled",
+  }),
+}));
 vi.mock("@/hooks/useAgentToken", () => ({
   useAgentToken: (opts: { buildCopyText?: (token: string) => string }) => {
     if (opts.buildCopyText) agentToken.buildCopyText = opts.buildCopyText;
@@ -83,6 +94,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  flags.idleKeyRevocationDryRun = "disabled";
 });
 
 describe("DeviceAgentSetup organization values", () => {
@@ -261,5 +273,35 @@ describe("personal sign-in", () => {
     expect(
       screen.queryByText("Use managed.json on this Speakeasy host"),
     ).toBeNull();
+  });
+});
+
+describe("idle API key revocation notice", () => {
+  const notice = /Unused keys are revoked after 30 days/;
+  const reveals = [
+    ["the org_token reveal", () => <DeviceAgentSetup />],
+    ["the managed.json reveal", () => <ManagedProfileExample os="macos" />],
+  ] as const;
+
+  it.each(reveals)("shows beside %s by default", (_name, ui) => {
+    renderSetup({ generatedToken: "spk_org_test" }, ui());
+
+    expect(screen.getAllByText(notice).length).toBeGreaterThan(0);
+  });
+
+  it.each(reveals)(
+    "stays hidden beside %s while the dry-run switch is on",
+    (_name, ui) => {
+      flags.idleKeyRevocationDryRun = "enabled";
+      renderSetup({ generatedToken: "spk_org_test" }, ui());
+
+      expect(screen.queryByText(notice)).toBeNull();
+    },
+  );
+
+  it("stays hidden before a token is minted", () => {
+    renderSetup({});
+
+    expect(screen.queryByText(notice)).toBeNull();
   });
 });

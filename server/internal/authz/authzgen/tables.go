@@ -128,6 +128,12 @@ every block or exemption, must carry each key a grant names.`,
 			doc:    `systemRoleScopes lists the scopes each built-in role is seeded with.`,
 		},
 		{
+			name:   "apiKeyPresetScopes",
+			goType: "map[string][]Scope",
+			value:  r.APIKeyPresets,
+			doc:    `apiKeyPresetScopes lists the scopes each API key preset grants.`,
+		},
+		{
 			name:   "agentEligibilityByScope",
 			goType: "map[Scope]DerivedAgentEligibility",
 			value:  r.DeriveAgentEligibility(),

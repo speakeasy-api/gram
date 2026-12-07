@@ -25,7 +25,7 @@ func TestRefs_MatchTodaysChecks(t *testing.T) {
 	cases := map[string]struct{ ref, today Check }{
 		"org read":            {Org(OrgIDFrom(org)).Read(), literal(ScopeOrgRead, org, nil)},
 		"org admin":           {Org(OrgIDFrom(org)).Admin(), literal(ScopeOrgAdmin, org, nil)},
-		"org device sync":     {Org(OrgIDFrom(org)).DeviceAgentSync(), literal(ScopeOrgDeviceAgentSync, org, nil)},
+		"org device sync":     {DeviceAgents(OrgIDFrom(org)).Sync(), literal(ScopeDeviceAgentSync, org, nil)},
 		"org hooks ingest":    {Org(OrgIDFrom(org)).HooksIngest(ProjectIDFrom(project)), literal(ScopeOrgHooksIngest, org, map[string]string{SelectorKeyProjectID: project})},
 		"project read":        {Project(ProjectIDFrom(project)).Read(), literal(ScopeProjectRead, project, nil)},
 		"project write":       {Project(ProjectIDFrom(project)).Write(), literal(ScopeProjectWrite, project, nil)},
@@ -75,7 +75,7 @@ func TestRefs_CoverEveryPermission(t *testing.T) {
 	project := Project(ProjectIDFrom("project-1"))
 	reached := make(map[Scope]bool)
 	for _, check := range []Check{
-		Org(OrgIDFrom("o")).Read(), Org(OrgIDFrom("o")).Admin(), Org(OrgIDFrom("o")).DeviceAgentSync(), Org(OrgIDFrom("o")).HooksIngest(ProjectIDFrom("p")),
+		Org(OrgIDFrom("o")).Read(), Org(OrgIDFrom("o")).Admin(), DeviceAgents(OrgIDFrom("o")).Sync(), Org(OrgIDFrom("o")).HooksIngest(ProjectIDFrom("p")),
 		project.Read(), project.Write(), project.PluginWrite(), project.LogRead(),
 		project.MemoryRead(), project.MemoryWrite(),
 		project.ChannelsConnect(), project.ChannelsAdmin(), project.ChannelsReadAll(),
@@ -86,6 +86,7 @@ func TestRefs_CoverEveryPermission(t *testing.T) {
 		Chat(ChatIDFrom("c")).Read(), Chat(ChatIDFrom("c")).Write(),
 		Agent(AgentIDFrom("a")).Read(), Agent(AgentIDFrom("a")).Write(), Agent(AgentIDFrom("a")).Authorize(), Agent(AgentIDFrom("a")).Transfer(),
 		Workload(WorkloadIDFrom("w")).Read(), Workload(WorkloadIDFrom("w")).Write(),
+		DeviceAgent(DeviceAgentIDFrom("d")).Authorize(),
 	} {
 		reached[check.Scope] = true
 	}

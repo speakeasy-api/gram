@@ -11,9 +11,6 @@ import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import { RemoteIdentityProvidersPage } from "./RemoteIdentityProviders";
 
-vi.mock("@/pages/org/RemoteSessionRefreshPolicySetting", () => ({
-  RemoteSessionRefreshPolicySetting: () => <div>Refresh policy</div>,
-}));
 vi.mock("@/contexts/Sdk", () => ({
   useSlugs: () => ({ orgSlug: "example", projectSlug: "active" }),
 }));
@@ -157,16 +154,6 @@ afterEach(() => {
   cleanup();
 });
 
-it("shows the automatic session refresh policy", () => {
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <MemoryRouter>
-        <RemoteIdentityProvidersPage />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
-  expect(screen.getByText("Refresh policy")).toBeTruthy();
-});
 // Platform management is absent unconditionally; RequireScope is stubbed above,
 // so tenant actions here do not test org:admin authorization.
 it("preserves tenant actions and read-only platform browsing without platform management", () => {

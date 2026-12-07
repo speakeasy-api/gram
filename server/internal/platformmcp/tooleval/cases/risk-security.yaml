@@ -270,6 +270,39 @@
   args:
     policy_state: outdated
 
+# Device config profiles: profiles vs rules vs check a person, and not device coverage or plugin assignments.
+- id: devices-list-profiles
+  prompt: What device profiles do we have for Claude Code on laptops, and which ones write managed settings?
+  expect: [list_device_profiles]
+- id: devices-read-profile
+  prompt: Show me what the Contractors device profile configures, it's profile 9b1c2d00-0000-4000-8000-000000000051.
+  expect: [get_device_profile]
+  args:
+    profile_id: 9b1c2d00-0000-4000-8000-000000000051
+- id: devices-create-bedrock-profile
+  prompt: Make a new device profile "Dev - Bedrock us-east-1" so Claude Code sends model requests to Bedrock in us-east-1 with the speakeasy-bedrock AWS profile, as user settings.
+  expect: [save_device_profile]
+  allow: [list_device_profiles]
+  args:
+    name: Dev - Bedrock us-east-1
+    layer: user
+- id: devices-delete-profile
+  prompt: We don't need the old Vertex device profile 9b1c2d00-0000-4000-8000-000000000052 any more, delete it.
+  expect: [delete_device_profile]
+  allow: [get_device_profile, get_device_profile_rules]
+- id: devices-read-rules
+  prompt: In what order do our device profile rules apply, and is any rule doing nothing?
+  expect: [get_device_profile_rules]
+- id: devices-reorder-rules
+  prompt: Move the Contractors device profile rule to the top of the list so it beats the Dev role rule.
+  expect: [set_device_profile_rules]
+  allow: [get_device_profile_rules, list_device_profiles]
+- id: devices-check-person
+  prompt: Which device profile settings does priya@acme.example's Claude Code get, and which rule set her AWS region?
+  expect: [check_device_profile_person]
+  args:
+    email: priya@acme.example
+
 # Signals intelligence: sensors (classifiers) vs signals (criteria), find vs create vs update.
 - id: risk-find-signals
   prompt: Before I build a new one, is there already a reusable "frustration" criterion defined in Default?

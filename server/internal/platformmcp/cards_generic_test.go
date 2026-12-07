@@ -113,6 +113,13 @@ func TestCardLinksBuildDashboardPages(t *testing.T) {
 	require.NotNil(t, org)
 	require.Equal(t, "https://app.example.test/acme/access/roles", org.URL)
 
+	savedProfile := links.link(ctx, cardTools[operationSaveDeviceProfile], decode(`{"profile":{"id":"dp-1","name":"Contractors"}}`), decode(`{"name":"Contractors"}`))
+	require.NotNil(t, savedProfile)
+	require.Equal(t, "https://app.example.test/acme/device-profiles/dp-1", savedProfile.URL)
+	rules := links.link(ctx, cardTools[operationSetDeviceProfileRules], decode(`{"rules":[],"warnings":[]}`), nil)
+	require.NotNil(t, rules)
+	require.Equal(t, "https://app.example.test/acme/device-profiles", rules.URL)
+
 	board := links.link(ctx, cardTools["get_dashboard"], decode(`{"name":"Spend","dashboard_path":"/acme/projects/support/dashboards/d-1"}`), nil)
 	require.NotNil(t, board)
 	require.Equal(t, "https://app.example.test/acme/projects/support/dashboards/d-1", board.URL)

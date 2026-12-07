@@ -129,7 +129,27 @@ func NewGeminiImportService(logger *slog.Logger, db *pgxpool.Pool, policy *guard
 	return s
 }
 
+// ErrGeminiImportStopped means the import was turned off during a sync, before
+// any progress was lost. The saved cursor is unchanged, so the next allowed
+// run resumes from it.
+var ErrGeminiImportStopped = errors.New("gemini import was turned off during the sync")
+
+// GeminiImportGate reports whether the sync may start another Google request.
+// A nil gate always allows.
+type GeminiImportGate func(context.Context) bool
+
+func (g GeminiImportGate) allows(ctx context.Context) bool {
+	return g == nil || g(ctx)
+}
+
 func (s *GeminiImportService) SyncGemini(ctx context.Context, cfg Config, endTime time.Time) (GeminiSyncResult, error) {
+	return s.SyncGeminiWhile(ctx, cfg, endTime, nil)
+}
+
+// SyncGeminiWhile runs one sync, checking gate before each artifact download
+// and before starting a follow-up export. A sync can run for a long time, so
+// turning the import off must also stop one already in progress.
+func (s *GeminiImportService) SyncGeminiWhile(ctx context.Context, cfg Config, endTime time.Time, gate GeminiImportGate) (GeminiSyncResult, error) {
 	if cfg.Provider != ProviderGeminiCompliance {
 		return GeminiSyncResult{}, errors.New("gemini import requires a Gemini compliance config")
 	}
@@ -200,29 +220,32 @@ func (s *GeminiImportService) SyncGemini(ctx context.Context, cfg Config, endTim
 		return result, errors.New("completed gemini Vault export has no downloadable artifacts")
 	}
 	if geminiExportBytes(export) > geminiMaxExportBytes {
-		return s.splitExport(ctx, client, cfg, cursor, result)
+		return s.splitExport(ctx, client, cfg, cursor, result, gate)
 	}
 	files := make([]geminiExportFile, 0, len(export.Files))
 	total := 0
 	for i, file := range export.Files {
+		if !gate.allows(ctx) {
+			return result, ErrGeminiImportStopped
+		}
 		s.beat(ctx, "download", i)
 		body, err := client.Download(ctx, file)
 		if errors.Is(err, vault.ErrTooLarge) {
 			// Vault reported no size, or a wrong one, for a file over the bound.
-			return s.splitExport(ctx, client, cfg, cursor, result)
+			return s.splitExport(ctx, client, cfg, cursor, result, gate)
 		}
 		if err != nil {
 			return result, fmt.Errorf("download Gemini Vault export artifact: %w", err)
 		}
 		total += len(body)
 		if total > geminiMaxExportBytes {
-			return s.splitExport(ctx, client, cfg, cursor, result)
+			return s.splitExport(ctx, client, cfg, cursor, result, gate)
 		}
 		files = append(files, geminiExportFile{Name: path.Base(file.ObjectName), Content: body})
 	}
 	if err := s.importFiles(ctx, cfg, files); err != nil {
 		if errors.Is(err, errGeminiExportTooLarge) {
-			return s.splitExport(ctx, client, cfg, cursor, result)
+			return s.splitExport(ctx, client, cfg, cursor, result, gate)
 		}
 		if errors.Is(err, errGeminiPartialExport) {
 			// An immutable partial source export cannot improve on retry.
@@ -246,12 +269,12 @@ func (s *GeminiImportService) SyncGemini(ctx context.Context, cfg Config, endTim
 	if !ok {
 		return encodeGeminiResult(cursor, false)
 	}
-	return s.startNextExport(ctx, client, cfg, next)
+	return s.startNextExport(ctx, client, cfg, next, gate)
 }
 
 // splitExport replaces a completed export that is too large to import with a
 // shorter window. Conversations it already wrote stay; imports are idempotent.
-func (s *GeminiImportService) splitExport(ctx context.Context, client geminiVaultClient, cfg Config, cursor geminiExportCursor, result GeminiSyncResult) (GeminiSyncResult, error) {
+func (s *GeminiImportService) splitExport(ctx context.Context, client geminiVaultClient, cfg Config, cursor geminiExportCursor, result GeminiSyncResult, gate GeminiImportGate) (GeminiSyncResult, error) {
 	next, ok := cursor.shrink()
 	if !ok {
 		return result, errors.New("gemini Vault export exceeds the import size limit even for one hour; narrow the export scope")
@@ -262,7 +285,7 @@ func (s *GeminiImportService) splitExport(ctx context.Context, client geminiVaul
 	if err := deleteGeminiExport(ctx, client, cursor.ExportID); err != nil {
 		return result, fmt.Errorf("remove oversized Gemini Vault export: %w", err)
 	}
-	return s.startNextExport(ctx, client, cfg, next)
+	return s.startNextExport(ctx, client, cfg, next, gate)
 }
 
 // deleteGeminiExport removes a job the sync no longer uses. A job that is
@@ -281,8 +304,14 @@ func deleteGeminiExport(ctx context.Context, client geminiVaultClient, id string
 
 // startNextExport starts the export for a window chosen after progress that
 // must not be lost. If Vault refuses, the window is saved without an export
-// and the next run starts it again, and reports the error if it repeats.
-func (s *GeminiImportService) startNextExport(ctx context.Context, client geminiVaultClient, cfg Config, cursor geminiExportCursor) (GeminiSyncResult, error) {
+// and the next run starts it again, and reports the error if it repeats. If
+// the import was turned off, the progress is saved with nothing pending, so
+// the schedule keeps its normal cadence and the next run's flag check decides.
+func (s *GeminiImportService) startNextExport(ctx context.Context, client geminiVaultClient, cfg Config, cursor geminiExportCursor, gate GeminiImportGate) (GeminiSyncResult, error) {
+	if !gate.allows(ctx) {
+		cursor.ExportID = ""
+		return encodeGeminiResult(cursor, false)
+	}
 	if _, err := s.startExport(ctx, client, cfg.ID, &cursor); err != nil {
 		s.warn(ctx, "start next Gemini Vault export", err)
 		cursor.ExportID = ""

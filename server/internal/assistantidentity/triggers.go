@@ -16,6 +16,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	triggerrepo "github.com/speakeasy-api/gram/server/internal/triggers/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
+	"github.com/speakeasy-api/gram/server/internal/workloadadmission"
 	"github.com/speakeasy-api/gram/server/internal/workloadidentity"
 	"github.com/speakeasy-api/gram/server/internal/workloadpolicy"
 	workloadrepo "github.com/speakeasy-api/gram/server/internal/workloadpolicy/repo"
@@ -136,7 +137,7 @@ func (s *Service) bindRoot(ctx context.Context, tx pgx.Tx, project, trigger uuid
 			OrganizationID: root.OrganizationID, ProjectID: projectID,
 			Actor: actor.principal, ActorDisplayName: actor.displayName, ActorSlug: nil,
 			AdmissionURN: urn.NewWorkloadAdmission(admission.ID), AdmissionDisplayName: admission.Subject,
-			AdmissionSnapshotAfter: workloadpolicy.AdmissionSnapshot(admission, issuer, binding.OriginalAgentID.String()),
+			AdmissionSnapshotAfter: workloadadmission.Snapshot(admission, issuer, binding.OriginalAgentID.String()),
 		}); err != nil {
 			return fmt.Errorf("audit assistant trigger admission: %w", err)
 		}
@@ -283,7 +284,7 @@ func (s *Service) withdrawWorkload(ctx context.Context, tx pgx.Tx, org string, p
 		if err := s.audit.LogWorkloadAdmissionWithdraw(ctx, tx, audit.LogWorkloadAdmissionWithdrawEvent{
 			OrganizationID: org, ProjectID: projectID, Actor: actor.principal, ActorDisplayName: actor.displayName, ActorSlug: nil,
 			AdmissionURN: urn.NewWorkloadAdmission(withdrawn.ID), AdmissionDisplayName: withdrawn.Subject,
-			AdmissionSnapshotBefore: workloadpolicy.AdmissionSnapshot(withdrawn, issuer, assignedAgent),
+			AdmissionSnapshotBefore: workloadadmission.Snapshot(withdrawn, issuer, assignedAgent),
 		}); err != nil {
 			return fmt.Errorf("audit assistant trigger admission withdrawal: %w", err)
 		}

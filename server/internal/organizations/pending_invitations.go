@@ -10,6 +10,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/emaildomain"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	userrepo "github.com/speakeasy-api/gram/server/internal/users/repo"
 )
@@ -25,6 +26,11 @@ type PendingInvitation struct {
 	ID               string
 	OrganizationID   string
 	OrganizationName string
+
+	// VerifiedDomainMatch is true when the inviting organization has a verified
+	// domain matching the invitee's email domain.
+	VerifiedDomainMatch bool
+
 	// RequiresSSO is true when the organization has an active SSO connection
 	// covering the invitee's email domain and the sign-in did not go through
 	// it. Such an invitation cannot be joined from this sign-in.
@@ -45,10 +51,11 @@ func (s *Service) PendingInvitationsForEmail(ctx context.Context, email, ssoWork
 	invitations := make([]PendingInvitation, 0, len(rows))
 	for _, row := range rows {
 		invitations = append(invitations, PendingInvitation{
-			ID:               row.ID.String(),
-			OrganizationID:   row.OrganizationID,
-			OrganizationName: row.OrganizationName,
-			RequiresSSO:      invitationRequiresSSO(email, ssoWorkOSOrganizationID, row.SsoEnabled, row.VerifiedDomains, row.OrganizationWorkosID.String),
+			ID:                  row.ID.String(),
+			OrganizationID:      row.OrganizationID,
+			OrganizationName:    row.OrganizationName,
+			VerifiedDomainMatch: emaildomain.MatchesVerifiedDomain(email, row.VerifiedDomains),
+			RequiresSSO:         invitationRequiresSSO(email, ssoWorkOSOrganizationID, row.SsoEnabled, row.VerifiedDomains, row.OrganizationWorkosID.String),
 		})
 	}
 	return invitations, nil

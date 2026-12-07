@@ -55,19 +55,14 @@ func TestInsertAgentEvents(t *testing.T) {
 			MCPServerName:      "",
 			MCPToolName:        "",
 			ToolName:           "",
-			Text:               "",
 			Outcome:            "ok",
-			OutcomeMessage:     "",
 			DurationNano:       1_500_000_000,
-			InputContent:       "",
-			OutputContent:      "",
 			InputTokens:        120,
 			OutputTokens:       30,
 			CacheReadTokens:    5,
 			CacheWriteTokens:   7,
 			CostUSD:            0.0125,
-			Attributes:         `{"input_tokens":120,"nested":{"k":"v"}}`,
-			ResourceAttributes: `{"service.name":"claude-code"}`,
+			ResourceAttributes: `{"service":{"name":"claude-code"}}`,
 			ScopeAttributes:    `{}`,
 		}
 	}
@@ -82,9 +77,9 @@ func TestInsertAgentEvents(t *testing.T) {
 
 		rows, err := conn.Query(t.Context(), `
 			SELECT record_id, event_id, event_type, roles, cost_usd, input_tokens, department_name,
-			       toString(attributes.nested.k), duration_nano, product, client, agent_id
+			       toString(resource_attributes.service.name), duration_nano, product, client, agent_id
 			FROM agent_events
-			WHERE organization_id = ?
+			WHERE organization_id = ? AND record_id IN ('record-1', 'record-2')
 			ORDER BY record_id
 		`, orgID)
 		require.NoError(t, err)
@@ -113,13 +108,62 @@ func TestInsertAgentEvents(t *testing.T) {
 		require.InDelta(t, 0.0125, out[0].cost, 1e-9)
 		require.Equal(t, int64(120), out[0].inputTokens)
 		require.Equal(t, "Platform", out[0].department)
-		require.Equal(t, "v", out[0].nested, "JSON attributes are queryable by path")
+		require.Equal(t, "claude-code", out[0].nested, "JSON resource attributes are queryable by path")
 		require.Equal(t, int64(1_500_000_000), out[0].durationNano)
 		require.Equal(t, "claude-code", out[0].product)
 		require.Equal(t, "desktop", out[0].client)
 		require.Equal(t, "agent-1", out[0].agentID)
 		require.Equal(t, "toolu_1", out[1].eventID)
 		require.Empty(t, out[1].roles, "a nil slice lands as an empty array")
+	})
+
+	t.Run("it has no conversation content columns", func(t *testing.T) {
+		t.Parallel()
+		var dropped, kept uint64
+		require.NoError(t, conn.QueryRow(t.Context(), `
+			SELECT
+			  countIf(name IN ('text', 'outcome_message', 'input_content', 'output_content', 'attributes')),
+			  countIf(name IN ('resource_attributes', 'scope_attributes'))
+			FROM system.columns
+			WHERE database = currentDatabase() AND table = 'agent_events'
+		`).Scan(&dropped, &kept))
+		require.Zero(t, dropped)
+		require.Equal(t, uint64(2), kept, "the resource and scope attributes stay")
+	})
+
+	t.Run("it still folds tool calls into tool_calls", func(t *testing.T) {
+		t.Parallel()
+		call := row("record-tool", "toolu_fold", "tool_call_result", nil)
+		call.ToolName = "Bash"
+		call.MCPServerName = "github"
+		call.MCPToolName = "create_issue"
+		call.SkillName = "triage"
+		require.NoError(t, queries.InsertAgentEvents(t.Context(), []AgentEventRow{call}))
+
+		var toolName, mcpServer, mcpTool, skill, session, email, surface, product, client, agentID, status string
+		var duration int64
+		require.NoError(t, conn.QueryRow(t.Context(), `
+			SELECT argMaxIfMerge(tool_name), argMaxIfMerge(mcp_server_name), argMaxIfMerge(mcp_tool_name),
+			       argMaxIfMerge(skill_name), argMaxIfMerge(session_id), argMaxIfMerge(user_email),
+			       argMaxIfMerge(surface), argMaxIfMerge(product), argMaxIfMerge(client),
+			       argMaxIfMerge(agent_id), argMaxIfMerge(status), argMaxIfMerge(duration_nano)
+			FROM tool_calls
+			WHERE organization_id = ? AND project_id = 'project-1' AND event_id = 'toolu_fold'
+			GROUP BY organization_id, project_id, event_id
+		`, orgID).Scan(&toolName, &mcpServer, &mcpTool, &skill, &session, &email, &surface, &product, &client, &agentID, &status, &duration))
+
+		require.Equal(t, "Bash", toolName)
+		require.Equal(t, "github", mcpServer)
+		require.Equal(t, "create_issue", mcpTool)
+		require.Equal(t, "triage", skill)
+		require.Equal(t, "session-1", session)
+		require.Equal(t, "dev@example.com", email)
+		require.Equal(t, "claude-code", surface)
+		require.Equal(t, "claude-code", product)
+		require.Equal(t, "desktop", client)
+		require.Equal(t, "agent-1", agentID)
+		require.Equal(t, "ok", status)
+		require.Equal(t, int64(1_500_000_000), duration)
 	})
 
 	t.Run("it is a no-op for an empty batch", func(t *testing.T) {

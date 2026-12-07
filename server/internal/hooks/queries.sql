@@ -434,7 +434,6 @@ INSERT INTO risk_results (
   , found
   , rule_id
   , description
-  , match
   , confidence
 )
 VALUES (
@@ -448,7 +447,6 @@ VALUES (
   , TRUE
   , 'shadow_mcp.unverified_call'
   , sqlc.arg(description)
-  , sqlc.arg(match)
   , sqlc.arg(confidence)
 );
 

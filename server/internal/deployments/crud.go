@@ -16,6 +16,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/deployments/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/openapi"
 )
 
 type IdempotencyKey *string
@@ -35,11 +36,6 @@ type upsertFunctions struct {
 	runtime   string
 	memoryMiB *uint
 	scale     *uint
-}
-
-type upsertPackage struct {
-	packageID uuid.UUID
-	versionID uuid.UUID
 }
 
 type deploymentFields struct {
@@ -62,7 +58,6 @@ func createDeployment(
 	fields deploymentFields,
 	openAPIv3ToUpsert []upsertOpenAPIv3,
 	functionsToUpsert []upsertFunctions,
-	packagesToUpsert []upsertPackage,
 ) (uuid.UUID, error) {
 	ctx, span := tracer.Start(ctx, "createDeployment")
 	defer span.End()
@@ -117,10 +112,13 @@ func createDeployment(
 		DeploymentID(newID),
 		openAPIv3ToUpsert,
 		functionsToUpsert,
-		packagesToUpsert,
 	)
 	if aerr != nil {
 		return uuid.Nil, aerr
+	}
+
+	if err := checkOpenAPIv3DocumentLimit(ctx, logger, tx, fields.projectID, newID); err != nil {
+		return uuid.Nil, err
 	}
 
 	_, err = tx.TransitionDeployment(ctx, repo.TransitionDeploymentParams{
@@ -146,10 +144,8 @@ func cloneDeployment(
 	srcDeploymentID DeploymentID,
 	openAPIv3ToUpsert []upsertOpenAPIv3,
 	functionsToUpsert []upsertFunctions,
-	packagesToUpsert []upsertPackage,
 	openAPIv3ToExclude []uuid.UUID,
 	functionsToExclude []uuid.UUID,
-	packagesToExclude []uuid.UUID,
 ) (uuid.UUID, error) {
 	ctx, span := tracer.Start(ctx, "cloneDeployment")
 	defer span.End()
@@ -173,15 +169,6 @@ func cloneDeployment(
 	logger = logger.With(attr.SlogDeploymentID(newID.String()))
 	span.SetAttributes(attr.DeploymentID(newID.String()))
 
-	_, err = depRepo.CloneDeploymentPackages(ctx, repo.CloneDeploymentPackagesParams{
-		OriginalDeploymentID: srcDepID,
-		CloneDeploymentID:    newID,
-		ExcludedIds:          packagesToExclude,
-	})
-	if err != nil {
-		return uuid.Nil, oops.E(oops.CodeUnexpected, err, "error cloning deployment openapi v3 assets").LogError(ctx, logger)
-	}
-
 	_, err = depRepo.CloneDeploymentOpenAPIv3Assets(ctx, repo.CloneDeploymentOpenAPIv3AssetsParams{
 		OriginalDeploymentID: srcDepID,
 		CloneDeploymentID:    newID,
@@ -202,8 +189,12 @@ func cloneDeployment(
 		return uuid.Nil, oops.E(oops.CodeUnexpected, err, "error cloning deployment functions assets").LogError(ctx, logger)
 	}
 
-	err = amendDeployment(ctx, logger, depRepo, DeploymentID(newID), openAPIv3ToUpsert, functionsToUpsert, packagesToUpsert)
+	err = amendDeployment(ctx, logger, depRepo, DeploymentID(newID), openAPIv3ToUpsert, functionsToUpsert)
 	if err != nil {
+		return uuid.Nil, err
+	}
+
+	if err := checkOpenAPIv3DocumentLimit(ctx, logger, depRepo, projID, newID); err != nil {
 		return uuid.Nil, err
 	}
 
@@ -228,7 +219,6 @@ func amendDeployment(
 	deploymentID DeploymentID,
 	openAPIv3ToUpsert []upsertOpenAPIv3,
 	functionsToUpsert []upsertFunctions,
-	packagesToUpsert []upsertPackage,
 ) error {
 	id := uuid.UUID(deploymentID)
 
@@ -271,16 +261,30 @@ func amendDeployment(
 		}
 	}
 
-	for _, p := range packagesToUpsert {
-		_, err := depRepo.UpsertDeploymentPackage(ctx, repo.UpsertDeploymentPackageParams{
-			DeploymentID: id,
-			PackageID:    p.packageID,
-			VersionID:    p.versionID,
-		})
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return oops.E(oops.CodeUnexpected, err, "error adding deployment package").LogError(ctx, logger)
-		}
-	}
+	return nil
+}
 
+func checkOpenAPIv3DocumentLimit(
+	ctx context.Context,
+	logger *slog.Logger,
+	depRepo *repo.Queries,
+	projectID uuid.UUID,
+	deploymentID uuid.UUID,
+) error {
+	docs, err := depRepo.ListProjectDeploymentOpenAPIv3(ctx, repo.ListProjectDeploymentOpenAPIv3Params{
+		DeploymentID: deploymentID,
+		ProjectID:    projectID,
+	})
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "error counting deployment openapi v3 assets").LogError(ctx, logger)
+	}
+	if len(docs) > openapi.MaxDocumentsPerDeployment {
+		return oops.E(
+			oops.CodeInvalid,
+			openapi.ErrDocumentLimitExceeded,
+			"deployment exceeds the maximum of %d OpenAPI documents",
+			openapi.MaxDocumentsPerDeployment,
+		).LogWarn(ctx, logger)
+	}
 	return nil
 }

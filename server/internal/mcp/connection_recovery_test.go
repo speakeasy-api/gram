@@ -44,6 +44,7 @@ type connectionRecoveryFixture struct {
 	link           mcp.ConnectionRecoveryLink
 	router         chi.Router
 	asBase         string
+	callbackBase   string
 	upstream       string
 	userID         string
 	otherID        string
@@ -73,6 +74,7 @@ func newConnectionRecoveryFixtureWithCallback(t *testing.T, callbackBase, asBase
 	}
 	slug := "recovery-" + uuid.NewString()[:6]
 	f.asBase = conv.Default(asBase, "https://"+slug+"-as.example.com")
+	f.callbackBase = callbackBase
 	registration := createConsentRemoteClientWithCallback(t, ctx, ti.conn, *authCtx.ProjectID, authCtx.ActiveOrganizationID, slug, f.asBase, callbackBase)
 	f.fixtures = authclientfixtures.New(ti.conn)
 	remoteID, serverID := uuid.New(), uuid.New()
@@ -100,25 +102,15 @@ func newConnectionRecoveryFixtureWithCallback(t *testing.T, callbackBase, asBase
 	return f
 }
 
-// open requests path signed in as userID, or signed out when it is empty.
-func (f *connectionRecoveryFixture) open(t *testing.T, path, userID string) *httptest.ResponseRecorder {
+// open requests target signed in as userID, or signed out when it is empty.
+func (f *connectionRecoveryFixture) open(t *testing.T, target, userID string) *httptest.ResponseRecorder {
 	t.Helper()
-	return f.request(t, path, userID, nil)
-}
-
-// request requests path as a browser signed in as userID, or signed out when
-// it is empty, holding cookies.
-func (f *connectionRecoveryFixture) request(t *testing.T, path, userID string, cookies []*http.Cookie) *httptest.ResponseRecorder {
-	t.Helper()
-	req := httptest.NewRequestWithContext(f.ctx, http.MethodGet, path, nil)
+	req := httptest.NewRequestWithContext(f.ctx, http.MethodGet, target, nil)
 	if f.userAgent != "" {
 		req.Header.Set("User-Agent", f.userAgent)
 	}
 	if userID != "" {
 		req.AddCookie(&http.Cookie{Name: constants.SessionCookie, Value: userID})
-	}
-	for _, cookie := range cookies {
-		req.AddCookie(&http.Cookie{Name: cookie.Name, Value: cookie.Value})
 	}
 	rec := httptest.NewRecorder()
 	f.router.ServeHTTP(rec, req)
@@ -140,7 +132,7 @@ func (f *connectionRecoveryFixture) start(t *testing.T, path, userID string) (*u
 		if location.Path != mcp.RemoteLoginBindPath {
 			return location, cookies
 		}
-		res = f.request(t, location.RequestURI(), userID, cookies)
+		res = f.open(t, location.String(), userID)
 	}
 	require.FailNow(t, "the link's login took too many browser hops")
 	return nil, nil
@@ -149,7 +141,7 @@ func (f *connectionRecoveryFixture) start(t *testing.T, path, userID string) (*u
 // callback is a remote login callback from a browser signed in as userID, or
 // signed out when it is empty, holding cookies.
 func (f *connectionRecoveryFixture) callback(userID string, cookies []*http.Cookie) *http.Request {
-	req := httptest.NewRequestWithContext(f.ctx, http.MethodGet, "/mcp/remote_login_callback", nil)
+	req := httptest.NewRequestWithContext(f.ctx, http.MethodGet, f.callbackBase+"/mcp/remote_login_callback", nil)
 	if userID != "" {
 		req.AddCookie(&http.Cookie{Name: constants.SessionCookie, Value: userID})
 	}
@@ -251,14 +243,17 @@ func TestConnectionRecoveryBindsACallbackOnAnotherHost(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "callback.example.com", bind.Host)
 	require.Equal(t, mcp.RemoteLoginBindPath, bind.Path)
-	copied := f.request(t, bind.RequestURI(), "", nil)
+	copied := f.open(t, bind.String(), "")
 	require.Equal(t, http.StatusFound, copied.Code, copied.Body.String())
 	confirm, err := url.Parse(copied.Header().Get("Location"))
 	require.NoError(t, err)
-	refused := f.request(t, confirm.RequestURI(), f.otherID, copied.Result().Cookies())
-	require.NotEqual(t, http.StatusFound, refused.Code)
+	refused := f.open(t, confirm.String(), f.otherID)
+	require.Equal(t, http.StatusUnauthorized, refused.Code)
 	require.NotContains(t, refused.Header().Get("Location"), f.asBase)
 	require.NotContains(t, refused.Body.String(), f.asBase)
+	confirmed := f.open(t, confirm.String(), f.userID)
+	require.Equal(t, http.StatusFound, confirmed.Code, "another user must not spend the person's login")
+	require.True(t, strings.HasPrefix(confirmed.Header().Get("Location"), f.asBase+"/authorize?"))
 }
 
 // A link's login stands on the offer it names and asks for the resource that

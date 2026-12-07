@@ -3,9 +3,11 @@ package mcp
 import (
 	"context"
 	"crypto/subtle"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,13 +20,17 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/requestorigin"
 )
 
-// remoteLoginBindPath serves both stops of the callback-host browser hop.
-const remoteLoginBindPath = "/mcp/remote_login_bind"
+const (
+	// The callback-host route serves bind and any confirm on an IdP callback host.
+	remoteLoginBindPath = "/mcp/remote_login_bind"
+	// Consent routes already carry the parent state in the state parameter.
+	remoteLoginConfirmParam = "remote_login_confirm"
+)
 
-// remoteLoginHop carries a federated browser from its callback cookie host to
-// a remote client's different callback host and back. The bind stop sets a
-// host-only cookie on the callback host; the confirm stop proves the same
-// browser still holds the parent challenge's callback cookie. Only then is the
+// remoteLoginHop carries a bound browser from the host holding the parent
+// proof to a remote client's callback host and back. The bind stop sets a
+// host-only cookie on the callback host; the confirm stop checks the parent
+// proof. Only then is the
 // upstream authorization URL revealed, and the callback accepts the
 // callback-host cookie only once a confirmed marker exists for it. Every stop
 // is single-use.
@@ -58,11 +64,11 @@ const (
 // for the callback. It is never a valid one-time stop id.
 func remoteLoginHopConfirmedID(cookieID string) string { return "confirmed-" + cookieID }
 
-// startRemoteLogin mints the upstream login for parent. A federated challenge
-// whose remote callback lands on a host other than its callback cookie host
+// startRemoteLogin mints the upstream login for parent. A browser-bound challenge
+// whose remote callback lands on a host other than its proof cookie host
 // first binds the browser on that host; hop reports when the returned URL is
 // that bind stop rather than the upstream authorization URL.
-func (s *Service) startRemoteLogin(ctx context.Context, challengeState AuthnChallengeState, callbackOrigin *url.URL, parent remotesessions.ParentChallenge, mint func(remotesessions.ParentChallenge) (string, error)) (target string, hop bool, err error) {
+func (s *Service) startRemoteLogin(ctx context.Context, challengeState AuthnChallengeState, callbackOrigin *url.URL, confirmConsentURL string, parent remotesessions.ParentChallenge, mint func(remotesessions.ParentChallenge) (string, error)) (target string, hop bool, err error) {
 	if challengeState.Browser == nil || callbackOrigin == nil {
 		target, err = mint(parent)
 		return target, false, err
@@ -93,9 +99,16 @@ func (s *Service) startRemoteLogin(ctx context.Context, challengeState AuthnChal
 	if err != nil {
 		return "", false, fmt.Errorf("build remote login bind URL: %w", err)
 	}
-	confirmURL, err := url.JoinPath(strings.TrimRight(cookieOrigin.String(), "/"), remoteLoginBindPath)
-	if err != nil {
-		return "", false, fmt.Errorf("build remote login confirm URL: %w", err)
+	confirmURL := confirmConsentURL
+	if challengeState.remoteLoginConfirmOnConsent() {
+		if confirmURL == "" {
+			return "", false, errors.New("missing remote login consent URL")
+		}
+	} else {
+		confirmURL, err = url.JoinPath(strings.TrimRight(cookieOrigin.String(), "/"), remoteLoginBindPath)
+		if err != nil {
+			return "", false, fmt.Errorf("build remote login confirm URL: %w", err)
+		}
 	}
 	state := remoteLoginHop{
 		ConnectionRecovery: false,
@@ -115,18 +128,25 @@ func (s *Service) startRemoteLogin(ctx context.Context, challengeState AuthnChal
 }
 
 // HandleRemoteLoginBind serves GET /mcp/remote_login_bind. The bind stop runs
-// on the remote client's callback host and the confirm stop on the IdP
-// callback host, which holds the parent challenge's callback cookie.
+// on the remote client's callback host and the confirm stop on the host
+// that holds the parent challenge's proof cookie.
 func (s *Service) HandleRemoteLoginBind(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	if origin, ok := requestorigin.FromContext(ctx); ok && origin.Surface != requestorigin.SurfacePlatform {
 		return oops.E(oops.CodeNotFound, nil, "not found")
 	}
-	stateID := r.URL.Query().Get("state")
+	return s.continueRemoteLoginHop(w, r, r.URL.Query().Get("state"), nil)
+}
+
+// continueRemoteLoginHop advances the global bind/confirm route or confirms
+// a consent-host hop after the validated parent is loaded on its own route.
+func (s *Service) continueRemoteLoginHop(w http.ResponseWriter, r *http.Request, stateID string, parent *AuthnChallengeState) error {
+	ctx := r.Context()
 	if _, err := uuid.Parse(stateID); err != nil {
 		return fmt.Errorf("validate login handoff: %w", oops.WithBrowserReason(oops.E(oops.CodeUnauthorized, err, "remote login handoff expired"), oauthui.ReasonExpired))
 	}
-	state, err := s.remoteLoginHopCache.GetAndDelete(ctx, "remoteLoginHop:"+stateID)
+	key := "remoteLoginHop:" + stateID
+	state, err := s.remoteLoginHopCache.Get(ctx, key)
 	if err != nil {
 		return fmt.Errorf("validate login handoff: %w", s.remoteLoginStateError(ctx, err))
 	}
@@ -134,21 +154,25 @@ func (s *Service) HandleRemoteLoginBind(w http.ResponseWriter, r *http.Request) 
 	if state.CreatedAt.IsZero() || remaining <= 0 || state.CreatedAt.After(time.Now().Add(time.Minute)) {
 		return fmt.Errorf("validate login handoff: %w", oops.WithBrowserReason(oops.E(oops.CodeUnauthorized, nil, "remote login handoff expired"), oauthui.ReasonExpired))
 	}
-	var target string
+	if parent != nil && (state.Phase != remoteLoginHopConfirm || state.ConnectionRecovery || state.ParentChallengeID != parent.ID) {
+		return fmt.Errorf("validate login handoff: %w", oops.WithBrowserReason(oops.E(oops.CodeUnauthorized, nil, "invalid remote login handoff"), oauthui.ReasonSessionChanged))
+	}
+	confirm, err := url.Parse(state.ConfirmURL)
+	if err != nil {
+		return fmt.Errorf("parse remote login confirm URL: %w", err)
+	}
+	query := confirm.Query()
+	consentRoute := query.Has("state")
 	switch state.Phase {
 	case remoteLoginHopBind:
 		if state.Browser == "" || state.CookieID == "" {
 			return fmt.Errorf("validate login handoff: %w", oops.WithBrowserReason(oops.E(oops.CodeUnauthorized, nil, "invalid remote login handoff"), oauthui.ReasonSessionChanged))
 		}
-		http.SetCookie(w, federatedBrowserCookie(state.CookieID, state.Browser, int(remaining.Seconds())))
-		state.ID = uuid.NewString()
-		state.Phase = remoteLoginHopConfirm
-		state.Browser = ""
-		if err := s.remoteLoginHopCache.Store(ctx, state); err != nil {
-			return fmt.Errorf("store remote login browser confirm: %w", err)
-		}
-		target = state.ConfirmURL + "?" + url.Values{"state": {state.ID}}.Encode()
 	case remoteLoginHopConfirm:
+		if (parent != nil) != consentRoute || (parent != nil && query.Get("state") != parent.ID) ||
+			r.URL.Path != confirm.Path || !sameOrigin(&url.URL{Scheme: confirm.Scheme, Host: r.Host}, confirm) {
+			return fmt.Errorf("validate login handoff: %w", oops.WithBrowserReason(oops.E(oops.CodeUnauthorized, nil, "invalid remote login handoff"), oauthui.ReasonSessionChanged))
+		}
 		validateOwner := s.validateRemoteLoginHopOwner
 		if state.ConnectionRecovery {
 			validateOwner = s.validateConnectionRecoveryHopOwner
@@ -156,6 +180,33 @@ func (s *Service) HandleRemoteLoginBind(w http.ResponseWriter, r *http.Request) 
 		if err := validateOwner(r, state); err != nil {
 			return fmt.Errorf("validate login handoff: %w", err)
 		}
+	default:
+		return fmt.Errorf("validate login handoff: %w", oops.WithBrowserReason(oops.E(oops.CodeUnauthorized, nil, "invalid remote login handoff"), oauthui.ReasonSessionChanged))
+	}
+
+	// Each stop is immutable and gets a fresh ID. Only the request that
+	// atomically removes the validated stop may advance the handoff.
+	if _, err := s.remoteLoginHopCache.GetAndDelete(ctx, key); err != nil {
+		return fmt.Errorf("validate login handoff: %w", s.remoteLoginStateError(ctx, err))
+	}
+
+	var target string
+	if state.Phase == remoteLoginHopBind {
+		http.SetCookie(w, federatedBrowserCookie(state.CookieID, state.Browser, int(remaining.Seconds())))
+		state.ID = uuid.NewString()
+		state.Phase = remoteLoginHopConfirm
+		state.Browser = ""
+		if err := s.remoteLoginHopCache.Store(ctx, state); err != nil {
+			return fmt.Errorf("store remote login browser confirm: %w", err)
+		}
+		param := "state"
+		if consentRoute {
+			param = remoteLoginConfirmParam
+		}
+		query.Set(param, state.ID)
+		confirm.RawQuery = query.Encode()
+		target = confirm.String()
+	} else {
 		target = state.AuthorizationURL
 		confirmed := state
 		confirmed.ID = remoteLoginHopConfirmedID(state.CookieID)
@@ -164,8 +215,6 @@ func (s *Service) HandleRemoteLoginBind(w http.ResponseWriter, r *http.Request) 
 		if err := s.remoteLoginHopCache.Store(ctx, confirmed); err != nil {
 			return fmt.Errorf("store remote login browser confirmation: %w", err)
 		}
-	default:
-		return fmt.Errorf("validate login handoff: %w", oops.WithBrowserReason(oops.E(oops.CodeUnauthorized, nil, "invalid remote login handoff"), oauthui.ReasonSessionChanged))
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
@@ -221,9 +270,8 @@ func (s *Service) validateRemoteLoginHopBrowser(r *http.Request, parent AuthnCha
 	return nil
 }
 
-// callbackCookieOrigin is the host holding a federated challenge's callback
-// cookie: the IdP callback origin recorded when it was minted. Challenges
-// minted before that was recorded used the outbound origin.
+// callbackCookieOrigin is the host holding the proof for remote login.
+// Challenges minted before this was recorded used the outbound origin.
 func (s *Service) callbackCookieOrigin(browser *ChallengeBrowserBinding) *url.URL {
 	if browser.CallbackOrigin != "" {
 		if origin, err := url.Parse(browser.CallbackOrigin); err == nil && origin.Scheme != "" && origin.Host != "" {
@@ -234,5 +282,28 @@ func (s *Service) callbackCookieOrigin(browser *ChallengeBrowserBinding) *url.UR
 }
 
 func sameOrigin(a, b *url.URL) bool {
-	return strings.EqualFold(a.Scheme, b.Scheme) && strings.EqualFold(a.Host, b.Host)
+	if a.User != nil || b.User != nil || !strings.EqualFold(a.Scheme, b.Scheme) {
+		return false
+	}
+	ah, err := requestorigin.CanonicalHost(a.Host)
+	if err != nil {
+		return false
+	}
+	bh, err := requestorigin.CanonicalHost(b.Host)
+	if err != nil || ah != bh {
+		return false
+	}
+	return browserOriginPort(a) == browserOriginPort(b) && (strings.EqualFold(a.Scheme, "http") || strings.EqualFold(a.Scheme, "https"))
+}
+
+// CanonicalHost has already validated each explicit port as a decimal uint16.
+func browserOriginPort(u *url.URL) uint64 {
+	if port := u.Port(); port != "" {
+		value, _ := strconv.ParseUint(port, 10, 16)
+		return value
+	}
+	if strings.EqualFold(u.Scheme, "https") {
+		return 443
+	}
+	return 80
 }

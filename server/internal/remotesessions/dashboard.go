@@ -184,8 +184,13 @@ func (s *Service) authorizeServerIdentityTarget(ctx context.Context, logger *slo
 // actorIsOrganizationAdmin reports whether the caller holds organization admin,
 // which the organization's own client settings require and which lets a
 // project-level commit change bindings every project on an organization-level
-// user session issuer shares.
+// user session issuer shares. A legacy API key never counts as one: Decide
+// evaluates no grants for it, and the changes this unlocks reach other projects.
 func (s *Service) actorIsOrganizationAdmin(ctx context.Context, organizationID string) (bool, error) {
+	if authz.IsLegacyAPIKey(ctx) {
+		return false, nil
+	}
+
 	decision, err := s.authz.Decide(authz.WithoutChallenges(ctx), authz.Org(authz.OrgIDFrom(organizationID)).Admin())
 	if err != nil {
 		return false, fmt.Errorf("evaluate organization admin: %w", err)

@@ -2,6 +2,7 @@ package auth_test
 
 import (
 	"context"
+	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"sync"
 	"testing"
 	"time"
@@ -342,6 +343,12 @@ func newProjectAccessTest(t *testing.T, projectSlugs ...string) (context.Context
 	ctx, instance := newTestAuthService(t, userInfo)
 	require.NoError(t, instance.createTestUser(ctx, userInfo))
 	require.NoError(t, instance.createTestOrganization(ctx, userInfo.Organizations[0], userInfo.UserID))
+	// API keys only authenticate for a whitelisted organization.
+	require.NoError(t, testrepo.New(instance.conn).SetOrganizationServingStateFixture(ctx, testrepo.SetOrganizationServingStateFixtureParams{
+		Whitelisted: true,
+		Disabled:    false,
+		ID:          userInfo.Organizations[0].ID,
+	}))
 
 	projects := make([]projectsrepo.Project, 0, len(projectSlugs))
 	for _, slug := range projectSlugs {

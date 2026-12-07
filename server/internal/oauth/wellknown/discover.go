@@ -34,6 +34,10 @@ const (
 	discoverProtectedResourceMaxBodyBytes = 1 << 20
 )
 
+// DiscoveryMaxRedirects caps how many redirects one metadata probe follows.
+// It matches the net/http default, which real metadata hosts stay well under.
+const DiscoveryMaxRedirects = 10
+
 // DiscoveryCodeTimeout is the ProtectedResourceDiscoveryError code for a probe
 // whose deadline expired during the probe, before or while reading the response.
 const DiscoveryCodeTimeout = "timeout"
@@ -79,8 +83,9 @@ func (e *ProtectedResourceDiscoveryError) Unwrap() error { return e.cause }
 //
 // Current vocabulary:
 //
-//   - "invalid_url"       — the supplied resource URL could not be parsed or
-//     was missing a scheme/host. No probe was attempted.
+//   - "invalid_url"       — the supplied resource URL could not be parsed, was
+//     missing a host, carried userinfo, or did not use https (plain http is
+//     accepted only for loopback hosts). No probe was attempted.
 //   - "host_blocked"      — the upstream host failed guardian.Policy
 //     validation (private network, blocked CIDR, DNS rebinding).
 //   - "timeout"           — the probe deadline expired before a response was
@@ -156,6 +161,9 @@ func (e *ProtectedResourceDiscoveryError) UserMessage() string {
 // On any failure, returns a *[ProtectedResourceDiscoveryError] carrying the
 // probed URL plus enough context to render a typed code and message.
 //
+// Redirects are followed only to https URLs without userinfo whose host the
+// policy accepts, up to [DiscoveryMaxRedirects] hops.
+//
 // RFC 9728 §3.1 derives the well-known URL from the resource identifier,
 // inserting the well-known path before the resource path. For diagnostics,
 // this helper also tries an origin-style fallback after any path-style failure.
@@ -177,7 +185,10 @@ func DiscoverProtectedResourceMetadata(ctx context.Context, policy *guardian.Pol
 	reqCtx, cancel := context.WithTimeout(ctx, discoverProtectedResourceTimeout)
 	defer cancel()
 
-	client := policy.Client(guardian.WithInternalCatalog())
+	client := policy.Client(
+		guardian.WithInternalCatalog(),
+		guardian.WithCheckRedirect(policy.HTTPSRedirectPolicy(DiscoveryMaxRedirects, guardian.WithInternalCatalog())),
+	)
 
 	var lastErr *ProtectedResourceDiscoveryError
 	earlierFault := false
@@ -282,11 +293,16 @@ func protectedResourceProbeCandidates(resourceURL string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse resource url: %w", err)
 	}
-	if u.Scheme != "http" && u.Scheme != "https" {
-		return nil, fmt.Errorf("resource url must use http or https scheme")
-	}
 	if u.Host == "" {
 		return nil, fmt.Errorf("resource url must include a host")
+	}
+	if u.User != nil {
+		return nil, fmt.Errorf("resource url must not contain userinfo")
+	}
+	// Plain HTTP is accepted only for explicit loopback hosts, which the
+	// default policy refuses at dial time; it serves local development.
+	if u.Scheme != "https" && (u.Scheme != "http" || !isLoopbackHost(u.Hostname())) {
+		return nil, fmt.Errorf("resource url must use https")
 	}
 
 	originStyle := (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: OAuthProtectedResourcePath}).String()
@@ -306,6 +322,15 @@ func protectedResourceProbeCandidates(resourceURL string) ([]string, error) {
 	}
 
 	return []string{pathStyle, originStyle}, nil
+}
+
+// isLoopbackHost reports whether host is localhost or a loopback IP literal.
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // collectProtectedResourceWarnings reports RFC 9728 deviations on the parsed

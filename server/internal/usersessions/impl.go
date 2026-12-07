@@ -78,6 +78,11 @@ type Service struct {
 	// derived from.
 	sharedHosts authserver.Hosts
 
+	// Dashboard Inspect uses current deployment callbacks even if its persisted
+	// registration predates an origin change.
+	dashboardInspectClientID     string
+	dashboardInspectRedirectURIs []string
+
 	// cimdResolver backs the VerifyURL handler, which probes an
 	// operator-supplied CIMD document URL on demand. Guardian-backed, so the
 	// probe cannot be turned into an SSRF primitive against internal
@@ -131,21 +136,23 @@ func NewService(aiCatalog *aivendors.Store, logger *slog.Logger, tracerProvider 
 	logger = logger.With(attr.SlogComponent("usersessions"))
 
 	return &Service{
-		aiCatalog:         aiCatalog,
-		codeModeSelection: codeModeSelection,
-		tracer:            tracerProvider.Tracer("github.com/speakeasy-api/gram/server/internal/usersessions"),
-		logger:            logger,
-		db:                db,
-		auth:              auth.New(logger, db, sessionManager, authzEngine),
-		sessions:          sessionManager,
-		authz:             authzEngine,
-		chatSessions:      chatSessionsManager,
-		audit:             auditLogger,
-		signer:            signer,
-		serverURL:         serverURL,
-		sharedHosts:       sharedHosts,
-		cimdResolver:      cimd.NewResolver(guardianPolicy, meterProvider, logger),
-		revoker:           remotesessions.NewUpstreamRevoker(logger, tracerProvider, meterProvider, db, enc, clientSecrets, upstreamTokens, guardianPolicy, tunnels, assertionSigners...),
+		aiCatalog:                    aiCatalog,
+		codeModeSelection:            codeModeSelection,
+		tracer:                       tracerProvider.Tracer("github.com/speakeasy-api/gram/server/internal/usersessions"),
+		logger:                       logger,
+		db:                           db,
+		auth:                         auth.New(logger, db, sessionManager, authzEngine),
+		sessions:                     sessionManager,
+		authz:                        authzEngine,
+		chatSessions:                 chatSessionsManager,
+		audit:                        auditLogger,
+		signer:                       signer,
+		serverURL:                    serverURL,
+		sharedHosts:                  sharedHosts,
+		dashboardInspectClientID:     "",
+		dashboardInspectRedirectURIs: nil,
+		cimdResolver:                 cimd.NewResolver(guardianPolicy, meterProvider, logger),
+		revoker:                      remotesessions.NewUpstreamRevoker(logger, tracerProvider, meterProvider, db, enc, clientSecrets, upstreamTokens, guardianPolicy, tunnels, assertionSigners...),
 		verifyLimiter: ratelimit.New(verifyStore, "cimd-url-verify",
 			ratelimit.PerMinute(verifyRatePerMin).WithBurst(verifyRateBurst),
 			ratelimit.WithMetrics(meterProvider)),

@@ -14,7 +14,7 @@ import (
 func TestMetaMCPNetworkRequestAttribution(t *testing.T) {
 	t.Parallel()
 	storedGatewayID := uuid.New()
-	require.False(t, metaMembership{organization: false}.derived())
+	require.False(t, gatewayKindStored.derived())
 	attributes := mcpNetworkRequestAttributes(context.Background(), uuid.Nil, storedGatewayID)
 	require.Equal(t, tm.MCPNetworkRequestEventURN, attributes[attr.EventURNKey])
 	require.Equal(t, "public", attributes[attr.NetworkSurfaceKey])
@@ -22,7 +22,8 @@ func TestMetaMCPNetworkRequestAttribution(t *testing.T) {
 	_, hasServerID := attributes[attr.McpServerIDKey]
 	require.False(t, hasServerID)
 
-	require.True(t, metaMembership{organization: true}.derived())
+	require.True(t, gatewayKindOrganization.derived())
+	require.True(t, gatewayKindProject.derived())
 
 	serverID := uuid.New()
 	serverAttributes := mcpNetworkRequestAttributes(context.Background(), serverID, uuid.Nil)

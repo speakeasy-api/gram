@@ -1381,6 +1381,32 @@ func TestFailingNow_ServedRowsOfAnotherProjectEndNothing(t *testing.T) {
 	require.Empty(t, f.read(FailingNowFilter{}), "read across projects, the answer ends it")
 }
 
+// A project's read, and so its row cap, leaves out the failing people's other projects except their service sign-ins.
+func TestFailingNow_AProjectReadsOtherProjectsOnlyForServiceSignIns(t *testing.T) {
+	t.Parallel()
+	f := newFailingFixture(t)
+	p := person()
+	member := uuid.New()
+	f.attempt(GatewayScope(f.org, f.project, uuid.New(), AppDCR), 40*time.Minute, StepMCPRequest, CodeProviderRejected, Subject(&p), Member(member))
+	sibling := uuid.New()
+	for i := range 20 {
+		f.attempt(ServerScope(f.org, sibling, uuid.New(), AppDCR), time.Duration(i+1)*time.Minute, StepMCPRequest, CodeStaticKeyRejected, Subject(&p))
+		f.attempt(ServerScope(f.org, sibling, uuid.New(), AppDCR), time.Duration(i+1)*time.Minute, StepInboundToken, ResultCodeIssued, Subject(&p))
+	}
+	filter := FailingNowFilter{OrganizationID: f.org, ProjectID: f.project, IssuerID: uuid.Nil, IssuerServerIDs: nil, ProviderHost: "", ServerID: "", TriedSince: time.Time{}}
+	from := f.now.Add(-EpisodeLookback)
+	attempts, err := readEpisodeAttempts(t.Context(), f.ch, filter, from, from, f.now)
+	require.NoError(t, err)
+	require.Len(t, attempts, 1, "the other project's attempts can end nothing here")
+	require.Len(t, f.read(FailingNowFilter{ProjectID: f.project}), 1)
+
+	f.attempt(OrganizationGatewayScope(f.org, uuid.New(), AppDCR), 30*time.Minute, StepProviderSignIn, ResultSignedIn, Subject(&p), Member(member))
+	attempts, err = readEpisodeAttempts(t.Context(), f.ch, filter, from, from, f.now)
+	require.NoError(t, err)
+	require.Len(t, attempts, 2, "a sign-in to the member through an organization gateway is read")
+	require.Empty(t, f.read(FailingNowFilter{ProjectID: f.project}), "and ends the failure")
+}
+
 // Served-by-family rows of another project do not count for this one.
 func TestReadServedByFamily_KeepsOneProject(t *testing.T) {
 	t.Parallel()

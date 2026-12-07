@@ -77,7 +77,6 @@ func (c *DeploymentsClient) CreateDeployment(
 		GithubSha:        nil,
 		ExternalID:       nil,
 		ExternalURL:      nil,
-		Packages:         nil,
 	}
 	result, err := c.client.CreateDeployment(ctx, payload)
 	if err != nil {
@@ -197,8 +196,6 @@ func (c *DeploymentsClient) Evolve(
 		UpsertFunctions:        req.Functions,
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
-		ExcludePackages:        []string{},
-		UpsertPackages:         []*deployments.AddPackageForm{},
 		SessionToken:           nil,
 	})
 	if err != nil {

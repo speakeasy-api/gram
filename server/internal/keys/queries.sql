@@ -59,6 +59,27 @@ WHERE key_hash = @key_hash
   AND deleted IS FALSE
   AND (expires_at IS NULL OR expires_at > clock_timestamp());
 
+-- name: GetIdleRevokedAPIKeyByKeyHash :one
+-- When a key fails to authenticate, tells whether the idle API key revocation
+-- job revoked it, so the error can say why and what to do. Only someone
+-- holding the key can match its hash, so this tells them nothing about any
+-- other key. The api_keys row has no reason column; the job's audit entry is
+-- the record of why.
+SELECT k.deleted_at
+FROM api_keys k
+WHERE k.key_hash = @key_hash
+  AND k.deleted IS TRUE
+  AND EXISTS (
+    SELECT 1
+    FROM audit_logs a
+    WHERE a.organization_id = k.organization_id
+      AND a.subject_type = 'api_key'
+      AND a.subject_id = k.id::text
+      AND a.action = 'api_key:revoke'
+      AND a.actor_type = 'system'
+      AND a.actor_id = @revoker::text
+  );
+
 -- name: GetActivePrincipalAPIKeyForAdmission :one
 SELECT id
 FROM api_keys
@@ -243,7 +264,10 @@ ORDER BY api_keys.created_at DESC;
 -- The page starts after (cursor_created_at, cursor_id). The first page passes
 -- 'infinity' and the largest UUID, so the comparison is always present and
 -- api_keys_organization_id_created_at_id_idx serves every page. A NULL
--- page_limit means LIMIT ALL; a NULL name_pattern matches every name.
+-- page_limit means LIMIT ALL; a NULL name_pattern matches every name. Every
+-- other filter is likewise off when NULL (or FALSE for the two flags).
+-- last_used_after and last_used_before bound last_accessed_at, so neither
+-- matches a key that was never used; never_used matches only those.
 SELECT api_keys.*
 FROM api_keys
 WHERE api_keys.organization_id = @organization_id
@@ -251,6 +275,12 @@ WHERE api_keys.organization_id = @organization_id
   AND api_keys.subject_urn IS NULL
   AND (api_keys.created_at, api_keys.id) < (@cursor_created_at::timestamptz, @cursor_id::uuid)
   AND (sqlc.narg(name_pattern)::text IS NULL OR api_keys.name ILIKE sqlc.narg(name_pattern)::text ESCAPE '\')
+  AND (sqlc.narg(bound_project_id)::uuid IS NULL OR api_keys.project_id = sqlc.narg(bound_project_id)::uuid)
+  AND (@organization_wide::boolean IS FALSE OR api_keys.project_id IS NULL)
+  AND (sqlc.narg(scope)::text IS NULL OR sqlc.narg(scope)::text = ANY (api_keys.scopes))
+  AND (@never_used::boolean IS FALSE OR api_keys.last_accessed_at IS NULL)
+  AND (sqlc.narg(last_used_after)::timestamptz IS NULL OR api_keys.last_accessed_at >= sqlc.narg(last_used_after)::timestamptz)
+  AND (sqlc.narg(last_used_before)::timestamptz IS NULL OR api_keys.last_accessed_at < sqlc.narg(last_used_before)::timestamptz)
   AND NOT EXISTS (
     SELECT 1
     FROM litellm_instances li
@@ -388,3 +418,152 @@ FROM mcp_auth_clients
 WHERE organization_id = @organization_id
   AND id = ANY(@ids::uuid[])
   AND deleted IS FALSE;
+
+-- name: CountIdleAPIKeysByOrganization :many
+-- Counts idle keys per organization. A live key created before the idle
+-- window is idle when it was never used, on any plan, or when its
+-- organization is on the free plan or is the internal (staff) organization
+-- and it was last used before the window. A paid organization's key that was
+-- used at some point is never idle. Authentication touches last_accessed_at on
+-- every admitted request, at most once a minute (UpdateAPIKeyLastAccessedAt).
+-- internal_organization_id is the deployment's staff organization, or empty
+-- when none is configured, which matches no organization. Left out:
+--
+--   * keys that expire by the end of the window, which expire on their own;
+--   * plugin-minted keys, which plugin distribution owns: the plugin key
+--     reaper retires publish and download keys, and each member keeps one
+--     Claude web key. Provenance is proven as RevokeStalePluginAPIKeys proves
+--     it, by the generated name and its key_prefix marker, so an ordinary key
+--     a user named plugins-something is not exempt;
+--   * keys an active LiteLLM instance manages, which the customer retires
+--     through the instance, as with a manual revoke.
+--
+-- organization_id, when set, counts only that organization.
+--
+-- ListIdleAPIKeys applies the same rule. The reads take no locks;
+-- RevokeIdleAPIKeys checks the parts that can change again on the row it
+-- updates.
+SELECT k.organization_id
+     , om.slug AS organization_slug
+     , count(*)::int AS idle_keys
+FROM api_keys k
+LEFT JOIN organization_metadata om ON om.id = k.organization_id
+WHERE k.deleted IS FALSE
+  AND k.created_at < clock_timestamp() - (sqlc.arg(idle_days)::int * interval '1 day')
+  AND (
+    k.last_accessed_at IS NULL
+    OR (
+      k.last_accessed_at < clock_timestamp() - (sqlc.arg(idle_days)::int * interval '1 day')
+      AND EXISTS (
+        SELECT 1
+        FROM organization_metadata idle_om
+        WHERE idle_om.id = k.organization_id
+          AND (idle_om.gram_account_type = 'free' OR idle_om.id = sqlc.arg(internal_organization_id)::text)
+      )
+    )
+  )
+  AND (k.expires_at IS NULL OR k.expires_at > clock_timestamp() + (sqlc.arg(idle_days)::int * interval '1 day'))
+  AND NOT (
+    k.name ~ '^plugins-(mcp|hooks|hooks-download|claude-web-hooks)-[0-9]{8}-[0-9]{6}-[0-9a-f]{6}$'
+    AND right(k.key_prefix, 5) = left(substring(k.name from '[0-9a-f]{6}$'), 5)
+  )
+  AND NOT EXISTS (
+    SELECT 1
+    FROM litellm_instances li
+    WHERE li.organization_id = k.organization_id
+      AND li.project_id = k.project_id
+      AND li.api_key_id = k.id
+      AND li.deleted IS FALSE
+  )
+  AND (sqlc.narg(organization_id)::text IS NULL OR k.organization_id = sqlc.narg(organization_id)::text)
+GROUP BY k.organization_id, om.slug
+ORDER BY k.organization_id;
+
+-- name: ListIdleAPIKeys :many
+-- One page of the given organizations' idle keys, oldest first, at most
+-- max_keys of them, under the rule documented on
+-- CountIdleAPIKeysByOrganization. With include_used_keys false it lists only
+-- keys with no recorded use, for an organization whose free plan billing could
+-- not confirm. after_created_at and after_id continue after the last key of
+-- the previous page; leave them null for the first page.
+SELECT k.id
+     , k.organization_id
+     , k.project_id
+     , k.subject_urn
+     , k.created_at
+     , k.last_accessed_at
+     , k.expires_at
+FROM api_keys k
+WHERE k.organization_id = ANY(@organization_ids::text[])
+  AND k.deleted IS FALSE
+  AND k.created_at < clock_timestamp() - (sqlc.arg(idle_days)::int * interval '1 day')
+  AND (
+    k.last_accessed_at IS NULL
+    OR (
+      sqlc.arg(include_used_keys)::bool
+      AND k.last_accessed_at < clock_timestamp() - (sqlc.arg(idle_days)::int * interval '1 day')
+      AND EXISTS (
+        SELECT 1
+        FROM organization_metadata idle_om
+        WHERE idle_om.id = k.organization_id
+          AND (idle_om.gram_account_type = 'free' OR idle_om.id = sqlc.arg(internal_organization_id)::text)
+      )
+    )
+  )
+  AND (k.expires_at IS NULL OR k.expires_at > clock_timestamp() + (sqlc.arg(idle_days)::int * interval '1 day'))
+  AND NOT (
+    k.name ~ '^plugins-(mcp|hooks|hooks-download|claude-web-hooks)-[0-9]{8}-[0-9]{6}-[0-9a-f]{6}$'
+    AND right(k.key_prefix, 5) = left(substring(k.name from '[0-9a-f]{6}$'), 5)
+  )
+  AND NOT EXISTS (
+    SELECT 1
+    FROM litellm_instances li
+    WHERE li.organization_id = k.organization_id
+      AND li.project_id = k.project_id
+      AND li.api_key_id = k.id
+      AND li.deleted IS FALSE
+  )
+  AND (
+    sqlc.narg(after_created_at)::timestamptz IS NULL
+    OR (k.created_at, k.id) > (sqlc.narg(after_created_at)::timestamptz, sqlc.narg(after_id)::uuid)
+  )
+ORDER BY k.created_at, k.id
+LIMIT sqlc.arg(max_keys);
+
+-- name: RevokeIdleAPIKeys :many
+-- Soft-deletes the listed keys that still meet the ListIdleAPIKeys rule. The
+-- parts of the rule that can change are checked again on the locked row, so a
+-- key used, revoked, given a nearer expiry or handed to a LiteLLM instance
+-- since it was listed is spared, and a retried run revokes nothing twice. The
+-- plugin key exemption is not checked again: a key's name and key_prefix never
+-- change, so a listed key cannot have become a plugin key. The plan check locks the organization row FOR SHARE, so it
+-- waits for a plan change in flight and rechecks the committed plan.
+UPDATE api_keys k
+SET deleted_at = clock_timestamp()
+  , updated_at = clock_timestamp()
+WHERE k.id = ANY(@ids::uuid[])
+  AND k.deleted IS FALSE
+  AND k.created_at < clock_timestamp() - (sqlc.arg(idle_days)::int * interval '1 day')
+  AND (
+    k.last_accessed_at IS NULL
+    OR (
+      k.last_accessed_at < clock_timestamp() - (sqlc.arg(idle_days)::int * interval '1 day')
+      AND EXISTS (
+        SELECT 1
+        FROM organization_metadata idle_om
+        WHERE idle_om.id = k.organization_id
+          AND (idle_om.gram_account_type = 'free' OR idle_om.id = sqlc.arg(internal_organization_id)::text)
+        FOR SHARE
+      )
+    )
+  )
+  AND (k.expires_at IS NULL OR k.expires_at > clock_timestamp() + (sqlc.arg(idle_days)::int * interval '1 day'))
+  AND NOT EXISTS (
+    SELECT 1
+    FROM litellm_instances li
+    WHERE li.organization_id = k.organization_id
+      AND li.project_id = k.project_id
+      AND li.api_key_id = k.id
+      AND li.deleted IS FALSE
+  )
+RETURNING k.*;

@@ -24,7 +24,6 @@ const (
 	FeatureSCIM                       Feature = "scim"
 	FeatureHooksBrowserLogin          Feature = "hooks_browser_login"
 	FeatureHooksFailOpen              Feature = "hooks_fail_open"
-	FeatureCustomModelKeys            Feature = "custom_model_keys"
 	FeatureSkills                     Feature = "skills"
 	FeatureSkillCaptureMetadataOnly   Feature = "skill_capture_metadata_only"
 	FeatureAIPlatformPushIntegrations Feature = "ai_platform_push_integrations"
@@ -34,18 +33,8 @@ const (
 
 	// FeatureCustomerManagedEncryptionKeys gates the organization's ability to bring its
 	// own cloud KMS keys: the external credentials Speakeasy uses to reach them and,
-	// later, the keys themselves. Distinct from FeatureCustomModelKeys, which
-	// covers model provider API keys.
+	// later, the keys themselves.
 	FeatureCustomerManagedEncryptionKeys Feature = "customer_managed_encryption_keys"
-	FeatureRemoteSessionAutoRefresh      Feature = "remote_session_auto_refresh"
-	// FeatureRemoteSessionAutoRefreshEnforced makes automatic remote-session
-	// refresh the organization default: it is forced on for every user, the
-	// consent-screen control is shown locked (users cannot opt out), and the
-	// keepalive refreshes every eligible session in the organization regardless
-	// of its persisted per-session preference. Distinct from
-	// FeatureRemoteSessionAutoRefresh, which only governs whether the opt-in
-	// control is visible and leaves the choice to each user.
-	FeatureRemoteSessionAutoRefreshEnforced Feature = "remote_session_auto_refresh_enforced"
 	// FeatureNetworkIngress is the durable staff-managed entitlement for private
 	// network ingress. It is never included in default bundles or demo seed data.
 	FeatureNetworkIngress Feature = "network_ingress"
@@ -68,6 +57,18 @@ const (
 	// of the productFeatures.set enum and cannot be toggled there.
 	FeatureUpstreamAuthEnforced Feature = "upstream_auth_enforced"
 )
+
+// isRetiredFeature reports whether feature names a removed flag whose stored
+// rows may remain but must not be written again.
+func isRetiredFeature(f Feature) bool {
+	switch f {
+	case "automatic-role-distribution", "provider_setup",
+		"remote_session_auto_refresh", "remote_session_auto_refresh_enforced":
+		return true
+	default:
+		return false
+	}
+}
 
 // RequiresPlatformAdmin reports whether toggling f through productFeatures.set
 // requires a platform admin in addition to org:admin on the target

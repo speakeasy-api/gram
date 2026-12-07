@@ -24,7 +24,7 @@ func BuildCreateIssuerPayload(organizationUserSessionIssuersCreateIssuerBody str
 	{
 		err = json.Unmarshal([]byte(organizationUserSessionIssuersCreateIssuerBody), &body)
 		if err != nil {
-			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"authn_challenge_mode\": \"interactive\",\n      \"session_duration_hours\": 2,\n      \"slug\": \"abc123\",\n      \"trusted_remote_session_client_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"trusted_remote_session_issuer_id\": \"550e8400-e29b-41d4-a716-446655440000\"\n   }'")
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"allowed_redirect_hosts\": [\n         \"abc123\"\n      ],\n      \"authn_challenge_mode\": \"interactive\",\n      \"session_duration_hours\": 2,\n      \"slug\": \"abc123\",\n      \"trusted_remote_session_client_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"trusted_remote_session_issuer_id\": \"550e8400-e29b-41d4-a716-446655440000\"\n   }'")
 		}
 		if !(body.AuthnChallengeMode == "chain" || body.AuthnChallengeMode == "interactive") {
 			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.authn_challenge_mode", body.AuthnChallengeMode, []any{"chain", "interactive"}))
@@ -57,6 +57,12 @@ func BuildCreateIssuerPayload(organizationUserSessionIssuersCreateIssuerBody str
 		SessionDurationHours:         body.SessionDurationHours,
 		TrustedRemoteSessionIssuerID: body.TrustedRemoteSessionIssuerID,
 		TrustedRemoteSessionClientID: body.TrustedRemoteSessionClientID,
+	}
+	if body.AllowedRedirectHosts != nil {
+		v.AllowedRedirectHosts = make([]string, len(body.AllowedRedirectHosts))
+		for i, val := range body.AllowedRedirectHosts {
+			v.AllowedRedirectHosts[i] = val
+		}
 	}
 	v.SessionToken = sessionToken
 
@@ -118,7 +124,7 @@ func BuildListIssuersPayload(organizationUserSessionIssuersListIssuersCursor str
 
 // BuildGetIssuerPayload builds the payload for the
 // organizationUserSessionIssuers getIssuer endpoint from CLI flags.
-func BuildGetIssuerPayload(organizationUserSessionIssuersGetIssuerID string, organizationUserSessionIssuersGetIssuerSessionToken string) (*organizationusersessionissuers.GetIssuerPayload, error) {
+func BuildGetIssuerPayload(organizationUserSessionIssuersGetIssuerID string, organizationUserSessionIssuersGetIssuerIncludeRegisteredRedirectClients string, organizationUserSessionIssuersGetIssuerSessionToken string) (*organizationusersessionissuers.GetIssuerPayload, error) {
 	var err error
 	var id string
 	{
@@ -126,6 +132,17 @@ func BuildGetIssuerPayload(organizationUserSessionIssuersGetIssuerID string, org
 		err = goa.MergeErrors(err, goa.ValidateFormat("id", id, goa.FormatUUID))
 		if err != nil {
 			return nil, err
+		}
+	}
+	var includeRegisteredRedirectClients *bool
+	{
+		if organizationUserSessionIssuersGetIssuerIncludeRegisteredRedirectClients != "" {
+			var val bool
+			val, err = strconv.ParseBool(organizationUserSessionIssuersGetIssuerIncludeRegisteredRedirectClients)
+			includeRegisteredRedirectClients = &val
+			if err != nil {
+				return nil, fmt.Errorf("invalid value for includeRegisteredRedirectClients, must be BOOL")
+			}
 		}
 	}
 	var sessionToken *string
@@ -136,6 +153,7 @@ func BuildGetIssuerPayload(organizationUserSessionIssuersGetIssuerID string, org
 	}
 	v := &organizationusersessionissuers.GetIssuerPayload{}
 	v.ID = id
+	v.IncludeRegisteredRedirectClients = includeRegisteredRedirectClients
 	v.SessionToken = sessionToken
 
 	return v, nil
@@ -149,7 +167,7 @@ func BuildUpdateIssuerPayload(organizationUserSessionIssuersUpdateIssuerBody str
 	{
 		err = json.Unmarshal([]byte(organizationUserSessionIssuersUpdateIssuerBody), &body)
 		if err != nil {
-			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"authn_challenge_mode\": \"interactive\",\n      \"client_id_metadata_admission_mode\": \"presets\",\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"session_duration_hours\": 2,\n      \"slug\": \"abc123\",\n      \"trusted_remote_session_client_id\": \"abc123\",\n      \"trusted_remote_session_issuer_id\": \"abc123\"\n   }'")
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"allowed_redirect_hosts\": [\n         \"abc123\"\n      ],\n      \"authn_challenge_mode\": \"interactive\",\n      \"client_id_metadata_admission_mode\": \"presets\",\n      \"dynamic_client_registration_admission_mode\": \"disabled\",\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"session_duration_hours\": 2,\n      \"slug\": \"abc123\",\n      \"trusted_remote_session_client_id\": \"abc123\",\n      \"trusted_remote_session_issuer_id\": \"abc123\"\n   }'")
 		}
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", body.ID, goa.FormatUUID))
 		if body.AuthnChallengeMode != nil {
@@ -172,6 +190,11 @@ func BuildUpdateIssuerPayload(organizationUserSessionIssuersUpdateIssuerBody str
 				err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.client_id_metadata_admission_mode", *body.ClientIDMetadataAdmissionMode, []any{"disabled", "presets", "open"}))
 			}
 		}
+		if body.DynamicClientRegistrationAdmissionMode != nil {
+			if !(*body.DynamicClientRegistrationAdmissionMode == "enabled" || *body.DynamicClientRegistrationAdmissionMode == "disabled") {
+				err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.dynamic_client_registration_admission_mode", *body.DynamicClientRegistrationAdmissionMode, []any{"enabled", "disabled"}))
+			}
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -183,13 +206,20 @@ func BuildUpdateIssuerPayload(organizationUserSessionIssuersUpdateIssuerBody str
 		}
 	}
 	v := &organizationusersessionissuers.UpdateIssuerPayload{
-		TrustedRemoteSessionIssuerID:  body.TrustedRemoteSessionIssuerID,
-		TrustedRemoteSessionClientID:  body.TrustedRemoteSessionClientID,
-		ID:                            body.ID,
-		Slug:                          body.Slug,
-		AuthnChallengeMode:            body.AuthnChallengeMode,
-		SessionDurationHours:          body.SessionDurationHours,
-		ClientIDMetadataAdmissionMode: body.ClientIDMetadataAdmissionMode,
+		TrustedRemoteSessionIssuerID:           body.TrustedRemoteSessionIssuerID,
+		TrustedRemoteSessionClientID:           body.TrustedRemoteSessionClientID,
+		ID:                                     body.ID,
+		Slug:                                   body.Slug,
+		AuthnChallengeMode:                     body.AuthnChallengeMode,
+		SessionDurationHours:                   body.SessionDurationHours,
+		ClientIDMetadataAdmissionMode:          body.ClientIDMetadataAdmissionMode,
+		DynamicClientRegistrationAdmissionMode: body.DynamicClientRegistrationAdmissionMode,
+	}
+	if body.AllowedRedirectHosts != nil {
+		v.AllowedRedirectHosts = make([]string, len(body.AllowedRedirectHosts))
+		for i, val := range body.AllowedRedirectHosts {
+			v.AllowedRedirectHosts[i] = val
+		}
 	}
 	v.SessionToken = sessionToken
 

@@ -5,6 +5,49 @@ export type WelcomeCardId =
   | "platformMcp"
   | "defaultProject";
 
+/** Every card the banner can show; the member card is added outside selection. */
+export type WelcomeBannerCardId = WelcomeCardId | "memberPlatformMcp";
+
+const BANNER_CARD_IDS: readonly WelcomeBannerCardId[] = [
+  "demo",
+  "guide",
+  "enterprise",
+  "platformMcp",
+  "defaultProject",
+  "memberPlatformMcp",
+];
+
+/** The last banner a person saw, shown at once on their next visit. */
+export type RememberedWelcomeBanner = {
+  cardIds: WelcomeBannerCardId[];
+  isZeroData: boolean;
+};
+
+export function encodeRememberedWelcomeBanner(
+  value: RememberedWelcomeBanner,
+): string {
+  return JSON.stringify(value);
+}
+
+export function decodeRememberedWelcomeBanner(
+  stored: string | undefined,
+): RememberedWelcomeBanner | undefined {
+  if (!stored) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(stored);
+    if (typeof parsed !== "object" || parsed === null) return undefined;
+    const { cardIds, isZeroData } = parsed as Record<string, unknown>;
+    if (!Array.isArray(cardIds) || typeof isZeroData !== "boolean") {
+      return undefined;
+    }
+    const known = BANNER_CARD_IDS.filter((id) => cardIds.includes(id));
+    if (known.length === 0 || known.length !== cardIds.length) return undefined;
+    return { cardIds: cardIds as WelcomeBannerCardId[], isZeroData };
+  } catch {
+    return undefined;
+  }
+}
+
 export type WelcomeBannerInputs = {
   isTrial: boolean;
   isAdmin: boolean;
@@ -13,9 +56,11 @@ export type WelcomeBannerInputs = {
   platformMcpEnabled: boolean;
 };
 
-export type OverviewZeroDataSummary = {
-  activeServersCount: number;
+export type ProjectActivitySummary = {
   totalToolCalls: number;
+  totalChats: number;
+  /** "0" when the window holds no telemetry at all. */
+  lastSeenUnixNano: string;
 };
 
 /**
@@ -35,8 +80,8 @@ export function selectWelcomeCardIds(
 }
 
 export function recommendedWelcomeCardId(
-  ids: readonly WelcomeCardId[],
-): WelcomeCardId | undefined {
+  ids: readonly WelcomeBannerCardId[],
+): WelcomeBannerCardId | undefined {
   if (ids.includes("platformMcp")) return "platformMcp";
   if (ids.includes("defaultProject")) return "defaultProject";
   if (ids.includes("guide")) return "guide";
@@ -60,13 +105,38 @@ export function welcomeHeadline({
 }
 
 /**
- * Onboarding-biased: missing overview, logs off, or a pending fetch all
- * read as zero data so Platform MCP never flashes in then swaps out.
+ * True until every input that picks the headline and cards has loaded, so
+ * the banner never shows one state and then swaps to another.
  */
-export function isOverviewZeroData(
-  overview: { summary?: OverviewZeroDataSummary } | undefined,
+export function isWelcomeBannerLoading(input: {
+  grantsLoading: boolean;
+  memberEligible: boolean;
+  onboardingPending: boolean;
+  isTrial: boolean;
+  hasStartProject: boolean;
+  featuresPending: boolean;
+  logsEnabled: boolean;
+  activityPending: boolean;
+}): boolean {
+  if (input.grantsLoading) return true;
+  if (input.memberEligible && input.onboardingPending) return true;
+  // Trial orgs and orgs with no project get fixed cards.
+  if (input.isTrial || !input.hasStartProject) return false;
+  return input.featuresPending || (input.logsEnabled && input.activityPending);
+}
+
+/**
+ * A missing summary, or one with no telemetry at all, counts as zero data.
+ * Last-seen covers activity that is neither a tool call nor a chat.
+ */
+export function isActivityZeroData(
+  activity: { metrics?: ProjectActivitySummary } | undefined,
 ): boolean {
-  const summary = overview?.summary;
-  if (summary === undefined) return true;
-  return summary.activeServersCount === 0 && summary.totalToolCalls === 0;
+  const metrics = activity?.metrics;
+  if (metrics === undefined) return true;
+  return (
+    metrics.totalToolCalls === 0 &&
+    metrics.totalChats === 0 &&
+    (metrics.lastSeenUnixNano === "" || metrics.lastSeenUnixNano === "0")
+  );
 }

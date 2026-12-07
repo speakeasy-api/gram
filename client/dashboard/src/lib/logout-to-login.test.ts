@@ -22,6 +22,15 @@ describe("logoutToLogin", () => {
     expect(replace).toHaveBeenCalledWith("/login");
   });
 
+  it("replaces the page with the given destination", async () => {
+    const replace = stubLocationReplace();
+    const logout = vi.fn().mockResolvedValue(undefined);
+
+    await logoutToLogin({ auth: { logout } }, "/login?redirect=%2Fcli");
+
+    expect(replace).toHaveBeenCalledWith("/login?redirect=%2Fcli");
+  });
+
   it("still replaces the page with /login when logout rejects", async () => {
     const replace = stubLocationReplace();
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});

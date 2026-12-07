@@ -1362,6 +1362,10 @@ type RiskPolicyApproval struct {
 	DecisionNote *string
 	// Whether the caller can decide this request now.
 	CanDecide bool
+	// Whether arguments_preview and reason are withheld from this caller. When
+	// true, arguments_preview is empty and reason is absent regardless of what the
+	// request holds, and the caller cannot decide.
+	ContentWithheld *bool
 	// When the agent requested approval.
 	RequestedAt *string
 	// When an approver decided.

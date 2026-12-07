@@ -1025,6 +1025,7 @@ SELECT
     (EXTRACT(EPOCH FROM i.session_duration) / 3600)::bigint AS session_duration_hours,
     i.attachment_scope,
     i.client_id_metadata_admission_mode,
+    i.dynamic_client_registration_admission_mode,
     i.use_authentication_host,
     i.authorization_server_mode,
     -- Matches authserver.IssuerURLPinned: a pin only counts in shared mode.
@@ -1640,11 +1641,259 @@ WHERE NOT @with_values_only::boolean
 GROUP BY 1
 ORDER BY 1;
 
+-- The AI client catalog is global reference data, not tenant-owned, so these
+-- reads have no organization or project scope. Read-only.
+
+-- name: AdminListAIProducts :many
+SELECT
+  p.id,
+  p.display_name,
+  p.category,
+  p.vendor_key,
+  p.deleted,
+  p.updated_at,
+  (
+    SELECT count(*)
+    FROM ai_product_cimd_documents d
+    WHERE d.ai_product_id = p.id AND d.deleted IS FALSE
+  )::bigint AS document_count
+FROM ai_products p
+WHERE (@include_deleted::boolean OR p.deleted IS FALSE)
+  AND (
+    sqlc.narg('query')::text IS NULL
+    OR strpos(lower(p.id), lower(sqlc.narg('query')::text)) > 0
+    OR strpos(lower(p.display_name), lower(sqlc.narg('query')::text)) > 0
+  )
+ORDER BY p.deleted, lower(p.display_name), p.id COLLATE "C"
+LIMIT @row_limit;
+
+-- NULL array elements are dropped and nested arrays flattened so one bad row
+-- cannot fail the read. The block count counts organizations, not rows. A row
+-- matches by its catalog link, or by id only when it is a legacy unlinked
+-- decision-only row, so an organization's own target that reuses the id is
+-- not counted.
+-- name: AdminGetAIProduct :one
+SELECT
+  p.id,
+  p.vendor_key,
+  p.display_name,
+  p.category,
+  ARRAY(SELECT e FROM unnest(p.bundle_ids) AS e WHERE e IS NOT NULL)::text[] AS bundle_ids,
+  ARRAY(SELECT e FROM unnest(p.binaries) AS e WHERE e IS NOT NULL)::text[] AS binaries,
+  ARRAY(SELECT e FROM unnest(p.config_dirs) AS e WHERE e IS NOT NULL)::text[] AS config_dirs,
+  ARRAY(SELECT e FROM unnest(p.process_names) AS e WHERE e IS NOT NULL)::text[] AS process_names,
+  p.version_plist_key,
+  ARRAY(SELECT e FROM unnest(p.client_info_names) AS e WHERE e IS NOT NULL)::text[] AS client_info_names,
+  p.created_by,
+  p.updated_by,
+  p.created_at,
+  p.updated_at,
+  p.deleted,
+  (
+    SELECT count(DISTINCT t.organization_id)
+    FROM ai_scan_targets t
+    WHERE t.status = 'blocked'
+      AND (
+        t.ai_product_id = p.id
+        OR (
+          t.id = p.id AND t.ai_product_id IS NULL
+          AND t.display_name IS NULL AND t.category IS NULL AND t.version_plist_key IS NULL
+          AND cardinality(t.bundle_ids) = 0 AND cardinality(t.binaries) = 0
+          AND cardinality(t.config_dirs) = 0 AND cardinality(t.process_names) = 0
+          AND cardinality(t.cimd_vendor_keys) = 0 AND cardinality(t.oauth_client_ids) = 0
+          AND cardinality(t.client_info_names) = 0
+        )
+      )
+  )::bigint AS blocked_organization_count
+FROM ai_products p
+WHERE p.id = @id;
+
+-- name: AdminListAIProductDocuments :many
+SELECT
+  id,
+  url,
+  display_name,
+  enabled,
+  is_pattern,
+  verified_at,
+  verification_error,
+  created_by,
+  updated_by,
+  deleted,
+  created_at,
+  updated_at
+FROM ai_product_cimd_documents
+WHERE ai_product_id = @ai_product_id
+ORDER BY deleted, url COLLATE "C", id;
+
+-- CIMD client candidates are global staff review data. Sightings carry an
+-- issuer's organization; a NULL organization is a platform-wide issuer.
+
+-- Pending candidates, widest reach first. Reach is the sort key, so it is
+-- computed for every pending candidate before the limit; the recorder caps
+-- pending candidates per issuer, which keeps that set small.
+-- name: AdminListPendingCIMDClientCandidates :many
+SELECT
+  c.id,
+  c.url,
+  c.client_name,
+  c.status,
+  c.first_seen_at,
+  c.last_seen_at,
+  c.reviewed_at,
+  reach.issuer_count,
+  reach.organization_count,
+  reach.platform_wide
+FROM cimd_client_candidates AS c
+CROSS JOIN LATERAL (
+  -- Live issuers only: a soft-deleted issuer, or one whose project is
+  -- soft-deleted, no longer reaches anyone.
+  SELECT
+    count(*)::bigint AS issuer_count,
+    count(DISTINCT s.organization_id)::bigint AS organization_count,
+    COALESCE(bool_or(s.organization_id IS NULL), false)::boolean AS platform_wide
+  FROM cimd_client_candidate_sightings AS s
+  JOIN user_session_issuers AS iss ON iss.id = s.user_session_issuer_id
+  LEFT JOIN projects AS project ON project.id = iss.project_id
+  WHERE s.candidate_id = c.id
+    AND iss.deleted IS FALSE
+    AND (iss.project_id IS NULL OR project.deleted IS FALSE)
+) AS reach
+WHERE c.status = 'pending'
+  AND (
+    sqlc.narg('query')::text IS NULL
+    OR strpos(lower(c.url), lower(sqlc.narg('query')::text)) > 0
+    OR strpos(lower(COALESCE(c.client_name, '')), lower(sqlc.narg('query')::text)) > 0
+  )
+ORDER BY
+  reach.organization_count DESC,
+  reach.platform_wide DESC,
+  reach.issuer_count DESC,
+  c.last_seen_at DESC,
+  c.id
+LIMIT @row_limit;
+
+-- Decided candidates, most recently decided first. Decided rows are never
+-- deleted, so the page is chosen first and reach is computed for it alone.
+-- name: AdminListDecidedCIMDClientCandidates :many
+WITH page AS (
+  SELECT c.id
+  FROM cimd_client_candidates AS c
+  WHERE c.status = @status::text
+    AND (
+      sqlc.narg('query')::text IS NULL
+      OR strpos(lower(c.url), lower(sqlc.narg('query')::text)) > 0
+      OR strpos(lower(COALESCE(c.client_name, '')), lower(sqlc.narg('query')::text)) > 0
+    )
+  ORDER BY c.reviewed_at DESC NULLS LAST, c.last_seen_at DESC, c.id
+  LIMIT @row_limit
+)
+SELECT
+  c.id,
+  c.url,
+  c.client_name,
+  c.status,
+  c.first_seen_at,
+  c.last_seen_at,
+  c.reviewed_at,
+  reach.issuer_count,
+  reach.organization_count,
+  reach.platform_wide
+FROM page
+JOIN cimd_client_candidates AS c ON c.id = page.id
+CROSS JOIN LATERAL (
+  -- Live issuers only: a soft-deleted issuer, or one whose project is
+  -- soft-deleted, no longer reaches anyone.
+  SELECT
+    count(*)::bigint AS issuer_count,
+    count(DISTINCT s.organization_id)::bigint AS organization_count,
+    COALESCE(bool_or(s.organization_id IS NULL), false)::boolean AS platform_wide
+  FROM cimd_client_candidate_sightings AS s
+  JOIN user_session_issuers AS iss ON iss.id = s.user_session_issuer_id
+  LEFT JOIN projects AS project ON project.id = iss.project_id
+  WHERE s.candidate_id = c.id
+    AND iss.deleted IS FALSE
+    AND (iss.project_id IS NULL OR project.deleted IS FALSE)
+) AS reach
+ORDER BY c.reviewed_at DESC NULLS LAST, c.last_seen_at DESC, c.id;
+
+-- name: AdminGetCIMDClientCandidate :one
+SELECT
+  c.id,
+  c.url,
+  c.client_name,
+  c.status,
+  c.reason,
+  c.reviewed_by,
+  c.reviewed_at,
+  c.document_id,
+  c.first_seen_at,
+  c.last_seen_at,
+  reach.issuer_count,
+  reach.organization_count,
+  reach.platform_wide
+FROM cimd_client_candidates AS c
+CROSS JOIN LATERAL (
+  -- Live issuers only: a soft-deleted issuer, or one whose project is
+  -- soft-deleted, no longer reaches anyone.
+  SELECT
+    count(*)::bigint AS issuer_count,
+    count(DISTINCT s.organization_id)::bigint AS organization_count,
+    COALESCE(bool_or(s.organization_id IS NULL), false)::boolean AS platform_wide
+  FROM cimd_client_candidate_sightings AS s
+  JOIN user_session_issuers AS iss ON iss.id = s.user_session_issuer_id
+  LEFT JOIN projects AS project ON project.id = iss.project_id
+  WHERE s.candidate_id = c.id
+    AND iss.deleted IS FALSE
+    AND (iss.project_id IS NULL OR project.deleted IS FALSE)
+) AS reach
+WHERE c.id = @id;
+
+-- Most recent first, soft-deleted issuers included. Filtered by
+-- cimd_client_candidate_sightings_candidate_issuer_key; the sort is in memory.
+-- name: AdminListCIMDClientCandidateSightings :many
+SELECT
+  s.user_session_issuer_id,
+  iss.slug AS issuer_slug,
+  -- Same liveness rule as reach: a deleted project takes its issuers with it.
+  (iss.deleted OR COALESCE(project.deleted, false))::boolean AS issuer_deleted,
+  s.organization_id,
+  om.name AS organization_name,
+  om.slug AS organization_slug,
+  s.last_seen_at
+FROM cimd_client_candidate_sightings AS s
+JOIN user_session_issuers AS iss ON iss.id = s.user_session_issuer_id
+LEFT JOIN projects AS project ON project.id = iss.project_id
+LEFT JOIN organization_metadata AS om ON om.id = s.organization_id
+WHERE s.candidate_id = @candidate_id
+ORDER BY s.last_seen_at DESC, s.user_session_issuer_id
+LIMIT @row_limit;
+
+-- Decides only a pending candidate, so two concurrent decisions cannot both
+-- land and a decision is never changed. Returns no row when it changed nothing.
+-- name: AdminDecideCIMDClientCandidate :one
+UPDATE cimd_client_candidates
+SET
+  status = @status::text,
+  reason = sqlc.narg('reason')::text,
+  reviewed_by = @reviewed_by::text,
+  reviewed_at = clock_timestamp(),
+  updated_at = clock_timestamp()
+WHERE id = @id
+  AND status = 'pending'
+RETURNING id, url;
+
 -- name: AdminTryLockSecretBackfill :one
 -- Takes the transaction-level lock that keeps two runs of one secret backfill
 -- from overlapping, on any admin replica. It reports false, without waiting,
 -- when another run holds it. The lock is released when the transaction ends.
 SELECT pg_try_advisory_xact_lock(hashtextextended('secret-backfill:' || @backfill::text, 0)) AS locked;
+
+-- name: AdminTryLockSecretBackfillSession :one
+-- Takes the same lock as AdminTryLockSecretBackfill for the whole session, for
+-- a run that commits on the same connection. Closing the connection releases
+-- it.
+SELECT pg_try_advisory_lock(hashtextextended('secret-backfill:' || @backfill::text, 0)) AS locked;
 
 -- name: AdminListAssistantSlackMigrationTargets :many
 -- Every live assistant in live projects of an organization, with its live bound
@@ -1851,3 +2100,98 @@ SELECT (
     + (SELECT count(*) FROM mcp_server_auth_clients msac
        WHERE msac.mcp_server_id = @mcp_server_id AND msac.project_id = @project_id AND msac.deleted IS FALSE)
 )::bigint AS ref_count;
+
+-- name: AdminListPluginRepositoryMigrations :many
+WITH candidates AS (
+  SELECT c.project_id, c.repo_owner, c.repo_name, b.project_id IS NOT NULL AS bound, b.repository_id
+  FROM plugin_github_connections c
+  LEFT JOIN plugin_repository_bindings b USING (project_id)
+  WHERE c.project_id > @after_project_id::uuid
+    AND (sqlc.narg('search_project_id')::uuid IS NULL OR c.project_id = sqlc.narg('search_project_id')::uuid)
+  UNION ALL
+  SELECT b.project_id, b.repo_owner, b.repo_name, true AS bound, b.repository_id
+  FROM plugin_repository_bindings b
+  WHERE b.project_id > @after_project_id::uuid
+    AND (sqlc.narg('search_project_id')::uuid IS NULL OR b.project_id = sqlc.narg('search_project_id')::uuid)
+    AND NOT EXISTS (SELECT 1 FROM plugin_github_connections c WHERE c.project_id = b.project_id)
+)
+SELECT p.id AS project_id, p.organization_id, p.name AS project_name, p.slug AS project_slug,
+  c.repo_owner, c.repo_name, c.bound::boolean AS bound,
+  coalesce(c.repository_id, 0)::bigint AS repository_id
+FROM candidates c
+JOIN projects p ON p.id = c.project_id AND p.deleted IS FALSE
+WHERE @search_term::text = '' OR strpos(
+  lower(c.repo_owner || '/' || c.repo_name || ' ' || p.id::text || ' ' || p.name || ' ' || p.slug),
+  lower(@search_term::text)
+) > 0
+ORDER BY c.project_id
+LIMIT @page_size;
+
+-- name: AdminGetPluginRepositoryMigration :one
+SELECT p.organization_id, c.installation_id, c.repo_owner, c.repo_name
+FROM plugin_github_connections c
+JOIN projects p ON p.id = c.project_id AND p.deleted IS FALSE
+WHERE c.project_id = @project_id;
+
+-- name: AdminLockPluginRepositoryMigrationConnection :one
+-- Verify that the destination attested against GitHub is still current and lock it until commit.
+SELECT c.project_id
+FROM plugin_github_connections c
+JOIN projects p ON p.id = c.project_id AND p.deleted IS FALSE
+WHERE c.project_id = @project_id
+  AND c.installation_id = @installation_id
+  AND c.repo_owner = @repo_owner
+  AND c.repo_name = @repo_name
+FOR UPDATE OF c, p;
+
+-- name: AdminFindPluginRepositoryID :one
+SELECT repository_id
+FROM plugin_repository_bindings
+WHERE repository_id = @repository_id;
+
+-- name: AdminReprovisionPluginRepository :execrows
+-- The install URL and encrypted credential columns stay untouched. Preserve
+-- only the frozen marketplace identity, not the prior publication state.
+UPDATE plugin_github_connections
+SET installation_id = @installation_id,
+    repo_owner = @repo_owner,
+    repo_name = @repo_name,
+    published_fingerprint = NULL,
+    published_mcp_fingerprints = NULL,
+    published_hooks_version = NULL,
+    published_hooks_config = CASE
+      WHEN published_hooks_config ->> 'published_marketplace_name' <> ''
+      THEN jsonb_build_object('published_marketplace_name', published_hooks_config ->> 'published_marketplace_name')
+      ELSE NULL
+    END
+WHERE project_id = @project_id;
+
+-- name: AdminRetirePluginRepositoryBinding :execrows
+-- Detach a binding from its project without deleting it. The retired row keeps
+-- its repository ID reserved, so no project can claim that repository later.
+UPDATE plugin_repository_bindings
+SET project_id = NULL,
+    updated_at = clock_timestamp()
+WHERE project_id = @project_id::uuid
+  AND repository_id = @repository_id;
+
+-- name: AdminRelocatePluginRepositoryBinding :execrows
+-- Record a verified new location for the same repository ID, for example after
+-- a rename or a GitHub App reinstallation.
+UPDATE plugin_repository_bindings
+SET installation_id = @installation_id,
+    repo_owner = @repo_owner,
+    repo_name = @repo_name,
+    updated_at = clock_timestamp()
+WHERE project_id = @project_id::uuid
+  AND repository_id = @repository_id;
+
+-- name: AdminRelocatePluginRepositoryConnection :execrows
+-- Move the connection to the same repository at its verified new location.
+-- The repository keeps its contents, so publication state is preserved.
+UPDATE plugin_github_connections
+SET installation_id = @installation_id,
+    repo_owner = @repo_owner,
+    repo_name = @repo_name,
+    updated_at = clock_timestamp()
+WHERE project_id = @project_id;

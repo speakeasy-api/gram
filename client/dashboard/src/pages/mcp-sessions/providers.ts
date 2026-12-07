@@ -81,10 +81,37 @@ export function providerScopeLabel(
   return provider.projectId === "" ? "Organization-wide" : "This project";
 }
 
-/** The client access mode as Settings words it. */
-export function clientAccessLabel(mode: string): string {
-  if (mode === "presets") return "Known clients";
-  // "reporting" is a legacy value that admits what "open" admits.
-  if (mode === "open" || mode === "reporting") return "Any client";
-  return "Off";
+/** The self-registration (DCR) mode as Settings words it. */
+export function selfRegistrationLabel(mode: string): string {
+  return mode === "disabled" ? "Off" : "On";
+}
+
+/**
+ * Which new clients can get in on their own, from both self-service paths:
+ * a client ID metadata document (CIMD) and self-registration (DCR). With both
+ * off, a client gets in only when an admin registers it.
+ */
+export function effectiveClientAccessLabel(
+  provider: Pick<
+    UserSessionIssuer,
+    "clientIdMetadataAdmissionMode" | "dynamicClientRegistrationAdmissionMode"
+  >,
+): string {
+  const selfRegistration =
+    provider.dynamicClientRegistrationAdmissionMode !== "disabled";
+  switch (provider.clientIdMetadataAdmissionMode) {
+    case "open":
+    // "reporting" is a legacy value that admits what "open" admits.
+    case "reporting":
+      return selfRegistration ? "Any client" : "Clients with a document";
+    case "presets":
+      return selfRegistration
+        ? "Known or self-registered clients"
+        : "Known clients only";
+    case "disabled":
+    default:
+      return selfRegistration
+        ? "Self-registered clients only"
+        : "Admin-registered clients only";
+  }
 }

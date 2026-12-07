@@ -25,6 +25,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
@@ -43,6 +44,8 @@ type Service struct {
 	store        *Store
 	credentials  *CredentialVerifier
 	configPoller ConfigPoller
+	// features gates the Gemini conversations import; nil keeps it off.
+	features feature.Provider
 	// newGeminiClient builds the Vault client Gemini setup uses; tests stub it.
 	newGeminiClient func(geminivault.Config) (geminiSetupClient, error)
 }
@@ -76,6 +79,7 @@ func NewService(
 		store:        NewStore(logger, db, keys),
 		credentials:  NewCredentialVerifier(logger, guardianPolicy),
 		configPoller: configPoller,
+		features:     nil,
 		newGeminiClient: func(cfg geminivault.Config) (geminiSetupClient, error) {
 			return geminivault.NewClient(cfg, guardianPolicy)
 		},
@@ -125,13 +129,20 @@ func (s *Service) UpsertConfig(ctx context.Context, payload *gen.UpsertConfigPay
 	if !ok || authCtx == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
-	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Admin()); err != nil {
+	if err := s.authz.RequireOrgAdminMutation(ctx, authCtx.ActiveOrganizationID); err != nil {
 		return nil, err
 	}
 
 	provider, err := normalizeProvider(payload.Provider)
 	if err != nil {
 		return nil, err
+	}
+	// Checked before any saved state is read, so a refused save always says
+	// why rather than reporting a missing key or connection.
+	if provider == ProviderGeminiCompliance {
+		if err := s.requireGeminiImport(ctx, authCtx.ActiveOrganizationID, authCtx.OrganizationSlug); err != nil {
+			return nil, err
+		}
 	}
 
 	logger := s.logger.With(attr.SlogOrganizationID(authCtx.ActiveOrganizationID), attr.SlogUserID(authCtx.UserID))
@@ -226,6 +237,19 @@ func (s *Service) UpsertConfig(ctx context.Context, payload *gen.UpsertConfigPay
 		&watermark,
 		nil,
 	)
+	// Re-entering a key that can no longer be read, for the same scope,
+	// resumes each schedule where the replaced config stopped. Any schedule
+	// the copy skips keeps the reset above. An existing config shows no key
+	// only when its key is unreadable or missing, and that forces a new key.
+	resumeSyncPositions := beforeRow != nil && before.APIKey == "" && !externalOrgChanged && !orgUnitChanged
+
+	// Create the organization's key, if it has none, before the transaction
+	// opens, so that work never runs while the transaction holds a connection.
+	if apiKeySupplied {
+		if err := s.store.keys.RequireUsableFor(ctx, nil, authCtx.ActiveOrganizationID, aiproviderkeys.AIIntegrationConfigs); err != nil {
+			return nil, apiKeyError(err, "save ai integration key")
+		}
+	}
 
 	dbtx, err := s.db.Begin(ctx)
 	if err != nil {
@@ -239,6 +263,22 @@ func (s *Service) UpsertConfig(ctx context.Context, payload *gen.UpsertConfigPay
 	}
 	cfg := result.Config
 	row := result.Row
+
+	// The copy runs in the save's transaction: if it fails, nothing is saved.
+	// cfg keeps the reset position, which neither the view nor the audit
+	// snapshot shows. It copies only from the config the gate above checked.
+	// If another save replaced that config first, this save starts over.
+	if resumeSyncPositions && result.ReplacedConfigID == beforeRow.ID {
+		resumed, err := s.store.carrySyncPositionsWithTx(ctx, dbtx, result.ReplacedConfigID, row.ID)
+		if err != nil {
+			return nil, err
+		}
+		s.logger.InfoContext(ctx, "resumed ai integration sync schedules from the replaced config",
+			attr.SlogAIIntegrationConfigID(row.ID.String()),
+			attr.SlogAIIntegrationReplacedConfigID(result.ReplacedConfigID.String()),
+			attr.SlogAIIntegrationResumedSchedules(resumed),
+		)
+	}
 
 	var beforeSnap *audit.AIIntegrationSnapshot
 	if beforeRow != nil {
@@ -281,7 +321,7 @@ func (s *Service) DeleteConfig(ctx context.Context, payload *gen.DeleteConfigPay
 	if !ok || authCtx == nil {
 		return oops.C(oops.CodeUnauthorized)
 	}
-	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Admin()); err != nil {
+	if err := s.authz.RequireOrgAdminMutation(ctx, authCtx.ActiveOrganizationID); err != nil {
 		return err
 	}
 
@@ -384,10 +424,17 @@ func (s *Service) SetScheduleEnabled(ctx context.Context, payload *gen.SetSchedu
 	if !ok || authCtx == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
-	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Admin()); err != nil {
+	if err := s.authz.RequireOrgAdminMutation(ctx, authCtx.ActiveOrganizationID); err != nil {
 		return nil, err
 	}
 
+	// Enabling would clear the pause and failure state while the import is
+	// off. Pausing stays allowed.
+	if payload.Enabled {
+		if err := s.requireGeminiImportForSchedule(ctx, authCtx.ActiveOrganizationID, authCtx.OrganizationSlug, payload.Provider, payload.Schedule); err != nil {
+			return nil, err
+		}
+	}
 	provider, schedule, cfg, row, err := s.resolveScheduleTarget(ctx, authCtx.ActiveOrganizationID, payload.Provider, payload.Schedule)
 	if err != nil {
 		return nil, err
@@ -432,10 +479,13 @@ func (s *Service) RetrySchedule(ctx context.Context, payload *gen.RetryScheduleP
 	if !ok || authCtx == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
-	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Admin()); err != nil {
+	if err := s.authz.RequireOrgAdminMutation(ctx, authCtx.ActiveOrganizationID); err != nil {
 		return nil, err
 	}
 
+	if err := s.requireGeminiImportForSchedule(ctx, authCtx.ActiveOrganizationID, authCtx.OrganizationSlug, payload.Provider, payload.Schedule); err != nil {
+		return nil, err
+	}
 	provider, schedule, cfg, row, err := s.resolveScheduleTarget(ctx, authCtx.ActiveOrganizationID, payload.Provider, payload.Schedule)
 	if err != nil {
 		return nil, err

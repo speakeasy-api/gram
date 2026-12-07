@@ -13,6 +13,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/agents"
 	"github.com/speakeasy-api/gram/server/internal/agents/repo"
 	"github.com/speakeasy-api/gram/server/internal/authz"
+	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -125,6 +126,14 @@ func (a *Authorizer) requireHumanWithMemberships(ctx context.Context, dbtx repo.
 // Both validated dashboard sessions and scoped consent use the same live
 // membership locks and grants. Authentication stays at their separate entry points.
 func (a *Authorizer) lockHumanMemberships(ctx context.Context, dbtx repo.DBTX, authCtx *contextvalues.AuthContext, otherUserIDs ...string) (HumanContext, error) {
+	// The shared demo organization has no membership rows to lock or roles to
+	// load. Its sessions hold the read-only DemoScopeGrants that the engine
+	// prepares for them, without overrides. Every write entry point calls
+	// RequireWritable, so no membership needs pinning here.
+	if authCtx.ActiveOrganizationID == constants.DemoOrganizationID {
+		return HumanContext{Auth: authCtx, grants: authz.DemoScopeGrants(), overridden: false, overrideGrants: nil}, nil
+	}
+
 	userIDs := append([]string{authCtx.UserID}, otherUserIDs...)
 	slices.Sort(userIDs)
 	for _, userID := range slices.Compact(userIDs) {
@@ -183,6 +192,9 @@ func (h HumanContext) satisfies(check authz.Check) bool {
 // membership until the insert commits. Self-owned creation is intrinsic; any
 // other owner requires agent:write evaluated against the prospective agent.
 func (a *Authorizer) RequireCreate(ctx context.Context, dbtx repo.DBTX, agentID uuid.UUID, ownerUserID string) (HumanContext, error) {
+	if err := authz.RequireWritable(ctx); err != nil {
+		return HumanContext{}, err
+	}
 	human, err := a.requireHumanWithMemberships(ctx, dbtx, ownerUserID)
 	if err != nil {
 		return HumanContext{}, err
@@ -207,13 +219,21 @@ func (a *Authorizer) RequireAgent(ctx context.Context, dbtx repo.DBTX, agentID u
 
 // RequireAgentForUpdate locks and authorizes a selected tenant-bound agent so
 // ownership, latch, and lifecycle cannot change before the mutation commits.
+// The owner shortcut checks no write scope, so a read-only organization is
+// refused here.
 func (a *Authorizer) RequireAgentForUpdate(ctx context.Context, dbtx repo.DBTX, agentID uuid.UUID, predicate OwnerPredicate) (HumanContext, repo.Agent, error) {
+	if err := authz.RequireWritable(ctx); err != nil {
+		return HumanContext{}, repo.Agent{}, err
+	}
 	return a.requireAgent(ctx, dbtx, agentID, predicate, true)
 }
 
 // RequireTransfer pins the replacement owner's active user and membership
 // rows, then locks and authorizes the selected agent until commit.
 func (a *Authorizer) RequireTransfer(ctx context.Context, dbtx repo.DBTX, agentID uuid.UUID, ownerUserID string) (HumanContext, repo.Agent, error) {
+	if err := authz.RequireWritable(ctx); err != nil {
+		return HumanContext{}, repo.Agent{}, err
+	}
 	human, err := a.requireHumanWithMemberships(ctx, dbtx, ownerUserID)
 	if err != nil {
 		return HumanContext{}, repo.Agent{}, err
@@ -236,7 +256,11 @@ func (a *Authorizer) requireAgent(ctx context.Context, dbtx repo.DBTX, agentID u
 // RequireTransfer instead, which does not require an active previous owner.
 // Scoped OAuth consent is accepted only for the selected agent and authorize
 // predicate; it cannot authenticate general dashboard management operations.
+// A read-only organization is refused, as in RequireAgentForUpdate.
 func (a *Authorizer) RequireAgentOwnerForUpdate(ctx context.Context, dbtx repo.DBTX, agentID uuid.UUID, predicate OwnerPredicate) (HumanContext, repo.Agent, error) {
+	if err := authz.RequireWritable(ctx); err != nil {
+		return HumanContext{}, repo.Agent{}, err
+	}
 	authCtx, err := ordinaryHumanAuth(ctx)
 	if consent, ok := contextvalues.GetConsentBindingAuthorization(ctx); ok && (predicate == OwnedAgentAuthorize || predicate == OwnedAgentSetup) && consent.AgentID == agentID {
 		authCtx, _ = contextvalues.GetAuthContext(ctx)
@@ -317,8 +341,10 @@ func (a *Authorizer) Permissions(ctx context.Context, human HumanContext, agent 
 	}, nil
 }
 
+// The demo organization is read-only, so owning an agent there grants nothing
+// beyond the demo grants and the dashboard never offers owner-only writes.
 func ownsUnblockedAgent(human HumanContext, agent repo.Agent) bool {
-	return human.Auth != nil && agents.OwnsUnblocked(human.Auth.UserID, agent.OwnerUserID, agent.OwnerReassignmentRequiredAt)
+	return human.Auth != nil && human.Auth.ActiveOrganizationID != constants.DemoOrganizationID && agents.OwnsUnblocked(human.Auth.UserID, agent.OwnerUserID, agent.OwnerReassignmentRequiredAt)
 }
 
 func permissionForOwnerPredicate(predicate OwnerPredicate) (func(authz.AgentRef) authz.Check, bool) {

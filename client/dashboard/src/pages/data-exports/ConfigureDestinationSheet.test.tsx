@@ -1,5 +1,11 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ConfigureDestinationSheet,
   type ConfigureDestinationValues,
@@ -44,6 +50,10 @@ const destination = {
 } satisfies OtelDataExportDestination;
 
 describe("ConfigureDestinationSheet", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
   it("prefills and saves an existing destination without exposing stored header values", async () => {
     const onClose = vi.fn<() => void>();
     const onSave =
@@ -87,4 +97,91 @@ describe("ConfigureDestinationSheet", () => {
       ],
     });
   });
+
+  it("clears stored header placeholders and requires re-entry when the endpoint URL changes", async () => {
+    const onClose = vi.fn<() => void>();
+    const onSave =
+      vi.fn<(values: ConfigureDestinationValues) => Promise<void>>();
+    onSave.mockResolvedValue(undefined);
+
+    render(
+      <ConfigureDestinationSheet
+        destination={destination}
+        saving={false}
+        onClose={onClose}
+        onSave={onSave}
+      />,
+    );
+
+    const valueInput = screen.getByLabelText("Header 1 value");
+    const saveButton = screen.getByRole("button", { name: "Save destination" });
+
+    expect(valueInput.getAttribute("placeholder")).toBe("••••");
+    expect((saveButton as HTMLButtonElement).disabled).toBe(false);
+
+    fireEvent.change(screen.getByLabelText("OTLP endpoint"), {
+      target: { value: "https://other.example.com" },
+    });
+
+    expect(valueInput.getAttribute("placeholder")).toBe("Header value");
+    expect((saveButton as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.change(valueInput, {
+      target: { value: "Bearer reentered-secret" },
+    });
+
+    expect((saveButton as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(saveButton);
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave).toHaveBeenCalledWith({
+      destinationName: "Clickstack",
+      endpointUrl: "https://other.example.com",
+      includeSensitiveData: false,
+      headers: [
+        {
+          rowID: "existing-0-Authorization",
+          name: "Authorization",
+          storedName: null,
+          hasStoredValue: false,
+          value: "Bearer reentered-secret",
+        },
+      ],
+    });
+  });
+
+  it.each([
+    "https://clickstack.example.com/",
+    "https://CLICKSTACK.EXAMPLE.COM",
+  ])(
+    "requires header re-entry on any endpoint spelling change (%s)",
+    (changedEndpoint) => {
+      render(
+        <ConfigureDestinationSheet
+          destination={destination}
+          saving={false}
+          onClose={vi.fn<() => void>()}
+          onSave={vi.fn<() => Promise<void>>()}
+        />,
+      );
+
+      const endpointInput = screen.getByLabelText("OTLP endpoint");
+      const valueInput = screen.getByLabelText("Header 1 value");
+      const saveButton = screen.getByRole("button", {
+        name: "Save destination",
+      });
+
+      fireEvent.change(endpointInput, {
+        target: { value: `  ${destination.otel.endpointUrl}  ` },
+      });
+      expect(valueInput.getAttribute("placeholder")).toBe("••••");
+      expect((saveButton as HTMLButtonElement).disabled).toBe(false);
+
+      fireEvent.change(endpointInput, {
+        target: { value: changedEndpoint },
+      });
+      expect(valueInput.getAttribute("placeholder")).toBe("Header value");
+      expect((saveButton as HTMLButtonElement).disabled).toBe(true);
+    },
+  );
 });

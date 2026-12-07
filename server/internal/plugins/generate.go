@@ -72,6 +72,9 @@ type PluginInfo struct {
 	// Skills are emitted into each platform plugin's skills/ directory.
 	Skills               []PluginSkillInfo
 	AgentPluginsV1Issues []string
+	// UnresolvedServers are servers left out of Servers because their address
+	// cannot be resolved. Only reads that report unresolved addresses set it.
+	UnresolvedServers []UnresolvedPluginServer
 }
 
 // GenerateConfig holds org-level configuration for package generation.
@@ -409,7 +412,7 @@ const platformMCPGeneratorVersion = "4"
 // line when it pins a new binary, because new checksums always change the
 // rendered bootstrap script. Any other change to hooks generation needs a
 // manual bump, which the Plugin Generate Check CI workflow enforces.
-const hooksGeneratorVersion = "66"
+const hooksGeneratorVersion = "67"
 
 // Fixed, non-empty sentinels substituted for the per-publish API keys when
 // computing a fingerprint. They must be non-empty: an empty HooksAPIKey omits
@@ -545,10 +548,9 @@ func claudeHookAsyncFlag(event string) *bool {
 
 // ClaudeObservabilityHookEvents are the Claude Code hook events the
 // observability plugin registers against. Names match Claude's hooks.json
-// schema. Claude only invokes the hooks runtime for events listed here, so any event
-// the Claude() handler in server/internal/hooks/claude_hooks.go expects to
-// record must appear in this list — otherwise it is silently dropped on
-// the client side.
+// schema. Claude only invokes the hooks runtime for events listed here, so any
+// event the server expects to record must appear in this list — otherwise it
+// is silently dropped on the client side.
 var ClaudeObservabilityHookEvents = []string{
 	"PreToolUse",
 	"PostToolUse",
@@ -3624,6 +3626,7 @@ func platformMCPPluginInfo(platformURL string) PluginInfo {
 		// native adapter runs.
 		Skills:               nil,
 		AgentPluginsV1Issues: nil,
+		UnresolvedServers:    nil,
 	}
 }
 

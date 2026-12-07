@@ -15,7 +15,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace"
 
@@ -219,17 +218,14 @@ func TestListKeysUsesEffectiveDisabledCompatibility(t *testing.T) {
 	require.True(t, disabled)
 }
 
-func TestGetKeyUsage_DecryptsStoredCiphertext(t *testing.T) {
+func TestGetKeyUsage_ReportsMeteredUsage(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestService(t)
 	adminCtx := withAdmin(t, ctx)
 
-	orgID := seedKey(t, ctx, ti, "usage", "chat", "sk-or-usage")
-
-	ti.provisioner.usage = 3.21
-	limit := int64(5)
-	ti.provisioner.usageLimit = &limit
+	orgID := seedKey(t, ctx, ti, "usage", "chat", "")
+	ti.provisioner.usage = 3.214567
 
 	res, err := ti.service.GetKeyUsage(adminCtx, &gen.GetKeyUsagePayload{
 		SessionToken:   nil,
@@ -237,30 +233,10 @@ func TestGetKeyUsage_DecryptsStoredCiphertext(t *testing.T) {
 		KeyType:        "chat",
 	})
 	require.NoError(t, err)
-	require.InDelta(t, 3.21, res.CreditsUsed, 0.001)
+	require.InDelta(t, 3.21, res.CreditsUsed, 1e-9, "rounded to cents")
 	require.Equal(t, int64(5), res.MonthlyCredits)
-	require.NotNil(t, res.UpstreamLimit)
-	require.Equal(t, int64(5), *res.UpstreamLimit)
-
-	// The upstream call must use the decrypted key material.
-	require.Equal(t, []string{"sk-or-usage"}, ti.provisioner.UsageCalls())
-}
-
-func TestGetKeyUsage_MissingCiphertextErrors(t *testing.T) {
-	t.Parallel()
-
-	ctx, ti := newTestService(t)
-	adminCtx := withAdmin(t, ctx)
-
-	orgID := seedKey(t, ctx, ti, "nomaterial", "chat", "")
-
-	_, err := ti.service.GetKeyUsage(adminCtx, &gen.GetKeyUsagePayload{
-		SessionToken:   nil,
-		OrganizationID: orgID,
-		KeyType:        "chat",
-	})
-	requireOopsCode(t, err, oops.CodeUnexpected)
-	require.Empty(t, ti.provisioner.UsageCalls())
+	require.Nil(t, res.UpstreamLimit, "no upstream key carries a limit of its own")
+	require.Equal(t, []string{orgID + "/chat"}, ti.provisioner.UsageCalls())
 }
 
 func TestGetKeyUsage_DisabledKeyRefused(t *testing.T) {
@@ -334,102 +310,6 @@ func TestEnableKey_ReinstatesWithRecordedLimit(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, view.Disabled)
 	require.EqualValues(t, recordedLimit, view.MonthlyCredits, "recorded ceiling must be kept on reinstatement")
-
-	after, err := audittest.AuditLogCountByAction(ctx, ti.conn, audit.ActionOpenRouterAPIKeyEnable)
-	require.NoError(t, err)
-	require.Equal(t, before+1, after)
-}
-
-func TestEnableKey_RealOpenRouterCompletesOnLockedSession(t *testing.T) {
-	t.Parallel()
-
-	type patchRequest struct {
-		method string
-		path   string
-		limit  float64
-		err    error
-	}
-	patches := make(chan patchRequest, 1)
-	releasePatch := make(chan struct{})
-	var releasePatchOnce sync.Once
-	release := func() { releasePatchOnce.Do(func() { close(releasePatch) }) }
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Limit float64 `json:"limit"`
-		}
-		err := json.NewDecoder(r.Body).Decode(&body)
-		patches <- patchRequest{method: r.Method, path: r.URL.Path, limit: body.Limit, err: err}
-		<-releasePatch
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"data":{"limit":7,"hash":"hash-enablereal"}}`))
-	}))
-	t.Cleanup(upstream.Close)
-	// Cleanup runs in LIFO order, releasing a blocked handler before httptest
-	// waits for active connections to finish.
-	t.Cleanup(release)
-
-	ctx, ti := newTestServiceWithProvisioner(t, func(logger *slog.Logger, tracerProvider trace.TracerProvider, conn *pgxpool.Pool, enc *encryption.Client) openrouter.Provisioner {
-		policy, err := guardian.NewUnsafePolicy(tracerProvider, nil)
-		require.NoError(t, err)
-		testBaseURL, err := openrouter.WithTestBaseURL(upstream.URL)
-		require.NoError(t, err)
-		return openrouter.New(logger, tracerProvider, policy, conn, "test", partition.US, "provisioning-key", nil, nil, enc, staff.Organization{}, testBaseURL)
-	})
-	adminCtx := withAdmin(t, ctx)
-	orgID := seedKey(t, ctx, ti, "enablereal", "chat", "sk-or-enable-real")
-	require.NoError(t, orgrepo.New(ti.conn).UpdateOpenRouterKeyMonthlyCredits(ctx, orgrepo.UpdateOpenRouterKeyMonthlyCreditsParams{
-		OrganizationID: orgID,
-		KeyType:        string(openrouter.KeyTypeChat),
-		MonthlyCredits: 7,
-	}))
-	setDisableCauses(t, ctx, ti, orgID, string(openrouter.KeyTypeChat), []string{"admin_lock"})
-	before, err := audittest.AuditLogCountByAction(ctx, ti.conn, audit.ActionOpenRouterAPIKeyEnable)
-	require.NoError(t, err)
-
-	boundedCtx, cancel := context.WithTimeout(adminCtx, time.Second)
-	defer cancel()
-	type enableResult struct {
-		view *gen.AdminOpenRouterKey
-		err  error
-	}
-	results := make(chan enableResult, 1)
-	go func() {
-		view, err := ti.service.EnableKey(boundedCtx, &gen.EnableKeyPayload{
-			OrganizationID: orgID,
-			KeyType:        string(openrouter.KeyTypeChat),
-		})
-		results <- enableResult{view: view, err: err}
-	}()
-
-	var patch patchRequest
-	select {
-	case patch = <-patches:
-	case <-time.After(time.Second):
-		require.FailNow(t, "OpenRouter PATCH was not intercepted")
-	}
-	require.NoError(t, patch.err)
-	require.Equal(t, http.MethodPatch, patch.method)
-	require.Equal(t, "/v1/keys/hash-enablereal", patch.path)
-	require.InDelta(t, 7, patch.limit, 0, "reconciliation reapplies the durable local limit")
-
-	// The durable local intent and its audit/outbox record must commit before
-	// reconciliation waits on OpenRouter. A crash or ambiguous HTTP result can
-	// then be retried without losing the requested admin state.
-	require.Empty(t, readDisableCauses(t, ctx, ti, orgID, string(openrouter.KeyTypeChat)))
-	committedAudit, err := audittest.AuditLogCountByAction(ctx, ti.conn, audit.ActionOpenRouterAPIKeyEnable)
-	require.NoError(t, err)
-	require.Equal(t, before+1, committedAudit)
-	release()
-
-	var result enableResult
-	select {
-	case result = <-results:
-	case <-time.After(time.Second):
-		require.FailNow(t, "admin enable did not complete after the PATCH response was released")
-	}
-	require.NoError(t, result.err)
-	require.False(t, result.view.Disabled)
-	require.EqualValues(t, 7, result.view.MonthlyCredits)
 
 	after, err := audittest.AuditLogCountByAction(ctx, ti.conn, audit.ActionOpenRouterAPIKeyEnable)
 	require.NoError(t, err)
@@ -1295,7 +1175,7 @@ func TestAdminCoordinatorInputContainsOnlyOrganizationAndKeyType(t *testing.T) {
 	require.JSONEq(t, fmt.Sprintf(`{"organization_id":%q,"key_type":"chat"}`, orgID), string(encoded))
 }
 
-func TestAdminCauseUpstreamFailureCommitsAndRetryReconciles(t *testing.T) {
+func TestAdminCauseIsLocalAndIdempotent(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
@@ -1322,120 +1202,42 @@ func TestAdminCauseUpstreamFailureCommitsAndRetryReconciles(t *testing.T) {
 			t.Parallel()
 
 			var mu sync.Mutex
-			attempts := 0
-			failUpstream := true
-			var disabledRequests []bool
-			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				var body struct {
-					Disabled bool `json:"disabled"`
-				}
-				assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+			upstreamRequests := 0
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				mu.Lock()
-				attempts++
-				shouldFail := failUpstream
-				disabledRequests = append(disabledRequests, body.Disabled)
+				upstreamRequests++
 				mu.Unlock()
-				if shouldFail {
-					http.Error(w, "provider unavailable", http.StatusServiceUnavailable)
-					return
-				}
-				w.Header().Set("Content-Type", "application/json")
-				_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"hash": strings.TrimPrefix(r.URL.Path, "/v1/keys/")}})
+				http.Error(w, "unexpected upstream request", http.StatusInternalServerError)
 			}))
 			t.Cleanup(upstream.Close)
 
 			ctx, ti := newRealOpenRouterTestService(t, upstream.URL)
 			adminCtx := withAdmin(t, ctx)
-			secret := "sk-or-reconcile-" + tc.name
-			orgID := seedKey(t, ctx, ti, "reconcile-"+tc.name, "chat", secret)
+			orgID := seedKey(t, ctx, ti, "local-"+tc.name, "chat", "")
 			setDisableCauses(t, ctx, ti, orgID, "chat", tc.initialCauses)
 			auditBefore := auditCount(t, ctx, ti, tc.action)
 			outboxBefore := outboxCount(t, ctx, ti)
 
-			_, err := tc.call(adminCtx, ti, orgID)
-			requireOopsCode(t, err, oops.CodeUnavailable)
-			mu.Lock()
-			failUpstream = false
-			failedAttempts := attempts
-			mu.Unlock()
-			require.NotContains(t, err.Error(), secret)
+			view, err := tc.call(adminCtx, ti, orgID)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantDisabled, view.Disabled)
 			row, readErr := orgrepo.New(ti.conn).GetOpenRouterAPIKey(ctx, orgrepo.GetOpenRouterAPIKeyParams{OrganizationID: orgID, KeyType: "chat"})
 			require.NoError(t, readErr)
 			require.Equal(t, tc.wantDisabled, openrouter.EffectiveDisabled(row.Disabled, row.DisableCauses))
 			require.Equal(t, auditBefore+1, auditCount(t, ctx, ti, tc.action))
 			require.Equal(t, outboxBefore+1, outboxCount(t, ctx, ti))
 
-			view, err := tc.call(adminCtx, ti, orgID)
+			view, err = tc.call(adminCtx, ti, orgID)
 			require.NoError(t, err)
 			require.Equal(t, tc.wantDisabled, view.Disabled)
-			require.Equal(t, auditBefore+1, auditCount(t, ctx, ti, tc.action), "retry must not duplicate audit")
-			require.Equal(t, outboxBefore+1, outboxCount(t, ctx, ti), "retry must not duplicate outbox")
+			require.Equal(t, auditBefore+1, auditCount(t, ctx, ti, tc.action), "a repeat must not duplicate audit")
+			require.Equal(t, outboxBefore+1, outboxCount(t, ctx, ti), "a repeat must not duplicate outbox")
 
 			mu.Lock()
 			defer mu.Unlock()
-			require.GreaterOrEqual(t, failedAttempts, 1)
-			require.Equal(t, failedAttempts+1, attempts)
-			for _, disabled := range disabledRequests {
-				require.Equal(t, tc.wantDisabled, disabled)
-			}
+			require.Zero(t, upstreamRequests, "no upstream key mirrors the row")
 		})
 	}
-}
-
-func TestAdminCauseReconcileUsesReplacementHashAndOverlappingDesiredState(t *testing.T) {
-	t.Parallel()
-
-	var mu sync.Mutex
-	failUpstream := true
-	var paths []string
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Disabled bool `json:"disabled"`
-		}
-		assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
-		assert.True(t, body.Disabled, "billing_inactive keeps the replacement key disabled after admin enable")
-		mu.Lock()
-		paths = append(paths, r.URL.Path)
-		shouldFail := failUpstream
-		mu.Unlock()
-		if shouldFail {
-			// The provider accepted and applied the idempotent request, but a
-			// gateway timeout leaves the caller unable to know that result.
-			http.Error(w, "ambiguous result", http.StatusGatewayTimeout)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"hash": "replacement-hash"}})
-	}))
-	t.Cleanup(upstream.Close)
-
-	ctx, ti := newRealOpenRouterTestService(t, upstream.URL)
-	adminCtx := withAdmin(t, ctx)
-	orgID := seedKey(t, ctx, ti, "replacement", "chat", "sk-or-replacement-secret")
-	setDisableCauses(t, ctx, ti, orgID, "chat", []string{"admin_lock", "billing_inactive"})
-
-	_, err := ti.service.EnableKey(adminCtx, &gen.EnableKeyPayload{OrganizationID: orgID, KeyType: "chat"})
-	requireOopsCode(t, err, oops.CodeUnavailable)
-	mu.Lock()
-	failUpstream = false
-	failedAttempts := len(paths)
-	mu.Unlock()
-	require.Equal(t, []string{"billing_inactive"}, readDisableCauses(t, ctx, ti, orgID, "chat"))
-	require.NoError(t, testrepo.New(ti.conn).SetOpenRouterAPIKeyHashFixture(ctx, testrepo.SetOpenRouterAPIKeyHashFixtureParams{
-		OrganizationID: orgID, KeyType: "chat", KeyHash: "replacement-hash",
-	}))
-
-	view, err := ti.service.EnableKey(adminCtx, &gen.EnableKeyPayload{OrganizationID: orgID, KeyType: "chat"})
-	require.NoError(t, err)
-	require.True(t, view.Disabled)
-	require.Equal(t, []string{"billing_inactive"}, view.DisableCauses)
-	mu.Lock()
-	defer mu.Unlock()
-	require.GreaterOrEqual(t, failedAttempts, 1)
-	for _, path := range paths[:failedAttempts] {
-		require.Equal(t, "/v1/keys/hash-replacement", path)
-	}
-	require.Equal(t, "/v1/keys/replacement-hash", paths[len(paths)-1])
 }
 
 func newRealOpenRouterTestService(t *testing.T, baseURL string) (context.Context, *testInstance) {
@@ -1445,7 +1247,7 @@ func newRealOpenRouterTestService(t *testing.T, baseURL string) (context.Context
 		require.NoError(t, err)
 		testBaseURL, err := openrouter.WithTestBaseURL(baseURL)
 		require.NoError(t, err)
-		return openrouter.New(logger, tracerProvider, policy, conn, "test", partition.US, "provisioning-secret", nil, nil, enc, staff.Organization{}, testBaseURL)
+		return openrouter.New(logger, tracerProvider, policy, conn, "test", partition.US, nil, nil, staff.Organization{}, testBaseURL)
 	})
 }
 

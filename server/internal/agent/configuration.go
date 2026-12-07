@@ -8,6 +8,7 @@ import (
 	"maps"
 	"math"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -52,7 +53,15 @@ var knownDeviceAgentConfigurationKeys = map[string]struct{}{
 	"ai_scan_interval_seconds": {},
 	"disable_ai_scan":          {},
 	"disable_crash_reports":    {},
+	organizationGatewayKey:     {},
 }
+
+// organizationGatewayKey sets how the device agent offers the organization
+// gateway to end users. Unset means unavailable.
+const organizationGatewayKey = "organization_gateway"
+
+// organizationGatewayModes are the accepted organizationGatewayKey values.
+var organizationGatewayModes = []string{"required", "preferred", "opt_in", "unavailable"}
 
 // platformAdminOnlyDeviceAgentConfigurationKeys are Speakeasy-internal
 // release controls: org admins cannot set them, and updates from org admins
@@ -164,6 +173,13 @@ func validateDeviceAgentConfiguration(config map[string]any) ([]byte, error) {
 			if _, ok := value.(bool); !ok {
 				return nil, oops.E(oops.CodeInvalid, nil, "%s must be a boolean", key)
 			}
+		}
+	}
+
+	if value, ok := config[organizationGatewayKey]; ok {
+		mode, ok := value.(string)
+		if !ok || !slices.Contains(organizationGatewayModes, mode) {
+			return nil, oops.E(oops.CodeInvalid, nil, "%s must be one of %s", organizationGatewayKey, strings.Join(organizationGatewayModes, ", "))
 		}
 	}
 

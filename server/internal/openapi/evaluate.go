@@ -162,6 +162,9 @@ func EvaluateDocumentChange(
 	base []byte,
 	next []byte,
 ) (*DocumentEvaluation, error) {
+	ctx, cancel := context.WithTimeout(ctx, DefaultEvaluationTimeout)
+	defer cancel()
+
 	// Extraction logs one line per skipped operation. Those are deployment
 	// events, not server logs, so evaluation discards them.
 	logger := slog.New(slog.DiscardHandler)
@@ -182,6 +185,10 @@ func EvaluateDocumentChange(
 		return nil, fmt.Errorf("extract new document: %w", err)
 	}
 
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("evaluate document changes: %w", err)
+	}
+
 	eval := &DocumentEvaluation{
 		Base:    nil,
 		Next:    snapshotDocument(nextDoc),
@@ -191,6 +198,9 @@ func EvaluateDocumentChange(
 	if base == nil {
 		eval.Changes = skippedOperationChanges(nil, nextDoc)
 		sortChanges(eval.Changes)
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("evaluate document changes: %w", err)
+		}
 		return eval, nil
 	}
 
@@ -199,17 +209,34 @@ func EvaluateDocumentChange(
 		return nil, fmt.Errorf("%w: %w", ErrDeployedDocumentUnreadable, err)
 	}
 
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("evaluate document changes: %w", err)
+	}
+
 	baseSnapshot := snapshotDocument(baseDoc)
 	eval.Base = &baseSnapshot
 
 	var changes []EvaluationChange
-	changes = append(changes, securitySchemeChanges(baseDoc, nextDoc)...)
+	secChanges, err := securitySchemeChanges(ctx, baseDoc, nextDoc)
+	if err != nil {
+		return nil, fmt.Errorf("evaluate document changes: %w", err)
+	}
+	changes = append(changes, secChanges...)
 	changes = append(changes, defaultSecurityChanges(baseDoc, nextDoc)...)
 	changes = append(changes, serverChanges(baseDoc, nextDoc)...)
-	changes = append(changes, toolChanges(baseDoc, nextDoc)...)
+
+	tChanges, err := toolChanges(ctx, baseDoc, nextDoc)
+	if err != nil {
+		return nil, fmt.Errorf("evaluate document changes: %w", err)
+	}
+	changes = append(changes, tChanges...)
 	changes = append(changes, skippedOperationChanges(baseDoc, nextDoc)...)
 	sortChanges(changes)
 	eval.Changes = changes
+
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("evaluate document changes: %w", err)
+	}
 
 	return eval, nil
 }
@@ -324,7 +351,7 @@ func renderSecurity(reqs []securityRequirement) string {
 	return strings.Join(alts, " or ")
 }
 
-func securitySchemeChanges(base, next *extractedDocumentSpeakeasy) []EvaluationChange {
+func securitySchemeChanges(ctx context.Context, base, next *extractedDocumentSpeakeasy) ([]EvaluationChange, error) {
 	var changes []EvaluationChange
 
 	keys := slices.Sorted(maps.Keys(base.securitySchemes))
@@ -335,6 +362,9 @@ func securitySchemeChanges(base, next *extractedDocumentSpeakeasy) []EvaluationC
 	}
 
 	for _, key := range keys {
+		if err := ctx.Err(); err != nil {
+			return nil, err //nolint:wrapcheck // preserve context cancellation/deadline sentinel
+		}
 		before, inBase := base.securitySchemes[key]
 		after, inNext := next.securitySchemes[key]
 
@@ -396,7 +426,7 @@ func securitySchemeChanges(base, next *extractedDocumentSpeakeasy) []EvaluationC
 		))
 	}
 
-	return changes
+	return changes, nil
 }
 
 // securitySchemeErrorKey returns the scheme name an extraction error is
@@ -589,7 +619,7 @@ func operationKey(method, path string) string {
 	return strings.ToUpper(method) + " " + path
 }
 
-func toolChanges(base, next *extractedDocumentSpeakeasy) []EvaluationChange {
+func toolChanges(ctx context.Context, base, next *extractedDocumentSpeakeasy) ([]EvaluationChange, error) {
 	baseTools := make(map[string]*repo.CreateOpenAPIv3ToolDefinitionParams)
 	var baseOrder []string
 	for _, op := range base.operations {
@@ -638,6 +668,9 @@ func toolChanges(base, next *extractedDocumentSpeakeasy) []EvaluationChange {
 	var transitionOrder [][2]string
 
 	for _, key := range nextOrder {
+		if err := ctx.Err(); err != nil {
+			return nil, err //nolint:wrapcheck // preserve context cancellation/deadline sentinel
+		}
 		after := nextTools[key]
 		before, ok := baseTools[key]
 		if !ok {
@@ -681,7 +714,10 @@ func toolChanges(base, next *extractedDocumentSpeakeasy) []EvaluationChange {
 			}
 		}
 
-		warnings, info := compareToolInputs(before.Schema, after.Schema)
+		warnings, info, err := compareToolInputs(ctx, before.Schema, after.Schema)
+		if err != nil {
+			return nil, err
+		}
 		if len(warnings) > 0 {
 			inputWarningTools = append(inputWarningTools, after.Name)
 			for _, w := range warnings {
@@ -790,7 +826,7 @@ func toolChanges(base, next *extractedDocumentSpeakeasy) []EvaluationChange {
 		))
 	}
 
-	return changes
+	return changes, nil
 }
 
 // securityTransition collects the tools whose effective security moved from
@@ -914,20 +950,26 @@ var inputGroupLabels = map[string]string{
 // compareToolInputs reports differences between two generated tool input
 // schemas. Warnings are changes an agent calling the tool must adapt to; info
 // lines are other schema changes.
-func compareToolInputs(beforeRaw, afterRaw []byte) (warnings, info []string) {
+func compareToolInputs(ctx context.Context, beforeRaw, afterRaw []byte) (warnings, info []string, err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err //nolint:wrapcheck // preserve context cancellation/deadline sentinel
+	}
 	if bytes.Equal(beforeRaw, afterRaw) {
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	var before, after toolInputSchema
 	if err := json.Unmarshal(conv.DefaultSlice(beforeRaw, []byte("{}")), &before); err != nil {
-		return nil, []string{"input schema changed"}
+		return nil, []string{"input schema changed"}, nil
 	}
 	if err := json.Unmarshal(conv.DefaultSlice(afterRaw, []byte("{}")), &after); err != nil {
-		return nil, []string{"input schema changed"}
+		return nil, []string{"input schema changed"}, nil
 	}
 
 	for _, group := range []string{"pathParameters", "queryParameters", "headerParameters", "body"} {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err //nolint:wrapcheck // preserve context cancellation/deadline sentinel
+		}
 		b, inBefore := before.Properties[group]
 		a, inAfter := after.Properties[group]
 		label := inputGroupLabels[group]
@@ -954,8 +996,14 @@ func compareToolInputs(beforeRaw, afterRaw []byte) (warnings, info []string) {
 		// Inputs often point at shared schemas under $defs, so a change to a
 		// shared schema leaves the input itself untouched. Compare the
 		// schemas with every reference resolved.
-		bInlined, bOK := inlineDefs(b, before.Defs)
-		aInlined, aOK := inlineDefs(a, after.Defs)
+		bInlined, bOK, err := inlineDefs(ctx, b, before.Defs)
+		if err != nil {
+			return nil, nil, err
+		}
+		aInlined, aOK, err := inlineDefs(ctx, a, after.Defs)
+		if err != nil {
+			return nil, nil, err
+		}
 		if !bOK || !aOK {
 			// Comparing a resolved schema with an unresolved one would report
 			// every field as added or removed.
@@ -1003,7 +1051,7 @@ func compareToolInputs(beforeRaw, afterRaw []byte) (warnings, info []string) {
 		info = append(info, "input schema changed")
 	}
 
-	return warnings, info
+	return warnings, info, nil
 }
 
 func parseInputObject(raw json.RawMessage) inputObjectSchema {
@@ -1017,6 +1065,11 @@ func parseInputObject(raw json.RawMessage) inputObjectSchema {
 // expand exponentially; real tool inputs stay well under a few thousand
 // nodes, so ten thousand only stops pathological documents.
 const maxInlinedSchemaNodes = 10_000
+
+// maxInlinedComparisonBytes bounds aggregate raw definition bytes expanded
+// during one input schema comparison, covering literal fields such as
+// descriptions and examples in addition to node count.
+const maxInlinedComparisonBytes = MaxOperationSchemaBytes
 
 // schemaKeywords are the JSON Schema keywords whose value is one schema.
 var schemaKeywords = map[string]bool{
@@ -1042,23 +1095,34 @@ var schemaMapKeywords = map[string]bool{
 // expanded higher up is left in place so recursive schemas terminate. It
 // reports false, with the schema unchanged, when the result would exceed
 // maxInlinedSchemaNodes.
-func inlineDefs(raw json.RawMessage, defs map[string]json.RawMessage) (json.RawMessage, bool) {
+func inlineDefs(ctx context.Context, raw json.RawMessage, defs map[string]json.RawMessage) (json.RawMessage, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, false, err //nolint:wrapcheck // preserve context cancellation/deadline sentinel
+	}
 	var v any
 	if len(defs) == 0 || json.Unmarshal(raw, &v) != nil {
-		return raw, true
+		return raw, true, nil
 	}
 
-	in := &defInliner{defs: defs, expanding: map[string]bool{}, budget: maxInlinedSchemaNodes}
-	resolved := in.schema(v)
-	if in.budget < 0 {
-		return raw, false
+	byteBudget := maxInlinedComparisonBytes - len(raw)
+	if byteBudget < 0 {
+		return raw, false, nil
+	}
+
+	in := &defInliner{defs: defs, expanding: map[string]bool{}, budget: maxInlinedSchemaNodes, byteBudget: byteBudget, err: nil}
+	resolved := in.schema(ctx, v)
+	if in.err != nil {
+		return nil, false, in.err
+	}
+	if in.budget < 0 || in.byteBudget < 0 {
+		return raw, false, nil
 	}
 
 	out, err := json.Marshal(resolved)
 	if err != nil {
-		return raw, true
+		return raw, true, nil
 	}
-	return out, true
+	return out, true, nil
 }
 
 // defsEqual reports whether two sets of shared schemas are the same.
@@ -1076,9 +1140,23 @@ type defInliner struct {
 	// budget counts the schema nodes that may still be produced. It goes
 	// negative once the limit is passed.
 	budget int
+
+	// byteBudget counts remaining raw definition bytes that may be decoded
+	// during expansion. It goes negative once the limit is passed.
+	byteBudget int
+
+	// err captures the first context cancellation or deadline error.
+	err error
 }
 
-func (in *defInliner) schema(v any) any {
+func (in *defInliner) schema(ctx context.Context, v any) any {
+	if in.err != nil || in.budget < 0 || in.byteBudget < 0 {
+		return v
+	}
+	if err := ctx.Err(); err != nil {
+		in.err = err
+		return v
+	}
 	node, ok := v.(map[string]any)
 	if !ok {
 		return v
@@ -1092,12 +1170,18 @@ func (in *defInliner) schema(v any) any {
 	if ref, ok := node["$ref"].(string); ok {
 		name, isDef := strings.CutPrefix(ref, "#/$defs/")
 		def, found := in.defs[name]
-		var resolved any
-		if isDef && found && !in.expanding[name] && json.Unmarshal(def, &resolved) == nil {
-			in.expanding[name] = true
-			out := in.schema(resolved)
-			delete(in.expanding, name)
-			return out
+		if isDef && found && !in.expanding[name] {
+			in.byteBudget -= len(def)
+			if in.byteBudget < 0 {
+				return v
+			}
+			var resolved any
+			if json.Unmarshal(def, &resolved) == nil {
+				in.expanding[name] = true
+				out := in.schema(ctx, resolved)
+				delete(in.expanding, name)
+				return out
+			}
 		}
 	}
 
@@ -1106,13 +1190,13 @@ func (in *defInliner) schema(v any) any {
 		switch {
 		case schemaKeywords[key]:
 			if list, ok := child.([]any); ok {
-				out[key] = in.schemaList(list)
+				out[key] = in.schemaList(ctx, list)
 			} else {
-				out[key] = in.schema(child)
+				out[key] = in.schema(ctx, child)
 			}
 		case schemaListKeywords[key]:
 			if list, ok := child.([]any); ok {
-				out[key] = in.schemaList(list)
+				out[key] = in.schemaList(ctx, list)
 			} else {
 				out[key] = child
 			}
@@ -1120,7 +1204,7 @@ func (in *defInliner) schema(v any) any {
 			if m, ok := child.(map[string]any); ok {
 				resolved := make(map[string]any, len(m))
 				for name, sub := range m {
-					resolved[name] = in.schema(sub)
+					resolved[name] = in.schema(ctx, sub)
 				}
 				out[key] = resolved
 			} else {
@@ -1133,10 +1217,10 @@ func (in *defInliner) schema(v any) any {
 	return out
 }
 
-func (in *defInliner) schemaList(list []any) []any {
+func (in *defInliner) schemaList(ctx context.Context, list []any) []any {
 	out := make([]any, len(list))
 	for i, child := range list {
-		out[i] = in.schema(child)
+		out[i] = in.schema(ctx, child)
 	}
 	return out
 }

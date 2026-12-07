@@ -3,6 +3,7 @@ package feature
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 )
@@ -189,12 +190,58 @@ type EvaluationProvider interface {
 	EvaluateFlag(ctx context.Context, flag Flag, distinctID string, groups map[string]string) (Evaluation, error)
 }
 
+// LocalEvaluationProvider is implemented by providers that can tell, from
+// cached definitions alone, an explicit flag result from one they cannot
+// decide. Like IsFlagEnabledLocal it never calls out, so it suits hot paths.
+type LocalEvaluationProvider interface {
+	EvaluateFlagLocal(ctx context.Context, flag Flag, distinctID string, groups, personProperties map[string]string) (Evaluation, error)
+}
+
 // DefinitionsFreshness is implemented by providers that evaluate flags from
 // periodically refreshed definitions. A provider that keeps serving cached
 // definitions through an outage reports their age here, so callers can stop
 // trusting an old result. ok is false when the definitions were never current.
 type DefinitionsFreshness interface {
 	FlagDefinitionsConfirmedAt() (at time.Time, ok bool)
+}
+
+// FlagDefinitions is implemented by providers that evaluate flags from
+// definitions they hold locally, so a caller can tell a flag that is not
+// defined from one whose evaluation failed. A remote lookup cannot make that
+// distinction: PostHog reports a transient failure and an unknown flag the
+// same way.
+type FlagDefinitions interface {
+	// HasFlagDefinition reports what the provider's current definitions say
+	// about flag, read from one snapshot. It returns an error when the
+	// provider holds no definitions it can read, such as when it evaluates
+	// flags remotely, has not confirmed any yet, or is installing new ones.
+	HasFlagDefinition(ctx context.Context, flag Flag) (FlagDefinition, error)
+}
+
+// FlagDefinition is what one snapshot of a provider's definitions says about
+// a flag.
+type FlagDefinition struct {
+	// Defined reports that the flag is in the definitions.
+	Defined bool
+	// ConfirmedAt is when the definitions were last confirmed current.
+	ConfirmedAt time.Time
+	// Generation identifies the installed definitions. It changes when the
+	// provider installs new ones, not when it reconfirms the same ones, so a
+	// caller can tell whether an evaluation came from the snapshot it read.
+	Generation uint64
+}
+
+// HasFlagDefinition reports whether any boolean, payload or variant entry is
+// set for flag: in-memory flags are the whole definition, always current.
+func (imp *InMemory) HasFlagDefinition(_ context.Context, flag Flag) (FlagDefinition, error) {
+	suffix := ":" + string(flag)
+	defined := false
+	(*sync.Map)(imp).Range(func(key, _ any) bool {
+		name, ok := key.(string)
+		defined = ok && strings.HasSuffix(name, suffix)
+		return !defined
+	})
+	return FlagDefinition{Defined: defined, ConfirmedAt: time.Now(), Generation: 0}, nil
 }
 
 // EvaluateFlag returns an indeterminate result for providers that only expose
@@ -212,6 +259,41 @@ func EvaluateFlag(ctx context.Context, provider Provider, flag Flag, distinctID 
 		return evaluation, nil
 	}
 	return EvaluationIndeterminate, nil
+}
+
+// EvaluateFlagLocal evaluates flag from locally cached definitions only. It
+// returns EvaluationIndeterminate when the definitions cannot decide, so
+// callers that must not mistake "unknown" for "off" can tell the two apart.
+// A nil provider is off. For providers without local evaluation results, a
+// legacy false is indeterminate, because it cannot be told from undecided.
+func EvaluateFlagLocal(ctx context.Context, provider Provider, flag Flag, distinctID string, groups, personProperties map[string]string) (Evaluation, error) {
+	if provider == nil {
+		return EvaluationDisabled, nil
+	}
+	if evaluator, ok := provider.(LocalEvaluationProvider); ok {
+		evaluation, err := evaluator.EvaluateFlagLocal(ctx, flag, distinctID, groups, personProperties)
+		if err != nil {
+			return EvaluationIndeterminate, fmt.Errorf("locally evaluate feature flag %q: %w", flag, err)
+		}
+		return evaluation, nil
+	}
+	enabled, err := provider.IsFlagEnabledLocal(ctx, flag, distinctID, groups, personProperties)
+	if err != nil {
+		return EvaluationIndeterminate, fmt.Errorf("locally evaluate feature flag %q: %w", flag, err)
+	}
+	if enabled {
+		return EvaluationEnabled, nil
+	}
+	return EvaluationIndeterminate, nil
+}
+
+// EvaluateFlagLocal reads an unset in-memory flag as disabled: in-memory
+// flags are the whole definition, so there is nothing left to decide.
+func (imp *InMemory) EvaluateFlagLocal(_ context.Context, flag Flag, distinctID string, _, _ map[string]string) (Evaluation, error) {
+	if enabled, _ := imp.loadFlag(flag, distinctID); enabled {
+		return EvaluationEnabled, nil
+	}
+	return EvaluationDisabled, nil
 }
 
 // FlagDefinitionsConfirmedAt reports the in-memory flags as always current.

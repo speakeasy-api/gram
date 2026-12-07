@@ -21,13 +21,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcprequests"
 	"github.com/speakeasy-api/gram/server/internal/mcp/metamcp"
-	endpointrepo "github.com/speakeasy-api/gram/server/internal/mcpendpoints/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpjsonrpc"
-	metamcprepo "github.com/speakeasy-api/gram/server/internal/metamcp/repo"
-	metavisibility "github.com/speakeasy-api/gram/server/internal/metamcp/visibility"
-	"github.com/speakeasy-api/gram/server/internal/networkaccess"
 	"github.com/speakeasy-api/gram/server/internal/oops"
-	"github.com/speakeasy-api/gram/server/internal/requestorigin"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/sync/semaphore"
@@ -42,9 +37,6 @@ type metaCodeBackend struct {
 	meta        *mcprequests.WireMeta
 	boundary    authz.AdmissionBoundary
 	refresh     metaCodeGateRefresher
-	endpoint    endpointrepo.McpEndpoint
-	issuer      uuid.NullUUID
-	surface     networkaccess.Surface
 	revoked     atomic.Bool
 	sessions    *codeSessionScope
 	connections codeConnections
@@ -53,11 +45,11 @@ type metaCodeBackend struct {
 // metaCodeGateRefresher must re-run endpoint binding and issuer admission using
 // the original request credentials, without writing a public HTTP response.
 // Session revocation, expiry, policy, and upstream tokens are checked here.
-type metaCodeGateRefresher func(context.Context, *metamcprepo.MetaMcpServer) (context.Context, *metaGateContext, error)
+type metaCodeGateRefresher func(context.Context) (context.Context, *metaGateContext, error)
 
 var _ codemode.Backend = (*metaCodeBackend)(nil)
 
-func newMetaCodeBackend(ctx context.Context, service *Service, gate *metaGateContext, members []metaMember, endpoint endpointrepo.McpEndpoint, issuer uuid.NullUUID, meta *mcprequests.WireMeta, refresh metaCodeGateRefresher) (*metaCodeBackend, error) {
+func newMetaCodeBackend(ctx context.Context, service *Service, gate *metaGateContext, members []metaMember, meta *mcprequests.WireMeta, refresh metaCodeGateRefresher) (*metaCodeBackend, error) {
 	admitted := make(map[string]string, len(members))
 	for _, member := range append(slices.Clone(members), gate.unapprovedMembers...) {
 		admitted[member.slug] = codeMemberDestination(member)
@@ -72,11 +64,7 @@ func newMetaCodeBackend(ctx context.Context, service *Service, gate *metaGateCon
 			return nil, fmt.Errorf("capture code admission: %w", err)
 		}
 	}
-	surface := networkaccess.SurfacePublic
-	if origin, ok := requestorigin.FromContext(ctx); ok && origin.Surface == requestorigin.SurfacePrivateNetwork {
-		surface = networkaccess.SurfacePrivate
-	}
-	backend := &metaCodeBackend{service: service, gate: *gate, admitted: admitted, meta: meta, boundary: boundary, refresh: refresh, endpoint: endpoint, issuer: issuer, surface: surface, revoked: atomic.Bool{}, sessions: nil, connections: codeConnections{mu: sync.Mutex{}, actions: nil}}
+	backend := &metaCodeBackend{service: service, gate: *gate, admitted: admitted, meta: meta, boundary: boundary, refresh: refresh, revoked: atomic.Bool{}, sessions: nil, connections: codeConnections{mu: sync.Mutex{}, actions: nil}}
 	backend.gate.consentDiagnostics = &consentDiagnostics{seen: sync.Map{}}
 
 	recheck := func(ctx context.Context, slug string) (context.Context, *metaGateContext, metaMember, error) {
@@ -134,36 +122,7 @@ func (b *metaCodeBackend) currentState(ctx context.Context, execute, recovery bo
 	if b.gate.agentID != uuid.Nil || b.refresh == nil {
 		return ctx, nil, nil, b.revoke()
 	}
-	var (
-		freshCtx context.Context
-		gate     *metaGateContext
-		err      error
-	)
-	if b.gate.organizationGateway {
-		// No stored endpoint or server rows exist; the refresher reloads the
-		// gateway, and members carry their own network access modes.
-		freshCtx, gate, err = b.refresh(ctx, nil)
-	} else {
-		endpoint, readErr := endpointrepo.New(b.service.db).GetMCPEndpointByID(ctx, endpointrepo.GetMCPEndpointByIDParams{ID: b.endpoint.ID, ProjectID: b.gate.projectID})
-		if readErr != nil {
-			return ctx, nil, nil, b.refreshFailure(ctx, readErr)
-		}
-		if endpoint.MetaMcpServerID != b.endpoint.MetaMcpServerID || endpoint.Slug != b.endpoint.Slug || endpoint.CustomDomainID != b.endpoint.CustomDomainID {
-			return ctx, nil, nil, b.revoke()
-		}
-		server, readErr := metamcprepo.New(b.service.db).GetMetaMCPServerByIDAndProjectID(ctx, metamcprepo.GetMetaMCPServerByIDAndProjectIDParams{ID: b.gate.metaServerID, ProjectID: b.gate.projectID})
-		if readErr != nil {
-			return ctx, nil, nil, b.refreshFailure(ctx, readErr)
-		}
-		if server.OrganizationID != b.gate.organizationID || server.Visibility == metavisibility.Disabled || server.UserSessionIssuerID != b.issuer {
-			return ctx, nil, nil, b.revoke()
-		}
-		mode, modeErr := networkaccess.Effective(server.NetworkAccessMode)
-		if modeErr != nil || !mode.Allows(b.surface) {
-			return ctx, nil, nil, b.revoke()
-		}
-		freshCtx, gate, err = b.refresh(ctx, &server)
-	}
+	freshCtx, gate, err := b.refresh(ctx)
 	if err != nil {
 		return ctx, nil, nil, b.refreshFailure(ctx, err)
 	}
@@ -267,6 +226,11 @@ func (b *metaCodeBackend) revoke() error {
 }
 
 func (b *metaCodeBackend) refreshFailure(ctx context.Context, err error) error {
+	// A confirmed change revokes even when the callback's own deadline has
+	// since passed: the execution must not outlive it.
+	if errors.Is(err, errGatewayChanged) {
+		return b.revoke()
+	}
 	if ctx.Err() != nil {
 		return fmt.Errorf("refresh cancelled: %w", ctx.Err())
 	}

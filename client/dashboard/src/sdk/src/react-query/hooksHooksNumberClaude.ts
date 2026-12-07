@@ -50,7 +50,9 @@ export type HooksHooksNumberClaudeMutationError =
  * claude hooks
  *
  * @remarks
- * Unified endpoint for all Claude Code hook events. Handles SessionStart, PreToolUse, PostToolUse, and PostToolUseFailure.
+ * Deprecated. Always answers HTTP 200 with an empty result. The request is not read, authenticated, recorded, or checked against policies. Send hook events to `hooks.ingest` instead.
+ *
+ * @deprecated method: This will be removed in a future release, please migrate away from it as soon as possible.
  */
 export function useHooksHooksNumberClaudeMutation(
   options?: MutationHookOptions<

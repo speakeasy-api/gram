@@ -74,13 +74,15 @@ func ExclusionScopeFor(scope Scope) (Scope, bool) {
 // scopeSubScopes is the user-visible inverse of scopeExpansions: for each
 // higher-privilege scope, the lower scopes it implies (e.g.
 // org:admin -> org:read). Internal blocklist expansions are intentionally not
-// exposed as sub_scopes.
+// exposed as sub_scopes. The demo-only org:demo_admin_read is internal but is
+// exposed: the dashboard gates admin read pages on it and learns that
+// org:admin satisfies it only from sub_scopes.
 var scopeSubScopes map[Scope][]Scope
 
 func init() {
 	scopeSubScopes = make(map[Scope][]Scope)
 	for lower, highers := range scopeExpansions {
-		if scopeVisibilityByScope[lower] != scopeVisibilityUserVisible {
+		if scopeVisibilityByScope[lower] != scopeVisibilityUserVisible && scopeGrantSource[lower] != GrantSourceDemo {
 			continue
 		}
 		for _, h := range highers {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -128,8 +129,8 @@ func (s *Service) updateHostedEndpointInTx(ctx context.Context, dbtx pgx.Tx, log
 	}
 	if slug != existing.Slug || customDomainID != existing.CustomDomainID {
 		// An unchanged address keeps its slug, so an endpoint created before the prefix rule can still be saved.
-		if err := validateSlugPrefix(slug, customDomainID, authCtx.OrganizationSlug); err != nil {
-			return nil, nil, oops.E(oops.CodeInvalid, err, "invalid slug").LogWarn(ctx, logger)
+		if err := ValidateSlugOwnership(ctx, dbtx, slug, customDomainID, authCtx.ActiveOrganizationID, authCtx.OrganizationSlug); err != nil {
+			return nil, nil, slugOwnershipOopsError(ctx, logger, err)
 		}
 		if err := requireHostedSlugPrefix(ctx, logger, authCtx, customDomainID, slug); err != nil {
 			return nil, nil, err
@@ -299,9 +300,12 @@ func requireOrganizationDomain(ctx context.Context, tx pgx.Tx, logger *slog.Logg
 	return nil
 }
 
-// requireHostedSlugPrefix requires the organization prefix on platform slugs and on every slug of a free account.
+// requireHostedSlugPrefix requires the literal organization prefix on
+// custom-domain slugs of a free account. Platform-domain ownership is enforced
+// by ValidateSlugOwnership at each caller before reaching this helper, and
+// custom domains stay isolated from the platform namespace.
 func requireHostedSlugPrefix(ctx context.Context, logger *slog.Logger, authCtx *contextvalues.AuthContext, customDomainID uuid.NullUUID, slug string) error {
-	if (!customDomainID.Valid || authCtx.AccountType == "free") && validateSlugPrefix(slug, uuid.NullUUID{UUID: uuid.Nil, Valid: false}, authCtx.OrganizationSlug) != nil {
+	if customDomainID.Valid && authCtx.AccountType == "free" && !strings.HasPrefix(slug, authCtx.OrganizationSlug+"-") {
 		return oops.E(oops.CodeBadRequest, nil, "mcp slug must be prefixed with the org slug for free accounts").LogWarn(ctx, logger)
 	}
 	return nil

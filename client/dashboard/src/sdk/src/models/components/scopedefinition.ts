@@ -77,6 +77,7 @@ export const ResourceType = {
   Inference: "inference",
   Agent: "agent",
   Workload: "workload",
+  DeviceAgent: "device_agent",
   McpAuthClient: "mcp_auth_client",
 } as const;
 /**
@@ -105,8 +106,10 @@ export const Slug = {
   OrgBlockedRead: "org:blocked_read",
   OrgAdmin: "org:admin",
   OrgBlockedAdmin: "org:blocked_admin",
-  OrgDeviceAgentSync: "org:device_agent_sync",
+  OrgDemoAdminRead: "org:demo_admin_read",
   OrgHooksIngest: "org:hooks_ingest",
+  DeviceAgentAuthorize: "device_agent:authorize",
+  DeviceAgentSync: "device_agent:sync",
   ChannelsConnect: "channels:connect",
   ChannelsAdmin: "channels:admin",
   ChannelsReadAll: "channels:read_all",

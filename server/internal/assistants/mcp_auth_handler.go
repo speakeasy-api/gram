@@ -77,6 +77,46 @@ type mcpAuthClientRegistrationResponse struct {
 	ClientSecretExpiresAt int64  `json:"client_secret_expires_at"`
 }
 
+// errMCPRegistrationDisabled reports that the MCP server's authorization
+// server refused the assistant's registration with access_denied.
+var errMCPRegistrationDisabled = errors.New("mcp authorization server refused dynamic client registration")
+
+// errMCPRegistrationUnavailable reports that the assistant has no stored client
+// for the MCP server and its authorization server advertises no registration
+// endpoint. That can mean a Speakeasy issuer turned registration off, or an
+// external authorization server that never offered it.
+var errMCPRegistrationUnavailable = errors.New("mcp authorization server does not offer dynamic client registration")
+
+const (
+	// mcpSpeakeasyRegistrationDisabledMessage is what the caller is told when
+	// a Speakeasy MCP sign-in turned self-registration off.
+	mcpSpeakeasyRegistrationDisabledMessage = "this MCP server's sign-in does not let apps register themselves, so the assistant cannot connect to it; an admin can turn self-registration back on in the server's MCP sign-in settings"
+
+	// mcpRegistrationNotAllowedMessage is what the caller is told when any
+	// other authorization server does not let the assistant register.
+	mcpRegistrationNotAllowedMessage = "this MCP server's authorization server doesn't allow self-registration, so the assistant cannot connect to it"
+)
+
+// mcpRegistrationRefusal maps a refused or unavailable registration onto the
+// flow's error. A Speakeasy issuer without registration has turned it off, so
+// it is forbidden and the message names the setting. Another authorization
+// server that offers none is a precondition the assistant cannot meet. An
+// explicit access_denied is forbidden either way.
+func mcpRegistrationRefusal(err error, speakeasyIssuer bool) (*oops.ShareableError, bool) {
+	message := mcpRegistrationNotAllowedMessage
+	if speakeasyIssuer {
+		message = mcpSpeakeasyRegistrationDisabledMessage
+	}
+	switch {
+	case errors.Is(err, errMCPRegistrationDisabled), errors.Is(err, errMCPRegistrationUnavailable) && speakeasyIssuer:
+		return oops.E(oops.CodeForbidden, err, "%s", message), true
+	case errors.Is(err, errMCPRegistrationUnavailable):
+		return oops.E(oops.CodeFailedPrecondition, err, "%s", message), true
+	default:
+		return nil, false
+	}
+}
+
 type mcpAuthClientCredentials struct {
 	ClientID              string
 	ClientSecretEncrypted string
@@ -180,10 +220,6 @@ func (s *Service) handleCreateMCPAuthFlow(w http.ResponseWriter, r *http.Request
 	}
 
 	useCIMD := s.assistantCIMDAllowed(ctx, claims.OrgID, assistantOrgSlug(ctx)) && issuerSupportsAssistantCIMD(metadata)
-	if !useCIMD && metadata.RegistrationEndpoint == "" {
-		return oops.E(oops.CodeUnexpected, nil, "mcp authorization server does not advertise RFC 8414 endpoints").LogError(ctx, s.logger)
-	}
-
 	credentials, err := s.getOrRegisterMCPAuthClient(
 		ctx,
 		projectID,
@@ -193,6 +229,13 @@ func (s *Service) handleCreateMCPAuthFlow(w http.ResponseWriter, r *http.Request
 		redirectURI,
 		useCIMD,
 	)
+	// Ownership is looked up only for a refused or unavailable registration:
+	// it can query custom domains, which a successful flow must not wait on.
+	if errors.Is(err, errMCPRegistrationDisabled) || errors.Is(err, errMCPRegistrationUnavailable) {
+		if refusal, ok := mcpRegistrationRefusal(err, s.core.isSpeakeasyIssuer(ctx, metadata.Issuer)); ok {
+			return refusal.LogWarn(ctx, s.logger)
+		}
+	}
 	if err != nil {
 		return oops.E(oops.CodeUnexpected, err, "resolve assistant mcp oauth client").LogError(ctx, s.logger)
 	}
@@ -570,8 +613,11 @@ func (s *Service) getOrRegisterMCPAuthClient(
 			}
 		}
 
+		// Reached only without a usable stored client. A client registered
+		// before the server stopped advertising registration was reused
+		// above, so only a new registration is refused.
 		if registrationEndpoint == "" {
-			return mcpAuthClientCredentials{}, fmt.Errorf("mcp authorization server does not advertise a registration endpoint")
+			return mcpAuthClientCredentials{}, fmt.Errorf("no stored client: %w", errMCPRegistrationUnavailable)
 		}
 
 		if errors.Is(err, pgx.ErrNoRows) || existing.Claimable.Bool {
@@ -791,7 +837,7 @@ func (s *Service) registerMCPAuthClient(ctx context.Context, endpoint, redirectU
 		return mcpAuthClientRegistrationResponse{}, fmt.Errorf("build registration request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := s.core.guardianPolicy.Client().Do(req)
+	resp, err := s.core.guardianPolicy.Client(guardian.WithoutRedirects()).Do(req)
 	if err != nil {
 		return mcpAuthClientRegistrationResponse{}, fmt.Errorf("send registration request: %w", err)
 	}
@@ -804,6 +850,12 @@ func (s *Service) registerMCPAuthClient(ctx context.Context, endpoint, redirectU
 		return mcpAuthClientRegistrationResponse{}, fmt.Errorf("read registration response: %w", err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		var registrationError struct {
+			Error string `json:"error"`
+		}
+		if resp.StatusCode == http.StatusForbidden && json.Unmarshal(respBody, &registrationError) == nil && registrationError.Error == oautherr.CodeAccessDenied {
+			return mcpAuthClientRegistrationResponse{}, fmt.Errorf("registration failed: status=%d: %w", resp.StatusCode, errMCPRegistrationDisabled)
+		}
 		return mcpAuthClientRegistrationResponse{}, fmt.Errorf("registration failed: status=%d body=%s", resp.StatusCode, strings.TrimSpace(string(respBody)))
 	}
 	var out mcpAuthClientRegistrationResponse
@@ -861,7 +913,7 @@ func (s *Service) consumeMCPAuthGrant(ctx context.Context, claims *assistanttoke
 	if err != nil {
 		return err
 	}
-	resp, err := s.core.guardianPolicy.Client(guardian.WithDefaultRetryConfig()).Do(req)
+	resp, err := s.core.guardianPolicy.Client(guardian.WithDefaultRetryConfig(), guardian.WithoutRedirects()).Do(req)
 	if err != nil {
 		return fmt.Errorf("send token request: %w", err)
 	}

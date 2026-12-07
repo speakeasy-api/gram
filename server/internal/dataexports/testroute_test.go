@@ -580,6 +580,60 @@ func TestTestRouteGivesANeutralMessageWhenEverySignalFailsAlike(t *testing.T) {
 	}
 }
 
+func TestTestRouteDoesNotFollowRedirectsWithSecretHeaders(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+	var targetHits atomic.Int64
+	var targetSawSecret atomic.Bool
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		targetHits.Add(1)
+		if r.Header.Get("Dd-Api-Key") == testRouteSecret {
+			targetSawSecret.Store(true)
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(target.Close)
+
+	var redirectHits atomic.Int64
+	redirecting := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		redirectHits.Add(1)
+		http.Redirect(w, r, target.URL+r.URL.Path, http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(redirecting.Close)
+
+	route := createTestableRoute(t, ctx, ti, redirecting.URL, dataexports.DataSourceMCPConnectionLogs)
+
+	result, err := testRoute(ctx, ti, route.ID)
+	require.NoError(t, err)
+	require.Equal(t, "error", result.Outcome)
+	require.NotNil(t, result.StatusCode)
+	require.Equal(t, http.StatusTemporaryRedirect, *result.StatusCode)
+	require.EqualValues(t, 1, redirectHits.Load())
+	require.Zero(t, targetHits.Load())
+	require.False(t, targetSawSecret.Load())
+}
+
+func TestTestRouteRefusesDisabledOrganization(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+	server, received := testRouteDestination(t, http.StatusOK)
+	route := createTestableRoute(t, ctx, ti, server.URL, dataexports.DataSourceMCPConnectionLogs)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+
+	require.NoError(t, testrepo.New(ti.conn).SetOrganizationServingStateFixture(ctx, testrepo.SetOrganizationServingStateFixtureParams{
+		ID:          authCtx.ActiveOrganizationID,
+		Whitelisted: true,
+		Disabled:    true,
+	}))
+
+	_, err := testRoute(ctx, ti, route.ID)
+	requireOopsCode(t, err, oops.CodeNotFound)
+	require.Zero(t, received.Load())
+}
+
 // unreachableRedis is a Redis client whose every command fails, as in an outage.
 func unreachableRedis(t *testing.T) *redis.Client {
 	t.Helper()

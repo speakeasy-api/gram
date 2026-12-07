@@ -328,6 +328,28 @@ interface MultiSelectProps
    * Optional, defaults to false.
    */
   caseSensitiveCreate?: boolean;
+
+  /**
+   * With `creatable`, decides whether typed text may be created. When it
+   * returns false no Create item is offered and the text stays in the search
+   * box, so the user can correct it; say why in `emptyIndicator`.
+   * Optional; any text may be created when omitted.
+   */
+  canCreate?: (value: string) => boolean;
+
+  /**
+   * If true, the "+ N more" overflow reads as plain muted text that opens the
+   * list, with no badge border and no button to remove the hidden values.
+   * Optional, defaults to false.
+   */
+  overflowAsText?: boolean;
+
+  /**
+   * If true, at most one value is selected: choosing an option replaces the
+   * current one and closes the list, and there is no "Select all".
+   * Optional, defaults to false.
+   */
+  single?: boolean;
 }
 
 /**
@@ -443,6 +465,9 @@ export const MultiSelect = React.forwardRef<MultiSelectRef, MultiSelectProps>(
       closeOnSelect = false,
       creatable = false,
       caseSensitiveCreate = false,
+      canCreate,
+      overflowAsText = false,
+      single = false,
       ...props
     },
     ref,
@@ -794,11 +819,19 @@ export const MultiSelect = React.forwardRef<MultiSelectRef, MultiSelectProps>(
       if (disabled) return;
       const option = getOptionByValue(optionValue);
       if (option?.disabled) return;
-      const newSelectedValues = selectedValues.includes(optionValue)
-        ? selectedValues.filter((value) => value !== optionValue)
-        : [...selectedValues, optionValue];
+      const isSelected = selectedValues.includes(optionValue);
+      let newSelectedValues: string[];
+      if (single) {
+        newSelectedValues = isSelected ? [] : [optionValue];
+      } else if (isSelected) {
+        newSelectedValues = selectedValues.filter(
+          (value) => value !== optionValue,
+        );
+      } else {
+        newSelectedValues = [...selectedValues, optionValue];
+      }
       updateSelectedValues(newSelectedValues);
-      if (closeOnSelect) {
+      if (closeOnSelect || single) {
         setIsPopoverOpen(false);
       }
     };
@@ -817,6 +850,7 @@ export const MultiSelect = React.forwardRef<MultiSelectRef, MultiSelectProps>(
     const trimmedSearchValue = searchValue.trim();
     const canCreateFromSearch = React.useMemo(() => {
       if (!creatable || !trimmedSearchValue) return false;
+      if (canCreate && !canCreate(trimmedSearchValue)) return false;
       const fold = (text: string) =>
         caseSensitiveCreate ? text : text.toLowerCase();
       const needle = fold(trimmedSearchValue);
@@ -829,6 +863,7 @@ export const MultiSelect = React.forwardRef<MultiSelectRef, MultiSelectProps>(
     }, [
       creatable,
       caseSensitiveCreate,
+      canCreate,
       trimmedSearchValue,
       getAllOptions,
       selectedValues,
@@ -836,10 +871,12 @@ export const MultiSelect = React.forwardRef<MultiSelectRef, MultiSelectProps>(
 
     const handleCreate = () => {
       if (disabled || !canCreateFromSearch) return;
-      const newSelectedValues = [...selectedValues, trimmedSearchValue];
+      const newSelectedValues = single
+        ? [trimmedSearchValue]
+        : [...selectedValues, trimmedSearchValue];
       updateSelectedValues(newSelectedValues);
       setSearchValue("");
-      if (closeOnSelect) {
+      if (closeOnSelect || single) {
         setIsPopoverOpen(false);
       }
     };
@@ -1177,76 +1214,91 @@ export const MultiSelect = React.forwardRef<MultiSelectRef, MultiSelectProps>(
                         );
                       })
                       .filter(Boolean)}
-                    {visibleSelectedValues.length >
-                      responsiveSettings.maxCount && (
-                      <Badge
-                        className={cn(
-                          "text-foreground border-foreground/1 bg-transparent hover:bg-transparent",
-                          getBadgeAnimationClass(),
-                          multiSelectVariants({ variant }),
-                          responsiveSettings.compactMode &&
-                            "px-1.5 py-0.5 text-xs",
-                          singleLine && "shrink-0 whitespace-nowrap",
-                          "pointer-events-none",
-                          badgeClassName,
-                        )}
-                        style={{
-                          animationDuration: `${
-                            animationConfig?.duration || animation
-                          }s`,
-                          animationDelay: `${animationConfig?.delay || 0}s`,
-                        }}
-                      >
-                        {`+ ${
-                          visibleSelectedValues.length -
-                          responsiveSettings.maxCount
-                        } more`}
-                        <button
-                          type="button"
-                          disabled={disabled}
-                          aria-label={`Remove ${
+                    {overflowAsText &&
+                      visibleSelectedValues.length >
+                        responsiveSettings.maxCount && (
+                        <span className="text-muted-foreground pointer-events-none m-1 px-1 text-sm whitespace-nowrap">
+                          {`+ ${
                             visibleSelectedValues.length -
                             responsiveSettings.maxCount
-                          } extra selected options`}
-                          className="pointer-events-auto ml-2 flex shrink-0 disabled:cursor-not-allowed"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            clearExtraOptions();
+                          } more`}
+                        </span>
+                      )}
+                    {!overflowAsText &&
+                      visibleSelectedValues.length >
+                        responsiveSettings.maxCount && (
+                        <Badge
+                          className={cn(
+                            "text-foreground border-foreground/1 bg-transparent hover:bg-transparent",
+                            getBadgeAnimationClass(),
+                            multiSelectVariants({ variant }),
+                            responsiveSettings.compactMode &&
+                              "px-1.5 py-0.5 text-xs",
+                            singleLine && "shrink-0 whitespace-nowrap",
+                            "pointer-events-none",
+                            badgeClassName,
+                          )}
+                          style={{
+                            animationDuration: `${
+                              animationConfig?.duration || animation
+                            }s`,
+                            animationDelay: `${animationConfig?.delay || 0}s`,
                           }}
-                          onKeyDown={stopNestedActionKeyDown}
                         >
-                          <XIcon
-                            className={cn(
-                              "h-4 w-4 cursor-pointer",
-                              responsiveSettings.compactMode && "ml-1 h-3 w-3",
-                            )}
-                          />
-                        </button>
-                      </Badge>
-                    )}
+                          {`+ ${
+                            visibleSelectedValues.length -
+                            responsiveSettings.maxCount
+                          } more`}
+                          <button
+                            type="button"
+                            disabled={disabled}
+                            aria-label={`Remove ${
+                              visibleSelectedValues.length -
+                              responsiveSettings.maxCount
+                            } extra selected options`}
+                            className="pointer-events-auto ml-2 flex shrink-0 disabled:cursor-not-allowed"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              clearExtraOptions();
+                            }}
+                            onKeyDown={stopNestedActionKeyDown}
+                          >
+                            <XIcon
+                              className={cn(
+                                "h-4 w-4 cursor-pointer",
+                                responsiveSettings.compactMode &&
+                                  "ml-1 h-3 w-3",
+                              )}
+                            />
+                          </button>
+                        </Badge>
+                      )}
                   </div>
-                  <div className="flex shrink-0 items-center justify-between">
-                    <button
-                      type="button"
-                      disabled={disabled}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        handleClear();
-                      }}
-                      onKeyDown={stopNestedActionKeyDown}
-                      aria-label={`Clear all ${selectedValues.length} selected options`}
-                      className="text-muted-foreground hover:text-foreground focus:ring-ring pointer-events-auto mx-2 flex h-4 w-4 cursor-pointer items-center justify-center focus:ring-2 focus:ring-offset-1 focus:outline-none"
-                    >
-                      <XIcon className="h-4 w-4" />
-                    </button>
-                    <Separator
-                      orientation="vertical"
-                      className="flex h-full min-h-6"
-                    />
-                    <ChevronDown
-                      className="text-muted-foreground mx-2 h-4 cursor-pointer"
-                      aria-hidden="true"
-                    />
+                  {/* Level with the first row of badges, at any height. */}
+                  <div className="flex shrink-0 self-stretch">
+                    <div className="flex h-full max-h-[var(--multiselect-actions-height,34px)] items-center justify-between">
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          handleClear();
+                        }}
+                        onKeyDown={stopNestedActionKeyDown}
+                        aria-label={`Clear all ${selectedValues.length} selected options`}
+                        className="text-muted-foreground hover:text-foreground focus:ring-ring pointer-events-auto mx-2 flex h-4 w-4 cursor-pointer items-center justify-center focus:ring-2 focus:ring-offset-1 focus:outline-none"
+                      >
+                        <XIcon className="h-4 w-4" />
+                      </button>
+                      <Separator
+                        orientation="vertical"
+                        className="flex h-6 min-h-6"
+                      />
+                      <ChevronDown
+                        className="text-muted-foreground mx-2 h-4 cursor-pointer"
+                        aria-hidden="true"
+                      />
+                    </div>
                   </div>
                 </>
               ) : (
@@ -1337,7 +1389,7 @@ export const MultiSelect = React.forwardRef<MultiSelectRef, MultiSelectProps>(
                     </CommandItem>
                   </CommandGroup>
                 )}
-                {!hideSelectAll && !searchValue && (
+                {!hideSelectAll && !single && !searchValue && (
                   <CommandGroup>
                     <CommandItem
                       key="all"

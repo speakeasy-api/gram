@@ -1,4 +1,5 @@
 import { audienceGroups } from "@/components/mcp-approvals/audienceGroups";
+import { RequireScope } from "@/components/require-scope";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -84,9 +85,15 @@ export function ShadowMCPPolicySummary(): JSX.Element | null {
           </span>
         </SimpleTooltip>
       ) : (
-        <Button variant="secondary" size="sm" onClick={() => setEditing(true)}>
-          <Button.Text>Edit policy</Button.Text>
-        </Button>
+        <RequireScope scope="org:admin" level="component">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setEditing(true)}
+          >
+            <Button.Text>Edit policy</Button.Text>
+          </Button>
+        </RequireScope>
       )}
       {heldReason ? null : (
         <EditShadowMCPPolicyDialog

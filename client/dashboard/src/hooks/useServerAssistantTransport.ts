@@ -8,7 +8,7 @@ import {
 } from "@gram/client/react-query/assistantsGetManaged.js";
 import { useEnsureManagedAssistantMutation } from "@gram/client/react-query/ensureManagedAssistant.js";
 import { useOrganization, useSession } from "@/contexts/Auth";
-import { useAssistantsAvailable } from "@/hooks/useAssistantsAvailability";
+import { useProjectAssistantAvailable } from "@/hooks/useAssistantsAvailability";
 import { useRBAC } from "@/hooks/useRBAC";
 import { DEMO_ORG_SLUG } from "@/lib/demo";
 import { isNotFoundError } from "@/lib/route-errors";
@@ -124,14 +124,13 @@ export function useServerAssistantTransport(
   // active one — still gets the writer path.
   const targetProjectId =
     organization.projects.find((p) => p.slug === projectSlug)?.id ?? "";
-  // The demo org advertises the full scope set so pages are browsable, but
-  // enforcement is read-only — never auto-fire the write-scoped provisioning
+  // The demo org is read-only — never auto-fire the write-scoped provisioning
   // path there (it would 403 and toast on every page load).
   // Any assistant grant in the project opens the dock; the server authorizes
   // the managed assistant itself.
   // A deployment without assistants never reads or provisions the Project
   // Assistant, so the dock and chat lists stay closed there.
-  const assistantsAvailable = useAssistantsAvailable();
+  const assistantsAvailable = useProjectAssistantAvailable();
   const canRead =
     assistantsAvailable &&
     !!targetProjectId &&

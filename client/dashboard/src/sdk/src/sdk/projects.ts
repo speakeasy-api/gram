@@ -8,7 +8,6 @@ import { projectsList } from "../funcs/projectsList.js";
 import { projectsListAllowedOrigins } from "../funcs/projectsListAllowedOrigins.js";
 import { projectsRead } from "../funcs/projectsRead.js";
 import { projectsSetLogo } from "../funcs/projectsSetLogo.js";
-import { projectsSetOrganizationWhitelist } from "../funcs/projectsSetOrganizationWhitelist.js";
 import { projectsUpdate } from "../funcs/projectsUpdate.js";
 import { projectsUpsertAllowedOrigin } from "../funcs/projectsUpsertAllowedOrigin.js";
 import { ClientSDK, RequestOptions } from "../lib/sdks.js";
@@ -39,10 +38,6 @@ import {
   ListProjectsRequest,
   ListProjectsSecurity,
 } from "../models/operations/listprojects.js";
-import {
-  SetOrganizationWhitelistRequest,
-  SetOrganizationWhitelistSecurity,
-} from "../models/operations/setorganizationwhitelist.js";
 import {
   SetProjectLogoRequest,
   SetProjectLogoSecurity,
@@ -165,25 +160,6 @@ export class Projects extends ClientSDK {
     options?: RequestOptions,
   ): Promise<SetProjectLogoResult> {
     return unwrapAsync(projectsSetLogo(
-      this,
-      request,
-      security,
-      options,
-    ));
-  }
-
-  /**
-   * setOrganizationWhitelist projects
-   *
-   * @remarks
-   * Set organization whitelist status (admin only - requires speakeasy-team API key)
-   */
-  async setOrganizationWhitelist(
-    request: SetOrganizationWhitelistRequest,
-    security?: SetOrganizationWhitelistSecurity | undefined,
-    options?: RequestOptions,
-  ): Promise<void> {
-    return unwrapAsync(projectsSetOrganizationWhitelist(
       this,
       request,
       security,

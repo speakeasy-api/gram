@@ -1,6 +1,10 @@
 import type { UserSessionIssuer } from "@gram/client/models/components/usersessionissuer.js";
 import { describe, expect, it } from "vitest";
-import { initialProvider } from "./providers";
+import {
+  effectiveClientAccessLabel,
+  initialProvider,
+  selfRegistrationLabel,
+} from "./providers";
 
 const provider = (
   id: string,
@@ -41,5 +45,38 @@ describe("initialProvider", () => {
 
   it("has nothing to open without providers", () => {
     expect(initialProvider([], { last: "org_default" })).toBeUndefined();
+  });
+});
+
+describe("effectiveClientAccessLabel", () => {
+  const access = (
+    clientIdMetadataAdmissionMode: string,
+    dynamicClientRegistrationAdmissionMode: string,
+  ) =>
+    effectiveClientAccessLabel({
+      clientIdMetadataAdmissionMode,
+      dynamicClientRegistrationAdmissionMode,
+    } as UserSessionIssuer);
+
+  it("describes both self-service paths for every combination", () => {
+    expect(access("open", "enabled")).toBe("Any client");
+    expect(access("reporting", "enabled")).toBe("Any client");
+    expect(access("open", "disabled")).toBe("Clients with a document");
+    expect(access("presets", "enabled")).toBe(
+      "Known or self-registered clients",
+    );
+    expect(access("presets", "disabled")).toBe("Known clients only");
+    expect(access("disabled", "enabled")).toBe("Self-registered clients only");
+  });
+
+  it("says an admin can still register clients when both paths are off", () => {
+    expect(access("disabled", "disabled")).toBe(
+      "Admin-registered clients only",
+    );
+  });
+
+  it("words self-registration as Settings does", () => {
+    expect(selfRegistrationLabel("enabled")).toBe("On");
+    expect(selfRegistrationLabel("disabled")).toBe("Off");
   });
 });

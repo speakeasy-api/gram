@@ -18,6 +18,7 @@ import {
   releaseRestored,
   subscribeRestoredFindings,
 } from "./restored-findings-store";
+import { isDemoOrgPath } from "@/lib/demo";
 
 // Mirrors maxFalsePositiveBatch in server/internal/risk/false_positive.go — a
 // selection larger than the server's per-request cap is split into
@@ -206,9 +207,11 @@ export function useDismissFinding(): {
       if (failedIds.length > 0) {
         // Still suppressed server-side, so the row belongs back on the list.
         releaseRestored(failedIds);
-        toast.error(
-          `Failed to restore ${failedIds.length} ${failedIds.length === 1 ? "finding" : "findings"}.`,
-        );
+        // In the read-only demo the mutation has already said why.
+        if (!isDemoOrgPath())
+          toast.error(
+            `Failed to restore ${failedIds.length} ${failedIds.length === 1 ? "finding" : "findings"}.`,
+          );
       }
       return succeededIds.length > 0;
     },
@@ -238,9 +241,11 @@ export function useDismissFinding(): {
       ).then(({ succeededIds, failedIds }) => {
         if (failedIds.length > 0) {
           removeOptimistic(failedIds);
-          toast.error(
-            `Failed to suppress ${failedIds.length} finding${failedIds.length === 1 ? "" : "s"}.`,
-          );
+          // In the read-only demo the mutation has already said why.
+          if (!isDemoOrgPath())
+            toast.error(
+              `Failed to suppress ${failedIds.length} finding${failedIds.length === 1 ? "" : "s"}.`,
+            );
         }
         if (succeededIds.length > 0) {
           invalidateLists();

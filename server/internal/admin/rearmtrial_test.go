@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -106,7 +105,7 @@ func (p *rearmProvisioner) RemoveAPIKeyDisableCauseWithDB(ctx context.Context, d
 		keyLimit = *limit
 	}
 	_, err = q.RemoveOpenRouterAPIKeyDisableCause(ctx, orrepo.RemoveOpenRouterAPIKeyDisableCauseParams{
-		OrganizationID: orgID, KeyType: string(keyType), KeyHash: row.KeyHash, DisableCause: string(cause),
+		OrganizationID: orgID, KeyType: string(keyType), DisableCause: string(cause),
 		MonthlyCredits: int64(keyLimit), UpdateMonthlyCredits: accessChanged && int64(keyLimit) != row.MonthlyCredits,
 	})
 	change := openrouter.DisableCauseChange{CauseChanged: true, KeyAccessChanged: accessChanged}
@@ -177,7 +176,6 @@ func (p *rearmProvisioner) refreshAPIKeyLimit(ctx context.Context, orgID string,
 			OrganizationID: orgID,
 			KeyType:        string(keyType),
 			MonthlyCredits: int64(conv.PtrValOr(limit, 0)),
-			KeyHash:        "hash-" + orgID + "-" + string(keyType),
 		}); err != nil {
 			return 0, fmt.Errorf("reinstate %s key: %w", keyType, err)
 		}
@@ -243,16 +241,10 @@ type keyFixture struct {
 func seedOpenRouterKey(t *testing.T, ctx context.Context, conn *pgxpool.Pool, orgID string, f keyFixture) {
 	t.Helper()
 
-	enc := testenv.NewEncryptionClient(t)
-	ciphertext, err := enc.Encrypt([]byte("sk-test-" + orgID + "-" + string(f.keyType)))
-	require.NoError(t, err)
-
 	keys := orrepo.New(conn)
-	_, err = keys.CreateOpenRouterAPIKey(ctx, orrepo.CreateOpenRouterAPIKeyParams{
+	_, err := keys.CreateOpenRouterPolicyRow(ctx, orrepo.CreateOpenRouterPolicyRowParams{
 		OrganizationID: orgID,
 		KeyType:        string(f.keyType),
-		KeyEncrypted:   conv.ToPGText(ciphertext),
-		KeyHash:        "hash-" + orgID + "-" + string(f.keyType),
 		MonthlyCredits: f.monthlyCredits,
 	})
 	require.NoError(t, err)
@@ -318,87 +310,38 @@ func seedDisabledTrialRuntimeFeatures(t *testing.T, ctx context.Context, svc *Se
 	}
 }
 
+// rearmUpstream stands in for OpenRouter. No upstream key mirrors an
+// organization's rows, so it records every request it receives and fails it.
 type rearmUpstream struct {
-	mu         sync.Mutex
-	patches    []string
-	fail       bool
-	handlerErr error
-}
-
-func (u *rearmUpstream) record(body string) {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	u.patches = append(u.patches, body)
-}
-
-func (u *rearmUpstream) recordHandlerError(err error) {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	if u.handlerErr == nil {
-		u.handlerErr = err
-	}
-}
-
-func (u *rearmUpstream) getHandlerError() error {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	return u.handlerErr
-}
-
-func (u *rearmUpstream) setFail(fail bool) {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	u.fail = fail
+	mu       sync.Mutex
+	requests []string
 }
 
 func (u *rearmUpstream) count() int {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	return len(u.patches)
+	return len(u.requests)
 }
 
 func newProductionRearmService(t *testing.T) (context.Context, *Service, *pgxpool.Pool, *rearmUpstream) {
 	t.Helper()
 
 	ctx, svc, conn := newTestAdminService(t)
-	upstream := &rearmUpstream{}
+	upstream := &rearmUpstream{mu: sync.Mutex{}, requests: nil}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPatch {
-			upstream.recordHandlerError(fmt.Errorf("unexpected request method: %s", r.Method))
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			upstream.recordHandlerError(fmt.Errorf("read request body: %w", err))
-			w.WriteHeader(http.StatusInternalServerError)
-			return
-		}
-		upstream.record(string(body))
 		upstream.mu.Lock()
-		fail := upstream.fail
+		upstream.requests = append(upstream.requests, r.Method+" "+r.URL.Path)
 		upstream.mu.Unlock()
-		if fail {
-			w.WriteHeader(http.StatusServiceUnavailable)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		hash := r.URL.Path[len("/v1/keys/"):]
-		if err := json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"hash": hash, "limit": 50}}); err != nil {
-			upstream.recordHandlerError(fmt.Errorf("encode response: %w", err))
-		}
+		http.Error(w, "unexpected upstream request", http.StatusInternalServerError)
 	}))
-	t.Cleanup(func() {
-		server.Close()
-		require.NoError(t, upstream.getHandlerError())
-	})
+	t.Cleanup(server.Close)
 
 	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), []string{})
 	require.NoError(t, err)
 	option, err := openrouter.WithTestBaseURL(server.URL)
 	require.NoError(t, err)
 	svc.openRouter = openrouter.New(
-		testenv.NewLogger(t), testenv.NewTracerProvider(t), policy, conn, "test", partition.US, "provisioning-key", nil, nil, testenv.NewEncryptionClient(t), staff.Organization{}, option,
+		testenv.NewLogger(t), testenv.NewTracerProvider(t), policy, conn, "test", partition.US, nil, nil, staff.Organization{}, option,
 	)
 
 	return ctx, svc, conn, upstream
@@ -430,7 +373,7 @@ func TestRearmTrial_RemovesOnlyTrialDemotionForBothKeyTypes(t *testing.T) {
 		require.False(t, row.Disabled)
 		require.EqualValues(t, 50, row.MonthlyCredits, "last-cause removal restores active-trial policy for %s", keyType)
 	}
-	require.Equal(t, len(openrouter.AllKeyTypes), upstream.count())
+	require.Zero(t, upstream.count(), "no upstream key mirrors the rows")
 	entry, err := audittest.LatestAuditLogByAction(ctx, conn, audit.ActionOrganizationEnterpriseTrialRearmed)
 	require.NoError(t, err)
 	var metadata map[string]any
@@ -457,8 +400,7 @@ func TestRearmTrial_PreservesLayeredProtectionAndCaps(t *testing.T) {
 			seedDemotedTrial(t, ctx, conn, orgID, "enterprise")
 			for _, keyType := range openrouter.AllKeyTypes {
 				classifyRearmKey(t, ctx, conn, orgID, keyType, []string{string(tt.cause), string(openrouter.DisableCauseTrialDemotion)})
-				row := readOpenRouterKey(t, ctx, conn, orgID, keyType)
-				_, err := orrepo.New(conn).UpdateOpenRouterKey(ctx, orrepo.UpdateOpenRouterKeyParams{OrganizationID: orgID, KeyType: string(keyType), KeyHash: row.KeyHash, MonthlyCredits: tt.limit})
+				_, err := orrepo.New(conn).UpdateOpenRouterKey(ctx, orrepo.UpdateOpenRouterKeyParams{OrganizationID: orgID, KeyType: string(keyType), MonthlyCredits: tt.limit})
 				require.NoError(t, err)
 			}
 
@@ -541,13 +483,6 @@ func TestRearmTrial_UnclassifiedKeyRollsBackLifecycleAndAllKeyChanges(t *testing
 func seedArmAudit(t *testing.T, ctx context.Context, conn *pgxpool.Pool, orgID string) string {
 	t.Helper()
 	operationID, err := testrepo.New(conn).SeedTrialArmAuditFixture(ctx, orgID)
-	require.NoError(t, err)
-	return operationID
-}
-
-func latestArmAuditID(t *testing.T, ctx context.Context, conn *pgxpool.Pool, orgID string) string {
-	t.Helper()
-	operationID, err := testrepo.New(conn).GetLatestTrialArmAuditIDFixture(ctx, orgID)
 	require.NoError(t, err)
 	return operationID
 }
@@ -659,7 +594,7 @@ func TestRearmTrial_AdminStartedGenerationCanBeRearmed(t *testing.T) {
 		require.Empty(t, key.DisableCauses)
 		require.False(t, key.Disabled)
 	}
-	require.Equal(t, len(openrouter.AllKeyTypes), upstream.count())
+	require.Zero(t, upstream.count(), "no upstream key mirrors the rows")
 
 	rearmAudit, err := audittest.LatestAuditLogByAction(ctx, conn, audit.ActionOrganizationEnterpriseTrialRearmed)
 	require.NoError(t, err)
@@ -688,114 +623,6 @@ func TestRearmTrial_AmbiguousRetryAuditIsRejected(t *testing.T) {
 	requireOopsCode(t, err, oops.CodeConflict)
 	require.Zero(t, upstream.count())
 	require.True(t, endsAt.Equal(readTrial(t, ctx, conn, orgID).EndsAt.Time))
-}
-
-func TestRearmTrial_PostCommitReconcileFailureConvergesOnRequestRetry(t *testing.T) {
-	t.Parallel()
-
-	ctx, svc, conn, upstream := newProductionRearmService(t)
-	const orgID = "org_rearm_reconcile_retry"
-	seedDemotedTrial(t, ctx, conn, orgID, "enterprise")
-	upstream.setFail(true)
-	beforeAudit, err := audittest.AuditLogCountByAction(ctx, conn, audit.ActionOrganizationEnterpriseTrialRearmed)
-	require.NoError(t, err)
-	beforeOutbox, err := testrepo.New(conn).CountPublishOutboxRows(ctx)
-	require.NoError(t, err)
-
-	_, err = svc.RearmTrial(ctx, &gen.RearmTrialPayload{ID: orgID, Days: 14})
-	requireOopsCode(t, err, oops.CodeGatewayError)
-	require.False(t, readTrial(t, ctx, conn, orgID).DemotedAt.Valid, "the local transaction commits before HTTP reconciliation")
-	for _, keyType := range openrouter.AllKeyTypes {
-		require.Empty(t, readOpenRouterKey(t, ctx, conn, orgID, keyType).DisableCauses)
-	}
-
-	committedEndsAt := readTrial(t, ctx, conn, orgID).EndsAt
-	rearmAudit, err := audittest.LatestAuditLogByAction(ctx, conn, audit.ActionOrganizationEnterpriseTrialRearmed)
-	require.NoError(t, err)
-	var retryMetadata struct {
-		ArmOperationID string `json:"arm_operation_id"`
-	}
-	require.NoError(t, json.Unmarshal(rearmAudit.Metadata, &retryMetadata))
-	require.Equal(t, latestArmAuditID(t, ctx, conn, orgID), retryMetadata.ArmOperationID)
-
-	_, err = svc.ExtendTrial(ctx, &gen.ExtendTrialPayload{ID: orgID, Days: 2})
-	require.NoError(t, err)
-	extendedEndsAt := readTrial(t, ctx, conn, orgID).EndsAt
-	require.True(t, extendedEndsAt.Time.After(committedEndsAt.Time), "extension must move the same trial generation forward")
-
-	upstream.setFail(false)
-	result, err := svc.RearmTrial(ctx, &gen.RearmTrialPayload{ID: orgID, Days: 365})
-	require.NoError(t, err)
-	require.Equal(t, orgID, result.ID)
-	require.Equal(t, extendedEndsAt, readTrial(t, ctx, conn, orgID).EndsAt, "retry must not replay the lifecycle window")
-	afterAudit, err := audittest.AuditLogCountByAction(ctx, conn, audit.ActionOrganizationEnterpriseTrialRearmed)
-	require.NoError(t, err)
-	require.Equal(t, beforeAudit+1, afterAudit, "retry must not invent another lifecycle audit event")
-	afterOutbox, err := testrepo.New(conn).CountPublishOutboxRows(ctx)
-	require.NoError(t, err)
-	require.Equal(t, beforeOutbox+2, afterOutbox, "extension and initial re-arm each emit once; retry must not emit")
-}
-
-func TestRearmTrial_RecreatedGenerationWithSameCreatedAtRejectsStaleRetry(t *testing.T) {
-	t.Parallel()
-
-	ctx, svc, conn, upstream := newProductionRearmService(t)
-	const orgID = "org_rearm_recreated_generation"
-	seedDemotedTrial(t, ctx, conn, orgID, "enterprise")
-	upstream.setFail(true)
-
-	_, err := svc.RearmTrial(ctx, &gen.RearmTrialPayload{ID: orgID, Days: 14})
-	requireOopsCode(t, err, oops.CodeGatewayError)
-	committed := readTrial(t, ctx, conn, orgID)
-	staleArmOperationID := latestArmAuditID(t, ctx, conn, orgID)
-
-	err = testrepo.New(conn).RecreateTrialGenerationFixture(ctx, testrepo.RecreateTrialGenerationFixtureParams{
-		TargetOrganizationID: orgID,
-		Tier:                 "enterprise",
-		CreatedAt:            committed.CreatedAt,
-		EndsAt:               committed.EndsAt,
-	})
-	require.NoError(t, err)
-	currentArmOperationID := seedArmAudit(t, ctx, conn, orgID)
-	require.NotEqual(t, staleArmOperationID, currentArmOperationID)
-	require.Equal(t, committed.CreatedAt, readTrial(t, ctx, conn, orgID).CreatedAt, "fixture must hold timestamp precision constant")
-
-	requestsBeforeRetry := upstream.count()
-	upstream.setFail(false)
-	_, err = svc.RearmTrial(ctx, &gen.RearmTrialPayload{ID: orgID, Days: 14})
-	requireOopsCode(t, err, oops.CodeConflict)
-	require.Equal(t, requestsBeforeRetry, upstream.count(), "a stale generation must not reconcile keys")
-}
-
-func TestRearmTrial_RetryUsesOnlyCurrentDemotionCycle(t *testing.T) {
-	t.Parallel()
-
-	ctx, svc, conn, upstream := newProductionRearmService(t)
-	const orgID = "org_rearm_current_demotion_cycle"
-	seedDemotedTrial(t, ctx, conn, orgID, "enterprise")
-
-	_, err := svc.RearmTrial(ctx, &gen.RearmTrialPayload{ID: orgID, Days: 14})
-	require.NoError(t, err)
-	firstCyclePatches := upstream.count()
-	require.Positive(t, firstCyclePatches)
-
-	require.NoError(t, testrepo.New(conn).RedemoteTrialLifecycleFixture(ctx, orgID))
-	require.NoError(t, testrepo.New(conn).SeedTrialDemotionAuditFixture(ctx, orgID))
-	for _, keyType := range openrouter.AllKeyTypes {
-		classifyRearmKey(t, ctx, conn, orgID, keyType, []string{string(openrouter.DisableCauseTrialDemotion)})
-	}
-
-	upstream.setFail(true)
-	_, err = svc.RearmTrial(ctx, &gen.RearmTrialPayload{ID: orgID, Days: 14})
-	requireOopsCode(t, err, oops.CodeGatewayError)
-	failedCyclePatches := upstream.count()
-	require.Greater(t, failedCyclePatches, firstCyclePatches)
-	require.False(t, readTrial(t, ctx, conn, orgID).DemotedAt.Valid, "re-arm commit must survive its post-commit reconciliation failure")
-
-	upstream.setFail(false)
-	_, err = svc.RearmTrial(ctx, &gen.RearmTrialPayload{ID: orgID, Days: 14})
-	require.NoError(t, err)
-	require.Greater(t, upstream.count(), failedCyclePatches, "retry must reconcile the committed current cycle")
 }
 
 func TestRearmTrial_RestoresTheOrganizationAndRevivesEveryKey(t *testing.T) {

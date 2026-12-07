@@ -48,7 +48,7 @@ export function useCustomDomains(enabled = true): {
   return { domains: data?.domains ?? [], isLoading, isError, refetch };
 }
 
-// useMcpEndpointUrl resolves the runtime install URL for a single mcp_endpoint
+// useMcpEndpointUrl resolves the runtime MCP URL for a single mcp_endpoint
 // row. Platform-domain endpoints (`custom_domain_id` empty) resolve under the
 // Speakeasy-hosted `/mcp/<slug>` runtime path; custom-domain endpoints resolve
 // under the matching `custom_domains.domain` value with the same suffix.
@@ -57,14 +57,13 @@ export function useCustomDomains(enabled = true): {
 // empty state.
 function useMcpEndpointUrl(endpoint: McpEndpoint | undefined): {
   mcpUrl: string | undefined;
-  installPageUrl: string | undefined;
 } {
   // Only fetch domain data when the endpoint actually has a custom domain so
   // platform-domain endpoints don't pay the round trip.
   const { domains } = useCustomDomains(!!endpoint?.customDomainId);
 
   if (!endpoint || !endpoint.slug) {
-    return { mcpUrl: undefined, installPageUrl: undefined };
+    return { mcpUrl: undefined };
   }
 
   let serverURL = getServerURL();
@@ -74,13 +73,12 @@ function useMcpEndpointUrl(endpoint: McpEndpoint | undefined): {
       // Domain not yet resolved (loading or denied); avoid emitting a partial
       // URL that points at the Speakeasy domain when the customer expected their
       // custom domain.
-      return { mcpUrl: undefined, installPageUrl: undefined };
+      return { mcpUrl: undefined };
     }
     serverURL = `https://${match.domain}`;
   }
 
-  const mcpUrl = `${serverURL}/mcp/${endpoint.slug}`;
-  return { mcpUrl, installPageUrl: `${mcpUrl}/install` };
+  return { mcpUrl: `${serverURL}/mcp/${endpoint.slug}` };
 }
 
 // Slug registered on the Speakeasy origin. Custom-domain endpoints share the slug
@@ -93,16 +91,19 @@ export function platformEndpointSlug(
     ?.slug;
 }
 
-// Gateway install pages are session-gated and the session cookie is host-only,
-// so they open on the Speakeasy origin; ?domain=custom resolves a custom-domain slug there.
-export function gatewayInstallPageUrl(
-  endpoints: Array<Pick<McpEndpoint, "slug" | "customDomainId">>,
-): string | undefined {
-  const platformSlug = platformEndpointSlug(endpoints);
-  if (platformSlug) return `${getServerURL()}/mcp/${platformSlug}/install`;
-  const customSlug = endpoints.find((endpoint) => endpoint.slug)?.slug;
-  if (!customSlug) return undefined;
-  return `${getServerURL()}/mcp/${customSlug}/install?domain=custom`;
+// Private and gateway install pages require sign-in and the session cookie is
+// host-only, so they open on the Speakeasy origin. ?domain=<custom domain ID>
+// resolves a custom-domain slug there, and only for the organization that owns
+// the domain. Public pages open signed out on the MCP URL's own host
+// instead, unless that host is an IP-allowlisted custom domain.
+export function installPageUrl(
+  urlSuffix: string,
+  customDomainId?: string,
+): string {
+  const query = customDomainId
+    ? `?domain=${encodeURIComponent(customDomainId)}`
+    : "";
+  return `${getServerURL()}/mcp/${urlSuffix}/install${query}`;
 }
 
 // useResolvedMcpServerUrl resolves the runtime MCP URL for an mcp_server from
@@ -113,6 +114,7 @@ export function gatewayInstallPageUrl(
 export function useResolvedMcpServerUrl(
   endpoints: McpEndpoint[],
   isLoadingEndpoints: boolean,
+  { isPublic = false }: { isPublic?: boolean } = {},
 ): {
   mcpUrl: string | undefined;
   installPageUrl: string | undefined;
@@ -129,10 +131,28 @@ export function useResolvedMcpServerUrl(
   const { mcpUrl: customUrl } = useMcpEndpointUrl(customEndpoint);
   const { mcpUrl: platformUrl } = useMcpEndpointUrl(platformEndpoint);
   const mcpUrl = customUrl ?? platformUrl;
+  const { domains } = useCustomDomains(!!customEndpoint?.customDomainId);
+  // An IP-allowlisted domain refuses visitors outside the allowlist before the
+  // install page runs, so its page is linked on the Speakeasy host instead.
+  const customDomainAllowlisted = !!domains.find(
+    (domain) => domain.id === customEndpoint?.customDomainId,
+  )?.ipAllowlist?.length;
+  // The install page must show the same endpoint as mcpUrl.
+  let installUrl: string | undefined;
+  if (isPublic && mcpUrl && !(customUrl && customDomainAllowlisted)) {
+    installUrl = `${mcpUrl}/install`;
+  } else if (customUrl && customEndpoint) {
+    installUrl = installPageUrl(
+      customEndpoint.slug,
+      customEndpoint.customDomainId,
+    );
+  } else if (platformUrl && platformEndpoint) {
+    installUrl = installPageUrl(platformEndpoint.slug);
+  }
 
   return {
     mcpUrl,
-    installPageUrl: mcpUrl ? `${mcpUrl}/install` : undefined,
+    installPageUrl: installUrl,
     loading: isLoadingEndpoints,
   };
 }
@@ -154,17 +174,12 @@ export function useMcpUrl(
   toolset:
     | Pick<
         ToolsetEntry,
-        | "slug"
-        | "customDomainId"
-        | "mcpSlug"
-        | "defaultEnvironmentSlug"
-        | "mcpIsPublic"
+        "slug" | "customDomainId" | "mcpSlug" | "defaultEnvironmentSlug"
       >
     | undefined,
 ): {
   url: string | undefined;
   customServerURL: string | undefined;
-  installPageUrl: string;
 } {
   // Only fetch domain data when the toolset actually has a custom domain
   // configured. This avoids a ~1s request on pages like Home where most
@@ -172,8 +187,7 @@ export function useMcpUrl(
   const { domain } = useCustomDomain(!!toolset?.customDomainId);
   const project = useProject();
 
-  if (!toolset)
-    return { url: undefined, customServerURL: undefined, installPageUrl: "" };
+  if (!toolset) return { url: undefined, customServerURL: undefined };
 
   // Determine which server URL to use
   let customServerURL: string | undefined;
@@ -183,22 +197,14 @@ export function useMcpUrl(
 
   const urlSuffix = mcpUrlSuffix(project, toolset);
   if (!urlSuffix) {
-    return { url: undefined, customServerURL, installPageUrl: "" };
+    return { url: undefined, customServerURL };
   }
-  const mcpUrl = `${
-    toolset.mcpSlug && customServerURL ? customServerURL : getServerURL()
-  }/mcp/${urlSuffix}`;
-
-  // Always use our URL for install page when server is private, even for
-  // custom domains to ensure cookie is present
-  const installPageUrl = toolset.mcpIsPublic
-    ? `${mcpUrl}/install`
-    : `${getServerURL()}/mcp/${urlSuffix}/install`;
 
   return {
-    url: mcpUrl,
+    url: `${
+      toolset.mcpSlug && customServerURL ? customServerURL : getServerURL()
+    }/mcp/${urlSuffix}`,
     customServerURL,
-    installPageUrl,
   };
 }
 

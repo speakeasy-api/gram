@@ -51,6 +51,30 @@ func TestInMemoryAnyDistinctIDFallback(t *testing.T) {
 	require.Equal(t, feature.EvaluationDisabled, evaluation)
 }
 
+func TestInMemoryHasFlagDefinition(t *testing.T) {
+	t.Parallel()
+
+	const otherFlag feature.Flag = "other-feature"
+	const payloadFlag feature.Flag = "payload-feature"
+	provider := &feature.InMemory{}
+	provider.SetFlag(testFeatureFlag, "org-a", false)
+	provider.SetFlagPayload(payloadFlag, "org-a", []byte(`{}`))
+
+	for _, tc := range []struct {
+		flag feature.Flag
+		want bool
+	}{
+		{flag: testFeatureFlag, want: true},
+		{flag: payloadFlag, want: true},
+		{flag: otherFlag, want: false},
+	} {
+		definition, err := provider.HasFlagDefinition(t.Context(), tc.flag)
+		require.NoError(t, err)
+		require.False(t, definition.ConfirmedAt.IsZero(), "in-memory flags are always current")
+		require.Equal(t, tc.want, definition.Defined, string(tc.flag))
+	}
+}
+
 func TestEvaluateFlagLegacyProviderIsIndeterminate(t *testing.T) {
 	t.Parallel()
 
@@ -114,4 +138,30 @@ func TestFlagVariantLocal(t *testing.T) {
 	variant, err = feature.FlagVariantLocal(t.Context(), nil, testFeatureFlag, "organization", nil, nil)
 	require.NoError(t, err)
 	require.Empty(t, variant)
+}
+
+func TestEvaluateFlagLocal(t *testing.T) {
+	t.Parallel()
+
+	provider := &feature.InMemory{}
+	provider.SetFlag(testFeatureFlag, "on", true)
+	provider.SetFlag(testFeatureFlag, "off", false)
+
+	for distinctID, want := range map[string]feature.Evaluation{
+		"on":    feature.EvaluationEnabled,
+		"off":   feature.EvaluationDisabled,
+		"unset": feature.EvaluationDisabled,
+	} {
+		result, err := feature.EvaluateFlagLocal(t.Context(), provider, testFeatureFlag, distinctID, nil, nil)
+		require.NoError(t, err)
+		require.Equal(t, want, result, distinctID)
+	}
+
+	result, err := feature.EvaluateFlagLocal(t.Context(), nil, testFeatureFlag, "organization", nil, nil)
+	require.NoError(t, err)
+	require.Equal(t, feature.EvaluationDisabled, result, "no provider configured is off")
+
+	result, err = feature.EvaluateFlagLocal(t.Context(), legacyProvider{}, testFeatureFlag, "organization", nil, nil)
+	require.NoError(t, err)
+	require.Equal(t, feature.EvaluationIndeterminate, result, "a legacy false cannot be told from undecided")
 }

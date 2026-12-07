@@ -476,6 +476,20 @@ func (q *Queries) CountFunctionsAccess(ctx context.Context, arg CountFunctionsAc
 	return count, err
 }
 
+const countLegacyPackageInstallsFixture = `-- name: CountLegacyPackageInstallsFixture :one
+SELECT COUNT(*)
+FROM deployments_packages
+WHERE deployment_id = $1
+`
+
+// Counts the package installs recorded on one deployment.
+func (q *Queries) CountLegacyPackageInstallsFixture(ctx context.Context, deploymentID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countLegacyPackageInstallsFixture, deploymentID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countLiveWorkloadDeviceKeysFixture = `-- name: CountLiveWorkloadDeviceKeysFixture :one
 SELECT count(*)
 FROM workload_device_keys
@@ -1555,18 +1569,6 @@ func (q *Queries) DirectoryReviewAttributeOptedOutFixture(ctx context.Context, a
 	return exists, err
 }
 
-const disableAttachmentRefreshFeatureFixture = `-- name: DisableAttachmentRefreshFeatureFixture :execrows
-UPDATE organization_features SET deleted_at = now() WHERE organization_id = $1 AND feature_name = 'remote_session_auto_refresh'
-`
-
-func (q *Queries) DisableAttachmentRefreshFeatureFixture(ctx context.Context, organizationID string) (int64, error) {
-	result, err := q.db.Exec(ctx, disableAttachmentRefreshFeatureFixture, organizationID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const disableAttachmentSourceRefreshFixture = `-- name: DisableAttachmentSourceRefreshFixture :execrows
 UPDATE remote_sessions SET auto_refresh = false WHERE id = $1
 `
@@ -2263,6 +2265,24 @@ func (q *Queries) ForceSoftDeleteUserSessionIssuer(ctx context.Context, arg Forc
 	return err
 }
 
+const getAIIntegrationKeyCopiesFixture = `-- name: GetAIIntegrationKeyCopiesFixture :one
+SELECT api_key_encrypted, api_key_org_encrypted
+FROM ai_integration_configs
+WHERE id = $1
+`
+
+type GetAIIntegrationKeyCopiesFixtureRow struct {
+	ApiKeyEncrypted    pgtype.Text
+	ApiKeyOrgEncrypted pgtype.Text
+}
+
+func (q *Queries) GetAIIntegrationKeyCopiesFixture(ctx context.Context, id uuid.UUID) (GetAIIntegrationKeyCopiesFixtureRow, error) {
+	row := q.db.QueryRow(ctx, getAIIntegrationKeyCopiesFixture, id)
+	var i GetAIIntegrationKeyCopiesFixtureRow
+	err := row.Scan(&i.ApiKeyEncrypted, &i.ApiKeyOrgEncrypted)
+	return i, err
+}
+
 const getAdvisoryLockHolderFixture = `-- name: GetAdvisoryLockHolderFixture :one
 SELECT locks.pid::integer FROM pg_catalog.pg_locks AS locks
 WHERE locks.locktype = 'advisory' AND locks.granted
@@ -2743,7 +2763,7 @@ func (q *Queries) GetMCPServerSoleUpstreamIssuerFixture(ctx context.Context, id 
 }
 
 const getOpenRouterAPIKeyStateFixture = `-- name: GetOpenRouterAPIKeyStateFixture :one
-SELECT key_hash, monthly_credits, disabled, disable_causes, deleted
+SELECT monthly_credits, disabled, disable_causes, deleted
 FROM openrouter_api_keys
 WHERE organization_id = $1
   AND key_type = $2
@@ -2755,7 +2775,6 @@ type GetOpenRouterAPIKeyStateFixtureParams struct {
 }
 
 type GetOpenRouterAPIKeyStateFixtureRow struct {
-	KeyHash        string
 	MonthlyCredits int64
 	Disabled       bool
 	DisableCauses  []string
@@ -2767,7 +2786,6 @@ func (q *Queries) GetOpenRouterAPIKeyStateFixture(ctx context.Context, arg GetOp
 	row := q.db.QueryRow(ctx, getOpenRouterAPIKeyStateFixture, arg.OrganizationID, arg.KeyType)
 	var i GetOpenRouterAPIKeyStateFixtureRow
 	err := row.Scan(
-		&i.KeyHash,
 		&i.MonthlyCredits,
 		&i.Disabled,
 		&i.DisableCauses,
@@ -3414,6 +3432,15 @@ func (q *Queries) InsertChatMessage(ctx context.Context, arg InsertChatMessagePa
 	return id, err
 }
 
+const insertCimdClientCandidateFixture = `-- name: InsertCimdClientCandidateFixture :exec
+INSERT INTO cimd_client_candidates (url) VALUES ($1)
+`
+
+func (q *Queries) InsertCimdClientCandidateFixture(ctx context.Context, url string) error {
+	_, err := q.db.Exec(ctx, insertCimdClientCandidateFixture, url)
+	return err
+}
+
 const insertCompletedDeploymentFixture = `-- name: InsertCompletedDeploymentFixture :exec
 WITH created AS (
   INSERT INTO deployments (id, user_id, project_id, organization_id, idempotency_key)
@@ -3446,10 +3473,10 @@ func (q *Queries) InsertCompletedDeploymentFixture(ctx context.Context, arg Inse
 const insertContentPartRiskResultFixture = `-- name: InsertContentPartRiskResultFixture :exec
 INSERT INTO risk_results (
   id, project_id, organization_id, risk_policy_id, risk_policy_version,
-  chat_content_part_id, source, found, rule_id, description, match, tags
+  chat_content_part_id, source, found, rule_id, description, tags
 ) VALUES (
   $1, $2, $3, $4, $5,
-  $6, $7, TRUE, $8, $9, $10, $11
+  $6, $7, TRUE, $8, $9, $10
 )
 `
 
@@ -3463,7 +3490,6 @@ type InsertContentPartRiskResultFixtureParams struct {
 	Source            string
 	RuleID            pgtype.Text
 	Description       pgtype.Text
-	Match             pgtype.Text
 	Tags              []string
 }
 
@@ -3482,7 +3508,6 @@ func (q *Queries) InsertContentPartRiskResultFixture(ctx context.Context, arg In
 		arg.Source,
 		arg.RuleID,
 		arg.Description,
-		arg.Match,
 		arg.Tags,
 	)
 	return err
@@ -3558,6 +3583,39 @@ func (q *Queries) InsertDeploymentFunctionFixture(ctx context.Context, arg Inser
 		arg.Name,
 		arg.Slug,
 		arg.Runtime,
+	)
+	return err
+}
+
+const insertDeploymentWithStatusFixture = `-- name: InsertDeploymentWithStatusFixture :exec
+WITH created AS (
+  INSERT INTO deployments (id, user_id, project_id, organization_id, idempotency_key)
+  VALUES ($2, $3, $4, $5, $6)
+  RETURNING id
+)
+INSERT INTO deployment_statuses (deployment_id, status)
+SELECT id, $1 FROM created
+`
+
+type InsertDeploymentWithStatusFixtureParams struct {
+	Status         string
+	ID             uuid.UUID
+	UserID         string
+	ProjectID      uuid.UUID
+	OrganizationID string
+	IdempotencyKey string
+}
+
+// Test-only fixture: creates a deployment whose only status row is @status,
+// such as a failed deployment that never completed.
+func (q *Queries) InsertDeploymentWithStatusFixture(ctx context.Context, arg InsertDeploymentWithStatusFixtureParams) error {
+	_, err := q.db.Exec(ctx, insertDeploymentWithStatusFixture,
+		arg.Status,
+		arg.ID,
+		arg.UserID,
+		arg.ProjectID,
+		arg.OrganizationID,
+		arg.IdempotencyKey,
 	)
 	return err
 }
@@ -3693,6 +3751,34 @@ func (q *Queries) InsertFunctionToolDefinitionFixture(ctx context.Context, arg I
 		arg.Runtime,
 		arg.Name,
 		arg.Description,
+	)
+	return err
+}
+
+const insertHTTPToolDefinitionFixture = `-- name: InsertHTTPToolDefinitionFixture :exec
+INSERT INTO http_tool_definitions (
+  tool_urn, project_id, deployment_id, name, summary, description,
+  server_env_var, http_method, path, schema_version, schema
+) VALUES (
+  $1, $2, $3, $4, $4, $4,
+  'FIXTURE_SERVER_URL', 'GET', '/' || $4, '3.0.0', '{"type":"object"}'::jsonb
+)
+`
+
+type InsertHTTPToolDefinitionFixtureParams struct {
+	ToolUrn      urn.Tool
+	ProjectID    uuid.UUID
+	DeploymentID uuid.UUID
+	Name         string
+}
+
+// A minimal GET tool with an empty object schema.
+func (q *Queries) InsertHTTPToolDefinitionFixture(ctx context.Context, arg InsertHTTPToolDefinitionFixtureParams) error {
+	_, err := q.db.Exec(ctx, insertHTTPToolDefinitionFixture,
+		arg.ToolUrn,
+		arg.ProjectID,
+		arg.DeploymentID,
+		arg.Name,
 	)
 	return err
 }
@@ -4102,6 +4188,90 @@ func (q *Queries) InsertUserFixture(ctx context.Context, arg InsertUserFixturePa
 	return err
 }
 
+const insertUserSessionForClientFixture = `-- name: InsertUserSessionForClientFixture :one
+INSERT INTO user_sessions (project_id, organization_id, user_session_issuer_id, user_session_client_id, subject_urn, jti, refresh_expires_at, expires_at, credential_id, created_at, deleted_at)
+SELECT
+  iss.project_id, iss.organization_id, iss.id, cl.id, 'user:fixture', gen_random_uuid()::text,
+  COALESCE($1::timestamptz, clock_timestamp() + interval '1 day'),
+  COALESCE($2::timestamptz, clock_timestamp() + interval '1 hour'),
+  $3::uuid,
+  COALESCE($4::timestamptz, clock_timestamp()),
+  $5::timestamptz
+FROM user_session_clients AS cl
+JOIN user_session_issuers AS iss ON iss.id = cl.user_session_issuer_id
+WHERE cl.id = $6
+RETURNING id
+`
+
+type InsertUserSessionForClientFixtureParams struct {
+	RefreshExpiresAt    pgtype.Timestamptz
+	ExpiresAt           pgtype.Timestamptz
+	CredentialID        uuid.NullUUID
+	CreatedAt           pgtype.Timestamptz
+	DeletedAt           pgtype.Timestamptz
+	UserSessionClientID uuid.UUID
+}
+
+func (q *Queries) InsertUserSessionForClientFixture(ctx context.Context, arg InsertUserSessionForClientFixtureParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertUserSessionForClientFixture,
+		arg.RefreshExpiresAt,
+		arg.ExpiresAt,
+		arg.CredentialID,
+		arg.CreatedAt,
+		arg.DeletedAt,
+		arg.UserSessionClientID,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const installLegacyPackageFixture = `-- name: InstallLegacyPackageFixture :exec
+WITH package AS (
+  INSERT INTO packages (name, organization_id, project_id, deleted_at)
+  VALUES (
+    $2, $3, $4,
+    CASE WHEN $5::boolean THEN clock_timestamp() END
+  )
+  RETURNING id
+),
+version AS (
+  INSERT INTO package_versions (package_id, deployment_id, visibility, major, minor, patch)
+  SELECT package.id, $6, 'public', 1, 0, 0
+  FROM package
+  RETURNING id, package_id
+)
+INSERT INTO deployments_packages (deployment_id, package_id, version_id)
+SELECT $1, version.package_id, version.id
+FROM version
+`
+
+type InstallLegacyPackageFixtureParams struct {
+	ConsumerDeploymentID  uuid.UUID
+	Name                  string
+	OrganizationID        string
+	PublisherProjectID    uuid.UUID
+	Deleted               bool
+	PublisherDeploymentID uuid.UUID
+}
+
+// Writes the rows the retired packages feature left behind: a package owned by
+// publisher_project_id, a public 1.0.0 version that points at
+// publisher_deployment_id, and an install of that version on
+// consumer_deployment_id. deleted soft-deletes the package row. Nothing in the
+// product reads these rows any more; tests use them to prove that.
+func (q *Queries) InstallLegacyPackageFixture(ctx context.Context, arg InstallLegacyPackageFixtureParams) error {
+	_, err := q.db.Exec(ctx, installLegacyPackageFixture,
+		arg.ConsumerDeploymentID,
+		arg.Name,
+		arg.OrganizationID,
+		arg.PublisherProjectID,
+		arg.Deleted,
+		arg.PublisherDeploymentID,
+	)
+	return err
+}
+
 const installOpenRouterAdminDisableAuditFailureFixture = `-- name: InstallOpenRouterAdminDisableAuditFailureFixture :exec
 CREATE FUNCTION fail_admin_key_audit() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -4229,6 +4399,51 @@ func (q *Queries) LatchAttachmentOwnerFixture(ctx context.Context, arg LatchAtta
 	return result.RowsAffected(), nil
 }
 
+const listAIIntegrationSyncsFixture = `-- name: ListAIIntegrationSyncsFixture :many
+SELECT created_at, updated_at, ai_integration_config_id, schedule, kind, poll_watermark_at, poll_checkpoint, last_cursor_id, next_poll_after, last_poll_error, last_poll_failed_at, last_poll_success_at, consecutive_failures, auto_paused_at, disabled_at, id
+FROM ai_integration_syncs
+WHERE ai_integration_config_id = $1
+ORDER BY schedule
+`
+
+// Reads every sync row of a config, deleted or not.
+func (q *Queries) ListAIIntegrationSyncsFixture(ctx context.Context, aiIntegrationConfigID uuid.UUID) ([]AiIntegrationSync, error) {
+	rows, err := q.db.Query(ctx, listAIIntegrationSyncsFixture, aiIntegrationConfigID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AiIntegrationSync
+	for rows.Next() {
+		var i AiIntegrationSync
+		if err := rows.Scan(
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.AiIntegrationConfigID,
+			&i.Schedule,
+			&i.Kind,
+			&i.PollWatermarkAt,
+			&i.PollCheckpoint,
+			&i.LastCursorID,
+			&i.NextPollAfter,
+			&i.LastPollError,
+			&i.LastPollFailedAt,
+			&i.LastPollSuccessAt,
+			&i.ConsecutiveFailures,
+			&i.AutoPausedAt,
+			&i.DisabledAt,
+			&i.ID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAgentColumnNamesFixture = `-- name: ListAgentColumnNamesFixture :many
 SELECT column_name::text
 FROM information_schema.columns
@@ -4249,6 +4464,90 @@ func (q *Queries) ListAgentColumnNamesFixture(ctx context.Context) ([]string, er
 			return nil, err
 		}
 		items = append(items, column_name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCimdClientCandidateSightingsFixture = `-- name: ListCimdClientCandidateSightingsFixture :many
+SELECT s.id, s.candidate_id, s.user_session_issuer_id, s.organization_id, s.last_seen_at, s.created_at, s.updated_at, c.url
+FROM cimd_client_candidate_sightings AS s
+JOIN cimd_client_candidates AS c ON c.id = s.candidate_id
+ORDER BY c.url, s.user_session_issuer_id
+`
+
+type ListCimdClientCandidateSightingsFixtureRow struct {
+	ID                  uuid.UUID
+	CandidateID         uuid.UUID
+	UserSessionIssuerID uuid.UUID
+	OrganizationID      pgtype.Text
+	LastSeenAt          pgtype.Timestamptz
+	CreatedAt           pgtype.Timestamptz
+	UpdatedAt           pgtype.Timestamptz
+	Url                 string
+}
+
+func (q *Queries) ListCimdClientCandidateSightingsFixture(ctx context.Context) ([]ListCimdClientCandidateSightingsFixtureRow, error) {
+	rows, err := q.db.Query(ctx, listCimdClientCandidateSightingsFixture)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListCimdClientCandidateSightingsFixtureRow
+	for rows.Next() {
+		var i ListCimdClientCandidateSightingsFixtureRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.CandidateID,
+			&i.UserSessionIssuerID,
+			&i.OrganizationID,
+			&i.LastSeenAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Url,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCimdClientCandidatesFixture = `-- name: ListCimdClientCandidatesFixture :many
+SELECT id, url, client_name, status, reason, reviewed_by, reviewed_at, document_id, first_seen_at, last_seen_at, created_at, updated_at FROM cimd_client_candidates ORDER BY url
+`
+
+func (q *Queries) ListCimdClientCandidatesFixture(ctx context.Context) ([]CimdClientCandidate, error) {
+	rows, err := q.db.Query(ctx, listCimdClientCandidatesFixture)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CimdClientCandidate
+	for rows.Next() {
+		var i CimdClientCandidate
+		if err := rows.Scan(
+			&i.ID,
+			&i.Url,
+			&i.ClientName,
+			&i.Status,
+			&i.Reason,
+			&i.ReviewedBy,
+			&i.ReviewedAt,
+			&i.DocumentID,
+			&i.FirstSeenAt,
+			&i.LastSeenAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -4948,7 +5247,7 @@ func (q *Queries) ListRemoteSessionTokensFixture(ctx context.Context, remoteSess
 }
 
 const listRiskResultsAll = `-- name: ListRiskResultsAll :many
-SELECT id, project_id, organization_id, risk_policy_id, risk_policy_version, chat_message_id, chat_content_part_id, skill_version_id, source, found, rule_id, description, match, start_pos, end_pos, confidence, tags, spans, dead_letter_reason, excluded_at, excluded_exclusion_id, false_positive_at, false_positive_reason, created_at
+SELECT id, project_id, organization_id, risk_policy_id, risk_policy_version, chat_message_id, chat_content_part_id, skill_version_id, source, found, rule_id, description, start_pos, end_pos, confidence, tags, dead_letter_reason, excluded_at, excluded_exclusion_id, false_positive_at, false_positive_reason, created_at
 FROM risk_results
 WHERE project_id = $1
   AND risk_policy_id = $2
@@ -4985,12 +5284,10 @@ func (q *Queries) ListRiskResultsAll(ctx context.Context, arg ListRiskResultsAll
 			&i.Found,
 			&i.RuleID,
 			&i.Description,
-			&i.Match,
 			&i.StartPos,
 			&i.EndPos,
 			&i.Confidence,
 			&i.Tags,
-			&i.Spans,
 			&i.DeadLetterReason,
 			&i.ExcludedAt,
 			&i.ExcludedExclusionID,
@@ -5090,6 +5387,17 @@ func (q *Queries) ListUserSessionCredentialsForSubjectFixture(ctx context.Contex
 	return items, nil
 }
 
+const lockAgentsTableFixture = `-- name: LockAgentsTableFixture :exec
+LOCK TABLE agents IN ACCESS EXCLUSIVE MODE
+`
+
+// Blocks every read of agents until the caller's transaction ends, so a test
+// can change other state while a request waits on an agent lookup.
+func (q *Queries) LockAgentsTableFixture(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockAgentsTableFixture)
+	return err
+}
+
 const lockExternalOAuthMetadataNowaitFixture = `-- name: LockExternalOAuthMetadataNowaitFixture :one
 SELECT id FROM external_oauth_server_metadata WHERE id = $1 AND project_id = $2 FOR UPDATE NOWAIT
 `
@@ -5160,6 +5468,18 @@ func (q *Queries) LockMCPServerRowNowaitFixture(ctx context.Context, arg LockMCP
 	return id, err
 }
 
+const lockNetworkIngressesTableFixture = `-- name: LockNetworkIngressesTableFixture :exec
+LOCK TABLE network_ingresses IN ACCESS EXCLUSIVE MODE
+`
+
+// Blocks every read of network_ingresses until the caller's transaction ends,
+// so a test can change other state while a request waits on a live private
+// ingress authority lookup.
+func (q *Queries) LockNetworkIngressesTableFixture(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockNetworkIngressesTableFixture)
+	return err
+}
+
 const lockOpenRouterAPIKeyForUpdateFixture = `-- name: LockOpenRouterAPIKeyForUpdateFixture :one
 SELECT 1
 FROM openrouter_api_keys
@@ -5194,6 +5514,17 @@ func (q *Queries) LockOrganizationMetadataForUpdateNowaitFixture(ctx context.Con
 	var id string
 	err := row.Scan(&id)
 	return id, err
+}
+
+const lockOrganizationMetadataTableFixture = `-- name: LockOrganizationMetadataTableFixture :exec
+LOCK TABLE organization_metadata IN ACCESS EXCLUSIVE MODE
+`
+
+// Blocks every read of organization_metadata until the caller's transaction
+// ends, so a test can fail a request while it waits on an organization lookup.
+func (q *Queries) LockOrganizationMetadataTableFixture(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockOrganizationMetadataTableFixture)
+	return err
 }
 
 const lockPreparationFixtureIssuer = `-- name: LockPreparationFixtureIssuer :one
@@ -6699,8 +7030,8 @@ func (q *Queries) SeedRiskPolicyFixture(ctx context.Context, arg SeedRiskPolicyF
 }
 
 const seedRiskResultFixture = `-- name: SeedRiskResultFixture :one
-INSERT INTO risk_results (project_id, organization_id, risk_policy_id, risk_policy_version, chat_message_id, source, found, rule_id, match, start_pos, end_pos, spans)
-VALUES ($1, $2, $3, 1, $4, $5, TRUE, $6, $7, $8, $9, $10)
+INSERT INTO risk_results (project_id, organization_id, risk_policy_id, risk_policy_version, chat_message_id, source, found, rule_id, start_pos, end_pos)
+VALUES ($1, $2, $3, 1, $4, $5, TRUE, $6, $7, $8)
 RETURNING id
 `
 
@@ -6711,14 +7042,11 @@ type SeedRiskResultFixtureParams struct {
 	ChatMessageID  uuid.NullUUID
 	Source         string
 	RuleID         pgtype.Text
-	Match          pgtype.Text
 	StartPos       pgtype.Int4
 	EndPos         pgtype.Int4
-	Spans          []byte
 }
 
-// Test-only fixture: records one open finding against a chat message, with the
-// primary span mirrored into the spans JSONB set.
+// Test-only fixture: records one open finding against a chat message.
 func (q *Queries) SeedRiskResultFixture(ctx context.Context, arg SeedRiskResultFixtureParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, seedRiskResultFixture,
 		arg.ProjectID,
@@ -6727,10 +7055,8 @@ func (q *Queries) SeedRiskResultFixture(ctx context.Context, arg SeedRiskResultF
 		arg.ChatMessageID,
 		arg.Source,
 		arg.RuleID,
-		arg.Match,
 		arg.StartPos,
 		arg.EndPos,
-		arg.Spans,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -6814,6 +7140,26 @@ func (q *Queries) SeedUserAccountFixture(ctx context.Context, arg SeedUserAccoun
 	return id, err
 }
 
+const setAIIntegrationPlatformKeyFixture = `-- name: SetAIIntegrationPlatformKeyFixture :exec
+UPDATE ai_integration_configs
+SET api_key_encrypted = $1,
+    api_key_org_encrypted = NULL
+WHERE id = $2
+`
+
+type SetAIIntegrationPlatformKeyFixtureParams struct {
+	ApiKeyEncrypted pgtype.Text
+	ID              uuid.UUID
+}
+
+// Leaves a config row as a key saved under the platform key alone sits:
+// a platform-key copy and no organization-key copy.
+// orgencryption:unfenced test fixture.
+func (q *Queries) SetAIIntegrationPlatformKeyFixture(ctx context.Context, arg SetAIIntegrationPlatformKeyFixtureParams) error {
+	_, err := q.db.Exec(ctx, setAIIntegrationPlatformKeyFixture, arg.ApiKeyEncrypted, arg.ID)
+	return err
+}
+
 const setAPIKeyActivityFixture = `-- name: SetAPIKeyActivityFixture :exec
 UPDATE api_keys
 SET created_at = $1
@@ -6888,6 +7234,26 @@ type SetAPIKeysCreatedAtFixtureParams struct {
 // force ties on the first half of its (created_at, id) ordering.
 func (q *Queries) SetAPIKeysCreatedAtFixture(ctx context.Context, arg SetAPIKeysCreatedAtFixtureParams) error {
 	_, err := q.db.Exec(ctx, setAPIKeysCreatedAtFixture, arg.CreatedAt, arg.OrganizationID, arg.Ids)
+	return err
+}
+
+const setAPIKeysLastAccessedAtFixture = `-- name: SetAPIKeysLastAccessedAtFixture :exec
+UPDATE api_keys
+SET last_accessed_at = $1
+WHERE organization_id = $2
+  AND id = ANY($3::uuid[])
+`
+
+type SetAPIKeysLastAccessedAtFixtureParams struct {
+	LastAccessedAt pgtype.Timestamptz
+	OrganizationID string
+	Ids            []uuid.UUID
+}
+
+// Pins last_accessed_at on an organization's keys so keys.list tests can
+// place keys on either side of its last_used windows.
+func (q *Queries) SetAPIKeysLastAccessedAtFixture(ctx context.Context, arg SetAPIKeysLastAccessedAtFixtureParams) error {
+	_, err := q.db.Exec(ctx, setAPIKeysLastAccessedAtFixture, arg.LastAccessedAt, arg.OrganizationID, arg.Ids)
 	return err
 }
 
@@ -7145,6 +7511,34 @@ func (q *Queries) SetChatMessagesCreatedAtFixture(ctx context.Context, arg SetCh
 	return err
 }
 
+const setCimdClientCandidateReviewedAtFixture = `-- name: SetCimdClientCandidateReviewedAtFixture :exec
+UPDATE cimd_client_candidates SET reviewed_at = $1 WHERE url = $2
+`
+
+type SetCimdClientCandidateReviewedAtFixtureParams struct {
+	ReviewedAt pgtype.Timestamptz
+	Url        string
+}
+
+func (q *Queries) SetCimdClientCandidateReviewedAtFixture(ctx context.Context, arg SetCimdClientCandidateReviewedAtFixtureParams) error {
+	_, err := q.db.Exec(ctx, setCimdClientCandidateReviewedAtFixture, arg.ReviewedAt, arg.Url)
+	return err
+}
+
+const setCimdClientCandidateStatusFixture = `-- name: SetCimdClientCandidateStatusFixture :exec
+UPDATE cimd_client_candidates SET status = $1 WHERE url = $2
+`
+
+type SetCimdClientCandidateStatusFixtureParams struct {
+	Status string
+	Url    string
+}
+
+func (q *Queries) SetCimdClientCandidateStatusFixture(ctx context.Context, arg SetCimdClientCandidateStatusFixtureParams) error {
+	_, err := q.db.Exec(ctx, setCimdClientCandidateStatusFixture, arg.Status, arg.Url)
+	return err
+}
+
 const setCustomDomainHealthWithoutDNSObservation = `-- name: SetCustomDomainHealthWithoutDNSObservation :exec
 UPDATE custom_domains
 SET health_status = 'unhealthy', health_issue = 'check_failed', health_checked_at = $1
@@ -7338,6 +7732,66 @@ func (q *Queries) SetDirectoryUserWorkOSDeletedFixture(ctx context.Context, work
 	return err
 }
 
+const setDocumentCheckFixture = `-- name: SetDocumentCheckFixture :exec
+UPDATE ai_product_cimd_documents
+SET verified_at = $1,
+    verification_error = $2,
+    created_by = $3,
+    updated_by = $4
+WHERE id = $5
+`
+
+type SetDocumentCheckFixtureParams struct {
+	VerifiedAt        pgtype.Timestamptz
+	VerificationError pgtype.Text
+	CreatedBy         pgtype.Text
+	UpdatedBy         pgtype.Text
+	ID                uuid.UUID
+}
+
+// Records a document check result and staff authorship, which no seed writes.
+func (q *Queries) SetDocumentCheckFixture(ctx context.Context, arg SetDocumentCheckFixtureParams) error {
+	_, err := q.db.Exec(ctx, setDocumentCheckFixture,
+		arg.VerifiedAt,
+		arg.VerificationError,
+		arg.CreatedBy,
+		arg.UpdatedBy,
+		arg.ID,
+	)
+	return err
+}
+
+const setFunctionToolDefinitionHintsFixture = `-- name: SetFunctionToolDefinitionHintsFixture :exec
+UPDATE function_tool_definitions
+SET read_only_hint = $1,
+    destructive_hint = $2,
+    idempotent_hint = $3,
+    open_world_hint = $4
+WHERE deployment_id = $5
+  AND tool_urn = $6
+`
+
+type SetFunctionToolDefinitionHintsFixtureParams struct {
+	ReadOnlyHint    pgtype.Bool
+	DestructiveHint pgtype.Bool
+	IdempotentHint  pgtype.Bool
+	OpenWorldHint   pgtype.Bool
+	DeploymentID    uuid.UUID
+	ToolUrn         urn.Tool
+}
+
+func (q *Queries) SetFunctionToolDefinitionHintsFixture(ctx context.Context, arg SetFunctionToolDefinitionHintsFixtureParams) error {
+	_, err := q.db.Exec(ctx, setFunctionToolDefinitionHintsFixture,
+		arg.ReadOnlyHint,
+		arg.DestructiveHint,
+		arg.IdempotentHint,
+		arg.OpenWorldHint,
+		arg.DeploymentID,
+		arg.ToolUrn,
+	)
+	return err
+}
+
 const setFunctionToolVariables = `-- name: SetFunctionToolVariables :exec
 UPDATE function_tool_definitions
 SET variables = $1
@@ -7410,6 +7864,37 @@ func (q *Queries) SetGcpIamCredentialServiceAccountFixture(ctx context.Context, 
 	return err
 }
 
+const setHTTPToolDefinitionHintsFixture = `-- name: SetHTTPToolDefinitionHintsFixture :exec
+UPDATE http_tool_definitions
+SET read_only_hint = $1,
+    destructive_hint = $2,
+    idempotent_hint = $3,
+    open_world_hint = $4
+WHERE deployment_id = $5
+  AND tool_urn = $6
+`
+
+type SetHTTPToolDefinitionHintsFixtureParams struct {
+	ReadOnlyHint    pgtype.Bool
+	DestructiveHint pgtype.Bool
+	IdempotentHint  pgtype.Bool
+	OpenWorldHint   pgtype.Bool
+	DeploymentID    uuid.UUID
+	ToolUrn         urn.Tool
+}
+
+func (q *Queries) SetHTTPToolDefinitionHintsFixture(ctx context.Context, arg SetHTTPToolDefinitionHintsFixtureParams) error {
+	_, err := q.db.Exec(ctx, setHTTPToolDefinitionHintsFixture,
+		arg.ReadOnlyHint,
+		arg.DestructiveHint,
+		arg.IdempotentHint,
+		arg.OpenWorldHint,
+		arg.DeploymentID,
+		arg.ToolUrn,
+	)
+	return err
+}
+
 const setHostedToolsetIssuerFixture = `-- name: SetHostedToolsetIssuerFixture :execrows
 UPDATE mcp_servers
 SET user_session_issuer_id = $1, updated_at = clock_timestamp()
@@ -7451,6 +7936,21 @@ func (q *Queries) SetHostedToolsetVisibilityFixture(ctx context.Context, arg Set
 	return result.RowsAffected(), nil
 }
 
+const setLegacySessionClientFixture = `-- name: SetLegacySessionClientFixture :exec
+UPDATE user_sessions SET user_session_client_id = $1 WHERE id = $2
+`
+
+type SetLegacySessionClientFixtureParams struct {
+	UserSessionClientID uuid.NullUUID
+	ID                  uuid.UUID
+}
+
+// Models a session written before client and issuer scope were checked together.
+func (q *Queries) SetLegacySessionClientFixture(ctx context.Context, arg SetLegacySessionClientFixtureParams) error {
+	_, err := q.db.Exec(ctx, setLegacySessionClientFixture, arg.UserSessionClientID, arg.ID)
+	return err
+}
+
 const setLocalLockTimeoutFixture = `-- name: SetLocalLockTimeoutFixture :one
 SELECT set_config('lock_timeout', $1::text, true)
 `
@@ -7460,6 +7960,23 @@ func (q *Queries) SetLocalLockTimeoutFixture(ctx context.Context, timeout string
 	var set_config string
 	err := row.Scan(&set_config)
 	return set_config, err
+}
+
+const setMCPServerNameFixture = `-- name: SetMCPServerNameFixture :exec
+UPDATE mcp_servers SET name = $1 WHERE id = $2 AND project_id = $3
+`
+
+type SetMCPServerNameFixtureParams struct {
+	Name      pgtype.Text
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+// Test-only fixture: gives an MCP server its own display name, the label a
+// member sees for it when they connect.
+func (q *Queries) SetMCPServerNameFixture(ctx context.Context, arg SetMCPServerNameFixtureParams) error {
+	_, err := q.db.Exec(ctx, setMCPServerNameFixture, arg.Name, arg.ID, arg.ProjectID)
+	return err
 }
 
 const setMCPServerNetworkAccessModeFixture = `-- name: SetMCPServerNetworkAccessModeFixture :execrows
@@ -7691,25 +8208,6 @@ func (q *Queries) SetOpenRouterAPIKeyCreatedAtFixture(ctx context.Context, arg S
 	return err
 }
 
-const setOpenRouterAPIKeyHashFixture = `-- name: SetOpenRouterAPIKeyHashFixture :exec
-UPDATE openrouter_api_keys
-SET key_hash = $1
-WHERE organization_id = $2
-  AND key_type = $3
-`
-
-type SetOpenRouterAPIKeyHashFixtureParams struct {
-	KeyHash        string
-	OrganizationID string
-	KeyType        string
-}
-
-// Test-only fixture: simulates key rotation between an upstream response and CAS.
-func (q *Queries) SetOpenRouterAPIKeyHashFixture(ctx context.Context, arg SetOpenRouterAPIKeyHashFixtureParams) error {
-	_, err := q.db.Exec(ctx, setOpenRouterAPIKeyHashFixture, arg.KeyHash, arg.OrganizationID, arg.KeyType)
-	return err
-}
-
 const setOpenRouterKeyLifecycleFixture = `-- name: SetOpenRouterKeyLifecycleFixture :execrows
 UPDATE openrouter_api_keys
 SET disabled = $1,
@@ -7760,6 +8258,24 @@ type SetOrgWebhookConfigParams struct {
 // Sets the Svix app ID and webhooks_enabled flag on an organization.
 func (q *Queries) SetOrgWebhookConfig(ctx context.Context, arg SetOrgWebhookConfigParams) error {
 	_, err := q.db.Exec(ctx, setOrgWebhookConfig, arg.SvixAppID, arg.WebhooksEnabled, arg.OrganizationID)
+	return err
+}
+
+const setOrganizationAccountTypeFixture = `-- name: SetOrganizationAccountTypeFixture :exec
+UPDATE organization_metadata
+SET gram_account_type = $1,
+    updated_at = clock_timestamp()
+WHERE id = $2
+`
+
+type SetOrganizationAccountTypeFixtureParams struct {
+	GramAccountType string
+	OrganizationID  string
+}
+
+// Test-only fixture: puts an existing organization on the given plan.
+func (q *Queries) SetOrganizationAccountTypeFixture(ctx context.Context, arg SetOrganizationAccountTypeFixtureParams) error {
+	_, err := q.db.Exec(ctx, setOrganizationAccountTypeFixture, arg.GramAccountType, arg.OrganizationID)
 	return err
 }
 
@@ -8233,6 +8749,37 @@ func (q *Queries) SetUserPlatformAdminFixture(ctx context.Context, arg SetUserPl
 	return err
 }
 
+const setUserSessionClientCIMDFetchedAtFixture = `-- name: SetUserSessionClientCIMDFetchedAtFixture :exec
+UPDATE user_session_clients SET client_id_metadata_fetched_at = $1 WHERE id = $2
+`
+
+type SetUserSessionClientCIMDFetchedAtFixtureParams struct {
+	FetchedAt pgtype.Timestamptz
+	ID        uuid.UUID
+}
+
+func (q *Queries) SetUserSessionClientCIMDFetchedAtFixture(ctx context.Context, arg SetUserSessionClientCIMDFetchedAtFixtureParams) error {
+	_, err := q.db.Exec(ctx, setUserSessionClientCIMDFetchedAtFixture, arg.FetchedAt, arg.ID)
+	return err
+}
+
+const setUserSessionClientProjectFixture = `-- name: SetUserSessionClientProjectFixture :exec
+UPDATE user_session_clients
+SET project_id = $1::uuid
+WHERE id = $2::uuid
+`
+
+type SetUserSessionClientProjectFixtureParams struct {
+	ProjectID uuid.UUID
+	ID        uuid.UUID
+}
+
+// Test fixture: build legacy placements that normal registration cannot create.
+func (q *Queries) SetUserSessionClientProjectFixture(ctx context.Context, arg SetUserSessionClientProjectFixtureParams) error {
+	_, err := q.db.Exec(ctx, setUserSessionClientProjectFixture, arg.ProjectID, arg.ID)
+	return err
+}
+
 const setUserSessionIssuerAuthorizationServerModeFixture = `-- name: SetUserSessionIssuerAuthorizationServerModeFixture :execrows
 UPDATE user_session_issuers AS issuer
 SET authorization_server_mode = $1,
@@ -8288,6 +8835,26 @@ type SetUserSessionIssuerCIMDAdmissionModeParams struct {
 // narrow query.
 func (q *Queries) SetUserSessionIssuerCIMDAdmissionMode(ctx context.Context, arg SetUserSessionIssuerCIMDAdmissionModeParams) error {
 	_, err := q.db.Exec(ctx, setUserSessionIssuerCIMDAdmissionMode, arg.ClientIDMetadataAdmissionMode, arg.ID, arg.ProjectID)
+	return err
+}
+
+const setUserSessionIssuerDCRAdmissionMode = `-- name: SetUserSessionIssuerDCRAdmissionMode :exec
+UPDATE user_session_issuers
+SET dynamic_client_registration_admission_mode = $1
+WHERE id = $2 AND deleted IS FALSE
+`
+
+type SetUserSessionIssuerDCRAdmissionModeParams struct {
+	DynamicClientRegistrationAdmissionMode pgtype.Text
+	ID                                     uuid.UUID
+}
+
+// Test-only fixture: writes an issuer's dynamic client registration admission
+// mode as a single-column update, NULL included, for the same reason as the
+// CIMD fixture above. It matches organization-owned issuers too, which have no
+// project.
+func (q *Queries) SetUserSessionIssuerDCRAdmissionMode(ctx context.Context, arg SetUserSessionIssuerDCRAdmissionModeParams) error {
+	_, err := q.db.Exec(ctx, setUserSessionIssuerDCRAdmissionMode, arg.DynamicClientRegistrationAdmissionMode, arg.ID)
 	return err
 }
 
@@ -8623,6 +9190,25 @@ func (q *Queries) SoftDeleteExternalCredentialFixture(ctx context.Context, arg S
 	return err
 }
 
+const softDeleteFunctionToolDefinitionFixture = `-- name: SoftDeleteFunctionToolDefinitionFixture :exec
+UPDATE function_tool_definitions
+SET deleted_at = clock_timestamp()
+WHERE project_id = $1
+  AND deployment_id = $2
+  AND tool_urn = $3
+`
+
+type SoftDeleteFunctionToolDefinitionFixtureParams struct {
+	ProjectID    uuid.UUID
+	DeploymentID uuid.UUID
+	ToolUrn      urn.Tool
+}
+
+func (q *Queries) SoftDeleteFunctionToolDefinitionFixture(ctx context.Context, arg SoftDeleteFunctionToolDefinitionFixtureParams) error {
+	_, err := q.db.Exec(ctx, softDeleteFunctionToolDefinitionFixture, arg.ProjectID, arg.DeploymentID, arg.ToolUrn)
+	return err
+}
+
 const softDeleteFunctionsAccessFixture = `-- name: SoftDeleteFunctionsAccessFixture :exec
 UPDATE functions_access SET deleted_at = clock_timestamp() WHERE id = $1
 `
@@ -8750,6 +9336,16 @@ func (q *Queries) SoftDeleteRemoteSessionIssuerFixture(ctx context.Context, arg 
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const softDeleteUserSessionIssuerFixture = `-- name: SoftDeleteUserSessionIssuerFixture :exec
+UPDATE user_session_issuers SET deleted_at = clock_timestamp() WHERE id = $1
+`
+
+// Soft-deletes an issuer of any tier by id.
+func (q *Queries) SoftDeleteUserSessionIssuerFixture(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, softDeleteUserSessionIssuerFixture, id)
+	return err
 }
 
 const softDeleteUserSessionMigrationChildrenFixture = `-- name: SoftDeleteUserSessionMigrationChildrenFixture :one

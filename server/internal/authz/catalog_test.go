@@ -50,10 +50,15 @@ func TestScopeCatalog_EntriesAreComplete(t *testing.T) {
 
 		visibility, ok := ScopeVisibilityFor(entry.Scope)
 		require.True(t, ok)
-		if visibility == ScopeVisibilityInternal {
+		switch {
+		case owner == GrantSourceDemo:
+			// The demo organization's own scope: internal so no role can show
+			// or grant it, but it adds access rather than withdrawing it.
+			require.Equal(t, ScopeVisibilityInternal, visibility, "%s: demo scopes are internal", entry.Scope)
+		case visibility == ScopeVisibilityInternal:
 			require.True(t, strings.HasPrefix(entry.Label, "Exception: "), "%s: internal scopes are labelled as exceptions", entry.Scope)
 			require.False(t, entry.Sensitive(), "%s: exception scopes withdraw access and are never sensitive", entry.Scope)
-		} else {
+		default:
 			require.False(t, strings.HasPrefix(entry.Label, "Exception: "), "%s: visible scopes are not labelled as exceptions", entry.Scope)
 		}
 	}
@@ -105,7 +110,7 @@ func TestScopeCatalog_SubScopesMatchExpansions(t *testing.T) {
 
 	admin, ok := ScopeEntryFor(ScopeOrgAdmin)
 	require.True(t, ok)
-	require.Equal(t, []string{"org:device_agent_sync", "org:hooks_ingest", "org:read"}, admin.SubScopes())
+	require.Equal(t, []string{"org:demo_admin_read", "org:hooks_ingest", "org:read"}, admin.SubScopes())
 
 	write, ok := ScopeEntryFor(ScopeMCPWrite)
 	require.True(t, ok)

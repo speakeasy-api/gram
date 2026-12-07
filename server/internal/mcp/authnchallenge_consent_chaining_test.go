@@ -115,9 +115,9 @@ func seedChainedConsentEndpoint(t *testing.T, tag string) (context.Context, cons
 }
 
 // chainedConsentChoice reads the typed choice the browser includes on approval.
-func chainedConsentChoice(t *testing.T, fx consentActionFixture) string {
+func chainedConsentChoice(t *testing.T, fx consentActionFixture, cookies ...*http.Cookie) string {
 	t.Helper()
-	code, page, _ := render(t, fx)
+	code, page, _ := render(t, fx, cookies...)
 	require.Equal(t, http.StatusOK, code)
 	match := regexp.MustCompile(`name="auth_client" form="consent-approve-form" value="([a-f0-9-]+)"`).FindStringSubmatch(page)
 	require.Len(t, match, 2, "approval must carry the visible connection's exact credential")

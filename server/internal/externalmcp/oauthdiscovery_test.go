@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -288,4 +289,28 @@ func TestValidateOAuthIssuerRequiresHTTPS(t *testing.T) {
 	require.ErrorContains(t, validateOAuthIssuer("http://auth.example.com"), "HTTPS")
 	require.ErrorContains(t, validateOAuthIssuer("https://auth.example.com?tenant=test"), "query or fragment")
 	require.NoError(t, validateOAuthIssuer("https://auth.example.com/tenant"))
+}
+
+func TestDiscoverOAuthMetadataRejectsOversizedBody(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"issuer":"` + strings.Repeat("a", maxOAuthDiscoveryResponseBytes+1024) + `"}`))
+	}))
+	t.Cleanup(server.Close)
+
+	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), nil)
+	require.NoError(t, err)
+
+	result, err := DiscoverOAuthMetadata(
+		t.Context(),
+		testenv.NewLogger(t),
+		policy,
+		`Bearer auth_server_metadata="`+server.URL+`"`,
+		"https://mcp.example.com",
+	)
+	require.ErrorContains(t, err, "exceeded the")
+	require.Nil(t, result)
 }

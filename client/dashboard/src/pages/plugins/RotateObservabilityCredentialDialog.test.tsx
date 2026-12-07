@@ -289,6 +289,17 @@ describe("RotateObservabilityCredentialDialog", () => {
     expect(rotationErrorCopy(gramErrorWithStatus(412))).toBe(
       "Publish your marketplace package before creating a new observability key. Nothing was changed.",
     );
+    // A server with no usable address can't be fixed by publishing first, so
+    // the refusal names it instead.
+    expect(
+      rotationErrorCopy({
+        statusCode: 412,
+        message:
+          'Plugin packages can\'t include server "Bad API" in plugin "Tools": it has no public address.',
+      }),
+    ).toBe(
+      'Plugin packages can\'t include server "Bad API" in plugin "Tools": it has no public address. Nothing was changed.',
+    );
     expect(rotationErrorCopy(gramErrorWithStatus(400))).toMatch(
       /Turn on the Observability plugin/,
     );

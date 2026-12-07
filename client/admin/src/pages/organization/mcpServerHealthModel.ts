@@ -175,6 +175,13 @@ export function admissionLabel(
   }
 }
 
+// The API reports the effective mode, so an unrecognized stored value reads
+// as enabled; the flag says why, since that is what registration does too.
+export function dcrAdmissionLabel(mode: string, unrecognized: boolean): string {
+  const label = mode === "disabled" ? "Disabled" : "Enabled";
+  return unrecognized ? `${label} (stored value unrecognized)` : label;
+}
+
 export function durationLabel(hours: number): string {
   if (hours > 0 && hours % 24 === 0) {
     const days = hours / 24;

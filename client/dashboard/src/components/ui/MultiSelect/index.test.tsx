@@ -501,3 +501,53 @@ describe("MultiSelect creatable values", () => {
     expect(onValueChange).toHaveBeenCalledWith(["Read"]);
   });
 });
+
+describe("MultiSelect single selection", () => {
+  function openSingle(value: string[]) {
+    const onValueChange = vi.fn<(value: string[]) => void>();
+    render(
+      <MultiSelect
+        options={[
+          { label: "Admin", value: "admin" },
+          { label: "Member", value: "member" },
+        ]}
+        value={value}
+        onValueChange={onValueChange}
+        placeholder="Pick one"
+        single
+        searchable
+        creatable
+      />,
+    );
+    fireEvent.click(screen.getByRole("combobox"));
+    return onValueChange;
+  }
+
+  it("replaces the current value and offers no Select all", () => {
+    const onValueChange = openSingle(["admin"]);
+
+    expect(screen.queryByRole("option", { name: /Select all/ })).toBe(null);
+    fireEvent.click(screen.getByRole("option", { name: /Member/ }));
+
+    expect(onValueChange).toHaveBeenCalledWith(["member"]);
+  });
+
+  it("clears the value when the selected option is chosen again", () => {
+    const onValueChange = openSingle(["admin"]);
+
+    fireEvent.click(screen.getByRole("option", { name: /Admin/ }));
+
+    expect(onValueChange).toHaveBeenCalledWith([]);
+  });
+
+  it("replaces the current value with a created one", () => {
+    const onValueChange = openSingle(["admin"]);
+    fireEvent.change(screen.getByPlaceholderText("Search options..."), {
+      target: { value: "sam@example.com" },
+    });
+
+    fireEvent.click(screen.getByRole("option", { name: /Create new option/ }));
+
+    expect(onValueChange).toHaveBeenCalledWith(["sam@example.com"]);
+  });
+});

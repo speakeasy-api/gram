@@ -22,14 +22,11 @@ type OrganizationFeatures struct {
 	SCIMEnabled                          bool   `json:"scim_enabled"`
 	HooksBrowserLoginEnabled             bool   `json:"hooks_browser_login_enabled"`
 	HooksFailOpenEnabled                 bool   `json:"hooks_fail_open_enabled"`
-	CustomModelKeysEnabled               bool   `json:"custom_model_keys_enabled"`
 	SkillsEnabled                        bool   `json:"skills_enabled"`
 	SkillCaptureMetadataOnly             bool   `json:"skill_capture_metadata_only"`
 	AIPlatformPushIntegrationsEnabled    bool   `json:"ai_platform_push_integrations_enabled"`
 	PlatformMCPEnabled                   bool   `json:"platform_mcp_enabled"`
 	CustomerManagedEncryptionKeysEnabled bool   `json:"customer_managed_encryption_keys_enabled"`
-	RemoteSessionAutoRefreshEnabled      bool   `json:"remote_session_auto_refresh_enabled"`
-	RemoteSessionAutoRefreshEnforced     bool   `json:"remote_session_auto_refresh_enforced_enabled"`
 	SessionPortabilityEnabled            bool   `json:"session_portability_enabled"`
 	NetworkIngressEnabled                bool   `json:"network_ingress_enabled"`
 	OrganizationGatewayDisabled          bool   `json:"organization_gateway_disabled"`
@@ -67,12 +64,10 @@ func registerConfigurationTools(server *mcp.Server, organizations OrganizationRe
 			OrganizationID: org.ID, LogsEnabled: features.LogsEnabled, ToolIOLogsEnabled: features.ToolIoLogsEnabled,
 			SessionCaptureEnabled: features.SessionCaptureEnabled, AuthzChallengeLoggingEnabled: features.AuthzChallengeLoggingEnabled,
 			SSOEnabled: features.SsoEnabled, SCIMEnabled: features.ScimEnabled, HooksBrowserLoginEnabled: features.HooksBrowserLoginEnabled,
-			HooksFailOpenEnabled: features.HooksFailOpenEnabled, CustomModelKeysEnabled: features.CustomModelKeysEnabled,
-			SkillsEnabled: features.SkillsEnabled, SkillCaptureMetadataOnly: features.SkillCaptureMetadataOnly,
+			HooksFailOpenEnabled: features.HooksFailOpenEnabled,
+			SkillsEnabled:        features.SkillsEnabled, SkillCaptureMetadataOnly: features.SkillCaptureMetadataOnly,
 			AIPlatformPushIntegrationsEnabled: features.AiPlatformPushIntegrationsEnabled, PlatformMCPEnabled: features.PlatformMcpEnabled,
 			CustomerManagedEncryptionKeysEnabled: features.CustomerManagedEncryptionKeysEnabled,
-			RemoteSessionAutoRefreshEnabled:      features.RemoteSessionAutoRefreshEnabled,
-			RemoteSessionAutoRefreshEnforced:     features.RemoteSessionAutoRefreshEnforcedEnabled,
 			SessionPortabilityEnabled:            features.SessionPortabilityEnabled,
 			NetworkIngressEnabled:                features.NetworkIngressEnabled,
 			OrganizationGatewayDisabled:          features.OrganizationGatewayDisabled,

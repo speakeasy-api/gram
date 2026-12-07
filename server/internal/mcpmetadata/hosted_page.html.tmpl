@@ -8,8 +8,11 @@
       name="description"
       content="Install {{ .MCPName }} MCP server by {{ .OrganizationName }}."
     />
+    <meta name="author" content="{{ .OrganizationName }}" />
+    <meta name="generator" content="Speakeasy MCP" />
+    {{- if .PublicPageURL }}
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="{{ .SiteURL }}/mcp/{{ .MCPSlug }}" />
+    <meta property="og:url" content="{{ .PublicPageURL }}" />
     <meta property="og:title" content="{{ .MCPName }} - MCP Server" />
     <meta
       property="og:description"
@@ -17,16 +20,17 @@
     />
     <meta property="og:site_name" content="Speakeasy MCP" />
     <meta property="twitter:card" content="summary" />
-    <meta property="twitter:url" content="{{ .SiteURL }}/mcp/{{ .MCPSlug }}" />
+    <meta property="twitter:url" content="{{ .PublicPageURL }}" />
     <meta property="twitter:title" content="{{ .MCPName }} - MCP Server" />
     <meta
       property="twitter:description"
       content="Install {{ .MCPName }} MCP server by {{ .OrganizationName }}."
     />
     <meta name="robots" content="index, follow" />
-    <meta name="author" content="{{ .OrganizationName }}" />
-    <meta name="generator" content="Speakeasy MCP" />
-    <link rel="canonical" href="{{ .SiteURL }}/mcp/{{ .MCPSlug }}" />
+    <link rel="canonical" href="{{ .PublicPageURL }}" />
+    {{- else }}
+    <meta name="robots" content="noindex, nofollow" />
+    {{- end }}
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -957,9 +961,7 @@
                 </svg>
               </button>
               <!-- prettier-ignore -->
-              <code class="code-snippet language-sh" data-scope-url-text>claude mcp add --transport http "{{ .MCPSlug }}" \
-    "{{ .MCPURL }}"{{- range .SecurityInputs }} \
-    --header '{{ .HTTPHeader }}:{{ printf "${%s}" (.DisplayName | asPosixName) }}'{{- end }}</code>            </div>
+              <code class="code-snippet language-sh" data-scope-url-text>{{ .Snippets.ClaudeCodeAdd }}</code>            </div>
           </li>
           {{- if .SecurityInputs }}
           <li class="instruction-item">
@@ -984,9 +986,7 @@
                 </svg>
               </button>
               <!-- prettier-ignore -->
-              <code class="code-snippet language-sh">{{- range .SecurityInputs -}}
-export {{ .DisplayName | asPosixName }}="your-{{ .DisplayName | asPosixName }}-value"
-{{ end }}</code>
+              <code class="code-snippet language-sh">{{ .Snippets.ClaudeCodeExports }}</code>
             </div>
             <p>
               The MCP configuration supports environment variable expansion
@@ -1022,18 +1022,7 @@ export {{ .DisplayName | asPosixName }}="your-{{ .DisplayName | asPosixName }}-v
                 </svg>
               </button>
               <!-- prettier-ignore -->
-              <code class="code-snippet language-json" data-scope-url-text>{
-  "mcpServers": {
-    "{{ .MCPSlug }}": {
-      "serverUrl": "{{ .MCPURL }}"{{- if .SecurityInputs }},
-      "headers": {
-        {{- range $i, $input := .SecurityInputs }}{{- if $i }},{{ end }}
-        "{{ $input.HTTPHeader }}": "your-{{ $input.DisplayName | asPosixName }}-value"{{- end }}
-      }
-      {{- end }}
-    }
-  }
-}</code>
+              <code class="code-snippet language-json" data-scope-url-text>{{ .Snippets.AntigravityConfig }}</code>
             </div>
     {{ end }}
     <template class="install-target-template" data-install-target="antigravity-cli">
@@ -1148,23 +1137,7 @@ export {{ .DisplayName | asPosixName }}="your-{{ .DisplayName | asPosixName }}-v
                 </svg>
               </button>
               <!-- prettier-ignore -->
-              <code class="code-snippet language-json" data-scope-url-text>{
-  "mcpServers": {
-    "{{ .MCPSlug }}": {
-      "command": "npx",
-      "args": [
-        "mcp-remote@0.1.25",
-        "{{ .MCPURL }}"{{- range .SecurityInputs }},
-        "--header",
-        "{{ .HTTPHeader }}:${{ "{" }}{{ .DisplayName | asPosixName }}{{ "}" }}"{{- end }}
-      ],
-      "env": {
-        {{- range $i, $input := .SecurityInputs }}{{- if $i }},{{ end }}
-        "{{ $input.DisplayName | asPosixName }}": "your-{{ $input.DisplayName | asPosixName }}-value"{{- end }}
-      }
-    }
-  }
-}</code>
+              <code class="code-snippet language-json" data-scope-url-text>{{ .Snippets.ClaudeDesktopConfig }}</code>
             </div>
           </li>
           <li class="instruction-item">
@@ -1355,7 +1328,7 @@ export {{ .DisplayName | asPosixName }}="your-{{ .DisplayName | asPosixName }}-v
                 </svg>
               </button>
               <!-- prettier-ignore -->
-              <code class="code-snippet language-sh" data-scope-url-text>codex mcp add "{{ .MCPSlug }}" --url "{{ .MCPURL }}"</code>
+              <code class="code-snippet language-sh" data-scope-url-text>{{ .Snippets.CodexAdd }}</code>
             </div>
           </li>
           {{- if .IsOAuth }}
@@ -1381,7 +1354,7 @@ export {{ .DisplayName | asPosixName }}="your-{{ .DisplayName | asPosixName }}-v
                 </svg>
               </button>
               <!-- prettier-ignore -->
-              <code class="code-snippet language-sh">codex mcp login "{{ .MCPSlug }}"</code>
+              <code class="code-snippet language-sh">{{ .Snippets.CodexLogin }}</code>
             </div>
           </li>
           {{- end }}
@@ -1410,7 +1383,7 @@ export {{ .DisplayName | asPosixName }}="your-{{ .DisplayName | asPosixName }}-v
                 </svg>
               </button>
               <!-- prettier-ignore -->
-              <code class="code-snippet language-toml">http_headers = { {{ range $i, $input := .SecurityInputs }}{{- if $i }}, {{ end }}"{{ $input.HTTPHeader }}" = "your-{{ $input.DisplayName | asPosixName }}-value"{{- end }} }</code>
+              <code class="code-snippet language-toml">{{ .Snippets.CodexHTTPHeaders }}</code>
             </div>
           </li>
           <li class="instruction-item">
@@ -1437,7 +1410,7 @@ export {{ .DisplayName | asPosixName }}="your-{{ .DisplayName | asPosixName }}-v
                 </svg>
               </button>
               <!-- prettier-ignore -->
-              <code class="code-snippet language-toml">env_http_headers = { {{ range $i, $input := .SecurityInputs }}{{- if $i }}, {{ end }}"{{ $input.HTTPHeader }}" = "{{ $input.DisplayName | asPosixName }}"{{- end }} }</code>
+              <code class="code-snippet language-toml">{{ .Snippets.CodexEnvHTTPHeaders }}</code>
             </div>
           </li>
           {{- end }}
@@ -1474,21 +1447,7 @@ export {{ .DisplayName | asPosixName }}="your-{{ .DisplayName | asPosixName }}-v
                 </svg>
               </button>
               <!-- prettier-ignore -->
-              <code class="code-snippet language-json" data-scope-url-text>{
-  "$schema": "https://opencode.ai/config.json",
-  "mcp": {
-    "{{ .MCPSlug }}": {
-      "type": "remote",
-      "enabled": true,
-      "url": "{{ .MCPURL }}"{{- if .SecurityInputs }},
-      "headers": {
-        {{- range $i, $input := .SecurityInputs }}{{- if $i }},{{ end }}
-        "{{ $input.HTTPHeader }}": "your-{{ $input.DisplayName | asPosixName }}-value"{{- end }}
-      }
-      {{- end }}
-    }
-  }
-}</code>
+              <code class="code-snippet language-json" data-scope-url-text>{{ .Snippets.OpenCodeConfig }}</code>
             </div>
           </li>
           {{- if .IsOAuth }}
@@ -2150,7 +2109,7 @@ export {{ .DisplayName | asPosixName }}="your-{{ .DisplayName | asPosixName }}-v
                 <use href="#icon-copy-check"></use>
               </svg>
             </button>
-            <code class="code-snippet language-json" data-scope-config>{{- .MCPConfig -}}</code>
+            <code class="code-snippet language-json" data-scope-config>{{- .Snippets.RawConfig -}}</code>
           </div>
         </section>
       </div>

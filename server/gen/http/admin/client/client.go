@@ -328,6 +328,26 @@ type Client struct {
 	// the setRegistryEntryPublished endpoint.
 	SetRegistryEntryPublishedDoer goahttp.Doer
 
+	// ListAIProducts Doer is the HTTP client used to make requests to the
+	// listAIProducts endpoint.
+	ListAIProductsDoer goahttp.Doer
+
+	// GetAIProduct Doer is the HTTP client used to make requests to the
+	// getAIProduct endpoint.
+	GetAIProductDoer goahttp.Doer
+
+	// ListCIMDClientCandidates Doer is the HTTP client used to make requests to
+	// the listCIMDClientCandidates endpoint.
+	ListCIMDClientCandidatesDoer goahttp.Doer
+
+	// GetCIMDClientCandidate Doer is the HTTP client used to make requests to the
+	// getCIMDClientCandidate endpoint.
+	GetCIMDClientCandidateDoer goahttp.Doer
+
+	// DecideCIMDClientCandidate Doer is the HTTP client used to make requests to
+	// the decideCIMDClientCandidate endpoint.
+	DecideCIMDClientCandidateDoer goahttp.Doer
+
 	// ListOnboardingSteps Doer is the HTTP client used to make requests to the
 	// listOnboardingSteps endpoint.
 	ListOnboardingStepsDoer goahttp.Doer
@@ -463,6 +483,14 @@ type Client struct {
 	// RunRunnerKeyOrganizationBackfill Doer is the HTTP client used to make
 	// requests to the runRunnerKeyOrganizationBackfill endpoint.
 	RunRunnerKeyOrganizationBackfillDoer goahttp.Doer
+
+	// GetRiskResultsPlaintextCleanup Doer is the HTTP client used to make requests
+	// to the getRiskResultsPlaintextCleanup endpoint.
+	GetRiskResultsPlaintextCleanupDoer goahttp.Doer
+
+	// RunRiskResultsPlaintextCleanup Doer is the HTTP client used to make requests
+	// to the runRiskResultsPlaintextCleanup endpoint.
+	RunRiskResultsPlaintextCleanupDoer goahttp.Doer
 
 	// GetProjectRedeployPreview Doer is the HTTP client used to make requests to
 	// the getProjectRedeployPreview endpoint.
@@ -600,6 +628,18 @@ type Client struct {
 	// to the finalizeOrganizationEncryption endpoint.
 	FinalizeOrganizationEncryptionDoer goahttp.Doer
 
+	// ListPluginRepositoryMigrations Doer is the HTTP client used to make requests
+	// to the listPluginRepositoryMigrations endpoint.
+	ListPluginRepositoryMigrationsDoer goahttp.Doer
+
+	// ApplyPluginRepositoryMigrations Doer is the HTTP client used to make
+	// requests to the applyPluginRepositoryMigrations endpoint.
+	ApplyPluginRepositoryMigrationsDoer goahttp.Doer
+
+	// ReprovisionPluginRepository Doer is the HTTP client used to make requests to
+	// the reprovisionPluginRepository endpoint.
+	ReprovisionPluginRepositoryDoer goahttp.Doer
+
 	// RestoreResponseBody controls whether the response bodies are reset after
 	// decoding so they can be read again.
 	RestoreResponseBody bool
@@ -698,6 +738,11 @@ func NewClient(
 		CreateRegistryEntryDoer:                        doer,
 		SaveRegistryEntryDoer:                          doer,
 		SetRegistryEntryPublishedDoer:                  doer,
+		ListAIProductsDoer:                             doer,
+		GetAIProductDoer:                               doer,
+		ListCIMDClientCandidatesDoer:                   doer,
+		GetCIMDClientCandidateDoer:                     doer,
+		DecideCIMDClientCandidateDoer:                  doer,
 		ListOnboardingStepsDoer:                        doer,
 		GetOnboardingStackOptionsDoer:                  doer,
 		GetOrganizationOnboardingStackDoer:             doer,
@@ -732,6 +777,8 @@ func NewClient(
 		GetSecretBackfillsDoer:                         doer,
 		RunMarketplaceTokenBackfillDoer:                doer,
 		RunRunnerKeyOrganizationBackfillDoer:           doer,
+		GetRiskResultsPlaintextCleanupDoer:             doer,
+		RunRiskResultsPlaintextCleanupDoer:             doer,
 		GetProjectRedeployPreviewDoer:                  doer,
 		RedeployProjectDoer:                            doer,
 		ListCustomDomainsDoer:                          doer,
@@ -766,6 +813,9 @@ func NewClient(
 		RollbackOrganizationEncryptionDoer:             doer,
 		RunOrganizationEncryptionDoer:                  doer,
 		FinalizeOrganizationEncryptionDoer:             doer,
+		ListPluginRepositoryMigrationsDoer:             doer,
+		ApplyPluginRepositoryMigrationsDoer:            doer,
+		ReprovisionPluginRepositoryDoer:                doer,
 		RestoreResponseBody:                            restoreBody,
 		scheme:                                         scheme,
 		host:                                           host,
@@ -2651,6 +2701,126 @@ func (c *Client) SetRegistryEntryPublished() goa.Endpoint {
 	}
 }
 
+// ListAIProducts returns an endpoint that makes HTTP requests to the admin
+// service listAIProducts server.
+func (c *Client) ListAIProducts() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeListAIProductsRequest(c.encoder)
+		decodeResponse = DecodeListAIProductsResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildListAIProductsRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ListAIProductsDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "listAIProducts", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// GetAIProduct returns an endpoint that makes HTTP requests to the admin
+// service getAIProduct server.
+func (c *Client) GetAIProduct() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeGetAIProductRequest(c.encoder)
+		decodeResponse = DecodeGetAIProductResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildGetAIProductRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.GetAIProductDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "getAIProduct", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// ListCIMDClientCandidates returns an endpoint that makes HTTP requests to the
+// admin service listCIMDClientCandidates server.
+func (c *Client) ListCIMDClientCandidates() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeListCIMDClientCandidatesRequest(c.encoder)
+		decodeResponse = DecodeListCIMDClientCandidatesResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildListCIMDClientCandidatesRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ListCIMDClientCandidatesDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "listCIMDClientCandidates", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// GetCIMDClientCandidate returns an endpoint that makes HTTP requests to the
+// admin service getCIMDClientCandidate server.
+func (c *Client) GetCIMDClientCandidate() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeGetCIMDClientCandidateRequest(c.encoder)
+		decodeResponse = DecodeGetCIMDClientCandidateResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildGetCIMDClientCandidateRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.GetCIMDClientCandidateDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "getCIMDClientCandidate", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// DecideCIMDClientCandidate returns an endpoint that makes HTTP requests to
+// the admin service decideCIMDClientCandidate server.
+func (c *Client) DecideCIMDClientCandidate() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeDecideCIMDClientCandidateRequest(c.encoder)
+		decodeResponse = DecodeDecideCIMDClientCandidateResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildDecideCIMDClientCandidateRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.DecideCIMDClientCandidateDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "decideCIMDClientCandidate", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
 // ListOnboardingSteps returns an endpoint that makes HTTP requests to the
 // admin service listOnboardingSteps server.
 func (c *Client) ListOnboardingSteps() goa.Endpoint {
@@ -3462,6 +3632,54 @@ func (c *Client) RunRunnerKeyOrganizationBackfill() goa.Endpoint {
 		resp, err := c.RunRunnerKeyOrganizationBackfillDoer.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("admin", "runRunnerKeyOrganizationBackfill", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// GetRiskResultsPlaintextCleanup returns an endpoint that makes HTTP requests
+// to the admin service getRiskResultsPlaintextCleanup server.
+func (c *Client) GetRiskResultsPlaintextCleanup() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeGetRiskResultsPlaintextCleanupRequest(c.encoder)
+		decodeResponse = DecodeGetRiskResultsPlaintextCleanupResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildGetRiskResultsPlaintextCleanupRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.GetRiskResultsPlaintextCleanupDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "getRiskResultsPlaintextCleanup", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// RunRiskResultsPlaintextCleanup returns an endpoint that makes HTTP requests
+// to the admin service runRiskResultsPlaintextCleanup server.
+func (c *Client) RunRiskResultsPlaintextCleanup() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeRunRiskResultsPlaintextCleanupRequest(c.encoder)
+		decodeResponse = DecodeRunRiskResultsPlaintextCleanupResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildRunRiskResultsPlaintextCleanupRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.RunRiskResultsPlaintextCleanupDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "runRiskResultsPlaintextCleanup", err)
 		}
 		return decodeResponse(resp)
 	}
@@ -4279,6 +4497,78 @@ func (c *Client) FinalizeOrganizationEncryption() goa.Endpoint {
 		resp, err := c.FinalizeOrganizationEncryptionDoer.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("admin", "finalizeOrganizationEncryption", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// ListPluginRepositoryMigrations returns an endpoint that makes HTTP requests
+// to the admin service listPluginRepositoryMigrations server.
+func (c *Client) ListPluginRepositoryMigrations() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeListPluginRepositoryMigrationsRequest(c.encoder)
+		decodeResponse = DecodeListPluginRepositoryMigrationsResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildListPluginRepositoryMigrationsRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ListPluginRepositoryMigrationsDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "listPluginRepositoryMigrations", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// ApplyPluginRepositoryMigrations returns an endpoint that makes HTTP requests
+// to the admin service applyPluginRepositoryMigrations server.
+func (c *Client) ApplyPluginRepositoryMigrations() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeApplyPluginRepositoryMigrationsRequest(c.encoder)
+		decodeResponse = DecodeApplyPluginRepositoryMigrationsResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildApplyPluginRepositoryMigrationsRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ApplyPluginRepositoryMigrationsDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "applyPluginRepositoryMigrations", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// ReprovisionPluginRepository returns an endpoint that makes HTTP requests to
+// the admin service reprovisionPluginRepository server.
+func (c *Client) ReprovisionPluginRepository() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeReprovisionPluginRepositoryRequest(c.encoder)
+		decodeResponse = DecodeReprovisionPluginRepositoryResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildReprovisionPluginRepositoryRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ReprovisionPluginRepositoryDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "reprovisionPluginRepository", err)
 		}
 		return decodeResponse(resp)
 	}

@@ -4,7 +4,6 @@
 
 import { hooksGetStatus } from "../funcs/hooksGetStatus.js";
 import { hooksHooksNumberClaude } from "../funcs/hooksHooksNumberClaude.js";
-import { hooksHooksNumberCodex } from "../funcs/hooksHooksNumberCodex.js";
 import { hooksHooksNumberCursor } from "../funcs/hooksHooksNumberCursor.js";
 import { hooksHooksNumberLogs } from "../funcs/hooksHooksNumberLogs.js";
 import { hooksHooksNumberMetrics } from "../funcs/hooksHooksNumberMetrics.js";
@@ -13,7 +12,6 @@ import { hooksSkillFeedback } from "../funcs/hooksSkillFeedback.js";
 import { hooksUploadSkillContent } from "../funcs/hooksUploadSkillContent.js";
 import { ClientSDK, RequestOptions } from "../lib/sdks.js";
 import { ClaudeHookResult } from "../models/components/claudehookresult.js";
-import { CodexHookResult } from "../models/components/codexhookresult.js";
 import { CursorHookResult } from "../models/components/cursorhookresult.js";
 import { HooksStatus } from "../models/components/hooksstatus.js";
 import { IngestHookResult } from "../models/components/ingesthookresult.js";
@@ -22,10 +20,6 @@ import {
   GetHooksStatusSecurity,
 } from "../models/operations/gethooksstatus.js";
 import { HooksNumberClaudeRequest } from "../models/operations/hooksnumberclaude.js";
-import {
-  HooksNumberCodexRequest,
-  HooksNumberCodexSecurity,
-} from "../models/operations/hooksnumbercodex.js";
 import {
   HooksNumberCursorRequest,
   HooksNumberCursorSecurity,
@@ -54,7 +48,9 @@ export class Hooks extends ClientSDK {
    * claude hooks
    *
    * @remarks
-   * Unified endpoint for all Claude Code hook events. Handles SessionStart, PreToolUse, PostToolUse, and PostToolUseFailure.
+   * Deprecated. Always answers HTTP 200 with an empty result. The request is not read, authenticated, recorded, or checked against policies. Send hook events to `hooks.ingest` instead.
+   *
+   * @deprecated method: This will be removed in a future release, please migrate away from it as soon as possible.
    */
   async hooksNumberClaude(
     request: HooksNumberClaudeRequest,
@@ -63,25 +59,6 @@ export class Hooks extends ClientSDK {
     return unwrapAsync(hooksHooksNumberClaude(
       this,
       request,
-      options,
-    ));
-  }
-
-  /**
-   * codex hooks
-   *
-   * @remarks
-   * Endpoint for Codex hook events. Handles SessionStart, PreToolUse, PermissionRequest, PostToolUse, UserPromptSubmit, and Stop.
-   */
-  async hooksNumberCodex(
-    request: HooksNumberCodexRequest,
-    security?: HooksNumberCodexSecurity | undefined,
-    options?: RequestOptions,
-  ): Promise<CodexHookResult> {
-    return unwrapAsync(hooksHooksNumberCodex(
-      this,
-      request,
-      security,
       options,
     ));
   }
@@ -128,7 +105,7 @@ export class Hooks extends ClientSDK {
    * ingest hooks
    *
    * @remarks
-   * Feature-first unified endpoint for hook events from supported coding assistants.
+   * Feature-first unified endpoint for hook events from supported coding assistants. Callers must send either a `Gram-Key` API key or a device-agent `Bearer` token in `Authorization`. A request with neither gets 401 before its payload is read. `Gram-Project` is required with a device-agent token, and with an API key unless the organization has exactly one project.
    */
   async ingest(
     request: IngestHookEventRequest,

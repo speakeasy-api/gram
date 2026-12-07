@@ -30,7 +30,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/projects/repo"
-	"github.com/speakeasy-api/gram/server/internal/staff"
 	tenv "github.com/speakeasy-api/gram/server/internal/temporal"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
@@ -45,10 +44,6 @@ type Service struct {
 	auth     *auth.Auth
 	authz    *authz.Engine
 	audit    *audit.Logger
-
-	// staffOrg is the deployment's Speakeasy staff organization, the only
-	// organization whose API keys may set organization whitelist status.
-	staffOrg staff.Organization
 }
 
 var _ gen.Service = (*Service)(nil)
@@ -62,7 +57,6 @@ func NewService(
 	auditLogger *audit.Logger,
 	temporalEnv *tenv.Environment,
 	pluginsGitHubEnabled bool,
-	staffOrg staff.Organization,
 ) *Service {
 	logger = logger.With(attr.SlogComponent("projects"))
 
@@ -76,7 +70,6 @@ func NewService(
 		auth:     auth.New(logger, db, sessions, authzEngine),
 		authz:    authzEngine,
 		audit:    auditLogger,
-		staffOrg: staffOrg,
 	}
 }
 
@@ -143,7 +136,7 @@ func (s *Service) CreateProject(ctx context.Context, payload *gen.CreateProjectP
 		return nil, oops.E(oops.CodeForbidden, nil, "organization does not match active organization context")
 	}
 
-	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(payload.OrganizationID)).Admin()); err != nil {
+	if err := s.authz.RequireOrgAdminMutation(ctx, payload.OrganizationID); err != nil {
 		return nil, err
 	}
 
@@ -443,7 +436,7 @@ func (s *Service) DeleteProject(ctx context.Context, payload *gen.DeleteProjectP
 		return oops.E(oops.CodeInvalid, err, "invalid project id").LogError(ctx, s.logger)
 	}
 
-	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Admin()); err != nil {
+	if err := s.authz.RequireOrgAdminMutation(ctx, authCtx.ActiveOrganizationID); err != nil {
 		return err
 	}
 
@@ -517,34 +510,6 @@ func (s *Service) DeleteProject(ctx context.Context, payload *gen.DeleteProjectP
 		return oops.E(oops.CodeUnexpected, err, "error saving project deletion").LogError(ctx, s.logger)
 	}
 
-	return nil
-}
-
-func (s *Service) SetOrganizationWhitelist(ctx context.Context, payload *gen.SetOrganizationWhitelistPayload) error {
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	if !ok || authCtx == nil {
-		return oops.C(oops.CodeUnauthorized)
-	}
-
-	// Check that the API key is from the staff organization
-	if !s.staffOrg.Is(authCtx.ActiveOrganizationID) {
-		return oops.E(oops.CodeUnauthorized, nil, "only the Speakeasy staff organization can set organization whitelist status").LogError(ctx, s.logger, attr.SlogOrganizationID(authCtx.ActiveOrganizationID))
-	}
-
-	// The caller acts in the staff organization and changes another one, so
-	// the permission checked is admin of the caller's own organization: grants
-	// are loaded for it, and the engine refuses an org check about any other.
-	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Admin()); err != nil {
-		return err
-	}
-
-	err := s.repo.SetOrganizationWhitelist(ctx, repo.SetOrganizationWhitelistParams{
-		OrganizationID: payload.OrganizationID,
-		Whitelisted:    payload.Whitelisted,
-	})
-	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "error setting organization whitelist status").LogError(ctx, s.logger, attr.SlogOrganizationID(payload.OrganizationID))
-	}
 	return nil
 }
 

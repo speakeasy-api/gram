@@ -3,8 +3,9 @@
 import { useDensity } from "@/elements/hooks/useDensity";
 import { cn } from "@/lib/utils";
 import {
-  isJsonRenderTree,
-  type JsonRenderNode,
+  sanitizeJsonRenderTree,
+  type GenerativeUIComponentName,
+  type SanitizedJsonRenderNode,
 } from "@/elements/lib/generative-ui";
 import { AlertCircleIcon } from "lucide-react";
 import type { ElementType, FC, PropsWithChildren } from "react";
@@ -48,8 +49,12 @@ interface GenerativeUIProps {
  * These provide a default set of UI primitives for tool results.
  * Each entry has its own prop shape; the registry erases those generics via
  * `ElementType` so heterogeneous components can coexist under one map.
+ *
+ * The keys are the component names of the prop allowlist in
+ * `@/elements/lib/generative-ui`, so a component cannot be registered here
+ * without a declared set of accepted props.
  */
-const components: Record<string, ElementType> = {
+const components: Record<GenerativeUIComponentName, ElementType> = {
   // Layout
   Card: CardWrapper,
   Grid,
@@ -84,17 +89,15 @@ const components: Record<string, ElementType> = {
 };
 
 /**
- * Recursively render a json-render tree node
+ * Recursively render a sanitized json-render tree node. The node holds only
+ * a registered component name and the props its allowlist accepts, so the
+ * spread below cannot carry raw HTML, event handlers, or other DOM props.
  */
-function renderNode(node: JsonRenderNode, key?: number): React.ReactNode {
-  // Registry entries are heterogeneous (`ElementType` erases each component's
-  // prop shape), so re-widen to an untyped-props component for the dynamic
-  // JSON-driven render below.
-  const Component = components[node.type] as
-    | FC<PropsWithChildren<Record<string, unknown>>>
-    | undefined;
-
-  if (!Component) {
+function renderNode(
+  node: SanitizedJsonRenderNode,
+  key?: number,
+): React.ReactNode {
+  if (node.kind === "unknown") {
     // Unknown component type - render as debug info
     return (
       <div key={key} className="text-xs text-muted-foreground">
@@ -103,13 +106,17 @@ function renderNode(node: JsonRenderNode, key?: number): React.ReactNode {
     );
   }
 
-  // Recursively render children (ensure it's an array)
-  const children = Array.isArray(node.children)
-    ? node.children.map((child, i) => renderNode(child, i))
-    : undefined;
+  // Registry entries are heterogeneous (`ElementType` erases each component's
+  // prop shape), so re-widen to an untyped-props component for the dynamic
+  // JSON-driven render below.
+  const Component = components[node.type] as FC<
+    PropsWithChildren<Record<string, unknown>>
+  >;
+
+  const children = node.children?.map((child, i) => renderNode(child, i));
 
   return (
-    <Component key={key} {...(node.props ?? {})}>
+    <Component key={key} {...node.props}>
       {children}
     </Component>
   );
@@ -122,13 +129,9 @@ function renderNode(node: JsonRenderNode, key?: number): React.ReactNode {
 export const GenerativeUI: FC<GenerativeUIProps> = ({ content, className }) => {
   const d = useDensity();
 
-  // Check if content is a valid json-render tree
-  const tree = useMemo(() => {
-    if (isJsonRenderTree(content)) {
-      return content;
-    }
-    return null;
-  }, [content]);
+  // Untrusted JSON in, sanitized tree out. Null when the structure is invalid
+  // or over the depth and node limits.
+  const tree = useMemo(() => sanitizeJsonRenderTree(content), [content]);
 
   if (!tree) {
     return (

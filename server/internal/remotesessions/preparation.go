@@ -11,7 +11,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/speakeasy-api/gram/server/internal/attr"
-	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
@@ -379,7 +378,7 @@ func (s *Service) prepareIdentityChaining(ctx context.Context, in PreparationInp
 		// Publishing/modifying inherited registrations affects other projects and
 		// therefore requires organization-level authority in addition to project write.
 		if !client.ProjectID.Valid {
-			if err = s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(org)).Admin()); err != nil {
+			if err = s.authz.RequireOrgAdminMutation(ctx, org); err != nil {
 				return nil, err
 			}
 		}

@@ -1,13 +1,13 @@
 package aitargets
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -113,12 +113,21 @@ func ValidateServed(catalog *aivendors.Snapshot, targets []Target) error {
 	if err := Validate(catalog, targets); err != nil {
 		return err
 	}
-	data, err := json.Marshal(NewSnapshot(math.MaxInt32, targets).Envelope())
-	if err != nil {
-		return fmt.Errorf("encode served list: %w", err)
+	return NewSnapshot(math.MaxInt32, targets).validateWireLimits()
+}
+
+func (s *Snapshot) validateWireLimits() error {
+	if len(s.targets) > MaxTargets {
+		return fmt.Errorf("%w: %d targets exceeds the maximum of %d", ErrInvalidTarget, len(s.targets), MaxTargets)
 	}
-	if len(data) > MaxEnvelopeBytes {
-		return fmt.Errorf("%w: served list is %d bytes, over the %d byte cap", ErrInvalidTarget, len(data), MaxEnvelopeBytes)
+	if s.envelopeBytes == 0 {
+		return fmt.Errorf("%w: could not encode served list", ErrInvalidTarget)
+	}
+	// A future revision can change the number of digits in list_version.
+	// The ETag is fixed-width, so reuse the snapshot's encoded byte count.
+	size := s.envelopeBytes + len(strconv.Itoa(math.MaxInt32)) - len(strconv.Itoa(int(s.ListVersion)))
+	if size > MaxEnvelopeBytes {
+		return fmt.Errorf("%w: served list is %d bytes, over the %d byte cap", ErrInvalidTarget, size, MaxEnvelopeBytes)
 	}
 	return nil
 }

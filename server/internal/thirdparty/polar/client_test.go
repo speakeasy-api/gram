@@ -1,6 +1,13 @@
 package polar
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -135,4 +142,103 @@ func metadataString(t *testing.T, metadata map[string]polarComponents.EventMetad
 	require.NotNil(t, value.Str)
 
 	return *value.Str
+}
+
+func TestValidateAndParseWebhookEvent(t *testing.T) {
+	t.Parallel()
+
+	// Synthetic fixtures; both derivations use the same configured secret.
+	secret := "whsec_" + base64.StdEncoding.EncodeToString([]byte("synthetic-current-signing-key"))
+	retiredSecret := "whsec_" + base64.StdEncoding.EncodeToString([]byte("synthetic-retired-signing-key"))
+	for _, mode := range []string{"standard", "legacy", "legacy unprefixed"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			secret, retiredSecret := secret, retiredSecret
+			if mode == "legacy unprefixed" {
+				secret = "synthetic-current-key!"
+				retiredSecret = "synthetic-retired-key!"
+			}
+			for _, name := range []string{
+				"valid", "multiple signatures", "tampered body", "retired key", "empty configured secret",
+				"missing id", "missing timestamp", "missing signature",
+				"expired timestamp", "future timestamp", "invalid timestamp",
+				"unsupported version", "signed invalid JSON", "unverified invalid JSON",
+			} {
+				t.Run(name, func(t *testing.T) {
+					t.Parallel()
+					body := []byte(`{"type":"subscription.updated","data":{}}`)
+					if strings.Contains(name, "invalid JSON") {
+						body = []byte(`{"type":`)
+					}
+					signingSecret := secret
+					if name == "retired key" || name == "unverified invalid JSON" {
+						signingSecret = retiredSecret
+					}
+					if name == "empty configured secret" {
+						signingSecret = ""
+					}
+					key := []byte(signingSecret)
+					if mode == "standard" {
+						var err error
+						key, err = base64.StdEncoding.DecodeString(strings.TrimPrefix(signingSecret, "whsec_"))
+						require.NoError(t, err)
+					}
+					timestamp := time.Now()
+					switch name {
+					case "expired timestamp":
+						timestamp = timestamp.Add(-10 * time.Minute)
+					case "future timestamp":
+						timestamp = timestamp.Add(10 * time.Minute)
+					}
+					headers := http.Header{}
+					headers.Set("webhook-id", "synthetic-event")
+					headers.Set("webhook-timestamp", strconv.FormatInt(timestamp.Unix(), 10))
+					mac := hmac.New(sha256.New, key)
+					_, err := fmt.Fprintf(mac, "%s.%s.%s", headers.Get("webhook-id"), headers.Get("webhook-timestamp"), body)
+					require.NoError(t, err)
+					signature := "v1," + base64.StdEncoding.EncodeToString(mac.Sum(nil))
+					headers.Set("webhook-signature", signature)
+					switch name {
+					case "multiple signatures":
+						headers.Set("webhook-signature", "v1,invalid "+signature)
+					case "tampered body":
+						body = append([]byte(" "), body...)
+					case "missing id":
+						headers.Del("webhook-id")
+					case "missing timestamp":
+						headers.Del("webhook-timestamp")
+					case "missing signature":
+						headers.Del("webhook-signature")
+					case "invalid timestamp":
+						headers.Set("webhook-timestamp", "invalid")
+					case "unsupported version":
+						headers.Set("webhook-signature", strings.Replace(signature, "v1,", "v2,", 1))
+					}
+
+					client := &Client{webhookSecret: secret}
+					if name == "empty configured secret" {
+						client.webhookSecret = ""
+					}
+					event, err := client.ValidateAndParseWebhookEvent(t.Context(), body, headers)
+					if name != "valid" && name != "multiple signatures" {
+						require.Error(t, err)
+						require.Nil(t, event)
+						require.NotContains(t, err.Error(), secret)
+						require.NotContains(t, err.Error(), retiredSecret)
+						require.NotContains(t, err.Error(), "synthetic-current-signing-key")
+						require.NotContains(t, err.Error(), "synthetic-retired-signing-key")
+						switch name {
+						case "unverified invalid JSON":
+							require.Contains(t, err.Error(), "verify webhook")
+						case "signed invalid JSON":
+							require.Contains(t, err.Error(), "unmarshal webhook payload")
+						}
+						return
+					}
+					require.NoError(t, err)
+					require.Equal(t, "subscription.updated", event.Type)
+				})
+			}
+		})
+	}
 }

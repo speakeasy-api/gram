@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/hashicorp/go-retryablehttp"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/sync/singleflight"
@@ -134,13 +135,17 @@ func newSignalRelay(
 func (r *signalRelay) destinationForRoute(ctx context.Context, key relayRouteKey) (*relayDestination, error) {
 	now := r.now()
 	if cached, ok := r.cachedDestination(key, now); ok {
-		return cached, nil
+		return r.validateCachedDestination(ctx, key, cached)
 	}
 
 	value, err, _ := r.destinationLoads.Do(relayRouteLoadKey(key), func() (any, error) {
 		now := r.now()
 		if cached, ok := r.cachedDestination(key, now); ok {
-			return cachedRelayDestination{destination: cached, expiresAt: time.Time{}}, nil
+			validated, validateErr := r.validateCachedDestination(ctx, key, cached)
+			if validateErr != nil {
+				return nil, validateErr
+			}
+			return cachedRelayDestination{destination: validated, expiresAt: time.Time{}}, nil
 		}
 
 		destination, err := r.loadDestination(ctx, key)
@@ -166,6 +171,40 @@ func (r *signalRelay) destinationForRoute(ctx context.Context, key relayRouteKey
 		return nil, fmt.Errorf("unexpected cached relay destination type %T", value)
 	}
 	return cached.destination, nil
+}
+
+func (r *signalRelay) validateCachedDestination(
+	ctx context.Context,
+	key relayRouteKey,
+	cached *relayDestination,
+) (*relayDestination, error) {
+	if cached == nil || r.db == nil {
+		return cached, nil
+	}
+	active, err := dataexportsrepo.New(r.db).IsDataExportProjectActive(ctx, dataexportsrepo.IsDataExportProjectActiveParams{
+		ProjectID:      key.projectID,
+		OrganizationID: key.organizationID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("check data export project active: %w", err)
+	}
+	if !active {
+		r.evictCachedDestination(key)
+		return nil, nil
+	}
+	return cached, nil
+}
+
+func (r *signalRelay) evictCachedDestination(key relayRouteKey) {
+	r.cacheMu.Lock()
+	cached, ok := r.destinationCache[key]
+	if ok {
+		delete(r.destinationCache, key)
+	}
+	r.cacheMu.Unlock()
+	if ok {
+		closeIdleRelayDestination(cached.destination)
+	}
 }
 
 // relayRouteLoadKey converts a structured route key into the string required
@@ -239,32 +278,67 @@ func (r *signalRelay) newDestination(
 	for key, headerValue := range headerValues {
 		headers.Set(key, headerValue)
 	}
-	retryConfig := guardian.DefaultRetryConfig()
-	defaultCheckRetry := retryConfig.CheckRetry
-	retryConfig.WaitMin = 100 * time.Millisecond
-	retryConfig.WaitMax = time.Second
-	retryConfig.MaxAttempts = r.maxRetries
-	retryConfig.CheckRetry = func(ctx context.Context, response *http.Response, err error) (bool, error) {
-		retry, retryErr := defaultCheckRetry(ctx, response, err)
-		if retry || retryErr != nil {
-			return retry, retryErr
-		}
-		return response != nil && response.StatusCode == http.StatusRequestTimeout, nil
-	}
-	retryConfig.ErrorHandler = func(response *http.Response, err error, _ int) (*http.Response, error) {
-		return response, err
-	}
 	// Include destinations are deliberately reloaded for every delivery so an
 	// include-to-exclude policy change takes effect immediately. Their clients
 	// are therefore short-lived and must not retain idle connections. Exclude
 	// destinations live in the cache and use pooled connections across exports.
-	var httpClient *guardian.HTTPClient
+	var baseClient *guardian.HTTPClient
 	if includeSensitiveData {
-		httpClient = r.policy.Client(guardian.WithRetryConfig(retryConfig))
+		baseClient = r.policy.Client()
 	} else {
-		httpClient = r.policy.PooledClient(guardian.WithRetryConfig(retryConfig))
+		baseClient = r.policy.PooledClient()
 	}
-	httpClient.Timeout = r.timeout
+	baseTransport := baseClient.Transport
+	closeIdle := func() {
+		if closer, ok := baseTransport.(interface{ CloseIdleConnections() }); ok {
+			closer.CloseIdleConnections()
+		}
+	}
+	// Strip Location on 3xx responses inside the transport so net/http.Client
+	// never parses or follows redirects, preserving 3xx statuses even when
+	// Location is malformed.
+	baseClient.Transport = noRedirectRoundTripper{
+		next:      baseTransport,
+		closeIdle: closeIdle,
+	}
+	baseClient.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	baseClient.Timeout = r.timeout
+
+	httpClient := baseClient
+	if r.maxRetries > 0 {
+		retryConfig := guardian.DefaultRetryConfig()
+		defaultCheckRetry := retryConfig.CheckRetry
+		retryClient := retryablehttp.NewClient()
+		retryClient.Logger = nil
+		retryClient.HTTPClient = baseClient
+		retryClient.RetryWaitMin = 100 * time.Millisecond
+		retryClient.RetryWaitMax = time.Second
+		retryClient.RetryMax = r.maxRetries
+		retryClient.CheckRetry = func(ctx context.Context, response *http.Response, err error) (bool, error) {
+			if response != nil && isRedirectStatus(response.StatusCode) {
+				return false, nil
+			}
+			retry, retryErr := defaultCheckRetry(ctx, response, err)
+			if retry || retryErr != nil {
+				return retry, retryErr
+			}
+			return response != nil && response.StatusCode == http.StatusRequestTimeout, nil
+		}
+		retryClient.ErrorHandler = func(response *http.Response, err error, _ int) (*http.Response, error) {
+			return response, err
+		}
+		httpClient = retryClient.StandardClient()
+		httpClient.CheckRedirect = func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		}
+		httpClient.Transport = noRedirectRoundTripper{
+			next:      httpClient.Transport,
+			closeIdle: closeIdle,
+		}
+		httpClient.Timeout = r.timeout
+	}
 
 	return &relayDestination{
 		organizationID:       key.organizationID,
@@ -444,6 +518,32 @@ func (d *relayDestination) sendExport(ctx context.Context, body []byte) (int, er
 		retryable: retryable,
 		err:       responseErr,
 	}
+}
+
+type noRedirectRoundTripper struct {
+	next      http.RoundTripper
+	closeIdle func()
+}
+
+func (t noRedirectRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := t.next.RoundTrip(req)
+	if err != nil {
+		return nil, fmt.Errorf("execute single-hop export request: %w", err)
+	}
+	if resp != nil && isRedirectStatus(resp.StatusCode) {
+		resp.Header.Del("Location")
+	}
+	return resp, nil
+}
+
+func (t noRedirectRoundTripper) CloseIdleConnections() {
+	if t.closeIdle != nil {
+		t.closeIdle()
+	}
+}
+
+func isRedirectStatus(statusCode int) bool {
+	return statusCode >= http.StatusMultipleChoices && statusCode < http.StatusBadRequest
 }
 
 func classifyRelayStatus(statusCode int) (relayReason, bool) {

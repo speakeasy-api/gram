@@ -18,6 +18,10 @@ import { TableRowContextMenu } from "@/components/table-row-context-menu";
 import { cn } from "@/lib/utils";
 import { mcpServerRouteParam } from "@/lib/sources";
 import { useRoutes } from "@/routes";
+import { useOrganization } from "@/contexts/Auth";
+import { useRBAC } from "@/hooks/useRBAC";
+import * as authz from "@/lib/authz.gen";
+import { DEMO_READ_ONLY_TITLE } from "@/lib/demo";
 import { useNavigate } from "react-router";
 import {
   canMakeShadowMCPServerOfficial,
@@ -191,11 +195,19 @@ export function ShadowMCPInventoryTable({
       throwOnError: false,
     },
   );
+  // Deciding stays on org:admin. The page itself opens on
+  // org:demo_admin_read, which only the read-only demo holds without
+  // org:admin, so a viewer who cannot decide is a demo visitor.
+  const organization = useOrganization();
+  const { can } = useRBAC();
+  const canDecide = can(authz.org(organization.id).admin());
   // The row action and the stdio review's button wait while the policy list
   // is unavailable, the way the server page's button does.
-  const decideDisabledReason = policiesUnavailable
-    ? POLICIES_UNAVAILABLE_REASON
-    : undefined;
+  const decideDisabledReason = !canDecide
+    ? DEMO_READ_ONLY_TITLE
+    : policiesUnavailable
+      ? POLICIES_UNAVAILABLE_REASON
+      : undefined;
   const [search, setSearch] = useState("");
   // Unsorted by default, the rows keep the server's order: open requests
   // first, then the most recently called. That order is the one the cursor
@@ -528,7 +540,7 @@ export function ShadowMCPInventoryTable({
                         ),
                       ),
                   onClick: () => openDecide(row),
-                  disabled: policiesUnavailable,
+                  disabled: decideDisabledReason !== undefined,
                   description: decideDisabledReason,
                 },
                 ...officialServerActions(row),

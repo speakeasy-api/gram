@@ -37,6 +37,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -218,6 +219,15 @@ func WithCheckRedirect(fn func(req *http.Request, via []*http.Request) error) fu
 	}
 }
 
+// WithoutRedirects makes the client return every 3xx response to the caller
+// instead of following it. Use it for requests that carry credentials or a
+// body to a tenant-chosen endpoint, such as token and registration POSTs.
+func WithoutRedirects() func(*httpClientOptions) {
+	return WithCheckRedirect(func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	})
+}
+
 // redirectRefusedError marks a redirect the client's [WithCheckRedirect]
 // policy rejected. The refusal is deterministic, so the retry layer never
 // re-sends the request.
@@ -266,7 +276,7 @@ type Policy struct {
 	limiter           Limiter
 	breaker           Breaker
 	tlsRootCAs        *x509.CertPool
-	internalCatalog   *net.IPNet
+	internalCatalog   *catalogRule
 }
 
 // WithResolver is a functional option that sets the Policy's resolver.
@@ -276,6 +286,24 @@ func WithResolver(resolver dns.Resolver) func(*Policy) {
 	return func(p *Policy) {
 		p.resolver = resolver
 	}
+}
+
+// WithExtraBlockedCIDRBlocks returns a policy option that refuses the given
+// CIDR blocks in addition to the policy's existing blocklist. It never
+// removes a block. It returns an error if any block cannot be parsed, so an
+// operator typo fails startup instead of being ignored.
+func WithExtraBlockedCIDRBlocks(cidrs ...string) (func(*Policy), error) {
+	blocks := make([]*net.IPNet, 0, len(cidrs))
+	for _, cidr := range cidrs {
+		block, err := parseCIDR(strings.TrimSpace(cidr))
+		if err != nil {
+			return nil, fmt.Errorf("%s: parse cidr: %w", cidr, err)
+		}
+		blocks = append(blocks, block)
+	}
+	return func(p *Policy) {
+		p.blockedCIDRBlocks = append(slices.Clone(p.blockedCIDRBlocks), blocks...)
+	}, nil
 }
 
 // WithBlockedCIDRBlocks adds refused blocks for tests; invalid CIDRs are ignored.
@@ -391,7 +419,7 @@ func NewUnsafePolicy(tracerProvider trace.TracerProvider, disallowedCIDRBlocks [
 // short-lived or one-off requests as idle connections hold open file
 // descriptors until they time out.
 func (p *Policy) PooledClient(options ...func(*httpClientOptions)) *HTTPClient {
-	return p.clientWithBaseTransport(cleanhttp.DefaultPooledTransport(), options...)
+	return p.clientWithBaseTransport(withoutProxy(cleanhttp.DefaultPooledTransport()), options...)
 }
 
 // Client returns an [http.Client] that opens a new connection for every
@@ -399,7 +427,15 @@ func (p *Policy) PooledClient(options ...func(*httpClientOptions)) *HTTPClient {
 // the client cannot leak file descriptors, making it safe for short-lived
 // or one-off requests where connection reuse is unnecessary.
 func (p *Policy) Client(options ...func(*httpClientOptions)) *HTTPClient {
-	return p.clientWithBaseTransport(cleanhttp.DefaultTransport(), options...)
+	return p.clientWithBaseTransport(withoutProxy(cleanhttp.DefaultTransport()), options...)
+}
+
+// withoutProxy clears the transport's proxy so every request dials its
+// target directly. The dialer's address check sees only the address it
+// connects to; through a proxy that would be the proxy, not the target.
+func withoutProxy(transport *http.Transport) *http.Transport {
+	transport.Proxy = nil
+	return transport
 }
 
 func (p *Policy) clientWithBaseTransport(transport *http.Transport, options ...func(*httpClientOptions)) *HTTPClient {
@@ -407,21 +443,8 @@ func (p *Policy) clientWithBaseTransport(transport *http.Transport, options ...f
 	for _, option := range options {
 		option(&opts)
 	}
-	if opts.internalCatalog && p.internalCatalog != nil {
-		opts.allowedCIDRBlocks = append(opts.allowedCIDRBlocks, p.internalCatalog)
-	}
 
-	dialOpts := []func(*dialerOptions){}
-	if opts.resolver != nil {
-		dialOpts = append(dialOpts, WithDialerResolver(opts.resolver))
-	}
-	if len(opts.allowedCIDRBlocks) > 0 {
-		dialOpts = append(dialOpts, WithDialerAllowedCIDRBlocks(opts.allowedCIDRBlocks))
-	}
-	dialer := p.Dialer(dialOpts...)
-	if opts.dialTimeout != nil {
-		dialer.Timeout = *opts.dialTimeout
-	}
+	dialer := p.clientDialer(opts, opts.allowedCIDRBlocks)
 	transport.DialContext = dialer.DialContext
 
 	// Merge into any existing transport TLS config rather than replacing
@@ -441,7 +464,23 @@ func (p *Policy) clientWithBaseTransport(transport *http.Transport, options ...f
 	// The annotator sits inside otelhttp, where the request context carries
 	// the outbound HTTP span, and stamps the gram.resilience.* dimensions
 	// derived per request by the resilience transport.
-	var base http.RoundTripper = redirectHopMarker{next: transport}
+	// Requests the catalog rule permits get their own transport, whose dialer
+	// admits the catalog address. Keeping the two connection pools apart means
+	// no other request can reuse a connection opened to the catalog.
+	var base http.RoundTripper = transport
+	closeIdle := transport.CloseIdleConnections
+	if opts.internalCatalog && p.internalCatalog != nil {
+		catalog := p.internalCatalog
+		catalogTransport := transport.Clone()
+		catalogBlocks := append(slices.Clone(opts.allowedCIDRBlocks), catalog.block)
+		catalogTransport.DialContext = catalogDialContext(catalog, dialer, p.clientDialer(opts, catalogBlocks))
+		base = catalogRouter{rule: catalog, catalog: catalogTransport, other: transport}
+		closeIdle = func() {
+			transport.CloseIdleConnections()
+			catalogTransport.CloseIdleConnections()
+		}
+	}
+	base = redirectHopMarker{next: base}
 	if opts.resilience != nil {
 		base = &resilienceSpanAnnotator{next: base}
 	}
@@ -461,7 +500,7 @@ func (p *Policy) clientWithBaseTransport(transport *http.Transport, options ...f
 	}
 	roundTripper = &closeIdleRoundTripper{
 		RoundTripper:         roundTripper,
-		closeIdleConnections: transport.CloseIdleConnections,
+		closeIdleConnections: closeIdle,
 	}
 
 	if opts.retryConfig == nil {
@@ -510,9 +549,26 @@ func (p *Policy) clientWithBaseTransport(transport *http.Transport, options ...f
 	}
 	client.Transport = &closeIdleRoundTripper{
 		RoundTripper:         client.Transport,
-		closeIdleConnections: transport.CloseIdleConnections,
+		closeIdleConnections: closeIdle,
 	}
 	return client
+}
+
+// clientDialer builds the policy dialer for one client, permitting
+// allowedCIDRBlocks and applying the client's resolver and dial timeout.
+func (p *Policy) clientDialer(opts httpClientOptions, allowedCIDRBlocks []*net.IPNet) *net.Dialer {
+	dialOpts := []func(*dialerOptions){}
+	if opts.resolver != nil {
+		dialOpts = append(dialOpts, WithDialerResolver(opts.resolver))
+	}
+	if len(allowedCIDRBlocks) > 0 {
+		dialOpts = append(dialOpts, WithDialerAllowedCIDRBlocks(allowedCIDRBlocks))
+	}
+	dialer := p.Dialer(dialOpts...)
+	if opts.dialTimeout != nil {
+		dialer.Timeout = *opts.dialTimeout
+	}
+	return dialer
 }
 
 type dialerOptions struct {
@@ -582,6 +638,9 @@ func (p *Policy) Dialer(options ...func(*dialerOptions)) *net.Dialer {
 // CIDR, and [ErrBadHost] when host is empty, fails to resolve, or resolves to
 // no addresses.
 // CIDR allowance options apply as they do to Client; other options are ignored.
+// With [WithInternalCatalog], the catalog address is permitted only when host
+// is the catalog domain or a subdomain of it; the scheme and port are checked
+// by [Policy.ValidateHTTPSURL] and at dial time.
 //
 // ValidateHost is intended for management-time URL validation so that callers
 // reject blocked hosts before persisting them. Runtime enforcement still
@@ -594,20 +653,25 @@ func (p *Policy) Dialer(options ...func(*dialerOptions)) *net.Dialer {
 // whose host points anywhere blocked, even if a public address happens to be
 // tried first at dial time.
 func (p *Policy) ValidateHost(ctx context.Context, host string, options ...ClientOption) error {
-	if host == "" {
-		return fmt.Errorf("%w: empty host", ErrBadHost)
-	}
-
 	var opts httpClientOptions
 	for _, option := range options {
 		option(&opts)
 	}
-	if opts.internalCatalog && p.internalCatalog != nil {
-		opts.allowedCIDRBlocks = append(opts.allowedCIDRBlocks, p.internalCatalog)
+	allowed := opts.allowedCIDRBlocks
+	if opts.internalCatalog && p.internalCatalog.matchesHost(host) {
+		allowed = append(slices.Clone(allowed), p.internalCatalog.block)
+	}
+
+	return p.validateHost(ctx, host, allowed)
+}
+
+func (p *Policy) validateHost(ctx context.Context, host string, allowedCIDRBlocks []*net.IPNet) error {
+	if host == "" {
+		return fmt.Errorf("%w: empty host", ErrBadHost)
 	}
 
 	if ip := net.ParseIP(host); ip != nil {
-		return p.checkIP(ip, opts.allowedCIDRBlocks...)
+		return p.checkIP(ip, allowedCIDRBlocks...)
 	}
 
 	ips, err := p.resolver.LookupIP(ctx, "ip", host)
@@ -619,7 +683,7 @@ func (p *Policy) ValidateHost(ctx context.Context, host string, options ...Clien
 	}
 
 	for _, ip := range ips {
-		if err := p.checkIP(ip, opts.allowedCIDRBlocks...); err != nil {
+		if err := p.checkIP(ip, allowedCIDRBlocks...); err != nil {
 			return err
 		}
 	}
@@ -662,11 +726,40 @@ func (p *Policy) validateAbsoluteURL(ctx context.Context, rawURL string, schemes
 		return nil, fmt.Errorf("url must include a host")
 	}
 
-	if err := p.ValidateHost(ctx, u.Hostname(), options...); err != nil {
+	var opts httpClientOptions
+	for _, option := range options {
+		option(&opts)
+	}
+	allowed := opts.allowedCIDRBlocks
+	if opts.internalCatalog && p.internalCatalog.permitsURL(u) {
+		allowed = append(slices.Clone(allowed), p.internalCatalog.block)
+	}
+
+	if err := p.validateHost(ctx, u.Hostname(), allowed); err != nil {
 		return nil, fmt.Errorf("validate host: %w", err)
 	}
 
 	return u, nil
+}
+
+// HTTPSRedirectPolicy returns a redirect policy for clients that fetch
+// tenant-chosen URLs. It follows at most maxHops redirects, and each hop must
+// be an absolute https URL without userinfo whose host passes
+// [Policy.ValidateHTTPSURL] with options. The dialer also checks the resolved
+// address of every hop.
+func (p *Policy) HTTPSRedirectPolicy(maxHops int, options ...ClientOption) func(req *http.Request, via []*http.Request) error {
+	return func(req *http.Request, via []*http.Request) error {
+		if len(via) > maxHops {
+			return fmt.Errorf("stopped after %d redirects", maxHops)
+		}
+		if req.URL.User != nil {
+			return errors.New("redirect url must not contain userinfo")
+		}
+		if _, err := p.ValidateHTTPSURL(req.Context(), req.URL.String(), options...); err != nil {
+			return fmt.Errorf("validate redirect url: %w", err)
+		}
+		return nil
+	}
 }
 
 // checkIP applies explicit CIDR allowances before the policy's blocklist,

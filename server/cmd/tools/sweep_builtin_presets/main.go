@@ -15,9 +15,9 @@
 //
 // Safety properties:
 //   - -dry-run defaults to true: a plain run only reports what it would mark.
-//   - -candidates defaults to postgres, preserving the historical scan and its
-//     unconditional preset matching. clickhouse mode uses each policy's current
-//     disabled rules and built-in preset toggle.
+//   - Candidates come from ClickHouse and use each policy's current disabled
+//     rules and built-in preset toggle. Postgres findings no longer store the
+//     matched text, so there is no Postgres mode.
 //   - ClickHouse candidates are latest live, non-shadow copies, keyset-paged by
 //     (created_at, id). The reported id resumes through -cursor.
 //   - Marks are appended to ClickHouse. Every write is scoped by
@@ -41,7 +41,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"sort"
-	"strings"
 	"syscall"
 	"time"
 
@@ -66,7 +65,6 @@ const (
 	defaultBatchSize = 5000
 	maxBatchSize     = 1_000_000
 
-	candidateSourcePostgres   candidateSource = "postgres"
 	candidateSourceClickHouse candidateSource = "clickhouse"
 
 	filterBuiltinPreset = "builtin_preset"
@@ -200,7 +198,7 @@ func parseFlags() (config, error) {
 		cursorStr     = flag.String("cursor", "", "optional finding id to resume after (exclusive)")
 		batchSize     = flag.Int("batch-size", defaultBatchSize, "rows fetched and updated per page")
 		dryRun        = flag.Bool("dry-run", true, "when true (default) only report; pass -dry-run=false to write")
-		candidates    = flag.String("candidates", string(candidateSourcePostgres), "candidate source: postgres or clickhouse")
+		candidates    = flag.String("candidates", string(candidateSourceClickHouse), "candidate source: clickhouse (the only one left)")
 	)
 	flag.Parse()
 
@@ -213,9 +211,9 @@ func parseFlags() (config, error) {
 	cfg.dryRun = *dryRun
 	cfg.candidates = candidateSource(*candidates)
 	switch cfg.candidates {
-	case candidateSourcePostgres, candidateSourceClickHouse:
+	case candidateSourceClickHouse:
 	default:
-		return cfg, errors.New("-candidates must be postgres or clickhouse")
+		return cfg, errors.New("-candidates must be clickhouse; Postgres findings no longer store the matched text")
 	}
 
 	if cfg.dbURL == "" {
@@ -305,44 +303,6 @@ func openAssetStorage(ctx context.Context, logger *slog.Logger, backend, uri str
 	}
 }
 
-// selectPage walks risk_results in id order. It only fetches rows whose rule_id
-// is scoped by the preset catalog — either an exact id (Library.RuleIDs) or a
-// "prefix*" family exposed as a SQL LIKE pattern (Library.RuleIDGlobs, see
-// likeGlobs) — and that are still active (found, not excluded, not already
-// swept), within the id/time window. source and match are fetched because the
-// catalog classifies on all three axes.
-const selectPage = `
-SELECT id, source, rule_id, match
-FROM risk_results
-WHERE organization_id = $1
-  AND project_id = $2
-  AND ($3::uuid IS NULL OR risk_policy_id = $3)
-  AND found IS TRUE
-  AND excluded_at IS NULL
-  AND false_positive_at IS NULL
-  AND (rule_id = ANY($4::text[]) OR rule_id LIKE ANY($5::text[]))
-  AND id > $6
-  AND id < $7
-ORDER BY id
-LIMIT $8
-`
-
-// likeGlobs turns the catalog's "prefix*" rule-id globs into SQL LIKE patterns
-// (e.g. "secret.stripe_*" -> "secret.stripe_%"). The LIKE clause is only a scan
-// pre-filter: Library.Reason re-checks every fetched row, so a pattern that
-// over-matches (e.g. an underscore acting as a LIKE single-char wildcard) can
-// only widen the scan, never cause a wrong stamp.
-func likeGlobs(globs []string) []string {
-	if len(globs) == 0 {
-		return nil
-	}
-	out := make([]string, len(globs))
-	for i, g := range globs {
-		out[i] = strings.TrimSuffix(g, "*") + "%"
-	}
-	return out
-}
-
 func sweep(ctx context.Context, pool *pgxpool.Pool, ch *chrepo.Queries, cfg config, lib *presetlib.Library, assetStorage blobio.Reader) (report, error) {
 	rep := report{
 		scanned:           0,
@@ -362,86 +322,10 @@ func sweep(ctx context.Context, pool *pgxpool.Pool, ch *chrepo.Queries, cfg conf
 	}
 
 	switch cfg.candidates {
-	case candidateSourcePostgres:
-		return sweepPostgres(ctx, pool, ch, cfg, lib, rep)
 	case candidateSourceClickHouse:
 		return sweepClickHouse(ctx, pool, ch, cfg, lib, rep, assetStorage)
 	default:
 		return rep, fmt.Errorf("unsupported candidate source %q", cfg.candidates)
-	}
-}
-
-func sweepPostgres(ctx context.Context, pool *pgxpool.Pool, ch *chrepo.Queries, cfg config, lib *presetlib.Library, rep report) (report, error) {
-	ruleIDs := lib.RuleIDs()
-	globs := likeGlobs(lib.RuleIDGlobs())
-	provenance := "preset:" + lib.Version() + " "
-	upper := uuidv7.LowerBound(cfg.to)
-	cursor := cfg.cursor
-
-	var policyArg any
-	if cfg.policyID.Valid {
-		policyArg = cfg.policyID.UUID
-	}
-
-	for {
-		if err := ctx.Err(); err != nil {
-			return rep, fmt.Errorf("sweep interrupted at %s: %w", cursor, err)
-		}
-
-		rows, err := pool.Query(ctx, selectPage,
-			cfg.orgID, cfg.projectID, policyArg, ruleIDs, globs, cursor, upper, cfg.batchSize)
-		if err != nil {
-			return rep, fmt.Errorf("select Postgres page after %s: %w", cursor, err)
-		}
-
-		var (
-			ids     []uuid.UUID
-			reasons []string
-			n       int
-		)
-		for rows.Next() {
-			var (
-				id     uuid.UUID
-				source string
-				ruleID string
-				match  *string
-			)
-			if err := rows.Scan(&id, &source, &ruleID, &match); err != nil {
-				rows.Close()
-				return rep, fmt.Errorf("scan Postgres row: %w", err)
-			}
-			n++
-			cursor = id
-			if match == nil {
-				continue
-			}
-			reason := lib.Reason(presetlib.Match{Source: source, RuleID: ruleID, Value: *match})
-			if reason == "" {
-				continue
-			}
-			ids = append(ids, id)
-			reasons = append(reasons, provenance+reason)
-			rep.bySource[source]++
-			rep.byFilter[filterBuiltinPreset]++
-			rep.byReason[reason]++
-		}
-		if err := rows.Err(); err != nil {
-			rows.Close()
-			return rep, fmt.Errorf("iterate Postgres page: %w", err)
-		}
-		rows.Close()
-
-		rep.scanned += int64(n)
-		rep.flagged += int64(len(ids))
-		if err := applyBatch(ctx, ch, cfg, &rep, ids, reasons, cursor); err != nil {
-			return rep, err
-		}
-		rep.lastCursor = cursor
-		logProgress(cfg, rep)
-
-		if n < cfg.batchSize {
-			return rep, nil
-		}
 	}
 }
 

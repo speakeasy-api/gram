@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/speakeasy-api/gram/server/internal/auth/principalcredential"
+	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
@@ -90,6 +91,22 @@ func requirePrincipalCredentialProject(ctx context.Context, project uuid.UUID) e
 	credential, ok := principalcredential.FromContext(ctx)
 	if ok && credential.Credential.ProjectID != project {
 		return oops.E(oops.CodeForbidden, nil, "principal credential project does not match the resource project")
+	}
+	return nil
+}
+
+// requireCredentialProject rejects a request authenticated with a
+// project-bound principal credential or API key for a resource outside the
+// credential's project. Organization-wide API keys carry a nil ProjectID and
+// pass this check.
+func requireCredentialProject(ctx context.Context, project uuid.UUID, resource string) error {
+	if err := requirePrincipalCredentialProject(ctx, project); err != nil {
+		return err
+	}
+	if authCtx, ok := contextvalues.GetAuthContext(ctx); ok && authCtx != nil && authCtx.APIKeyID != "" {
+		if authCtx.ProjectID != nil && *authCtx.ProjectID != project {
+			return oops.E(oops.CodeForbidden, nil, "api key project does not match %s project", resource)
+		}
 	}
 	return nil
 }

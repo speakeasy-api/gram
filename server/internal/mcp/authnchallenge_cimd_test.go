@@ -75,6 +75,11 @@ type cimdDocServer struct {
 	// jwksRequests counts key set fetches, so tests can assert that a
 	// warm key cache costs no request and a cold one costs exactly one.
 	jwksRequests atomic.Int64
+
+	// onFetch, when set, runs at the start of each document fetch, before
+	// the lock is taken, so a test can change server-side state while a
+	// fetch is in flight.
+	onFetch func()
 }
 
 // jwksURI is the URL a document names to publish keys from this host.
@@ -107,10 +112,14 @@ func startCIMDDocServer(t *testing.T) *cimdDocServer {
 		conditionalRequests: atomic.Int64{},
 		jwks:                nil,
 		jwksRequests:        atomic.Int64{},
+		onFetch:             nil,
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/oauth/client.json", func(w http.ResponseWriter, r *http.Request) {
 		ds.requests.Add(1)
+		if ds.onFetch != nil {
+			ds.onFetch()
+		}
 		conditional := r.Header.Get("If-None-Match")
 		if conditional != "" {
 			ds.conditionalRequests.Add(1)
@@ -276,6 +285,9 @@ func TestOAuthCIMD_FullFlow(t *testing.T) {
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("mcpSlug", mcpSlug)
 	consentReq = consentReq.WithContext(context.WithValue(t.Context(), chi.RouteCtxKey, rctx))
+	for _, cookie := range w.Result().Cookies() {
+		consentReq.AddCookie(cookie)
+	}
 	cw := httptest.NewRecorder()
 	require.NoError(t, ti.service.HandleConsent(cw, consentReq))
 	require.Equal(t, http.StatusOK, cw.Code)
@@ -297,6 +309,9 @@ func TestOAuthCIMD_FullFlow(t *testing.T) {
 	rctx = chi.NewRouteContext()
 	rctx.URLParams.Add("mcpSlug", mcpSlug)
 	approveReq = approveReq.WithContext(context.WithValue(t.Context(), chi.RouteCtxKey, rctx))
+	for _, cookie := range w.Result().Cookies() {
+		approveReq.AddCookie(cookie)
+	}
 	aw := httptest.NewRecorder()
 	require.NoError(t, ti.service.HandleConsent(aw, approveReq))
 	require.Equal(t, http.StatusSeeOther, aw.Code)
@@ -477,13 +492,16 @@ func TestOAuthCIMD_ASMetadataAdvertisesSupport(t *testing.T) {
 	require.Equal(t, []any{"authorization"}, meta["refresh_token_expiration_types_supported"])
 }
 
-func doCIMDConsentGet(t *testing.T, ti *testInstance, mcpSlug, stateID string) *httptest.ResponseRecorder {
+func doCIMDConsentGet(t *testing.T, ti *testInstance, mcpSlug, stateID string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
 	t.Helper()
 
 	req := httptest.NewRequest(http.MethodGet, "/mcp/"+mcpSlug+"/connect?state="+stateID, nil)
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("mcpSlug", mcpSlug)
 	req = req.WithContext(context.WithValue(t.Context(), chi.RouteCtxKey, rctx))
+	for _, cookie := range cookies {
+		req.AddCookie(cookie)
+	}
 	w := httptest.NewRecorder()
 	require.NoError(t, ti.service.HandleConsent(w, req))
 	return w
@@ -735,7 +753,7 @@ func TestOAuthCIMD_RefreshFailureDoesNotPoisonCache(t *testing.T) {
 	ds.set(t, func(ds *cimdDocServer) { ds.status = http.StatusInternalServerError })
 
 	w = doCIMDAuthorize(t, ti, mcpSlug, ds.clientID, redirectURI, pkceChallenge(pkceVerifier(t)))
-	require.Equal(t, http.StatusServiceUnavailable, w.Code, "a failed refresh aborts rather than serving stale")
+	require.Equal(t, http.StatusBadRequest, w.Code, "a failed refresh aborts rather than serving stale")
 
 	second := getCIMDClientRow(t, ctx, ti, toolset, ds.clientID)
 	require.Equal(t, "CIMD Integration Client", second.ClientName)
@@ -840,20 +858,35 @@ func TestOAuthDCR_LoopbackPortVarianceRejected(t *testing.T) {
 	requireAuthorizeOAuthError(t, w, http.StatusBadRequest, "invalid_request")
 }
 
-// TestOAuthCIMD_FetchFailureReturns503 pins the fetch-failure wire contract:
-// retryable status + code (a document host blip must not read as a permanent
-// invalid_client) and a generic description with no internal error detail.
-func TestOAuthCIMD_FetchFailureReturns503(t *testing.T) {
+// TestOAuthCIMD_FetchFailureAndInvalidDocumentLookAlike pins that /authorize
+// answers an unreachable document, a document that is not JSON, and a JSON
+// document that fails validation with the same status, error code and
+// description. The page body is not compared: each render carries its own CSP
+// nonce, timestamp and presented client_id. Any difference in what is compared
+// would tell an anonymous caller whether a host it chose is reachable through
+// Speakeasy.
+func TestOAuthCIMD_FetchFailureAndInvalidDocumentLookAlike(t *testing.T) {
 	t.Parallel()
 
 	_, ti, ds, toolset := newTestCIMDService(t)
+	authorize := func(clientID string) *httptest.ResponseRecorder {
+		return doCIMDAuthorize(t, ti, toolset.McpSlug.String, clientID, "http://127.0.0.1:33418/callback", pkceChallenge(pkceVerifier(t)))
+	}
 
-	missingDocURL := ds.srv.URL + "/missing.json"
-	w := doCIMDAuthorize(t, ti, toolset.McpSlug.String, missingDocURL, "http://127.0.0.1:33418/callback", pkceChallenge(pkceVerifier(t)))
-	require.Equal(t, http.StatusServiceUnavailable, w.Code)
-	body := oauthtest.RequireAuthorizationErrorPage(t, w, http.StatusServiceUnavailable)
-	require.Equal(t, "temporarily_unavailable", body.Code)
-	require.Equal(t, "failed to fetch client metadata document", body.Description)
+	// One client_id throughout, so only the document host's answer differs.
+	ds.set(t, func(ds *cimdDocServer) { ds.status = http.StatusNotFound })
+	missing := authorize(ds.clientID)
+	ds.set(t, func(ds *cimdDocServer) {
+		ds.status = 0
+		ds.doc["client_id"] = ds.srv.URL + "/oauth/other.json"
+	})
+	invalid := authorize(ds.clientID)
+
+	for name, w := range map[string]*httptest.ResponseRecorder{"missing": missing, "invalid": invalid} {
+		body := oauthtest.RequireAuthorizationErrorPage(t, w, http.StatusBadRequest)
+		require.Equal(t, "invalid_client", body.Code, name)
+		require.Equal(t, "the client metadata document could not be retrieved or is not valid", body.Description, name)
+	}
 }
 
 // TestOAuthCIMD_ConsentEscapesHostileClientName: client_name is
@@ -870,7 +903,7 @@ func TestOAuthCIMD_ConsentEscapesHostileClientName(t *testing.T) {
 	consentLoc, err := url.Parse(w.Header().Get("Location"))
 	require.NoError(t, err)
 
-	cw := doCIMDConsentGet(t, ti, toolset.McpSlug.String, consentLoc.Query().Get("state"))
+	cw := doCIMDConsentGet(t, ti, toolset.McpSlug.String, consentLoc.Query().Get("state"), w.Result().Cookies()...)
 	require.Equal(t, http.StatusOK, cw.Code)
 	require.NotContains(t, cw.Body.String(), "<img src=x")
 	require.Contains(t, cw.Body.String(), "&lt;img src=x onerror=alert(1)&gt; Client")
@@ -891,7 +924,7 @@ func TestOAuthCIMD_ConsentNoLoopbackWarningForSameOriginRedirect(t *testing.T) {
 	consentLoc, err := url.Parse(w.Header().Get("Location"))
 	require.NoError(t, err)
 
-	cw := doCIMDConsentGet(t, ti, toolset.McpSlug.String, consentLoc.Query().Get("state"))
+	cw := doCIMDConsentGet(t, ti, toolset.McpSlug.String, consentLoc.Query().Get("state"), w.Result().Cookies()...)
 	require.Equal(t, http.StatusOK, cw.Code)
 	require.Contains(t, cw.Body.String(), "Client verified from")
 	require.NotContains(t, cw.Body.String(), "local address on your")

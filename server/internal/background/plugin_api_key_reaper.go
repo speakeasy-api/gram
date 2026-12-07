@@ -23,6 +23,7 @@ const (
 
 var pluginAPIKeyReap = hourlyCleanup{
 	name:               "plugin-api-key-reaper",
+	interval:           hourlyCleanupInterval,
 	activityTimeout:    10 * time.Minute,
 	maxAttempts:        3,
 	retryInterval:      time.Minute,

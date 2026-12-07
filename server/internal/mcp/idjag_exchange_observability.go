@@ -74,7 +74,7 @@ func idJAGServerFault(err error) bool {
 // Speakeasy or identity provider failure rather than the assertion.
 func idJAGInfrastructureReason(reason idjag.Reason) bool {
 	switch reason {
-	case idjag.ReasonTrustUnavailable, idjag.ReasonKeyUnresolvable, idjag.ReasonKeyStoreUnavailable, idjag.ReasonKeyBudgetExhausted, idjag.ReasonSubjectUnavailable, idjag.ReasonReplayStoreUnavailable, idjag.ReasonVerifierMisconfigured:
+	case idjag.ReasonTrustUnavailable, idjag.ReasonKeyUnresolvable, idjag.ReasonKeyStoreUnavailable, idjag.ReasonKeyResolverFault, idjag.ReasonKeyBudgetExhausted, idjag.ReasonSubjectUnavailable, idjag.ReasonReplayStoreUnavailable, idjag.ReasonVerifierMisconfigured:
 		return true
 	default:
 		return false

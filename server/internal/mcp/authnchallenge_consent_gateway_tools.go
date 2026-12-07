@@ -191,7 +191,7 @@ func (s *Service) enumerateGatewayConsentInventory(r *http.Request, endpoint *Re
 		metaServerID:     endpoint.MetaMcpServerID.UUID,
 		// This consent inventory has no machine caller.
 		agentID:             uuid.Nil,
-		organizationGateway: organizationGateway,
+		kind:                endpoint.gatewayKind(),
 		organizationID:      endpoint.OrganizationID,
 		tokens:              nil,
 		projectTokens:       nil,

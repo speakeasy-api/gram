@@ -65,6 +65,7 @@ type testInstance struct {
 	conn           *pgxpool.Pool
 	sessionManager *sessions.Manager
 	serverURL      *url.URL
+	siteURL        *url.URL
 	toolsetRepo    *toolsets_repo.Queries
 }
 
@@ -96,7 +97,7 @@ func newTestMCPMetadataServiceWithAdmission(t *testing.T, admission func(context
 	serverURL, err := url.Parse("http://0.0.0.0")
 	require.NoError(t, err)
 
-	siteURL, err := url.Parse("http://0.0.0.0")
+	siteURL, err := url.Parse("http://dashboard.test")
 	require.NoError(t, err)
 
 	cacheAdapter := cache.NewRedisCacheAdapter(redisClient)
@@ -110,6 +111,7 @@ func newTestMCPMetadataServiceWithAdmission(t *testing.T, admission func(context
 		conn:           conn,
 		sessionManager: sessionManager,
 		serverURL:      serverURL,
+		siteURL:        siteURL,
 		toolsetRepo:    toolsets_repo.New(conn),
 	}
 }
@@ -274,4 +276,14 @@ func createServedToolset(t *testing.T, ctx context.Context, ti *testInstance, op
 	toolset, err = toolsets_repo.New(ti.conn).GetToolsetByIDAndProject(ctx, toolsets_repo.GetToolsetByIDAndProjectParams{ID: toolset.ID, ProjectID: toolset.ProjectID})
 	require.NoError(t, err)
 	return toolset
+}
+
+// signedInContext returns parent carrying a session already validated for
+// this request, for a user whose active organization is organizationID.
+func signedInContext(parent context.Context, organizationID string) context.Context {
+	return contextvalues.WithValidatedGramSession(parent, &contextvalues.AuthContext{
+		ActiveOrganizationID: organizationID,
+		UserID:               "install-page-visitor",
+		SessionID:            new("install-page-session"),
+	}, false)
 }

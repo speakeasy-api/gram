@@ -96,6 +96,15 @@ func TestFirstPartySignIn_CallbackNeedsTheStartingBrowser(t *testing.T) {
 	consentGetPageWithContext(t, ctx, f.ti, f.slug, landing.Query().Get("state"), cookie)
 }
 
+// A dashboard connect names the sign-in screen, so a signed-out browser does
+// not land on the identity provider's sign-up or waitlist form.
+func TestFirstPartySignIn_LandsOnSignInScreen(t *testing.T) {
+	t.Parallel()
+	ctx, f := newFirstPartySignInFixture(t)
+	f.connect(t, ctx)
+	require.Equal(t, "sign-in", f.mock.buildAuthURLParams.ScreenHint)
+}
+
 // Time spent signing in past the binding's limit reads as expired, not as
 // another browser.
 func TestFirstPartySignIn_SlowSignInExpires(t *testing.T) {

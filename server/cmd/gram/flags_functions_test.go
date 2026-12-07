@@ -14,9 +14,10 @@ import (
 )
 
 // newFunctionsCLIContext builds a CLI context with the real Functions flags,
-// their defaults included, plus the server URL the orchestrator reads. The
-// flags are registered without their environment variables, so the developer's
-// GRAM_FUNCTIONS_* settings cannot leak into a test.
+// their defaults included, plus the server URL and environment the
+// orchestrator reads. The flags are registered without their environment
+// variables, so the developer's GRAM_FUNCTIONS_* settings cannot leak into a
+// test.
 func newFunctionsCLIContext(t *testing.T, values map[string]string) *cli.Context {
 	t.Helper()
 
@@ -27,6 +28,7 @@ func newFunctionsCLIContext(t *testing.T, values map[string]string) *cli.Context
 		set.String(stringFlag.Name, stringFlag.Value, "")
 	}
 	set.String("server-url", "https://speakeasy.example", "")
+	set.String("environment", "", "")
 	for name, value := range values {
 		require.NoError(t, set.Set(name, value))
 	}
@@ -101,6 +103,7 @@ func TestFunctionsProviderLocalBuildsLocalRunner(t *testing.T) {
 	c := newFunctionsCLIContext(t, map[string]string{
 		"functions-provider":          functions.ProviderLocal,
 		"functions-local-runner-root": t.TempDir(),
+		"environment":                 "local",
 	})
 	logger := testenv.NewLogger(t)
 
@@ -112,6 +115,35 @@ func TestFunctionsProviderLocalBuildsLocalRunner(t *testing.T) {
 	orchestrator, _, err := newFunctionOrchestrator(c, logger, testenv.NewTracerProvider(t), nil, nil, nil, store, nil)
 	require.NoError(t, err)
 	require.IsType(t, &functions.LocalRunner{}, orchestrator)
+}
+
+// TestFunctionsProviderLocalRequiresLocalEnvironment checks that every
+// Functions dependency the server, worker, MCP and private ingress commands
+// build refuses the local provider unless the environment is local.
+func TestFunctionsProviderLocalRequiresLocalEnvironment(t *testing.T) {
+	t.Parallel()
+
+	for _, environment := range []string{"", "dev", "prod", "test"} {
+		t.Run("environment="+environment, func(t *testing.T) {
+			t.Parallel()
+
+			root := t.TempDir()
+			c := newFunctionsCLIContext(t, map[string]string{
+				"functions-provider":          functions.ProviderLocal,
+				"functions-local-runner-root": root,
+				"environment":                 environment,
+			})
+			logger := testenv.NewLogger(t)
+
+			store, _, err := newTigrisStore(t.Context(), c, logger)
+			require.ErrorIs(t, err, errLocalFunctionsEnvironment)
+			require.Nil(t, store)
+
+			orchestrator, _, err := newFunctionOrchestrator(c, logger, testenv.NewTracerProvider(t), nil, nil, nil, nil, nil)
+			require.ErrorIs(t, err, errLocalFunctionsEnvironment)
+			require.Nil(t, orchestrator)
+		})
+	}
 }
 
 func TestFunctionsProviderFlyIORequiresProviderSettings(t *testing.T) {

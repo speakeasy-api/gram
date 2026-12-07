@@ -57,6 +57,7 @@ import {
   type LineageSummary,
 } from "./sessionLinks";
 import { SkeletonTable } from "@/components/ui/SkeletonTable";
+import { isDemoOrgPath } from "@/lib/demo";
 
 interface ChatLogsTableProps {
   chats: ChatOverview[];
@@ -631,6 +632,8 @@ function SessionPinButton({
       {
         onSettled: () => void invalidateAllListChats(queryClient),
         onError: (err) => {
+          // The default mutation handler already explains a read-only demo.
+          if (isDemoOrgPath()) return;
           toast.error(err.message || "Failed to update pin");
         },
       },

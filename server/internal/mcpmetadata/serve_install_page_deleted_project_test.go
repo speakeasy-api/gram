@@ -32,7 +32,7 @@ func TestServeInstallPage_HostedServerInDeletedProjectReturnsNotFound(t *testing
 		req := httptest.NewRequest(http.MethodGet, "/mcp/"+slug+"/install", nil)
 		rctx := chi.NewRouteContext()
 		rctx.URLParams.Add("mcpSlug", slug)
-		req = req.WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, rctx))
+		req = req.WithContext(context.WithValue(ctx, chi.RouteCtxKey, rctx))
 		rr := httptest.NewRecorder()
 		require.NoError(t, ti.service.ServeInstallPage(rr, req))
 		return rr.Code

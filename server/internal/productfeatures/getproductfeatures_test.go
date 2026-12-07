@@ -138,4 +138,5 @@ func TestProductFeaturesService_GetProductFeatures_AssistantsAvailable(t *testin
 	require.NoError(t, err)
 	require.NotNil(t, res.AssistantsAvailable)
 	require.False(t, *res.AssistantsAvailable)
+	require.False(t, res.CustomModelKeysEnabled, "deprecated compatibility field stays false")
 }

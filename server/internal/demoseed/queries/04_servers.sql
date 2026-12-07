@@ -1032,7 +1032,7 @@ INSERT INTO user_session_clients
    client_name, redirect_uris, client_id_metadata_uri, client_id_issued_at,
    token_endpoint_auth_method)
 VALUES (@id::uuid, @project_id::uuid, @org_id::text, @issuer_id::uuid, @client_id::text,
-        @client_name::text, ARRAY['http://127.0.0.1:33418/callback'],
+        @client_name::text, ARRAY[@redirect_uri::text],
         sqlc.narg(metadata_uri)::text, now() - interval '45 days', 'none');
 
 -- One MCP sign-in of a person, ended or live, at explicit times.
@@ -1078,3 +1078,50 @@ INSERT INTO mcp_servers (id, project_id, name, slug,
 -- name: ServersInsertShadowOfficialEndpoint :exec
 INSERT INTO mcp_endpoints (id, project_id, mcp_server_id, custom_domain_id, slug) VALUES
   (@id::uuid, @project_id::uuid, @mcp_server_id::uuid, NULL, @slug::text);
+
+-- Plugin content once every server exists (the "plugin servers" phase). The
+-- app attaches a server to the project's Default plugin when it gets its
+-- first endpoint; the seed inserts servers directly, so it attaches them
+-- here. Publishable means the rule ServersInsertRoleServerMemberships uses
+-- plus a live endpoint, which is what the app requires (Acme Wiki has none).
+-- name: ServersInsertDefaultPluginServers :execrows
+INSERT INTO plugin_servers (plugin_id, mcp_server_id, display_name)
+SELECT p.id, s.id, s.name
+FROM plugins p
+CROSS JOIN mcp_servers s
+WHERE p.organization_id = @org_id::text AND p.project_id = @project_id::uuid
+  AND p.is_default AND NOT p.deleted
+  AND s.project_id = @project_id::uuid AND NOT s.deleted
+  AND (s.id IS DISTINCT FROM s.toolset_id OR s.id = @support_server_id::uuid)
+  AND EXISTS (SELECT 1 FROM mcp_endpoints e
+              WHERE e.mcp_server_id = s.id AND e.project_id = @project_id::uuid AND NOT e.deleted)
+ON CONFLICT DO NOTHING;
+
+-- Role plugins (the auto-created ones; Engineering Essentials stays curated)
+-- also take the servers created after the "mcp servers" phase inserted their
+-- first memberships: every publishable server for a role with wildcard
+-- mcp:connect, and the servers a role is granted by id, minus any server the
+-- role is blocked from connecting to. Existing memberships are left as they
+-- are.
+-- name: ServersFillRolePluginServers :execrows
+INSERT INTO plugin_servers (plugin_id, mcp_server_id, display_name)
+SELECT DISTINCT p.id, s.id, s.name
+FROM plugins p
+JOIN plugin_assignments a ON a.plugin_id = p.id AND a.organization_id = @org_id::text
+JOIN organization_roles r ON a.principal_urn = 'role:organization:' || r.id
+  AND r.organization_id = @org_id::text
+JOIN principal_grants g ON g.organization_id = @org_id::text AND g.principal_urn = a.principal_urn
+  AND g.scope = 'mcp:connect' AND g.selectors->>'resource_kind' = 'mcp'
+JOIN mcp_servers s ON s.project_id = @project_id::uuid AND NOT s.deleted
+  AND g.selectors->>'resource_id' IN ('*', s.id::text)
+WHERE p.organization_id = @org_id::text AND p.project_id = @project_id::uuid
+  AND p.auto_created AND NOT p.is_default AND NOT p.deleted
+  AND (s.id IS DISTINCT FROM s.toolset_id OR s.id = @support_server_id::uuid)
+  AND NOT EXISTS (SELECT 1 FROM principal_grants b
+                  WHERE b.organization_id = @org_id::text AND b.principal_urn = a.principal_urn
+                    AND b.scope = 'mcp:blocked_connect' AND b.selectors->>'resource_kind' = 'mcp'
+                    AND b.selectors->>'resource_id' IN ('*', s.id::text))
+  AND EXISTS (SELECT 1 FROM mcp_endpoints e
+              WHERE e.mcp_server_id = s.id AND e.project_id = @project_id::uuid AND NOT e.deleted)
+  AND NOT EXISTS (SELECT 1 FROM plugin_servers ps
+                  WHERE ps.plugin_id = p.id AND ps.mcp_server_id = s.id AND NOT ps.deleted);

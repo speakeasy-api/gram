@@ -109,8 +109,14 @@ export function ToolApprovalsTab(): JSX.Element {
       header: "Reason",
       width: "2fr",
       render: (approval) => (
-        <Text small muted={!approval.reason} className="truncate">
-          {approval.reason ?? "Not requested yet"}
+        <Text
+          small
+          muted={approval.contentWithheld || !approval.reason}
+          className="truncate"
+        >
+          {approval.contentWithheld
+            ? "Withheld"
+            : (approval.reason ?? "Not requested yet")}
         </Text>
       ),
     },

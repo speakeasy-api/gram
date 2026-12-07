@@ -221,6 +221,7 @@ func TestOrganizationUserSessionIssuerMigrateWidensScopeAndPreservesData(t *test
 	sourceID := seedIssuer(t, ctx, ti, "migrate-source")
 	target, err := ti.service.CreateIssuer(ctx, &orggen.CreateIssuerPayload{
 		Slug:                 "migrate-target",
+		AllowedRedirectHosts: []string{"client.example"},
 		AuthnChallengeMode:   "interactive",
 		SessionDurationHours: 24,
 	})
@@ -263,8 +264,10 @@ func TestOrganizationUserSessionIssuerMigrateWidensScopeAndPreservesData(t *test
 	require.Equal(t, 1, preflight.ConsentCount)
 	require.Equal(t, 1, preflight.CimdClientCount)
 	require.Empty(t, preflight.ConflictingClientIds)
-	require.Len(t, preflight.Warnings, 1)
-	require.Equal(t, "authn_challenge_mode", preflight.Warnings[0].Field)
+	require.Len(t, preflight.Warnings, 2)
+	require.Equal(t, "allowed_redirect_hosts", preflight.Warnings[0].Field)
+	require.Equal(t, "client.example", preflight.Warnings[0].TargetValue)
+	require.Equal(t, "authn_challenge_mode", preflight.Warnings[1].Field)
 	require.NotEmpty(t, preflight.WarningsFingerprint)
 
 	_, err = ti.service.MigrateIssuer(ctx, &orggen.MigrateIssuerPayload{SourceID: sourceID.String(), TargetID: target.ID})
@@ -423,6 +426,33 @@ func TestOrganizationUserSessionIssuerMigrateLeavesTombstonesOnSource(t *testing
 	require.Equal(t, conv.ToNullUUID(*authCtx.ProjectID), tombstones.SessionProjectID)
 	require.Equal(t, conv.ToNullUUID(*authCtx.ProjectID), tombstones.ConsentProjectID)
 	require.Equal(t, conv.ToNullUUID(*authCtx.ProjectID), tombstones.CimdProjectID)
+}
+
+// A differing DCR admission mode is reported before consolidation, so moving
+// clients onto a target that refuses registration is a decision, not a
+// surprise.
+func TestOrganizationUserSessionIssuerMigratePreflightReportsDCRAdmissionMode(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+	sourceID := seedLegacyProjectIssuer(t, ctx, ti.conn, "dcr-migrate-source")
+	targetID := seedIssuer(t, ctx, ti, "dcr-migrate-target")
+
+	preflight, err := ti.service.GetIssuerMigratePreflight(ctx, &orggen.GetIssuerMigratePreflightPayload{SourceID: sourceID.String(), TargetID: targetID.String()})
+	require.NoError(t, err)
+	require.Empty(t, preflight.Warnings)
+
+	require.NoError(t, testrepo.New(ti.conn).SetUserSessionIssuerDCRAdmissionMode(ctx, testrepo.SetUserSessionIssuerDCRAdmissionModeParams{
+		DynamicClientRegistrationAdmissionMode: conv.ToPGText("disabled"),
+		ID:                                     targetID,
+	}))
+
+	preflight, err = ti.service.GetIssuerMigratePreflight(ctx, &orggen.GetIssuerMigratePreflightPayload{SourceID: sourceID.String(), TargetID: targetID.String()})
+	require.NoError(t, err)
+	require.Len(t, preflight.Warnings, 1)
+	require.Equal(t, "dynamic_client_registration_admission_mode", preflight.Warnings[0].Field)
+	require.Equal(t, "enabled", preflight.Warnings[0].SourceValue)
+	require.Equal(t, "disabled", preflight.Warnings[0].TargetValue)
 }
 
 func TestOrganizationUserSessionIssuerMigrateNormalizesLegacyProjectIssuer(t *testing.T) {

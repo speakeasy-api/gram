@@ -678,12 +678,16 @@ func DecodeListKeysRequest(mux goahttp.Muxer, decoder func(*http.Request) goahtt
 	return func(r *http.Request) (*keys.ListKeysPayload, error) {
 		var payload *keys.ListKeysPayload
 		var (
-			agentID      *string
-			cursor       *string
-			limit        *int
-			search       *string
-			sessionToken *string
-			err          error
+			agentID          *string
+			cursor           *string
+			limit            *int
+			search           *string
+			projectID        *string
+			organizationWide *bool
+			scope            *string
+			lastUsed         *string
+			sessionToken     *string
+			err              error
 		)
 		qp := r.URL.Query()
 		agentIDRaw := qp.Get("agent_id")
@@ -732,6 +736,41 @@ func DecodeListKeysRequest(mux goahttp.Muxer, decoder func(*http.Request) goahtt
 				err = goa.MergeErrors(err, goa.InvalidLengthError("search", *search, utf8.RuneCountInString(*search), 255, false))
 			}
 		}
+		projectIDRaw := qp.Get("project_id")
+		if projectIDRaw != "" {
+			projectID = &projectIDRaw
+		}
+		if projectID != nil {
+			err = goa.MergeErrors(err, goa.ValidateFormat("project_id", *projectID, goa.FormatUUID))
+		}
+		{
+			organizationWideRaw := qp.Get("organization_wide")
+			if organizationWideRaw != "" {
+				v, err2 := strconv.ParseBool(organizationWideRaw)
+				if err2 != nil {
+					err = goa.MergeErrors(err, goa.InvalidFieldTypeError("organization_wide", organizationWideRaw, "boolean"))
+				}
+				organizationWide = &v
+			}
+		}
+		scopeRaw := qp.Get("scope")
+		if scopeRaw != "" {
+			scope = &scopeRaw
+		}
+		if scope != nil {
+			if !(*scope == "consumer" || *scope == "producer" || *scope == "chat" || *scope == "hooks" || *scope == "agent" || *scope == "agent_user") {
+				err = goa.MergeErrors(err, goa.InvalidEnumValueError("scope", *scope, []any{"consumer", "producer", "chat", "hooks", "agent", "agent_user"}))
+			}
+		}
+		lastUsedRaw := qp.Get("last_used")
+		if lastUsedRaw != "" {
+			lastUsed = &lastUsedRaw
+		}
+		if lastUsed != nil {
+			if !(*lastUsed == "never" || *lastUsed == "within_30_days" || *lastUsed == "over_30_days" || *lastUsed == "over_90_days") {
+				err = goa.MergeErrors(err, goa.InvalidEnumValueError("last_used", *lastUsed, []any{"never", "within_30_days", "over_30_days", "over_90_days"}))
+			}
+		}
 		sessionTokenRaw := r.Header.Get("Gram-Session")
 		if sessionTokenRaw != "" {
 			sessionToken = &sessionTokenRaw
@@ -739,7 +778,7 @@ func DecodeListKeysRequest(mux goahttp.Muxer, decoder func(*http.Request) goahtt
 		if err != nil {
 			return payload, err
 		}
-		payload = NewListKeysPayload(agentID, cursor, limit, search, sessionToken)
+		payload = NewListKeysPayload(agentID, cursor, limit, search, projectID, organizationWide, scope, lastUsed, sessionToken)
 		if payload.SessionToken != nil {
 			if strings.Contains(*payload.SessionToken, " ") {
 				// Remove authorization scheme prefix (e.g. "Bearer")

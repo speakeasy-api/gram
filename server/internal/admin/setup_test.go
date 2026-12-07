@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
 	"github.com/speakeasy-api/gram/server/internal/organizations/orgprovision"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
+	"github.com/speakeasy-api/gram/server/internal/ratelimit"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp"
 	"github.com/speakeasy-api/gram/server/internal/staff"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
@@ -87,6 +89,9 @@ func newTestAdminServiceOnDB(t *testing.T, conn *pgxpool.Pool) (context.Context,
 	validator, err := loadRegistryValidator()
 	require.NoError(t, err)
 	svc := &Service{
+		// Give each test service its own GitHub budget bucket in the shared Redis.
+		pluginRepositoryGitHubLimit: ratelimit.New(ratelimit.NewRedisStore(redisClient), "admin-plugin-repository-github-test-"+uuid.NewString(), pluginRepositoryGitHubRate),
+
 		registry:         mcpregistry.New(conn, validator),
 		tracer:           tracerProvider.Tracer("admin_test"),
 		logger:           logger,

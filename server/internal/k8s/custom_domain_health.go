@@ -64,10 +64,14 @@ func (k *KubernetesClients) ListManagedCustomDomainResources(ctx context.Context
 		return nil, fmt.Errorf("list managed custom domain ingresses: %w", err)
 	}
 	for _, ingress := range ingresses.Items {
+		domain := ingress.Annotations[customDomainAnnotationKey]
+		if domain == "" {
+			domain = ingress.Labels[customDomainLabelKey]
+		}
 		resources = append(resources, ManagedCustomDomainResource{
 			Kind:   ProvisionerKindIngress,
 			Name:   ingress.Name,
-			Domain: ingress.Labels[customDomainLabelKey],
+			Domain: domain,
 		})
 	}
 

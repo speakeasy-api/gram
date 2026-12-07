@@ -1301,6 +1301,10 @@ type GetRiskPolicyApprovalResponseBody struct {
 	DecisionNote *string `form:"decision_note,omitempty" json:"decision_note,omitempty" xml:"decision_note,omitempty"`
 	// Whether the caller can decide this request now.
 	CanDecide bool `form:"can_decide" json:"can_decide" xml:"can_decide"`
+	// Whether arguments_preview and reason are withheld from this caller. When
+	// true, arguments_preview is empty and reason is absent regardless of what the
+	// request holds, and the caller cannot decide.
+	ContentWithheld *bool `form:"content_withheld,omitempty" json:"content_withheld,omitempty" xml:"content_withheld,omitempty"`
 	// When the agent requested approval.
 	RequestedAt *string `form:"requested_at,omitempty" json:"requested_at,omitempty" xml:"requested_at,omitempty"`
 	// When an approver decided.
@@ -1356,6 +1360,10 @@ type DecideRiskPolicyApprovalResponseBody struct {
 	DecisionNote *string `form:"decision_note,omitempty" json:"decision_note,omitempty" xml:"decision_note,omitempty"`
 	// Whether the caller can decide this request now.
 	CanDecide bool `form:"can_decide" json:"can_decide" xml:"can_decide"`
+	// Whether arguments_preview and reason are withheld from this caller. When
+	// true, arguments_preview is empty and reason is absent regardless of what the
+	// request holds, and the caller cannot decide.
+	ContentWithheld *bool `form:"content_withheld,omitempty" json:"content_withheld,omitempty" xml:"content_withheld,omitempty"`
 	// When the agent requested approval.
 	RequestedAt *string `form:"requested_at,omitempty" json:"requested_at,omitempty" xml:"requested_at,omitempty"`
 	// When an approver decided.
@@ -13167,6 +13175,10 @@ type RiskPolicyApprovalResponseBody struct {
 	DecisionNote *string `form:"decision_note,omitempty" json:"decision_note,omitempty" xml:"decision_note,omitempty"`
 	// Whether the caller can decide this request now.
 	CanDecide bool `form:"can_decide" json:"can_decide" xml:"can_decide"`
+	// Whether arguments_preview and reason are withheld from this caller. When
+	// true, arguments_preview is empty and reason is absent regardless of what the
+	// request holds, and the caller cannot decide.
+	ContentWithheld *bool `form:"content_withheld,omitempty" json:"content_withheld,omitempty" xml:"content_withheld,omitempty"`
 	// When the agent requested approval.
 	RequestedAt *string `form:"requested_at,omitempty" json:"requested_at,omitempty" xml:"requested_at,omitempty"`
 	// When an approver decided.
@@ -14376,29 +14388,30 @@ func NewListRiskPolicyApprovalsResponseBody(res *risk.ListRiskPolicyApprovalsRes
 // result of the "getRiskPolicyApproval" endpoint of the "risk" service.
 func NewGetRiskPolicyApprovalResponseBody(res *risk.RiskPolicyApproval) *GetRiskPolicyApprovalResponseBody {
 	body := &GetRiskPolicyApprovalResponseBody{
-		ID:             res.ID,
-		PolicyID:       res.PolicyID,
-		PolicyName:     res.PolicyName,
-		PolicyVersion:  res.PolicyVersion,
-		Status:         res.Status,
-		RequesterUrn:   res.RequesterUrn,
-		Surface:        res.Surface,
-		ToolsetID:      res.ToolsetID,
-		ChatID:         res.ChatID,
-		ToolName:       res.ToolName,
-		Reason:         res.Reason,
-		RequestedScope: res.RequestedScope,
-		GrantedScope:   res.GrantedScope,
-		DecidedByUrn:   res.DecidedByUrn,
-		DecidedVia:     res.DecidedVia,
-		DecisionNote:   res.DecisionNote,
-		CanDecide:      res.CanDecide,
-		RequestedAt:    res.RequestedAt,
-		DecidedAt:      res.DecidedAt,
-		ExpiresAt:      res.ExpiresAt,
-		ConsumedAt:     res.ConsumedAt,
-		CreatedAt:      res.CreatedAt,
-		UpdatedAt:      res.UpdatedAt,
+		ID:              res.ID,
+		PolicyID:        res.PolicyID,
+		PolicyName:      res.PolicyName,
+		PolicyVersion:   res.PolicyVersion,
+		Status:          res.Status,
+		RequesterUrn:    res.RequesterUrn,
+		Surface:         res.Surface,
+		ToolsetID:       res.ToolsetID,
+		ChatID:          res.ChatID,
+		ToolName:        res.ToolName,
+		Reason:          res.Reason,
+		RequestedScope:  res.RequestedScope,
+		GrantedScope:    res.GrantedScope,
+		DecidedByUrn:    res.DecidedByUrn,
+		DecidedVia:      res.DecidedVia,
+		DecisionNote:    res.DecisionNote,
+		CanDecide:       res.CanDecide,
+		ContentWithheld: res.ContentWithheld,
+		RequestedAt:     res.RequestedAt,
+		DecidedAt:       res.DecidedAt,
+		ExpiresAt:       res.ExpiresAt,
+		ConsumedAt:      res.ConsumedAt,
+		CreatedAt:       res.CreatedAt,
+		UpdatedAt:       res.UpdatedAt,
 	}
 	if res.ArgumentsPreview != nil {
 		body.ArgumentsPreview = make(map[string]any, len(res.ArgumentsPreview))
@@ -14415,29 +14428,30 @@ func NewGetRiskPolicyApprovalResponseBody(res *risk.RiskPolicyApproval) *GetRisk
 // the result of the "decideRiskPolicyApproval" endpoint of the "risk" service.
 func NewDecideRiskPolicyApprovalResponseBody(res *risk.RiskPolicyApproval) *DecideRiskPolicyApprovalResponseBody {
 	body := &DecideRiskPolicyApprovalResponseBody{
-		ID:             res.ID,
-		PolicyID:       res.PolicyID,
-		PolicyName:     res.PolicyName,
-		PolicyVersion:  res.PolicyVersion,
-		Status:         res.Status,
-		RequesterUrn:   res.RequesterUrn,
-		Surface:        res.Surface,
-		ToolsetID:      res.ToolsetID,
-		ChatID:         res.ChatID,
-		ToolName:       res.ToolName,
-		Reason:         res.Reason,
-		RequestedScope: res.RequestedScope,
-		GrantedScope:   res.GrantedScope,
-		DecidedByUrn:   res.DecidedByUrn,
-		DecidedVia:     res.DecidedVia,
-		DecisionNote:   res.DecisionNote,
-		CanDecide:      res.CanDecide,
-		RequestedAt:    res.RequestedAt,
-		DecidedAt:      res.DecidedAt,
-		ExpiresAt:      res.ExpiresAt,
-		ConsumedAt:     res.ConsumedAt,
-		CreatedAt:      res.CreatedAt,
-		UpdatedAt:      res.UpdatedAt,
+		ID:              res.ID,
+		PolicyID:        res.PolicyID,
+		PolicyName:      res.PolicyName,
+		PolicyVersion:   res.PolicyVersion,
+		Status:          res.Status,
+		RequesterUrn:    res.RequesterUrn,
+		Surface:         res.Surface,
+		ToolsetID:       res.ToolsetID,
+		ChatID:          res.ChatID,
+		ToolName:        res.ToolName,
+		Reason:          res.Reason,
+		RequestedScope:  res.RequestedScope,
+		GrantedScope:    res.GrantedScope,
+		DecidedByUrn:    res.DecidedByUrn,
+		DecidedVia:      res.DecidedVia,
+		DecisionNote:    res.DecisionNote,
+		CanDecide:       res.CanDecide,
+		ContentWithheld: res.ContentWithheld,
+		RequestedAt:     res.RequestedAt,
+		DecidedAt:       res.DecidedAt,
+		ExpiresAt:       res.ExpiresAt,
+		ConsumedAt:      res.ConsumedAt,
+		CreatedAt:       res.CreatedAt,
+		UpdatedAt:       res.UpdatedAt,
 	}
 	if res.ArgumentsPreview != nil {
 		body.ArgumentsPreview = make(map[string]any, len(res.ArgumentsPreview))

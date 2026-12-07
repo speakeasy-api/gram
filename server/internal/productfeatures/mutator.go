@@ -44,11 +44,8 @@ func rollbackTransaction(ctx context.Context, rollback func(context.Context) err
 }
 
 // MutationLockFeatures lists the feature cache locks a change to feature must
-// hold. Remote session auto-refresh also clears its enforcement flag.
+// hold.
 func MutationLockFeatures(feature Feature) []Feature {
-	if feature == FeatureRemoteSessionAutoRefresh {
-		return []Feature{FeatureRemoteSessionAutoRefresh, FeatureRemoteSessionAutoRefreshEnforced}
-	}
 	return []Feature{feature}
 }
 
@@ -64,13 +61,9 @@ func (m *Mutator) LockFeatureChange(ctx context.Context, organizationID string, 
 }
 
 // ApplyFeatureChangeTx makes one feature change and its audit record inside
-// dbtx, dispatching remote session auto-refresh to its policy-preserving path.
-// It reports whether durable state changed. The caller must hold the locks
+// dbtx. It reports whether durable state changed. The caller must hold the locks
 // from LockFeatureChange on the connection that owns dbtx.
 func (m *Mutator) ApplyFeatureChangeTx(ctx context.Context, dbtx pgx.Tx, organizationID string, feature Feature, enabled bool, actor MutationActor) (bool, error) {
-	if feature == FeatureRemoteSessionAutoRefresh {
-		return m.applyRemoteSessionAutoRefreshTx(ctx, dbtx, organizationID, enabled, actor)
-	}
 	return m.applyFeatureTx(ctx, dbtx, organizationID, feature, enabled, actor)
 }
 
@@ -79,11 +72,6 @@ func (m *Mutator) ApplyFeatureChangeTx(ctx context.Context, dbtx pgx.Tx, organiz
 func (m *Mutator) StoreCommittedFeatureChange(ctx context.Context, organizationID string, feature Feature, enabled bool) {
 	cacheCtx, cancel := mutationCacheContext(ctx)
 	defer cancel()
-	if feature == FeatureRemoteSessionAutoRefresh {
-		_ = m.client.storeFeatureCache(cacheCtx, organizationID, FeatureRemoteSessionAutoRefreshEnforced, false, "failed to cache remote session refresh policy")
-		_ = m.client.storeFeatureCache(cacheCtx, organizationID, FeatureRemoteSessionAutoRefresh, enabled, "failed to cache remote session refresh policy")
-		return
-	}
 	if feature == FeatureSkills && !enabled {
 		return
 	}
@@ -91,13 +79,6 @@ func (m *Mutator) StoreCommittedFeatureChange(ctx context.Context, organizationI
 }
 
 func (m *Mutator) SetFeature(ctx context.Context, organizationID string, feature Feature, enabled bool, actor MutationActor) error {
-	if feature == FeatureRemoteSessionAutoRefreshEnforced {
-		return oops.E(oops.CodeInvalid, nil, "remote session auto-refresh enforcement must be changed through the policy setter")
-	}
-	if feature == FeatureRemoteSessionAutoRefresh {
-		return m.SetRemoteSessionAutoRefreshEnabled(ctx, organizationID, enabled, actor)
-	}
-
 	// Skills is always on, so disabling it remains a silent no-op.
 	if feature == FeatureSkills && !enabled {
 		return nil
@@ -128,11 +109,8 @@ func (m *Mutator) SetFeature(ctx context.Context, organizationID string, feature
 }
 
 func (m *Mutator) applyFeatureTx(ctx context.Context, dbtx pgx.Tx, organizationID string, feature Feature, enabled bool, actor MutationActor) (bool, error) {
-	if feature == Feature("automatic-role-distribution") || feature == Feature("provider_setup") {
+	if isRetiredFeature(feature) {
 		return false, oops.E(oops.CodeInvalid, nil, "unknown product feature")
-	}
-	if feature == FeatureRemoteSessionAutoRefreshEnforced {
-		return false, oops.E(oops.CodeInvalid, nil, "remote session auto-refresh enforcement must be changed through the policy setter")
 	}
 	if feature == FeatureSkills && !enabled {
 		return false, nil
@@ -212,67 +190,4 @@ func (m *Mutator) logFeatureToggled(ctx context.Context, dbtx pgx.Tx, organizati
 		return oops.E(oops.CodeUnexpected, err, "record feature toggle audit event").LogError(ctx, m.client.logger, attr.SlogOrganizationID(organizationID))
 	}
 	return nil
-}
-
-func (m *Mutator) SetRemoteSessionAutoRefreshEnabled(ctx context.Context, organizationID string, enabled bool, actor MutationActor) error {
-	lockConn, releaseFeatureLocks, err := m.client.acquireFeatureCacheLocks(ctx, organizationID, MutationLockFeatures(FeatureRemoteSessionAutoRefresh))
-	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "lock remote session refresh cache state").LogError(ctx, m.client.logger, attr.SlogOrganizationID(organizationID))
-	}
-	defer releaseFeatureLocks()
-
-	dbtx, err := lockConn.Begin(ctx)
-	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "begin remote session refresh transaction").LogError(ctx, m.client.logger, attr.SlogOrganizationID(organizationID))
-	}
-	defer o11y.NoLogDefer(func() error { return rollbackTransaction(ctx, dbtx.Rollback) })
-
-	if _, err := m.applyRemoteSessionAutoRefreshTx(ctx, dbtx, organizationID, enabled, actor); err != nil {
-		return err
-	}
-
-	if err := dbtx.Commit(ctx); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "commit remote session refresh change").LogError(ctx, m.client.logger, attr.SlogOrganizationID(organizationID))
-	}
-
-	m.StoreCommittedFeatureChange(ctx, organizationID, FeatureRemoteSessionAutoRefresh, enabled)
-	return nil
-}
-
-func (m *Mutator) applyRemoteSessionAutoRefreshTx(ctx context.Context, dbtx pgx.Tx, organizationID string, enabled bool, actor MutationActor) (bool, error) {
-	q := repo.New(dbtx)
-	setFeatureState := func(feature Feature, state bool) (bool, error) {
-		if state {
-			inserted, err := q.EnableFeature(ctx, repo.EnableFeatureParams{OrganizationID: organizationID, FeatureName: string(feature)})
-			if err != nil {
-				return false, fmt.Errorf("enable feature %q: %w", feature, err)
-			}
-			return inserted > 0, nil
-		}
-		_, err := q.DeleteFeature(ctx, repo.DeleteFeatureParams{OrganizationID: organizationID, FeatureName: string(feature)})
-		if errors.Is(err, pgx.ErrNoRows) {
-			return false, nil
-		}
-		if err != nil {
-			return false, fmt.Errorf("disable feature %q: %w", feature, err)
-		}
-		return true, nil
-	}
-
-	enforcedChanged, err := setFeatureState(FeatureRemoteSessionAutoRefreshEnforced, false)
-	if err != nil {
-		return false, oops.E(oops.CodeUnexpected, err, "clear remote session refresh enforcement").LogError(ctx, m.client.logger, attr.SlogOrganizationID(organizationID))
-	}
-	visibleChanged, err := setFeatureState(FeatureRemoteSessionAutoRefresh, enabled)
-	if err != nil {
-		return false, oops.E(oops.CodeUnexpected, err, "set remote session refresh visibility").LogError(ctx, m.client.logger, attr.SlogOrganizationID(organizationID))
-	}
-
-	changed := enforcedChanged || visibleChanged
-	if changed {
-		if err := m.logFeatureToggled(ctx, dbtx, organizationID, FeatureRemoteSessionAutoRefresh, enabled, actor); err != nil {
-			return false, err
-		}
-	}
-	return changed, nil
 }

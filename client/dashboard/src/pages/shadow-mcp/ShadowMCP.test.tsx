@@ -9,6 +9,12 @@ const state = vi.hoisted(() => ({
   hideDock: vi.fn(),
 }));
 
+const org = vi.hoisted(() => ({ slug: "acme" }));
+
+vi.mock("@/contexts/Auth", () => ({
+  useOrganization: () => ({ id: "org-1", slug: org.slug }),
+}));
+
 vi.mock("@/components/insights-context", () => ({
   useHideInsightsDock: state.hideDock,
 }));
@@ -59,6 +65,7 @@ beforeEach(() => {
 
 describe("ShadowMCP", () => {
   it("shows the MCP server inventory to org admins", () => {
+    org.slug = "acme";
     render(
       <MemoryRouter>
         <ShadowMCP />
@@ -68,6 +75,18 @@ describe("ShadowMCP", () => {
     expect(screen.getByRole("heading", { name: "Shadow MCP" })).toBeTruthy();
     expect(screen.getByText("MCP server inventory")).toBeTruthy();
     expect(state.scope).toBe("org:admin");
+  });
+
+  it("opens the inventory to the read-only demo with its demo read scope", () => {
+    org.slug = "acme-demo";
+    render(
+      <MemoryRouter>
+        <ShadowMCP />
+      </MemoryRouter>,
+    );
+
+    expect(state.scope).toBe("org:demo_admin_read");
+    org.slug = "acme";
   });
 
   it("states the policy above the inventory instead of a header toggle", () => {

@@ -19,14 +19,20 @@ type AuthorizeRequestBody struct {
 	CodeChallenge string `form:"code_challenge" json:"code_challenge" xml:"code_challenge"`
 	// PKCE challenge method. Only S256 is supported.
 	CodeChallengeMethod string `form:"code_challenge_method" json:"code_challenge_method" xml:"code_challenge_method"`
+	// Local loopback callback URL that receives the one-time code. Must use http
+	// or https on 127.0.0.1, ::1, or localhost with no credentials or fragment.
+	CallbackURL string `form:"callback_url" json:"callback_url" xml:"callback_url"`
+	// Optional organization ID the user confirmed. When set, must match the
+	// session's active organization.
+	OrganizationID *string `form:"organization_id,omitempty" json:"organization_id,omitempty" xml:"organization_id,omitempty"`
 	// Optional project slug. For agent_user keys it is the project the key is
 	// scoped to; for producer keys it is only reported back to the CLI as its
 	// default project. Defaults to the org's default (first) project when omitted.
 	ProjectSlug *string `form:"project_slug,omitempty" json:"project_slug,omitempty" xml:"project_slug,omitempty"`
 	// The kind of key redeem mints. agent_user (the default) is the device agent's
 	// per-user project-scoped key. producer is the organization-wide key the
-	// Speakeasy CLI uses, and requires org:admin, the same as creating one in the
-	// dashboard.
+	// Speakeasy CLI uses, and requires org:admin. hooks is the coding-agent hooks
+	// key, available to any member of the active organization.
 	KeyScope string `form:"key_scope" json:"key_scope" xml:"key_scope"`
 }
 
@@ -48,6 +54,8 @@ type AuthorizeResponseBody struct {
 	Code *string `form:"code,omitempty" json:"code,omitempty" xml:"code,omitempty"`
 	// Lifetime of the code in seconds.
 	ExpiresIn *int `form:"expires_in,omitempty" json:"expires_in,omitempty" xml:"expires_in,omitempty"`
+	// Validated loopback callback URL with the one-time code attached.
+	RedirectURL *string `form:"redirect_url,omitempty" json:"redirect_url,omitempty" xml:"redirect_url,omitempty"`
 }
 
 // RedeemResponseBody is the type of the "cliAuth" service "redeem" endpoint
@@ -60,6 +68,8 @@ type RedeemResponseBody struct {
 	UserEmail *string `form:"user_email,omitempty" json:"user_email,omitempty" xml:"user_email,omitempty"`
 	// Slug of the project the key is scoped to.
 	ProjectSlug *string `form:"project_slug,omitempty" json:"project_slug,omitempty" xml:"project_slug,omitempty"`
+	// Organization ID the key was minted for.
+	OrganizationID *string `form:"organization_id,omitempty" json:"organization_id,omitempty" xml:"organization_id,omitempty"`
 }
 
 // AuthorizeUnauthorizedResponseBody is the type of the "cliAuth" service
@@ -428,6 +438,8 @@ func NewAuthorizeRequestBody(p *cliauth.AuthorizePayload) *AuthorizeRequestBody 
 	body := &AuthorizeRequestBody{
 		CodeChallenge:       p.CodeChallenge,
 		CodeChallengeMethod: p.CodeChallengeMethod,
+		CallbackURL:         p.CallbackURL,
+		OrganizationID:      p.OrganizationID,
 		ProjectSlug:         p.ProjectSlug,
 		KeyScope:            p.KeyScope,
 	}
@@ -454,8 +466,9 @@ func NewRedeemRequestBody(p *cliauth.RedeemPayload) *RedeemRequestBody {
 // from a HTTP "OK" response.
 func NewAuthorizeResultOK(body *AuthorizeResponseBody) *cliauth.AuthorizeResult {
 	v := &cliauth.AuthorizeResult{
-		Code:      *body.Code,
-		ExpiresIn: *body.ExpiresIn,
+		Code:        *body.Code,
+		ExpiresIn:   *body.ExpiresIn,
+		RedirectURL: *body.RedirectURL,
 	}
 
 	return v
@@ -615,9 +628,10 @@ func NewAuthorizeGatewayError(body *AuthorizeGatewayErrorResponseBody) *goa.Serv
 // HTTP "OK" response.
 func NewRedeemResultOK(body *RedeemResponseBody) *cliauth.RedeemResult {
 	v := &cliauth.RedeemResult{
-		AccessToken: *body.AccessToken,
-		UserEmail:   *body.UserEmail,
-		ProjectSlug: *body.ProjectSlug,
+		AccessToken:    *body.AccessToken,
+		UserEmail:      *body.UserEmail,
+		ProjectSlug:    *body.ProjectSlug,
+		OrganizationID: body.OrganizationID,
 	}
 
 	return v
@@ -777,6 +791,9 @@ func ValidateAuthorizeResponseBody(body *AuthorizeResponseBody) (err error) {
 	}
 	if body.ExpiresIn == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("expires_in", "body"))
+	}
+	if body.RedirectURL == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("redirect_url", "body"))
 	}
 	return
 }

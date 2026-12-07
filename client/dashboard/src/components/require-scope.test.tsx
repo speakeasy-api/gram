@@ -3,9 +3,12 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
+import { TooltipProvider } from "@/components/ui/Tooltip";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const mutateAsync = vi.hoisted(() =>
@@ -37,12 +40,13 @@ vi.mock("@/components/page-header", () => {
   };
 });
 vi.mock("@/routes.tsx", () => ({ useRoutes: () => ({}) }));
+const rbac = vi.hoisted(() => ({ allowed: false }));
 vi.mock("@/hooks/useRBAC", () => ({
   useRBAC: () => ({
     isLoading: false,
-    hasScope: () => false,
-    hasAnyScope: () => false,
-    hasAllScopes: () => false,
+    hasScope: () => rbac.allowed,
+    hasAnyScope: () => rbac.allowed,
+    hasAllScopes: () => rbac.allowed,
   }),
 }));
 vi.mock("@/hooks/useScopeCatalogue", () => ({
@@ -126,6 +130,7 @@ import { RequestScopeAccess, RequireScope } from "./require-scope";
 
 afterEach(() => {
   cleanup();
+  rbac.allowed = false;
   accessRequests.on = false;
   accessRequests.catalogueLoaded = true;
   accessRequests.grantable = new Set();
@@ -179,6 +184,65 @@ describe("RequireScope page level", () => {
       }),
     ).toBeTruthy();
     expect(screen.getAllByTestId("page-header")).toHaveLength(1);
+  });
+});
+
+describe("RequireScope component level", () => {
+  it("opens its explanation from the gated control and hands focus back on close", async () => {
+    render(
+      <TooltipProvider>
+        <RequireScope
+          scope="org:admin"
+          level="component"
+          reason="You can't do this."
+        >
+          <button type="button">Manage</button>
+        </RequireScope>
+      </TooltipProvider>,
+    );
+    const control = screen.getByRole("button", { name: "Manage" });
+    fireEvent.click(control);
+    // The reason names the dialog for assistive technology.
+    const prompt = await screen.findByRole("dialog", {
+      name: "You can't do this.",
+    });
+
+    fireEvent.keyDown(prompt, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(control);
+  });
+
+  it("leaves focus on the control the viewer moved to when that closes the explanation", async () => {
+    render(
+      <TooltipProvider>
+        <RequireScope scope="org:admin" level="component">
+          <button type="button">Manage</button>
+        </RequireScope>
+        <input aria-label="Search" />
+      </TooltipProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Manage" }));
+    await screen.findByRole("dialog");
+
+    const input = screen.getByRole("textbox", { name: "Search" });
+    await userEvent.setup().click(input);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("stays disabled for a passing check when the caller says it is denied", async () => {
+    rbac.allowed = true;
+    render(
+      <TooltipProvider>
+        <RequireScope scope="org:admin" level="component" denied>
+          <button type="button">Manage</button>
+        </RequireScope>
+      </TooltipProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Manage" }));
+    const prompt = await screen.findByRole("dialog");
+    // Nothing is missing, so there is nothing to request.
+    expect(within(prompt).queryByRole("button")).toBeNull();
   });
 });
 

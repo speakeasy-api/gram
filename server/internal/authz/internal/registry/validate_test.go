@@ -41,10 +41,11 @@ func validTestType(kind Kind, permissions ...Permission) ResourceType {
 
 func validTestRegistry(types ...ResourceType) Registry {
 	return Registry{
-		Root:        RootPermission{Scope: Scope("root"), Agent: AgentUnsafe()},
-		Types:       types,
-		SystemRoles: nil,
-		Retired:     nil,
+		Root:          RootPermission{Scope: Scope("root"), Agent: AgentUnsafe()},
+		Types:         types,
+		SystemRoles:   nil,
+		APIKeyPresets: nil,
+		Retired:       nil,
 	}
 }
 
@@ -305,6 +306,15 @@ func TestRegistryValidate_RejectsBrokenModels(t *testing.T) {
 			}(),
 			want: `system role "admin" names "thing:read" twice`,
 		},
+		{
+			name: "API key preset names an unknown scope",
+			model: func() Registry {
+				r := validTestRegistry(validTestType("thing", validTestPermission("read")))
+				r.APIKeyPresets = map[string][]Scope{"reader": {"thing:write"}}
+				return r
+			}(),
+			want: `API key preset "reader" names unknown scope "thing:write"`,
+		},
 	}
 
 	for _, tc := range cases {
@@ -325,7 +335,7 @@ func TestRegistryValidate_RequiresSource(t *testing.T) {
 	read.Source = ""
 	err := validTestRegistry(validTestType("thing", read)).Validate()
 	require.Error(t, err)
-	require.Contains(t, err.Error(), `thing.read: Source must be GrantSourceRoles or GrantSourceRiskPolicy, got ""`)
+	require.Contains(t, err.Error(), `thing.read: Source must be GrantSourceRoles, GrantSourceRiskPolicy or GrantSourceDemo, got ""`)
 }
 
 func TestSafeSince_RejectsVersionsBelowOne(t *testing.T) {

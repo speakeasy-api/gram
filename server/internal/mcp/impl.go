@@ -28,6 +28,7 @@ import (
 	"goa.design/goa/v3/security"
 
 	"github.com/speakeasy-api/gram/server/internal/aivendors"
+	"github.com/speakeasy-api/gram/server/internal/aivendors/cimdcandidates"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcproute"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
@@ -103,6 +104,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/usersessions/assertion/privatekeyjwt"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/cimd"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/cimd/admission"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/dcr"
 	"github.com/speakeasy-api/gram/server/internal/wide"
 	"github.com/speakeasy-api/gram/tunnel/route"
 )
@@ -207,6 +209,11 @@ type Service struct {
 	// instrument (a denial performs no fetch, so it has no place under
 	// cimd.fetch.attempts).
 	cimdAdmissionMetrics *admission.Metrics
+	// cimdCandidates records open-mode clients no catalog document covers.
+	cimdCandidates *cimdcandidates.Recorder
+	// dcrMetrics counts dynamic client registration requests by outcome on
+	// the dcr.registrations instrument.
+	dcrMetrics *dcr.Metrics
 	// clientAssertionVerifier verifies private_key_jwt client assertions at
 	// the token and revocation endpoints. Nil without Redis, in which case
 	// assertion clients are refused rather than admitted unverified.
@@ -310,6 +317,10 @@ type Service struct {
 	validationMetrics *remotesessionmetrics.Validation
 	// validationLimiter paces verifies per consent challenge; nil without Redis.
 	validationLimiter *ratelimit.Limiter
+	// cimdFirstFetchLimiter paces CIMD fetches of unknown client_ids per caller address; nil without Redis.
+	cimdFirstFetchLimiter *ratelimit.Limiter
+	// registrationLimiter paces Dynamic Client Registration per caller address; nil without Redis.
+	registrationLimiter *ratelimit.Limiter
 
 	// localToolSources offer the tools Speakeasy answers itself on the
 	// servers it serves, such as the feedback tool; none offers no such tool.
@@ -437,11 +448,14 @@ func (m *mcpInputs) mcpConnectResourceID(toolsetID string) string {
 
 type mcpInputs struct {
 	// request is the caller's request, read only if a row is written.
-	request          *http.Request
-	projectID        uuid.UUID
-	organizationID   string
-	toolset          string
-	environment      string
+	request        *http.Request
+	projectID      uuid.UUID
+	organizationID string
+	toolset        string
+	environment    string
+	// environmentID is the environment admitted for a header selection, or
+	// uuid.Nil when environment holds only the toolset's default slug.
+	environmentID    uuid.UUID
 	mcpEnvVariables  map[string]string
 	oauthTokenInputs []oauthTokenInputs
 	authenticated    bool
@@ -672,7 +686,7 @@ func NewService(aiCatalog *aivendors.Store,
 		orgsRepo:                  organizations_repo.New(db),
 		deploymentsRepo:           deployments_repo.New(db),
 		auth:                      auth.New(logger, db, sessions, authzEngine),
-		env:                       env,
+		env:                       liveEnvironmentLoader{EnvironmentLoader: env, db: db},
 		serverURL:                 serverURL,
 		callbackOrigins:           remotesessions.CallbackOrigins{Outbound: nil, Registration: nil, OrganizationHosts: nil},
 		authenticationHostBaseURL: "",
@@ -688,6 +702,8 @@ func NewService(aiCatalog *aivendors.Store,
 		prepareMandatory:          nil,
 		cimdResolver:              cimd.NewResolver(guardianPolicy, meterProvider, logger),
 		cimdAdmissionMetrics:      admission.NewMetrics(meterProvider, logger),
+		cimdCandidates:            cimdcandidates.NewRecorder(db, meterProvider, logger),
+		dcrMetrics:                dcr.NewMetrics(meterProvider, logger),
 		clientAssertionVerifier:   newClientAssertionVerifier(redisClient, guardianPolicy, meterProvider, logger),
 		workloadGrant:             newWorkloadGrant(db, redisClient, guardianPolicy, meterProvider, logger),
 		idJAGValidator:            idJAGValidator,
@@ -776,6 +792,8 @@ func NewService(aiCatalog *aivendors.Store,
 		attemptEndings:         newAttemptEndings(),
 		validationMetrics:      remotesessionmetrics.NewValidation(logger, meterProvider),
 		validationLimiter:      newValidationLimiter(redisClient, meterProvider),
+		cimdFirstFetchLimiter:  newCIMDFirstFetchLimiter(redisClient, meterProvider),
+		registrationLimiter:    newRegistrationLimiter(redisClient, meterProvider),
 		localToolSources:       nil,
 		autoVerifications:      newAutoVerifications(),
 		remoteSessionRecheck:   newRemoteSessionRecheck(metaRuntimeConfig.withDefaults().RecheckInterval, redisClient, meterProvider),
@@ -1311,7 +1329,7 @@ func (s *Service) ServePublic(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		if metaServer != nil {
-			return s.serveResolvedMetaMCPEndpoint(w, r, logger, mcpEndpoint, metaServer, metaMembership{organization: false}, nil)
+			return s.serveResolvedMetaMCPEndpoint(w, r, logger, &metaGateway{kind: gatewayKindStored, metaServer: metaServer, endpoint: mcpEndpoint, resolved: nil})
 		}
 		return s.serveResolvedMCPEndpoint(w, r, logger, mcpEndpoint, mcpServer, resolved.FeedbackToolEnabled, mcpSlug, mcproute.MCP)
 	case mcpendpoints.IsAddressMiss(err), mcpendpoints.IsPolicyDenied(err):
@@ -1351,6 +1369,10 @@ type hostedServing struct {
 	// feedbackToolEnabled reports whether the server has its feedback tool
 	// switched on, read with its mcp_servers row.
 	feedbackToolEnabled bool
+
+	// environmentID is the environment bound directly on the fronting
+	// mcp_servers row, if any.
+	environmentID uuid.NullUUID
 }
 
 // serveToolsetResolved serves an MCP runtime request after the slug has
@@ -1475,6 +1497,7 @@ func (s *Service) serveToolsetResolved(w http.ResponseWriter, r *http.Request, t
 	}
 
 	var selectedEnvironment string
+	var selectedEnvironmentID uuid.UUID
 	ctx = withMandatoryAdmission(ctx)
 	authorizedCtx, authenticated, err := s.admitHostedRequest(ctx, r, toolset, cfg, connect)
 	if err != nil {
@@ -1505,9 +1528,15 @@ func (s *Service) serveToolsetResolved(w http.ResponseWriter, r *http.Request, t
 	}
 	tags := parseTagsFilter(r.URL.Query().Get("tags"))
 	if authenticated {
-		selectedEnvironment = conv.PtrValOr(conv.FromPGText[string](toolset.DefaultEnvironmentSlug), "")
+		defaultEnvironment := conv.PtrValOr(conv.FromPGText[string](toolset.DefaultEnvironmentSlug), "")
+		selectedEnvironment = defaultEnvironment
 		if passedEnv := r.Header.Get("Gram-Environment"); passedEnv != "" {
-			selectedEnvironment = conv.ToSlug(passedEnv)
+			resolvedEnvironment, err := s.resolveHeaderEnvironment(ctx, toolset, cfg, defaultEnvironment, passedEnv)
+			if err != nil {
+				return err
+			}
+			selectedEnvironment = resolvedEnvironment.slug
+			selectedEnvironmentID = resolvedEnvironment.id
 		}
 	}
 	tokenInputs, err = appendRemoteSessionTokenInputs(tokenInputs, extraUpstreamTokens)
@@ -1547,6 +1576,7 @@ func (s *Service) serveToolsetResolved(w http.ResponseWriter, r *http.Request, t
 		organizationID:           toolset.OrganizationID,
 		toolset:                  toolset.Slug,
 		environment:              selectedEnvironment,
+		environmentID:            selectedEnvironmentID,
 		mcpEnvVariables:          parseMcpEnvVariables(r, headerDisplayNames),
 		authenticated:            authenticated,
 		oauthTokenInputs:         tokenInputs,
@@ -1736,21 +1766,16 @@ func (s *Service) authorizeHostedRequest(ctx context.Context, r *http.Request, t
 			}
 		}
 
-		if err := requirePrincipalCredentialProject(ctx, toolset.ProjectID); err != nil {
+		if err := requireCredentialProject(ctx, toolset.ProjectID, "toolset"); err != nil {
 			return ctx, false, err
 		}
-		if authCtx, ok := contextvalues.GetAuthContext(ctx); ok && authCtx != nil && authCtx.APIKeyID != "" {
-			if authCtx.ProjectID != nil && *authCtx.ProjectID != toolset.ProjectID {
-				return ctx, false, oops.E(oops.CodeForbidden, nil, "api key project does not match toolset project")
-			}
-			if authCtx.ProjectID == nil {
-				// Organization-wide keys gain execution context only after project
-				// access is authorized. Copy the context so sibling calls cannot
-				// inherit this request's project binding.
-				projectAuth := *authCtx
-				projectAuth.ProjectID = &toolset.ProjectID
-				ctx = contextvalues.SetAuthContext(ctx, &projectAuth)
-			}
+		if authCtx, ok := contextvalues.GetAuthContext(ctx); ok && authCtx != nil && authCtx.APIKeyID != "" && authCtx.ProjectID == nil {
+			// Organization-wide keys gain execution context only after project
+			// access is authorized. Copy the context so sibling calls cannot
+			// inherit this request's project binding.
+			projectAuth := *authCtx
+			projectAuth.ProjectID = &toolset.ProjectID
+			ctx = contextvalues.SetAuthContext(ctx, &projectAuth)
 		}
 	}
 	return ctx, authenticated, nil
@@ -1863,7 +1888,7 @@ func (s *Service) checkToolsetSecurityOutcome(ctx context.Context, toolset *tool
 
 	// Load authenticated user's Speakeasy environment.
 	if payload.environment != "" && payload.authenticated {
-		storedEnvVars, err := s.env.Load(ctx, payload.projectID, toolconfig.Slug(payload.environment))
+		storedEnvVars, err := s.env.Load(ctx, payload.projectID, payload.environmentRef())
 		if err != nil && !errors.Is(err, toolconfig.ErrNotFound) {
 			s.logger.WarnContext(ctx, "failed to load user environment for security check", attr.SlogError(err))
 		}
@@ -2150,6 +2175,9 @@ func (s *Service) RequirePrivateIdentityAuth(ctx context.Context, w http.Respons
 			fmt.Sprintf(`Bearer resource_metadata="%s"`, wwwAuthResourceMetadataURL),
 		)
 	}
+	if errors.Is(err, auth.ErrIdleAPIKeyRevoked) {
+		return ctx, err
+	}
 
 	return ctx, oops.E(oops.CodeUnauthorized, nil, "expired or invalid access token")
 }
@@ -2212,6 +2240,13 @@ func (s *Service) authenticateToken(ctx context.Context, token string, oauthReso
 	if err == nil {
 		return s.stampAuthenticatedAPIKey(ctx)
 	}
+	// A key the idle key revocation job revoked fails every strategy; its
+	// denial, from either API key attempt, says why, so it is returned in
+	// place of the generic one.
+	var idleRevoked error
+	if errors.Is(err, auth.ErrIdleAPIKeyRevoked) {
+		idleRevoked = err
+	}
 
 	// Strategy 3: Try API key authentication (chat scope fallback)
 	sc = security.APIKeyScheme{
@@ -2223,6 +2258,9 @@ func (s *Service) authenticateToken(ctx context.Context, token string, oauthReso
 	if err == nil {
 		return s.stampAuthenticatedAPIKey(ctx)
 	}
+	if idleRevoked == nil && errors.Is(err, auth.ErrIdleAPIKeyRevoked) {
+		idleRevoked = err
+	}
 
 	// Strategy 4: Try Chat Sessions Token authentication
 	ctx, err = s.chatSessionsManager.Authorize(ctx, token)
@@ -2233,6 +2271,9 @@ func (s *Service) authenticateToken(ctx context.Context, token string, oauthReso
 	var authErr *oops.ShareableError
 	if errors.As(err, &authErr) && authErr.HTTPStatus(ctx) >= http.StatusInternalServerError {
 		return ctx, err
+	}
+	if idleRevoked != nil {
+		return ctx, idleRevoked
 	}
 
 	return ctx, oops.E(oops.CodeUnauthorized, errors.New("failed to authorize token using any strategy"), "failed to authorize").LogWarn(ctx, s.logger, attr.SlogToolsetID(oauthResourceID.String()))

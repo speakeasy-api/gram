@@ -3,7 +3,7 @@ import { InlineEmptyState } from "@/components/inline-empty-state";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { problemHeadline } from "./format";
+import { problemHeadline, type ServerNoun } from "./format";
 import { isUnavailable } from "./api";
 import type { ListSuspectedProblemsResponse, SuspectedProblem } from "./types";
 
@@ -48,6 +48,7 @@ export function SuspectedProblems({
   onOpen,
   rule,
   note,
+  serverNoun = "server",
 }: {
   query: Pick<
     UseQueryResult<ListSuspectedProblemsResponse>,
@@ -59,6 +60,7 @@ export function SuspectedProblems({
   rule?: string;
   /** Shown under the panel, only when it lists problems. */
   note?: ReactNode;
+  serverNoun?: ServerNoun;
 }): JSX.Element | null {
   const [expanded, setExpanded] = useState(false);
   // Cached results show at once; with none, nothing is reserved, so an empty result moves nothing.
@@ -122,7 +124,7 @@ export function SuspectedProblems({
                   <span className="text-muted-foreground block text-xs">
                     {problem.peopleOnServerCount !== undefined &&
                     problem.peopleOnServerCount < problem.peopleCount
-                      ? `${problem.peopleOnServerCount} on this server · ${problem.peopleCount} ${problem.scope.kind === "service" ? `on all servers that use ${problem.scope.name}` : "in all"}. `
+                      ? `${problem.peopleOnServerCount} on this ${serverNoun} · ${problem.peopleCount} ${problem.scope.kind === "service" ? `on all servers that use ${problem.scope.name}` : "in all"}. `
                       : ""}
                     {problem.fact}
                   </span>

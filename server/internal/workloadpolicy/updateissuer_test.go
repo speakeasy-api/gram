@@ -410,10 +410,12 @@ func TestUpdateIssuer_RefusesAWithdrawnIssuer(t *testing.T) {
 
 	original := registerDescribedAnthropic(t, ctx, ti)
 	_, err := ti.service.WithdrawIssuer(ctx, &gen.WithdrawIssuerPayload{
-		SessionToken:     nil,
-		ApikeyToken:      nil,
-		ProjectSlugInput: nil,
-		ID:               original.ID,
+		SessionToken:       nil,
+		ApikeyToken:        nil,
+		ProjectSlugInput:   nil,
+		ID:                 original.ID,
+		CheckExpectedRules: nil,
+		ExpectedRules:      nil,
 	})
 	require.NoError(t, err)
 

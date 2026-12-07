@@ -563,8 +563,13 @@ func (s *seeder) seedRiskChats(ctx context.Context) error {
 			UserID:         riskText(s.userID(owner.handle)),
 			ExternalUserID: riskText(s.email(owner.handle)),
 			Title:          riskText(chatTitles[i%len(chatTitles)] + " #" + strconv.Itoa(1000+i)),
-			CreatedAt:      ts(chatTS),
-			UpdatedAt:      ts(chatTS),
+			// Summary and SummaryGeneratedAt are set from the transcript once
+			// the messages below are built.
+			Summary:            noText,
+			SummaryGeneratedAt: noTS,
+			SummaryRedacted:    true,
+			CreatedAt:          ts(chatTS),
+			UpdatedAt:          ts(chatTS),
 		})
 
 		// Odd (Claude) chats use a fixed 8-message layout so ALL THREE
@@ -584,6 +589,9 @@ func (s *seeder) seedRiskChats(ctx context.Context) error {
 		hasFinding := f != nil
 		var flaggedMsg uuid.UUID
 		flagged := false
+		// What the transcript says, in order, for the chat's summary.
+		var asked, answered []int
+		toolCalls := 0
 
 		for m := 1; m <= nMsgs; m++ {
 			msgID := s.det(fmt.Sprintf("msg-%d-%d", i, m))
@@ -620,6 +628,7 @@ func (s *seeder) seedRiskChats(ctx context.Context) error {
 					row.ToolCallID = riskText(fmt.Sprintf("call_demo_%d_%d", i, k))
 				}
 				msgs = append(msgs, row)
+				toolCalls++
 				continue
 			}
 
@@ -633,8 +642,10 @@ func (s *seeder) seedRiskChats(ctx context.Context) error {
 				content = f.content
 			case oddUser || (!odd && m%2 == 1):
 				content = chatQuestions[(i+m)%len(chatQuestions)]
+				asked = append(asked, (i+m)%len(chatQuestions))
 			default:
 				content = chatAnswers[(i+m)%len(chatAnswers)]
+				answered = append(answered, (i+m)%len(chatAnswers))
 			}
 			// Ties odd-chat user turns to the ClickHouse api_request rows
 			// (exact per-turn cost matching in the detail sheet).
@@ -668,6 +679,11 @@ func (s *seeder) seedRiskChats(ctx context.Context) error {
 				flaggedMsg, flagged = msgID, true
 			}
 		}
+
+		// A summary is generated after the session ends, so it is dated a
+		// minute after the chat's last message.
+		chats[len(chats)-1].Summary = riskText(chatSummary(asked, answered, toolCalls))
+		chats[len(chats)-1].SummaryGeneratedAt = ts(chatTS.Add(time.Duration(nMsgs)*40*time.Second + time.Minute))
 
 		if !flagged {
 			continue
@@ -709,7 +725,6 @@ func (s *seeder) seedRiskChats(ctx context.Context) error {
 			Found:               true,
 			RuleID:              riskText(f.rule),
 			Description:         riskText(f.desc),
-			Match:               riskText(f.match),
 			StartPos:            pgtype.Int4{Int32: int32(start), Valid: true},                                   //nolint:gosec // short fixed strings
 			EndPos:              pgtype.Int4{Int32: int32(start + utf8.RuneCountInString(f.match)), Valid: true}, //nolint:gosec // short fixed strings
 			Confidence:          pgtype.Float8{Float64: f.conf, Valid: true},
@@ -732,4 +747,52 @@ func (s *seeder) seedRiskChats(ctx context.Context) error {
 		return fmt.Errorf("insert demo risk results: %w", err)
 	}
 	return nil
+}
+
+// chatSummary describes a generated chat from the questions and answers its
+// transcript actually holds (indexes into chatQuestions and chatAnswers), so
+// the stored summary never claims something the messages do not show. A
+// repeated question or answer is described once.
+func chatSummary(asked, answered []int, toolCalls int) string {
+	asked, answered = firstOccurrences(asked), firstOccurrences(answered)
+	var b strings.Builder
+	if len(asked) > 0 {
+		b.WriteString("The user ")
+		for k, q := range asked {
+			if k > 0 {
+				b.WriteString(", then ")
+			}
+			b.WriteString(chatQuestionGists[q])
+		}
+		b.WriteString(".")
+	}
+	switch toolCalls {
+	case 0:
+	case 1:
+		b.WriteString(" The agent made one tool call.")
+	default:
+		b.WriteString(" The agent made " + strconv.Itoa(toolCalls) + " tool calls.")
+	}
+	for k, a := range answered {
+		if k == 0 {
+			b.WriteString(" The agent ")
+		} else {
+			b.WriteString(" It then ")
+		}
+		b.WriteString(chatAnswerGists[a] + ".")
+	}
+	return strings.TrimSpace(b.String())
+}
+
+// firstOccurrences returns xs without later repeats, in order.
+func firstOccurrences(xs []int) []int {
+	seen := map[int]bool{}
+	out := make([]int, 0, len(xs))
+	for _, x := range xs {
+		if !seen[x] {
+			seen[x] = true
+			out = append(out, x)
+		}
+	}
+	return out
 }

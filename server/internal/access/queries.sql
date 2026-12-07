@@ -2214,7 +2214,10 @@ WHERE aab.organization_id = @organization_id
 -- Marks the requester's pending request for this access expired once its
 -- window has passed, so a new request for the same access can be stored.
 UPDATE access_requests
-SET status = 'expired', updated_at = clock_timestamp()
+SET
+  status = 'expired',
+  resource_name = sqlc.narg(resource_name),
+  updated_at = clock_timestamp()
 WHERE organization_id = @organization_id
   AND requester_user_id = @requester_user_id
   AND scope = @scope
@@ -2283,10 +2286,11 @@ ORDER BY access_requests.created_at DESC, access_requests.id DESC
 LIMIT @max_rows;
 
 -- name: DecideAccessRequest :one
--- Records a decision on a pending request.
+-- Records a decision on a pending request and persists its verified label.
 UPDATE access_requests
 SET
   status = @status,
+  resource_name = sqlc.narg(resource_name),
   decided_by_user_id = @decided_by_user_id,
   decided_via = @decided_via,
   decided_at = clock_timestamp(),
@@ -2301,7 +2305,10 @@ RETURNING *;
 
 -- name: WithdrawAccessRequest :one
 UPDATE access_requests
-SET status = 'withdrawn', updated_at = clock_timestamp()
+SET
+  status = 'withdrawn',
+  resource_name = sqlc.narg(resource_name),
+  updated_at = clock_timestamp()
 WHERE organization_id = @organization_id
   AND id = @id
   AND requester_user_id = @requester_user_id
@@ -2369,3 +2376,322 @@ WHERE m.provider = 'slack'
   AND m.deleted IS FALSE
 ORDER BY m.created_at, m.id
 LIMIT 1;
+
+-- name: FindAccessRequestProjectNames :many
+-- Resolves display names of live projects in the organization.
+SELECT
+  id::text AS id,
+  name::text AS name,
+  TRUE AS is_project
+FROM projects
+WHERE organization_id = @organization_id
+  AND id = ANY(sqlc.arg(resource_ids)::uuid[])
+  AND deleted IS FALSE;
+
+-- name: FindAccessRequestMCPServerNames :many
+-- Resolves display names and read-permission metadata for concrete MCP
+-- resources (server, toolset, gateway) inside the organization for scopes that
+-- check endpoint admission (such as mcp:connect). Bare project IDs are
+-- excluded. A server is named by its own name, then its slug, then its id, the
+-- label members see for it when they connect, never by a backing toolset or
+-- upstream server.
+SELECT DISTINCT ON (id)
+  id::text AS id,
+  grant_id::text AS grant_id,
+  name::text AS name,
+  project_id::text AS project_id,
+  is_gateway::boolean AS is_gateway,
+  FALSE AS is_project
+FROM (
+  SELECT
+    ms.id::text AS id,
+    COALESCE(ms.toolset_id, ms.id)::text AS grant_id,
+    COALESCE(NULLIF(ms.name, ''), NULLIF(ms.slug, ''), ms.id::text)::text AS name,
+    ms.project_id::text AS project_id,
+    FALSE AS is_gateway,
+    0 AS source_rank
+  FROM mcp_servers ms
+  JOIN projects p ON p.id = ms.project_id
+  WHERE p.organization_id = @organization_id
+    AND ms.id = ANY(sqlc.arg(resource_ids)::uuid[])
+    AND ms.deleted IS FALSE
+    AND p.deleted IS FALSE
+  UNION ALL
+  SELECT
+    t.id::text AS id,
+    t.id::text AS grant_id,
+    t.name::text AS name,
+    t.project_id::text AS project_id,
+    FALSE AS is_gateway,
+    1 AS source_rank
+  FROM toolsets t
+  JOIN projects p ON p.id = t.project_id
+  WHERE p.organization_id = @organization_id
+    AND t.id = ANY(sqlc.arg(resource_ids)::uuid[])
+    AND t.deleted IS FALSE
+    AND p.deleted IS FALSE
+  UNION ALL
+  SELECT
+    mms.id::text AS id,
+    mms.id::text AS grant_id,
+    mms.name::text AS name,
+    mms.project_id::text AS project_id,
+    TRUE AS is_gateway,
+    2 AS source_rank
+  FROM meta_mcp_servers mms
+  JOIN projects p ON p.id = mms.project_id
+  WHERE p.organization_id = @organization_id
+    AND mms.id = ANY(sqlc.arg(resource_ids)::uuid[])
+    AND mms.deleted IS FALSE
+    AND p.deleted IS FALSE
+) AS found
+ORDER BY id, source_rank;
+
+-- name: FindAccessRequestMCPResourceNames :many
+-- Resolves display names, canonical management grant IDs, and read-permission
+-- metadata for MCP resources (server, toolset, gateway) or project collections
+-- inside the organization. Toolset-backed MCP servers resolve canonical_id to
+-- their backing toolset ID to match MCP management authorization.
+SELECT DISTINCT ON (id)
+  id::text AS id,
+  canonical_id::text AS canonical_id,
+  name::text AS name,
+  project_id::text AS project_id,
+  is_gateway::boolean AS is_gateway,
+  is_project::boolean AS is_project
+FROM (
+  SELECT
+    ms.id::text AS id,
+    COALESCE(ms.toolset_id, ms.id)::text AS canonical_id,
+    COALESCE(
+      ms.name,
+      t.name,
+      rms.name,
+      tms.name,
+      ums.name,
+      ms.slug,
+      rms.slug,
+      ums.slug,
+      ms.id::text
+    )::text AS name,
+    ms.project_id::text AS project_id,
+    FALSE AS is_gateway,
+    FALSE AS is_project,
+    0 AS source_rank
+  FROM mcp_servers ms
+  JOIN projects p ON p.id = ms.project_id
+  LEFT JOIN toolsets t ON t.id = ms.toolset_id AND t.project_id = ms.project_id AND t.deleted IS FALSE
+  LEFT JOIN remote_mcp_servers rms ON rms.id = ms.remote_mcp_server_id AND rms.project_id = ms.project_id AND rms.deleted IS FALSE
+  LEFT JOIN tunneled_mcp_servers tms ON tms.id = ms.tunneled_mcp_server_id AND tms.project_id = ms.project_id AND tms.deleted IS FALSE
+  LEFT JOIN unproxied_mcp_servers ums ON ums.id = ms.unproxied_mcp_server_id AND ums.project_id = ms.project_id AND ums.deleted IS FALSE
+  WHERE p.organization_id = @organization_id
+    AND ms.id = ANY(sqlc.arg(resource_ids)::uuid[])
+    AND ms.deleted IS FALSE
+    AND p.deleted IS FALSE
+  UNION ALL
+  SELECT
+    t.id::text AS id,
+    t.id::text AS canonical_id,
+    t.name::text AS name,
+    t.project_id::text AS project_id,
+    FALSE AS is_gateway,
+    FALSE AS is_project,
+    1 AS source_rank
+  FROM toolsets t
+  JOIN projects p ON p.id = t.project_id
+  WHERE p.organization_id = @organization_id
+    AND t.id = ANY(sqlc.arg(resource_ids)::uuid[])
+    AND t.deleted IS FALSE
+    AND p.deleted IS FALSE
+  UNION ALL
+  SELECT
+    mms.id::text AS id,
+    mms.id::text AS canonical_id,
+    mms.name::text AS name,
+    mms.project_id::text AS project_id,
+    TRUE AS is_gateway,
+    FALSE AS is_project,
+    2 AS source_rank
+  FROM meta_mcp_servers mms
+  JOIN projects p ON p.id = mms.project_id
+  WHERE p.organization_id = @organization_id
+    AND mms.id = ANY(sqlc.arg(resource_ids)::uuid[])
+    AND mms.deleted IS FALSE
+    AND p.deleted IS FALSE
+  UNION ALL
+  SELECT
+    p.id::text AS id,
+    p.id::text AS canonical_id,
+    p.name::text AS name,
+    p.id::text AS project_id,
+    FALSE AS is_gateway,
+    TRUE AS is_project,
+    3 AS source_rank
+  FROM projects p
+  WHERE p.organization_id = @organization_id
+    AND p.id = ANY(sqlc.arg(resource_ids)::uuid[])
+    AND p.deleted IS FALSE
+) AS found
+ORDER BY id, source_rank;
+
+-- name: FindAccessRequestEnvironmentNames :many
+-- Resolves display names of environments or project collections inside the
+-- organization, together with their owning project ID for read-permission
+-- checks.
+SELECT DISTINCT ON (id)
+  id::text AS id,
+  name::text AS name,
+  project_id::text AS project_id,
+  is_project::boolean AS is_project
+FROM (
+  SELECT
+    e.id::text AS id,
+    e.name::text AS name,
+    e.project_id::text AS project_id,
+    FALSE AS is_project,
+    0 AS source_rank
+  FROM environments e
+  JOIN projects p ON p.id = e.project_id
+  WHERE p.organization_id = @organization_id
+    AND e.organization_id = @organization_id
+    AND e.id = ANY(sqlc.arg(resource_ids)::uuid[])
+    AND e.deleted IS FALSE
+    AND p.deleted IS FALSE
+  UNION ALL
+  SELECT
+    p.id::text AS id,
+    p.name::text AS name,
+    p.id::text AS project_id,
+    TRUE AS is_project,
+    1 AS source_rank
+  FROM projects p
+  WHERE p.organization_id = @organization_id
+    AND p.id = ANY(sqlc.arg(resource_ids)::uuid[])
+    AND p.deleted IS FALSE
+) AS found
+ORDER BY id, source_rank;
+
+-- name: FindAccessRequestSkillNames :many
+-- Resolves display names of active skills or project collections inside the
+-- organization, together with their owning project ID for read-permission
+-- checks.
+SELECT DISTINCT ON (id)
+  id::text AS id,
+  name::text AS name,
+  project_id::text AS project_id,
+  is_project::boolean AS is_project
+FROM (
+  SELECT
+    s.id::text AS id,
+    COALESCE(NULLIF(s.display_name, ''), s.name)::text AS name,
+    s.project_id::text AS project_id,
+    FALSE AS is_project,
+    0 AS source_rank
+  FROM skills s
+  JOIN projects p ON p.id = s.project_id
+  WHERE p.organization_id = @organization_id
+    AND s.id = ANY(sqlc.arg(resource_ids)::uuid[])
+    AND s.archived_at IS NULL
+    AND p.deleted IS FALSE
+  UNION ALL
+  SELECT
+    p.id::text AS id,
+    p.name::text AS name,
+    p.id::text AS project_id,
+    TRUE AS is_project,
+    1 AS source_rank
+  FROM projects p
+  WHERE p.organization_id = @organization_id
+    AND p.id = ANY(sqlc.arg(resource_ids)::uuid[])
+    AND p.deleted IS FALSE
+) AS found
+ORDER BY id, source_rank;
+
+-- name: FindAccessRequestAssistantNames :many
+-- Resolves display names of assistants or project collections inside the
+-- organization, together with their owning project ID for read-permission
+-- checks.
+SELECT DISTINCT ON (id)
+  id::text AS id,
+  name::text AS name,
+  project_id::text AS project_id,
+  is_project::boolean AS is_project
+FROM (
+  SELECT
+    a.id::text AS id,
+    a.name::text AS name,
+    a.project_id::text AS project_id,
+    FALSE AS is_project,
+    0 AS source_rank
+  FROM assistants a
+  JOIN projects p ON p.id = a.project_id
+  WHERE p.organization_id = @organization_id
+    AND a.organization_id = @organization_id
+    AND a.id = ANY(sqlc.arg(resource_ids)::uuid[])
+    AND a.deleted IS FALSE
+    AND p.deleted IS FALSE
+  UNION ALL
+  SELECT
+    p.id::text AS id,
+    p.name::text AS name,
+    p.id::text AS project_id,
+    TRUE AS is_project,
+    1 AS source_rank
+  FROM projects p
+  WHERE p.organization_id = @organization_id
+    AND p.id = ANY(sqlc.arg(resource_ids)::uuid[])
+    AND p.deleted IS FALSE
+) AS found
+ORDER BY id, source_rank;
+
+-- name: FindAccessRequestChatNames :many
+-- Checks that chat sessions or project collections exist inside the
+-- organization and returns non-sensitive labels. Concrete chat sessions return
+-- their session ID rather than their title.
+SELECT DISTINCT ON (id)
+  id::text AS id,
+  name::text AS name,
+  is_project::boolean AS is_project
+FROM (
+  SELECT
+    c.id::text AS id,
+    c.id::text AS name,
+    FALSE AS is_project,
+    0 AS source_rank
+  FROM chats c
+  JOIN projects p ON p.id = c.project_id
+  WHERE p.organization_id = @organization_id
+    AND c.organization_id = @organization_id
+    AND c.id = ANY(sqlc.arg(resource_ids)::uuid[])
+    AND c.deleted IS FALSE
+    AND p.deleted IS FALSE
+  UNION ALL
+  SELECT
+    p.id::text AS id,
+    p.name::text AS name,
+    TRUE AS is_project,
+    1 AS source_rank
+  FROM projects p
+  WHERE p.organization_id = @organization_id
+    AND p.id = ANY(sqlc.arg(resource_ids)::uuid[])
+    AND p.deleted IS FALSE
+) AS found
+ORDER BY id, source_rank;
+
+-- name: FindAccessRequestAgentNames :many
+-- Checks that live agents exist inside the organization and returns their
+-- agent ID as a non-sensitive label. When an agent is bound to a project, that
+-- project must also be live and in the same organization.
+SELECT
+  a.id::text AS id,
+  a.id::text AS name,
+  FALSE AS is_project
+FROM agents a
+LEFT JOIN projects p
+  ON p.id = a.project_id
+  AND p.organization_id = @organization_id
+  AND p.deleted IS FALSE
+WHERE a.organization_id = @organization_id
+  AND a.id = ANY(sqlc.arg(resource_ids)::uuid[])
+  AND a.deleted IS FALSE
+  AND (a.project_id IS NULL OR p.id IS NOT NULL);

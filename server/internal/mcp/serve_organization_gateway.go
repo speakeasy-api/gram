@@ -72,15 +72,6 @@ func (e *ResolvedMcpEndpoint) IsOrganizationWideGateway() bool {
 	return e.IsOrganizationGateway() && e.ProjectID == uuid.Nil
 }
 
-// organizationGateway is a resolved organization gateway: the synthetic rows
-// the meta runtime is shaped around, and the issuer-gate endpoint built from
-// them.
-type organizationGateway struct {
-	metaServer *metamcprepo.MetaMcpServer
-	endpoint   *mcpendpointsrepo.McpEndpoint
-	resolved   *ResolvedMcpEndpoint
-}
-
 // ServeOrganizationGateway terminates MCP for organization and project gateways.
 func (s *Service) ServeOrganizationGateway(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
@@ -95,8 +86,7 @@ func (s *Service) ServeOrganizationGateway(w http.ResponseWriter, r *http.Reques
 		attr.SlogMetaMcpServerID(gateway.metaServer.ID.String()),
 	)
 
-	membership := metaMembership{organization: true}
-	if err := s.serveResolvedMetaMCPEndpoint(w, r, logger, gateway.endpoint, gateway.metaServer, membership, gateway.resolved); err != nil {
+	if err := s.serveResolvedMetaMCPEndpoint(w, r, logger, gateway); err != nil {
 		return fmt.Errorf("serve organization gateway: %w", err)
 	}
 	return nil
@@ -108,20 +98,34 @@ const shadowedEndpointSlug = "gateway"
 
 // shadowedEndpointHandler serves a request at /mcp/gateway/{name} for one of
 // an endpoint's own routes one segment below its slug. It is the endpoint's
-// own route when an endpoint whose slug is "gateway" resolves on this host,
-// and otherwise the organization gateway route of the organization named
-// name. Each answers with its own error shape.
-func (s *Service) shadowedEndpointHandler(name string, endpointRoute, gatewayRoute http.Handler) http.HandlerFunc {
+// own route when the route's selectsEndpoint matches the request or an
+// endpoint whose slug is "gateway" resolves on this host, and otherwise the
+// organization gateway route of the organization named name. Each answers
+// with its own error shape.
+func (s *Service) shadowedEndpointHandler(route shadowedEndpointRoute, gatewayRoute http.Handler) http.HandlerFunc {
+	name, endpointRoute := route.name, route.handler
 	return func(w http.ResponseWriter, r *http.Request) {
 		rctx := chi.RouteContext(r.Context())
 		if rctx == nil {
 			rctx = chi.NewRouteContext()
 			r = r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, rctx))
 		}
-		if _, err := s.LoadResolvedMcpEndpointBySlug(r.Context(), s.logger, shadowedEndpointSlug, mcproute.MCP); err == nil {
+		if route.selectsEndpoint != nil && route.selectsEndpoint(r) {
 			rctx.URLParams.Add("mcpSlug", shadowedEndpointSlug)
 			endpointRoute.ServeHTTP(w, r)
 			return
+		}
+		_, err := s.LoadResolvedMcpEndpointBySlug(r.Context(), s.logger, shadowedEndpointSlug, mcproute.MCP)
+		if err == nil {
+			rctx.URLParams.Add("mcpSlug", shadowedEndpointSlug)
+			endpointRoute.ServeHTTP(w, r)
+			return
+		}
+		// The organization gateway route this falls back to records no
+		// registration, so a lookup that failed rather than missed is counted
+		// here. A miss is not counted.
+		if isRegistrationRoute(r.Method, "/"+name) {
+			s.recordRegistrationResolutionFailure(r.Context(), err, "")
 		}
 		rctx.URLParams.Add("mcpSlug", name)
 		gatewayRoute.ServeHTTP(w, r)
@@ -186,16 +190,19 @@ func (s *Service) organizationGatewayOAuthRoutes() []organizationGatewayOAuthRou
 type shadowedEndpointRoute struct {
 	name    string
 	handler http.Handler
+	// selectsEndpoint, when set, reports whether the request names the
+	// endpoint outright, so it skips the lookup on this host.
+	selectsEndpoint func(*http.Request) bool
 }
 
 // shadowedEndpointPostRoutes are shadowed by POST at the organization
 // gateway's URL, on the public listener and the authentication host.
 func (s *Service) shadowedEndpointPostRoutes() []shadowedEndpointRoute {
 	return []shadowedEndpointRoute{
-		{"register", oauthRouteHandler(s.logger, http.MethodPost, "/register", s.HandleRegister)},
-		{"token", oauthRouteHandler(s.logger, http.MethodPost, "/token", s.HandleToken)},
-		{"revoke", oauthRouteHandler(s.logger, http.MethodPost, "/revoke", s.HandleRevoke)},
-		{"connect", oauthRouteHandler(s.logger, http.MethodPost, "/connect", s.HandleConsent)},
+		{"register", oauthRouteHandler(s.logger, http.MethodPost, "/register", s.HandleRegister), nil},
+		{"token", oauthRouteHandler(s.logger, http.MethodPost, "/token", s.HandleToken), nil},
+		{"revoke", oauthRouteHandler(s.logger, http.MethodPost, "/revoke", s.HandleRevoke), nil},
+		{"connect", oauthRouteHandler(s.logger, http.MethodPost, "/connect", s.HandleConsent), nil},
 	}
 }
 
@@ -204,12 +211,21 @@ func (s *Service) shadowedEndpointPostRoutes() []shadowedEndpointRoute {
 // Attach mounts it with.
 func (s *Service) shadowedEndpointGetRoutes(metadataService *mcpmetadata.Service) []shadowedEndpointRoute {
 	return []shadowedEndpointRoute{
-		{"install", oops.ErrHandle(s.logger, metadataService.ServeInstallPage)},
-		{"authorize", oops.BrowserErrHandle(s.logger, s.HandleAuthorize)},
-		{"idp_callback", oops.BrowserErrHandle(s.logger, s.HandleIDPCallback)},
-		{"connect", oops.BrowserErrHandle(s.logger, s.HandleConsent)},
-		{"remote_login_callback", oops.BrowserErrHandle(s.logger, s.HandleRemoteLoginCallback)},
+		{"install", oops.ErrHandle(s.logger, metadataService.ServeInstallPage), installSelectsNamespace},
+		{"authorize", oops.BrowserErrHandle(s.logger, s.HandleAuthorize), nil},
+		{"idp_callback", oops.BrowserErrHandle(s.logger, s.HandleIDPCallback), nil},
+		{"connect", oops.BrowserErrHandle(s.logger, s.HandleConsent), nil},
+		{"remote_login_callback", oops.BrowserErrHandle(s.logger, s.HandleRemoteLoginCallback), nil},
 	}
+}
+
+// installSelectsNamespace reports whether an install page request belongs to
+// the install page: it names a namespace other than this host's, which the
+// page resolves within the signed-in organization, or it arrived on a custom
+// domain, where no organization gateway is served.
+func installSelectsNamespace(r *http.Request) bool {
+	query := r.URL.Query()
+	return query.Get("network") == "private" || query.Get("domain") != "" || customdomains.FromContext(r.Context()) != nil
 }
 
 // attachOrganizationGateway mounts the organization gateway and the OAuth
@@ -223,13 +239,13 @@ func attachOrganizationGateway(mux goahttp.Muxer, service *Service, metadataServ
 	o11y.AttachHandler(mux, http.MethodPost, OrganizationGatewayRoute, gatewayPost.ServeHTTP)
 	o11y.AttachHandler(mux, http.MethodGet, OrganizationGatewayRoute, gatewayGet.ServeHTTP)
 	for _, route := range service.shadowedEndpointPostRoutes() {
-		o11y.AttachHandler(mux, http.MethodPost, "/"+mcproute.OrganizationGateway.String()+"/"+route.name, service.shadowedEndpointHandler(route.name, route.handler, gatewayPost))
+		o11y.AttachHandler(mux, http.MethodPost, "/"+mcproute.OrganizationGateway.String()+"/"+route.name, service.shadowedEndpointHandler(route, gatewayPost))
 	}
 	for _, route := range service.shadowedEndpointGetRoutes(metadataService) {
-		o11y.AttachHandler(mux, http.MethodGet, "/"+mcproute.OrganizationGateway.String()+"/"+route.name, service.shadowedEndpointHandler(route.name, route.handler, gatewayGet))
+		o11y.AttachHandler(mux, http.MethodGet, "/"+mcproute.OrganizationGateway.String()+"/"+route.name, service.shadowedEndpointHandler(route, gatewayGet))
 	}
 	for _, route := range service.organizationGatewayOAuthRoutes() {
-		o11y.AttachHandler(mux, route.method, route.path, oauthRouteHandler(service.logger, route.method, route.path, service.withOrganizationGateway(route.serve, isOAuthTokenRoute(route.method, route.path))).ServeHTTP)
+		o11y.AttachHandler(mux, route.method, route.path, oauthRouteHandler(service.logger, route.method, route.path, service.withOrganizationGateway(route.serve, isOAuthTokenRoute(route.method, route.path), isRegistrationRoute(route.method, route.path))).ServeHTTP)
 	}
 }
 
@@ -240,21 +256,26 @@ func attachOrganizationGateway(mux goahttp.Muxer, service *Service, metadataServ
 func attachOrganizationGatewayAuthenticationHost(host *AuthenticationHost, service *Service) {
 	gatewayPost := oops.MCPErrHandle(service.logger, service.ServeOrganizationGateway)
 	for _, route := range service.shadowedEndpointPostRoutes() {
-		host.Handle(http.MethodPost, "/"+mcproute.OrganizationGateway.String()+"/"+route.name, service.shadowedEndpointHandler(route.name, route.handler, gatewayPost))
+		host.Handle(http.MethodPost, "/"+mcproute.OrganizationGateway.String()+"/"+route.name, service.shadowedEndpointHandler(route, gatewayPost))
 	}
 	for _, route := range service.organizationGatewayOAuthRoutes() {
 		if route.onAuthenticationHost {
-			host.Handle(route.method, route.path, oauthRouteHandler(service.logger, route.method, route.path, service.withOrganizationGateway(route.serve, isOAuthTokenRoute(route.method, route.path))).ServeHTTP)
+			host.Handle(route.method, route.path, oauthRouteHandler(service.logger, route.method, route.path, service.withOrganizationGateway(route.serve, isOAuthTokenRoute(route.method, route.path), isRegistrationRoute(route.method, route.path))).ServeHTTP)
 		}
 	}
 }
 
 // withOrganizationGateway adapts an endpoint handler to a route addressed by
-// organization slug.
-func (s *Service) withOrganizationGateway(serve func(http.ResponseWriter, *http.Request, *ResolvedMcpEndpoint) error, tokenEndpoint bool) func(http.ResponseWriter, *http.Request) error {
+// organization slug. On the registration route, a gateway lookup that fails is
+// counted on dcr.registrations, since the request never reaches the handler
+// that counts it.
+func (s *Service) withOrganizationGateway(serve func(http.ResponseWriter, *http.Request, *ResolvedMcpEndpoint) error, tokenEndpoint, registrationEndpoint bool) func(http.ResponseWriter, *http.Request) error {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		gateway, err := s.loadOrganizationGateway(r.Context(), organizationGatewayRequestSlug(r))
 		if err != nil {
+			if registrationEndpoint {
+				s.recordRegistrationResolutionFailure(r.Context(), err, "")
+			}
 			if tokenEndpoint {
 				return tokenEndpointResolutionError(err)
 			}
@@ -275,13 +296,14 @@ func organizationGatewayRequestSlug(r *http.Request) string {
 }
 
 // loadOrganizationGateway resolves an organization slug, optionally followed by
-// /projects/{projectSlug}, to its derived gateway.
+// /projects/{projectSlug}, to its derived gateway: the synthetic rows the meta
+// runtime is shaped around, and the issuer-gate endpoint built from them.
 // Every way the gateway can be unavailable reads as not found: an unknown
 // organization, a request on a custom domain, and an organization
 // orggateway.Availability serves none, including one whose custom domain
 // locks its servers to an allowlist. Answering anything else would tell an
 // anonymous caller which organizations exist.
-func (s *Service) loadOrganizationGateway(ctx context.Context, gatewaySlug string) (*organizationGateway, error) {
+func (s *Service) loadOrganizationGateway(ctx context.Context, gatewaySlug string) (*metaGateway, error) {
 	organizationSlug, projectSlug, scoped := strings.Cut(gatewaySlug, "/projects/")
 	if strings.Contains(organizationSlug, "/") || (scoped && (projectSlug == "" || strings.Contains(projectSlug, "/"))) {
 		return nil, oops.C(oops.CodeNotFound)
@@ -333,7 +355,7 @@ func (s *Service) loadOrganizationGateway(ctx context.Context, gatewaySlug strin
 		return nil, err
 	}
 
-	return &organizationGateway{metaServer: metaServer, endpoint: endpoint, resolved: resolved}, nil
+	return &metaGateway{kind: resolved.gatewayKind(), metaServer: metaServer, endpoint: endpoint, resolved: resolved}, nil
 }
 
 // organizationGatewayRows builds the synthetic rows an organization's gateway

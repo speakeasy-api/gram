@@ -3,6 +3,7 @@ package organizations_test
 import (
 	"context"
 	"log"
+	"log/slog"
 	"net/url"
 	"os"
 	"sync"
@@ -318,7 +319,7 @@ func newTestOrganizationsServiceWithOptions(t *testing.T, featureStub orgFeature
 	if useRealFeatures {
 		featureChecker = features
 	}
-	svc := organizations.NewService(logger, tracerProvider, conn, sessionManager, orgs, invite, featureChecker, nil, authzEngine, nil, trialNotifier, trialBundleSeeder, posthog, nil, "http://localhost:5173", testOrgHosts(t), auditLogger, svixClient)
+	svc := organizations.NewService(logger, tracerProvider, conn, cache.NewRedisCacheAdapter(redisClient), sessionManager, orgs, invite, featureChecker, nil, authzEngine, nil, trialNotifier, trialBundleSeeder, posthog, nil, "http://localhost:5173", testOrgHosts(t), auditLogger, svixClient)
 
 	return ctx, &testInstance{
 		service:        svc,
@@ -342,9 +343,24 @@ func newTestOrganizationsServiceWithEmail(t *testing.T) (context.Context, *testI
 func newTestOrganizationsServiceWithEmailEnabled(t *testing.T, emailEnabled bool) (context.Context, *testInstance) {
 	t.Helper()
 
+	logger := testenv.NewLogger(t)
+	loopsMock := newMockLoopsClient(t)
+	emailService := email.NewService(logger, loopsMock, email.NewTemplateIDs(map[string]string{
+		"team_invite":                 "team-invite-test-id",
+		"setup_task_assignment":       "setup-task-assignment-test-id",
+		"enterprise_admin_onboarding": "enterprise-admin-onboarding-test-id",
+	}), emailEnabled)
+
+	ctx, ti := newTestOrganizationsServiceWithEmailSender(t, logger, emailService)
+	ti.loops = loopsMock
+	return ctx, ti
+}
+
+func newTestOrganizationsServiceWithEmailSender(t *testing.T, logger *slog.Logger, emailService organizations.EmailSender) (context.Context, *testInstance) {
+	t.Helper()
+
 	ctx := t.Context()
 
-	logger := testenv.NewLogger(t)
 	tracerProvider := testenv.NewTracerProvider(t)
 	conn, err := infra.CloneTestDatabase(t, "testdb")
 	require.NoError(t, err)
@@ -367,7 +383,6 @@ func newTestOrganizationsServiceWithEmailEnabled(t *testing.T, emailEnabled bool
 	require.NoError(t, err)
 
 	orgs := newMockOrganizationProvider(t)
-	loopsMock := newMockLoopsClient(t)
 
 	authzEngine := authz.NewEngine(logger, conn, authztest.ChallengeLoggingAlwaysDisabled, thirdpartyworkos.NewStubClient())
 
@@ -378,18 +393,13 @@ func newTestOrganizationsServiceWithEmailEnabled(t *testing.T, emailEnabled bool
 	svixClient, err := svix.New("test-token", &svix.SvixOptions{ServerUrl: svixSrv.URL()})
 	require.NoError(t, err)
 
-	emailService := email.NewService(logger, loopsMock, email.NewTemplateIDs(map[string]string{
-		"team_invite":           "team-invite-test-id",
-		"setup_task_assignment": "setup-task-assignment-test-id",
-	}), emailEnabled)
 	trialNotifier := &fakeTrialNotifier{}
-	svc := organizations.NewService(logger, tracerProvider, conn, sessionManager, orgs, stubUserProvisioner{}, enabledFeatures(), nil, authzEngine, emailService, trialNotifier, productfeatures.SeedEnterpriseTrialBundleTx, nil, nil, "http://localhost:5173", testOrgHosts(t), auditLogger, svixClient)
+	svc := organizations.NewService(logger, tracerProvider, conn, cache.NewRedisCacheAdapter(redisClient), sessionManager, orgs, stubUserProvisioner{}, enabledFeatures(), nil, authzEngine, emailService, trialNotifier, productfeatures.SeedEnterpriseTrialBundleTx, nil, nil, "http://localhost:5173", testOrgHosts(t), auditLogger, svixClient)
 
 	return ctx, &testInstance{
 		service:        svc,
 		conn:           conn,
 		orgs:           orgs,
-		loops:          loopsMock,
 		trial:          trialNotifier,
 		svixSrv:        svixSrv,
 		sessionManager: sessionManager,

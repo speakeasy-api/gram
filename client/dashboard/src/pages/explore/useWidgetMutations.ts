@@ -6,8 +6,8 @@ import { useUpdateWidgetMutation } from "@gram/client/react-query/updateWidget.j
 import { invalidateAllWidget } from "@gram/client/react-query/widget.js";
 import { invalidateAllWidgets } from "@gram/client/react-query/widgets.js";
 import { useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
 import type { WidgetState } from "./widgetSpec";
+import { handleError } from "@/lib/errors";
 
 /** What a widget is saved as: its name, description and builder state. */
 export interface WidgetDraft extends WidgetState {
@@ -37,7 +37,7 @@ export function useWidgetMutations(): {
     ]);
   };
   const fail = (action: string) => (error: Error) =>
-    toast.error(`Could not ${action} the widget: ${error.message}`);
+    handleError(error, { title: `Could not ${action} the widget` });
 
   const createMutation = useCreateWidgetMutation({ onError: fail("save") });
   const updateMutation = useUpdateWidgetMutation({ onError: fail("save") });

@@ -93,7 +93,7 @@ func TestProvisionPlatformMCPWorkspaceRejectsInvalidName(t *testing.T) {
 	require.Empty(t, organizations)
 }
 
-func TestProvisionPlatformMCPWorkspaceRefusesUserWithPendingInvitation(t *testing.T) {
+func TestProvisionPlatformMCPWorkspaceRefusesUserWithVerifiedDomainPendingInvitation(t *testing.T) {
 	t.Parallel()
 
 	userInfo := platformMCPWorkspaceUser()
@@ -104,6 +104,10 @@ func TestProvisionPlatformMCPWorkspaceRefusesUserWithPendingInvitation(t *testin
 		ID: teamOrgID, Name: "Team Org", Slug: "team-org", WorkosID: conv.ToPGText(teamOrgID), Whitelisted: pgtype.Bool{Bool: true, Valid: true},
 	})
 	require.NoError(t, err)
+	require.NoError(t, orgRepo.New(instance.conn).SetVerifiedDomains(ctx, orgRepo.SetVerifiedDomainsParams{
+		ID:              teamOrgID,
+		VerifiedDomains: []string{"example.com"},
+	}))
 	_, err = orgRepo.New(instance.conn).CreateInvitation(ctx, orgRepo.CreateInvitationParams{
 		OrganizationID: teamOrgID,
 		Email:          conv.NormalizeEmail(userInfo.Email),

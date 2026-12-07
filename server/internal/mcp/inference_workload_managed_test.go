@@ -83,7 +83,6 @@ func TestWorkloadInference_ManagedCompletion(t *testing.T) {
 	client := &managedInferenceCompletion{complete: func(ctx context.Context, request openrouter.CompletionRequest) (*openrouter.CompletionResponse, error) {
 		calls++
 		require.Equal(t, billing.ModelUsageSourceAssistants, request.UsageSource)
-		require.Equal(t, billing.ModelUsageSourceAssistants, request.KeySlot)
 		require.Equal(t, chatID, request.ChatID)
 		require.Empty(t, request.APIKeyID)
 		principal, ok := contextvalues.GetAssistantPrincipal(ctx)

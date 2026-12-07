@@ -153,7 +153,6 @@ func main() {
 		policy,
 		openrouter.EndpointsFor(partition.US),
 		prov,
-		&openrouter.PlatformKeyResolver{Provisioner: prov},
 		nil, // message capture  (nil-guarded)
 		nil, // usage tracking   (nil-guarded)
 		nil, // chat title gen   (nil-guarded)
@@ -306,9 +305,6 @@ func (d *devProvisioner) GetCreditsUsed(_ context.Context, _ string, _ openroute
 }
 func (d *devProvisioner) GetKeyUsage(_ context.Context, _ string) (float64, *int64, error) {
 	return 0, nil, fmt.Errorf("not implemented in bench")
-}
-func (d *devProvisioner) ReconcileMonthlyCredits(_ context.Context, _ string, _ openrouter.KeyType, currentLimit int64, _ int64, _ *int64) (int64, error) {
-	return currentLimit, nil
 }
 func (d *devProvisioner) GetModelUsage(_ context.Context, _ string, _ string, _ openrouter.KeyType) (*openrouter.ModelUsage, error) {
 	return nil, fmt.Errorf("not implemented in bench")
@@ -580,4 +576,10 @@ func trunc(s string, n int) string {
 		return s
 	}
 	return s[:n-1] + "…"
+}
+
+// RecordUsage discards the record: benchmarks bill to a developer key and
+// keep no usage ledger.
+func (*devProvisioner) RecordUsage(context.Context, openrouter.UsageRecord) error {
+	return nil
 }

@@ -24,8 +24,9 @@ func (e *DenialError) Error() string {
 // end user's only clue that an operator has to allow their client.
 //
 // It is also scoped to the CIMD mechanism on purpose. Dynamic client
-// registration remains open, so claiming the client itself is barred would
-// overstate what the policy actually does.
+// registration is a separate per-issuer policy that may still admit the
+// client, so claiming the client itself is barred would overstate what this
+// policy does.
 func (e *DenialError) Description() string {
 	if e.Reason == DenialDisabled {
 		return "this server does not accept client ID metadata documents"

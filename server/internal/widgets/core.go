@@ -84,10 +84,14 @@ type Change struct {
 	widgetID uuid.UUID
 }
 
-// Authorize admits the request's caller to its project's widgets.
+// Authorize admits the request's caller to write its project's widgets. Any
+// project member may write, except in a read-only organization.
 func (s *Service) Authorize(ctx context.Context) (Caller, error) {
 	authCtx, err := s.authorize(ctx, authz.ProjectRef.Read)
 	if err != nil {
+		return Caller{}, err
+	}
+	if err := authz.RequireWritable(ctx); err != nil {
 		return Caller{}, err
 	}
 	return Caller{auth: authCtx}, nil
@@ -163,6 +167,9 @@ func (s *Service) read(ctx context.Context, authCtx *contextvalues.AuthContext, 
 func (s *Service) ReadForChange(ctx context.Context, id string) (Snapshot, error) {
 	authCtx, err := s.authorize(ctx, authz.ProjectRef.Read)
 	if err != nil {
+		return Snapshot{}, err
+	}
+	if err := authz.RequireWritable(ctx); err != nil {
 		return Snapshot{}, err
 	}
 	snapshot, err := s.read(ctx, authCtx, id)

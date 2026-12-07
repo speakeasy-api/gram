@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	redisCache "github.com/go-redis/cache/v9"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -60,6 +61,10 @@ const (
 var (
 	ErrBadRequest = errors.New("trigger bad request")
 	ErrAuthFailed = errors.New("trigger webhook authentication failed")
+
+	// ErrRateLimited reports that a webhook delivery exceeded a dispatch rate
+	// limit and was not dispatched; the sender may retry it.
+	ErrRateLimited = errors.New("trigger webhook rate limit exceeded")
 
 	// ErrTargetUnavailable reports that this deployment cannot run the
 	// trigger's target kind, so the trigger is refused rather than stored.
@@ -168,6 +173,7 @@ func (l *triggerDeliveryLogger) LogTriggerDelivery(
 
 type App struct {
 	identities     AssistantIdentityLifecycle
+	msteamsGuard   *msteamsActivityGuard
 	logger         *slog.Logger
 	db             *pgxpool.Pool
 	repo           *triggerrepo.Queries
@@ -192,7 +198,35 @@ type App struct {
 	// trigger instances bound to a slack_app typed auth client.
 	slackAppAuthClients SlackAppAuthClientLoader
 
+	// cache stores webhook delivery deduplication claims across requests.
+	cache cache.Cache
+
 	slackBotIdentities cache.TypedCacheObject[slackBotIdentity]
+}
+
+// webhookDeliveryDedupeKeyPrefix namespaces webhook delivery deduplication
+// entries in the shared cache.
+const webhookDeliveryDedupeKeyPrefix = "trigger_webhook_delivery:"
+
+// webhookDeliveryDedupeTTLs holds the deduplication window for webhook
+// providers whose signature carries no freshness bound. GitHub signs only the
+// body and retains deliveries for redelivery for 30 days; 31 days covers that
+// window with headroom. Providers with a signed timestamp (Slack, Linear) or a
+// short-lived bearer token (Microsoft Teams) bound the replay window at
+// authentication and rely on the dispatch workflow id for deduplication.
+var webhookDeliveryDedupeTTLs = map[string]time.Duration{
+	DefinitionSlugGithub: 31 * 24 * time.Hour,
+}
+
+type skipSentDeliveryLogContextKey struct{}
+
+func withSkipSentDeliveryLog(ctx context.Context) context.Context {
+	return context.WithValue(ctx, skipSentDeliveryLogContextKey{}, true)
+}
+
+func skipSentDeliveryLog(ctx context.Context) bool {
+	skip, _ := ctx.Value(skipSentDeliveryLogContextKey{}).(bool)
+	return skip
 }
 
 // SetSlackAppAuthClientLoader wires the slack_app typed auth client loader for
@@ -265,11 +299,12 @@ func NewApp(
 
 	return &App{
 		identities:     identities,
+		msteamsGuard:   newMSTeamsActivityGuard(cacheImpl),
 		logger:         logger,
 		db:             db,
 		repo:           triggerrepo.New(db),
 		envLoader:      envLoader,
-		deliveryLogger: deliveryLogger,
+		deliveryLogger: wrapMSTeamsDeliveryLogger(deliveryLogger),
 		temporalEnv:    temporalEnv,
 		serverURL:      serverURL,
 		siteURL:        siteURL,
@@ -280,6 +315,7 @@ func NewApp(
 
 		speakeasySlackTokens: nil,
 		slackAppAuthClients:  nil,
+		cache:                cacheImpl,
 		slackBotIdentities:   cache.NewTypedObjectCache[slackBotIdentity](logger.With(attr.SlogCacheNamespace("slack_bot_identity")), cacheImpl, cache.SuffixNone),
 	}
 }
@@ -329,6 +365,12 @@ func (a *App) Create(ctx context.Context, params CreateParams, hooks ...Instance
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("%w: %q triggers are system-managed and cannot be created directly", ErrBadRequest, params.DefinitionSlug)
 	}
 
+	targetRef, err := canonicalTargetRef(params.TargetKind, params.TargetRef)
+	if err != nil {
+		return triggerrepo.TriggerInstance{}, err
+	}
+	params.TargetRef = targetRef
+
 	configJSON, err := marshalConfigJSON(params.Config)
 	if err != nil {
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("marshal trigger config: %w", err)
@@ -339,6 +381,16 @@ func (a *App) Create(ctx context.Context, params CreateParams, hooks ...Instance
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("begin trigger create transaction: %w", err)
 	}
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
+
+	// Share-lock the target before checking it, and hold the lock until
+	// commit, so a concurrent assistant delete either wins before the check
+	// or sees this trigger when it cleans up.
+	if err := a.identities.LockTarget(ctx, tx, params.ProjectID, params.TargetKind, params.TargetRef); err != nil {
+		return triggerrepo.TriggerInstance{}, fmt.Errorf("lock trigger target: %w", err)
+	}
+	if err := requireAssistantTargetInProject(ctx, tx, params.ProjectID, params.TargetKind, params.TargetRef); err != nil {
+		return triggerrepo.TriggerInstance{}, err
+	}
 
 	item, err := triggerrepo.New(tx).CreateTriggerInstance(ctx, triggerrepo.CreateTriggerInstanceParams{
 		OrganizationID: params.OrganizationID,
@@ -401,6 +453,12 @@ func (a *App) Update(ctx context.Context, params UpdateParams, hooks ...Instance
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("%w: %q triggers are system-managed and cannot be updated directly", ErrBadRequest, params.DefinitionSlug)
 	}
 
+	targetRef, err := canonicalTargetRef(params.TargetKind, params.TargetRef)
+	if err != nil {
+		return triggerrepo.TriggerInstance{}, err
+	}
+	params.TargetRef = targetRef
+
 	configJSON, err := marshalConfigJSON(params.Config)
 	if err != nil {
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("marshal trigger config: %w", err)
@@ -415,12 +473,20 @@ func (a *App) Update(ctx context.Context, params UpdateParams, hooks ...Instance
 	if err := a.identities.LockTarget(ctx, tx, params.ProjectID, params.TargetKind, params.TargetRef); err != nil {
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("lock trigger target: %w", err)
 	}
+	if err := requireAssistantTargetInProject(ctx, tx, params.ProjectID, params.TargetKind, params.TargetRef); err != nil {
+		return triggerrepo.TriggerInstance{}, err
+	}
 	existing, err := triggerrepo.New(tx).GetTriggerInstanceByIDForUpdate(ctx, triggerrepo.GetTriggerInstanceByIDForUpdateParams{ID: params.ID, ProjectID: params.ProjectID})
 	if err != nil {
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("lock trigger before update: %w", err)
 	}
 	if existing.DefinitionSlug != params.DefinitionSlug {
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("trigger %s is %q, expected %q", existing.ID.String(), existing.DefinitionSlug, params.DefinitionSlug)
+	}
+	// Keep a legacy non-canonical spelling of the same assistant, because
+	// Slack thread routes are keyed by the exact stored target_ref.
+	if sameAssistantTarget(existing.TargetKind, existing.TargetRef, params.TargetKind, params.TargetRef) {
+		params.TargetRef = existing.TargetRef
 	}
 
 	item, err := triggerrepo.New(tx).UpdateTriggerInstance(ctx, triggerrepo.UpdateTriggerInstanceParams{
@@ -542,6 +608,12 @@ func (a *App) SetStatus(ctx context.Context, projectID uuid.UUID, id uuid.UUID, 
 	// never run; pausing stays allowed so it can be wound down.
 	if status == StatusActive {
 		if err := a.requireTargetAvailable(item.TargetKind); err != nil {
+			return triggerrepo.TriggerInstance{}, err
+		}
+		// A legacy row can target an assistant outside its project or one
+		// that was deleted. Dispatch would drop its events, so refuse to
+		// report it active. This is a plain read, so lock order is unchanged.
+		if err := requireAssistantTargetInProject(ctx, tx, item.ProjectID, item.TargetKind, item.TargetRef); err != nil {
 			return triggerrepo.TriggerInstance{}, err
 		}
 	}
@@ -851,6 +923,8 @@ func (a *App) ListActiveAssistantWakes(ctx context.Context, projectID uuid.UUID,
 }
 
 func (a *App) ProcessWebhook(ctx context.Context, instanceID uuid.UUID, body []byte, headers http.Header) (*WebhookIngressResult, error) {
+	ctx = a.withMSTeamsAuth(ctx)
+
 	instance, err := a.repo.GetTriggerInstanceByIDPublic(ctx, instanceID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// Acknowledge deliveries to missing or deleted triggers without processing them.
@@ -923,6 +997,10 @@ func (a *App) ProcessWebhook(ctx context.Context, instanceID uuid.UUID, body []b
 // ingestWebhook turns an authenticated webhook delivery into a dispatched task.
 // envMap supplies the Slack bot token for Slack definitions.
 func (a *App) ingestWebhook(ctx context.Context, instance triggerrepo.TriggerInstance, definition Definition, config Config, envMap map[string]string, body []byte, headers http.Header) (*WebhookIngressResult, error) {
+	if instance.DefinitionSlug == DefinitionSlugMSTeams {
+		return a.ingestMSTeamsWebhook(ctx, instance, definition, config, body, headers)
+	}
+
 	result, err := definition.HandleWebhook(body, headers, config)
 	if err != nil {
 		return nil, fmt.Errorf("handle webhook: %w", err)
@@ -956,25 +1034,116 @@ func (a *App) ingestWebhook(ctx context.Context, instance triggerrepo.TriggerIns
 	// not an assistant subscribes to app_home_opened.
 	a.publishSlackAppHome(ctx, instance, envMap, body, *result.Event)
 
-	task, err := a.ProcessEvent(ctx, instance, *result.Event)
+	task, err := a.ProcessEvent(withSkipSentDeliveryLog(ctx), instance, *result.Event)
 	if err != nil {
 		a.clearSlackThreadStatus(ctx, instance, envMap, *result.Event)
 		return nil, fmt.Errorf("process event: %w", err)
 	}
-	result.Task = task
 	if task == nil {
 		a.clearSlackThreadStatus(ctx, instance, envMap, *result.Event)
 		return result, nil
 	}
 
+	seen, err := a.webhookDeliveryDispatched(ctx, instance.DefinitionSlug, task.EventID)
+	if err != nil {
+		a.clearSlackThreadStatus(ctx, instance, envMap, *result.Event)
+		return nil, err
+	}
+	if seen {
+		a.logWebhookReplay(ctx, instance, *result.Event, task.EventID)
+		return result, nil
+	}
+
 	a.ackSlackThreadStatus(ctx, instance, envMap, *result.Event)
 
-	if err := ExecuteTriggerDispatchWorkflow(ctx, a.temporalEnv, TriggerDispatchWorkflowInput{Task: *task}); err != nil {
+	// The dispatch workflow id is derived from the event id, so Temporal
+	// decides which of two concurrent deliveries starts the workflow. The
+	// long-lived marker is written only once Temporal confirms that a workflow
+	// for this event exists.
+	dispatched, err := executeTriggerDispatchWorkflow(ctx, a.temporalEnv, TriggerDispatchWorkflowInput{Task: *task})
+	if err != nil {
 		a.clearSlackThreadStatus(ctx, instance, envMap, *result.Event)
 		return nil, fmt.Errorf("execute trigger dispatch workflow: %w", err)
 	}
+	if !dispatched {
+		a.logWebhookReplay(ctx, instance, *result.Event, task.EventID)
+	} else if a.deliveryLogger != nil {
+		sentEnvelope := *result.Event
+		sentEnvelope.EventID = task.EventID
+		a.deliveryLogger.LogTriggerDelivery(ctx, instance, sentEnvelope, DeliveryStatusSent, "trigger event enqueued", nil)
+	}
 
+	// A marker write that fails is reported as a retryable error. The next
+	// delivery of the same body finds the existing workflow and writes the
+	// marker then.
+	if err := a.markWebhookDeliveryDispatched(ctx, instance.DefinitionSlug, task.EventID); err != nil {
+		return nil, err
+	}
+
+	if dispatched {
+		result.Task = task
+	}
 	return result, nil
+}
+
+func webhookDeliveryDedupeKey(eventID string) string {
+	return webhookDeliveryDedupeKeyPrefix + eventID
+}
+
+// webhookDeliveryDispatched reports whether eventID carries a dispatch marker
+// for providers listed in webhookDeliveryDedupeTTLs. A cache read failure
+// other than a miss is returned so the delivery is refused with a retryable
+// error.
+func (a *App) webhookDeliveryDispatched(ctx context.Context, definitionSlug string, eventID string) (bool, error) {
+	if _, ok := webhookDeliveryDedupeTTLs[definitionSlug]; !ok || a.cache == nil {
+		return false, nil
+	}
+	var marker bool
+	err := a.cache.Get(ctx, webhookDeliveryDedupeKey(eventID), &marker)
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, redisCache.ErrCacheMiss):
+		return false, nil
+	default:
+		return false, fmt.Errorf("read webhook delivery marker: %w", err)
+	}
+}
+
+// webhookDeliveryMarkerAttempts bounds the attempts to write a dispatch
+// marker before the delivery is refused with a retryable error.
+const webhookDeliveryMarkerAttempts = 3
+
+// markWebhookDeliveryDispatched records that a dispatch workflow exists for
+// eventID, for the provider's deduplication window.
+func (a *App) markWebhookDeliveryDispatched(ctx context.Context, definitionSlug string, eventID string) error {
+	ttl, ok := webhookDeliveryDedupeTTLs[definitionSlug]
+	if !ok || a.cache == nil {
+		return nil
+	}
+	writeCtx := context.WithoutCancel(ctx)
+	var err error
+	for range webhookDeliveryMarkerAttempts {
+		if err = a.cache.Set(writeCtx, webhookDeliveryDedupeKey(eventID), true, ttl); err == nil {
+			return nil
+		}
+	}
+	return fmt.Errorf("record webhook delivery marker: %w", err)
+}
+
+func (a *App) logWebhookReplay(ctx context.Context, instance triggerrepo.TriggerInstance, envelope EventEnvelope, eventID string) {
+	envelope.EventID = eventID
+	if a.logger != nil {
+		a.logger.InfoContext(ctx, "ignoring replayed webhook delivery",
+			attr.SlogTriggerDefinitionSlug(instance.DefinitionSlug),
+			attr.SlogTriggerInstanceID(instance.ID.String()),
+			attr.SlogTriggerEventID(eventID),
+			attr.SlogTriggerCorrelationID(envelope.CorrelationID),
+		)
+	}
+	if a.deliveryLogger != nil {
+		a.deliveryLogger.LogTriggerDelivery(ctx, instance, envelope, DeliveryStatusSkipped, "duplicate webhook delivery", nil)
+	}
 }
 
 // ackSlackThreadStatus shows Slack's native loading indicator on the thread the
@@ -1156,7 +1325,9 @@ func (a *App) ProcessEvent(ctx context.Context, instance triggerrepo.TriggerInst
 		task.EventJSON = eventJSON
 	}
 
-	a.deliveryLogger.LogTriggerDelivery(ctx, instance, envelope, DeliveryStatusSent, "trigger event enqueued", nil)
+	if !skipSentDeliveryLog(ctx) && a.deliveryLogger != nil {
+		a.deliveryLogger.LogTriggerDelivery(ctx, instance, envelope, DeliveryStatusSent, "trigger event enqueued", nil)
+	}
 	return task, nil
 }
 
@@ -1206,6 +1377,59 @@ func (a *App) IngestDirect(ctx context.Context, instanceID uuid.UUID, payload []
 
 func (a *App) RegisterDispatcher(dispatcher Dispatcher) {
 	a.dispatchers[dispatcher.Kind()] = dispatcher
+}
+
+// canonicalTargetRef returns an assistant target_ref as a canonical UUID
+// string, so dispatch, identity binding and cleanup queries that compare the
+// stored text all see the same value. Other target kinds are returned as is.
+func canonicalTargetRef(targetKind, targetRef string) (string, error) {
+	if targetKind != TargetKindAssistant {
+		return targetRef, nil
+	}
+
+	assistantID, err := uuid.Parse(strings.TrimSpace(targetRef))
+	if err != nil || assistantID == uuid.Nil {
+		return "", fmt.Errorf("%w: target_ref must be an assistant id", ErrBadRequest)
+	}
+	return assistantID.String(), nil
+}
+
+// sameAssistantTarget reports whether two assistant targets name the same
+// assistant. Each raw target_ref must parse as is, so a stored value that
+// dispatch cannot parse is never kept over a valid replacement.
+func sameAssistantTarget(kindA, refA, kindB, refB string) bool {
+	if kindA != TargetKindAssistant || kindB != TargetKindAssistant {
+		return false
+	}
+	a, errA := uuid.Parse(refA)
+	b, errB := uuid.Parse(refB)
+	return errA == nil && errB == nil && a == b
+}
+
+// requireAssistantTargetInProject refuses an assistant target that is not a
+// live assistant in the trigger's own project. Without it a trigger could name
+// an assistant from another project or organization and drive it on every
+// event. The error does not say whether the assistant exists elsewhere.
+// Callers share-lock the target first with LockTarget, so the live row read
+// here stays live until commit.
+func requireAssistantTargetInProject(ctx context.Context, tx pgx.Tx, projectID uuid.UUID, targetKind, targetRef string) error {
+	if targetKind != TargetKindAssistant {
+		return nil
+	}
+
+	assistantID, err := uuid.Parse(strings.TrimSpace(targetRef))
+	if err != nil {
+		return fmt.Errorf("%w: target_ref must be an assistant id", ErrBadRequest)
+	}
+
+	_, err = assistantrepo.New(tx).GetAssistant(ctx, assistantrepo.GetAssistantParams{ProjectID: projectID, AssistantID: assistantID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("%w: target assistant not found in this project", ErrBadRequest)
+	}
+	if err != nil {
+		return fmt.Errorf("resolve trigger target assistant: %w", err)
+	}
+	return nil
 }
 
 // requireTargetAvailable refuses a target kind whose registered dispatcher

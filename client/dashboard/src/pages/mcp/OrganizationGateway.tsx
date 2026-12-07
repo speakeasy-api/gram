@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { useRoutes } from "@/routes";
 import { MCPAssignments } from "../access/MCPAssignments";
 import { GatewayActivitySection } from "./gateway/GatewayActivitySection";
+import { DeviceAgentDistributionLine } from "./gateway/DeviceAgentDistributionLine";
 import { SpeakeasyMark } from "@/components/mcp/ProjectGatewayCard";
 import {
   GatewayNotServed,
@@ -103,6 +104,7 @@ function OrganizationGatewayContent({
         </>
       )}
     >
+      <DeviceAgentDistributionLine organizationId={organizationId} />
       <SettingLoadError setting={setting} />
     </SettingsPage>
   );

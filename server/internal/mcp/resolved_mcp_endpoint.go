@@ -29,10 +29,13 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/networkaccess"
 	"github.com/speakeasy-api/gram/server/internal/networkingress"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
+	"github.com/speakeasy-api/gram/server/internal/orgserving"
 	projects_repo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/requestorigin"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/assertion/privatekeyjwt"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/dcr"
 )
 
 // ResolvedMcpEndpoint carries everything the issuer-gated OAuth handlers
@@ -79,6 +82,20 @@ type ResolvedMcpEndpoint struct {
 	// capability discovery only; the token exchange validates the live linked
 	// issuer and its JWKS configuration independently.
 	idJAGConfigured bool
+
+	// issuerAttachmentScope is the owner kind of the endpoint's inbound session
+	// issuer, which may differ from the endpoint's own scope: a project's
+	// server can sign in through its organization's issuer. Stamped by
+	// RequireUserSessionIssuer; empty on an unstamped endpoint.
+	issuerAttachmentScope dcr.IssuerAttachmentScope
+
+	// dcrAdmissionModeRaw is the issuer's stored
+	// dynamic_client_registration_admission_mode, carried verbatim so that
+	// dcr.ResolveMode stays the single place deciding what it means. Stamped
+	// by RequireUserSessionIssuer. Because NULL resolves to enabled, an
+	// unstamped endpoint would read as enabled, so the registration and
+	// metadata handlers refuse to serve one (issuerStamped).
+	dcrAdmissionModeRaw pgtype.Text
 
 	// issuerStamped reports that RequireUserSessionIssuer has copied the
 	// issuer's configuration onto this endpoint. The runtime issuer gate builds
@@ -148,6 +165,9 @@ type ResolvedMcpEndpoint struct {
 	// UserSessionIssuerID is the user_session_issuer the endpoint is
 	// gated on.
 	UserSessionIssuerID uuid.UUID
+
+	// allowedRedirectHosts is stamped from the issuer by RequireUserSessionIssuer.
+	allowedRedirectHosts []string
 }
 
 // clientInfoProjectID is the project this endpoint's client-info records are keyed under.
@@ -518,10 +538,13 @@ func NewResolvedMcpEndpointFromMcpServer(
 		AudienceURN: urn.NewUserSessionIssuer(mcpServer.UserSessionIssuerID.UUID).String(),
 		// Stamped by RequireUserSessionIssuer, which every path runs next.
 		CIMDAdmissionModeRaw:      pgtype.Text{String: "", Valid: false},
+		allowedRedirectHosts:      nil,
 		clientInfoScope:           mcpServerClientInfoScope(mcpServer),
 		CustomDomainID:            mcpEndpoint.CustomDomainID,
 		IsPublic:                  mcpServer.Visibility == mcpservers.VisibilityPublic,
 		idJAGConfigured:           false,
+		issuerAttachmentScope:     "",
+		dcrAdmissionModeRaw:       pgtype.Text{String: "", Valid: false},
 		issuerStamped:             false,
 		useAuthenticationHost:     false,
 		McpServerID:               uuid.NullUUID{UUID: mcpServer.ID, Valid: true},
@@ -581,10 +604,13 @@ func NewResolvedMcpEndpointFromMetaMcpServer(
 		AudienceURN: urn.NewUserSessionIssuer(metaServer.UserSessionIssuerID.UUID).String(),
 		// Stamped by RequireUserSessionIssuer, which every path runs next.
 		CIMDAdmissionModeRaw:      pgtype.Text{String: "", Valid: false},
+		allowedRedirectHosts:      nil,
 		clientInfoScope:           metaClientInfoScope(metaServer.ID),
 		CustomDomainID:            mcpEndpoint.CustomDomainID,
 		IsPublic:                  false,
 		idJAGConfigured:           false,
+		issuerAttachmentScope:     "",
+		dcrAdmissionModeRaw:       pgtype.Text{String: "", Valid: false},
 		issuerStamped:             false,
 		useAuthenticationHost:     false,
 		McpServerID:               uuid.NullUUID{UUID: uuid.Nil, Valid: false},
@@ -647,6 +673,25 @@ func (s *Service) loadResolvedMcpEndpointByRef(ctx context.Context, ref Endpoint
 	return endpoint, nil
 }
 
+// requireOrganizationServed verifies that organizationID exists and passes
+// orgserving.Check. Unserved organizations get CodeNotFound, matching
+// mcpendpoints.Resolve. logger writes the failure and refusal lines, so a
+// caller passes the logger that already names what it resolved.
+func (s *Service) requireOrganizationServed(ctx context.Context, logger *slog.Logger, organizationID string) error {
+	organization, err := orgrepo.New(s.db).GetOrganizationMetadata(ctx, organizationID)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return oops.E(oops.CodeNotFound, err, "organization not found")
+	case err != nil:
+		return oops.E(oops.CodeUnexpected, err, "load organization").LogError(ctx, logger)
+	}
+	if refusal := orgserving.Check(organization); refusal != orgserving.RefusalNone {
+		logger.InfoContext(ctx, "mcp endpoint organization is not served", attr.SlogOrganizationID(organization.ID), attr.SlogReason(string(refusal)))
+		return oops.E(oops.CodeNotFound, nil, "not found")
+	}
+	return nil
+}
+
 func (s *Service) buildResolvedMcpEndpointByRef(ctx context.Context, ref EndpointRef) (*ResolvedMcpEndpoint, error) {
 	routeBase, ok := ref.RouteBase.Resolve()
 	if !ok {
@@ -685,6 +730,19 @@ func (s *Service) buildResolvedMcpEndpointByRef(ctx context.Context, ref Endpoin
 		if !mcpEndpoint.McpServerID.Valid {
 			return nil, oops.E(oops.CodeNotFound, nil, "mcp server not found")
 		}
+		project, err := projects_repo.New(s.db).GetProjectByID(ctx, mcpEndpoint.ProjectID)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return nil, oops.E(oops.CodeNotFound, err, "project not found")
+		case err != nil:
+			return nil, oops.E(oops.CodeUnexpected, err, "load project").LogError(ctx, s.logger)
+		}
+		if ref.Authority.IsPrivate() && project.OrganizationID != ref.Authority.OrganizationID {
+			return nil, oops.E(oops.CodeNotFound, mcpendpoints.ErrPolicyDenied, "not found")
+		}
+		if err := s.requireOrganizationServed(ctx, s.logger, project.OrganizationID); err != nil {
+			return nil, err
+		}
 		mcpServer, err := mcpservers_repo.New(s.db).GetMCPServerByIDAndProjectID(ctx, mcpservers_repo.GetMCPServerByIDAndProjectIDParams{
 			ID:        mcpEndpoint.McpServerID.UUID,
 			ProjectID: mcpEndpoint.ProjectID,
@@ -714,16 +772,6 @@ func (s *Service) buildResolvedMcpEndpointByRef(ctx context.Context, ref Endpoin
 		// original server, not the one the endpoint currently resolves to.
 		if mcpServer.ID != ref.McpServerID.UUID {
 			return nil, errToolsetEndpointMismatch
-		}
-		project, err := projects_repo.New(s.db).GetProjectByID(ctx, mcpEndpoint.ProjectID)
-		switch {
-		case errors.Is(err, pgx.ErrNoRows):
-			return nil, oops.E(oops.CodeNotFound, err, "project not found")
-		case err != nil:
-			return nil, oops.E(oops.CodeUnexpected, err, "load project").LogError(ctx, s.logger)
-		}
-		if ref.Authority.IsPrivate() && project.OrganizationID != ref.Authority.OrganizationID {
-			return nil, oops.E(oops.CodeNotFound, mcpendpoints.ErrPolicyDenied, "not found")
 		}
 		endpoint := NewResolvedMcpEndpointFromMcpServer(&mcpEndpoint, &mcpServer, project.OrganizationID, ref.RouteBase)
 		upstreamResource, err := s.resolveUpstreamResource(ctx, s.logger, mcpEndpoint.ProjectID, &mcpServer)
@@ -759,6 +807,17 @@ func (s *Service) buildResolvedMetaMcpEndpointByRef(ctx context.Context, ref End
 		// whatever the endpoint currently resolves to.
 		return nil, errToolsetEndpointMismatch
 	}
+	// A deleted project or unserved organization closes in-flight challenges.
+	project, err := projects_repo.New(s.db).GetProjectByID(ctx, mcpEndpoint.ProjectID)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return nil, oops.E(oops.CodeNotFound, err, "project not found")
+	case err != nil:
+		return nil, oops.E(oops.CodeUnexpected, err, "load project").LogError(ctx, s.logger)
+	}
+	if err := s.requireOrganizationServed(ctx, s.logger, project.OrganizationID); err != nil {
+		return nil, err
+	}
 	metaServer, err := metamcp_repo.New(s.db).GetMetaMCPServerByIDAndProjectID(ctx, metamcp_repo.GetMetaMCPServerByIDAndProjectIDParams{
 		ID:        mcpEndpoint.MetaMcpServerID.UUID,
 		ProjectID: mcpEndpoint.ProjectID,
@@ -788,13 +847,6 @@ func (s *Service) buildResolvedMetaMcpEndpointByRef(ctx context.Context, ref End
 	}
 	if ref.Authority.IsPrivate() && metaServer.OrganizationID != ref.Authority.OrganizationID {
 		return nil, oops.E(oops.CodeNotFound, mcpendpoints.ErrPolicyDenied, "not found")
-	}
-	// A project deleted mid-flow closes in-flight challenges.
-	switch _, err := projects_repo.New(s.db).GetProjectByID(ctx, mcpEndpoint.ProjectID); {
-	case errors.Is(err, pgx.ErrNoRows):
-		return nil, oops.E(oops.CodeNotFound, err, "project not found")
-	case err != nil:
-		return nil, oops.E(oops.CodeUnexpected, err, "load project").LogError(ctx, s.logger)
 	}
 
 	// The denormalized org id is authoritative — the composite FK on

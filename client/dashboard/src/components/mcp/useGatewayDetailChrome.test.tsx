@@ -58,7 +58,6 @@ vi.mock("@/pages/skills/use-skills-over-mcp", () => ({
 }));
 vi.mock("@/hooks/useToolsetUrl", () => ({
   useResolvedMcpServerUrl: () => ({ mcpUrl: "https://example.test/mcp" }),
-  gatewayInstallPageUrl: () => undefined,
 }));
 vi.mock("@/pages/mcp/gateway/useGatewayMemberRows", () => ({
   useGatewayMemberRows: () => ({

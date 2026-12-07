@@ -2,22 +2,26 @@ package mcp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/speakeasy-api/gram/server/internal/aivendors"
+	"github.com/speakeasy-api/gram/server/internal/aivendors/cimdcandidates"
 	"github.com/speakeasy-api/gram/server/internal/auth/chatsessions"
 	"github.com/speakeasy-api/gram/server/internal/auth/sessions"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"net/http"
-	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	redisCache "github.com/go-redis/cache/v9"
 	"github.com/google/uuid"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 	otellog "go.opentelemetry.io/otel/log"
 
@@ -25,6 +29,7 @@ import (
 	agentrepo "github.com/speakeasy-api/gram/server/internal/agent/repo"
 	"github.com/speakeasy-api/gram/server/internal/authenforcement"
 	"github.com/speakeasy-api/gram/server/internal/authz"
+	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/mcpriskscan"
 	"github.com/speakeasy-api/gram/server/internal/ratelimit"
@@ -36,8 +41,11 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	assertioncore "github.com/speakeasy-api/gram/server/internal/usersessions/assertion"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/assertion/idjag"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/assertion/privatekeyjwt"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/assertion/workload"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/cimd"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/jwks"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/replay"
 )
 
 // ConnectionCatalogKey exposes where an approved catalog is stored.
@@ -114,6 +122,75 @@ func (s *Service) SetWorkloadReplayGuard(guard assertioncore.ReplayGuard) error 
 	return nil
 }
 
+// panicOnceKeyCache panics on its first read.
+type panicOnceKeyCache struct {
+	jwks.Cache
+	armed *atomic.Bool
+}
+
+func newPanicOnceKeyCache(cache jwks.Cache) panicOnceKeyCache {
+	armed := &atomic.Bool{}
+	armed.Store(true)
+	return panicOnceKeyCache{Cache: cache, armed: armed}
+}
+
+func (c panicOnceKeyCache) Get(ctx context.Context, key string) (jwks.CacheState, error) {
+	if c.armed.CompareAndSwap(true, false) {
+		panic("key cache read panicked")
+	}
+	state, err := c.Cache.Get(ctx, key)
+	if err != nil {
+		return state, fmt.Errorf("read key cache: %w", err)
+	}
+	return state, nil
+}
+
+// PanicNextIDJAGKeyCacheRead rebuilds the ID-JAG validator, wired as
+// newIDJAGValidator wires it, so its next key cache read panics.
+func (s *Service) PanicNextIDJAGKeyCacheRead(t *testing.T, redisClient *redis.Client) {
+	t.Helper()
+	issuerCache, err := idjag.NewIssuerKeyCache(s.db)
+	require.NoError(t, err)
+	cache := newPanicOnceKeyCache(issuerCache)
+	store := ratelimit.NewRedisStore(redisClient)
+	keyResolver, err := jwks.NewKeyResolver(
+		jwks.NewResolver(s.guardianPolicy, testenv.NewMeterProvider(t), s.logger),
+		cache,
+		ratelimit.New(store, "idjag_jwks_refresh", idJAGKeyRefreshRate),
+		ratelimit.New(store, "idjag_jwks_fetch", idJAGKeyFetchRate),
+		s.logger,
+	)
+	require.NoError(t, err)
+	keys, err := idjag.NewIssuerVerificationKeys(keyResolver, cache)
+	require.NoError(t, err)
+	guard, err := replay.NewRedisGuard(redisClient, "idjag_jti", assertioncore.ReplayHoldFor(idjag.MaxLifetime))
+	require.NoError(t, err)
+	validator, err := idjag.NewValidator(keys, guard, s.idJAGTrust)
+	require.NoError(t, err)
+	s.idJAGValidator = validator
+}
+
+// PanicNextClientAssertionKeyCacheRead rebuilds the client assertion
+// verifier, wired as newClientAssertionVerifier wires it, so its next key
+// cache read panics.
+func (s *Service) PanicNextClientAssertionKeyCacheRead(t *testing.T, redisClient *redis.Client) {
+	t.Helper()
+	store := ratelimit.NewRedisStore(redisClient)
+	keys, err := jwks.NewKeyResolver(
+		jwks.NewResolver(s.guardianPolicy, testenv.NewMeterProvider(t), s.logger),
+		newPanicOnceKeyCache(jwks.NewMemoryCache()),
+		ratelimit.New(store, "client_assertion_jwks_refresh", clientAssertionKeyRefreshRate),
+		ratelimit.New(store, "client_assertion_jwks_fetch", clientAssertionKeyFetchRate),
+		s.logger,
+	)
+	require.NoError(t, err)
+	guard, err := replay.NewRedisGuard(redisClient, "client_assertion_jti", privatekeyjwt.DefaultMaxReplayHold)
+	require.NoError(t, err)
+	verifier, err := privatekeyjwt.NewVerifier(keys, guard)
+	require.NoError(t, err)
+	s.clientAssertionVerifier = verifier
+}
+
 // AdmitWorkloadAssertion runs the workload grant's verification stages
 // against real rows with the given verifier and an unlimited issuer lookup
 // budget.
@@ -167,6 +244,32 @@ func (s *Service) FailAIToolBlockedIDsRead(err error) {
 	s.aiToolBlockReads.blockedTargetIDs = func(context.Context, *agentrepo.Queries, string) ([]string, error) {
 		return nil, err
 	}
+}
+
+// StubAIToolBlockedIDsRead makes the blocked-ids read behind the gateway block check return ids.
+func (s *Service) StubAIToolBlockedIDsRead(ids []string) {
+	s.aiToolBlockReads.blockedTargetIDs = func(context.Context, *agentrepo.Queries, string) ([]string, error) {
+		return ids, nil
+	}
+}
+
+// HookAIToolBlockedIDsRead runs hook during the blocked-ids read behind the
+// gateway block check, which then reports that nothing is blocked.
+func (s *Service) HookAIToolBlockedIDsRead(hook func()) {
+	s.aiToolBlockReads.blockedTargetIDs = func(context.Context, *agentrepo.Queries, string) ([]string, error) {
+		hook()
+		return nil, nil
+	}
+}
+
+// CheckAIToolGatewayBlock runs the gateway block check against one catalog snapshot.
+func (s *Service) CheckAIToolGatewayBlock(ctx context.Context, snapshot *aivendors.Snapshot, organizationID string, clientID string) error {
+	return s.checkAIToolGatewayBlock(ctx, s.logger, snapshot, organizationID, clientID)
+}
+
+// SetAICatalog replaces the AI client catalog store only in the test binary.
+func (s *Service) SetAICatalog(store *aivendors.Store) {
+	s.aiCatalog = store
 }
 
 // FailAIToolCatalogRead makes the scan-target catalog read behind the gateway
@@ -419,14 +522,8 @@ func (s *Service) MarkConsentSwitched(ctx context.Context, stateID string, issue
 }
 
 // BindConsentBrowser binds state to a new browser, as authorize does, and returns that browser's cookie.
-func BindConsentBrowser(state *AuthnChallengeState) (*http.Cookie, error) {
-	w := httptest.NewRecorder()
-	if err := bindConsentBrowser(w, state); err != nil {
-		return nil, err
-	}
-	res := w.Result()
-	defer func() { _ = res.Body.Close() }()
-	return res.Cookies()[0], nil
+func BindConsentBrowser(state *AuthnChallengeState, origin string) (*http.Cookie, error) {
+	return bindConsentBrowser(state, state.mintOriginOr(origin), time.Now())
 }
 
 // ConsentBrowserMatches reports whether r comes from the browser state is bound to.
@@ -443,4 +540,76 @@ func (s *Service) ConsentSwitched(ctx context.Context, stateID string) bool {
 // AgentConnectionsOutageError is the consent page's answer when an agent's connection is in an outage.
 func AgentConnectionsOutageError(w http.ResponseWriter, err error) error {
 	return agentConnectionsOutage(remoteSessionUnavailableError(w, err), err)
+}
+
+// DrainCIMDCandidates closes the candidate recorder, which waits for the
+// writes it admitted, and replaces it, as a new process would.
+func (s *Service) DrainCIMDCandidates(t *testing.T) {
+	t.Helper()
+	s.cimdCandidates.Close()
+	s.cimdCandidates = cimdcandidates.NewRecorder(s.db, testenv.NewMeterProvider(t), s.logger)
+}
+
+// evictionHookCache runs a hook before each prefix eviction, so a test can
+// act while consent cleans up its tool inventory.
+type evictionHookCache struct {
+	cache.Cache
+	hook func()
+}
+
+func (c evictionHookCache) DeleteByPrefix(ctx context.Context, prefix string) error {
+	c.hook()
+	if err := c.Cache.DeleteByPrefix(ctx, prefix); err != nil {
+		return fmt.Errorf("delete by prefix: %w", err)
+	}
+	return nil
+}
+
+// HookConsentInventoryEviction runs hook each time consent evicts its tool
+// inventory, before the eviction itself.
+func (s *Service) HookConsentInventoryEviction(hook func()) {
+	s.consentToolInventoryCache = cache.NewTypedObjectCache[consentToolInventory](s.logger, evictionHookCache{Cache: s.connectionCatalogCache, hook: hook}, cache.SuffixNone)
+}
+
+// setRecordingCache records the keys written through it.
+type setRecordingCache struct {
+	cache.Cache
+	mu   *sync.Mutex
+	keys *[]string
+}
+
+func (c setRecordingCache) Set(ctx context.Context, key string, value any, ttl time.Duration) error {
+	c.mu.Lock()
+	*c.keys = append(*c.keys, key)
+	c.mu.Unlock()
+	if err := c.Cache.Set(ctx, key, value, ttl); err != nil {
+		return fmt.Errorf("set: %w", err)
+	}
+	return nil
+}
+
+// RecordUserSessionGrantKeys records the cache key of every authorization
+// code grant stored from now on, and returns a reader for them.
+func (s *Service) RecordUserSessionGrantKeys() func() []string {
+	var mu sync.Mutex
+	keys := []string{}
+	s.userSessionGrantCache = cache.NewTypedObjectCache[UserSessionGrant](s.logger, setRecordingCache{Cache: s.connectionCatalogCache, mu: &mu, keys: &keys}, cache.SuffixNone)
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(keys)
+	}
+}
+
+// UserSessionGrantStored reports whether a grant is still cached at key.
+func (s *Service) UserSessionGrantStored(ctx context.Context, key string) (bool, error) {
+	var grant UserSessionGrant
+	err := s.connectionCatalogCache.Get(ctx, key, &grant)
+	if err == nil {
+		return true, nil
+	}
+	if errors.Is(err, redisCache.ErrCacheMiss) {
+		return false, nil
+	}
+	return false, fmt.Errorf("read grant: %w", err)
 }

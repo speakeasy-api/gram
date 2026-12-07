@@ -57,28 +57,4 @@ var _ = Service("features", func() {
 		Meta("openapi:operationId", "setProductFeature")
 		Meta("openapi:extension:x-speakeasy-name-override", "set")
 	})
-
-	Method("setRemoteSessionAutoRefreshPolicy", func() {
-		Description("Set the organization policy for automatic remote-session refresh.")
-
-		Payload(func() {
-			Attribute("organization_id", String, "Organization whose automatic remote-session refresh policy to update.")
-			Attribute("policy", String, "Organization policy for automatic remote-session refresh", func() {
-				Enum("disabled", "user_controlled", "enforced")
-			})
-			Required("organization_id", "policy")
-
-			security.SessionPayload()
-		})
-
-		HTTP(func() {
-			POST("/rpc/productFeatures.setRemoteSessionAutoRefreshPolicy")
-			security.SessionHeader()
-			Response(StatusOK)
-		})
-
-		Meta("openapi:operationId", "setRemoteSessionAutoRefreshPolicy")
-		Meta("openapi:extension:x-speakeasy-name-override", "setRemoteSessionAutoRefreshPolicy")
-		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "SetRemoteSessionAutoRefreshPolicy"}`)
-	})
 })

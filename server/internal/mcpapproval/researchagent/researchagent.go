@@ -317,7 +317,6 @@ func (r *Runner) Run(ctx context.Context, input RunInput) (json.RawMessage, RunM
 			HTTPMetadata:   nil,
 			APIKeyID:       "",
 			KeyType:        openrouter.KeyTypeChat,
-			KeySlot:        "",
 			JSONSchema:     nil,
 			Reasoning:      nil,
 			CacheControl:   nil,
@@ -729,7 +728,6 @@ func (r *Runner) extract(ctx context.Context, input RunInput, transcript string,
 			Strict:      optionalnullable.From(&strict),
 		},
 		KeyType:   openrouter.KeyTypeChat,
-		KeySlot:   "",
 		Reasoning: nil,
 		// Healed output is worse than failed output here: validation must
 		// see the malformed original, not schema-valid filler.

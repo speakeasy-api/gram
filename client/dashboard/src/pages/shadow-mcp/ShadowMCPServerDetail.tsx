@@ -52,7 +52,10 @@ import {
   type ShadowMCPInventoryStatus,
   type ShadowMCPPolicy,
 } from "@/components/shadow-mcp/shadowMCPInventoryStatus";
-import { useProject } from "@/contexts/Auth";
+import { useOrganization, useProject } from "@/contexts/Auth";
+import { useRBAC } from "@/hooks/useRBAC";
+import * as authz from "@/lib/authz.gen";
+import { orgAdminReadCheck } from "@/lib/demo";
 import { formatPlatform } from "@/lib/formatPlatform";
 import { AgentProviderIcon } from "@/components/agent-providers/AgentProviderIcon";
 import { useRoutes } from "@/routes";
@@ -502,9 +505,14 @@ export default function ShadowMCPServerDetail(): JSX.Element {
   useHideInsightsDock();
   const { serverSlug = "" } = useParams<{ serverSlug: string }>();
   const project = useProject();
+  const organization = useOrganization();
   const routes = useRoutes();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  // The read-only demo can view this page (org:demo_admin_read) but holds no
+  // org:admin, so every control that changes the server stays on org:admin.
+  const { can } = useRBAC();
+  const canAdmin = can(authz.org(organization.id).admin());
   // Every read on this page reports its own failure inline (with the
   // reason and a Retry), so none rethrows to the page error boundary.
   const policiesQuery = useRiskListPolicies(undefined, undefined, {
@@ -699,7 +707,7 @@ export default function ShadowMCPServerDetail(): JSX.Element {
   };
 
   let serverNameTitle = <span className="truncate">{serverDisplayName}</span>;
-  if (server) {
+  if (server && canAdmin) {
     serverNameTitle = (
       <InlineEditableText
         value={serverDisplayName}
@@ -725,17 +733,21 @@ export default function ShadowMCPServerDetail(): JSX.Element {
           title="Access review"
           collapseEvidence
           evidenceAction={
-            <RefreshEvidenceButton
-              requestId={server.approvalRequest.id}
-              projectSlug={project.slug}
-              ready={decideTarget === null}
-            />
+            <RequireScope scope="org:admin" level="component">
+              <RefreshEvidenceButton
+                requestId={server.approvalRequest.id}
+                projectSlug={project.slug}
+                ready={decideTarget === null}
+              />
+            </RequireScope>
           }
         />
       </section>
     );
   }
-  if (server && !server.approvalRequest) {
+  // Opening a review gathers evidence and writes it, so only an admin's
+  // visit starts one.
+  if (server && !server.approvalRequest && canAdmin) {
     accessReview = (
       <section className="shrink-0 space-y-3">
         <SectionHeading>Access review</SectionHeading>
@@ -778,10 +790,11 @@ export default function ShadowMCPServerDetail(): JSX.Element {
           body: a placeholder title, the raw slug and a skeleton read as a
           page that loaded empty rather than one still on its way. */}
       <Page.Body fullHeight className="pb-8" isLoading={pageLoading}>
-        {/* Organization admin to view: the server and users reads behind
-            this page both require org:admin, so a narrower gate would show
-            the chrome and rename control over a detail that never loads. */}
-        <RequireScope scope="org:admin" level="page">
+        {/* Organization admin data to view: the server and users reads
+            behind this page both require org:demo_admin_read (org:admin
+            implies it; the read-only demo holds it alone), so a narrower
+            gate would show the chrome over a detail that never loads. */}
+        <RequireScope check={orgAdminReadCheck(organization)} level="page">
           <Page.Section>
             {/* No area eyebrow: "SECURE" over a server under review reads as
                 a verdict about the server, not as the app section. */}
@@ -791,23 +804,25 @@ export default function ShadowMCPServerDetail(): JSX.Element {
             </Page.Section.Description>
             <Page.Section.CTA>
               {server && (
-                <DecideAccessButton
-                  actionLabel={
-                    policiesQuery.data
-                      ? decisionActionLabel(
-                          applicableDecision(
-                            disposition,
-                            standingDecisionOf(server),
-                          ),
-                        )
-                      : "Decide access"
-                  }
-                  actionReady={!!policiesQuery.data}
-                  disabled={decideTarget !== null}
-                  onOpenDecide={openDecide}
-                  policiesUnavailable={policiesQuery.isError}
-                  server={server}
-                />
+                <RequireScope scope="org:admin" level="component">
+                  <DecideAccessButton
+                    actionLabel={
+                      policiesQuery.data
+                        ? decisionActionLabel(
+                            applicableDecision(
+                              disposition,
+                              standingDecisionOf(server),
+                            ),
+                          )
+                        : "Decide access"
+                    }
+                    actionReady={!!policiesQuery.data}
+                    disabled={decideTarget !== null}
+                    onOpenDecide={openDecide}
+                    policiesUnavailable={policiesQuery.isError}
+                    server={server}
+                  />
+                </RequireScope>
               )}
             </Page.Section.CTA>
             <Page.Section.Body>

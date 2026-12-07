@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
@@ -114,4 +115,62 @@ func TestHandleGetServer_ContentNegotiation(t *testing.T) {
 			}
 		})
 	}
+}
+
+// signedOutBrowserGet opens a bare MCP URL signed out, for a server with the
+// given visibility.
+func signedOutBrowserGet(t *testing.T, visibility string) (*httptest.ResponseRecorder, string) {
+	t.Helper()
+	ctx, ti := newTestMCPService(t)
+
+	toolset, _, _ := seedPrivateToolsetWithIssuer(t, ctx, ti)
+	testenv.SetHostedMCP(t, ctx, ti.conn, toolset.ProjectID, toolset.ID, testenv.HostedMCP{Visibility: visibility})
+	mcpSlug := toolset.McpSlug.String
+
+	req := httptest.NewRequest(http.MethodGet, "/mcp/"+mcpSlug+"?tags=read", nil)
+	req.Header.Set("Accept", "text/html")
+	rctx := chi.NewRouteContext()
+	rctx.URLParams.Add("mcpSlug", mcpSlug)
+	req = req.WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, rctx))
+
+	rr := httptest.NewRecorder()
+	require.NoError(t, ti.service.HandleGetServer(rr, req, newInstallPageService(t, ti)))
+	return rr, mcpSlug
+}
+
+func TestHandleGetServer_SignedOutBrowserSeesPublicInstallPage(t *testing.T) {
+	t.Parallel()
+	rr, mcpSlug := signedOutBrowserGet(t, "public")
+	require.Equal(t, http.StatusOK, rr.Code)
+	require.Contains(t, rr.Body.String(), mcpSlug)
+}
+
+// A signed-out browser on a private server's bare MCP URL returns to the
+// install page after login.
+func TestHandleGetServer_SignedOutBrowserReturnsToInstallPage(t *testing.T) {
+	t.Parallel()
+	rr, mcpSlug := signedOutBrowserGet(t, "private")
+
+	require.Equal(t, http.StatusFound, rr.Code)
+	loginURL, err := url.Parse(rr.Header().Get("Location"))
+	require.NoError(t, err)
+	require.Equal(t, "/login", loginURL.Path)
+	require.Equal(t, "/mcp/"+mcpSlug+"/install?tags=read", loginURL.Query().Get("redirect"))
+}
+
+func newInstallPageService(t *testing.T, ti *testInstance) *mcpmetadata.Service {
+	t.Helper()
+	return mcpmetadata.NewService(
+		ti.logger,
+		ti.tracerProvider,
+		testenv.NewMeterProvider(t),
+		ti.conn,
+		ti.sessionManager,
+		ti.serverURL,
+		ti.siteURL,
+		ti.cacheAdapter,
+		authz.NewEngine(ti.logger, ti.conn, nil, workos.NewStubClient()),
+		ti.audit,
+		nil,
+	)
 }

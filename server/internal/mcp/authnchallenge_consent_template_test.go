@@ -32,16 +32,13 @@ func TestConsentTemplateCompletedFirstPartyConnectionAutoCloses(t *testing.T) {
 		RedirectURI:    "",
 		ScriptURL:      "/mcp/consent-page-test.js",
 		RemoteSessionCards: []remoteSessionCard{{
-			ClientID:           "client-id",
-			IssuerSlug:         "example-issuer",
-			Connected:          true,
-			Expired:            false,
-			CanRefresh:         true,
-			AccessExpiresAt:    "2026-08-05T18:00:00Z",
-			AccessExpiresIn:    "3 hours",
-			RefreshExpiresAt:   "",
-			RefreshExpiresIn:   "",
-			AutoRefreshChecked: true,
+			ClientID:        "client-id",
+			IssuerSlug:      "example-issuer",
+			Connected:       true,
+			Expired:         false,
+			CanRefresh:      true,
+			AccessExpiresAt: "2026-08-05T18:00:00Z",
+			AccessExpiresIn: "3 hours",
 		}},
 		ConsentEnabled: true,
 		FirstParty:     true,
@@ -68,16 +65,13 @@ func TestConsentTemplateIncompleteFirstPartyConnectionStaysOpen(t *testing.T) {
 		RedirectURI:    "",
 		ScriptURL:      "/mcp/consent-page-test.js",
 		RemoteSessionCards: []remoteSessionCard{{
-			ClientID:           "client-id",
-			IssuerSlug:         "example-issuer",
-			Connected:          false,
-			Expired:            false,
-			CanRefresh:         false,
-			AccessExpiresAt:    "",
-			AccessExpiresIn:    "",
-			RefreshExpiresAt:   "",
-			RefreshExpiresIn:   "",
-			AutoRefreshChecked: true,
+			ClientID:        "client-id",
+			IssuerSlug:      "example-issuer",
+			Connected:       false,
+			Expired:         false,
+			CanRefresh:      false,
+			AccessExpiresAt: "",
+			AccessExpiresIn: "",
 		}},
 		ConsentEnabled: false,
 		FirstParty:     true,
@@ -177,16 +171,10 @@ func TestConsentTemplateShowsAutoRefreshAndServiceExpiry(t *testing.T) {
 			CanRefresh:             true,
 			AccessExpiresAt:        "2026-08-05T18:00:00Z",
 			AccessExpiresIn:        "3 hours 12 minutes",
-			RefreshExpiresAt:       "2026-09-05T18:00:00Z",
-			RefreshExpiresIn:       "31 days",
 			AuthorizationExpiresAt: "2026-12-05T18:00:00Z",
 			AuthorizationExpiresIn: "120 days",
-			AutoRefreshChecked:     true,
 		}},
-		ConsentEnabled:         true,
-		AutoRefreshPolicy:      autoRefreshUserControlled,
-		AutoRefreshOn:          true,
-		AutoRefreshHasSessions: true,
+		ConsentEnabled: true,
 	})
 	require.NoError(t, err)
 
@@ -195,15 +183,9 @@ func TestConsentTemplateShowsAutoRefreshAndServiceExpiry(t *testing.T) {
 	require.Contains(t, html, "Auto refresh")
 	require.NotContains(t, html, "Keep alive")
 	require.NotContains(t, html, "About auto refresh")
-	require.Contains(t, normalizedHTML, "don't expire from inactivity")
-	require.Contains(t, normalizedHTML, "idle connections lapse and need reconnecting")
-	// Auto refresh is on for this card, and auto refresh is precisely what
-	// stops an idle lapse — so the lapse notice must not appear alongside it.
 	require.NotContains(t, normalizedHTML, "Lapses in")
 	require.Contains(t, normalizedHTML, "Auto refresh on.")
-	require.NotContains(t, html, `datetime="2026-09-05T18:00:00Z"`)
-	// The absolute grant deadline survives that suppression: refreshing does
-	// not move it, so auto refresh being on says nothing about it.
+	// Refreshing does not move the absolute grant deadline.
 	require.Contains(t, normalizedHTML, "Access ends in")
 	require.Contains(t, html, `datetime="2026-12-05T18:00:00Z"`)
 	// The access lifetime is not a connection lifetime, so it stays off the page.
@@ -214,7 +196,7 @@ func TestConsentTemplateShowsAutoRefreshAndServiceExpiry(t *testing.T) {
 	require.Contains(t, html, `data-refresh-link`)
 }
 
-func TestConsentTemplateLocksAutoRefreshWhenOrganizationRequires(t *testing.T) {
+func TestConsentTemplateShowsAutoRefreshOnlyOnTheCard(t *testing.T) {
 	t.Parallel()
 
 	var page bytes.Buffer
@@ -227,104 +209,26 @@ func TestConsentTemplateLocksAutoRefreshWhenOrganizationRequires(t *testing.T) {
 		SubjectDisplay: "user@example.com",
 		ScriptURL:      "/mcp/consent-page-test.js",
 		RemoteSessionCards: []remoteSessionCard{{
-			ClientID:           "client-id",
-			IssuerSlug:         "example-issuer",
-			Connected:          true,
-			Expired:            false,
-			CanRefresh:         true,
-			AccessExpiresAt:    "2026-08-05T18:00:00Z",
-			AccessExpiresIn:    "3 hours",
-			AutoRefreshChecked: true,
+			ClientID:        "client-id",
+			IssuerSlug:      "example-issuer",
+			Connected:       true,
+			Expired:         false,
+			CanRefresh:      true,
+			AccessExpiresAt: "2026-08-05T18:00:00Z",
+			AccessExpiresIn: "3 hours",
 		}},
-		ConsentEnabled:         true,
-		AutoRefreshPolicy:      autoRefreshEnforced,
-		AutoRefreshOn:          true,
-		AutoRefreshHasSessions: true,
+		ConsentEnabled: true,
 	})
 	require.NoError(t, err)
 
 	html := page.String()
-	// The value is shown read-only, managed by the org — no editable control
-	// and no user-driven persistence form.
-	require.Contains(t, normalizeWhitespace(html), "On · managed by your organization")
-	require.Contains(t, html, `data-auto-refresh-managed`)
-	require.NotContains(t, html, `data-auto-refresh-select`)
-	require.NotContains(t, html, `id="auto-refresh-form"`)
-	// The per-card hidden input still carries the required "on" value so the
-	// connect action persists auto_refresh=on.
-	require.Contains(t, html, `value="on"`)
+	require.Equal(t, 1, strings.Count(html, "Auto refresh"), "stated once, on the card")
 	require.Contains(t, normalizeWhitespace(html), "Auto refresh on.")
-}
-
-func TestConsentTemplateShowsAutoRefreshOffWhenOrganizationDisables(t *testing.T) {
-	t.Parallel()
-
-	var page bytes.Buffer
-	err := consentTemplate.Execute(&page, consentTemplateData{
-		ClientName:     "Speakeasy",
-		MCPSlug:        "example",
-		MCPRouteBase:   mcproute.MCP,
-		State:          "state",
-		CSRFToken:      "csrf",
-		SubjectDisplay: "user@example.com",
-		ScriptURL:      "/mcp/consent-page-test.js",
-		RemoteSessionCards: []remoteSessionCard{{
-			ClientID:           "client-id",
-			IssuerSlug:         "example-issuer",
-			Connected:          true,
-			Expired:            false,
-			CanRefresh:         true,
-			AccessExpiresAt:    "2026-08-05T18:00:00Z",
-			AccessExpiresIn:    "3 hours",
-			RefreshExpiresAt:   "2026-09-05T18:00:00Z",
-			RefreshExpiresIn:   "31 days",
-			AutoRefreshChecked: false,
-		}},
-		ConsentEnabled:    true,
-		AutoRefreshPolicy: autoRefreshDisabled,
-		AutoRefreshOn:     false,
-	})
-	require.NoError(t, err)
-
-	html := page.String()
-	// A disabled organization policy is stated rather than hidden, so the
-	// subject knows idle connections will lapse.
-	require.Contains(t, normalizeWhitespace(html), "Off · managed by your organization")
-	require.Contains(t, html, `data-auto-refresh-managed`)
-	require.NotContains(t, normalizeWhitespace(html), "Auto refresh on.")
-	// With nothing renewing the session, an idle lapse is a real outcome and
-	// the provider's reported deadline is worth stating — as a report, not a
-	// guarantee.
-	require.Contains(t, normalizeWhitespace(html), "Lapses in")
-	// Nothing to change and nothing to persist.
+	require.NotContains(t, html, `data-auto-refresh-managed`)
 	require.NotContains(t, html, `data-auto-refresh-select`)
 	require.NotContains(t, html, `id="auto-refresh-form"`)
-	// The connect action carries the organization's "off" value explicitly.
-	require.Contains(t, html, `value="off"`)
-}
-
-func TestConsentTemplateOmitsAutoRefreshRowWithoutRemoteSessions(t *testing.T) {
-	t.Parallel()
-
-	var page bytes.Buffer
-	err := consentTemplate.Execute(&page, consentTemplateData{
-		ClientName:         "Speakeasy",
-		MCPSlug:            "example",
-		MCPRouteBase:       mcproute.MCP,
-		State:              "state",
-		CSRFToken:          "csrf",
-		SubjectDisplay:     "user@example.com",
-		ScriptURL:          "/mcp/consent-page-test.js",
-		RemoteSessionCards: nil,
-		ConsentEnabled:     true,
-	})
-	require.NoError(t, err)
-
-	html := page.String()
-	// With no services to connect there is no refresh behavior to describe.
-	require.NotContains(t, html, "Auto refresh")
+	require.NotContains(t, html, `name="auto_refresh"`)
 	require.NotContains(t, html, "managed by your organization")
-	require.NotContains(t, html, `data-auto-refresh-select`)
 }
 
 func TestConsentTemplateOmitsExpiryTooltipWhenNoExpiryReported(t *testing.T) {
@@ -340,20 +244,15 @@ func TestConsentTemplateOmitsExpiryTooltipWhenNoExpiryReported(t *testing.T) {
 		SubjectDisplay: "user@example.com",
 		ScriptURL:      "/mcp/consent-page-test.js",
 		RemoteSessionCards: []remoteSessionCard{{
-			ClientID:           "client-id",
-			IssuerSlug:         "example-issuer",
-			Connected:          true,
-			Expired:            false,
-			CanRefresh:         true,
-			AccessExpiresAt:    "",
-			AccessExpiresIn:    "",
-			RefreshExpiresAt:   "",
-			RefreshExpiresIn:   "",
-			AutoRefreshChecked: true,
+			ClientID:        "client-id",
+			IssuerSlug:      "example-issuer",
+			Connected:       true,
+			Expired:         false,
+			CanRefresh:      true,
+			AccessExpiresAt: "",
+			AccessExpiresIn: "",
 		}},
-		ConsentEnabled:    true,
-		AutoRefreshPolicy: autoRefreshUserControlled,
-		AutoRefreshOn:     true,
+		ConsentEnabled: true,
 	})
 	require.NoError(t, err)
 
@@ -567,11 +466,12 @@ func TestConsentTemplateOmitsDetailsWithoutLinksOrDetail(t *testing.T) {
 			ClientID:      "client-id",
 			IssuerSlug:    "example-issuer",
 			IssuerDisplay: "Example MCP",
-			Connected:     true,
+			Expired:       true,
 		}},
 		ConsentEnabled: true,
 	})
 	require.NoError(t, err)
+	// A live grant always shows the auto refresh line, so use one that is not live.
 	require.NotContains(t, page.String(), `data-card-details`)
 }
 
@@ -873,15 +773,13 @@ func TestConsentTemplateOffersIdentityReconnect(t *testing.T) {
 			SubjectDisplay: "user@example.com",
 			ScriptURL:      "/mcp/consent-page-test.js",
 			RemoteSessionCards: []remoteSessionCard{{
-				ClientID:           "client-id",
-				IssuerSlug:         "example-issuer",
-				Connected:          true,
-				CanRefresh:         false,
-				IdentityReconnect:  identityReconnect,
-				AutoRefreshChecked: false,
+				ClientID:          "client-id",
+				IssuerSlug:        "example-issuer",
+				Connected:         true,
+				CanRefresh:        false,
+				IdentityReconnect: identityReconnect,
 			}},
-			ConsentEnabled:    true,
-			AutoRefreshPolicy: autoRefreshDisabled,
+			ConsentEnabled: true,
 		})
 		require.NoError(t, err)
 		return normalizeWhitespace(page.String())

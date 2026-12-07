@@ -95,7 +95,10 @@ func (c *CustomDomainIngress) Do(ctx context.Context, args CustomDomainIngressAr
 			return oops.E(oops.CodeUnexpected, errors.New("resource name is empty"), "resource name is empty").LogError(ctx, c.logger)
 		}
 
-		if err := provisioner.Delete(ctx, resourceName, args.CertSecretName); err != nil {
+		if err := provisioner.Delete(ctx, resourceName, args.CertSecretName, k8s.ResourceOwner{
+			CustomDomainID: uuid.Nil,
+			Domain:         args.Domain,
+		}); err != nil {
 			return oops.E(oops.CodeUnexpected, err, "failed to delete custom domain resource").LogError(ctx, c.logger)
 		}
 
@@ -150,10 +153,17 @@ func (c *CustomDomainIngress) ReconcileCustomDomain(ctx context.Context, args Re
 		target := "/mcp/" + desired.RootSlug
 		rootTarget = &target
 	}
+	owner := k8s.ResourceOwner{
+		CustomDomainID: desired.ID,
+		Domain:         desired.Domain,
+	}
 	config := k8s.RouteConfig{
-		Domain:      desired.Domain,
-		IPAllowlist: desired.IpAllowlist,
-		RootTarget:  rootTarget,
+		CustomDomainID: desired.ID,
+		Domain:         desired.Domain,
+		ResourceName:   desired.IngressName.String,
+		SecretName:     desired.CertSecretName.String,
+		IPAllowlist:    desired.IpAllowlist,
+		RootTarget:     rootTarget,
 	}
 	c.logger.InfoContext(ctx, "reconciling custom domain resource",
 		attr.SlogCustomDomainProvisionerKind(string(kind)),
@@ -166,7 +176,7 @@ func (c *CustomDomainIngress) ReconcileCustomDomain(ctx context.Context, args Re
 		if !desired.IngressName.Valid || desired.IngressName.String == "" {
 			return nil
 		}
-		if err := provisioner.Delete(ctx, desired.IngressName.String, desired.CertSecretName.String); err != nil {
+		if err := provisioner.Delete(ctx, desired.IngressName.String, desired.CertSecretName.String, owner); err != nil {
 			return oops.E(oops.CodeUnexpected, err, "delete custom domain resource").LogError(ctx, c.logger)
 		}
 		if err := c.domains.ClearDeletedCustomDomainResourceNames(ctx, desired.ID); err != nil {
@@ -178,6 +188,13 @@ func (c *CustomDomainIngress) ReconcileCustomDomain(ctx context.Context, args Re
 	// Backfill rows created before DNS target tokens existed. Nothing routes on
 	// the token yet, so a failure must not block Apply.
 	backfillDNSTargetToken(ctx, c.logger, c.db, desired.OrganizationID, desired.ID, desired.Domain, desired.DnsTargetToken)
+
+	// Ownership verification (the _gram TXT check) gates both Kubernetes
+	// provisioning and activation. Desired-state mutations on unverified rows
+	// remain persisted in Postgres and reconcile after verification succeeds.
+	if !desired.Verified {
+		return nil
+	}
 
 	result, err := provisioner.Apply(ctx, config)
 	if err != nil {
@@ -197,7 +214,7 @@ func (c *CustomDomainIngress) ReconcileCustomDomain(ctx context.Context, args Re
 			attr.SlogCustomDomainProvisionerKind(string(kind)),
 			attr.SlogURLDomain(desired.Domain),
 		)
-		if err := provisioner.Delete(ctx, result.ResourceName, result.SecretName); err != nil {
+		if err := provisioner.Delete(ctx, result.ResourceName, result.SecretName, owner); err != nil {
 			return oops.E(oops.CodeUnexpected, err, "delete custom domain resource applied after deletion").LogError(ctx, c.logger)
 		}
 		if err := c.domains.ClearDeletedCustomDomainResourceNames(ctx, desired.ID); err != nil {
@@ -206,13 +223,6 @@ func (c *CustomDomainIngress) ReconcileCustomDomain(ctx context.Context, args Re
 		return nil
 	}
 	if desired.Activated {
-		return nil
-	}
-	// Only ownership verification (the _gram TXT check) may promote a domain.
-	// Desired state for a pending domain is still applied above so routing and
-	// certificates can converge ahead of verification, but activation — which
-	// opens the middleware gate for this Host — must wait for proof.
-	if !desired.Verified {
 		return nil
 	}
 

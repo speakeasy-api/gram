@@ -12,7 +12,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/speakeasy-api/gram/server/internal/attr"
-	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
 	"github.com/speakeasy-api/gram/server/internal/telemetry"
@@ -84,57 +83,6 @@ func (s *Service) claimHookIdempotency(ctx context.Context, token string, replay
 		)
 	}
 	return claimed
-}
-
-func (s *Service) claimBlockedPromptTelemetry(ctx context.Context, payload *gen.ClaudePayload) bool {
-	// A superseded verdict writes no block telemetry, so it must not use up the
-	// dedupe key that a later block of the same prompt needs.
-	if isVerdictSuperseded(ctx) {
-		return false
-	}
-	if payload == nil || payload.SessionID == nil || payload.Prompt == nil {
-		return true
-	}
-	sessionID := strings.TrimSpace(*payload.SessionID)
-	prompt := strings.TrimSpace(*payload.Prompt)
-	if sessionID == "" || prompt == "" {
-		return true
-	}
-
-	claimed, err := s.cache.Add(context.WithoutCancel(ctx), blockedPromptTelemetryCacheKey("claude", sessionID, prompt), hookIdempotencyTTL)
-	if err != nil {
-		s.logger.WarnContext(ctx, "blocked prompt telemetry guard failed; persisting anyway",
-			attr.SlogEvent("blocked_prompt_telemetry_guard_failed"),
-			attr.SlogError(err),
-		)
-		return true
-	}
-	if !claimed {
-		s.logger.InfoContext(ctx, "skipping duplicate blocked prompt telemetry",
-			attr.SlogEvent("blocked_prompt_telemetry_duplicate"),
-		)
-	}
-	return claimed
-}
-
-// bufferHook stores a hook payload in Redis for later processing using atomic RPUSH
-func (s *Service) bufferHook(ctx context.Context, sessionID string, payload *gen.ClaudePayload) error {
-	// Use atomic RPUSH operation to append to the list
-	// This eliminates the race condition from read-modify-write
-	ttl := 5 * time.Minute // TTL for buffered hooks. This is very generous. Could be lower since this can trigger through an unauthenticated endpoint.
-	projectID := ""
-	if authCtx, ok := contextvalues.GetAuthContext(ctx); ok && authCtx != nil && authCtx.ProjectID != nil {
-		projectID = authCtx.ProjectID.String()
-	}
-	if err := s.cache.ListAppend(ctx, hookPendingCacheKey(projectID, sessionID), payload, ttl); err != nil {
-		return fmt.Errorf("append hook to list: %w", err)
-	}
-
-	s.logger.DebugContext(ctx, "Buffered hook in Redis",
-		attr.SlogEvent("hook_buffered"),
-	)
-
-	return nil
 }
 
 // resolveUserByEmail looks up a connected user by email within an org.
@@ -252,8 +200,8 @@ func (s *Service) buildTelemetryAttributesWithMetadata(ctx context.Context, payl
 	// identifier (HTTP/SSE URL, stdio command, or — when the snapshot
 	// didn't resolve — the `mcp__<server>__` prefix). This runs on every
 	// hook event regardless of policy state, because the offline risk
-	// batch scanner reads it back by trace_id to populate
-	// risk_results.match for shadow_mcp findings: the chat_message alone
+	// batch scanner reads it back by trace_id for shadow_mcp findings:
+	// the chat_message alone
 	// only carries the tool name, which is too granular to allowlist on.
 	// Best-effort — when the MCP list snapshot is missing the attribute
 	// just isn't set, and the scanner falls back to its server-prefix
@@ -665,23 +613,12 @@ func isDeltaTemporality(v any) bool {
 	return ok && n == 1
 }
 
-// flushPendingHooks retrieves the hooks buffered for a session and writes them to ClickHouse.
-// Conversation events (UserPromptSubmit, Stop) are written to PostgreSQL.
-// Hooks buffered under metadata's project always flush; unauthenticated ones
-// flush only when includeUnscoped is set.
-func (s *Service) flushPendingHooks(ctx context.Context, sessionID string, metadata *SessionMetadata, includeUnscoped bool) {
-	// Only hooks.claude buffers events, and the flush runs in a later
-	// request, so the endpoint generation comes from the buffer: unscoped
-	// buffers hold events no credential tied to a project, either because
-	// none was sent or because it failed to authenticate.
-	s.flushPendingHookList(middleware.WithHookEndpointGeneration(ctx, middleware.HookEndpointGenerationLegacyKeyed), hookPendingCacheKey(metadata.ProjectID, sessionID), metadata)
-	if includeUnscoped {
-		s.flushPendingHookList(middleware.WithHookEndpointGeneration(ctx, middleware.HookEndpointGenerationLegacyUnkeyed), hookPendingCacheKey("", sessionID), metadata)
-	}
-}
+// flushPendingHooks persists the hooks buffered under metadata's project for a session.
+func (s *Service) flushPendingHooks(ctx context.Context, sessionID string, metadata *SessionMetadata) {
+	// Only authenticated hooks.claude requests buffer, so flushed rows are keyed.
+	ctx = middleware.WithHookEndpointGeneration(ctx, middleware.HookEndpointGenerationLegacyKeyed)
+	key := hookPendingCacheKey(metadata.ProjectID, sessionID)
 
-func (s *Service) flushPendingHookList(ctx context.Context, key string, metadata *SessionMetadata) {
-	// Use LRANGE to get all payloads from the list atomically
 	var payloads []gen.ClaudePayload
 
 	if err := s.cache.ListRange(ctx, key, 0, -1, &payloads); err != nil {
@@ -693,11 +630,21 @@ func (s *Service) flushPendingHookList(ctx context.Context, key string, metadata
 		return
 	}
 
+	flushed := 0
 	for i := range payloads {
+		// A retired unscoped entry can share this key through a crafted session id.
+		if conv.PtrValOr(payloads[i].SessionID, "") != sessionID {
+			s.logger.WarnContext(ctx, "skipping buffered hook for another session",
+				attr.SlogEvent("claude_hook_pending_session_mismatch"),
+				attr.SlogGenAIConversationID(sessionID),
+			)
+			continue
+		}
 		s.persistHook(ctx, &payloads[i], metadata)
+		flushed++
 	}
 
-	s.logger.InfoContext(ctx, fmt.Sprintf("Flushed %d pending hooks", len(payloads)))
+	s.logger.InfoContext(ctx, fmt.Sprintf("Flushed %d pending hooks", flushed))
 
 	// Delete the list after successful processing
 	if err := s.cache.Delete(ctx, key); err != nil {

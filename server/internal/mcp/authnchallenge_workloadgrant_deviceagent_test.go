@@ -122,7 +122,7 @@ func (f deviceAgentGrantFixture) registerDevice(t *testing.T) registeredDevice {
 	// A join token is refused for an agent that could not poll. The agent gets
 	// no hooks grant: enrolling does not need one.
 	agentPrincipal := urn.NewPrincipal(urn.PrincipalTypeAgent, f.agentID.String())
-	seedPrincipalGrant(t, f.ctx, f.ti, f.fx.orgID, agentPrincipal, authz.ScopeOrgDeviceAgentSync, f.fx.orgID)
+	seedPrincipalGrant(t, f.ctx, f.ti, f.fx.orgID, agentPrincipal, authz.ScopeDeviceAgentSync, f.fx.orgID)
 
 	join, err := policy.CreateDeviceJoinToken(f.ctx, &gen.CreateDeviceJoinTokenPayload{
 		AgentID:          f.agentID.String(),
@@ -376,6 +376,20 @@ func TestDeviceAgentToken_DisabledOrganizationRefused(t *testing.T) {
 	requireWorkloadGrantRefused(t, f.exchangeDeviceAgent(t, f.assertion(t, f.tokenURL)))
 }
 
+// An organization that is not whitelisted is issued no token either: its
+// credentials are refused like a disabled organization's.
+func TestDeviceAgentToken_UnwhitelistedOrganizationRefused(t *testing.T) {
+	t.Parallel()
+
+	f := newDeviceAgentGrantFixture(t)
+	require.NoError(t, testrepo.New(f.ti.conn).SetOrganizationServingStateFixture(t.Context(), testrepo.SetOrganizationServingStateFixtureParams{
+		Whitelisted: false,
+		Disabled:    false,
+		ID:          f.fx.orgID,
+	}))
+	requireWorkloadGrantRefused(t, f.exchangeDeviceAgent(t, f.assertion(t, f.tokenURL)))
+}
+
 // Only the JWT bearer grant is served.
 func TestDeviceAgentToken_OtherGrantTypeRefused(t *testing.T) {
 	t.Parallel()
@@ -393,8 +407,9 @@ func TestDeviceAgentToken_OtherGrantTypeRefused(t *testing.T) {
 	require.Equal(t, "unsupported_grant_type", body["error"])
 }
 
-// seedOtherOrganization creates a second organization with the agent rollout
-// enabled, so a refusal there is down to tenancy rather than the rollout.
+// seedOtherOrganization creates a second, whitelisted organization with the
+// agent rollout enabled, so a refusal there is down to tenancy rather than the
+// rollout or the organization's serving state.
 func seedOtherOrganization(t *testing.T, f deviceAgentGrantFixture) string {
 	t.Helper()
 
@@ -405,7 +420,7 @@ func seedOtherOrganization(t *testing.T, f deviceAgentGrantFixture) string {
 		Slug:               "other-" + uuid.NewString()[:8],
 		GramAccountType:    "enterprise",
 		WorkosID:           pgtype.Text{},
-		Whitelisted:        false,
+		Whitelisted:        true,
 		FreeTrialStartedAt: pgtype.Timestamptz{Time: time.Now(), InfinityModifier: pgtype.Finite, Valid: true},
 		FreeTrialEndsAt:    pgtype.Timestamptz{Time: time.Now().Add(24 * time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
 		DisabledAt:         pgtype.Timestamptz{},

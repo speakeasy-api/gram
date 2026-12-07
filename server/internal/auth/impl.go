@@ -120,6 +120,9 @@ const (
 	// authErrSelfServeDisabled tells a new user that staff turned self-serve
 	// signup off, so no organization was created for them.
 	authErrSelfServeDisabled authErr = "self_serve_disabled"
+	// authErrPendingInvitation tells a user with a verified-domain organization
+	// invitation to accept that invitation instead of creating an organization.
+	authErrPendingInvitation authErr = "pending_invitation"
 )
 
 type AuthConfigurations struct {
@@ -567,6 +570,9 @@ func (s *Service) Callback(ctx context.Context, payload *gen.CallbackPayload) (r
 			if errors.Is(err, ErrSelfServeDisabled) {
 				return s.redirectPartnerSignupError(ctx, payload, authErrSelfServeDisabled, err, intent)
 			}
+			if errors.Is(err, ErrUserHasPendingInvitation) {
+				return s.redirectPartnerSignupError(ctx, payload, authErrPendingInvitation, err, intent)
+			}
 			if err != nil {
 				return s.redirectPartnerSignupError(ctx, payload, authErrInit, err, intent)
 			}
@@ -598,6 +604,9 @@ func (s *Service) Callback(ctx context.Context, payload *gen.CallbackPayload) (r
 			location, err := s.autoProvisionForAssistants(ctx, userInfo, &session, authenticatedAt)
 			if errors.Is(err, ErrSelfServeDisabled) {
 				return redirectWithError(authErrSelfServeDisabled, err)
+			}
+			if errors.Is(err, ErrUserHasPendingInvitation) {
+				return redirectWithError(authErrPendingInvitation, err)
 			}
 			if err != nil {
 				return redirectWithError(authErrInit, err)
@@ -978,25 +987,12 @@ func (s *Service) Login(ctx context.Context, payload *gen.LoginPayload) (res *ge
 	state := encodeStateParam(destination, nonce)
 
 	// The company name is what marks a login as having begun on /sign-up.
-	// AuthKit's hosted sign-up screen rejects emails that already have a
-	// WorkOS account ("This email is not available"), so look the address up
-	// first and send known users to sign-in with the field pre-filled. The
-	// lookup is signup-only: ordinary login must not pay the extra WorkOS
-	// round trip. Fail open on a lookup error so a temporary API problem
-	// cannot block new users. Signup intent is still stored either way —
-	// a WorkOS account with no Speakeasy org still provisions on callback.
+	// Every sign-up gets the hosted sign-up screen, whether or not the email
+	// already has a WorkOS account: choosing the screen from a lookup would
+	// let an anonymous caller learn which emails have accounts.
 	screenHint := ""
 	if orgName != "" {
 		screenHint = "sign-up"
-		if email != "" {
-			exists, lookupErr := s.identity.HasWorkOSUser(ctx, email)
-			switch {
-			case lookupErr != nil:
-				s.logger.WarnContext(ctx, "workos user lookup failed, continuing signup", attr.SlogError(lookupErr), attr.SlogAuthUserEmail(email))
-			case exists:
-				screenHint = ""
-			}
-		}
 	}
 
 	authURL, err := s.identity.BuildAuthorizationURL(ctx, identity.AuthorizationURLParams{
@@ -1569,6 +1565,14 @@ func (s *Service) provisionOrgForUser(ctx context.Context, userID, orgName strin
 	if err := orgcap.RequireRoomForOrganization(ctx, s.db, userID, ""); err != nil {
 		return empty, fmt.Errorf("check organization cap: %w", err)
 	}
+	actorEmail, err := s.resolveActorEmail(ctx, userID, opts.ActorEmail)
+	if err != nil {
+		return empty, err
+	}
+	opts.ActorEmail = actorEmail
+	if err := requireNoVerifiedDomainInvitation(ctx, s.orgRepo, actorEmail); err != nil {
+		return empty, err
+	}
 	promotionCodeID, err := s.resolvePartnerSignup(ctx, opts.PartnerCode)
 	if err != nil {
 		return empty, err
@@ -1641,6 +1645,9 @@ func (s *Service) Register(ctx context.Context, payload *gen.RegisterPayload) (e
 	if err != nil {
 		if errors.Is(err, ErrSelfServeDisabled) {
 			return oops.E(oops.CodeForbidden, err, selfServeDisabledMessage)
+		}
+		if errors.Is(err, ErrUserHasPendingInvitation) {
+			return oops.E(oops.CodeConflict, err, pendingInvitationMessage).LogWarn(ctx, s.logger)
 		}
 		if errors.Is(err, orgcap.ErrUserHasOrganization) {
 			return oops.E(oops.CodeConflict, err, "user already has an organization").LogWarn(ctx, s.logger)
@@ -1840,7 +1847,7 @@ func (s *Service) persistProvisionedOrganization(
 // /register — making that split persist would mean storing the flow origin on
 // the session, which is not worth it for this path.
 func (s *Service) redirectSignupError(ctx context.Context, payload *gen.CallbackPayload, code authErr, err error) (*gen.CallbackResult, error) {
-	if code == authErrSelfServeDisabled {
+	if code == authErrSelfServeDisabled || code == authErrPendingInvitation {
 		s.logger.WarnContext(ctx, "signup refused", attr.SlogError(err), attr.SlogReason(string(code)))
 	} else {
 		s.logger.ErrorContext(ctx, "signup failed", attr.SlogError(err), attr.SlogReason(string(code)))
@@ -1949,7 +1956,9 @@ func (s *Service) getProjectsOrSetupDefaults(ctx context.Context, organizationID
 		return nil, oops.E(oops.CodeUnexpected, err, "error listing projects").LogError(ctx, s.logger)
 	}
 
-	if len(projects) == 0 {
+	// The shared demo organization is read-only and reseeded on a schedule, so
+	// a visit never provisions a project in it.
+	if len(projects) == 0 && organizationID != constants.DemoOrganizationID {
 		project, err := s.createDefaultProject(ctx, organizationID)
 		if err != nil {
 			return nil, err

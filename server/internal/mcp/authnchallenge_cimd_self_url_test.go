@@ -136,7 +136,7 @@ func TestOAuthCIMD_EndpointPathOnOtherHostFetched(t *testing.T) {
 	mcpSlug := toolset.McpSlug.String
 
 	w := doCIMDAuthorizeAtOrigin(t, ti, "https://mcp.example.test", mcpSlug, ds.srv.URL+"/mcp/"+mcpSlug)
-	requireAuthorizeOAuthError(t, w, http.StatusServiceUnavailable, "temporarily_unavailable")
+	requireAuthorizeOAuthError(t, w, http.StatusBadRequest, "invalid_client")
 }
 
 // TestOAuthCIMD_TokenJWTBearerClientIDNamingEndpointRejected: the JWT bearer

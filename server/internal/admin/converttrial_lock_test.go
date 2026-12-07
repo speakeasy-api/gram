@@ -17,7 +17,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/audit/audittest"
 	activitiesrepo "github.com/speakeasy-api/gram/server/internal/background/activities/repo"
-	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
 	featurerepo "github.com/speakeasy-api/gram/server/internal/productfeatures/repo"
 	"github.com/speakeasy-api/gram/server/internal/staff"
@@ -317,13 +316,9 @@ func TestMarkEnterpriseTrialConverted_MissingKeyWaitsForProvisioningAndReReads(t
 	defer cancelWait()
 	testenv.WaitForQueryBlockedBy(t, waitCtx, conn, testenv.BackendPID(provisioning), "%LockOpenRouterKeyProvisioning%")
 
-	ciphertext, err := testenv.NewEncryptionClient(t).Encrypt([]byte("sk-test-racing-provisioner"))
-	require.NoError(t, err)
-	_, err = keys.CreateOpenRouterAPIKey(ctx, orrepo.CreateOpenRouterAPIKeyParams{
+	_, err := keys.CreateOpenRouterPolicyRow(ctx, orrepo.CreateOpenRouterPolicyRowParams{
 		OrganizationID: orgID,
 		KeyType:        string(openrouter.KeyTypeChat),
-		KeyEncrypted:   conv.ToPGText(ciphertext),
-		KeyHash:        "hash-racing-provisioner",
 		MonthlyCredits: 7,
 	})
 	require.NoError(t, err)

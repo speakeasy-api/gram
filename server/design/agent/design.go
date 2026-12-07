@@ -291,7 +291,7 @@ var _ = Service("agent", func() {
 
 		Payload(func() {
 			security.SessionPayload()
-			Attribute("config", MapOf(String, Any), "Shareable device-agent settings. Supported keys include platforms, update_channel, auto_update, pinned_target, blocked_versions, sync_interval_seconds, ai_scan_interval_seconds, disable_ai_scan, and disable_crash_reports. update_channel and blocked_versions can only be set by Speakeasy platform administrators; per-device identity and secret keys are forbidden, as is ai_scan, which Speakeasy injects from the organization's scan target list when serving agents.")
+			Attribute("config", MapOf(String, Any), "Shareable device-agent settings. Supported keys include platforms, update_channel, auto_update, pinned_target, blocked_versions, sync_interval_seconds, ai_scan_interval_seconds, disable_ai_scan, disable_crash_reports, and organization_gateway (required, preferred, opt_in, or unavailable). update_channel and blocked_versions can only be set by Speakeasy platform administrators; per-device identity and secret keys are forbidden, as is ai_scan, which Speakeasy injects from the organization's scan target list when serving agents.")
 			Required("config")
 		})
 
@@ -736,10 +736,12 @@ var _ = Service("agent", func() {
 
 var GetPluginsResult = Type("GetPluginsResult", func() {
 	Required("etag", "marketplaces", "plugins", "mcp_servers")
-	Attribute("etag", String, "Opaque revision identifier covering the marketplace, plugin, MCP server (including each server's token endpoint, audience and resource), remote-configuration, and organization-gateway set. The agent stores this to detect changes between polls.")
+	Attribute("etag", String, "Opaque revision identifier covering the marketplace, plugin, MCP server (including each server's token endpoint, audience and resource), remote-configuration, user and managed tool configuration, and organization-gateway set. The agent stores this to detect changes between polls.")
 	Attribute("marketplaces", ArrayOf(AgentMarketplaceModel), "Plugin marketplaces the agent should register with the tools it manages. Sorted by name.")
 	Attribute("plugins", ArrayOf(AgentPluginModel), "Plugins for the caller: the observability plugin of each listed marketplace, when enabled, and the plugins assigned to the caller. Each entry's install_mode says whether the agent installs it (`required`, `default`) or only offers it for the user to turn on (`available`). Each entry references one of the marketplaces above by name.")
 	Attribute("configuration", DeviceAgentConfigurationModel, "Organization-wide remote configuration. Absent until an administrator saves a configuration, allowing an agent with no cached remote layer to keep using its local configuration.")
+	Attribute("tool_config", MapOf(String, MapOf(String, Any)), "User-layer settings for individual AI tools, keyed by stable tool id, resolved from the device config profiles whose rules match the caller. The claude_code value is merged into the user's Claude Code settings; the agent removes the leaves it wrote when they disappear from this map. Absent when no profile applies to the caller.")
+	Attribute("managed_tool_config", MapOf(String, MapOf(String, Any)), "Managed-layer settings for individual AI tools, keyed by stable tool id, resolved from the device config profiles whose rules match the caller. The agent writes the claude_code value to Claude Code's managed settings through its privileged helper, which users cannot override, and removes the leaves it wrote when they disappear from this map. Absent when no managed-layer profile applies to the caller.")
 	Attribute("organization_gateway_url", String, "URL of the active organization's gateway. Absent when the organization gateway is unavailable.", func() {
 		Format(FormatURI)
 	})
@@ -1016,22 +1018,22 @@ var AiScanTargetModel = Type("AiScanTarget", func() {
 	Attribute("display_name", String, "Name shown in the dashboard.", func() {
 		MaxLength(128)
 	})
-	Attribute("category", String, "Target category: harness (an AI coding tool), assistant (a general-purpose AI assistant or agent), or local_model (an open model run locally).", func() {
-		Enum("harness", "assistant", "local_model")
+	Attribute("category", String, "Target category: harness (an AI coding tool), assistant (a general-purpose AI assistant or agent), or local_model (an open model run locally). other only on a built-in listed for its decision whose catalog entry has no category.", func() {
+		Enum("harness", "assistant", "local_model", "other")
 	})
 	Attribute("signatures", AiScanTargetSignaturesModel)
 	Attribute("version_plist_key", String, "Info.plist key the installed version is read from on a bundle match; defaults to CFBundleShortVersionString when omitted.", func() {
 		Pattern(aiScanPlistKeyPattern)
 	})
 	Attribute("gateway_client", AiScanTargetGatewayClientModel)
-	Attribute("origin", String, "Where the target comes from: default (a Speakeasy built-in, whose definition is read-only) or organization (added by the organization, fully editable). Every target listed here is probed for; a built-in leaves the list by being removed from Speakeasy's catalog, an organization target by being deleted.", func() {
+	Attribute("origin", String, "Where the target comes from: default (a Speakeasy built-in, whose definition is read-only) or organization (added by the organization, fully editable). Every target listed here is probed for, including a built-in whose sign-in documents are turned off (access.catalog_status documents_disabled) and that has signatures, except a built-in with no signatures, such as one removed from Speakeasy's catalog (access.catalog_status removed), which is listed only while the organization's decision on it still applies. Otherwise a built-in leaves the list by being removed from Speakeasy's catalog, an organization target by being deleted.", func() {
 		Enum("default", "organization")
 	})
 	Attribute("customized", Boolean, "For a built-in, whether the organization has recorded an access decision about it. Always false for organization targets.")
 	// Optional for one release, like the detection's access summary: a
 	// dashboard that meets an older or rolling-back server must still load
 	// the library, reading a missing summary as unreviewed.
-	Attribute("access", shared.AIToolAccessSummaryModel, "The organization's access decision for the target, computed with the same rules the AI detections carry: unreviewed when nothing is recorded, and never enforceable without a verifiable gateway matcher. Absent only from a server that predates it; read a missing summary as unreviewed.")
+	Attribute("access", shared.AIToolAccessSummaryModel, "The organization's access decision for the target, computed with the same rules the AI detections carry: unreviewed when nothing is recorded, and never enforceable without a verifiable gateway matcher, except a built-in the catalog no longer admits whose recorded decision still applies (see catalog_status). A built-in with no signatures is listed for its decision only and is never served to device agents; a documents_disabled one with signatures is still probed for. Absent only from a server that predates it; read a missing summary as unreviewed.")
 	Attribute("created_at", String, "When the organization's row was created; absent for an untouched default.", func() { Format(FormatDateTime) })
 	Attribute("updated_at", String, "When the organization's row last changed; absent for an untouched default.", func() { Format(FormatDateTime) })
 	Required("id", "display_name", "category", "signatures", "gateway_client", "origin", "customized")

@@ -18,6 +18,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/authztest"
 	"github.com/speakeasy-api/gram/server/internal/billing"
+	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -474,6 +475,20 @@ func TestSetBillingMetadata_RequiresPlatformAdmin(t *testing.T) {
 	})
 
 	require.Error(t, err)
+	var oopsErr *oops.ShareableError
+	require.ErrorAs(t, err, &oopsErr)
+	require.Equal(t, oops.CodeForbidden, oopsErr.Code)
+}
+
+func TestSetBillingMetadata_RefusedInDemoOrganization(t *testing.T) {
+	t.Parallel()
+
+	svc, _, _, _ := newTUMTestService(t, constants.DemoOrganizationID)
+
+	_, err := svc.SetBillingMetadata(testAdminAuthContext(constants.DemoOrganizationID), &gen.SetBillingMetadataPayload{
+		BillingCycleAnchorDay: 1,
+	})
+
 	var oopsErr *oops.ShareableError
 	require.ErrorAs(t, err, &oopsErr)
 	require.Equal(t, oops.CodeForbidden, oopsErr.Code)

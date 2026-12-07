@@ -54,13 +54,10 @@ func describeAccessPermissions() DescribeAccessPermissionsOutput {
 			Description:  entry.Description,
 			Sensitive:    entry.Sensitive(),
 			Sensitivity:  "",
-			SubScopes:    entry.SubScopes(),
+			SubScopes:    userVisibleSubScopes(entry.SubScopes()),
 		}
 		if permission.Sensitive {
 			permission.Sensitivity = string(entry.Sensitivity)
-		}
-		if permission.SubScopes == nil {
-			permission.SubScopes = []string{}
 		}
 		scopes = append(scopes, permission)
 	}
@@ -89,4 +86,17 @@ func roleGrantScopes(grants []*accessgen.RoleGrant) []authz.Scope {
 		scopes = append(scopes, authz.Scope(grant.Scope))
 	}
 	return scopes
+}
+
+// userVisibleSubScopes keeps the sub-scopes that are themselves listed. The
+// demo-only org:demo_admin_read sits under org:admin for the dashboard, but no
+// role can grant it, so an agent explaining access never sees it.
+func userVisibleSubScopes(subScopes []string) []string {
+	out := make([]string, 0, len(subScopes))
+	for _, sub := range subScopes {
+		if visibility, ok := authz.ScopeVisibilityFor(authz.Scope(sub)); ok && visibility == authz.ScopeVisibilityUserVisible {
+			out = append(out, sub)
+		}
+	}
+	return out
 }

@@ -33,6 +33,8 @@ func TestSetRootMcpEndpoint_SetReplaceReapplyAndClear(t *testing.T) {
 		IpAllowlist:     []string{},
 	})
 	require.NoError(t, err)
+	_, err = ti.repo.SetCustomDomainVerified(ctx, domain.ID)
+	require.NoError(t, err)
 	firstID := seedMcpEndpoint(t, ctx, ti.conn, *authCtx.ProjectID, domain.ID, "first")
 	secondID := seedMcpEndpoint(t, ctx, ti.conn, *authCtx.ProjectID, domain.ID, "second")
 
@@ -103,6 +105,8 @@ func TestSetRootMcpEndpoint_ReconcileFailureRetainsDesiredStateForRetry(t *testi
 		Domain:         "root-retry.example.com",
 		IpAllowlist:    []string{},
 	})
+	require.NoError(t, err)
+	_, err = ti.repo.SetCustomDomainVerified(ctx, domain.ID)
 	require.NoError(t, err)
 	endpointID := seedMcpEndpoint(t, ctx, ti.conn, *authCtx.ProjectID, domain.ID, "retry")
 	ctx = authztest.WithExactGrants(t, ctx, authz.Grant{
@@ -447,7 +451,9 @@ func TestSetRootMcpEndpoint_ByServerCreatesEndpointAndSetsRoot(t *testing.T) {
 	require.Equal(t, "docs-server", endpoint.Slug)
 	require.True(t, endpoint.IsDomainRoot.Valid && endpoint.IsDomainRoot.Bool)
 
-	// Staging root config must not verify or activate the pending domain.
+	// Staging root config must not verify, activate, or reconcile the pending domain.
+	require.Equal(t, "not_started", result.ReconciliationStatus)
+	require.Zero(t, ti.temporal.reconcileCalls)
 	row, err := ti.repo.GetCustomDomainByDomain(ctx, "root-by-server.example.com")
 	require.NoError(t, err)
 	require.False(t, row.Verified)

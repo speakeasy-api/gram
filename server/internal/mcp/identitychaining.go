@@ -301,7 +301,7 @@ func (s *Service) metaMemberChainer(gate *metaGateContext, member metaMember, ki
 	if s.identityChainer == nil || gate.userSessionIssuerID == uuid.Nil {
 		return nil
 	}
-	if !gate.organizationGateway && member.projectID != gate.projectID {
+	if !gate.kind.derived() && member.projectID != gate.projectID {
 		return nil
 	}
 	return func(ctx context.Context, upstreamResource string) (string, error) {

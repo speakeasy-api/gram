@@ -668,18 +668,10 @@ SELECT
     om.id AS organization_id,
     om.name AS organization_name,
     om.gram_account_type,
-    bm.alert_email,
-    EXISTS (
-        SELECT 1
-        FROM model_provider_keys mpk
-        WHERE mpk.organization_id = om.id
-          AND mpk.enabled = TRUE
-          AND mpk.deleted = FALSE
-          AND mpk.slot <> ALL($1::text[])
-    )::boolean AS chat_byok
+    bm.alert_email
 FROM organization_metadata om
 JOIN billing_metadata bm ON bm.organization_id = om.id
-WHERE om.id = ANY($2::text[])
+WHERE om.id = ANY($1::text[])
   AND om.disabled_at IS NULL
   AND (
     (om.gram_account_type = 'enterprise' AND bm.alert_email IS NOT NULL)
@@ -687,33 +679,19 @@ WHERE om.id = ANY($2::text[])
   )
 `
 
-type GetOpenRouterCreditsAlertRecipientsParams struct {
-	InternalOnlySlots []string
-	OrganizationIds   []string
-}
-
 type GetOpenRouterCreditsAlertRecipientsRow struct {
 	OrganizationID   string
 	OrganizationName string
 	GramAccountType  string
 	AlertEmail       pgtype.Text
-	ChatByok         bool
 }
 
 // Resolve the billing alert recipient for each supplied organization that
 // should receive an OpenRouter credit threshold warning. An org qualifies only
 // if it is not disabled and has a billing alert email configured (the address
-// set on the billing page). chat_byok reports whether the org has an enabled,
-// non-deleted customer-supplied model provider key outside the internal-only
-// slots (@internal_only_slots, the platform-initiated judge slots that never
-// carry chat completions); such a key means the platform chat key is not what
-// pays for the org's completions, so the caller suppresses chat-key warnings —
-// deliberately org-wide, matching the ticket-level "no alerts for BYOK orgs"
-// decision. The flag is returned rather than filtered on because it only
-// applies to some key types: usage on the internal key is platform-billed
-// regardless of any customer keys.
-func (q *Queries) GetOpenRouterCreditsAlertRecipients(ctx context.Context, arg GetOpenRouterCreditsAlertRecipientsParams) ([]GetOpenRouterCreditsAlertRecipientsRow, error) {
-	rows, err := q.db.Query(ctx, getOpenRouterCreditsAlertRecipients, arg.InternalOnlySlots, arg.OrganizationIds)
+// set on the billing page).
+func (q *Queries) GetOpenRouterCreditsAlertRecipients(ctx context.Context, organizationIds []string) ([]GetOpenRouterCreditsAlertRecipientsRow, error) {
+	rows, err := q.db.Query(ctx, getOpenRouterCreditsAlertRecipients, organizationIds)
 	if err != nil {
 		return nil, err
 	}
@@ -726,7 +704,6 @@ func (q *Queries) GetOpenRouterCreditsAlertRecipients(ctx context.Context, arg G
 			&i.OrganizationName,
 			&i.GramAccountType,
 			&i.AlertEmail,
-			&i.ChatByok,
 		); err != nil {
 			return nil, err
 		}
@@ -745,9 +722,7 @@ SELECT
     om.gram_account_type,
     k.key_type,
     k.monthly_credits,
-    (extract(epoch FROM k.updated_at) * 1000000)::bigint AS limit_generation,
-    k.key_encrypted AS api_key_encrypted,
-    k.key_org_encrypted AS api_key_org_encrypted
+    (extract(epoch FROM k.updated_at) * 1000000)::bigint AS limit_generation
 FROM organization_metadata om
 JOIN openrouter_api_keys k ON k.organization_id = om.id
 WHERE om.disabled_at IS NULL
@@ -758,14 +733,12 @@ ORDER BY om.slug
 `
 
 type GetOpenRouterCreditsMonitoringTargetsRow struct {
-	OrganizationID     string
-	OrganizationSlug   string
-	GramAccountType    string
-	KeyType            string
-	MonthlyCredits     int64
-	LimitGeneration    int64
-	ApiKeyEncrypted    pgtype.Text
-	ApiKeyOrgEncrypted pgtype.Text
+	OrganizationID   string
+	OrganizationSlug string
+	GramAccountType  string
+	KeyType          string
+	MonthlyCredits   int64
+	LimitGeneration  int64
 }
 
 // Targets for periodic OpenRouter credit usage polling. Filters out disabled
@@ -773,9 +746,7 @@ type GetOpenRouterCreditsMonitoringTargetsRow struct {
 // account-type allowlist so coverage can expand (e.g. add 'pro') without a
 // code change. monthly_credits is the canonical limit last written by
 // RefreshAPIKeyLimit and reflects any per-org overrides applied via the
-// OpenrouterKeyRefreshWorkflow. The encrypted key material is included so the
-// caller can issue the upstream usage HTTP call in a single round-trip — keep
-// it inside the activity boundary and never return it to the workflow.
+// OpenrouterKeyRefreshWorkflow.
 func (q *Queries) GetOpenRouterCreditsMonitoringTargets(ctx context.Context, accountTypes []string) ([]GetOpenRouterCreditsMonitoringTargetsRow, error) {
 	rows, err := q.db.Query(ctx, getOpenRouterCreditsMonitoringTargets, accountTypes)
 	if err != nil {
@@ -792,8 +763,6 @@ func (q *Queries) GetOpenRouterCreditsMonitoringTargets(ctx context.Context, acc
 			&i.KeyType,
 			&i.MonthlyCredits,
 			&i.LimitGeneration,
-			&i.ApiKeyEncrypted,
-			&i.ApiKeyOrgEncrypted,
 		); err != nil {
 			return nil, err
 		}
@@ -899,6 +868,19 @@ func (q *Queries) GetOpenRouterInferenceKeyLimit(ctx context.Context, arg GetOpe
 	var monthly_credits int64
 	err := row.Scan(&monthly_credits)
 	return monthly_credits, err
+}
+
+const getOpenRouterUsageLedgerFirstDay = `-- name: GetOpenRouterUsageLedgerFirstDay :one
+SELECT day FROM openrouter_usage_ledger ORDER BY day LIMIT 1
+`
+
+// The first UTC day the usage ledger recorded anything. That day is partial,
+// so comparisons against OpenRouter's spend start the day after.
+func (q *Queries) GetOpenRouterUsageLedgerFirstDay(ctx context.Context) (pgtype.Date, error) {
+	row := q.db.QueryRow(ctx, getOpenRouterUsageLedgerFirstDay)
+	var day pgtype.Date
+	err := row.Scan(&day)
+	return day, err
 }
 
 const getPaygOpenRouterChatKeyProjection = `-- name: GetPaygOpenRouterChatKeyProjection :one
@@ -1212,7 +1194,6 @@ const listOpenRouterDailySpendTargets = `-- name: ListOpenRouterDailySpendTarget
 SELECT
     organization_id,
     key_type,
-    key_hash,
     created_at
 FROM openrouter_api_keys
 WHERE deleted = FALSE
@@ -1222,14 +1203,12 @@ ORDER BY organization_id, key_type
 type ListOpenRouterDailySpendTargetsRow struct {
 	OrganizationID string
 	KeyType        string
-	KeyHash        string
 	CreatedAt      pgtype.Timestamptz
 }
 
 // Every live platform-managed key is a billing input, including disabled keys:
 // disabling a key stops future usage but does not erase spend already reported
-// by OpenRouter. The key hash identifies the management-API analytics filter;
-// plaintext key material never crosses this activity boundary.
+// by OpenRouter or metered in the usage ledger.
 func (q *Queries) ListOpenRouterDailySpendTargets(ctx context.Context) ([]ListOpenRouterDailySpendTargetsRow, error) {
 	rows, err := q.db.Query(ctx, listOpenRouterDailySpendTargets)
 	if err != nil {
@@ -1239,12 +1218,7 @@ func (q *Queries) ListOpenRouterDailySpendTargets(ctx context.Context) ([]ListOp
 	var items []ListOpenRouterDailySpendTargetsRow
 	for rows.Next() {
 		var i ListOpenRouterDailySpendTargetsRow
-		if err := rows.Scan(
-			&i.OrganizationID,
-			&i.KeyType,
-			&i.KeyHash,
-			&i.CreatedAt,
-		); err != nil {
+		if err := rows.Scan(&i.OrganizationID, &i.KeyType, &i.CreatedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1429,6 +1403,56 @@ func (q *Queries) ListOpenRouterInvoiceSourceDays(ctx context.Context, arg ListO
 			&i.SpendUsd,
 			&i.FrozenSnapshotUsd,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOpenRouterUsageDays = `-- name: ListOpenRouterUsageDays :many
+SELECT d.day, ROUND(d.cost_usd, 6)::numeric AS spend_usd
+FROM openrouter_usage_daily AS d
+WHERE d.organization_id = $1
+  AND d.key_type = $2
+  AND d.day >= $3::date
+  AND d.day < $4::date
+ORDER BY d.day
+`
+
+type ListOpenRouterUsageDaysParams struct {
+	OrganizationID string
+	KeyType        string
+	StartDay       pgtype.Date
+	EndDay         pgtype.Date
+}
+
+type ListOpenRouterUsageDaysRow struct {
+	Day      pgtype.Date
+	SpendUsd pgtype.Numeric
+}
+
+// Metered daily usage for one organization and key type over the half-open
+// UTC day range [start_day, end_day), rounded to the six fractional digits
+// openrouter_spend_daily stores. Days without usage have no row.
+func (q *Queries) ListOpenRouterUsageDays(ctx context.Context, arg ListOpenRouterUsageDaysParams) ([]ListOpenRouterUsageDaysRow, error) {
+	rows, err := q.db.Query(ctx, listOpenRouterUsageDays,
+		arg.OrganizationID,
+		arg.KeyType,
+		arg.StartDay,
+		arg.EndDay,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOpenRouterUsageDaysRow
+	for rows.Next() {
+		var i ListOpenRouterUsageDaysRow
+		if err := rows.Scan(&i.Day, &i.SpendUsd); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -2020,7 +2044,7 @@ WITH latest_toolsets AS (
             AND k.deleted IS FALSE
             AND COALESCE(cardinality(k.disable_causes) > 0, k.disabled)
       )
-      AND t.project_id = ANY($3::uuid[])
+      AND t.project_id = ANY($4::uuid[])
       AND cardinality(tv.tool_urns) > 0
 ), candidates AS (
     SELECT
@@ -2066,24 +2090,11 @@ FROM candidates
 WHERE candidates.indexed IS NULL
   AND (
       -- Keep the deployment id as the leading index condition on
-      -- http_tool_definitions_deployment_tool_urn_idx. Folding the packaged
-      -- deployments into an OR turns the deployment match into a post-filter
-      -- and walks the whole index for every candidate.
+      -- http_tool_definitions_deployment_tool_urn_idx.
       EXISTS (
           SELECT 1
           FROM http_tool_definitions definitions
           WHERE definitions.deployment_id = candidates.deployment_id
-            AND definitions.tool_urn = ANY(candidates.tool_urns)
-            AND definitions.deleted IS FALSE
-      )
-      OR EXISTS (
-          SELECT 1
-          FROM deployments_packages
-          JOIN package_versions
-            ON package_versions.id = deployments_packages.version_id
-          JOIN http_tool_definitions definitions
-            ON definitions.deployment_id = package_versions.deployment_id
-          WHERE deployments_packages.deployment_id = candidates.deployment_id
             AND definitions.tool_urn = ANY(candidates.tool_urns)
             AND definitions.deleted IS FALSE
       )
@@ -2094,15 +2105,29 @@ WHERE candidates.indexed IS NULL
             AND definitions.deployment_id = candidates.deployment_id
             AND definitions.deleted IS FALSE
       )
+      -- Prompt tools resolve from the project, not the deployment, so a
+      -- toolset whose only resolvable tools are prompts still needs an index
+      -- for each new deployment.
+      OR EXISTS (
+          SELECT 1
+          FROM prompt_templates templates
+          WHERE templates.project_id = candidates.project_id
+            AND templates.tool_urn = ANY(candidates.tool_urns)
+            AND templates.deleted IS FALSE
+      )
+      -- Registered built-in tools resolve from code, not the deployment, so
+      -- the caller passes their URNs.
+      OR candidates.tool_urns && $1::text[]
   )
-ORDER BY hashtextextended(candidates.id::text, $1), candidates.id
-LIMIT $2
+ORDER BY hashtextextended(candidates.id::text, $2), candidates.id
+LIMIT $3
 `
 
 type ListToolsetsForIndexingParams struct {
-	RotationSeed int64
-	ScanLimit    int32
-	ProjectIds   []uuid.UUID
+	PlatformToolUrns []string
+	RotationSeed     int64
+	ScanLimit        int32
+	ProjectIds       []uuid.UUID
 }
 
 type ListToolsetsForIndexingRow struct {
@@ -2121,7 +2146,12 @@ type ListToolsetsForIndexingRow struct {
 // Rotate the bounded scan each tick so already-running permanent-failure
 // workflows cannot remain at the front and starve the rest of the backlog.
 func (q *Queries) ListToolsetsForIndexing(ctx context.Context, arg ListToolsetsForIndexingParams) ([]ListToolsetsForIndexingRow, error) {
-	rows, err := q.db.Query(ctx, listToolsetsForIndexing, arg.RotationSeed, arg.ScanLimit, arg.ProjectIds)
+	rows, err := q.db.Query(ctx, listToolsetsForIndexing,
+		arg.PlatformToolUrns,
+		arg.RotationSeed,
+		arg.ScanLimit,
+		arg.ProjectIds,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -2420,6 +2450,41 @@ type SetPaygOpenRouterChatKeyProjectionFixtureParams struct {
 func (q *Queries) SetPaygOpenRouterChatKeyProjectionFixture(ctx context.Context, arg SetPaygOpenRouterChatKeyProjectionFixtureParams) error {
 	_, err := q.db.Exec(ctx, setPaygOpenRouterChatKeyProjectionFixture, arg.StripeSubscriptionID, arg.GramAccountType, arg.OrganizationID)
 	return err
+}
+
+const sumFederatedOpenRouterUsage = `-- name: SumFederatedOpenRouterUsage :many
+SELECT l.key_type, SUM(l.cost_usd)::text AS metered_usd
+FROM openrouter_usage_ledger AS l
+WHERE l.day = $1::date AND l.credential = 'federated'
+GROUP BY l.key_type
+ORDER BY key_type
+`
+
+type SumFederatedOpenRouterUsageRow struct {
+	KeyType    string
+	MeteredUsd string
+}
+
+// For one UTC day, what the usage ledger metered for traffic sent with
+// federated access tokens, per key type, across every organization.
+func (q *Queries) SumFederatedOpenRouterUsage(ctx context.Context, day pgtype.Date) ([]SumFederatedOpenRouterUsageRow, error) {
+	rows, err := q.db.Query(ctx, sumFederatedOpenRouterUsage, day)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SumFederatedOpenRouterUsageRow
+	for rows.Next() {
+		var i SumFederatedOpenRouterUsageRow
+		if err := rows.Scan(&i.KeyType, &i.MeteredUsd); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const unassignPositiveStripeInvoiceAllocation = `-- name: UnassignPositiveStripeInvoiceAllocation :execrows

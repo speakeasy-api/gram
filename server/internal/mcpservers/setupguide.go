@@ -15,6 +15,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
+	"github.com/speakeasy-api/gram/server/internal/mcpservers/serveraccess"
 	"github.com/speakeasy-api/gram/server/internal/mv"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -59,7 +60,7 @@ func (s *Service) SetSetupGuideCompleted(ctx context.Context, payload *gen.SetSe
 	}
 	// Authorization keys on the locked row, which is authoritative if the
 	// backing changed after the unlocked check.
-	if err := s.authz.Require(ctx, authz.MCPServer(authz.MCPServerIDFrom(grantResourceID(existing.ID, existing.ToolsetID)), authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
+	if err := s.authz.Require(ctx, authz.MCPServer(serveraccess.ResourceID(existing.ID, existing.ToolsetID), authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
 		return nil, err
 	}
 

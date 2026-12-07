@@ -145,6 +145,23 @@ func (i AgentID) String() string { return idValue(i.id) }
 // ErrEmptyValue when either is absent.
 func (i AgentID) Equals(other AgentID) (bool, error) { return i.id.Equals(other.id) }
 
+// DeviceAgentID is the id of one device_agent resource in a check.
+type DeviceAgentID struct{ id Option[string] }
+
+// DeviceAgentIDOf is the DeviceAgentID for a uuid. The nil uuid is absent.
+func DeviceAgentIDOf(id uuid.UUID) DeviceAgentID { return DeviceAgentID{id: idFromUUID(id)} }
+
+// DeviceAgentIDFrom is the DeviceAgentID for an id held as a string. An empty, wildcard or
+// reserved value is absent.
+func DeviceAgentIDFrom(id string) DeviceAgentID { return DeviceAgentID{id: idFromString(id)} }
+
+// String is the id as checks and grants carry it, empty when absent.
+func (i DeviceAgentID) String() string { return idValue(i.id) }
+
+// Equals reports whether both ids name the same device_agent. It fails with
+// ErrEmptyValue when either is absent.
+func (i DeviceAgentID) Equals(other DeviceAgentID) (bool, error) { return i.id.Equals(other.id) }
+
 // WorkloadID is the id of one workload resource in a check.
 type WorkloadID struct{ id Option[string] }
 

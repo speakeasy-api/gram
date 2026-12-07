@@ -73,7 +73,7 @@ export function InspectChat({
           session: getSession,
           headers: {
             // Wire value kept from the retired Playground: the server bills
-            // and attributes these completions to the "playground" key slot.
+            // and attributes these completions to the "playground" source.
             "X-Gram-Source": "playground",
             // Forwarded to /mcp/{slug} so the issuer-gated runtime gate can
             // resolve the dashboard user's stored upstream credentials.

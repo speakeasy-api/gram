@@ -105,7 +105,7 @@ func newNetworkIngressServerCommand() *cli.Command {
 				cancel()
 				deps.Close(ctx)
 			}()
-			controlServer := control.Server{Address: c.String("control-address"), Logger: logger, DisableProfiling: true}
+			controlServer := control.Server{Address: c.String("control-address"), Logger: logger, EnableDebugEndpoints: c.Bool(controlDebugEndpointsFlag)}
 			temporalHealth := []*o11y.NamedResource[client.Client]{}
 			if deps.Temporal != nil {
 				temporalHealth = append(temporalHealth, &o11y.NamedResource[client.Client]{Name: "default", Resource: deps.Temporal.Client()})

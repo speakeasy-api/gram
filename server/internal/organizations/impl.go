@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	redisCache "github.com/go-redis/cache/v9"
 	"github.com/google/uuid"
 	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
@@ -40,6 +42,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/auth/sessions"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/billing"
+	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
@@ -68,7 +71,58 @@ import (
 
 const (
 	defaultInviteExpiryDays = 7
+
+	// enterpriseAdminOnboardingCachePrefix scopes idempotency markers for
+	// enterprise admin onboarding emails in Redis.
+	enterpriseAdminOnboardingCachePrefix = "enterprise-admin-onboarding:sent:"
+
+	// enterpriseAdminOnboardingIdempotencyTTL suppresses duplicate onboarding
+	// emails to the same recipient for the same organization for 24 hours,
+	// matching the provider idempotency window.
+	enterpriseAdminOnboardingIdempotencyTTL = 24 * time.Hour
+
+	// enterpriseAdminOnboardingSendTimeout bounds one recipient's provider
+	// send. It is shorter than enterpriseAdminOnboardingDeliveryLease so a
+	// request finishes its send while it holds the recipient's lease.
+	enterpriseAdminOnboardingSendTimeout = 30 * time.Second
+
+	// enterpriseAdminOnboardingDeliveryLease is how long one request owns a
+	// recipient's delivery before another request may claim it. A claim left
+	// by a stopped process or a failed release expires after this lease. A
+	// send that outlives it is covered by the provider idempotency key, which
+	// deduplicates the same recipient and organization for 24 hours.
+	enterpriseAdminOnboardingDeliveryLease = 2 * time.Minute
+
+	// enterpriseAdminOnboardingCacheTimeout bounds detached Redis cleanup or
+	// completion-marker writes after an email send completes or fails.
+	enterpriseAdminOnboardingCacheTimeout = 10 * time.Second
+
+	// maxOnboardingDeliveryClaimAttempts allows one immediate retry when a
+	// concurrent pending send releases its lease between SetIfAbsent and Get.
+	maxOnboardingDeliveryClaimAttempts = 2
+
+	// onboardingDeliveryLeasePrefix marks a cache value as a delivery lease
+	// owned by the request whose token follows the prefix.
+	onboardingDeliveryLeasePrefix = "pending:"
+
+	// onboardingDeliverySent marks a recipient whose onboarding email the
+	// provider accepted within enterpriseAdminOnboardingIdempotencyTTL.
+	onboardingDeliverySent = "sent"
+
+	// onboardingDeliveryUnownedClaim is a claim value with no owner token and a
+	// 24-hour lifetime. A request replaces it with its own short lease, so an
+	// abandoned unowned claim does not block the recipient; the provider
+	// idempotency key deduplicates a send that overlaps one still in flight.
+	onboardingDeliveryUnownedClaim = "pending"
 )
+
+// onboardingDeliveryCache is the cache capability onboarding email delivery
+// needs: an atomic claim, an atomic takeover of an unowned claim, and a
+// release that deletes only the caller's lease.
+type onboardingDeliveryCache interface {
+	cache.ConditionalCache
+	cache.CompareAndSwapCache
+}
 
 // OrganizationProvider is the WorkOS surface the organizations service uses.
 // *workos.Client implements it.
@@ -124,6 +178,7 @@ type Service struct {
 	db                *pgxpool.Pool
 	auth              *auth.Auth
 	authz             *authz.Engine
+	cache             cache.Cache
 	sessions          *sessions.Manager
 	orgs              OrganizationProvider
 	invite            InviteIdentityProvider
@@ -145,7 +200,7 @@ var _ gen.Service = (*Service)(nil)
 
 var _ gen.Auther = (*Service)(nil)
 
-func NewService(logger *slog.Logger, tracerProvider trace.TracerProvider, db *pgxpool.Pool, sessionMgr *sessions.Manager, orgs OrganizationProvider, invite InviteIdentityProvider, features orgFeatureChecker, hooks HookEventReader, authzEngine *authz.Engine, emailService EmailSender, trialNotifier trialemails.Notifier, trialBundleSeeder auth.EnterpriseTrialBundleSeeder, posthog onboardingTelemetry, growthEmitter *growthsignals.Emitter, siteURL string, orgHosts *orghost.Resolver, auditLogger *audit.Logger, svix *svix.Svix) *Service {
+func NewService(logger *slog.Logger, tracerProvider trace.TracerProvider, db *pgxpool.Pool, cacheStore cache.Cache, sessionMgr *sessions.Manager, orgs OrganizationProvider, invite InviteIdentityProvider, features orgFeatureChecker, hooks HookEventReader, authzEngine *authz.Engine, emailService EmailSender, trialNotifier trialemails.Notifier, trialBundleSeeder auth.EnterpriseTrialBundleSeeder, posthog onboardingTelemetry, growthEmitter *growthsignals.Emitter, siteURL string, orgHosts *orghost.Resolver, auditLogger *audit.Logger, svix *svix.Svix) *Service {
 	logger = logger.With(attr.SlogComponent("organizations"))
 	if trialNotifier == nil {
 		trialNotifier = trialemails.NoopNotifier{}
@@ -157,6 +212,7 @@ func NewService(logger *slog.Logger, tracerProvider trace.TracerProvider, db *pg
 		db:                db,
 		auth:              auth.New(logger, db, sessionMgr, authzEngine),
 		authz:             authzEngine,
+		cache:             cacheStore,
 		sessions:          sessionMgr,
 		orgs:              orgs,
 		invite:            invite,
@@ -187,8 +243,10 @@ func Attach(mux goahttp.Muxer, service *Service) {
 		srv.New(endpoints, mux, goahttp.RequestDecoder, goahttp.ResponseEncoder, nil, nil),
 	)
 
-	// Raw HTTP handler for Speakeasy invite-token acceptance.
-	mux.Handle("GET", inviteCallbackPath, service.handleInviteCallback)
+	// Raw HTTP handlers for Speakeasy invite links. Opening the link shows a
+	// confirmation page and changes nothing; its form posts the acceptance.
+	mux.Handle("GET", inviteCallbackPath, service.handleInviteConfirmation)
+	mux.Handle("POST", inviteCallbackPath, service.handleInviteCallback)
 
 	// Raw HTTP handler for onboarding setup portal callback.
 	// WorkOS success_url redirects here; we verify the setup state and redirect
@@ -241,7 +299,7 @@ func (s *Service) SendInvite(ctx context.Context, payload *gen.SendInvitePayload
 		return nil, err
 	}
 
-	normalizedEmail := conv.NormalizeEmail(payload.Email)
+	normalizedEmail, validEmail := email.NormalizeMailbox(payload.Email)
 	span := trace.SpanFromContext(ctx)
 	span.SetAttributes(
 		attr.OrganizationID(ac.ActiveOrganizationID),
@@ -250,8 +308,8 @@ func (s *Service) SendInvite(ctx context.Context, payload *gen.SendInvitePayload
 	)
 
 	emailDomain, ok := inviteEmailDomain(normalizedEmail)
-	if !ok {
-		return nil, oops.E(oops.CodeBadRequest, nil, "email must be a valid email address").LogError(ctx, logger)
+	if !validEmail || !ok {
+		return nil, oops.E(oops.CodeBadRequest, nil, "email must be a valid email address").LogWarn(ctx, logger)
 	}
 
 	_, err = userrepo.New(s.db).GetConnectedUserByEmail(ctx, userrepo.GetConnectedUserByEmailParams{
@@ -1266,37 +1324,89 @@ func (s *Service) writeSetupCallbackError(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Service) SendEnterpriseAdminOnboardingEmail(ctx context.Context, payload *gen.SendEnterpriseAdminOnboardingEmailPayload) (*gen.SendEnterpriseAdminOnboardingEmailResult, error) {
-	ac, err := s.authContext(ctx)
+	ac, logger, err := auth.RequirePlatformAdmin(ctx, s.logger)
 	if err != nil {
-		return nil, oops.E(oops.CodeUnauthorized, err, "missing auth context").LogError(ctx, s.logger)
+		return nil, err
 	}
+	if err := requireEnterpriseAdminOnboardingSession(ctx, ac, logger); err != nil {
+		return nil, err
+	}
+	if ac.ActiveOrganizationID == "" {
+		return nil, oops.E(oops.CodeBadRequest, nil, "active organization is required").LogWarn(ctx, logger)
+	}
+	if ac.ActiveOrganizationID == constants.DemoOrganizationID {
+		return nil, oops.E(oops.CodeForbidden, nil, "enterprise admin onboarding email is not available for the demo organization").LogWarn(ctx, logger)
+	}
+	logger = logger.With(attr.SlogOrganizationID(ac.ActiveOrganizationID))
 
 	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
 		return nil, err
 	}
 
+	recipients, validationErr := normalizeEnterpriseAdminOnboardingRecipients(payload.Recipients)
+	if validationErr != nil {
+		return nil, validationErr.LogWarn(ctx, logger)
+	}
+
 	if s.email == nil {
-		return nil, oops.E(oops.CodeUnexpected, nil, "email service not configured").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeUnexpected, nil, "email service not configured").LogError(ctx, logger)
+	}
+	deliveryCache, ok := s.cache.(onboardingDeliveryCache)
+	if !ok {
+		return nil, oops.E(oops.CodeUnexpected, nil, "onboarding email idempotency cache not configured").LogError(ctx, logger)
 	}
 
 	org, err := orgrepo.New(s.db).GetOrganizationMetadata(ctx, ac.ActiveOrganizationID)
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "failed to read organization details").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "failed to read organization details").LogError(ctx, logger)
 	}
 
 	setupLink := fmt.Sprintf("%s/%s/setup", strings.TrimRight(s.orgHosts.SiteURL(org.DefaultHost).String(), "/"), org.Slug)
+	if check, ok := s.email.(interface{ Enabled() bool }); ok && !check.Enabled() {
+		return &gen.SendEnterpriseAdminOnboardingEmailResult{
+			SentCount: 0,
+			SetupLink: setupLink,
+		}, nil
+	}
 
 	tmpl := email.EnterpriseAdminOnboarding{SetupLink: setupLink}
 
 	sent := 0
-	for _, recipient := range payload.Recipients {
-		recipient = strings.TrimSpace(recipient)
-		if recipient == "" {
+	for _, recipient := range recipients {
+		idempotencyKey := email.RecipientIdempotencyKey(recipient, "enterprise-admin-onboarding", ac.ActiveOrganizationID)
+		cacheKey := enterpriseAdminOnboardingCachePrefix + idempotencyKey
+		lease := onboardingDeliveryLeasePrefix + uuid.NewString()
+
+		claimed, err := s.claimOnboardingDelivery(ctx, deliveryCache, cacheKey, lease, recipient, logger)
+		if err != nil {
+			return nil, err
+		}
+		if !claimed {
 			continue
 		}
-		if err := s.email.Send(ctx, recipient, tmpl); err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "failed to send onboarding email to %s", recipient).LogError(ctx, s.logger)
+
+		sendCtx, cancelSend := context.WithTimeout(ctx, enterpriseAdminOnboardingSendTimeout)
+		err = s.email.SendIdempotent(sendCtx, recipient, idempotencyKey, tmpl)
+		cancelSend()
+		if err != nil {
+			releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), enterpriseAdminOnboardingCacheTimeout)
+			_, releaseErr := deliveryCache.CompareAndDelete(releaseCtx, cacheKey, lease)
+			cancel()
+			if releaseErr != nil {
+				logger.WarnContext(ctx, "release onboarding email lease after send error", attr.SlogError(releaseErr))
+			}
+			return nil, oops.E(oops.CodeUnexpected, err, "failed to send onboarding email to %s", recipient).LogError(ctx, logger)
 		}
+
+		persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), enterpriseAdminOnboardingCacheTimeout)
+		setErr := s.cache.Set(persistCtx, cacheKey, onboardingDeliverySent, enterpriseAdminOnboardingIdempotencyTTL)
+		cancel()
+		if setErr != nil {
+			// The lease expires on its own; a retry after it reuses the
+			// provider idempotency key, so the provider does not deliver twice.
+			logger.WarnContext(ctx, "mark onboarding email delivery completed", attr.SlogError(setErr))
+		}
+
 		sent++
 	}
 
@@ -1306,10 +1416,113 @@ func (s *Service) SendEnterpriseAdminOnboardingEmail(ctx context.Context, payloa
 	}, nil
 }
 
+// claimOnboardingDelivery takes a short delivery lease on cacheKey for the
+// calling request. Returns (true, nil) when this request owns delivery,
+// (false, nil) when delivery is already confirmed, and Conflict when another
+// request holds an unexpired lease for this recipient.
+func (s *Service) claimOnboardingDelivery(ctx context.Context, deliveryCache onboardingDeliveryCache, cacheKey, lease, recipient string, logger *slog.Logger) (bool, error) {
+	for range maxOnboardingDeliveryClaimAttempts {
+		won, err := deliveryCache.SetIfAbsent(ctx, cacheKey, lease, enterpriseAdminOnboardingDeliveryLease)
+		if err != nil {
+			return false, oops.E(oops.CodeUnexpected, err, "reserve onboarding email delivery").LogError(ctx, logger)
+		}
+		if won {
+			return true, nil
+		}
+
+		var state string
+		getErr := s.cache.Get(ctx, cacheKey, &state)
+		if errors.Is(getErr, redisCache.ErrCacheMiss) {
+			continue
+		}
+		if getErr != nil {
+			return false, oops.E(oops.CodeUnexpected, getErr, "check onboarding email delivery state").LogError(ctx, logger)
+		}
+
+		if state == onboardingDeliverySent {
+			return false, nil
+		}
+		if state == onboardingDeliveryUnownedClaim {
+			swapped, swapErr := deliveryCache.CompareAndSwap(ctx, cacheKey, onboardingDeliveryUnownedClaim, lease, enterpriseAdminOnboardingDeliveryLease)
+			if swapErr != nil {
+				return false, oops.E(oops.CodeUnexpected, swapErr, "replace unowned onboarding email claim").LogError(ctx, logger)
+			}
+			if swapped {
+				return true, nil
+			}
+			continue
+		}
+		return false, oops.E(oops.CodeConflict, nil, "onboarding email delivery for %s is already in progress; retry shortly", recipient).LogWarn(ctx, logger)
+	}
+	return false, oops.E(oops.CodeConflict, nil, "onboarding email delivery for %s is already in progress; retry shortly", recipient).LogWarn(ctx, logger)
+}
+
+// requireEnterpriseAdminOnboardingSession requires a signed-in Speakeasy
+// session (including a validated support session started by a platform admin)
+// and refuses API keys, alternate credentials, and legacy user impersonation.
+func requireEnterpriseAdminOnboardingSession(ctx context.Context, ac *contextvalues.AuthContext, logger *slog.Logger) error {
+	if _, byKey := contextvalues.APIKeyAuthorization(ctx); byKey || ac.APIKeyID != "" || ac.APIKeyName != "" || len(ac.APIKeyScopes) != 0 || ac.OrgWidePluginHooksKey {
+		return oops.E(oops.CodeForbidden, nil, "enterprise admin onboarding email requires a signed-in platform admin session").LogWarn(ctx, logger)
+	}
+	if _, ok := contextvalues.GetAssistantPrincipal(ctx); ok {
+		return oops.E(oops.CodeForbidden, nil, "enterprise admin onboarding email requires a signed-in platform admin session").LogWarn(ctx, logger)
+	}
+	if _, ok := contextvalues.GetOAuthClientID(ctx); ok {
+		return oops.E(oops.CodeForbidden, nil, "enterprise admin onboarding email requires a signed-in platform admin session").LogWarn(ctx, logger)
+	}
+	if _, ok := contextvalues.GetActingSurface(ctx); ok {
+		return oops.E(oops.CodeForbidden, nil, "enterprise admin onboarding email requires a signed-in platform admin session").LogWarn(ctx, logger)
+	}
+	if contextvalues.IsLegacyImpersonatedSession(ctx) {
+		return oops.E(oops.CodeForbidden, nil, "enterprise admin onboarding email is not available while impersonating a user").LogWarn(ctx, logger)
+	}
+	if (!contextvalues.HasValidatedGramSession(ctx) && !contextvalues.IsSupportSession(ctx)) || ac.SessionID == nil || *ac.SessionID == "" {
+		return oops.E(oops.CodeForbidden, nil, "enterprise admin onboarding email requires a signed-in platform admin session").LogWarn(ctx, logger)
+	}
+	return nil
+}
+
+// normalizeEnterpriseAdminOnboardingRecipients enforces the recipient batch
+// cap, validates every address before any delivery occurs, normalizes casing
+// and surrounding whitespace, and deduplicates while preserving order.
+func normalizeEnterpriseAdminOnboardingRecipients(raw []string) ([]string, *oops.ShareableError) {
+	if len(raw) == 0 {
+		return nil, oops.E(oops.CodeBadRequest, nil, "at least one recipient is required")
+	}
+	if len(raw) > constants.MaxEnterpriseAdminOnboardingRecipients {
+		return nil, oops.E(oops.CodeBadRequest, nil, "at most %d recipients are allowed per request", constants.MaxEnterpriseAdminOnboardingRecipients)
+	}
+
+	seen := make(map[string]struct{}, len(raw))
+	recipients := make([]string, 0, len(raw))
+	for _, entry := range raw {
+		normalized, ok := email.NormalizeMailbox(entry)
+		if !ok {
+			return nil, oops.E(oops.CodeBadRequest, nil, "each recipient must be a valid email address")
+		}
+		if _, dup := seen[normalized]; dup {
+			continue
+		}
+		seen[normalized] = struct{}{}
+		recipients = append(recipients, normalized)
+	}
+
+	if len(recipients) == 0 {
+		return nil, oops.E(oops.CodeBadRequest, nil, "at least one recipient is required")
+	}
+	return recipients, nil
+}
+
 func (s *Service) GenerateWorkOSAdminPortalLink(ctx context.Context, payload *gen.GenerateWorkOSAdminPortalLinkPayload) (res *gen.GenerateWorkOSAdminPortalLinkResult, err error) {
 	ac, err := s.authContext(ctx)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnauthorized, err, "missing auth context").LogError(ctx, s.logger)
+	}
+	// Admin portal links configure identity-provider settings that persist
+	// beyond a support session, and RBAC cannot gate this because support
+	// sessions hold every scope.
+	if err := authz.RefuseImpersonatedSession(ctx, "admin portal setup"); err != nil {
+		return nil, err
 	}
 
 	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
@@ -1820,57 +2033,219 @@ func (s *Service) reconcileInvitationWorkOSMembership(ctx context.Context, invit
 	}
 }
 
-// handleInviteCallback processes Speakeasy invite-token links. Flow: invitee clicks
-// the Speakeasy invite link, we validate the invite token, authenticate the invitee
-// with a server-created WorkOS Magic Auth code, verify the email, accept the
-// invite, add the user to the org, then create a Speakeasy session.
+// pendingInviteByToken returns the pending, unexpired invitation for an
+// invite link token. When there is none, refusal is the message shown to the
+// browser.
+func (s *Service) pendingInviteByToken(ctx context.Context, span trace.Span, rawToken string) (invite orgrepo.OrganizationInvitation, refusal string) {
+	if rawToken == "" {
+		s.logger.WarnContext(ctx, "invite callback: missing invite_token")
+		return invite, "invalid invite link"
+	}
+
+	invite, err := orgrepo.New(s.db).GetInvitationByTokenHash(ctx, hashToken(rawToken))
+	if err != nil {
+		s.logger.WarnContext(ctx, "invite callback: invite not found", attr.SlogError(err))
+		return invite, "invite not found"
+	}
+	span.SetAttributes(
+		attr.OrganizationInviteID(invite.ID.String()),
+		attr.OrganizationInviteEmail(invite.Email),
+		attr.OrganizationInviteState(invite.State),
+		attr.OrganizationID(invite.OrganizationID),
+	)
+	if invite.State != "pending" {
+		span.AddEvent("invite.callback.rejected", trace.WithAttributes(attr.OrganizationInviteState(invite.State)))
+		return invite, "invite already used or revoked"
+	}
+	if invite.ExpiresAt.Valid && invite.ExpiresAt.Time.Before(time.Now()) {
+		span.AddEvent("invite.callback.rejected", trace.WithAttributes(attr.OrganizationInviteState("expired")))
+		return invite, "invite expired"
+	}
+	span.AddEvent("invite.callback.token_validated")
+
+	return invite, ""
+}
+
+// redirectInviteError sends the browser to the dashboard sign-in page with
+// msg as the sign-in error.
+func (s *Service) redirectInviteError(w http.ResponseWriter, r *http.Request, span trace.Span, msg string) {
+	span.SetStatus(codes.Error, msg)
+	http.Redirect(w, r, s.siteURL+"?signin_error="+url.QueryEscape(msg), http.StatusSeeOther)
+}
+
+// handleInviteConfirmation serves the page an invite link opens. It shows the
+// inviting organization and the invited address and changes nothing: a link
+// scanner or any other fetch of the link neither accepts the invitation nor
+// signs anyone in. Acceptance is the page's form, which posts to
+// handleInviteCallback with a single-use nonce bound to this browser by
+// cookie. A browser signed in as a different user is told to sign out first
+// and is offered no form.
+func (s *Service) handleInviteConfirmation(w http.ResponseWriter, r *http.Request) {
+	ctx, span := s.tracer.Start(r.Context(), "organizations.handleInviteConfirmation")
+	defer span.End()
+
+	rawToken := r.URL.Query().Get("invite_token")
+	invite, refusal := s.pendingInviteByToken(ctx, span, rawToken)
+	if refusal != "" {
+		s.redirectInviteError(w, r, span, refusal)
+		return
+	}
+
+	org, err := orgrepo.New(s.db).GetOrganizationMetadata(ctx, invite.OrganizationID)
+	if err != nil {
+		s.logger.ErrorContext(ctx, "invite confirmation: failed to read organization", attr.SlogError(err))
+		span.RecordError(err)
+		s.redirectInviteError(w, r, span, "failed to load invite")
+		return
+	}
+
+	page := inviteConfirmationPage{
+		Styles:           "",
+		OrganizationName: org.Name,
+		InviteeEmail:     invite.Email,
+		SignedInEmail:    "",
+		Problem:          "",
+		InviteToken:      rawToken,
+		Nonce:            "",
+		ActionPath:       "",
+		SiteURL:          s.dashboardURL(r),
+	}
+
+	signedIn, err := s.signedInEmail(ctx, r)
+	if err != nil {
+		s.logger.ErrorContext(ctx, "invite confirmation: failed to read browser session", attr.SlogError(err))
+		span.RecordError(err)
+		s.redirectInviteError(w, r, span, "failed to load invite")
+		return
+	}
+	if signedIn != "" && signedIn != invite.Email {
+		span.AddEvent("invite.callback.signed_in_as_another_user")
+		page.SignedInEmail = signedIn
+		page.InviteToken = ""
+		if err := writeInviteConfirmationPage(w, http.StatusOK, page); err != nil {
+			s.logger.ErrorContext(ctx, "invite confirmation: failed to write page", attr.SlogError(err))
+		}
+		return
+	}
+
+	nonce, err := s.beginInviteConfirmation(ctx, w, invite.ID.String())
+	if err != nil {
+		s.logger.ErrorContext(ctx, "invite confirmation: failed to start confirmation", attr.SlogError(err))
+		span.RecordError(err)
+		s.redirectInviteError(w, r, span, "failed to load invite")
+		return
+	}
+	page.Nonce = nonce
+	span.AddEvent("invite.callback.confirmation_shown")
+	if err := writeInviteConfirmationPage(w, http.StatusOK, page); err != nil {
+		s.logger.ErrorContext(ctx, "invite confirmation: failed to write page", attr.SlogError(err))
+	}
+}
+
+// handleInviteCallback accepts an invitation from the confirmation page's
+// form. The form must carry the nonce handleInviteConfirmation issued for
+// this invitation, from the browser holding its binding cookie. The invitee is
+// then authenticated with a server-created WorkOS Magic Auth code, the email
+// is verified, the invite is accepted, the user is added to the org, and a
+// Speakeasy session is created.
 func (s *Service) handleInviteCallback(w http.ResponseWriter, r *http.Request) {
 	ctx, span := s.tracer.Start(r.Context(), "organizations.handleInviteCallback")
 	defer span.End()
 
 	redirectError := func(msg string) {
-		span.SetStatus(codes.Error, msg)
-		http.Redirect(w, r, s.siteURL+"?signin_error="+url.QueryEscape(msg), http.StatusTemporaryRedirect)
+		s.redirectInviteError(w, r, span, msg)
 	}
 
-	repo := orgrepo.New(s.db)
-	loadInvite := func(rawToken string) (orgrepo.OrganizationInvitation, bool) {
-		var empty orgrepo.OrganizationInvitation
-		if rawToken == "" {
-			s.logger.ErrorContext(ctx, "invite callback: missing invite_token")
-			redirectError("invalid invite link")
-			return empty, false
-		}
-
-		invite, err := repo.GetInvitationByTokenHash(ctx, hashToken(rawToken))
+	// A refused confirmation is reported on this origin, with the one step
+	// that recovers it, rather than as a dashboard sign-in error.
+	refuseConfirmation := func(reason string, err error) {
 		if err != nil {
-			s.logger.ErrorContext(ctx, "invite callback: invite not found", attr.SlogError(err))
-			redirectError("invite not found")
-			return empty, false
+			s.logger.WarnContext(ctx, "invite callback: "+reason, attr.SlogError(err))
+		} else {
+			s.logger.WarnContext(ctx, "invite callback: "+reason)
 		}
-		span.SetAttributes(
-			attr.OrganizationInviteID(invite.ID.String()),
-			attr.OrganizationInviteEmail(invite.Email),
-			attr.OrganizationInviteState(invite.State),
-			attr.OrganizationID(invite.OrganizationID),
-		)
-		if invite.State != "pending" {
-			span.AddEvent("invite.callback.rejected", trace.WithAttributes(attr.OrganizationInviteState(invite.State)))
-			redirectError("invite already used or revoked")
-			return empty, false
+		span.AddEvent("invite.callback.confirmation_refused")
+		span.SetStatus(codes.Error, reason)
+		page := inviteConfirmationPage{
+			Styles:           "",
+			OrganizationName: "",
+			InviteeEmail:     "",
+			SignedInEmail:    "",
+			Problem:          "This confirmation expired or was already used. Open the invitation link from your email again to continue.",
+			InviteToken:      "",
+			Nonce:            "",
+			ActionPath:       "",
+			SiteURL:          s.dashboardURL(r),
 		}
-		if invite.ExpiresAt.Valid && invite.ExpiresAt.Time.Before(time.Now()) {
-			span.AddEvent("invite.callback.rejected", trace.WithAttributes(attr.OrganizationInviteState("expired")))
-			redirectError("invite expired")
-			return empty, false
+		if err := writeInviteConfirmationPage(w, http.StatusBadRequest, page); err != nil {
+			s.logger.ErrorContext(ctx, "invite callback: failed to write page", attr.SlogError(err))
 		}
-		span.AddEvent("invite.callback.token_validated")
-
-		return invite, true
 	}
 
-	invite, ok := loadInvite(r.URL.Query().Get("invite_token"))
-	if !ok {
+	// The form is served from this origin, so a cross-origin submission is
+	// never the confirmation page's own.
+	if err := http.NewCrossOriginProtection().Check(r); err != nil {
+		refuseConfirmation("cross-origin acceptance refused", err)
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, maxInviteConfirmationFormBytes)
+	if err := r.ParseForm(); err != nil {
+		refuseConfirmation("unreadable confirmation form", err)
+		return
+	}
+
+	confirmedInviteID, err := s.consumeInviteConfirmation(ctx, w, r, r.PostForm.Get("nonce"))
+	if errors.Is(err, errInviteConfirmationRefused) {
+		refuseConfirmation("confirmation nonce missing, expired, or not bound to this browser", nil)
+		return
+	}
+	if err != nil {
+		s.logger.ErrorContext(ctx, "invite callback: could not redeem confirmation", attr.SlogError(err))
+		span.RecordError(err)
+		redirectError("failed to accept invite")
+		return
+	}
+
+	invite, refusal := s.pendingInviteByToken(ctx, span, r.PostForm.Get("invite_token"))
+	if refusal != "" {
+		redirectError(refusal)
+		return
+	}
+	if subtle.ConstantTimeCompare([]byte(invite.ID.String()), []byte(confirmedInviteID)) != 1 {
+		refuseConfirmation("confirmation issued for a different invitation", nil)
+		return
+	}
+
+	signedIn, err := s.signedInEmail(ctx, r)
+	if err != nil {
+		s.logger.ErrorContext(ctx, "invite callback: failed to read browser session", attr.SlogError(err))
+		span.RecordError(err)
+		redirectError("failed to accept invite")
+		return
+	}
+	if signedIn != "" && signedIn != invite.Email {
+		span.AddEvent("invite.callback.signed_in_as_another_user")
+		org, err := orgrepo.New(s.db).GetOrganizationMetadata(ctx, invite.OrganizationID)
+		if err != nil {
+			s.logger.ErrorContext(ctx, "invite callback: failed to read organization", attr.SlogError(err))
+			redirectError("failed to accept invite")
+			return
+		}
+		page := inviteConfirmationPage{
+			Styles:           "",
+			OrganizationName: org.Name,
+			InviteeEmail:     invite.Email,
+			SignedInEmail:    signedIn,
+			Problem:          "",
+			InviteToken:      "",
+			Nonce:            "",
+			ActionPath:       "",
+			SiteURL:          s.dashboardURL(r),
+		}
+		if err := writeInviteConfirmationPage(w, http.StatusConflict, page); err != nil {
+			s.logger.ErrorContext(ctx, "invite callback: failed to write page", attr.SlogError(err))
+		}
 		return
 	}
 
@@ -1881,7 +2256,7 @@ func (s *Service) handleInviteCallback(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if inviteRequiresNormalLogin(err) {
 			span.AddEvent("invite.callback.normal_login_redirect")
-			http.Redirect(w, r, "/rpc/auth.login", http.StatusTemporaryRedirect)
+			http.Redirect(w, r, "/rpc/auth.login", http.StatusSeeOther)
 			return
 		}
 		s.logger.ErrorContext(ctx, "invite callback: magic auth failed", attr.SlogError(err))
@@ -2048,7 +2423,7 @@ func (s *Service) handleInviteCallback(w http.ResponseWriter, r *http.Request) {
 		attr.SlogOrganizationInviteID(invite.ID.String()),
 		attr.SlogAuthUserEmail(inviteeEmail),
 	)
-	http.Redirect(w, r, s.siteURL, http.StatusTemporaryRedirect)
+	http.Redirect(w, r, s.siteURL, http.StatusSeeOther)
 }
 
 func inviteRequiresNormalLogin(err error) bool {

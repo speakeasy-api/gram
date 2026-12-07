@@ -49,7 +49,7 @@ func TestInviteCallback_PlatformAdminInviteWaitsForPaymentMethod(t *testing.T) {
 			seedInviteeUser(t, ctx, ti)
 
 			recorder := serveInviteCallback(t, ti, rawToken)
-			require.Equal(t, http.StatusTemporaryRedirect, recorder.Code)
+			require.Equal(t, http.StatusSeeOther, recorder.Code)
 
 			org, err := orgrepo.New(ti.conn).GetOrganizationMetadata(ctx, organizationID)
 			require.NoError(t, err)

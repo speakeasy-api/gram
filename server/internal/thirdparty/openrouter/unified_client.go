@@ -52,7 +52,6 @@ type ChatClient struct {
 	logger                 *slog.Logger
 	httpClient             *guardian.HTTPClient
 	provisioner            Provisioner
-	keyResolver            KeyResolver
 	messageCaptureStrategy MessageCaptureStrategy
 	usageTrackingStrategy  UsageTrackingStrategy
 	chatTitleGenerator     ChatTitleGenerator
@@ -74,7 +73,6 @@ func NewUnifiedClient(
 	guardianPolicy *guardian.Policy,
 	endpoints Endpoints,
 	provisioner Provisioner,
-	keyResolver KeyResolver,
 	captureStrategy MessageCaptureStrategy,
 	trackingStrategy UsageTrackingStrategy,
 	chatTitleGenerator ChatTitleGenerator,
@@ -84,7 +82,6 @@ func NewUnifiedClient(
 		logger:                 logger.With(attr.SlogComponent("openrouter_completions")),
 		httpClient:             guardianPolicy.PooledClient(),
 		provisioner:            provisioner,
-		keyResolver:            keyResolver,
 		messageCaptureStrategy: captureStrategy,
 		usageTrackingStrategy:  trackingStrategy,
 		chatTitleGenerator:     chatTitleGenerator,
@@ -107,19 +104,8 @@ func (c *ChatClient) WithProviderRouting(routing *ProviderRouting) *ChatClient {
 	return c
 }
 
-// ResolveKey exposes key resolution so callers can scope rate-limit buckets to
-// the key a completion would spend.
-func (c *ChatClient) ResolveKey(ctx context.Context, orgID string, projectID string, slot billing.ModelUsageSource, keyType KeyType) (ResolvedKey, error) {
-	resolved, err := c.keyResolver.ResolveKey(ctx, orgID, projectID, slot, keyType.OrDefault())
-	if err != nil {
-		return ResolvedKey{}, fmt.Errorf("resolve OpenRouter key: %w", err)
-	}
-	return resolved, nil
-}
-
 type initializeRequestResult struct {
 	apiKey         string
-	customerKey    bool
 	requestBody    OpenAIChatRequest
 	captureSession CaptureSession
 }
@@ -149,11 +135,7 @@ func (c *ChatClient) initializeRequest(ctx context.Context, req CompletionReques
 		return nil, fmt.Errorf("invalid project ID: %w", err)
 	}
 
-	keySlot := req.KeySlot
-	if keySlot == "" {
-		keySlot = req.UsageSource
-	}
-	resolvedKey, err := c.keyResolver.ResolveKey(ctx, req.OrgID, req.ProjectID, keySlot, req.KeyType.OrDefault())
+	apiKey, err := c.provisioner.ProvisionAPIKey(ctx, req.OrgID, req.KeyType.OrDefault())
 	if err != nil {
 		return nil, fmt.Errorf("resolve OpenRouter key: %w", err)
 	}
@@ -249,8 +231,7 @@ func (c *ChatClient) initializeRequest(ctx context.Context, req CompletionReques
 	}
 
 	return &initializeRequestResult{
-		apiKey:         resolvedKey.Key,
-		customerKey:    resolvedKey.Customer,
+		apiKey:         apiKey,
 		requestBody:    reqBody,
 		captureSession: captureSession,
 	}, nil
@@ -292,10 +273,11 @@ func (c *ChatClient) makeHTTPRequest(ctx context.Context, apiKey string, reqBody
 }
 
 // onMessageComplete applies message capture and usage tracking strategies.
-// customerKey marks completions billed to a customer-supplied (BYOK) key; a
-// generation is only visible under the key that made it, so the platform-key
-// fallback usage lookup must be skipped for those.
-func (c *ChatClient) onMessageComplete(ctx context.Context, session CaptureSession, req CompletionRequest, response CompletionResponse, customerKey bool) {
+func (c *ChatClient) onMessageComplete(ctx context.Context, session CaptureSession, req CompletionRequest, response CompletionResponse) {
+	// Taken before transcript capture, which can be slow, so usage lands on
+	// the UTC day the completion arrived.
+	completedAt := time.Now()
+
 	// Apply message capture strategy
 	if c.messageCaptureStrategy != nil {
 		if err := c.messageCaptureStrategy.CaptureMessage(ctx, session, req, response); err != nil {
@@ -304,35 +286,45 @@ func (c *ChatClient) onMessageComplete(ctx context.Context, session CaptureSessi
 		}
 	}
 
-	// Apply usage tracking strategy (async). OpenRouter ships the full usage
-	// payload (cost + cost_details + token detail subobjects) inline on every
-	// completion, so we hand the strategy the decoded ModelUsage directly
-	// instead of polling /v1/generation.
-	if c.usageTrackingStrategy != nil {
-		inlineUsage := response.Usage.ToModelUsage(response.Model)
-		go func() {
-			modelUsage := inlineUsage
-			if response.MessageID != "" && (modelUsage == nil || modelUsage.TotalCost == nil) && !customerKey {
-				fallbackUsage, err := c.provisioner.GetModelUsage(context.WithoutCancel(ctx), response.MessageID, req.OrgID, req.KeyType.OrDefault())
-				if err != nil {
-					c.logger.WarnContext(ctx, "failed to fetch fallback openrouter usage", attr.SlogError(err))
-				} else if fallbackUsage != nil {
-					modelUsage = fallbackUsage
-				}
+	// Apply usage tracking strategy and meter platform-billed usage (async).
+	// OpenRouter ships the full usage payload (cost + cost_details + token
+	// detail subobjects) inline on every completion, so we use the decoded
+	// ModelUsage directly instead of polling /v1/generation.
+	inlineUsage := response.Usage.ToModelUsage(response.Model)
+	go func() {
+		modelUsage := inlineUsage
+		if response.MessageID != "" && (modelUsage == nil || modelUsage.TotalCost == nil) {
+			lookupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), generationLookupTimeout)
+			fallbackUsage, err := c.provisioner.GetModelUsage(lookupCtx, response.MessageID, req.OrgID, req.KeyType.OrDefault())
+			cancel()
+			if err != nil {
+				c.logger.WarnContext(ctx, "failed to fetch fallback openrouter usage", attr.SlogError(err))
+			} else if fallbackUsage != nil {
+				modelUsage = fallbackUsage
 			}
+		}
 
-			if err := c.usageTrackingStrategy.TrackUsage(
-				context.WithoutCancel(ctx),
-				modelUsage,
-				req.OrgID,
-				req.ProjectID,
-				req.UsageSource,
-				req.ChatID.String(),
-			); err != nil {
-				c.logger.ErrorContext(ctx, "failed to track usage", attr.SlogError(err))
-			}
-		}()
-	}
+		var cost *float64
+		if modelUsage != nil {
+			cost = modelUsage.TotalCost
+		}
+		c.recordPlatformUsage(context.WithoutCancel(ctx), response.MessageID, req.OrgID, req.KeyType.OrDefault(), UsageAPICompletion, string(req.UsageSource), cost, completedAt)
+
+		if c.usageTrackingStrategy == nil {
+			return
+		}
+
+		if err := c.usageTrackingStrategy.TrackUsage(
+			context.WithoutCancel(ctx),
+			modelUsage,
+			req.OrgID,
+			req.ProjectID,
+			req.UsageSource,
+			req.ChatID.String(),
+		); err != nil {
+			c.logger.ErrorContext(ctx, "failed to track usage", attr.SlogError(err))
+		}
+	}()
 
 	projectID, err := uuid.Parse(req.ProjectID)
 	if err != nil {
@@ -426,6 +418,11 @@ func (c *ChatClient) GetCompletion(ctx context.Context, req CompletionRequest) (
 		if len(chatResp.Choices) > 0 {
 			break
 		}
+		// An attempt without choices is discarded, but OpenRouter may still
+		// have billed it. The accepted attempt is metered once it completes.
+		if chatResp.ID != "" || chatResp.Usage != nil {
+			c.meterDiscardedAttempt(ctx, req, chatResp)
+		}
 		if attempt < maxAttempts {
 			c.logger.WarnContext(ctx, "openrouter completion returned no choices; retrying",
 				attr.SlogGenAIResponseID(chatResp.ID),
@@ -499,7 +496,7 @@ func (c *ChatClient) GetCompletion(ctx context.Context, req CompletionRequest) (
 	}
 
 	// Apply message capture and usage tracking strategies
-	c.onMessageComplete(context.WithoutCancel(ctx), initResult.captureSession, req, *response, initResult.customerKey)
+	c.onMessageComplete(context.WithoutCancel(ctx), initResult.captureSession, req, *response)
 
 	return response, nil
 }
@@ -549,7 +546,6 @@ func (c *ChatClient) GetCompletionStream(ctx context.Context, req CompletionRequ
 		body:                 httpResp.Body,
 		request:              req,
 		captureSession:       initResult.captureSession,
-		customerKey:          initResult.customerKey,
 		logger:               c.logger,
 		client:               c,
 		telemetryService:     c.telemetryLogger,
@@ -619,7 +615,6 @@ func (c *ChatClient) GetObjectCompletion(ctx context.Context, req ObjectCompleti
 		ExternalUserID:            req.ExternalUserID,
 		UserEmail:                 req.UserEmail,
 		KeyType:                   req.KeyType,
-		KeySlot:                   req.KeySlot,
 		HTTPMetadata:              req.HTTPMetadata,
 		JSONSchema:                req.JSONSchema,
 		CacheControl:              nil,
@@ -641,7 +636,6 @@ type streamingResponseReader struct {
 	body             io.ReadCloser
 	request          CompletionRequest
 	captureSession   CaptureSession
-	customerKey      bool
 	logger           *slog.Logger
 	client           *ChatClient
 	telemetryService TelemetryLogger
@@ -722,7 +716,7 @@ func (r *streamingResponseReader) Close() error {
 		}
 
 		// Use WithoutCancel to ensure message capture completes even if the stream was killed
-		r.client.onMessageComplete(context.WithoutCancel(r.ctx), r.captureSession, r.request, response, r.customerKey)
+		r.client.onMessageComplete(context.WithoutCancel(r.ctx), r.captureSession, r.request, response)
 	}
 
 	return err
@@ -1113,11 +1107,10 @@ func (c *ChatClient) CreateEmbeddings(ctx context.Context, orgID string, model s
 }
 
 func (c *ChatClient) createEmbeddings(ctx context.Context, orgID string, model string, inputs []string, dimensions *int64, keyType KeyType) ([][]float32, error) {
-	resolvedKey, err := c.keyResolver.ResolveKey(ctx, orgID, "", "", keyType)
+	openrouterKey, err := c.provisioner.ProvisionAPIKey(ctx, orgID, keyType)
 	if err != nil {
 		return nil, fmt.Errorf("resolving OpenRouter key: %w", err)
 	}
-	openrouterKey := resolvedKey.Key
 
 	if model == "" {
 		return nil, fmt.Errorf("model is required")
@@ -1163,6 +1156,18 @@ func (c *ChatClient) createEmbeddings(ctx context.Context, orgID string, model s
 		return nil, fmt.Errorf("embedding response body missing")
 	}
 
+	// The batch is billed once OpenRouter answers, whether or not its
+	// vectors pass the checks below.
+	var generationID string
+	if body := result.CreateEmbeddingsResponseBody; body.ID != nil {
+		generationID = *body.ID
+	}
+	var cost *float64
+	if usage := result.CreateEmbeddingsResponseBody.Usage; usage != nil {
+		cost = usage.Cost
+	}
+	c.recordPlatformUsage(context.WithoutCancel(ctx), generationID, orgID, keyType, UsageAPIEmbedding, "", cost, time.Now())
+
 	embeddingsData := result.CreateEmbeddingsResponseBody.Data
 
 	if len(embeddingsData) == 0 {
@@ -1198,6 +1203,57 @@ func (c *ChatClient) createEmbeddings(ctx context.Context, orgID string, model s
 	}
 
 	return results, nil
+}
+
+// generationLookupTimeout bounds one background generation-cost lookup,
+// credential, HTTP reads and its whole polling schedule (about a minute)
+// included. A lookup that runs out leaves the cost unknown, so the generation
+// is counted as unmetered rather than waiting indefinitely.
+const generationLookupTimeout = 2 * time.Minute
+
+// meterDiscardedAttempt meters a platform-billed completion attempt that is
+// discarded without choices. Without an inline cost, the cost is looked up by
+// generation id in the background, as for an accepted completion whose usage
+// chunk was lost; if it still cannot be found the generation is counted as
+// unmetered.
+func (c *ChatClient) meterDiscardedAttempt(ctx context.Context, req CompletionRequest, attempt OpenAIChatResponse) {
+	completedAt := time.Now()
+	var cost *float64
+	if attempt.Usage != nil {
+		cost = attempt.Usage.Cost
+	}
+	if cost != nil || attempt.ID == "" {
+		c.recordPlatformUsage(ctx, attempt.ID, req.OrgID, req.KeyType.OrDefault(), UsageAPICompletion, string(req.UsageSource), cost, completedAt)
+		return
+	}
+
+	go func() {
+		lookupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), generationLookupTimeout)
+		defer cancel()
+		usage, err := c.provisioner.GetModelUsage(lookupCtx, attempt.ID, req.OrgID, req.KeyType.OrDefault())
+		if err != nil {
+			c.logger.WarnContext(lookupCtx, "failed to fetch usage of a discarded openrouter attempt", attr.SlogError(err), attr.SlogGenAIResponseID(attempt.ID))
+		}
+		var lookedUp *float64
+		if usage != nil {
+			lookedUp = usage.TotalCost
+		}
+		c.recordPlatformUsage(context.WithoutCancel(ctx), attempt.ID, req.OrgID, req.KeyType.OrDefault(), UsageAPICompletion, string(req.UsageSource), lookedUp, completedAt)
+	}()
+}
+
+// recordPlatformUsage meters one platform-billed generation in the background;
+// see MeterPlatformUsage.
+func (c *ChatClient) recordPlatformUsage(ctx context.Context, generationID string, orgID string, keyType KeyType, api UsageAPI, usageSource string, cost *float64, completedAt time.Time) {
+	MeterPlatformUsage(ctx, c.logger, c.provisioner, UsageRecord{
+		GenerationID: generationID,
+		OrgID:        orgID,
+		KeyType:      keyType,
+		API:          api,
+		UsageSource:  usageSource,
+		CostUSD:      0,
+		CompletedAt:  completedAt,
+	}, cost)
 }
 
 // recordCompletionSpanAttributes adds what a model call's latency and cost

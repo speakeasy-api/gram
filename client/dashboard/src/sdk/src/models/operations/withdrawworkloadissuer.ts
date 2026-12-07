@@ -25,6 +25,14 @@ export type WithdrawWorkloadIssuerRequest = {
    */
   id: string;
   /**
+   * When true, the withdrawal is refused with a conflict unless the issuer's active admissions and their assigned agents are exactly expected_rules. An empty expected_rules then means none.
+   */
+  checkExpectedRules?: boolean | undefined;
+  /**
+   * The rules the caller reviewed, each as admission_id:agent_id, with an empty agent_id for an admission with no assigned agent. Read only when check_expected_rules is true.
+   */
+  expectedRules?: Array<string> | undefined;
+  /**
    * Session header
    */
   gramSession?: string | undefined;
@@ -143,6 +151,8 @@ export function withdrawWorkloadIssuerSecurityToJSON(
 /** @internal */
 export type WithdrawWorkloadIssuerRequest$Outbound = {
   id: string;
+  check_expected_rules?: boolean | undefined;
+  expected_rules?: Array<string> | undefined;
   "Gram-Session"?: string | undefined;
   "Gram-Key"?: string | undefined;
   "Gram-Project"?: string | undefined;
@@ -155,12 +165,16 @@ export const WithdrawWorkloadIssuerRequest$outboundSchema: z.ZodMiniType<
 > = z.pipe(
   z.object({
     id: z.string(),
+    checkExpectedRules: z.optional(z.boolean()),
+    expectedRules: z.optional(z.array(z.string())),
     gramSession: z.optional(z.string()),
     gramKey: z.optional(z.string()),
     gramProject: z.optional(z.string()),
   }),
   z.transform((v) => {
     return remap$(v, {
+      checkExpectedRules: "check_expected_rules",
+      expectedRules: "expected_rules",
       gramSession: "Gram-Session",
       gramKey: "Gram-Key",
       gramProject: "Gram-Project",

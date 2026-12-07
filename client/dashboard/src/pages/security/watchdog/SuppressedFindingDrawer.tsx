@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/Button";
+import { RequireScope } from "@/components/require-scope";
 import { Separator } from "@/components/ui/Separator";
 import {
   Sheet,
@@ -307,8 +308,10 @@ function FindingActions({
     );
   }
   return (
-    <Button variant="primary" onClick={() => onRestore(finding.id)}>
-      <Button.Text>Restore</Button.Text>
-    </Button>
+    <RequireScope scope="org:admin" level="component">
+      <Button variant="primary" onClick={() => onRestore(finding.id)}>
+        <Button.Text>Restore</Button.Text>
+      </Button>
+    </RequireScope>
   );
 }

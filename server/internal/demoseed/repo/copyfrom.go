@@ -165,6 +165,9 @@ func (r iteratorForRiskCopyChats) Values() ([]interface{}, error) {
 		r.rows[0].UserID,
 		r.rows[0].ExternalUserID,
 		r.rows[0].Title,
+		r.rows[0].Summary,
+		r.rows[0].SummaryGeneratedAt,
+		r.rows[0].SummaryRedacted,
 		r.rows[0].CreatedAt,
 		r.rows[0].UpdatedAt,
 	}, nil
@@ -174,8 +177,10 @@ func (r iteratorForRiskCopyChats) Err() error {
 	return nil
 }
 
+// Each chat carries a stored summary built from the redacted transcript, so
+// the read-only demo serves the Summary panel without generating one.
 func (q *Queries) RiskCopyChats(ctx context.Context, arg []RiskCopyChatsParams) (int64, error) {
-	return q.db.CopyFrom(ctx, []string{"chats"}, []string{"id", "project_id", "organization_id", "user_id", "external_user_id", "title", "created_at", "updated_at"}, &iteratorForRiskCopyChats{rows: arg})
+	return q.db.CopyFrom(ctx, []string{"chats"}, []string{"id", "project_id", "organization_id", "user_id", "external_user_id", "title", "summary", "summary_generated_at", "summary_redacted", "created_at", "updated_at"}, &iteratorForRiskCopyChats{rows: arg})
 }
 
 // iteratorForRiskCopyRiskResults implements pgx.CopyFromSource.
@@ -208,7 +213,6 @@ func (r iteratorForRiskCopyRiskResults) Values() ([]interface{}, error) {
 		r.rows[0].Found,
 		r.rows[0].RuleID,
 		r.rows[0].Description,
-		r.rows[0].Match,
 		r.rows[0].StartPos,
 		r.rows[0].EndPos,
 		r.rows[0].Confidence,
@@ -226,5 +230,5 @@ func (r iteratorForRiskCopyRiskResults) Err() error {
 }
 
 func (q *Queries) RiskCopyRiskResults(ctx context.Context, arg []RiskCopyRiskResultsParams) (int64, error) {
-	return q.db.CopyFrom(ctx, []string{"risk_results"}, []string{"id", "project_id", "organization_id", "risk_policy_id", "risk_policy_version", "chat_message_id", "source", "found", "rule_id", "description", "match", "start_pos", "end_pos", "confidence", "tags", "created_at", "excluded_at", "excluded_exclusion_id", "false_positive_at", "false_positive_reason"}, &iteratorForRiskCopyRiskResults{rows: arg})
+	return q.db.CopyFrom(ctx, []string{"risk_results"}, []string{"id", "project_id", "organization_id", "risk_policy_id", "risk_policy_version", "chat_message_id", "source", "found", "rule_id", "description", "start_pos", "end_pos", "confidence", "tags", "created_at", "excluded_at", "excluded_exclusion_id", "false_positive_at", "false_positive_reason"}, &iteratorForRiskCopyRiskResults{rows: arg})
 }

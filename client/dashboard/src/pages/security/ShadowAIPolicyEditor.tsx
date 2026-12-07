@@ -474,6 +474,9 @@ export function ShadowAIPolicyEditor({
       steps={SHADOW_AI_STEPS}
       current={step}
       onStep={setStep}
+      footer={
+        <StepNav step={step} count={SHADOW_AI_STEPS.length} onStep={setStep} />
+      }
     >
       {step === 0 && (
         <ShadowAIAccessStep
@@ -510,7 +513,6 @@ export function ShadowAIPolicyEditor({
           disposition={disposition}
         />
       )}
-      <StepNav step={step} count={SHADOW_AI_STEPS.length} onStep={setStep} />
     </StepperShell>
   );
 }

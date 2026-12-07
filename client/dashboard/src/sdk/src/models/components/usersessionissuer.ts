@@ -9,6 +9,10 @@ import * as openEnums from "../../types/enums.js";
 import { OpenEnum } from "../../types/enums.js";
 import { Result as SafeParseResult } from "../../types/fp.js";
 import { SDKValidationError } from "../errors/sdkvalidationerror.js";
+import {
+  UserSessionIssuerRegisteredRedirectClient,
+  UserSessionIssuerRegisteredRedirectClient$inboundSchema,
+} from "./usersessionissuerregisteredredirectclient.js";
 
 /**
  * Which OAuth authorization server the issuer's MCP servers point clients to. 'endpoint' gives every MCP server its own authorization server, rooted at the server's URL. 'shared' serves one authorization server for the issuer, used by all of its MCP servers; issuer_url and token_endpoint locate it. A shared issuer whose authorization server this deployment does not serve falls back to per-endpoint authorization servers, and authorization_server_unavailable_reason says why.
@@ -53,9 +57,27 @@ export type ClientIdMetadataAdmissionMode = OpenEnum<
 >;
 
 /**
+ * The EFFECTIVE Dynamic Client Registration admission policy in force for this issuer: enabled | disabled. Always populated: an issuer that never had one set reports 'enabled', as does a stored value Speakeasy does not recognize.
+ */
+export const DynamicClientRegistrationAdmissionMode = {
+  Enabled: "enabled",
+  Disabled: "disabled",
+} as const;
+/**
+ * The EFFECTIVE Dynamic Client Registration admission policy in force for this issuer: enabled | disabled. Always populated: an issuer that never had one set reports 'enabled', as does a stored value Speakeasy does not recognize.
+ */
+export type DynamicClientRegistrationAdmissionMode = OpenEnum<
+  typeof DynamicClientRegistrationAdmissionMode
+>;
+
+/**
  * A user_session_issuer record.
  */
 export type UserSessionIssuer = {
+  /**
+   * Exact hostnames or IP addresses allowed for OAuth client redirects. An empty list adds no restriction.
+   */
+  allowedRedirectHosts: Array<string>;
   /**
    * Whether this deployment has an authentication host the issuer can be moved onto. Present on responses, not audit snapshots.
    */
@@ -80,6 +102,11 @@ export type UserSessionIssuer = {
   clientIdMetadataAdmissionMode: ClientIdMetadataAdmissionMode;
   createdAt: Date;
   /**
+   * The EFFECTIVE Dynamic Client Registration admission policy in force for this issuer: enabled | disabled. Always populated: an issuer that never had one set reports 'enabled', as does a stored value Speakeasy does not recognize.
+   */
+  dynamicClientRegistrationAdmissionMode:
+    DynamicClientRegistrationAdmissionMode;
+  /**
    * The user_session_issuer id.
    */
   id: string;
@@ -103,6 +130,12 @@ export type UserSessionIssuer = {
    * The owning project's name. Present on organization-level reads of project-specific issuers.
    */
   projectName?: string | undefined;
+  /**
+   * Complete active client redirect inventory, included only when requested in organization issuer detail and the caller can read all registration projects. An empty array confirms there are no active registrations with redirect URIs.
+   */
+  registeredRedirectClients?:
+    | Array<UserSessionIssuerRegisteredRedirectClient>
+    | undefined;
   /**
    * Maximum issued user session lifetime, in hours.
    */
@@ -149,11 +182,17 @@ export const ClientIdMetadataAdmissionMode$inboundSchema: z.ZodMiniType<
 > = openEnums.inboundSchema(ClientIdMetadataAdmissionMode);
 
 /** @internal */
+export const DynamicClientRegistrationAdmissionMode$inboundSchema:
+  z.ZodMiniType<DynamicClientRegistrationAdmissionMode, unknown> = openEnums
+    .inboundSchema(DynamicClientRegistrationAdmissionMode);
+
+/** @internal */
 export const UserSessionIssuer$inboundSchema: z.ZodMiniType<
   UserSessionIssuer,
   unknown
 > = z.pipe(
   z.object({
+    allowed_redirect_hosts: z.array(z.string()),
     authentication_host_available: z.optional(z.boolean()),
     authn_challenge_mode: z.string(),
     authorization_server_mode: AuthorizationServerMode$inboundSchema,
@@ -166,12 +205,17 @@ export const UserSessionIssuer$inboundSchema: z.ZodMiniType<
       z.iso.datetime({ offset: true }),
       z.transform(v => new Date(v)),
     ),
+    dynamic_client_registration_admission_mode:
+      DynamicClientRegistrationAdmissionMode$inboundSchema,
     id: z.string(),
     issuer_url: z.optional(z.string()),
     issuer_url_pinned: z.boolean(),
     organization_id: z.string(),
     project_id: z.string(),
     project_name: z.optional(z.string()),
+    registered_redirect_clients: z.optional(
+      z.array(UserSessionIssuerRegisteredRedirectClient$inboundSchema),
+    ),
     session_duration_hours: z.int(),
     slug: z.string(),
     token_endpoint: z.optional(z.string()),
@@ -185,6 +229,7 @@ export const UserSessionIssuer$inboundSchema: z.ZodMiniType<
   }),
   z.transform((v) => {
     return remap$(v, {
+      "allowed_redirect_hosts": "allowedRedirectHosts",
       "authentication_host_available": "authenticationHostAvailable",
       "authn_challenge_mode": "authnChallengeMode",
       "authorization_server_mode": "authorizationServerMode",
@@ -192,11 +237,14 @@ export const UserSessionIssuer$inboundSchema: z.ZodMiniType<
         "authorizationServerUnavailableReason",
       "client_id_metadata_admission_mode": "clientIdMetadataAdmissionMode",
       "created_at": "createdAt",
+      "dynamic_client_registration_admission_mode":
+        "dynamicClientRegistrationAdmissionMode",
       "issuer_url": "issuerUrl",
       "issuer_url_pinned": "issuerUrlPinned",
       "organization_id": "organizationId",
       "project_id": "projectId",
       "project_name": "projectName",
+      "registered_redirect_clients": "registeredRedirectClients",
       "session_duration_hours": "sessionDurationHours",
       "token_endpoint": "tokenEndpoint",
       "trusted_remote_session_client_id": "trustedRemoteSessionClientId",

@@ -67,6 +67,7 @@ func Mint(
 	}
 
 	issuer, err := usersessionsrepo.New(dbtx).CreateUserSessionIssuer(ctx, usersessionsrepo.CreateUserSessionIssuerParams{
+		AllowedRedirectHosts:    nil,
 		AuthorizationServerMode: pgtype.Text{String: "", Valid: false},
 		UseAuthenticationHost:   pgtype.Bool{Bool: false, Valid: false},
 		ProjectID:               projectID,

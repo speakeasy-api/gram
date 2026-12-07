@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AiClientsRouteImport } from './routes/ai-clients'
 import { Route as AssistantsRouteImport } from './routes/assistants'
 import { Route as CustomDomainsRouteImport } from './routes/custom-domains'
 import { Route as CustomerUsageRouteImport } from './routes/customer-usage'
@@ -24,6 +25,7 @@ import { Route as OnboardingStepsRouteImport } from './routes/onboarding-steps'
 import { Route as OrganizationsRouteImport } from './routes/organizations'
 import { Route as PlatformCredentialsRouteImport } from './routes/platform-credentials'
 import { Route as PlatformMcpFeedbackRouteImport } from './routes/platform-mcp-feedback'
+import { Route as PluginRepositoryMigrationsRouteImport } from './routes/plugin-repository-migrations'
 import { Route as ProjectsRouteImport } from './routes/projects'
 import { Route as RegistryRouteImport } from './routes/registry'
 import { Route as RemoteSessionIssuersRouteImport } from './routes/remote-session-issuers'
@@ -34,6 +36,9 @@ import { Route as StokenCalculatorRouteImport } from './routes/stoken-calculator
 import { Route as TailscaleOauthMigrationRouteImport } from './routes/tailscale-oauth-migration'
 import { Route as UpstreamOauthMigrationRouteImport } from './routes/upstream-oauth-migration'
 import { Route as UsersRouteImport } from './routes/users'
+import { Route as AiClientsIndexRouteImport } from './routes/ai-clients.index'
+import { Route as AiClientsProductsRouteImport } from './routes/ai-clients.products'
+import { Route as AiClientsReviewRouteImport } from './routes/ai-clients.review'
 import { Route as OrganizationsIndexRouteImport } from './routes/organizations.index'
 import { Route as OrganizationsIdOrSlugRouteImport } from './routes/organizations.$idOrSlug'
 import { Route as PlatformCredentialsIndexRouteImport } from './routes/platform-credentials.index'
@@ -46,6 +51,10 @@ import { Route as RegistryNewRouteImport } from './routes/registry.new'
 import { Route as RemoteSessionIssuersIndexRouteImport } from './routes/remote-session-issuers.index'
 import { Route as RemoteSessionIssuersIssuerIdRouteImport } from './routes/remote-session-issuers.$issuerId'
 import { Route as UsersIndexRouteImport } from './routes/users.index'
+import { Route as AiClientsProductsIndexRouteImport } from './routes/ai-clients.products.index'
+import { Route as AiClientsProductsProductIdRouteImport } from './routes/ai-clients.products.$productId'
+import { Route as AiClientsReviewIndexRouteImport } from './routes/ai-clients.review.index'
+import { Route as AiClientsReviewCandidateIdRouteImport } from './routes/ai-clients.review.$candidateId'
 import { Route as OrganizationsIdOrSlugIndexRouteImport } from './routes/organizations.$idOrSlug.index'
 import { Route as OrganizationsIdOrSlugActivityRouteImport } from './routes/organizations.$idOrSlug.activity'
 import { Route as OrganizationsIdOrSlugAssistantsRouteImport } from './routes/organizations.$idOrSlug.assistants'
@@ -69,6 +78,11 @@ import { Route as OrganizationsIdOrSlugProjectsProjectIdOrSlugRouteImport } from
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AiClientsRoute = AiClientsRouteImport.update({
+  id: '/ai-clients',
+  path: '/ai-clients',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AssistantsRoute = AssistantsRouteImport.update({
@@ -141,6 +155,12 @@ const PlatformMcpFeedbackRoute = PlatformMcpFeedbackRouteImport.update({
   path: '/platform-mcp-feedback',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PluginRepositoryMigrationsRoute =
+  PluginRepositoryMigrationsRouteImport.update({
+    id: '/plugin-repository-migrations',
+    path: '/plugin-repository-migrations',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ProjectsRoute = ProjectsRouteImport.update({
   id: '/projects',
   path: '/projects',
@@ -190,6 +210,21 @@ const UsersRoute = UsersRouteImport.update({
   id: '/users',
   path: '/users',
   getParentRoute: () => rootRouteImport,
+} as any)
+const AiClientsIndexRoute = AiClientsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AiClientsRoute,
+} as any)
+const AiClientsProductsRoute = AiClientsProductsRouteImport.update({
+  id: '/products',
+  path: '/products',
+  getParentRoute: () => AiClientsRoute,
+} as any)
+const AiClientsReviewRoute = AiClientsReviewRouteImport.update({
+  id: '/review',
+  path: '/review',
+  getParentRoute: () => AiClientsRoute,
 } as any)
 const OrganizationsIndexRoute = OrganizationsIndexRouteImport.update({
   id: '/',
@@ -255,6 +290,28 @@ const UsersIndexRoute = UsersIndexRouteImport.update({
   path: '/',
   getParentRoute: () => UsersRoute,
 } as any)
+const AiClientsProductsIndexRoute = AiClientsProductsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AiClientsProductsRoute,
+} as any)
+const AiClientsProductsProductIdRoute =
+  AiClientsProductsProductIdRouteImport.update({
+    id: '/$productId',
+    path: '/$productId',
+    getParentRoute: () => AiClientsProductsRoute,
+  } as any)
+const AiClientsReviewIndexRoute = AiClientsReviewIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AiClientsReviewRoute,
+} as any)
+const AiClientsReviewCandidateIdRoute =
+  AiClientsReviewCandidateIdRouteImport.update({
+    id: '/$candidateId',
+    path: '/$candidateId',
+    getParentRoute: () => AiClientsReviewRoute,
+  } as any)
 const OrganizationsIdOrSlugIndexRoute =
   OrganizationsIdOrSlugIndexRouteImport.update({
     id: '/',
@@ -372,6 +429,7 @@ const OrganizationsIdOrSlugProjectsProjectIdOrSlugRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/ai-clients': typeof AiClientsRouteWithChildren
   '/assistants': typeof AssistantsRoute
   '/custom-domains': typeof CustomDomainsRoute
   '/customer-usage': typeof CustomerUsageRoute
@@ -386,6 +444,7 @@ export interface FileRoutesByFullPath {
   '/organizations': typeof OrganizationsRouteWithChildren
   '/platform-credentials': typeof PlatformCredentialsRouteWithChildren
   '/platform-mcp-feedback': typeof PlatformMcpFeedbackRoute
+  '/plugin-repository-migrations': typeof PluginRepositoryMigrationsRoute
   '/projects': typeof ProjectsRouteWithChildren
   '/registry': typeof RegistryRouteWithChildren
   '/remote-session-issuers': typeof RemoteSessionIssuersRouteWithChildren
@@ -396,18 +455,23 @@ export interface FileRoutesByFullPath {
   '/tailscale-oauth-migration': typeof TailscaleOauthMigrationRoute
   '/upstream-oauth-migration': typeof UpstreamOauthMigrationRoute
   '/users': typeof UsersRouteWithChildren
+  '/ai-clients/products': typeof AiClientsProductsRouteWithChildren
+  '/ai-clients/review': typeof AiClientsReviewRouteWithChildren
   '/organizations/$idOrSlug': typeof OrganizationsIdOrSlugRouteWithChildren
   '/platform-credentials/$credentialId': typeof PlatformCredentialsCredentialIdRoute
   '/projects/$idOrSlug': typeof ProjectsIdOrSlugRoute
   '/registry/$entryId': typeof RegistryEntryIdRoute
   '/registry/new': typeof RegistryNewRoute
   '/remote-session-issuers/$issuerId': typeof RemoteSessionIssuersIssuerIdRouteWithChildren
+  '/ai-clients/': typeof AiClientsIndexRoute
   '/organizations/': typeof OrganizationsIndexRoute
   '/platform-credentials/': typeof PlatformCredentialsIndexRoute
   '/projects/': typeof ProjectsIndexRoute
   '/registry/': typeof RegistryIndexRoute
   '/remote-session-issuers/': typeof RemoteSessionIssuersIndexRoute
   '/users/': typeof UsersIndexRoute
+  '/ai-clients/products/$productId': typeof AiClientsProductsProductIdRoute
+  '/ai-clients/review/$candidateId': typeof AiClientsReviewCandidateIdRoute
   '/organizations/$idOrSlug/activity': typeof OrganizationsIdOrSlugActivityRoute
   '/organizations/$idOrSlug/assistants': typeof OrganizationsIdOrSlugAssistantsRoute
   '/organizations/$idOrSlug/billing': typeof OrganizationsIdOrSlugBillingRoute
@@ -421,6 +485,8 @@ export interface FileRoutesByFullPath {
   '/organizations/$idOrSlug/onboarding': typeof OrganizationsIdOrSlugOnboardingRoute
   '/remote-session-issuers/$issuerId/convergence': typeof RemoteSessionIssuersIssuerIdConvergenceRoute
   '/remote-session-issuers/$issuerId/settings': typeof RemoteSessionIssuersIssuerIdSettingsRoute
+  '/ai-clients/products/': typeof AiClientsProductsIndexRoute
+  '/ai-clients/review/': typeof AiClientsReviewIndexRoute
   '/organizations/$idOrSlug/': typeof OrganizationsIdOrSlugIndexRoute
   '/remote-session-issuers/$issuerId/': typeof RemoteSessionIssuersIssuerIdIndexRoute
   '/organizations/$idOrSlug/mcp-servers/$serverId': typeof OrganizationsIdOrSlugMcpServersServerIdRoute
@@ -442,6 +508,7 @@ export interface FileRoutesByTo {
   '/onboarding-playbooks': typeof OnboardingPlaybooksRoute
   '/onboarding-steps': typeof OnboardingStepsRoute
   '/platform-mcp-feedback': typeof PlatformMcpFeedbackRoute
+  '/plugin-repository-migrations': typeof PluginRepositoryMigrationsRoute
   '/secret-backfills': typeof SecretBackfillsRoute
   '/self-serve': typeof SelfServeRoute
   '/signup-offers': typeof SignupOffersRoute
@@ -452,12 +519,15 @@ export interface FileRoutesByTo {
   '/projects/$idOrSlug': typeof ProjectsIdOrSlugRoute
   '/registry/$entryId': typeof RegistryEntryIdRoute
   '/registry/new': typeof RegistryNewRoute
+  '/ai-clients': typeof AiClientsIndexRoute
   '/organizations': typeof OrganizationsIndexRoute
   '/platform-credentials': typeof PlatformCredentialsIndexRoute
   '/projects': typeof ProjectsIndexRoute
   '/registry': typeof RegistryIndexRoute
   '/remote-session-issuers': typeof RemoteSessionIssuersIndexRoute
   '/users': typeof UsersIndexRoute
+  '/ai-clients/products/$productId': typeof AiClientsProductsProductIdRoute
+  '/ai-clients/review/$candidateId': typeof AiClientsReviewCandidateIdRoute
   '/organizations/$idOrSlug/activity': typeof OrganizationsIdOrSlugActivityRoute
   '/organizations/$idOrSlug/assistants': typeof OrganizationsIdOrSlugAssistantsRoute
   '/organizations/$idOrSlug/billing': typeof OrganizationsIdOrSlugBillingRoute
@@ -470,6 +540,8 @@ export interface FileRoutesByTo {
   '/organizations/$idOrSlug/onboarding': typeof OrganizationsIdOrSlugOnboardingRoute
   '/remote-session-issuers/$issuerId/convergence': typeof RemoteSessionIssuersIssuerIdConvergenceRoute
   '/remote-session-issuers/$issuerId/settings': typeof RemoteSessionIssuersIssuerIdSettingsRoute
+  '/ai-clients/products': typeof AiClientsProductsIndexRoute
+  '/ai-clients/review': typeof AiClientsReviewIndexRoute
   '/organizations/$idOrSlug': typeof OrganizationsIdOrSlugIndexRoute
   '/remote-session-issuers/$issuerId': typeof RemoteSessionIssuersIssuerIdIndexRoute
   '/organizations/$idOrSlug/mcp-servers/$serverId': typeof OrganizationsIdOrSlugMcpServersServerIdRoute
@@ -480,6 +552,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/ai-clients': typeof AiClientsRouteWithChildren
   '/assistants': typeof AssistantsRoute
   '/custom-domains': typeof CustomDomainsRoute
   '/customer-usage': typeof CustomerUsageRoute
@@ -494,6 +567,7 @@ export interface FileRoutesById {
   '/organizations': typeof OrganizationsRouteWithChildren
   '/platform-credentials': typeof PlatformCredentialsRouteWithChildren
   '/platform-mcp-feedback': typeof PlatformMcpFeedbackRoute
+  '/plugin-repository-migrations': typeof PluginRepositoryMigrationsRoute
   '/projects': typeof ProjectsRouteWithChildren
   '/registry': typeof RegistryRouteWithChildren
   '/remote-session-issuers': typeof RemoteSessionIssuersRouteWithChildren
@@ -504,18 +578,23 @@ export interface FileRoutesById {
   '/tailscale-oauth-migration': typeof TailscaleOauthMigrationRoute
   '/upstream-oauth-migration': typeof UpstreamOauthMigrationRoute
   '/users': typeof UsersRouteWithChildren
+  '/ai-clients/products': typeof AiClientsProductsRouteWithChildren
+  '/ai-clients/review': typeof AiClientsReviewRouteWithChildren
   '/organizations/$idOrSlug': typeof OrganizationsIdOrSlugRouteWithChildren
   '/platform-credentials/$credentialId': typeof PlatformCredentialsCredentialIdRoute
   '/projects/$idOrSlug': typeof ProjectsIdOrSlugRoute
   '/registry/$entryId': typeof RegistryEntryIdRoute
   '/registry/new': typeof RegistryNewRoute
   '/remote-session-issuers/$issuerId': typeof RemoteSessionIssuersIssuerIdRouteWithChildren
+  '/ai-clients/': typeof AiClientsIndexRoute
   '/organizations/': typeof OrganizationsIndexRoute
   '/platform-credentials/': typeof PlatformCredentialsIndexRoute
   '/projects/': typeof ProjectsIndexRoute
   '/registry/': typeof RegistryIndexRoute
   '/remote-session-issuers/': typeof RemoteSessionIssuersIndexRoute
   '/users/': typeof UsersIndexRoute
+  '/ai-clients/products/$productId': typeof AiClientsProductsProductIdRoute
+  '/ai-clients/review/$candidateId': typeof AiClientsReviewCandidateIdRoute
   '/organizations/$idOrSlug/activity': typeof OrganizationsIdOrSlugActivityRoute
   '/organizations/$idOrSlug/assistants': typeof OrganizationsIdOrSlugAssistantsRoute
   '/organizations/$idOrSlug/billing': typeof OrganizationsIdOrSlugBillingRoute
@@ -529,6 +608,8 @@ export interface FileRoutesById {
   '/organizations/$idOrSlug/onboarding': typeof OrganizationsIdOrSlugOnboardingRoute
   '/remote-session-issuers/$issuerId/convergence': typeof RemoteSessionIssuersIssuerIdConvergenceRoute
   '/remote-session-issuers/$issuerId/settings': typeof RemoteSessionIssuersIssuerIdSettingsRoute
+  '/ai-clients/products/': typeof AiClientsProductsIndexRoute
+  '/ai-clients/review/': typeof AiClientsReviewIndexRoute
   '/organizations/$idOrSlug/': typeof OrganizationsIdOrSlugIndexRoute
   '/remote-session-issuers/$issuerId/': typeof RemoteSessionIssuersIssuerIdIndexRoute
   '/organizations/$idOrSlug/mcp-servers/$serverId': typeof OrganizationsIdOrSlugMcpServersServerIdRoute
@@ -540,6 +621,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/ai-clients'
     | '/assistants'
     | '/custom-domains'
     | '/customer-usage'
@@ -554,6 +636,7 @@ export interface FileRouteTypes {
     | '/organizations'
     | '/platform-credentials'
     | '/platform-mcp-feedback'
+    | '/plugin-repository-migrations'
     | '/projects'
     | '/registry'
     | '/remote-session-issuers'
@@ -564,18 +647,23 @@ export interface FileRouteTypes {
     | '/tailscale-oauth-migration'
     | '/upstream-oauth-migration'
     | '/users'
+    | '/ai-clients/products'
+    | '/ai-clients/review'
     | '/organizations/$idOrSlug'
     | '/platform-credentials/$credentialId'
     | '/projects/$idOrSlug'
     | '/registry/$entryId'
     | '/registry/new'
     | '/remote-session-issuers/$issuerId'
+    | '/ai-clients/'
     | '/organizations/'
     | '/platform-credentials/'
     | '/projects/'
     | '/registry/'
     | '/remote-session-issuers/'
     | '/users/'
+    | '/ai-clients/products/$productId'
+    | '/ai-clients/review/$candidateId'
     | '/organizations/$idOrSlug/activity'
     | '/organizations/$idOrSlug/assistants'
     | '/organizations/$idOrSlug/billing'
@@ -589,6 +677,8 @@ export interface FileRouteTypes {
     | '/organizations/$idOrSlug/onboarding'
     | '/remote-session-issuers/$issuerId/convergence'
     | '/remote-session-issuers/$issuerId/settings'
+    | '/ai-clients/products/'
+    | '/ai-clients/review/'
     | '/organizations/$idOrSlug/'
     | '/remote-session-issuers/$issuerId/'
     | '/organizations/$idOrSlug/mcp-servers/$serverId'
@@ -610,6 +700,7 @@ export interface FileRouteTypes {
     | '/onboarding-playbooks'
     | '/onboarding-steps'
     | '/platform-mcp-feedback'
+    | '/plugin-repository-migrations'
     | '/secret-backfills'
     | '/self-serve'
     | '/signup-offers'
@@ -620,12 +711,15 @@ export interface FileRouteTypes {
     | '/projects/$idOrSlug'
     | '/registry/$entryId'
     | '/registry/new'
+    | '/ai-clients'
     | '/organizations'
     | '/platform-credentials'
     | '/projects'
     | '/registry'
     | '/remote-session-issuers'
     | '/users'
+    | '/ai-clients/products/$productId'
+    | '/ai-clients/review/$candidateId'
     | '/organizations/$idOrSlug/activity'
     | '/organizations/$idOrSlug/assistants'
     | '/organizations/$idOrSlug/billing'
@@ -638,6 +732,8 @@ export interface FileRouteTypes {
     | '/organizations/$idOrSlug/onboarding'
     | '/remote-session-issuers/$issuerId/convergence'
     | '/remote-session-issuers/$issuerId/settings'
+    | '/ai-clients/products'
+    | '/ai-clients/review'
     | '/organizations/$idOrSlug'
     | '/remote-session-issuers/$issuerId'
     | '/organizations/$idOrSlug/mcp-servers/$serverId'
@@ -647,6 +743,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/ai-clients'
     | '/assistants'
     | '/custom-domains'
     | '/customer-usage'
@@ -661,6 +758,7 @@ export interface FileRouteTypes {
     | '/organizations'
     | '/platform-credentials'
     | '/platform-mcp-feedback'
+    | '/plugin-repository-migrations'
     | '/projects'
     | '/registry'
     | '/remote-session-issuers'
@@ -671,18 +769,23 @@ export interface FileRouteTypes {
     | '/tailscale-oauth-migration'
     | '/upstream-oauth-migration'
     | '/users'
+    | '/ai-clients/products'
+    | '/ai-clients/review'
     | '/organizations/$idOrSlug'
     | '/platform-credentials/$credentialId'
     | '/projects/$idOrSlug'
     | '/registry/$entryId'
     | '/registry/new'
     | '/remote-session-issuers/$issuerId'
+    | '/ai-clients/'
     | '/organizations/'
     | '/platform-credentials/'
     | '/projects/'
     | '/registry/'
     | '/remote-session-issuers/'
     | '/users/'
+    | '/ai-clients/products/$productId'
+    | '/ai-clients/review/$candidateId'
     | '/organizations/$idOrSlug/activity'
     | '/organizations/$idOrSlug/assistants'
     | '/organizations/$idOrSlug/billing'
@@ -696,6 +799,8 @@ export interface FileRouteTypes {
     | '/organizations/$idOrSlug/onboarding'
     | '/remote-session-issuers/$issuerId/convergence'
     | '/remote-session-issuers/$issuerId/settings'
+    | '/ai-clients/products/'
+    | '/ai-clients/review/'
     | '/organizations/$idOrSlug/'
     | '/remote-session-issuers/$issuerId/'
     | '/organizations/$idOrSlug/mcp-servers/$serverId'
@@ -706,6 +811,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AiClientsRoute: typeof AiClientsRouteWithChildren
   AssistantsRoute: typeof AssistantsRoute
   CustomDomainsRoute: typeof CustomDomainsRoute
   CustomerUsageRoute: typeof CustomerUsageRoute
@@ -720,6 +826,7 @@ export interface RootRouteChildren {
   OrganizationsRoute: typeof OrganizationsRouteWithChildren
   PlatformCredentialsRoute: typeof PlatformCredentialsRouteWithChildren
   PlatformMcpFeedbackRoute: typeof PlatformMcpFeedbackRoute
+  PluginRepositoryMigrationsRoute: typeof PluginRepositoryMigrationsRoute
   ProjectsRoute: typeof ProjectsRouteWithChildren
   RegistryRoute: typeof RegistryRouteWithChildren
   RemoteSessionIssuersRoute: typeof RemoteSessionIssuersRouteWithChildren
@@ -739,6 +846,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ai-clients': {
+      id: '/ai-clients'
+      path: '/ai-clients'
+      fullPath: '/ai-clients'
+      preLoaderRoute: typeof AiClientsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/assistants': {
@@ -839,6 +953,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PlatformMcpFeedbackRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/plugin-repository-migrations': {
+      id: '/plugin-repository-migrations'
+      path: '/plugin-repository-migrations'
+      fullPath: '/plugin-repository-migrations'
+      preLoaderRoute: typeof PluginRepositoryMigrationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/projects': {
       id: '/projects'
       path: '/projects'
@@ -908,6 +1029,27 @@ declare module '@tanstack/react-router' {
       fullPath: '/users'
       preLoaderRoute: typeof UsersRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/ai-clients/': {
+      id: '/ai-clients/'
+      path: '/'
+      fullPath: '/ai-clients/'
+      preLoaderRoute: typeof AiClientsIndexRouteImport
+      parentRoute: typeof AiClientsRoute
+    }
+    '/ai-clients/products': {
+      id: '/ai-clients/products'
+      path: '/products'
+      fullPath: '/ai-clients/products'
+      preLoaderRoute: typeof AiClientsProductsRouteImport
+      parentRoute: typeof AiClientsRoute
+    }
+    '/ai-clients/review': {
+      id: '/ai-clients/review'
+      path: '/review'
+      fullPath: '/ai-clients/review'
+      preLoaderRoute: typeof AiClientsReviewRouteImport
+      parentRoute: typeof AiClientsRoute
     }
     '/organizations/': {
       id: '/organizations/'
@@ -992,6 +1134,34 @@ declare module '@tanstack/react-router' {
       fullPath: '/users/'
       preLoaderRoute: typeof UsersIndexRouteImport
       parentRoute: typeof UsersRoute
+    }
+    '/ai-clients/products/': {
+      id: '/ai-clients/products/'
+      path: '/'
+      fullPath: '/ai-clients/products/'
+      preLoaderRoute: typeof AiClientsProductsIndexRouteImport
+      parentRoute: typeof AiClientsProductsRoute
+    }
+    '/ai-clients/products/$productId': {
+      id: '/ai-clients/products/$productId'
+      path: '/$productId'
+      fullPath: '/ai-clients/products/$productId'
+      preLoaderRoute: typeof AiClientsProductsProductIdRouteImport
+      parentRoute: typeof AiClientsProductsRoute
+    }
+    '/ai-clients/review/': {
+      id: '/ai-clients/review/'
+      path: '/'
+      fullPath: '/ai-clients/review/'
+      preLoaderRoute: typeof AiClientsReviewIndexRouteImport
+      parentRoute: typeof AiClientsReviewRoute
+    }
+    '/ai-clients/review/$candidateId': {
+      id: '/ai-clients/review/$candidateId'
+      path: '/$candidateId'
+      fullPath: '/ai-clients/review/$candidateId'
+      preLoaderRoute: typeof AiClientsReviewCandidateIdRouteImport
+      parentRoute: typeof AiClientsReviewRoute
     }
     '/organizations/$idOrSlug/': {
       id: '/organizations/$idOrSlug/'
@@ -1128,6 +1298,49 @@ declare module '@tanstack/react-router' {
     }
   }
 }
+
+interface AiClientsProductsRouteChildren {
+  AiClientsProductsProductIdRoute: typeof AiClientsProductsProductIdRoute
+  AiClientsProductsIndexRoute: typeof AiClientsProductsIndexRoute
+}
+
+const AiClientsProductsRouteChildren: AiClientsProductsRouteChildren = {
+  AiClientsProductsProductIdRoute: AiClientsProductsProductIdRoute,
+  AiClientsProductsIndexRoute: AiClientsProductsIndexRoute,
+}
+
+const AiClientsProductsRouteWithChildren =
+  AiClientsProductsRoute._addFileChildren(AiClientsProductsRouteChildren)
+
+interface AiClientsReviewRouteChildren {
+  AiClientsReviewCandidateIdRoute: typeof AiClientsReviewCandidateIdRoute
+  AiClientsReviewIndexRoute: typeof AiClientsReviewIndexRoute
+}
+
+const AiClientsReviewRouteChildren: AiClientsReviewRouteChildren = {
+  AiClientsReviewCandidateIdRoute: AiClientsReviewCandidateIdRoute,
+  AiClientsReviewIndexRoute: AiClientsReviewIndexRoute,
+}
+
+const AiClientsReviewRouteWithChildren = AiClientsReviewRoute._addFileChildren(
+  AiClientsReviewRouteChildren,
+)
+
+interface AiClientsRouteChildren {
+  AiClientsProductsRoute: typeof AiClientsProductsRouteWithChildren
+  AiClientsReviewRoute: typeof AiClientsReviewRouteWithChildren
+  AiClientsIndexRoute: typeof AiClientsIndexRoute
+}
+
+const AiClientsRouteChildren: AiClientsRouteChildren = {
+  AiClientsProductsRoute: AiClientsProductsRouteWithChildren,
+  AiClientsReviewRoute: AiClientsReviewRouteWithChildren,
+  AiClientsIndexRoute: AiClientsIndexRoute,
+}
+
+const AiClientsRouteWithChildren = AiClientsRoute._addFileChildren(
+  AiClientsRouteChildren,
+)
 
 interface OrganizationsIdOrSlugMcpServersRouteChildren {
   OrganizationsIdOrSlugMcpServersServerIdRoute: typeof OrganizationsIdOrSlugMcpServersServerIdRoute
@@ -1294,6 +1507,7 @@ const UsersRouteWithChildren = UsersRoute._addFileChildren(UsersRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AiClientsRoute: AiClientsRouteWithChildren,
   AssistantsRoute: AssistantsRoute,
   CustomDomainsRoute: CustomDomainsRoute,
   CustomerUsageRoute: CustomerUsageRoute,
@@ -1308,6 +1522,7 @@ const rootRouteChildren: RootRouteChildren = {
   OrganizationsRoute: OrganizationsRouteWithChildren,
   PlatformCredentialsRoute: PlatformCredentialsRouteWithChildren,
   PlatformMcpFeedbackRoute: PlatformMcpFeedbackRoute,
+  PluginRepositoryMigrationsRoute: PluginRepositoryMigrationsRoute,
   ProjectsRoute: ProjectsRouteWithChildren,
   RegistryRoute: RegistryRouteWithChildren,
   RemoteSessionIssuersRoute: RemoteSessionIssuersRouteWithChildren,

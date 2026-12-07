@@ -272,6 +272,7 @@ func TestOAuthCIMD_AuthMethodDowngradeRefused(t *testing.T) {
 	lapseCIMDCache(t, ctx, ti, row)
 	w = doCIMDAuthorize(t, ti, toolset.McpSlug.String, ds.clientID, redirectURI, pkceChallenge(pkceVerifier(t)))
 	requireAuthorizeOAuthError(t, w, http.StatusBadRequest, "invalid_client")
+	requireAuthorizeErrorDescription(t, w, "the client metadata document could not be retrieved or is not valid")
 
 	after, err := queries.GetUserSessionClientByClientID(ctx, usersessions_repo.GetUserSessionClientByClientIDParams{UserSessionIssuerID: toolset.UserSessionIssuerID.UUID, ClientID: ds.clientID})
 	require.NoError(t, err)

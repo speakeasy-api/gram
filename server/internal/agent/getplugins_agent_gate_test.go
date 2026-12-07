@@ -95,7 +95,7 @@ func TestAPIKeyAuth_AgentKeyWithDeviceSyncGrantPollsPlugins(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestAgentService(t)
 	publishMarketplace(t, ctx, ti.conn, ti.projectID, "tok")
-	minted := mintAgentKey(t, ctx, ti, []authz.Grant{authz.NewGrant(authz.ScopeOrgDeviceAgentSync, ti.orgID)})
+	minted := mintAgentKey(t, ctx, ti, []authz.Grant{authz.NewGrant(authz.ScopeDeviceAgentSync, ti.orgID)})
 	agentTool := seedPlugin(t, ctx, ti.conn, ti.orgID, ti.projectID, "agent-tool")
 	assignPlugin(t, ctx, ti.conn, agentTool, ti.orgID, minted.actor.String())
 
@@ -121,7 +121,7 @@ func TestAPIKeyAuth_AgentKeyWithoutDeviceSyncGrantIsForbidden(t *testing.T) {
 func TestAPIKeyAuth_AgentKeyOnOtherMethodIsForbidden(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestAgentService(t)
-	minted := mintAgentKey(t, ctx, ti, []authz.Grant{authz.NewGrant(authz.ScopeOrgDeviceAgentSync, ti.orgID)})
+	minted := mintAgentKey(t, ctx, ti, []authz.Grant{authz.NewGrant(authz.ScopeDeviceAgentSync, ti.orgID)})
 
 	_, err := ti.service.APIKeyAuth(context.WithValue(t.Context(), goa.MethodKey, "listSyncedUsers"), minted.key, getPluginsScheme)
 	requireCode(t, err, oops.CodeForbidden)
@@ -131,7 +131,7 @@ func TestGetPlugins_AgentKeyReceivesRoleAssignedPlugins(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestAgentService(t)
 	publishMarketplace(t, ctx, ti.conn, ti.projectID, "tok")
-	minted := mintAgentKey(t, ctx, ti, []authz.Grant{authz.NewGrant(authz.ScopeOrgDeviceAgentSync, ti.orgID)})
+	minted := mintAgentKey(t, ctx, ti, []authz.Grant{authz.NewGrant(authz.ScopeDeviceAgentSync, ti.orgID)})
 
 	q := accessrepo.New(ti.conn)
 	now := time.Now()
@@ -164,4 +164,38 @@ func TestGetPlugins_AgentKeyReceivesRoleAssignedPlugins(t *testing.T) {
 	require.ElementsMatch(t, []string{wantObservability, "role-tool"}, pluginSlugs(res))
 	require.Equal(t, map[string]string{"speakeasy-role-linear": roleServerURL}, mcpServersByName(res),
 		"a role the agent holds selects its plugin's servers; an unheld role's do not")
+}
+
+func TestAPIKeyAuth_UserKeyPassesDeviceSyncCheckOnEveryKeyRoute(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestAgentService(t)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+
+	key, keyHash, keyPrefix, err := auth.GenerateAPIKeyMaterial(auth.APIKeyPrefix("local"))
+	require.NoError(t, err)
+	_, err = keysrepo.New(ti.conn).CreateAPIKey(ctx, keysrepo.CreateAPIKeyParams{
+		OrganizationID:  ti.orgID,
+		ProjectID:       uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+		CreatedByUserID: authCtx.UserID,
+		Name:            "device-agent-key",
+		KeyPrefix:       keyPrefix,
+		KeyHash:         keyHash,
+		Scopes:          []string{"agent_user"},
+	})
+	require.NoError(t, err)
+
+	for _, method := range []string{"getPlugins", "hideMcpServer", "reportState", "requestAccess"} {
+		_, err := ti.service.APIKeyAuth(context.WithValue(t.Context(), goa.MethodKey, method), key, getPluginsScheme)
+		require.NoError(t, err, method)
+	}
+}
+
+func TestAPIKeyAuth_AgentKeyWithDeviceSyncGrantStillLimitedToPolling(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestAgentService(t)
+	minted := mintAgentKey(t, ctx, ti, []authz.Grant{authz.NewGrant(authz.ScopeDeviceAgentSync, ti.orgID)})
+
+	_, err := ti.service.APIKeyAuth(context.WithValue(t.Context(), goa.MethodKey, "hideMcpServer"), minted.key, getPluginsScheme)
+	requireCode(t, err, oops.CodeForbidden)
 }

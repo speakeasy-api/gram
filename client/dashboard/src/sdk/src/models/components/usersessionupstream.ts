@@ -21,7 +21,7 @@ export type UserSessionUpstream = {
    */
   authorizationExpiresAt?: Date | undefined;
   /**
-   * Whether the subject opted this connection into automated keepalive.
+   * Deprecated compatibility field for already-open clients; always true. Automatic connection refresh is always on and has no setting.
    */
   autoRefresh: boolean;
   /**

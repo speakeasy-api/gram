@@ -8,6 +8,8 @@
 package server
 
 import (
+	"unicode/utf8"
+
 	organizations "github.com/speakeasy-api/gram/server/gen/organizations"
 	types "github.com/speakeasy-api/gram/server/gen/types"
 	goa "goa.design/goa/v3/pkg"
@@ -7609,8 +7611,14 @@ func ValidateSendEnterpriseAdminOnboardingEmailRequestBody(body *SendEnterpriseA
 	if len(body.Recipients) < 1 {
 		err = goa.MergeErrors(err, goa.InvalidLengthError("body.recipients", body.Recipients, len(body.Recipients), 1, true))
 	}
+	if len(body.Recipients) > 25 {
+		err = goa.MergeErrors(err, goa.InvalidLengthError("body.recipients", body.Recipients, len(body.Recipients), 25, false))
+	}
 	for _, e := range body.Recipients {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.recipients[*]", e, goa.FormatEmail))
+		if utf8.RuneCountInString(e) > 254 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.recipients[*]", e, utf8.RuneCountInString(e), 254, false))
+		}
 	}
 	return
 }

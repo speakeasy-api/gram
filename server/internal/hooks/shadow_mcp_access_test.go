@@ -14,16 +14,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
-func TestClaudeShadowMCPEvidence_DerivesServerIdentityOnly(t *testing.T) {
-	t.Parallel()
-
-	evidence := claudeShadowMCPEvidence("mcp__claude_ai_Calendly__authenticate")
-
-	require.Empty(t, evidence.FullURL)
-	require.Empty(t, evidence.URLHost)
-	require.Equal(t, "claude_ai_Calendly", evidence.ServerIdentity)
-}
-
 func TestCursorShadowMCPEvidence_DerivesURLAndServerIdentity(t *testing.T) {
 	t.Parallel()
 

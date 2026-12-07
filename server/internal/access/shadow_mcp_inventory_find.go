@@ -17,7 +17,7 @@ import (
 // new one. URLs are compared by their official-server key, the same form a
 // link is stored in, so a match is exactly what a link would cover.
 func (s *Service) FindShadowMCPInventoryServers(ctx context.Context, payload *gen.FindShadowMCPInventoryServersPayload) (*gen.FindShadowMCPInventoryServersResult, error) {
-	ac, err := s.requireOrgAdmin(ctx)
+	ac, err := s.requireOrgAdminRead(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -3,7 +3,7 @@
 The hooks service supports four hook entry points:
 
 - Agent Hooks Protocol: `/ahp` accepts native events from arbitrary harnesses for session capture and policy enforcement.
-- Legacy provider endpoints: `/rpc/hooks.claude`, `/rpc/hooks.cursor`, `/rpc/hooks.codex`, and Claude OTEL ingestion. These keep existing installed hooks working.
+- Legacy provider endpoints: `/rpc/hooks.cursor` and Claude OTEL ingestion. These keep existing installed hooks working. `/rpc/hooks.claude` is deprecated and answers every request with an empty 200.
 - Unified ingest: `/rpc/hooks.ingest`. Latest generated hooks use this endpoint and translate provider-native events into Speakeasy feature events before sending.
 - Transcript upload: `/transcript` stores session transcripts that the hooks binary ships on each Stop when the standard Claude plugin runs inside Claude's Cowork VM. See [Transcript Upload](#transcript-upload).
 
@@ -174,10 +174,4 @@ offset, a batch at a time within one Stop's 15-second budget.
 
 ## Legacy Compatibility
 
-The legacy Claude path still uses the Redis-buffered validation pattern for installations that depend on Claude OTEL metadata:
-
-1. Unauthenticated Claude hook events may arrive before identity is known.
-2. Authenticated OTEL logs populate `session:metadata:{session_id}`.
-3. Buffered hook events are replayed once metadata is available.
-
-Do not remove or change these compatibility paths until installed legacy hooks have a migration path.
+The legacy Claude endpoint (`/rpc/hooks.claude`) is deprecated and will be removed. It answers every request with HTTP 200 and an empty result. It does not read the body, check credentials, record events, or enforce policies.

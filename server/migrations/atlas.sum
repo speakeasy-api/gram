@@ -1,4 +1,4 @@
-h1:i6zmjtunik64PQNhCzZYPYs4eTRdklNq366wY0wRuIk=
+h1:rv6ard+rx6vpz7MEEEqe31l+NempuNOg41KIw82MJ3E=
 20250502122425_initial-tables.sql h1:Hu3O60/bB4fjZpUay8FzyOjw6vngp087zU+U/wVKn7k=
 20250502130852_initial-indexes.sql h1:oYbnwi9y9PPTqu7uVbSPSALhCY8XF3rv03nDfG4b7mo=
 20250502154250_relax-http-security-fields.sql h1:0+OYIDq7IHmx7CP5BChVwfpF2rOSrRDxnqawXio2EVo=
@@ -576,3 +576,10 @@ h1:i6zmjtunik64PQNhCzZYPYs4eTRdklNq366wY0wRuIk=
 20261128101621_add_trial_payment_methods.sql h1:RxCA4241NKzukWqEnC9wl+uk790iq6aDSpngKEwdRqg=
 20261129092825_user-session-issuer-allowed-redirect-hosts.sql h1:wFW1ccG6i8khGHAsTDBARUsxVaMEENcd4lwZzibwKBE=
 20261129120821_plugin_repository_bindings.sql h1:n3duvhpA3bSvZsq6VUq7lNc/sRj2kAenKDcc/54nxtI=
+20261202172510_openrouter-usage-ledger.sql h1:T17c9vwnbhSxKm3BOmUJR7dsHN4Yqe+F8Wa0KlYTF3Q=
+20261203064600_device-agent-profiles.sql h1:gVvLGjMN7OlUhdhdPRJaaeLj3LWMEHUqwo5x8Atdv3s=
+20261203124213_openrouter-drop-key-columns.sql h1:l6f7v4Ac7HGoKI/YsEl/R3wVJ7MfwNEy0LkYEd6lweI=
+20261203130000_cimd-client-candidates.sql h1:lXUV5npsoWovijej7jZY4KcUV7JLIGgqDrwMBTRMErs=
+20261204001010_organization-user-relationships-admin-removed-at.sql h1:9nMVsTZjUTWz0vKc/nvmou8tY4sWb/d/bvUN6itUJ0o=
+20261206134351_user-session-issuer-dcr-admission-mode.sql h1:ag0Jmhjv3uIyr5eg8ILcVvm/OeAfDkkX01QKAXOHbm8=
+20261207174558_audit-subject-project-index.sql h1:Pj1xOLqcJjgxW9ost7M7RFYbZBuRAdonwA0qihPMCPs=

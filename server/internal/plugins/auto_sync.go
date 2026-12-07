@@ -210,7 +210,11 @@ func (s *Service) holdPendingPlugins(
 		return pausedPluginPlan{}, oops.E(oops.CodeUnavailable, nil, "github publishing is not configured").LogError(ctx, s.logger)
 	}
 	owners := ownersOfPlugins(live)
-	existing, err := s.github.Client.GetRepoFiles(ctx, s.github.InstallationID, repoOwner, repoName, "main", func(filePath string) bool {
+	client, err := s.projectRepository(ctx, projectID, repoOwner, repoName)
+	if err != nil {
+		return pausedPluginPlan{}, s.repositoryResolutionError(ctx, err)
+	}
+	existing, err := client.GetRepoFiles(ctx, s.github.InstallationID, repoOwner, repoName, "main", func(filePath string) bool {
 		owner, ok := owners.ownerOf(filePath)
 		_, held := pending[owner]
 		return ok && held && (!entriesOnly || slices.Contains(heldEntryPaths(owner), filePath))
@@ -491,7 +495,7 @@ func (s *Service) requirePluginSyncedForPause(ctx context.Context, tx pgx.Tx, pl
 	}
 	cfg := s.generateConfig(ctx, project.ID, project.Slug, project.ProjectSlug, plugin.ProjectID, serverURL, conn.PublishedHooksConfig)
 
-	infos, err := s.resolvePluginInfosInTx(ctx, tx, project.ID, plugin.ProjectID, serverURL, plugin.ID)
+	infos, err := s.resolvePluginInfosInTx(ctx, tx, requireAddresses, project.ID, plugin.ProjectID, serverURL, plugin.ID)
 	if err != nil {
 		return err
 	}

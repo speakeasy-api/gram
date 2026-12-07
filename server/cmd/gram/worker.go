@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -52,11 +51,9 @@ import (
 	mcpmetadata_repo "github.com/speakeasy-api/gram/server/internal/mcpmetadata/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
 	"github.com/speakeasy-api/gram/server/internal/metering"
-	"github.com/speakeasy-api/gram/server/internal/modelkeys"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/organizations/orgprovision"
 	orgRepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
-	"github.com/speakeasy-api/gram/server/internal/platformmcp/localfixture"
 	"github.com/speakeasy-api/gram/server/internal/platformmcp/memoryeval/evalrun"
 	"github.com/speakeasy-api/gram/server/internal/plugins"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
@@ -73,7 +70,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/spendrules"
 	"github.com/speakeasy-api/gram/server/internal/telemetry"
 	telemetryrepo "github.com/speakeasy-api/gram/server/internal/telemetry/repo"
-	ghclient "github.com/speakeasy-api/gram/server/internal/thirdparty/github"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/loops"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/openrouter"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/posthog"
@@ -172,6 +168,7 @@ func newWorkerCommand() *cli.Command {
 			Usage:   "HTTP address to listen on",
 			EnvVars: []string{"GRAM_WORKER_CONTROL_ADDRESS"},
 		},
+		controlDebugEndpointsCLIFlag(),
 		&cli.StringFlag{
 			Name:     "assets-backend",
 			Usage:    "The backend to use for managing assets",
@@ -204,11 +201,6 @@ func newWorkerCommand() *cli.Command {
 			EnvVars: []string{"OPENROUTER_DEV_KEY"},
 		},
 		&cli.StringFlag{
-			Name:    "openrouter-provisioning-key",
-			Usage:   "Provisioning key for OpenRouter to create new API keys for orgs - https://openrouter.ai/settings/provisioning-keys",
-			EnvVars: []string{"OPENROUTER_PROVISIONING_KEY"},
-		},
-		&cli.StringFlag{
 			Name:    "github-evidence-token",
 			Usage:   "GitHub API token for MCP evidence repository lookups; unset falls back to the small unauthenticated per-IP budget, after which lookups land in evidence gaps",
 			EnvVars: []string{"GRAM_GITHUB_EVIDENCE_TOKEN"},
@@ -220,6 +212,7 @@ func newWorkerCommand() *cli.Command {
 			Required: false,
 		},
 		internalCatalogFlag(),
+		internalCatalogDomainFlag(),
 		&cli.StringFlag{
 			Name:     "tunnel-forward-token",
 			Usage:    "Shared secret presented to the tunnel gateway forward listener to authenticate gram-worker",
@@ -357,6 +350,7 @@ func newWorkerCommand() *cli.Command {
 	)
 
 	flags = append(flags, staffFlags()...)
+	flags = append(flags, openRouterFederationFlags()...)
 	flags = append(flags, catalogPromotionFlags()...)
 	flags = append(flags, stripeFlags()...)
 	flags = append(flags, customDomainFlags()...)
@@ -494,31 +488,11 @@ func newWorkerCommand() *cli.Command {
 			}
 			aiProviderKeys := orgEncryption.AIProviderKeys(logger, encryptionClient)
 
-			var ghClient *ghclient.Client
-			if appID, key := c.Int64("plugins-github-app-id"), c.String("plugins-github-private-key"); appID != 0 && key != "" {
-				ghClient, err = ghclient.NewClient(appID, []byte(key), guardianPolicy.Client(), tracerProvider)
-				if err != nil {
-					return fmt.Errorf("create github app client: %w", err)
-				}
-			}
-			pluginsGitHub, err := plugins.NewGitHubConfig(plugins.GitHubConfigInput{
-				Client:         ghClient,
-				Org:            c.String("plugins-github-org"),
-				InstallationID: c.Int64("plugins-github-installation-id"),
-			})
+			pluginsGitHub, _, localPublisher, err := newPluginGitHubConfig(c, guardianPolicy.Client(), tracerProvider)
 			if err != nil {
-				return fmt.Errorf("plugins github config: %w", err)
+				return err
 			}
-			if c.String("environment") == "local" && pluginsGitHub == nil {
-				localPublisher, err := localfixture.NewPersistentGitHubPublisher(filepath.Join(c.String("assets-uri"), "local-plugin-marketplaces"))
-				if err != nil {
-					return fmt.Errorf("create local plugin publisher: %w", err)
-				}
-				pluginsGitHub = &plugins.GitHubConfig{
-					Client:         localPublisher,
-					Org:            "local-fixture",
-					InstallationID: 1,
-				}
+			if localPublisher != nil {
 				logger.InfoContext(ctx, "GitHub publishing for plugins: using local fixture publisher")
 			}
 			posthogClient := posthog.New(ctx, logger, c.String("posthog-api-key"), c.String("posthog-endpoint"), c.String("posthog-personal-api-key"))
@@ -573,9 +547,9 @@ func newWorkerCommand() *cli.Command {
 
 			{
 				controlServer := control.Server{
-					Address:          c.String("control-address"),
-					Logger:           logger.With(attr.SlogComponent("control")),
-					DisableProfiling: false,
+					Address:              c.String("control-address"),
+					Logger:               logger.With(attr.SlogComponent("control")),
+					EnableDebugEndpoints: c.Bool(controlDebugEndpointsFlag),
 				}
 
 				shutdown, err := controlServer.Start(c.Context, o11y.NewHealthCheckHandler(
@@ -609,7 +583,12 @@ func newWorkerCommand() *cli.Command {
 			if c.String("environment") == "local" {
 				openRouter = openrouter.NewDevelopment(c.String("openrouter-dev-key"))
 			} else {
-				openRouter = openrouter.New(logger, tracerProvider, guardianPolicy, db, c.String("environment"), PullPartition(ctx), c.String("openrouter-provisioning-key"), productFeatures, billingTracker, encryptionClient, staffOrg, openrouter.WithAIProviderKeys(aiProviderKeys))
+				openRouterFederation, err := newOpenRouterFederation(c, logger, guardianPolicy, orEndpoints)
+				if err != nil {
+					return err
+				}
+
+				openRouter = openrouter.New(logger, tracerProvider, guardianPolicy, db, c.String("environment"), PullPartition(ctx), productFeatures, billingTracker, staffOrg, openRouterFederation)
 			}
 
 			tigrisStore, shutdown, err := newTigrisStore(ctx, c, logger)
@@ -734,7 +713,6 @@ func newWorkerCommand() *cli.Command {
 				guardianPolicy,
 				orEndpoints,
 				openRouter,
-				modelkeys.NewResolver(db, aiProviderKeys, openRouter),
 				captureStrategy,
 				chat.NewDefaultUsageTrackingStrategy(db, logger, billingTracker),
 				&background.TemporalChatTitleGenerator{TemporalEnv: temporalEnv},
@@ -794,7 +772,7 @@ func newWorkerCommand() *cli.Command {
 			// the HTTP server), so the dashboard site URL used for Slack link
 			// unfurls is not needed here.
 			assistantIdentities := newAssistantIdentities(c, auditLogger)
-			triggerApp := newTriggersApp(logger, db, encryptionClient, temporalEnv, telemetryLogger, auditLogger, serverURL, nil, nil, slackClient, cache.NewRedisCacheAdapter(redisClient), assistantIdentities)
+			triggerApp := newTriggersApp(logger, db, encryptionClient, temporalEnv, telemetryLogger, auditLogger, serverURL, nil, nil, slackClient, cache.NewRedisCacheAdapter(redisClient), assistantIdentities, ratelimit.NewRedisStore(redisClient), meterProvider)
 			speakeasySlackDirectory := newSpeakeasySlackDirectory(c, db, encryptionClient, guardianPolicy, auditLogger)
 			triggerApp.SetSpeakeasySlackTokens(speakeasySlackDirectory)
 			slackAppCredentials := authclients.NewSlackAppCredentialStore(db, authzEngine, encryptionClient)
@@ -990,7 +968,7 @@ func newWorkerCommand() *cli.Command {
 				IssuerKeySweeper:               issuerKeySweeper(issuerProvisioner),
 				OrganizationEncryptionSweeper:  orgEncryptionSweeper(orgEncryption.Provisioner),
 				OrganizationEncryptionMigrator: orgEncryptionMigrator,
-				StartupSeeds:                   startupSeeds(logger, db, siteURL),
+				StartupSeeds:                   startupSeeds(logger, db, siteURL, outboundOrigin),
 				AssistantsCore:                 assistantsCore,
 				TemporalEnv:                    temporalEnv,
 				PIScanner:                      piScanner,

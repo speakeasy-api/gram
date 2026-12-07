@@ -12,6 +12,63 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const admissionOutsideProjectOverlapsRule = `-- name: AdmissionOutsideProjectOverlapsRule :one
+SELECT EXISTS (
+  SELECT 1
+  FROM workload_identity_admissions a
+  WHERE a.organization_id = $1
+    AND a.workload_issuer_id = $2
+    AND a.project_id IS DISTINCT FROM $3::uuid
+    AND a.deleted IS FALSE
+    AND (
+      (a.match_kind = 'exact' AND NOT $4::boolean AND a.subject = $5::text)
+      OR (a.match_kind = 'wildcard' AND starts_with($5::text, left(a.subject, length(a.subject) - 1)))
+      OR (
+        $4::boolean
+        AND starts_with(
+          CASE WHEN a.match_kind = 'wildcard' THEN left(a.subject, length(a.subject) - 1) ELSE a.subject END,
+          $5::text
+        )
+      )
+    )
+)
+`
+
+type AdmissionOutsideProjectOverlapsRuleParams struct {
+	OrganizationID   string
+	WorkloadIssuerID uuid.UUID
+	ProjectID        uuid.UUID
+	Wildcard         bool
+	Stem             string
+}
+
+// Whether a live admission outside one project, at the organization tier or in
+// another project, could match a subject that an agent assignment rule under
+// this issuer could also match.
+//
+// ResolveWorkloadAgentAssignment picks a workload's agent by (issuer, subject)
+// with no project arm, so writing such a rule can change the agent of a
+// workload admitted outside the project: the same tuple repoints a shared
+// assignment, and an exact rule or a longer wildcard stem outranks the rule
+// the other admission's workloads resolve to now.
+//
+// @stem is the rule's subject for an exact rule and its wildcard stem
+// otherwise. Two rules overlap when both are exact and equal, or when one is a
+// wildcard whose stem leads the other's subject or stem. The issuer's wildcard
+// permission is ignored, so re-enabling it cannot widen what this allowed.
+func (q *Queries) AdmissionOutsideProjectOverlapsRule(ctx context.Context, arg AdmissionOutsideProjectOverlapsRuleParams) (bool, error) {
+	row := q.db.QueryRow(ctx, admissionOutsideProjectOverlapsRule,
+		arg.OrganizationID,
+		arg.WorkloadIssuerID,
+		arg.ProjectID,
+		arg.Wildcard,
+		arg.Stem,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const consumeWorkloadDeviceJoinToken = `-- name: ConsumeWorkloadDeviceJoinToken :one
 UPDATE workload_device_join_tokens
 SET consumed_at = clock_timestamp(), consumed_by_subject = $1, updated_at = clock_timestamp()
@@ -748,6 +805,46 @@ func (q *Queries) GetWorkloadIssuerDeletedFixture(ctx context.Context, id uuid.U
 	return deleted, err
 }
 
+const getWorkloadIssuerForAgentWithdrawal = `-- name: GetWorkloadIssuerForAgentWithdrawal :one
+SELECT id, organization_id, project_id, name, description, tags, issuer, jwks_uri, allow_wildcard_admission, allow_assertion_reuse, key_source, metadata, created_at, updated_at, deleted_at, deleted
+FROM workload_issuers
+WHERE organization_id = $1
+  AND id = $2
+`
+
+type GetWorkloadIssuerForAgentWithdrawalParams struct {
+	OrganizationID string
+	ID             uuid.UUID
+}
+
+// The issuer a deleted agent's assignment names, for the withdrawal's audit
+// snapshot. Carries no tier predicate because deleting an agent withdraws its
+// rules in every project, and no deleted predicate because an assignment left
+// under a withdrawn issuer still has to be cleared.
+func (q *Queries) GetWorkloadIssuerForAgentWithdrawal(ctx context.Context, arg GetWorkloadIssuerForAgentWithdrawalParams) (WorkloadIssuer, error) {
+	row := q.db.QueryRow(ctx, getWorkloadIssuerForAgentWithdrawal, arg.OrganizationID, arg.ID)
+	var i WorkloadIssuer
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProjectID,
+		&i.Name,
+		&i.Description,
+		&i.Tags,
+		&i.Issuer,
+		&i.JwksUri,
+		&i.AllowWildcardAdmission,
+		&i.AllowAssertionReuse,
+		&i.KeySource,
+		&i.Metadata,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.Deleted,
+	)
+	return i, err
+}
+
 const getWorkloadIssuerNameFixture = `-- name: GetWorkloadIssuerNameFixture :one
 SELECT name FROM workload_issuers WHERE id = $1
 `
@@ -859,6 +956,54 @@ func (q *Queries) ListWorkloadAdmissions(ctx context.Context, arg ListWorkloadAd
 	return items, nil
 }
 
+const listWorkloadAgentAssignmentsForAgent = `-- name: ListWorkloadAgentAssignmentsForAgent :many
+SELECT id, organization_id, workload_issuer_id, subject, match_kind, agent_id, created_at, updated_at, deleted_at, deleted
+FROM workload_agent_assignments
+WHERE organization_id = $1
+  AND agent_id = $2
+  AND deleted IS FALSE
+ORDER BY workload_issuer_id, match_kind, subject
+`
+
+type ListWorkloadAgentAssignmentsForAgentParams struct {
+	OrganizationID string
+	AgentID        uuid.UUID
+}
+
+// Every live assignment naming one agent, under any issuer and whatever tiers
+// admit its tuple: the rules that deleting the agent has to withdraw. Ordered
+// so the withdrawal and its audit entries are written in a stable order.
+func (q *Queries) ListWorkloadAgentAssignmentsForAgent(ctx context.Context, arg ListWorkloadAgentAssignmentsForAgentParams) ([]WorkloadAgentAssignment, error) {
+	rows, err := q.db.Query(ctx, listWorkloadAgentAssignmentsForAgent, arg.OrganizationID, arg.AgentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WorkloadAgentAssignment
+	for rows.Next() {
+		var i WorkloadAgentAssignment
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.WorkloadIssuerID,
+			&i.Subject,
+			&i.MatchKind,
+			&i.AgentID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DeletedAt,
+			&i.Deleted,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWorkloadIssuers = `-- name: ListWorkloadIssuers :many
 
 SELECT id, organization_id, project_id, name, description, tags, issuer, jwks_uri, allow_wildcard_admission, allow_assertion_reuse, key_source, metadata, created_at, updated_at, deleted_at, deleted
@@ -916,6 +1061,41 @@ func (q *Queries) ListWorkloadIssuers(ctx context.Context, arg ListWorkloadIssue
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockAgentForAssignment = `-- name: LockAgentForAssignment :one
+SELECT id
+FROM agents
+WHERE organization_id = $1
+  AND id = $2
+  AND deleted IS FALSE
+FOR KEY SHARE
+`
+
+type LockAgentForAssignmentParams struct {
+	OrganizationID string
+	ID             uuid.UUID
+}
+
+// Holds a live agent in place while the caller's transaction assigns a subject
+// to it, and must run before LockWorkloadIssuerForWrite. Deleting an agent
+// takes its row FOR UPDATE and then withdraws its assignments, so a delete in
+// flight makes this wait and then return no row, and a delete that starts
+// later waits for the caller to commit and withdraws what it wrote. The
+// assignment's foreign key takes the same lock but too late and without the
+// liveness check: it would wait for the delete, then succeed against the
+// soft-deleted row, after the delete had already listed the agent's
+// assignments.
+//
+// FOR KEY SHARE is the weakest lock that conflicts with that FOR UPDATE, and
+// the one the foreign key takes anyway, so this blocks nothing the insert
+// would not. Agent first, issuer second is the order deletion uses too, so
+// the two cannot deadlock.
+func (q *Queries) LockAgentForAssignment(ctx context.Context, arg LockAgentForAssignmentParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockAgentForAssignment, arg.OrganizationID, arg.ID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const lockWorkloadIssuerForWrite = `-- name: LockWorkloadIssuerForWrite :one
@@ -1007,6 +1187,66 @@ type SoftDeleteWorkloadAdmissionsByIssuerParams struct {
 // pointing at a tombstone. Returns the rows so each one can be audited.
 func (q *Queries) SoftDeleteWorkloadAdmissionsByIssuer(ctx context.Context, arg SoftDeleteWorkloadAdmissionsByIssuerParams) ([]WorkloadIdentityAdmission, error) {
 	rows, err := q.db.Query(ctx, softDeleteWorkloadAdmissionsByIssuer, arg.OrganizationID, arg.WorkloadIssuerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WorkloadIdentityAdmission
+	for rows.Next() {
+		var i WorkloadIdentityAdmission
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.ProjectID,
+			&i.WorkloadIssuerID,
+			&i.Subject,
+			&i.MatchKind,
+			&i.Name,
+			&i.Tags,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DeletedAt,
+			&i.Deleted,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const softDeleteWorkloadAdmissionsForSubject = `-- name: SoftDeleteWorkloadAdmissionsForSubject :many
+UPDATE workload_identity_admissions
+SET deleted_at = clock_timestamp(), updated_at = clock_timestamp()
+WHERE organization_id = $1
+  AND workload_issuer_id = $2
+  AND match_kind = $3
+  AND subject = $4
+  AND deleted IS FALSE
+RETURNING id, organization_id, project_id, workload_issuer_id, subject, match_kind, name, tags, created_at, updated_at, deleted_at, deleted
+`
+
+type SoftDeleteWorkloadAdmissionsForSubjectParams struct {
+	OrganizationID   string
+	WorkloadIssuerID uuid.UUID
+	MatchKind        string
+	Subject          string
+}
+
+// Withdraws every tier's admission of one tuple, which only deleting the
+// tuple's agent does: with no agent left to run under, an admission at either
+// tier would be refused at the token endpoint and would keep the subject from
+// being admitted again. Returns the rows so each one can be audited.
+func (q *Queries) SoftDeleteWorkloadAdmissionsForSubject(ctx context.Context, arg SoftDeleteWorkloadAdmissionsForSubjectParams) ([]WorkloadIdentityAdmission, error) {
+	rows, err := q.db.Query(ctx, softDeleteWorkloadAdmissionsForSubject,
+		arg.OrganizationID,
+		arg.WorkloadIssuerID,
+		arg.MatchKind,
+		arg.Subject,
+	)
 	if err != nil {
 		return nil, err
 	}

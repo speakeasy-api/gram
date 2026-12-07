@@ -286,6 +286,14 @@ trackedFiles:
   src/funcs/deviceIntegrationsSetScheduleEnabled.ts: {}
   src/funcs/deviceIntegrationsTestConnection.ts: {}
   src/funcs/deviceIntegrationsUpsertConfig.ts: {}
+  src/funcs/deviceProfilesCheckPerson.ts: {}
+  src/funcs/deviceProfilesCreateProfile.ts: {}
+  src/funcs/deviceProfilesDeleteProfile.ts: {}
+  src/funcs/deviceProfilesGetProfile.ts: {}
+  src/funcs/deviceProfilesListProfiles.ts: {}
+  src/funcs/deviceProfilesListRules.ts: {}
+  src/funcs/deviceProfilesReplaceRules.ts: {}
+  src/funcs/deviceProfilesUpdateProfile.ts: {}
   src/funcs/domainsCheckHealth.ts: {}
   src/funcs/domainsDeleteDomain.ts: {}
   src/funcs/domainsGetDomain.ts: {}
@@ -335,7 +343,6 @@ trackedFiles:
   src/funcs/externalReceiveWorkOSWebhook.ts: {}
   src/funcs/featuresGet.ts: {}
   src/funcs/featuresSet.ts: {}
-  src/funcs/featuresSetRemoteSessionAutoRefreshPolicy.ts: {}
   src/funcs/gatewaySessionsList.ts: {}
   src/funcs/gatewaySessionsListFacets.ts: {}
   src/funcs/hiddenMcpServersHide.ts: {}
@@ -343,7 +350,6 @@ trackedFiles:
   src/funcs/hiddenMcpServersUnhide.ts: {}
   src/funcs/hooksGetStatus.ts: {}
   src/funcs/hooksHooksNumberClaude.ts: {}
-  src/funcs/hooksHooksNumberCodex.ts: {}
   src/funcs/hooksHooksNumberCursor.ts: {}
   src/funcs/hooksHooksNumberLogs.ts: {}
   src/funcs/hooksHooksNumberMetrics.ts: {}
@@ -364,8 +370,6 @@ trackedFiles:
   src/funcs/identityProviderConnectionsSyncApplications.ts: {}
   src/funcs/identityProviderConnectionsVerify.ts: {}
   src/funcs/identityResolve.ts: {}
-  src/funcs/integrationsIntegrationsNumberGet.ts: {}
-  src/funcs/integrationsList.ts: {}
   src/funcs/intentPoliciesAnalyzeSession.ts: {}
   src/funcs/intentPoliciesGetGuardrail.ts: {}
   src/funcs/intentPoliciesUploadTranscript.ts: {}
@@ -419,6 +423,7 @@ trackedFiles:
   src/funcs/mcpConnectionHealthGetSuspectedProblem.ts: {}
   src/funcs/mcpConnectionHealthListAttempts.ts: {}
   src/funcs/mcpConnectionHealthListDeniedClients.ts: {}
+  src/funcs/mcpConnectionHealthListProjectSuspectedProblems.ts: {}
   src/funcs/mcpConnectionHealthListSuspectedProblems.ts: {}
   src/funcs/mcpEndpointsCheckSlugAvailability.ts: {}
   src/funcs/mcpEndpointsCreate.ts: {}
@@ -460,10 +465,6 @@ trackedFiles:
   src/funcs/metaMcpRemoveMember.ts: {}
   src/funcs/metaMcpUpdate.ts: {}
   src/funcs/metaMcpUpdateMember.ts: {}
-  src/funcs/modelKeysDeleteKey.ts: {}
-  src/funcs/modelKeysListKeys.ts: {}
-  src/funcs/modelKeysSetKeyEnabled.ts: {}
-  src/funcs/modelKeysUpsertKey.ts: {}
   src/funcs/networkIngressCheckHealth.ts: {}
   src/funcs/networkIngressCreateIngress.ts: {}
   src/funcs/networkIngressDeleteIngress.ts: {}
@@ -562,11 +563,6 @@ trackedFiles:
   src/funcs/otelUploadLogs.ts: {}
   src/funcs/otelUploadMetrics.ts: {}
   src/funcs/otelUploadTraces.ts: {}
-  src/funcs/packagesCreate.ts: {}
-  src/funcs/packagesList.ts: {}
-  src/funcs/packagesListVersions.ts: {}
-  src/funcs/packagesPublish.ts: {}
-  src/funcs/packagesUpdate.ts: {}
   src/funcs/platformKillswitchesPlatformKillswitchesNumberActivatePrescription.ts: {}
   src/funcs/platformKillswitchesPlatformKillswitchesNumberChangePrescription.ts: {}
   src/funcs/platformKillswitchesPlatformKillswitchesNumberDeactivatePrescription.ts: {}
@@ -610,7 +606,6 @@ trackedFiles:
   src/funcs/projectsListAllowedOrigins.ts: {}
   src/funcs/projectsRead.ts: {}
   src/funcs/projectsSetLogo.ts: {}
-  src/funcs/projectsSetOrganizationWhitelist.ts: {}
   src/funcs/projectsUpdate.ts: {}
   src/funcs/projectsUpsertAllowedOrigin.ts: {}
   src/funcs/registryDiscoveryDiscoverServers.ts: {}
@@ -959,12 +954,10 @@ trackedFiles:
   src/models/components/activateprescriptionrequestbody.ts: {}
   src/models/components/actorattribute.ts: {}
   src/models/components/adddashboardwidgetrequestbody.ts: {}
-  src/models/components/adddeploymentpackageform.ts: {}
   src/models/components/addexternaloauthserverrequestbody.ts: {}
   src/models/components/addfunctionsform.ts: {}
   src/models/components/addmetamcpmemberform.ts: {}
   src/models/components/addopenapiv3deploymentassetform.ts: {}
-  src/models/components/addpackageform.ts: {}
   src/models/components/addpluginserverform.ts: {}
   src/models/components/addskillversionrequestbody.ts: {}
   src/models/components/addtoolmetadatabatchresult.ts: {}
@@ -1127,6 +1120,7 @@ trackedFiles:
   src/models/components/chatusersessioncount.ts: {}
   src/models/components/checkagentpolicygrantsform.ts: {}
   src/models/components/checkagentpolicygrantsresult.ts: {}
+  src/models/components/checkdeviceprofilepersonresult.ts: {}
   src/models/components/cimdclientpreset.ts: {}
   src/models/components/claudeagentusage.ts: {}
   src/models/components/claudehookpayload.ts: {}
@@ -1134,8 +1128,6 @@ trackedFiles:
   src/models/components/claudetoolusage.ts: {}
   src/models/components/claudeturnusage.ts: {}
   src/models/components/cloneenvironmentrequestbody.ts: {}
-  src/models/components/codexhookpayload.ts: {}
-  src/models/components/codexhookresult.ts: {}
   src/models/components/commandresourceindex.ts: {}
   src/models/components/commandresourceindexitem.ts: {}
   src/models/components/commitserveridentityconfigurationform.ts: {}
@@ -1200,10 +1192,9 @@ trackedFiles:
   src/models/components/createorgencryptiongcpkeyform.ts: {}
   src/models/components/createoteldestinationheaderinput.ts: {}
   src/models/components/createoteldestinationinput.ts: {}
-  src/models/components/createpackageform.ts: {}
-  src/models/components/createpackageresult.ts: {}
   src/models/components/createpluginform.ts: {}
   src/models/components/createportalsessionresult.ts: {}
+  src/models/components/createprofilerequestbody.ts: {}
   src/models/components/createprojectrequestbody.ts: {}
   src/models/components/createprojectresult.ts: {}
   src/models/components/createprompttemplateform.ts: {}
@@ -1278,6 +1269,14 @@ trackedFiles:
   src/models/components/deviceintegrationproviderschedule.ts: {}
   src/models/components/deviceintegrationschedulestate.ts: {}
   src/models/components/deviceintegrationtestconnectionresult.ts: {}
+  src/models/components/deviceprofile.ts: {}
+  src/models/components/deviceprofileconfiguration.ts: {}
+  src/models/components/deviceprofileresolution.ts: {}
+  src/models/components/deviceprofilerule.ts: {}
+  src/models/components/deviceprofileruleinput.ts: {}
+  src/models/components/deviceprofilerulesresult.ts: {}
+  src/models/components/deviceprofilerulewarning.ts: {}
+  src/models/components/deviceprofilevaluesource.ts: {}
   src/models/components/dimensionvaluesrequestbody.ts: {}
   src/models/components/directoryattributeoption.ts: {}
   src/models/components/directorygroupoption.ts: {}
@@ -1388,7 +1387,6 @@ trackedFiles:
   src/models/components/gethookssummarypayload.ts: {}
   src/models/components/gethookssummaryresult.ts: {}
   src/models/components/getidentityproviderconnectionresult.ts: {}
-  src/models/components/getintegrationresult.ts: {}
   src/models/components/getkeyusageresponsebody.ts: {}
   src/models/components/getlatestdeploymentresult.ts: {}
   src/models/components/getmcpmetadataresponsebody.ts: {}
@@ -1484,9 +1482,6 @@ trackedFiles:
   src/models/components/ingesthookresult.ts: {}
   src/models/components/ingestrequestbody.ts: {}
   src/models/components/ingestrequestbody2.ts: {}
-  src/models/components/integration.ts: {}
-  src/models/components/integrationentry.ts: {}
-  src/models/components/integrationversion.ts: {}
   src/models/components/intentanalysistotals.ts: {}
   src/models/components/intentcallassessment.ts: {}
   src/models/components/intentcallusage.ts: {}
@@ -1588,6 +1583,7 @@ trackedFiles:
   src/models/components/listdestinationsresult.ts: {}
   src/models/components/listdeviceintegrationprovidersresult.ts: {}
   src/models/components/listdeviceintegrationschedulesresult.ts: {}
+  src/models/components/listdeviceprofilesresult.ts: {}
   src/models/components/listdirectorypeopleresult.ts: {}
   src/models/components/listdirectoryreviewitemsresult.ts: {}
   src/models/components/listdirectoryrolemappingsresult.ts: {}
@@ -1609,14 +1605,12 @@ trackedFiles:
   src/models/components/listidentityaccessresult.ts: {}
   src/models/components/listidentityproviderconnectionapplicationsresult.ts: {}
   src/models/components/listinstancesresponsebody.ts: {}
-  src/models/components/listintegrationsresult.ts: {}
   src/models/components/listinvitesresult.ts: {}
   src/models/components/listissuanceprofilesresponsebody.ts: {}
   src/models/components/listissuerconvergencecandidatesresult.ts: {}
   src/models/components/listjsonwebkeysetsresult.ts: {}
   src/models/components/listjsonwebkeysresult.ts: {}
   src/models/components/listkeysresponsebody.ts: {}
-  src/models/components/listkeysresponsebody2.ts: {}
   src/models/components/listkeysresult.ts: {}
   src/models/components/listmanageddevicesresult.ts: {}
   src/models/components/listmcpendpointsresult.ts: {}
@@ -1636,12 +1630,13 @@ trackedFiles:
   src/models/components/listorganizationremotesessionsresult.ts: {}
   src/models/components/listorganizationusersessionissuersresult.ts: {}
   src/models/components/listorgencryptionkeysresult.ts: {}
-  src/models/components/listpackagesresult.ts: {}
   src/models/components/listpendingaccessrequestsresult.ts: {}
   src/models/components/listpersonaccountsresponsebody.ts: {}
   src/models/components/listpluginsresult.ts: {}
   src/models/components/listprescriptionsresponsebody.ts: {}
   src/models/components/listprojectsresult.ts: {}
+  src/models/components/listprojectsuspectedproblemsrequestbody.ts: {}
+  src/models/components/listprojectsuspectedproblemsresult.ts: {}
   src/models/components/listprompttemplatesresult.ts: {}
   src/models/components/listregistriesresponsebody.ts: {}
   src/models/components/listremotesessionclientsresult.ts: {}
@@ -1715,7 +1710,6 @@ trackedFiles:
   src/models/components/listusersessionsresult.ts: {}
   src/models/components/listusersresult.ts: {}
   src/models/components/listvariationsresult.ts: {}
-  src/models/components/listversionsresult.ts: {}
   src/models/components/listwidgetsresult.ts: {}
   src/models/components/litellmingestresult.ts: {}
   src/models/components/litellminstance.ts: {}
@@ -1771,14 +1765,12 @@ trackedFiles:
   src/models/components/migrateremotesessionissuerresult.ts: {}
   src/models/components/mintusersessionrequestbody.ts: {}
   src/models/components/mintusersessionresponsebody.ts: {}
-  src/models/components/modelproviderkey.ts: {}
   src/models/components/modelusage.ts: {}
   src/models/components/moveissuerrequestbody.ts: {}
   src/models/components/networkingress.ts: {}
   src/models/components/networkingressdeleteimpact.ts: {}
   src/models/components/networkingressresult.ts: {}
   src/models/components/newclientcallbackurlresult.ts: {}
-  src/models/components/notmodified.ts: {}
   src/models/components/oauthenablementmetadata.ts: {}
   src/models/components/observabilitysummary.ts: {}
   src/models/components/oktaidentityproviderconnection.ts: {}
@@ -1833,8 +1825,6 @@ trackedFiles:
   src/models/components/otelscopelog.ts: {}
   src/models/components/otelscopemetrics.ts: {}
   src/models/components/otelsum.ts: {}
-  src/models/components/package.ts: {}
-  src/models/components/packageversion.ts: {}
   src/models/components/paygbillingsummary.ts: {}
   src/models/components/periodusage.ts: {}
   src/models/components/placementinput.ts: {}
@@ -1867,6 +1857,7 @@ trackedFiles:
   src/models/components/projectmcpusage.ts: {}
   src/models/components/projectoverviewsummary.ts: {}
   src/models/components/projectsummary.ts: {}
+  src/models/components/projectsuspectedproblem.ts: {}
   src/models/components/promoterequestbody.ts: {}
   src/models/components/promptguardrailevalresult.ts: {}
   src/models/components/promptguardrailmessageverdict.ts: {}
@@ -1876,8 +1867,6 @@ trackedFiles:
   src/models/components/protectedresourcemetadata.ts: {}
   src/models/components/protectedresourcemetadatadiscovery.ts: {}
   src/models/components/protectedresourcemetadataunavailable.ts: {}
-  src/models/components/publishpackageform.ts: {}
-  src/models/components/publishpackageresult.ts: {}
   src/models/components/publishpluginsrequestbody.ts: {}
   src/models/components/publishpluginsresult.ts: {}
   src/models/components/publishstatusresult.ts: {}
@@ -1922,6 +1911,7 @@ trackedFiles:
   src/models/components/rendertemplateresult.ts: {}
   src/models/components/renewtemporarygrantform.ts: {}
   src/models/components/replaceidentityproviderconnectionclientsecretrequestbody.ts: {}
+  src/models/components/replacerulesrequestbody.ts: {}
   src/models/components/reportaiscanrequestbody.ts: {}
   src/models/components/reportcrashrequestbody.ts: {}
   src/models/components/reportcrashresult.ts: {}
@@ -2063,16 +2053,13 @@ trackedFiles:
   src/models/components/setexecutionprofilechoicerequestbody.ts: {}
   src/models/components/setidentityproviderconnectionsetupmethodrequestbody.ts: {}
   src/models/components/setissuanceprofilerequestbody.ts: {}
-  src/models/components/setkeyenabledrequestbody.ts: {}
   src/models/components/setmcpmetadatarequestbody.ts: {}
   src/models/components/setmcpserverupstreamauthrequirementrequestbody.ts: {}
-  src/models/components/setorganizationwhitelistrequestbody.ts: {}
   src/models/components/setpinnedrequestbody.ts: {}
   src/models/components/setpluginassignmentsform.ts: {}
   src/models/components/setpluginassignmentsresponsebody.ts: {}
   src/models/components/setproductfeaturerequestbody.ts: {}
   src/models/components/setprojectlogoresult.ts: {}
-  src/models/components/setremotesessionautorefreshpolicyrequestbody.ts: {}
   src/models/components/setresourceaudienceentry.ts: {}
   src/models/components/setresourceaudienceform.ts: {}
   src/models/components/setrootmcpendpointrequestbody.ts: {}
@@ -2178,6 +2165,7 @@ trackedFiles:
   src/models/components/suspectedproblemplace.ts: {}
   src/models/components/suspectedproblemscope.ts: {}
   src/models/components/suspectedproblemserver.ts: {}
+  src/models/components/suspectedproblemserverlink.ts: {}
   src/models/components/switchorgencryptionkeyrequestbody.ts: {}
   src/models/components/syncdirectorygroupsresult.ts: {}
   src/models/components/syncedagentuser.ts: {}
@@ -2306,10 +2294,9 @@ trackedFiles:
   src/models/components/updateorganizationusersessionissuerform.ts: {}
   src/models/components/updateoteldestinationheaderinput.ts: {}
   src/models/components/updateoteldestinationinput.ts: {}
-  src/models/components/updatepackageform.ts: {}
-  src/models/components/updatepackageresult.ts: {}
   src/models/components/updatepluginform.ts: {}
   src/models/components/updatepluginserverform.ts: {}
+  src/models/components/updateprofilerequestbody.ts: {}
   src/models/components/updateprojectform.ts: {}
   src/models/components/updateprojectresult.ts: {}
   src/models/components/updateprompttemplateform.ts: {}
@@ -2352,7 +2339,6 @@ trackedFiles:
   src/models/components/upsertconfigrequestbody2.ts: {}
   src/models/components/upsertglobaltoolvariationform.ts: {}
   src/models/components/upsertglobaltoolvariationresult.ts: {}
-  src/models/components/upsertkeyrequestbody.ts: {}
   src/models/components/upsertrequestbody.ts: {}
   src/models/components/upsertsettingsrequestbody.ts: {}
   src/models/components/upsertworkunitssettingsrequestbody.ts: {}
@@ -2370,6 +2356,8 @@ trackedFiles:
   src/models/components/usersessionissuermcpserver.ts: {}
   src/models/components/usersessionissuermigrationclient.ts: {}
   src/models/components/usersessionissuermigrationserverimpact.ts: {}
+  src/models/components/usersessionissuerregisteredredirectclient.ts: {}
+  src/models/components/usersessionissuerregisteredredirectclientsource.ts: {}
   src/models/components/usersessionupstream.ts: {}
   src/models/components/usersessionworkload.ts: {}
   src/models/components/usersessionworkloadadmission.ts: {}
@@ -2456,6 +2444,7 @@ trackedFiles:
   src/models/operations/cancelstripesubscription.ts: {}
   src/models/operations/captureevent.ts: {}
   src/models/operations/checkagentpolicygrants.ts: {}
+  src/models/operations/checkdeviceprofileperson.ts: {}
   src/models/operations/checkdomainhealth.ts: {}
   src/models/operations/checkmcpendpointslugavailability.ts: {}
   src/models/operations/checknetworkingresshealth.ts: {}
@@ -2487,6 +2476,7 @@ trackedFiles:
   src/models/operations/createdataexportdestination.ts: {}
   src/models/operations/createdataexportroute.ts: {}
   src/models/operations/createdeployment.ts: {}
+  src/models/operations/createdeviceprofile.ts: {}
   src/models/operations/createenvironment.ts: {}
   src/models/operations/creategcpiamcredential.ts: {}
   src/models/operations/creategcpkmskey.ts: {}
@@ -2506,7 +2496,6 @@ trackedFiles:
   src/models/operations/createorganizationusersessionissuer.ts: {}
   src/models/operations/createorganizationusersessionissuercimdclient.ts: {}
   src/models/operations/createorgencryptiongcpkey.ts: {}
-  src/models/operations/createpackage.ts: {}
   src/models/operations/createplugin.ts: {}
   src/models/operations/createportalsession.ts: {}
   src/models/operations/createproject.ts: {}
@@ -2558,6 +2547,7 @@ trackedFiles:
   src/models/operations/deletedataexportdestination.ts: {}
   src/models/operations/deletedataexportroute.ts: {}
   src/models/operations/deletedeviceintegrationconfig.ts: {}
+  src/models/operations/deletedeviceprofile.ts: {}
   src/models/operations/deletedirectoryrolemapping.ts: {}
   src/models/operations/deletedomain.ts: {}
   src/models/operations/deleteenvironment.ts: {}
@@ -2572,7 +2562,6 @@ trackedFiles:
   src/models/operations/deletemcpserver.ts: {}
   src/models/operations/deletemcpservertoolmetadata.ts: {}
   src/models/operations/deletemetamcpserver.ts: {}
-  src/models/operations/deletemodelproviderkey.ts: {}
   src/models/operations/deletenetworkingress.ts: {}
   src/models/operations/deleteorganizationremotesessionclient.ts: {}
   src/models/operations/deleteorganizationremotesessionissuer.ts: {}
@@ -2673,6 +2662,7 @@ trackedFiles:
   src/models/operations/getdeviceagentconfiguration.ts: {}
   src/models/operations/getdeviceintegrationconfig.ts: {}
   src/models/operations/getdeviceintegrationcoverage.ts: {}
+  src/models/operations/getdeviceprofile.ts: {}
   src/models/operations/getdirectoryreviewsettings.ts: {}
   src/models/operations/getdistributionplugin.ts: {}
   src/models/operations/getdomain.ts: {}
@@ -2815,14 +2805,12 @@ trackedFiles:
   src/models/operations/hideagentmcpserver.ts: {}
   src/models/operations/hidemcpserver.ts: {}
   src/models/operations/hooksnumberclaude.ts: {}
-  src/models/operations/hooksnumbercodex.ts: {}
   src/models/operations/hooksnumbercursor.ts: {}
   src/models/operations/hooksnumberlogs.ts: {}
   src/models/operations/hooksnumbermetrics.ts: {}
   src/models/operations/inferassistantintent.ts: {}
   src/models/operations/ingesthookevent.ts: {}
   src/models/operations/ingestlitellmguardrail.ts: {}
-  src/models/operations/integrationsnumberget.ts: {}
   src/models/operations/interruptassistantturn.ts: {}
   src/models/operations/killswitchesbatchuserbadges.ts: {}
   src/models/operations/killswitchescreate.ts: {}
@@ -2882,6 +2870,8 @@ trackedFiles:
   src/models/operations/listdeployments.ts: {}
   src/models/operations/listdeviceintegrationproviders.ts: {}
   src/models/operations/listdeviceintegrationschedules.ts: {}
+  src/models/operations/listdeviceprofilerules.ts: {}
+  src/models/operations/listdeviceprofiles.ts: {}
   src/models/operations/listdirectorypeople.ts: {}
   src/models/operations/listdirectoryreviewitems.ts: {}
   src/models/operations/listdirectoryrolemappings.ts: {}
@@ -2908,7 +2898,6 @@ trackedFiles:
   src/models/operations/listhookstraces.ts: {}
   src/models/operations/listidentityaccess.ts: {}
   src/models/operations/listidentityproviderconnectionapplications.ts: {}
-  src/models/operations/listintegrations.ts: {}
   src/models/operations/listinvites.ts: {}
   src/models/operations/listissuanceprofiles.ts: {}
   src/models/operations/listjsonwebkeys.ts: {}
@@ -2922,6 +2911,7 @@ trackedFiles:
   src/models/operations/listmcpendpoints.ts: {}
   src/models/operations/listmcpfeedback.ts: {}
   src/models/operations/listmcpplatformtoolsets.ts: {}
+  src/models/operations/listmcpprojectsuspectedproblems.ts: {}
   src/models/operations/listmcpregistries.ts: {}
   src/models/operations/listmcpserverauthclientchoices.ts: {}
   src/models/operations/listmcpservers.ts: {}
@@ -2932,7 +2922,6 @@ trackedFiles:
   src/models/operations/listmembers.ts: {}
   src/models/operations/listmetamcpmembers.ts: {}
   src/models/operations/listmetamcpservers.ts: {}
-  src/models/operations/listmodelproviderkeys.ts: {}
   src/models/operations/listoktaresourceconnections.ts: {}
   src/models/operations/listoktaserversuggestions.ts: {}
   src/models/operations/listorganizationremotesessionclientmcpservers.ts: {}
@@ -2945,7 +2934,6 @@ trackedFiles:
   src/models/operations/listorganizationusersessionissuermcpservers.ts: {}
   src/models/operations/listorganizationusersessionissuers.ts: {}
   src/models/operations/listorgencryptionkeys.ts: {}
-  src/models/operations/listpackages.ts: {}
   src/models/operations/listplugins.ts: {}
   src/models/operations/listprojects.ts: {}
   src/models/operations/listremotemcpserverheaders.ts: {}
@@ -3016,7 +3004,6 @@ trackedFiles:
   src/models/operations/listusersessionissuercimdclients.ts: {}
   src/models/operations/listusersessionissuers.ts: {}
   src/models/operations/listusersessions.ts: {}
-  src/models/operations/listversions.ts: {}
   src/models/operations/listwidgets.ts: {}
   src/models/operations/listworkloadidentities.ts: {}
   src/models/operations/listworkloadplatforms.ts: {}
@@ -3044,7 +3031,6 @@ trackedFiles:
   src/models/operations/previewspendrule.ts: {}
   src/models/operations/proberemotemcpurl.ts: {}
   src/models/operations/promotemcpapprovalrequest.ts: {}
-  src/models/operations/publish.ts: {}
   src/models/operations/publishjsonwebkey.ts: {}
   src/models/operations/publishplugins.ts: {}
   src/models/operations/query.ts: {}
@@ -3084,6 +3070,7 @@ trackedFiles:
   src/models/operations/rendertemplatebyid.ts: {}
   src/models/operations/renewtemporarygrant.ts: {}
   src/models/operations/repairplatformmcponboardingpublication.ts: {}
+  src/models/operations/replacedeviceprofilerules.ts: {}
   src/models/operations/replaceidentityproviderconnectionclientsecret.ts: {}
   src/models/operations/reportagentaiscan.ts: {}
   src/models/operations/reportagentcrash.ts: {}
@@ -3167,15 +3154,12 @@ trackedFiles:
   src/models/operations/setmcpservertoolmetadata.ts: {}
   src/models/operations/setmcpservertoolmetadatabatch.ts: {}
   src/models/operations/setmcpserverupstreamauthrequirement.ts: {}
-  src/models/operations/setmodelproviderkeyenabled.ts: {}
   src/models/operations/setorganizationremotesessionissueremaproviders.ts: {}
   src/models/operations/setorganizationusersessionissuerauthenticationhost.ts: {}
-  src/models/operations/setorganizationwhitelist.ts: {}
   src/models/operations/setpluginassignments.ts: {}
   src/models/operations/setproductfeature.ts: {}
   src/models/operations/setprojectlogo.ts: {}
   src/models/operations/setremotemcpserverscopepin.ts: {}
-  src/models/operations/setremotesessionautorefreshpolicy.ts: {}
   src/models/operations/setresourceaudience.ts: {}
   src/models/operations/setrootmcpendpoint.ts: {}
   src/models/operations/setshadowmcpofficialserver.ts: {}
@@ -3233,6 +3217,7 @@ trackedFiles:
   src/models/operations/updatedataexportdestination.ts: {}
   src/models/operations/updatedataexportroute.ts: {}
   src/models/operations/updatedeviceagentconfiguration.ts: {}
+  src/models/operations/updatedeviceprofile.ts: {}
   src/models/operations/updatedirectoryreviewsettings.ts: {}
   src/models/operations/updatedomain.ts: {}
   src/models/operations/updateenvironment.ts: {}
@@ -3254,7 +3239,6 @@ trackedFiles:
   src/models/operations/updateorganizationremotesessionclient.ts: {}
   src/models/operations/updateorganizationremotesessionissuer.ts: {}
   src/models/operations/updateorganizationusersessionissuer.ts: {}
-  src/models/operations/updatepackage.ts: {}
   src/models/operations/updateplugin.ts: {}
   src/models/operations/updatepluginserver.ts: {}
   src/models/operations/updateproject.ts: {}
@@ -3299,7 +3283,6 @@ trackedFiles:
   src/models/operations/upsertchatanalysissettings.ts: {}
   src/models/operations/upsertdeviceintegrationconfig.ts: {}
   src/models/operations/upsertglobalvariation.ts: {}
-  src/models/operations/upsertmodelproviderkey.ts: {}
   src/models/operations/upsertservernameoverride.ts: {}
   src/models/operations/upsertskillefficacysettings.ts: {}
   src/models/operations/validateapikey.ts: {}
@@ -3469,6 +3452,7 @@ trackedFiles:
   src/react-query/createDataExportDestination.ts: {}
   src/react-query/createDataExportRoute.ts: {}
   src/react-query/createDeployment.ts: {}
+  src/react-query/createDeviceProfile.ts: {}
   src/react-query/createEnvironment.ts: {}
   src/react-query/createGcpIamCredential.ts: {}
   src/react-query/createGcpKmsKey.ts: {}
@@ -3489,7 +3473,6 @@ trackedFiles:
   src/react-query/createOrganizationRemoteSessionIssuer.ts: {}
   src/react-query/createOrganizationUserSessionIssuer.ts: {}
   src/react-query/createOrganizationUserSessionIssuerCimdClient.ts: {}
-  src/react-query/createPackage.ts: {}
   src/react-query/createPlugin.ts: {}
   src/react-query/createPortalSession.ts: {}
   src/react-query/createProject.ts: {}
@@ -3537,6 +3520,7 @@ trackedFiles:
   src/react-query/deleteDataExportDestination.ts: {}
   src/react-query/deleteDataExportRoute.ts: {}
   src/react-query/deleteDeviceIntegrationConfig.ts: {}
+  src/react-query/deleteDeviceProfile.ts: {}
   src/react-query/deleteDirectoryRoleMapping.ts: {}
   src/react-query/deleteDomain.ts: {}
   src/react-query/deleteEnvironment.ts: {}
@@ -3551,7 +3535,6 @@ trackedFiles:
   src/react-query/deleteMcpServer.ts: {}
   src/react-query/deleteMcpServerToolMetadata.ts: {}
   src/react-query/deleteMetaMcpServer.ts: {}
-  src/react-query/deleteModelProviderKey.ts: {}
   src/react-query/deleteOrgEncryptionKey.ts: {}
   src/react-query/deleteOrganizationRemoteSessionClient.ts: {}
   src/react-query/deleteOrganizationRemoteSessionIssuer.ts: {}
@@ -3596,6 +3579,14 @@ trackedFiles:
   src/react-query/deviceIntegrationProviders.ts: {}
   src/react-query/deviceIntegrationSchedules.core.ts: {}
   src/react-query/deviceIntegrationSchedules.ts: {}
+  src/react-query/deviceProfile.core.ts: {}
+  src/react-query/deviceProfile.ts: {}
+  src/react-query/deviceProfilePersonCheck.core.ts: {}
+  src/react-query/deviceProfilePersonCheck.ts: {}
+  src/react-query/deviceProfileRules.core.ts: {}
+  src/react-query/deviceProfileRules.ts: {}
+  src/react-query/deviceProfiles.core.ts: {}
+  src/react-query/deviceProfiles.ts: {}
   src/react-query/directoryPeople.core.ts: {}
   src/react-query/directoryPeople.ts: {}
   src/react-query/directoryReviewItems.core.ts: {}
@@ -3807,7 +3798,6 @@ trackedFiles:
   src/react-query/hideAgentMcpServer.ts: {}
   src/react-query/hideMcpServer.ts: {}
   src/react-query/hooksHooksNumberClaude.ts: {}
-  src/react-query/hooksHooksNumberCodex.ts: {}
   src/react-query/hooksHooksNumberCursor.ts: {}
   src/react-query/hooksHooksNumberLogs.ts: {}
   src/react-query/hooksHooksNumberMetrics.ts: {}
@@ -3830,8 +3820,6 @@ trackedFiles:
     pristine_git_object: ee9cacb2ccb4e0631e0e1fcf4e467454534d2b35
   src/react-query/inferAssistantIntent.ts: {}
   src/react-query/ingestHookEvent.ts: {}
-  src/react-query/integrationsIntegrationsNumberGet.core.ts: {}
-  src/react-query/integrationsIntegrationsNumberGet.ts: {}
   src/react-query/intentGuardrail.core.ts: {}
   src/react-query/intentGuardrail.ts: {}
   src/react-query/internalSessionIssuer.core.ts: {}
@@ -3904,8 +3892,6 @@ trackedFiles:
   src/react-query/listGcpKmsKeys.ts: {}
   src/react-query/listHooksTraces.core.ts: {}
   src/react-query/listHooksTraces.ts: {}
-  src/react-query/listIntegrations.core.ts: {}
-  src/react-query/listIntegrations.ts: {}
   src/react-query/listInvites.core.ts: {}
   src/react-query/listInvites.ts: {}
   src/react-query/listJsonWebKeySets.core.ts: {}
@@ -3926,8 +3912,6 @@ trackedFiles:
   src/react-query/listMcpServersForOrg.ts: {}
   src/react-query/listOrganizationUsers.core.ts: {}
   src/react-query/listOrganizationUsers.ts: {}
-  src/react-query/listPackages.core.ts: {}
-  src/react-query/listPackages.ts: {}
   src/react-query/listProjects.core.ts: {}
   src/react-query/listProjects.ts: {}
   src/react-query/listResources.core.ts: {}
@@ -3952,8 +3936,6 @@ trackedFiles:
   src/react-query/listToolsetsForOrg.ts: {}
   src/react-query/listTunneledMcpServerConnections.core.ts: {}
   src/react-query/listTunneledMcpServerConnections.ts: {}
-  src/react-query/listVersions.core.ts: {}
-  src/react-query/listVersions.ts: {}
   src/react-query/liteLLMInstances.core.ts: {}
   src/react-query/liteLLMInstances.ts: {}
   src/react-query/loadChat.core.ts: {}
@@ -3977,6 +3959,7 @@ trackedFiles:
   src/react-query/mcpFeedbackSettings.core.ts: {}
   src/react-query/mcpFeedbackSettings.ts: {}
   src/react-query/mcpMetadataSet.ts: {}
+  src/react-query/mcpProjectSuspectedProblems.ts: {}
   src/react-query/mcpRegistriesClearCache.ts: {}
   src/react-query/mcpRegistriesGetServerDetails.core.ts: {}
   src/react-query/mcpRegistriesGetServerDetails.ts: {}
@@ -4002,8 +3985,6 @@ trackedFiles:
   src/react-query/migrateOrganizationUserSessionIssuer.ts: {}
   src/react-query/migrateToGlobalRemoteSessionIssuer.ts: {}
   src/react-query/mintUserSession.ts: {}
-  src/react-query/modelProviderKeys.core.ts: {}
-  src/react-query/modelProviderKeys.ts: {}
   src/react-query/moveOrganizationRemoteSessionIssuer.ts: {}
   src/react-query/moveOrganizationUserSessionIssuer.ts: {}
   src/react-query/networkIngress.core.ts: {}
@@ -4098,10 +4079,8 @@ trackedFiles:
   src/react-query/project.ts: {}
   src/react-query/projectGateway.core.ts: {}
   src/react-query/projectGateway.ts: {}
-  src/react-query/projectsSetOrganizationWhitelist.ts: {}
   src/react-query/promoteMcpApprovalRequest.ts: {}
   src/react-query/publishJsonWebKey.ts: {}
-  src/react-query/publishPackage.ts: {}
   src/react-query/publishPlugins.ts: {}
   src/react-query/publishStatus.core.ts: {}
   src/react-query/publishStatus.ts: {}
@@ -4172,6 +4151,7 @@ trackedFiles:
   src/react-query/renderTemplateByID.ts: {}
   src/react-query/renewTemporaryGrant.ts: {}
   src/react-query/repairPlatformMCPOnboardingPublication.ts: {}
+  src/react-query/replaceDeviceProfileRules.ts: {}
   src/react-query/replaceIdentityProviderConnectionClientSecret.ts: {}
   src/react-query/reportAgentAIScan.ts: {}
   src/react-query/reportAgentCrash.ts: {}
@@ -4349,13 +4329,11 @@ trackedFiles:
   src/react-query/setMcpServerToolMetadata.ts: {}
   src/react-query/setMcpServerToolMetadataBatch.ts: {}
   src/react-query/setMcpServerUpstreamAuthRequirement.ts: {}
-  src/react-query/setModelProviderKeyEnabled.ts: {}
   src/react-query/setOrganizationRemoteSessionIssuerEMAProviders.ts: {}
   src/react-query/setOrganizationUserSessionIssuerAuthenticationHost.ts: {}
   src/react-query/setPluginAssignments.ts: {}
   src/react-query/setProjectLogo.ts: {}
   src/react-query/setRemoteMcpServerScopePin.ts: {}
-  src/react-query/setRemoteSessionAutoRefreshPolicy.ts: {}
   src/react-query/setResourceAudience.ts: {}
   src/react-query/setRootMcpEndpoint.ts: {}
   src/react-query/setShadowMCPOfficialServer.ts: {}
@@ -4487,6 +4465,7 @@ trackedFiles:
   src/react-query/updateDataExportDestination.ts: {}
   src/react-query/updateDataExportRoute.ts: {}
   src/react-query/updateDeviceAgentConfiguration.ts: {}
+  src/react-query/updateDeviceProfile.ts: {}
   src/react-query/updateDirectoryReviewSettings.ts: {}
   src/react-query/updateDomain.ts: {}
   src/react-query/updateEnvironment.ts: {}
@@ -4508,7 +4487,6 @@ trackedFiles:
   src/react-query/updateOrganizationRemoteSessionClient.ts: {}
   src/react-query/updateOrganizationRemoteSessionIssuer.ts: {}
   src/react-query/updateOrganizationUserSessionIssuer.ts: {}
-  src/react-query/updatePackage.ts: {}
   src/react-query/updatePlugin.ts: {}
   src/react-query/updatePluginServer.ts: {}
   src/react-query/updateProject.ts: {}
@@ -4549,7 +4527,6 @@ trackedFiles:
   src/react-query/upsertChatAnalysisSettings.ts: {}
   src/react-query/upsertDeviceIntegrationConfig.ts: {}
   src/react-query/upsertGlobalVariation.ts: {}
-  src/react-query/upsertModelProviderKey.ts: {}
   src/react-query/upsertSkillEfficacySettings.ts: {}
   src/react-query/userSessionClient.core.ts: {}
   src/react-query/userSessionClient.ts: {}
@@ -4628,6 +4605,7 @@ trackedFiles:
   src/sdk/dataexports.ts: {}
   src/sdk/deployments.ts: {}
   src/sdk/deviceintegrations.ts: {}
+  src/sdk/deviceprofiles.ts: {}
   src/sdk/domains.ts: {}
   src/sdk/environments.ts: {}
   src/sdk/evals.ts: {}
@@ -4646,7 +4624,6 @@ trackedFiles:
   src/sdk/hooksservernames.ts: {}
   src/sdk/identity.ts: {}
   src/sdk/identityproviderconnections.ts: {}
-  src/sdk/integrations.ts: {}
   src/sdk/intentpolicies.ts: {}
   src/sdk/internalsessionissuers.ts: {}
   src/sdk/jsonwebkeysets.ts: {}
@@ -4661,7 +4638,6 @@ trackedFiles:
   src/sdk/mcpregistries.ts: {}
   src/sdk/mcpservers.ts: {}
   src/sdk/metamcp.ts: {}
-  src/sdk/modelkeys.ts: {}
   src/sdk/networkingress.ts: {}
   src/sdk/oktaresourceconnections.ts: {}
   src/sdk/oktaserversuggestions.ts: {}
@@ -4674,7 +4650,6 @@ trackedFiles:
   src/sdk/orgencryption.ts: {}
   src/sdk/otel.ts: {}
   src/sdk/overview.ts: {}
-  src/sdk/packages.ts: {}
   src/sdk/platformkillswitches.ts: {}
   src/sdk/platformmcp.ts: {}
   src/sdk/plugins.ts: {}
@@ -5238,6 +5213,18 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
+  checkDeviceProfilePerson:
+    speakeasy-default-check-device-profile-person:
+      parameters:
+        query:
+          email: "Ines_Douglas68@gmail.com"
+      responses:
+        "200":
+          application/json: {"email": "Christ.Okuneva@hotmail.com", "resolutions": []}
+        "400":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+        "500":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
   checkDomainHealth:
     speakeasy-default-check-domain-health:
       responses:
@@ -5293,10 +5280,10 @@ examples:
   cliAuthAuthorize:
     speakeasy-default-cli-auth-authorize:
       requestBody:
-        application/json: {"code_challenge": "<value>", "code_challenge_method": "S256", "key_scope": "agent_user"}
+        application/json: {"callback_url": "https://astonishing-character.info/", "code_challenge": "<value>", "code_challenge_method": "S256", "key_scope": "agent_user"}
       responses:
         "200":
-          application/json: {"code": "<value>", "expires_in": 195102}
+          application/json: {"code": "<value>", "expires_in": 195102, "redirect_url": "https://shameful-skean.org"}
         "400":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
         "500":
@@ -5657,6 +5644,17 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+  createDeviceProfile:
+    speakeasy-default-create-device-profile:
+      requestBody:
+        application/json: {"configurations": [], "harnesses": [], "layer": "user", "name": "<value>"}
+      responses:
+        "200":
+          application/json: {"configurations": [{"body": {"key": "<value>", "key1": "<value>"}, "type": "hard_coded_config"}], "created_at": "2024-11-17T17:47:46.075Z", "harnesses": ["<value 1>", "<value 2>", "<value 3>"], "id": "c5d2e299-854f-4eb2-b5bc-623e01c2de8e", "layer": "managed", "name": "<value>", "rule_count": 629750, "updated_at": "2024-01-06T11:09:03.629Z", "version": "<value>"}
+        "400":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
+        "500":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
   createEnvironment:
     speakeasy-default-create-environment:
       requestBody:
@@ -5870,7 +5868,7 @@ examples:
         application/json: {"authn_challenge_mode": "chain", "session_duration_hours": 499598, "slug": "<value>"}
       responses:
         "200":
-          application/json: {"authn_challenge_mode": "<value>", "authorization_server_mode": "endpoint", "client_id_metadata_admission_mode": "presets", "created_at": "2024-06-20T22:02:10.421Z", "id": "0c256f1c-5d81-493b-ba3e-4ab2399908f6", "issuer_url_pinned": true, "organization_id": "<id>", "project_id": "<id>", "session_duration_hours": 357767, "slug": "<value>", "updated_at": "2025-01-11T19:31:48.102Z", "use_authentication_host": true}
+          application/json: {"allowed_redirect_hosts": [], "authn_challenge_mode": "<value>", "authorization_server_mode": "endpoint", "client_id_metadata_admission_mode": "presets", "created_at": "2024-06-20T22:02:10.421Z", "dynamic_client_registration_admission_mode": "enabled", "id": "0c256f1c-5d81-493b-ba3e-4ab2399908f6", "issuer_url_pinned": true, "organization_id": "<id>", "project_id": "<id>", "session_duration_hours": 357767, "slug": "<value>", "updated_at": "2025-01-11T19:31:48.102Z", "use_authentication_host": true}
         "400":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
         "500":
@@ -6262,7 +6260,7 @@ examples:
         application/json: {"authn_challenge_mode": "chain", "authorization_server_mode": "endpoint", "session_duration_hours": 781659, "slug": "<value>"}
       responses:
         "200":
-          application/json: {"authn_challenge_mode": "<value>", "authorization_server_mode": "endpoint", "client_id_metadata_admission_mode": "presets", "created_at": "2025-05-29T23:01:32.237Z", "id": "97212a9f-79fe-45b4-98c8-19febc817858", "issuer_url_pinned": false, "organization_id": "<id>", "project_id": "6111c8e2-ed9c-4ca7-8b34-30333d4acfad", "session_duration_hours": 80015, "slug": "<value>", "updated_at": "2024-11-04T03:29:29.080Z", "use_authentication_host": true}
+          application/json: {"allowed_redirect_hosts": ["<value 1>"], "authn_challenge_mode": "<value>", "authorization_server_mode": "endpoint", "client_id_metadata_admission_mode": "presets", "created_at": "2025-05-29T23:01:32.237Z", "dynamic_client_registration_admission_mode": "enabled", "id": "97212a9f-79fe-45b4-98c8-19febc817858", "issuer_url_pinned": false, "organization_id": "<id>", "project_id": "6111c8e2-ed9c-4ca7-8b34-30333d4acfad", "session_duration_hours": 80015, "slug": "<value>", "updated_at": "2024-11-04T03:29:29.080Z", "use_authentication_host": true}
         "400":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
         "500":
@@ -6504,6 +6502,16 @@ examples:
     speakeasy-default-delete-device-integration-config:
       requestBody:
         application/json: {"provider": "<value>"}
+      responses:
+        "400":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+        "500":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+  deleteDeviceProfile:
+    speakeasy-default-delete-device-profile:
+      parameters:
+        query:
+          id: "ecabee60-2865-422b-8bce-bf68287a1d88"
       responses:
         "400":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
@@ -7957,6 +7965,18 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+  getDeviceProfile:
+    speakeasy-default-get-device-profile:
+      parameters:
+        query:
+          id: "f1023e7f-74ac-4f96-b59b-975942cf4cdf"
+      responses:
+        "200":
+          application/json: {"configurations": [], "created_at": "2025-06-25T22:12:06.630Z", "harnesses": ["<value 1>", "<value 2>"], "id": "de20428a-fd83-4c24-9baf-c426ba414cbe", "layer": "managed", "name": "<value>", "rule_count": 465275, "updated_at": "2026-09-04T20:46:08.255Z", "version": "<value>"}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
   getDirectoryReviewSettings:
     speakeasy-default-get-directory-review-settings:
       responses:
@@ -8646,7 +8666,7 @@ examples:
           id: "3676e5cc-47e3-4fe4-9222-5b85cc1ad668"
       responses:
         "200":
-          application/json: {"authn_challenge_mode": "<value>", "authorization_server_mode": "endpoint", "client_id_metadata_admission_mode": "presets", "created_at": "2025-11-23T15:24:10.537Z", "id": "18f86ff2-e8fe-4a9f-bd21-6d9cf2a60785", "issuer_url_pinned": true, "organization_id": "<id>", "project_id": "<id>", "session_duration_hours": 493358, "slug": "<value>", "updated_at": "2024-10-30T16:48:15.187Z", "use_authentication_host": true}
+          application/json: {"allowed_redirect_hosts": [], "authn_challenge_mode": "<value>", "authorization_server_mode": "endpoint", "client_id_metadata_admission_mode": "presets", "created_at": "2025-11-23T15:24:10.537Z", "dynamic_client_registration_admission_mode": "enabled", "id": "18f86ff2-e8fe-4a9f-bd21-6d9cf2a60785", "issuer_url_pinned": true, "organization_id": "<id>", "project_id": "<id>", "session_duration_hours": 493358, "slug": "<value>", "updated_at": "2024-10-30T16:48:15.187Z", "use_authentication_host": true}
         "400":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
         "500":
@@ -8659,7 +8679,7 @@ examples:
           use_authentication_host: false
       responses:
         "200":
-          application/json: {"authorization_server_after": "<value>", "authorization_server_before": "<value>", "changes": false, "issuer": {"authn_challenge_mode": "<value>", "authorization_server_mode": "shared", "client_id_metadata_admission_mode": "reporting", "created_at": "2025-11-30T08:26:43.350Z", "id": "099ffbdc-44db-4089-b558-e8b7e68422c4", "issuer_url_pinned": false, "organization_id": "<id>", "project_id": "<id>", "session_duration_hours": 743340, "slug": "<value>", "updated_at": "2024-01-22T10:13:41.437Z", "use_authentication_host": false}, "mcp_server_count": 666270}
+          application/json: {"authorization_server_after": "<value>", "authorization_server_before": "<value>", "changes": false, "issuer": {"allowed_redirect_hosts": ["<value 1>", "<value 2>", "<value 3>"], "authn_challenge_mode": "<value>", "authorization_server_mode": "shared", "client_id_metadata_admission_mode": "reporting", "created_at": "2025-11-30T08:26:43.350Z", "dynamic_client_registration_admission_mode": "disabled", "id": "099ffbdc-44db-4089-b558-e8b7e68422c4", "issuer_url_pinned": false, "organization_id": "<id>", "project_id": "<id>", "session_duration_hours": 743340, "slug": "<value>", "updated_at": "2024-01-22T10:13:41.437Z", "use_authentication_host": false}, "mcp_server_count": 666270}
         "400":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
         "500":
@@ -9567,7 +9587,7 @@ examples:
     speakeasy-default-get-user-session-issuer:
       responses:
         "200":
-          application/json: {"authn_challenge_mode": "<value>", "authorization_server_mode": "endpoint", "client_id_metadata_admission_mode": "presets", "created_at": "2024-12-02T02:00:23.894Z", "id": "1eed0621-72c9-4036-8a06-daa8a040be48", "issuer_url_pinned": true, "organization_id": "<id>", "project_id": "57ff9343-9875-4960-9ee5-7e4aa2e06a70", "session_duration_hours": 225656, "slug": "<value>", "updated_at": "2024-05-16T13:18:14.737Z", "use_authentication_host": false}
+          application/json: {"allowed_redirect_hosts": ["<value 1>"], "authn_challenge_mode": "<value>", "authorization_server_mode": "endpoint", "client_id_metadata_admission_mode": "presets", "created_at": "2024-12-02T02:00:23.894Z", "dynamic_client_registration_admission_mode": "enabled", "id": "1eed0621-72c9-4036-8a06-daa8a040be48", "issuer_url_pinned": true, "organization_id": "<id>", "project_id": "57ff9343-9875-4960-9ee5-7e4aa2e06a70", "session_duration_hours": 225656, "slug": "<value>", "updated_at": "2024-05-16T13:18:14.737Z", "use_authentication_host": false}
         "400":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
         "500":
@@ -10543,6 +10563,24 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+  listDeviceProfileRules:
+    speakeasy-default-list-device-profile-rules:
+      responses:
+        "200":
+          application/json: {"rules": [{"id": "54343cb7-0365-4e86-9436-97de2bdc540c", "position": 701888, "principal_urn": "<value>", "profile_id": "cbbacc3d-3421-441f-8f31-0440496e4585", "profile_name": "<value>"}], "version": "<value>", "warnings": []}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+  listDeviceProfiles:
+    speakeasy-default-list-device-profiles:
+      responses:
+        "200":
+          application/json: {"profiles": []}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
   listDirectoryAudiences:
     speakeasy-default-list-directory-audiences:
       responses:
@@ -10984,6 +11022,17 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+  listMcpProjectSuspectedProblems:
+    speakeasy-default-list-mcp-project-suspected-problems:
+      requestBody:
+        application/json: {}
+      responses:
+        "200":
+          application/json: {"logging_enabled": false, "problems": [{"fact": "<value>", "filters": {"from": "2026-11-10T18:53:41.010Z"}, "headline": "<value>", "id": "<id>", "last_failed_at": "2024-08-23T16:02:17.392Z", "part": "service", "people_count": 517770, "rule": "same_service", "scope": {"id": "<id>", "kind": "person", "name": "<value>"}, "since": "2024-02-06T17:33:47.311Z"}], "problems_total": 518770, "viewer_scope": "own"}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
   listMcpServerAuthClientChoices:
     speakeasy-default-list-mcp-server-auth-client-choices:
       parameters:
@@ -11212,7 +11261,7 @@ examples:
     speakeasy-default-list-organization-user-session-issuers:
       responses:
         "200":
-          application/json: {"items": [{"authn_challenge_mode": "<value>", "authorization_server_mode": "shared", "client_id_metadata_admission_mode": "reporting", "created_at": "2026-10-05T14:08:35.857Z", "id": "7b989cad-75db-4c8c-bf46-91e875b43dc0", "issuer_url_pinned": false, "organization_id": "<id>", "project_id": "<id>", "session_duration_hours": 416907, "slug": "<value>", "updated_at": "2024-01-29T04:15:08.984Z", "use_authentication_host": false}]}
+          application/json: {"items": [{"allowed_redirect_hosts": ["<value 1>", "<value 2>"], "authn_challenge_mode": "<value>", "authorization_server_mode": "shared", "client_id_metadata_admission_mode": "reporting", "created_at": "2026-10-05T14:08:35.857Z", "dynamic_client_registration_admission_mode": "disabled", "id": "7b989cad-75db-4c8c-bf46-91e875b43dc0", "issuer_url_pinned": false, "organization_id": "<id>", "project_id": "<id>", "session_duration_hours": 416907, "slug": "<value>", "updated_at": "2024-01-29T04:15:08.984Z", "use_authentication_host": false}]}
         "400":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
         "500":
@@ -11444,7 +11493,7 @@ examples:
           limit: 50
       responses:
         "200":
-          application/json: {"approvals": [{"arguments_preview": {"key": "<value>", "key1": "<value>"}, "can_decide": true, "created_at": "2025-04-09T06:59:58.786Z", "id": "cf84dec6-1caf-4ead-a706-901afac3a0d9", "policy_id": "8cda6792-3e6a-4123-b801-bf9f7427f55b", "policy_name": "<value>", "policy_version": 324146, "requester_urn": "<value>", "status": "pending", "surface": "<value>", "tool_name": "<value>", "updated_at": "2024-03-16T10:32:00.165Z"}]}
+          application/json: {"approvals": [{"arguments_preview": {"key": "<value>", "key1": "<value>"}, "can_decide": true, "content_withheld": false, "created_at": "2025-04-09T06:59:58.786Z", "id": "cf84dec6-1caf-4ead-a706-901afac3a0d9", "policy_id": "8cda6792-3e6a-4123-b801-bf9f7427f55b", "policy_name": "<value>", "policy_version": 324146, "requester_urn": "<value>", "status": "pending", "surface": "<value>", "tool_name": "<value>", "updated_at": "2024-03-16T10:32:00.165Z"}]}
         "400":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
         "500":
@@ -12226,7 +12275,7 @@ examples:
         application/json: {"source_id": "e6e798ef-b3af-41cf-963e-c799cc6df56c", "target_id": "052b3241-8b56-44dc-aaa7-ec7ee1fab372"}
       responses:
         "200":
-          application/json: {"cimd_clients_migrated": 436711, "clients_migrated": 717791, "consents_migrated": 36514, "dropped_client_links": [{"client_id": "<id>", "provider_issuer": "<value>", "remote_session_client_id": "6e798efb-3af1-4cf6-83ec-799cc6df56c5"}], "issuer": {"authn_challenge_mode": "<value>", "authorization_server_mode": "shared", "client_id_metadata_admission_mode": "reporting", "created_at": "2025-12-10T22:14:34.707Z", "id": "1c313d20-a4cc-4899-ae06-4992f3d9fcbb", "issuer_url_pinned": true, "organization_id": "<id>", "project_id": "<id>", "session_duration_hours": 104789, "slug": "<value>", "updated_at": "2026-10-27T16:05:32.217Z", "use_authentication_host": false}, "remote_sessions_migrated": 501217, "server_impacts": [], "sessions_migrated": 924699, "source_deleted": true}
+          application/json: {"cimd_clients_migrated": 436711, "clients_migrated": 717791, "consents_migrated": 36514, "dropped_client_links": [{"client_id": "<id>", "provider_issuer": "<value>", "remote_session_client_id": "6e798efb-3af1-4cf6-83ec-799cc6df56c5"}], "issuer": {"allowed_redirect_hosts": ["<value 1>", "<value 2>", "<value 3>"], "authn_challenge_mode": "<value>", "authorization_server_mode": "shared", "client_id_metadata_admission_mode": "reporting", "created_at": "2025-12-10T22:14:34.707Z", "dynamic_client_registration_admission_mode": "disabled", "id": "1c313d20-a4cc-4899-ae06-4992f3d9fcbb", "issuer_url_pinned": true, "organization_id": "<id>", "project_id": "<id>", "session_duration_hours": 104789, "slug": "<value>", "updated_at": "2026-10-27T16:05:32.217Z", "use_authentication_host": false}, "remote_sessions_migrated": 501217, "server_impacts": [], "sessions_migrated": 924699, "source_deleted": true}
         "400":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
         "500":
@@ -12281,7 +12330,7 @@ examples:
         application/json: {"id": "a22ecd04-bf4f-4b8f-b117-2f29f8e1d7b7"}
       responses:
         "200":
-          application/json: {"authn_challenge_mode": "<value>", "authorization_server_mode": "shared", "client_id_metadata_admission_mode": "reporting", "created_at": "2024-09-08T19:56:35.390Z", "id": "d478c26f-3291-486c-88f3-a4c0986e44c3", "issuer_url_pinned": true, "organization_id": "<id>", "project_id": "<id>", "session_duration_hours": 178620, "slug": "<value>", "updated_at": "2024-04-28T10:36:50.791Z", "use_authentication_host": true}
+          application/json: {"allowed_redirect_hosts": ["<value 1>", "<value 2>"], "authn_challenge_mode": "<value>", "authorization_server_mode": "shared", "client_id_metadata_admission_mode": "reporting", "created_at": "2024-09-08T19:56:35.390Z", "dynamic_client_registration_admission_mode": "disabled", "id": "d478c26f-3291-486c-88f3-a4c0986e44c3", "issuer_url_pinned": true, "organization_id": "<id>", "project_id": "<id>", "session_duration_hours": 178620, "slug": "<value>", "updated_at": "2024-04-28T10:36:50.791Z", "use_authentication_host": true}
         "400":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
         "500":
@@ -12923,6 +12972,17 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+  replaceDeviceProfileRules:
+    speakeasy-default-replace-device-profile-rules:
+      requestBody:
+        application/json: {"rules": []}
+      responses:
+        "200":
+          application/json: {"rules": [], "version": "<value>", "warnings": []}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
   replaceIdentityProviderConnectionClientSecret:
     speakeasy-default-replace-identity-provider-connection-client-secret:
       requestBody:
@@ -13916,7 +13976,7 @@ examples:
         application/json: {"id": "8856fb77-d9a3-4fdf-8579-188163ead0ee", "use_authentication_host": false}
       responses:
         "200":
-          application/json: {"authn_challenge_mode": "<value>", "authorization_server_mode": "endpoint", "client_id_metadata_admission_mode": "open", "created_at": "2024-06-10T05:10:49.420Z", "id": "35d5d61f-805a-4182-8018-c18cbb5ca583", "issuer_url_pinned": false, "organization_id": "<id>", "project_id": "<id>", "session_duration_hours": 420219, "slug": "<value>", "updated_at": "2026-03-22T00:34:48.449Z", "use_authentication_host": false}
+          application/json: {"allowed_redirect_hosts": ["<value 1>", "<value 2>"], "authn_challenge_mode": "<value>", "authorization_server_mode": "endpoint", "client_id_metadata_admission_mode": "open", "created_at": "2024-06-10T05:10:49.420Z", "dynamic_client_registration_admission_mode": "disabled", "id": "35d5d61f-805a-4182-8018-c18cbb5ca583", "issuer_url_pinned": false, "organization_id": "<id>", "project_id": "<id>", "session_duration_hours": 420219, "slug": "<value>", "updated_at": "2026-03-22T00:34:48.449Z", "use_authentication_host": false}
         "400":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
         "500":
@@ -14647,6 +14707,17 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+  updateDeviceProfile:
+    speakeasy-default-update-device-profile:
+      requestBody:
+        application/json: {"configurations": [{"body": {"key": "<value>"}, "type": "inference_endpoint"}], "harnesses": ["<value 1>", "<value 2>", "<value 3>"], "id": "e4cf24d2-e0a4-43ca-85a5-1771d831df5c", "layer": "managed", "name": "<value>"}
+      responses:
+        "200":
+          application/json: {"configurations": [], "created_at": "2025-10-09T03:28:55.889Z", "harnesses": ["<value 1>", "<value 2>"], "id": "b9e90f42-b507-4095-a167-b38c80d0436e", "layer": "user", "name": "<value>", "rule_count": 581774, "updated_at": "2024-07-17T16:38:52.714Z", "version": "<value>"}
+        "400":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+        "500":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
   updateDirectoryReviewSettings:
     speakeasy-default-update-directory-review-settings:
       requestBody:
@@ -14915,7 +14986,7 @@ examples:
         application/json: {"id": "24c28f8b-9ed7-4b19-bbd9-544bb4d7bd80"}
       responses:
         "200":
-          application/json: {"authn_challenge_mode": "<value>", "authorization_server_mode": "endpoint", "client_id_metadata_admission_mode": "presets", "created_at": "2024-01-09T04:47:56.336Z", "id": "cbc54770-9e9d-4aee-a6eb-e67a1ea0d7bb", "issuer_url_pinned": true, "organization_id": "<id>", "project_id": "<id>", "session_duration_hours": 878882, "slug": "<value>", "updated_at": "2026-04-07T12:27:20.446Z", "use_authentication_host": false}
+          application/json: {"allowed_redirect_hosts": [], "authn_challenge_mode": "<value>", "authorization_server_mode": "endpoint", "client_id_metadata_admission_mode": "presets", "created_at": "2024-01-09T04:47:56.336Z", "dynamic_client_registration_admission_mode": "enabled", "id": "cbc54770-9e9d-4aee-a6eb-e67a1ea0d7bb", "issuer_url_pinned": true, "organization_id": "<id>", "project_id": "<id>", "session_duration_hours": 878882, "slug": "<value>", "updated_at": "2026-04-07T12:27:20.446Z", "use_authentication_host": false}
         "400":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
         "500":
@@ -15207,7 +15278,7 @@ examples:
         application/json: {"id": "dad21314-e682-4be0-b8cf-097f268dafb1"}
       responses:
         "200":
-          application/json: {"authn_challenge_mode": "<value>", "authorization_server_mode": "shared", "client_id_metadata_admission_mode": "open", "created_at": "2024-11-25T09:16:20.983Z", "id": "ae2557ad-d034-4496-9cc1-323f5e93e0d3", "issuer_url_pinned": false, "organization_id": "<id>", "project_id": "c159fbc4-0e4f-4bee-a37b-46aba130899e", "session_duration_hours": 654564, "slug": "<value>", "updated_at": "2025-06-11T18:23:27.676Z", "use_authentication_host": false}
+          application/json: {"allowed_redirect_hosts": ["<value 1>", "<value 2>", "<value 3>"], "authn_challenge_mode": "<value>", "authorization_server_mode": "shared", "client_id_metadata_admission_mode": "open", "created_at": "2024-11-25T09:16:20.983Z", "dynamic_client_registration_admission_mode": "disabled", "id": "ae2557ad-d034-4496-9cc1-323f5e93e0d3", "issuer_url_pinned": false, "organization_id": "<id>", "project_id": "c159fbc4-0e4f-4bee-a37b-46aba130899e", "session_duration_hours": 654564, "slug": "<value>", "updated_at": "2025-06-11T18:23:27.676Z", "use_authentication_host": false}
         "400":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
         "500":

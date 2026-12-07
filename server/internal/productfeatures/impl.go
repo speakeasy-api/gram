@@ -22,7 +22,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
-	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures/repo"
@@ -152,7 +151,7 @@ func (s *Service) SetProductFeature(ctx context.Context, payload *gen.SetProduct
 	// organization admins; org-settable operational toggles need org:admin only.
 	// Retired rollout flags and upstream auth enforcement, which has readiness
 	// checks of its own, cannot be changed here, including by staff.
-	if feature == Feature("automatic-role-distribution") || feature == Feature("provider_setup") {
+	if isRetiredFeature(feature) {
 		return oops.E(oops.CodeInvalid, nil, "unknown product feature")
 	}
 	if feature == FeatureUpstreamAuthEnforced {
@@ -171,87 +170,6 @@ func (s *Service) SetProductFeature(ctx context.Context, payload *gen.SetProduct
 	})
 }
 
-func (s *Service) SetRemoteSessionAutoRefreshPolicy(ctx context.Context, payload *gen.SetRemoteSessionAutoRefreshPolicyPayload) error {
-	_, orgID, _, err := s.authorizeOrganization(ctx, payload.OrganizationID, authz.OrgRef.Admin)
-	if err != nil {
-		return err
-	}
-	var visible, enforced bool
-	switch payload.Policy {
-	case "disabled":
-	case "user_controlled":
-		visible = true
-	case "enforced":
-		enforced = true
-	default:
-		return oops.C(oops.CodeBadRequest)
-	}
-
-	lockConn, releaseFeatureLocks, err := s.featureClient.acquireFeatureCacheLocks(ctx, orgID, []Feature{
-		FeatureRemoteSessionAutoRefresh, FeatureRemoteSessionAutoRefreshEnforced,
-	})
-	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "lock remote session refresh cache state").LogError(ctx, s.logger, attr.SlogOrganizationID(orgID))
-	}
-	defer releaseFeatureLocks()
-
-	dbtx, err := lockConn.Begin(ctx)
-	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "begin remote session refresh policy transaction").LogError(ctx, s.logger, attr.SlogOrganizationID(orgID))
-	}
-	defer o11y.NoLogDefer(func() error { return dbtx.Rollback(ctx) })
-
-	q := repo.New(dbtx)
-	setFeatureState := func(feature Feature, enabled bool) error {
-		if enabled {
-			_, err := q.EnableFeature(ctx, repo.EnableFeatureParams{
-				OrganizationID: orgID,
-				FeatureName:    string(feature),
-			})
-			if err != nil {
-				return fmt.Errorf("enable %s: %w", feature, err)
-			}
-			return nil
-		}
-
-		_, err := q.DeleteFeature(ctx, repo.DeleteFeatureParams{
-			OrganizationID: orgID,
-			FeatureName:    string(feature),
-		})
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return fmt.Errorf("disable %s: %w", feature, err)
-		}
-		return nil
-	}
-
-	if err := setFeatureState(FeatureRemoteSessionAutoRefresh, visible); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "set remote session refresh visibility").LogError(ctx, s.logger, attr.SlogOrganizationID(orgID))
-	}
-	if err := setFeatureState(FeatureRemoteSessionAutoRefreshEnforced, enforced); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "set remote session refresh enforcement").LogError(ctx, s.logger, attr.SlogOrganizationID(orgID))
-	}
-	if err := dbtx.Commit(ctx); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "commit remote session refresh policy").LogError(ctx, s.logger, attr.SlogOrganizationID(orgID))
-	}
-
-	cacheCtx, cancel := mutationCacheContext(ctx)
-	defer cancel()
-	for _, state := range []struct {
-		feature Feature
-		enabled bool
-	}{
-		{feature: FeatureRemoteSessionAutoRefresh, enabled: visible},
-		{feature: FeatureRemoteSessionAutoRefreshEnforced, enabled: enforced},
-	} {
-		_ = s.featureClient.storeFeatureCache(cacheCtx, orgID, state.feature, state.enabled, "failed to cache remote session refresh policy")
-	}
-
-	return nil
-}
-
 func (s *Service) GetProductFeatures(ctx context.Context, payload *gen.GetProductFeaturesPayload) (*gen.ProductFeatures, error) {
 	_, orgID, _, err := s.authorizeOrganization(ctx, payload.OrganizationID, authz.OrgRef.Read)
 	if err != nil {
@@ -268,22 +186,23 @@ func (s *Service) GetProductFeatures(ctx context.Context, payload *gen.GetProduc
 		upstreamAuthEnforced = &enforced
 	}
 	return &gen.ProductFeatures{
-		LogsEnabled:                             snapshot.LogsEnabled,
-		ToolIoLogsEnabled:                       snapshot.ToolIoLogsEnabled,
-		SessionCaptureEnabled:                   snapshot.SessionCaptureEnabled,
-		AuthzChallengeLoggingEnabled:            snapshot.AuthzChallengeLoggingEnabled,
-		SsoEnabled:                              snapshot.SsoEnabled,
-		ScimEnabled:                             snapshot.ScimEnabled,
-		HooksBrowserLoginEnabled:                snapshot.HooksBrowserLoginEnabled,
-		HooksFailOpenEnabled:                    snapshot.HooksFailOpenEnabled,
-		CustomModelKeysEnabled:                  snapshot.CustomModelKeysEnabled,
+		LogsEnabled:                  snapshot.LogsEnabled,
+		ToolIoLogsEnabled:            snapshot.ToolIoLogsEnabled,
+		SessionCaptureEnabled:        snapshot.SessionCaptureEnabled,
+		AuthzChallengeLoggingEnabled: snapshot.AuthzChallengeLoggingEnabled,
+		SsoEnabled:                   snapshot.SsoEnabled,
+		ScimEnabled:                  snapshot.ScimEnabled,
+		HooksBrowserLoginEnabled:     snapshot.HooksBrowserLoginEnabled,
+		HooksFailOpenEnabled:         snapshot.HooksFailOpenEnabled,
+		// Always false; kept in the response for already-open clients during rollout.
+		CustomModelKeysEnabled:                  false,
 		SkillsEnabled:                           snapshot.SkillsEnabled,
 		SkillCaptureMetadataOnly:                snapshot.SkillCaptureMetadataOnly,
 		AiPlatformPushIntegrationsEnabled:       snapshot.AiPlatformPushIntegrationsEnabled,
 		PlatformMcpEnabled:                      snapshot.PlatformMcpEnabled,
 		CustomerManagedEncryptionKeysEnabled:    snapshot.CustomerManagedEncryptionKeysEnabled,
-		RemoteSessionAutoRefreshEnabled:         snapshot.RemoteSessionAutoRefreshEnabled,
-		RemoteSessionAutoRefreshEnforcedEnabled: snapshot.RemoteSessionAutoRefreshEnforcedEnabled,
+		RemoteSessionAutoRefreshEnabled:         false,
+		RemoteSessionAutoRefreshEnforcedEnabled: true,
 		SessionPortabilityEnabled:               snapshot.SessionPortabilityEnabled,
 		NetworkIngressEnabled:                   snapshot.NetworkIngressEnabled,
 		SignalsIntelligenceEnabled:              snapshot.SignalsIntelligenceEnabled,

@@ -50,6 +50,8 @@ export function buildOrganizationUserSessionIssuerQuery(
   return {
     queryKey: queryKeyOrganizationUserSessionIssuer({
       id: request.id,
+      includeRegisteredRedirectClients:
+        request.includeRegisteredRedirectClients,
       gramSession: request.gramSession,
     }),
     queryFn: async function organizationUserSessionIssuerQueryFn(
@@ -77,7 +79,11 @@ export function buildOrganizationUserSessionIssuerQuery(
 }
 
 export function queryKeyOrganizationUserSessionIssuer(
-  parameters: { id: string; gramSession?: string | undefined },
+  parameters: {
+    id: string;
+    includeRegisteredRedirectClients?: boolean | undefined;
+    gramSession?: string | undefined;
+  },
 ): QueryKey {
   return ["@gram/client", "organizationUserSessionIssuers", "get", parameters];
 }

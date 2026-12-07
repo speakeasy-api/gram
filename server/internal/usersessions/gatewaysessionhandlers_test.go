@@ -282,7 +282,10 @@ func TestGatewaySessionsHideOtherOrganizationClientMetadata(t *testing.T) {
 	otherIssuer := seedOtherOrganizationIssuer(t, ctx, ti)
 	client, err := seedCimdUserSessionClient(t, ctx, ti.conn, otherIssuer, "https://client.example.test/metadata.json")
 	require.NoError(t, err)
-	session, err := seedUserSessionForClient(t, ctx, ti.conn, issuer, client.ID, urn.NewUserSubject("client-metadata-user"))
+	session, err := seedUserSession(t, ctx, ti.conn, issuer, urn.NewUserSubject("client-metadata-user"))
+	require.NoError(t, err)
+	// Model legacy data that predates the issuer check at session creation.
+	err = testrepo.New(ti.conn).SetLegacySessionClientFixture(ctx, testrepo.SetLegacySessionClientFixtureParams{ID: session.ID, UserSessionClientID: uuid.NullUUID{UUID: client.ID, Valid: true}})
 	require.NoError(t, err)
 
 	result, err := ti.service.ListGatewaySessions(ctx, &gen.ListGatewaySessionsPayload{})

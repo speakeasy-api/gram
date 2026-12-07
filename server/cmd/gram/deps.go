@@ -94,6 +94,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/plugins"
 	"github.com/speakeasy-api/gram/server/internal/plugins/marketplacetokens"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
+	"github.com/speakeasy-api/gram/server/internal/ratelimit"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/telemetry"
@@ -170,46 +171,42 @@ func loadConfigFromFile(c *cli.Context, flags []cli.Flag) error {
 	return cfgLoader(c)
 }
 
-func newGuardianPolicy(c *cli.Context, logger *slog.Logger, tracerProvider trace.TracerProvider, meterProvider metric.MeterProvider, redisClient redis.UniversalClient) (policy *guardian.Policy, err error) {
-	catalogOption, err := guardian.WithHostedMCPFrontEndCIDR(c.String("remote-mcp-catalog-ilb-cidr"))
+func newGuardianPolicy(c *cli.Context, logger *slog.Logger, tracerProvider trace.TracerProvider, meterProvider metric.MeterProvider, redisClient redis.UniversalClient) (*guardian.Policy, error) {
+	catalogOption, err := guardian.WithHostedMCPCatalog(c.String("remote-mcp-catalog-ilb-cidr"), c.String("remote-mcp-catalog-domain"))
 	if err != nil {
 		return nil, fmt.Errorf("configure remote MCP catalog: %w", err)
 	}
+
+	// The flag adds blocks to the policy's blocklist; it never removes the
+	// default private, loopback and metadata ranges.
+	extraBlocks, err := guardian.WithExtraBlockedCIDRBlocks(c.StringSlice("disallowed-cidr-blocks")...)
+	if err != nil {
+		return nil, fmt.Errorf("configure disallowed CIDR blocks: %w", err)
+	}
+
 	breaker := guardian.NewNoopBreaker(logger, meterProvider)
 	limiter := guardian.NewRedisRateLimiter(logger, meterProvider, redisClient)
+	options := []func(*guardian.Policy){
+		guardian.WithBreaker(breaker),
+		guardian.WithLimiter(limiter),
+		extraBlocks,
+		catalogOption,
+	}
 
 	// In local development, allow loopback addresses for internal tool-to-tool communication
 	if c.String("environment") == "local" {
-		policy, err = guardian.NewUnsafePolicy(
+		policy, err := guardian.NewUnsafePolicy(
 			tracerProvider,
 			[]string{}, // Allow all traffic for local development
-			guardian.WithBreaker(breaker),
-			guardian.WithLimiter(limiter),
+			options...,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create unsafe http guardian policy: %w", err)
 		}
-	} else {
-		policy = guardian.NewDefaultPolicy(
-			tracerProvider,
-			guardian.WithBreaker(breaker),
-			guardian.WithLimiter(limiter),
-		)
-	}
-	if s := c.StringSlice("disallowed-cidr-blocks"); s != nil {
-		policy, err = guardian.NewUnsafePolicy(
-			tracerProvider,
-			s,
-			guardian.WithBreaker(breaker),
-			guardian.WithLimiter(limiter),
-		)
-		if err != nil {
-			return nil, fmt.Errorf("failed to create unsafe http guardian policy: %w", err)
-		}
+		return policy, nil
 	}
 
-	catalogOption(policy)
-	return policy, nil
+	return guardian.NewDefaultPolicy(tracerProvider, options...), nil
 }
 
 const (
@@ -588,28 +585,39 @@ func newLocalFeatureFlags(ctx context.Context, logger *slog.Logger, csvPath stri
 	// The dashboard shows every flag on in local dev, so the server lets local
 	// orgs create tool approval policies too. A CSV row can still turn it off.
 	inmem.SetFlag(feature.FlagToolApprovals, feature.AnyDistinctID, true)
+	// The dashboard shows Gemini setup in local dev for the same reason, so the
+	// server allows it too. A CSV row can still turn it off.
+	inmem.SetFlag(feature.FlagGeminiConversationsImport, feature.AnyDistinctID, true)
 
 	if csvPath == "" {
 		logger.DebugContext(ctx, "newLocalFeatureFlags: no csv path provided, using empty in-memory feature flag provider")
 		return inmem
 	}
 
+	// A configured file that fails to load, or has a row that cannot be read,
+	// may have held the idle API key revocation kill switch, so revocation
+	// stays a dry run until it loads cleanly.
+	loadFailed := func() *feature.InMemory {
+		inmem.SetFlag(feature.FlagIdleAPIKeyRevocationDryRun, feature.AnyDistinctID, true)
+		return inmem
+	}
+
 	wd, err := os.Getwd()
 	if err != nil {
 		logger.ErrorContext(ctx, "newLocalFeatureFlags: error reading current directory", attr.SlogError(err))
-		return inmem
+		return loadFailed()
 	}
 
 	p := filepath.Clean(csvPath)
 	if !strings.HasPrefix(p, wd) {
 		logger.ErrorContext(ctx, "newLocalFeatureFlags: csv path is not within the current working directory", attr.SlogFilePath(csvPath))
-		return inmem
+		return loadFailed()
 	}
 
 	file, err := os.Open(p)
 	if err != nil {
 		logger.ErrorContext(ctx, "newLocalFeatureFlags: error opening local feature flags csv file", attr.SlogError(err), attr.SlogFilePath(csvPath))
-		return inmem
+		return loadFailed()
 	}
 	defer o11y.LogDefer(ctx, logger, "failed to close local feature flags csv file", func() error { return file.Close() })
 
@@ -619,35 +627,95 @@ func newLocalFeatureFlags(ctx context.Context, logger *slog.Logger, csvPath stri
 	records, err := rdr.ReadAll()
 	if err != nil {
 		logger.ErrorContext(ctx, "newLocalFeatureFlags: failed to read local feature flags csv file", attr.SlogError(err))
-		return inmem
+		return loadFailed()
+	}
+	// An empty or comments-only file has no header to check, so it may be a
+	// truncated file that held the kill switch. A file with only the header
+	// still loads as no flags.
+	if len(records) == 0 {
+		logger.ErrorContext(ctx, "newLocalFeatureFlags: local feature flags csv file has no distinct_id,flag,enabled[,variant] header")
+		return loadFailed()
 	}
 
+	// Rows are applied only after every row is read: when the header or a
+	// row cannot be read, rows for the kill switch are dropped too, so an organization's
+	// "off" row never outranks the wildcard dry run set below.
+	type localFlagRow struct {
+		distinctID string
+		flag       feature.Flag
+		enabled    bool
+		variant    feature.Variant
+	}
+	rows := make([]localFlagRow, 0, len(records))
+	invalidRows := false
 	for i, record := range records {
 		rowid := fmt.Sprint(i + 1)
 
 		if i == 0 {
-			// Skip header row
+			// The header is required. Without it the first row, which may
+			// set the kill switch, would be skipped as one.
+			if !slices.Equal(record, []string{"distinct_id", "flag", "enabled"}) && !slices.Equal(record, []string{"distinct_id", "flag", "enabled", "variant"}) {
+				logger.ErrorContext(ctx, "newLocalFeatureFlags: local feature flags csv file has no distinct_id,flag,enabled[,variant] header")
+				invalidRows = true
+			}
 			continue
 		}
 
 		if len(record) != 3 && len(record) != 4 {
 			logger.ErrorContext(ctx, "newLocalFeatureFlags: invalid record in local feature flags csv file at row "+rowid)
+			invalidRows = true
 			continue
 		}
 
 		enabled, err := strconv.ParseBool(record[2])
 		if err != nil {
 			logger.ErrorContext(ctx, "newLocalFeatureFlags: invalid boolean value in local feature flags csv file at row "+rowid, attr.SlogError(err))
+			invalidRows = true
 			continue
 		}
 
-		inmem.SetFlag(feature.Flag(record[1]), record[0], enabled)
+		variant := feature.Variant("")
+		if len(record) == 4 {
+			variant = feature.Variant(record[3])
+		}
+		// Flag names are matched exactly too, so a padded switch name would be
+		// stored under another flag and the switch would read as absent.
+		isSwitch := feature.Flag(strings.TrimSpace(record[1])) == feature.FlagIdleAPIKeyRevocationDryRun
+		if isSwitch && feature.Flag(record[1]) != feature.FlagIdleAPIKeyRevocationDryRun {
+			logger.ErrorContext(ctx, "newLocalFeatureFlags: the idle api key revocation dry-run flag name has surrounding whitespace, at row "+rowid)
+			invalidRows = true
+			continue
+		}
+		// The kill switch is a boolean; a variant makes its "off" unconfirmed.
+		if variant != "" && isSwitch {
+			logger.ErrorContext(ctx, "newLocalFeatureFlags: the idle api key revocation dry-run flag takes no variant, at row "+rowid)
+			invalidRows = true
+			continue
+		}
+		// Targets are matched exactly, so no organization is looked up under
+		// a blank or padded one, such as "* ", and the row would be lost.
+		// "*" is the explicit wildcard.
+		if (record[0] == "" || strings.TrimSpace(record[0]) != record[0]) && isSwitch {
+			logger.ErrorContext(ctx, "newLocalFeatureFlags: the idle api key revocation dry-run flag needs a distinct_id or *, at row "+rowid)
+			invalidRows = true
+			continue
+		}
+		rows = append(rows, localFlagRow{distinctID: record[0], flag: feature.Flag(record[1]), enabled: enabled, variant: variant})
+	}
 
-		if len(record) == 4 && record[3] != "" {
-			inmem.SetFlagVariant(feature.Flag(record[1]), record[0], feature.Variant(record[3]))
+	for _, row := range rows {
+		if invalidRows && row.flag == feature.FlagIdleAPIKeyRevocationDryRun {
+			continue
+		}
+		inmem.SetFlag(row.flag, row.distinctID, row.enabled)
+		if row.variant != "" {
+			inmem.SetFlagVariant(row.flag, row.distinctID, row.variant)
 		}
 	}
 
+	if invalidRows {
+		return loadFailed()
+	}
 	return inmem
 }
 
@@ -943,10 +1011,8 @@ func newAdminWorkOSOrganizationCreator(ctx context.Context, logger *slog.Logger,
 	}
 }
 
-// newAdminOpenRouter builds the OpenRouter client used for live key usage and
-// trial re-arm operations. It degrades rather than refusing to boot, because
-// other admin endpoints work without OpenRouter; the unavailable case is logged
-// at Error on startup.
+// newAdminOpenRouter builds the OpenRouter client used for usage reads and
+// trial re-arm operations. A misconfigured federation is an error.
 //
 // The nil arguments are a billing tracker and a key refresher, neither reached.
 func newAdminOpenRouter(
@@ -958,22 +1024,17 @@ func newAdminOpenRouter(
 	redisClient *redis.Client,
 	c *cli.Context,
 	staffOrg staff.Organization,
-) admin.AdminOpenRouter {
+) (admin.AdminOpenRouter, error) {
 	env := c.String("environment")
 	if env == "local" {
-		return openrouter.NewDevelopment(c.String("openrouter-dev-key"))
+		return openrouter.NewDevelopment(c.String("openrouter-dev-key")), nil
 	}
 
-	provisioningKey := c.String("openrouter-provisioning-key")
-	if provisioningKey == "" {
-		logger.ErrorContext(ctx, "admin OpenRouter operations are unavailable: no provisioning key configured")
-		return admin.TrialKeysUnavailable{}
-	}
-
-	encryptionClient, err := encryption.New(c.String("encryption-key"))
+	openRouterFederation, err := newOpenRouterFederation(c, logger, guardianPolicy, openrouter.EndpointsFor(PullPartition(ctx)))
 	if err != nil {
-		logger.ErrorContext(ctx, "admin OpenRouter operations are unavailable: no usable encryption key configured", attr.SlogError(err))
-		return admin.TrialKeysUnavailable{}
+		// A misconfigured federation is a deploy error, as it is for every
+		// other process: refuse to start rather than look healthy.
+		return nil, err
 	}
 
 	return openrouter.New(
@@ -983,12 +1044,11 @@ func newAdminOpenRouter(
 		db,
 		env,
 		PullPartition(ctx),
-		provisioningKey,
 		productfeatures.NewClient(logger, tracerProvider, db, redisClient),
 		nil,
-		encryptionClient,
 		staffOrg,
-	)
+		openRouterFederation,
+	), nil
 }
 
 func newWorkOSClient(guardianPolicy *guardian.Policy, c *cli.Context) (client *workos.Client, workosAvailable bool, err error) {
@@ -1045,6 +1105,10 @@ func newTigrisStore(ctx context.Context, c *cli.Context, logger *slog.Logger) (*
 		warnIgnoredFunctionsFlags(ctx, c, logger, "functions-tigris-bucket-uri", "functions-tigris-key", "functions-tigris-secret")
 		return nil, nilShutdown, nil
 	case functions.ProviderLocal:
+		if err := requireLocalFunctionsEnvironment(c); err != nil {
+			return nil, nilShutdown, err
+		}
+
 		tmpDir, err := os.MkdirTemp("", "gram-tigris-")
 		if err != nil {
 			return nil, nilShutdown, fmt.Errorf("create temp dir for mock tigris store: %w", err)
@@ -1116,6 +1180,10 @@ func newFunctionOrchestrator(
 		warnIgnoredFunctionsFlags(c.Context, c, logger, "functions-flyio-api-token", "functions-flyio-org")
 		return functions.Disabled{}, nilShutdown, nil
 	case functions.ProviderLocal:
+		if err := requireLocalFunctionsEnvironment(c); err != nil {
+			return nil, nilShutdown, err
+		}
+
 		codeRootDir := filepath.Clean(c.String("functions-local-runner-root"))
 		if codeRootDir == "" {
 			return nil, nilShutdown, fmt.Errorf("--functions-local-runner-root must be set in local environment")
@@ -1239,9 +1307,11 @@ func newTriggersApp(
 	slackClient *slack_client.SlackClient,
 	cacheImpl cache.Cache,
 	identities *assistantidentity.Service,
+	rateLimitStore ratelimit.Store,
+	meterProvider metric.MeterProvider,
 ) *bgtriggers.App {
 	envEntries := environments.NewEnvironmentEntries(logger, db, enc, nil)
-	return bgtriggers.NewApp(
+	app := bgtriggers.NewApp(
 		logger,
 		db,
 		temporalEnv,
@@ -1276,6 +1346,8 @@ func newTriggersApp(
 		identities,
 		bgtriggers.NewNoopDispatcher(logger),
 	)
+	app.SetMSTeamsRateLimitStore(rateLimitStore, meterProvider)
+	return app
 }
 
 // newAssistantIdentities binds assistant trigger workloads to the deployment's
@@ -2064,9 +2136,17 @@ func (d orgEncryptionDeps) UpstreamTokens(logger *slog.Logger, platform *encrypt
 }
 
 // AIProviderKeys builds the seam for AI provider and model keys over the
-// process's organization encryption.
+// process's organization encryption. AI integration keys are only stored
+// under organization keys: their first write creates the organization's key,
+// and a process without organization encryption fails closed for them. Model
+// provider and OpenRouter keys follow their ai-provider-keys transitions.
 func (d orgEncryptionDeps) AIProviderKeys(logger *slog.Logger, platform *encryption.Client) *aiproviderkeys.Keys {
-	return aiproviderkeys.New(logger, d.Cipher(logger, platform))
+	keys := aiproviderkeys.New(logger, d.Cipher(logger, platform))
+	if d.Provisioner == nil {
+		return keys
+	}
+
+	return keys.WithProvisioner(d.Provisioner)
 }
 
 // MarketplaceTokens builds the plugin marketplace token seam over the

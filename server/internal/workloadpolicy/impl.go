@@ -53,17 +53,10 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/authserver"
 	usersessions_repo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/workloadadmission"
 	"github.com/speakeasy-api/gram/server/internal/workloadidentity"
 	"github.com/speakeasy-api/gram/server/internal/workloadpolicy/catalog"
 	"github.com/speakeasy-api/gram/server/internal/workloadpolicy/repo"
-)
-
-// Tier names in audit snapshots and the withdraw response. A subject can be admitted at both tiers
-// independently and withdrawing one leaves the other in force, so an entry that
-// does not say which tier it describes cannot be acted on.
-const (
-	tierOrganization = "organization"
-	tierProject      = "project"
 )
 
 type Service struct {
@@ -199,14 +192,6 @@ func (s *Service) resolve(ctx context.Context, permission func(authz.WorkloadCol
 	}, nil
 }
 
-// tier names the scope a row was written at, for an audit snapshot.
-func tier(projectID uuid.NullUUID) string {
-	if projectID.Valid {
-		return tierProject
-	}
-	return tierOrganization
-}
-
 // requestedTier resolves the project_id a write should carry. project_scoped is
 // opt-in: the organization tier is the default because that is what a federated
 // platform's issuer is, and a caller that has not thought about tiers should not
@@ -221,6 +206,53 @@ func (t tenancy) requestedTier(projectScoped bool) (uuid.NullUUID, error) {
 		return uuid.NullUUID{}, oops.E(oops.CodeInvalid, nil, "project_scoped requires a caller that names a project; send its slug in Gram-Project")
 	}
 	return t.projectID, nil
+}
+
+// requireWritableTier refuses a legacy API key that would change the
+// organization tier. Such a key passes the workload:write check without
+// holding it, so the project it names is the only limit on what it may
+// change, and an organization-tier row applies to every project.
+func (s *Service) requireWritableTier(ctx context.Context, projectID uuid.NullUUID) error {
+	if projectID.Valid || !authz.IsLegacyAPIKey(ctx) {
+		return nil
+	}
+	return oops.E(oops.CodeForbidden, nil, "an API key can change workload identities for its own project only, not for the whole organization").LogWarn(ctx, s.logger)
+}
+
+// requireAssignmentConfinedToProject refuses a legacy API key's agent
+// assignment that could change the agent of a workload admitted outside the
+// key's project. requireWritableTier confines the admission row, but the
+// assignment is keyed on (issuer, match_kind, subject) and resolved with no
+// project boundary, so a project-tier write under an organization-tier issuer
+// can reach workloads the organization tier or another project admitted.
+//
+// Callers hold the issuer's write lock, which AdmitSubject takes before it
+// inserts an admission, so no overlapping admission can be written under the
+// issuer between this check and the assignment.
+func (s *Service) requireAssignmentConfinedToProject(ctx context.Context, q *repo.Queries, organizationID string, projectID uuid.NullUUID, issuerID uuid.UUID, matchKind workloadidentity.MatchKind, subject string) error {
+	if !authz.IsLegacyAPIKey(ctx) {
+		return nil
+	}
+
+	stem := subject
+	if matchKind == workloadidentity.MatchKindWildcard {
+		stem = workloadidentity.WildcardStem(subject)
+	}
+
+	overlaps, err := q.AdmissionOutsideProjectOverlapsRule(ctx, repo.AdmissionOutsideProjectOverlapsRuleParams{
+		OrganizationID:   organizationID,
+		WorkloadIssuerID: issuerID,
+		ProjectID:        projectID.UUID,
+		Wildcard:         matchKind == workloadidentity.MatchKindWildcard,
+		Stem:             stem,
+	})
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "error checking where the workload's agent assignment applies").LogError(ctx, s.logger)
+	}
+	if !overlaps {
+		return nil
+	}
+	return oops.E(oops.CodeForbidden, nil, "an API key cannot assign the agent of a subject that is also admitted outside its own project").LogWarn(ctx, s.logger)
 }
 
 // loadPolicy reads the whole visible policy. Every write returns it, so a client
@@ -468,22 +500,7 @@ func IssuerSnapshot(row repo.WorkloadIssuer) *audit.WorkloadIssuerSnapshot {
 		Tags:                   conv.DefaultSlice(row.Tags, []string{}),
 		AllowWildcardAdmission: row.AllowWildcardAdmission,
 		AllowAssertionReuse:    row.AllowAssertionReuse.Valid && row.AllowAssertionReuse.Bool,
-		Tier:                   tier(row.ProjectID),
-	}
-}
-
-// AdmissionSnapshot is the audited state of an admission row, under the issuer
-// it names and the agent its (issuer, match_kind, subject) tuple is assigned.
-func AdmissionSnapshot(row repo.WorkloadIdentityAdmission, issuer repo.WorkloadIssuer, assignedAgentID string) *audit.WorkloadAdmissionSnapshot {
-	return &audit.WorkloadAdmissionSnapshot{
-		Issuer:          issuer.Issuer,
-		IssuerName:      issuer.Name,
-		Subject:         row.Subject,
-		MatchKind:       row.MatchKind,
-		Name:            conv.FromPGTextOrEmpty[string](row.Name),
-		Tags:            conv.DefaultSlice(row.Tags, []string{}),
-		AssignedAgentID: assignedAgentID,
-		Tier:            tier(row.ProjectID),
+		Tier:                   workloadadmission.Tier(row.ProjectID),
 	}
 }
 
@@ -495,6 +512,9 @@ func (s *Service) RegisterIssuer(ctx context.Context, payload *gen.RegisterIssue
 
 	projectID, err := t.requestedTier(payload.ProjectScoped)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.requireWritableTier(ctx, projectID); err != nil {
 		return nil, err
 	}
 
@@ -656,11 +676,15 @@ func (s *Service) UpdateIssuer(ctx context.Context, payload *gen.UpdateIssuerPay
 
 	// Tenancy-scoped, and read before the organization-wide lock, so a caller
 	// cannot contend on a sibling project's issuer row it has no access to.
-	if _, err := q.GetWorkloadIssuer(ctx, getParams); err != nil {
+	located, err := q.GetWorkloadIssuer(ctx, getParams)
+	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, oops.E(oops.CodeNotFound, err, "workload issuer not found")
 		}
 		return nil, oops.E(oops.CodeUnexpected, err, "error reading workload issuer").LogError(ctx, s.logger)
+	}
+	if err := s.requireWritableTier(ctx, located.ProjectID); err != nil {
+		return nil, err
 	}
 
 	if _, err := q.LockWorkloadIssuerForWrite(ctx, repo.LockWorkloadIssuerForWriteParams{
@@ -753,6 +777,15 @@ func (s *Service) WithdrawIssuer(ctx context.Context, payload *gen.WithdrawIssue
 	if err != nil {
 		return nil, oops.E(oops.CodeInvalid, err, "id is not a valid uuid")
 	}
+	// The rules the caller reviewed, or nil when it asked for no check. A
+	// check of an empty set is an empty, non-nil map.
+	var expected map[string]struct{}
+	if payload.CheckExpectedRules != nil && *payload.CheckExpectedRules {
+		expected = make(map[string]struct{}, len(payload.ExpectedRules))
+		for _, rule := range payload.ExpectedRules {
+			expected[rule] = struct{}{}
+		}
+	}
 
 	dbtx, err := s.db.Begin(ctx)
 	if err != nil {
@@ -774,6 +807,9 @@ func (s *Service) WithdrawIssuer(ctx context.Context, payload *gen.WithdrawIssue
 			return nil, oops.E(oops.CodeNotFound, err, "workload issuer not found")
 		}
 		return nil, oops.E(oops.CodeUnexpected, err, "error reading workload issuer").LogError(ctx, s.logger)
+	}
+	if err := s.requireWritableTier(ctx, existing.ProjectID); err != nil {
+		return nil, err
 	}
 
 	// Held before the cascade, so a concurrent admit cannot insert a child between
@@ -811,6 +847,13 @@ func (s *Service) WithdrawIssuer(ctx context.Context, payload *gen.WithdrawIssue
 		agentBySubject[assignment.MatchKind+"\x00"+assignment.Subject] = assignment.AgentID
 	}
 
+	// The issuer is locked, and assignment changes take the same lock, so the
+	// rows just tombstoned are all of them. Anything other than what the
+	// caller reviewed, including a reassigned agent, rolls the withdrawal back.
+	if expected != nil && !sameRules(expected, admissions, agentBySubject) {
+		return nil, oops.E(oops.CodeConflict, nil, "the access rules under this issuer changed; review them and try again")
+	}
+
 	// An admission whose admit is in the security log has its history there, so
 	// its cascaded withdrawal goes there too. Kit runtimes no longer audit their
 	// own admits, so their newer admissions have no history and are withdrawn in
@@ -842,7 +885,7 @@ func (s *Service) WithdrawIssuer(ctx context.Context, payload *gen.WithdrawIssue
 			ActorSlug:               nil,
 			AdmissionURN:            urn.NewWorkloadAdmission(admission.ID),
 			AdmissionDisplayName:    admission.Subject,
-			AdmissionSnapshotBefore: AdmissionSnapshot(admission, existing, assignedAgent),
+			AdmissionSnapshotBefore: workloadadmission.Snapshot(admission, existing, assignedAgent),
 		}
 		if runtimeAdmitted[admission.ID] {
 			err = securityevent.LogWorkloadAdmissionWithdraw(ctx, dbtx, withdrawal)
@@ -890,9 +933,28 @@ func (s *Service) WithdrawIssuer(ctx context.Context, payload *gen.WithdrawIssue
 
 // requireSubjectAgentAuthorization preserves API-key scope enforcement while
 // using live membership, ownership, and grants for human assignment requests.
-func (s *Service) requireSubjectAgentAuthorization(ctx context.Context, dbtx pgx.Tx, agentID uuid.UUID) error {
+//
+// Either way it returns holding a lock on the live agent row that conflicts
+// with deleting the agent, so call it before LockWorkloadIssuerForWrite. A
+// delete that got there first makes it wait and then refuse; one that starts
+// later waits for dbtx and withdraws the assignment it wrote.
+func (s *Service) requireSubjectAgentAuthorization(ctx context.Context, dbtx pgx.Tx, organizationID string, agentID uuid.UUID) error {
 	if _, byKey := contextvalues.APIKeyAuthorization(ctx); byKey {
-		return s.authz.Require(ctx, authz.Agent(authz.AgentIDOf(agentID)).Authorize())
+		if err := s.authz.Require(ctx, authz.Agent(authz.AgentIDOf(agentID)).Authorize()); err != nil {
+			return err
+		}
+
+		// The session path below locks the agent row as it authorizes. A key
+		// is authorized without reading the row, so it is locked here.
+		_, err := repo.New(dbtx).LockAgentForAssignment(ctx, repo.LockAgentForAssignmentParams{OrganizationID: organizationID, ID: agentID})
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return oops.E(oops.CodeNotFound, err, "agent not found")
+		case err != nil:
+			return oops.E(oops.CodeUnexpected, err, "error locking agent").LogError(ctx, s.logger)
+		}
+
+		return nil
 	}
 	_, _, err := agentmanagement.NewAuthorizer(s.authz).RequireAgentForUpdate(ctx, dbtx, agentID, agentmanagement.OwnedAgentAuthorize)
 	if err != nil {
@@ -909,6 +971,9 @@ func (s *Service) AdmitSubject(ctx context.Context, payload *gen.AdmitSubjectPay
 
 	projectID, err := t.requestedTier(payload.ProjectScoped)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.requireWritableTier(ctx, projectID); err != nil {
 		return nil, err
 	}
 
@@ -1001,7 +1066,7 @@ func (s *Service) AdmitSubject(ctx context.Context, payload *gen.AdmitSubjectPay
 		return nil, oops.E(oops.CodeUnexpected, err, "error resolving agent").LogError(ctx, s.logger)
 	}
 
-	if err := s.requireSubjectAgentAuthorization(ctx, dbtx, agent.ID); err != nil {
+	if err := s.requireSubjectAgentAuthorization(ctx, dbtx, t.organizationID, agent.ID); err != nil {
 		return nil, err
 	}
 
@@ -1034,6 +1099,9 @@ func (s *Service) AdmitSubject(ctx context.Context, payload *gen.AdmitSubjectPay
 	}
 	if err := workloadidentity.ValidateSubjectRule(matchKind, payload.Subject, issuerRow.AllowWildcardAdmission); err != nil {
 		return nil, oops.E(oops.CodeInvalid, err, "subject rule refused: %s", err.Error())
+	}
+	if err := s.requireAssignmentConfinedToProject(ctx, q, t.organizationID, projectID, issuerRow.ID, matchKind, payload.Subject); err != nil {
+		return nil, err
 	}
 
 	admission, err := q.CreateWorkloadAdmission(ctx, repo.CreateWorkloadAdmissionParams{
@@ -1073,7 +1141,7 @@ func (s *Service) AdmitSubject(ctx context.Context, payload *gen.AdmitSubjectPay
 		ActorSlug:              nil,
 		AdmissionURN:           urn.NewWorkloadAdmission(admission.ID),
 		AdmissionDisplayName:   admission.Subject,
-		AdmissionSnapshotAfter: AdmissionSnapshot(admission, issuerRow, agent.ID.String()),
+		AdmissionSnapshotAfter: workloadadmission.Snapshot(admission, issuerRow, agent.ID.String()),
 	}); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "error recording workload admission").LogError(ctx, s.logger)
 	}
@@ -1151,6 +1219,9 @@ func (s *Service) UpdateSubject(ctx context.Context, payload *gen.UpdateSubjectP
 		}
 		return nil, oops.E(oops.CodeUnexpected, err, "error reading admission").LogError(ctx, s.logger)
 	}
+	if err := s.requireWritableTier(ctx, located.ProjectID); err != nil {
+		return nil, err
+	}
 
 	// Resolved exactly as admission resolves it: another organization's agent
 	// is a not-found, not a rejected write.
@@ -1166,7 +1237,7 @@ func (s *Service) UpdateSubject(ctx context.Context, payload *gen.UpdateSubjectP
 			}
 			return nil, oops.E(oops.CodeUnexpected, err, "error resolving agent").LogError(ctx, s.logger)
 		}
-		if err := s.requireSubjectAgentAuthorization(ctx, dbtx, row.ID); err != nil {
+		if err := s.requireSubjectAgentAuthorization(ctx, dbtx, t.organizationID, row.ID); err != nil {
 			return nil, err
 		}
 		agent = &row
@@ -1227,6 +1298,16 @@ func (s *Service) UpdateSubject(ctx context.Context, payload *gen.UpdateSubjectP
 	}
 	agentAfter := agentBefore
 
+	if agent != nil {
+		matchKind, err := workloadidentity.ParseMatchKind(existing.MatchKind)
+		if err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "error reading the admission's match kind").LogError(ctx, s.logger)
+		}
+		if err := s.requireAssignmentConfinedToProject(ctx, q, t.organizationID, existing.ProjectID, existing.WorkloadIssuerID, matchKind, existing.Subject); err != nil {
+			return nil, err
+		}
+	}
+
 	params := repo.UpdateWorkloadAdmissionParams{
 		Name:           existing.Name,
 		Tags:           conv.DefaultSlice(existing.Tags, []string{}),
@@ -1271,8 +1352,8 @@ func (s *Service) UpdateSubject(ctx context.Context, payload *gen.UpdateSubjectP
 		ActorSlug:               nil,
 		AdmissionURN:            urn.NewWorkloadAdmission(updated.ID),
 		AdmissionDisplayName:    updated.Subject,
-		AdmissionSnapshotBefore: AdmissionSnapshot(existing, issuerRow, agentBefore),
-		AdmissionSnapshotAfter:  AdmissionSnapshot(updated, issuerRow, agentAfter),
+		AdmissionSnapshotBefore: workloadadmission.Snapshot(existing, issuerRow, agentBefore),
+		AdmissionSnapshotAfter:  workloadadmission.Snapshot(updated, issuerRow, agentAfter),
 	}); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "error recording workload admission update").LogError(ctx, s.logger)
 	}
@@ -1319,6 +1400,9 @@ func (s *Service) WithdrawSubject(ctx context.Context, payload *gen.WithdrawSubj
 		}
 		return nil, oops.E(oops.CodeUnexpected, err, "error reading admission").LogError(ctx, s.logger)
 	}
+	if err := s.requireWritableTier(ctx, existing.ProjectID); err != nil {
+		return nil, err
+	}
 
 	issuerRow, err := q.GetWorkloadIssuer(ctx, repo.GetWorkloadIssuerParams{
 		OrganizationID: t.organizationID,
@@ -1343,85 +1427,16 @@ func (s *Service) WithdrawSubject(ctx context.Context, payload *gen.WithdrawSubj
 		return nil, oops.E(oops.CodeUnexpected, err, "error locking the workload issuer").LogError(ctx, s.logger)
 	}
 
-	withdrawn, err := q.SoftDeleteWorkloadAdmission(ctx, repo.SoftDeleteWorkloadAdmissionParams{
+	// What follows from the withdrawal — the tuple's agent assignment and device
+	// key once no tier admits it, and the audit entry — is shared with agent
+	// deletion, which withdraws the same rules.
+	withdrawn, err := workloadadmission.Withdraw(ctx, dbtx, s.audit, workloadadmission.Actor{Principal: t.actor, DisplayName: t.actorEmail}, issuerRow, repo.SoftDeleteWorkloadAdmissionParams{
 		OrganizationID: t.organizationID,
 		ID:             id,
 		ProjectID:      t.projectID,
 	})
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "error withdrawing the admitted subject").LogError(ctx, s.logger)
-	}
-
-	// The assignment is keyed on (issuer, match_kind, subject) rather than on the
-	// admission, because an admission is tiered and an assignment is not — so one
-	// assignment serves both tiers. It may only go when the last admission naming
-	// the tuple has gone: stripping it while the other tier is still admitted
-	// would leave that admission with no policy, which the token endpoint refuses
-	// for having no agent and which reads as a broken rule rather than a
-	// withdrawn one.
-	remaining, err := q.CountLiveAdmissionsForSubject(ctx, repo.CountLiveAdmissionsForSubjectParams{
-		OrganizationID:   t.organizationID,
-		WorkloadIssuerID: existing.WorkloadIssuerID,
-		MatchKind:        existing.MatchKind,
-		Subject:          existing.Subject,
-	})
-	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "error counting admissions for the withdrawn subject").LogError(ctx, s.logger)
-	}
-
-	// Read before the conditional delete, and unconditionally: the snapshot has to
-	// record which agent this admission ran under whether or not the assignment
-	// itself goes. Reading it only inside the delete branch left every
-	// withdrawal-while-the-other-tier-survives with no agent in its audit record.
-	live, err := q.GetWorkloadAgentAssignmentForSubject(ctx, repo.GetWorkloadAgentAssignmentForSubjectParams{
-		OrganizationID:   t.organizationID,
-		WorkloadIssuerID: existing.WorkloadIssuerID,
-		MatchKind:        existing.MatchKind,
-		Subject:          existing.Subject,
-	})
-	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "error reading the workload's agent assignment").LogError(ctx, s.logger)
-	}
-
-	assignedAgent := ""
-	if len(live) > 0 {
-		assignedAgent = live[0].AgentID.String()
-	}
-
-	if remaining == 0 {
-		if _, err := q.SoftDeleteWorkloadAgentAssignmentForSubject(ctx, repo.SoftDeleteWorkloadAgentAssignmentForSubjectParams{
-			OrganizationID:   t.organizationID,
-			WorkloadIssuerID: existing.WorkloadIssuerID,
-			MatchKind:        existing.MatchKind,
-			Subject:          existing.Subject,
-		}); err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "error clearing the workload's agent assignment").LogError(ctx, s.logger)
-		}
-
-		// A withdrawn device's key goes with it, so re-admitting the subject
-		// cannot quietly bring the old key back into service.
-		if isDeviceIssuer(issuerRow) {
-			if _, err := q.SoftDeleteWorkloadDeviceKeysForSubject(ctx, repo.SoftDeleteWorkloadDeviceKeysForSubjectParams{
-				OrganizationID:   t.organizationID,
-				WorkloadIssuerID: existing.WorkloadIssuerID,
-				Subject:          existing.Subject,
-			}); err != nil {
-				return nil, oops.E(oops.CodeUnexpected, err, "error retiring the device's key").LogError(ctx, s.logger)
-			}
-		}
-	}
-
-	if err := s.audit.LogWorkloadAdmissionWithdraw(ctx, dbtx, audit.LogWorkloadAdmissionWithdrawEvent{
-		OrganizationID:          t.organizationID,
-		ProjectID:               withdrawn.ProjectID,
-		Actor:                   t.actor,
-		ActorDisplayName:        t.actorEmail,
-		ActorSlug:               nil,
-		AdmissionURN:            urn.NewWorkloadAdmission(withdrawn.ID),
-		AdmissionDisplayName:    withdrawn.Subject,
-		AdmissionSnapshotBefore: AdmissionSnapshot(withdrawn, issuerRow, assignedAgent),
-	}); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "error recording workload withdrawal").LogError(ctx, s.logger)
 	}
 
 	policy, err := s.loadPolicy(ctx, dbtx, t)
@@ -1434,7 +1449,7 @@ func (s *Service) WithdrawSubject(ctx context.Context, payload *gen.WithdrawSubj
 	}
 
 	return &gen.WithdrawnWorkloadSubjectPolicy{
-		WithdrawnTier: tier(withdrawn.ProjectID),
+		WithdrawnTier: workloadadmission.Tier(withdrawn.ProjectID),
 		Issuers:       policy.Issuers,
 		Admissions:    policy.Admissions,
 	}, nil
@@ -1446,4 +1461,22 @@ func (s *Service) WithdrawSubject(ctx context.Context, payload *gen.WithdrawSubj
 func isUniqueViolation(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation
+}
+
+// sameRules reports whether the withdrawn admissions, each with its assigned
+// agent, are exactly the expected admission_id:agent_id set.
+func sameRules(expected map[string]struct{}, withdrawn []repo.WorkloadIdentityAdmission, agentBySubject map[string]uuid.UUID) bool {
+	if len(withdrawn) != len(expected) {
+		return false
+	}
+	for _, admission := range withdrawn {
+		agent := ""
+		if id, ok := agentBySubject[admission.MatchKind+"\x00"+admission.Subject]; ok {
+			agent = id.String()
+		}
+		if _, ok := expected[admission.ID.String()+":"+agent]; !ok {
+			return false
+		}
+	}
+	return true
 }

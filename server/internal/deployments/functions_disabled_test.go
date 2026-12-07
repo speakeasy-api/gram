@@ -39,7 +39,6 @@ func TestCreateDeployment_FunctionsRefusedWhenFunctionsDisabled(t *testing.T) {
 				Runtime: "nodejs:24",
 			},
 		},
-		Packages:         []*gen.AddDeploymentPackageForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
@@ -76,10 +75,8 @@ func TestEvolve_UpsertFunctionsRefusedWhenFunctionsDisabled(t *testing.T) {
 				Runtime: "nodejs:24",
 			},
 		},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
-		ExcludePackages:        []string{},
 	})
 
 	var oopsErr *oops.ShareableError
@@ -110,7 +107,6 @@ func TestCreateDeployment_OpenAPICompletesWhenFunctionsDisabled(t *testing.T) {
 			{AssetID: ares.Asset.ID, Name: "todo", Slug: "todo"},
 		},
 		Functions:        []*gen.AddFunctionsForm{},
-		Packages:         []*gen.AddDeploymentPackageForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
@@ -147,7 +143,6 @@ func TestCreateDeployment_CarriedFunctionsFailWithReasonWhenFunctionsDisabled(t 
 				Runtime: "nodejs:24",
 			},
 		},
-		Packages:         []*gen.AddDeploymentPackageForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
@@ -203,7 +198,6 @@ func TestEvolve_ExcludeFunctionsAllowedWhenFunctionsDisabled(t *testing.T) {
 		Functions: []*gen.AddFunctionsForm{
 			{AssetID: fres.Asset.ID, Name: "carried-functions", Slug: "carried-functions", Runtime: "nodejs:24"},
 		},
-		Packages:         []*gen.AddDeploymentPackageForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
@@ -230,10 +224,8 @@ func TestEvolve_ExcludeFunctionsAllowedWhenFunctionsDisabled(t *testing.T) {
 		DeploymentID:           nil,
 		UpsertOpenapiv3Assets:  []*gen.AddOpenAPIv3DeploymentAssetForm{},
 		UpsertFunctions:        []*gen.AddFunctionsForm{},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{fres.Asset.ID},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "evolve excluding functions")
 	require.Equal(t, "completed", evolved.Deployment.Status)

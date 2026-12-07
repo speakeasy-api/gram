@@ -12,19 +12,19 @@ import {
 
 export type HooksNumberClaudeRequest = {
   /**
-   * Optional API key for plugin-driven attribution.
+   * Ignored. Accepted for compatibility with installed hook scripts.
    */
   gramKey?: string | undefined;
   /**
-   * Optional project slug for plugin-driven attribution.
+   * Ignored. Accepted for compatibility with installed hook scripts.
    */
   gramProject?: string | undefined;
   /**
-   * Optional endpoint hostname supplied by the Speakeasy hook plugin.
+   * Ignored. Accepted for compatibility with installed hook scripts.
    */
   xGramHookHostname?: string | undefined;
   /**
-   * Optional per-invocation token reused across retries so the server stores a redelivered event exactly once.
+   * Ignored. Accepted for compatibility with installed hook scripts.
    */
   idempotencyKey?: string | undefined;
   claudeHookPayload: ClaudeHookPayload;

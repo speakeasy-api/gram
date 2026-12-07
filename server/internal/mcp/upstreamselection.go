@@ -1281,10 +1281,13 @@ func (s *Service) agentKeyMemberChoices(ctx context.Context, organizationID stri
 			endpoint := &ResolvedMcpEndpoint{
 				AudienceURN:               "",
 				CIMDAdmissionModeRaw:      pgtype.Text{String: "", Valid: false},
+				allowedRedirectHosts:      nil,
 				clientInfoScope:           "",
 				CustomDomainID:            uuid.NullUUID{UUID: uuid.Nil, Valid: false},
 				IsPublic:                  false,
 				idJAGConfigured:           false,
+				issuerAttachmentScope:     "",
+				dcrAdmissionModeRaw:       pgtype.Text{String: "", Valid: false},
 				issuerStamped:             false,
 				McpServerID:               uuid.NullUUID{UUID: uuid.Nil, Valid: false},
 				MetaMcpServerID:           uuid.NullUUID{UUID: uuid.Nil, Valid: false},

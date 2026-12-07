@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -26,9 +27,23 @@ type Posthog struct {
 	disabled        bool
 	localEvaluation bool
 	logger          *slog.Logger
-	// definitionsConfirmedAt is the unix nanosecond time the SDK last fetched
-	// flag definitions successfully; zero until it has.
-	definitionsConfirmedAt *atomic.Int64
+	// definitions holds the flag definitions the SDK last installed and when
+	// they were last confirmed current; nil until a fetch succeeds.
+	definitions *atomic.Pointer[definitionsSnapshot]
+}
+
+// definitionsSnapshot is one set of flag definitions the SDK installed: the
+// flag keys it holds and when it was last confirmed current. Callers read
+// both from one snapshot, so a key list is never paired with the
+// confirmation of another response.
+type definitionsSnapshot struct {
+	confirmedAt time.Time
+	keys        map[string]struct{}
+	// installing reports that the SDK is installing newer definitions, so
+	// what it evaluates may no longer match keys.
+	installing bool
+	// generation counts the definitions the SDK installed; a 304 keeps it.
+	generation uint64
 }
 
 func New(ctx context.Context, logger *slog.Logger, posthogAPIKey string, posthogEndpoint string, posthogPersonalAPIKey string) *Posthog {
@@ -37,66 +52,66 @@ func New(ctx context.Context, logger *slog.Logger, posthogAPIKey string, posthog
 	if posthogAPIKey == "" {
 		logger.InfoContext(ctx, "posthog API key not found, disabling posthog")
 		return &Posthog{
-			disabled:               true,
-			localEvaluation:        false,
-			logger:                 logger,
-			client:                 nil,
-			definitionsConfirmedAt: nil,
+			disabled:        true,
+			localEvaluation: false,
+			logger:          logger,
+			client:          nil,
+			definitions:     nil,
 		}
 	}
 
 	if posthogEndpoint == "" {
 		logger.InfoContext(ctx, "posthog endpoint not found, disabling posthog")
 		return &Posthog{
-			disabled:               true,
-			localEvaluation:        false,
-			logger:                 logger,
-			client:                 nil,
-			definitionsConfirmedAt: nil,
+			disabled:        true,
+			localEvaluation: false,
+			logger:          logger,
+			client:          nil,
+			definitions:     nil,
 		}
 	}
 
-	definitionsConfirmedAt := &atomic.Int64{}
+	definitions := &atomic.Pointer[definitionsSnapshot]{}
 	client, err := posthog.NewWithConfig(
 		posthogAPIKey,
-		newSDKConfig(logger, posthogEndpoint, posthogPersonalAPIKey, definitionsConfirmedAt),
+		newSDKConfig(logger, posthogEndpoint, posthogPersonalAPIKey, definitions),
 	)
 	if err != nil {
 		logger.ErrorContext(ctx, "failed to instantiate posthog client", attr.SlogError(err))
 		return &Posthog{
-			disabled:               true,
-			localEvaluation:        false,
-			logger:                 logger,
-			client:                 nil,
-			definitionsConfirmedAt: nil,
+			disabled:        true,
+			localEvaluation: false,
+			logger:          logger,
+			client:          nil,
+			definitions:     nil,
 		}
 	}
 
 	return &Posthog{
-		client:                 client,
-		disabled:               false,
-		localEvaluation:        posthogPersonalAPIKey != "",
-		logger:                 logger,
-		definitionsConfirmedAt: definitionsConfirmedAt,
+		client:          client,
+		disabled:        false,
+		localEvaluation: posthogPersonalAPIKey != "",
+		logger:          logger,
+		definitions:     definitions,
 	}
 }
 
 // NewWithClient wraps an existing SDK client.
 func NewWithClient(logger *slog.Logger, client posthog.Client) *Posthog {
 	return &Posthog{
-		client:                 client,
-		disabled:               false,
-		localEvaluation:        false,
-		logger:                 logger.With(attr.SlogComponent("posthog")),
-		definitionsConfirmedAt: nil,
+		client:          client,
+		disabled:        false,
+		localEvaluation: false,
+		logger:          logger.With(attr.SlogComponent("posthog")),
+		definitions:     nil,
 	}
 }
 
 // newSDKConfig builds the PostHog client configuration. SDK diagnostics are
 // routed through logger so they carry its attributes. A personal API key
 // turns on local flag evaluation, with the SDK polling flag definitions every
-// minute and each successful poll recorded in definitionsConfirmedAt.
-func newSDKConfig(logger *slog.Logger, endpoint string, personalAPIKey string, definitionsConfirmedAt *atomic.Int64) posthog.Config {
+// minute and each successful poll recorded in definitions.
+func newSDKConfig(logger *slog.Logger, endpoint string, personalAPIKey string, definitions *atomic.Pointer[definitionsSnapshot]) posthog.Config {
 	config := posthog.Config{
 		Endpoint: endpoint,
 		Logger:   &sdkLogger{logger: logger},
@@ -115,7 +130,7 @@ func newSDKConfig(logger *slog.Logger, endpoint string, personalAPIKey string, d
 		tuned := base.Clone()
 		tuned.MaxIdleConns = posthog.DefaultIdleConns
 		tuned.MaxIdleConnsPerHost = posthog.DefaultIdleConnsPerHost
-		config.Transport = &definitionsTransport{base: tuned, confirmedAt: definitionsConfirmedAt}
+		config.Transport = &definitionsTransport{base: tuned, definitions: definitions, installs: atomic.Uint64{}}
 	}
 	return config
 }
@@ -124,12 +139,21 @@ func newSDKConfig(logger *slog.Logger, endpoint string, personalAPIKey string, d
 // refused and the cached definitions keep aging.
 const maxDefinitionsBytes = 16 << 20
 
-// definitionsTransport records when the SDK last received current flag
-// definitions: a 304, or a 200 whose body decodes the way the SDK decodes it
-// before installing it.
+// definitionsTransport mirrors the flag definitions the SDK installs, and
+// records when they were last confirmed current: a 304, or a 200 whose body
+// decodes the way the SDK decodes it before installing it. A new key list is
+// published only once the SDK closes the body, which it does after it
+// installs the definitions; until then the snapshot reads as installing, so
+// the keys are never paired with definitions the SDK does not yet evaluate.
+// Where the SDK drops or empties its definitions, on a 402 quota response or
+// a 200 without a flags list, or where a definition has no key or no explicit
+// boolean active, the snapshot is cleared, so nothing reads as confirmed.
 type definitionsTransport struct {
 	base        http.RoundTripper
-	confirmedAt *atomic.Int64
+	definitions *atomic.Pointer[definitionsSnapshot]
+	// installs numbers each install. It outlives a cleared snapshot, so a
+	// generation is never reused.
+	installs atomic.Uint64
 }
 
 func (t *definitionsTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -139,7 +163,13 @@ func (t *definitionsTransport) RoundTrip(req *http.Request) (*http.Response, err
 	}
 	switch res.StatusCode {
 	case http.StatusNotModified:
-		t.confirmedAt.Store(time.Now().UnixNano())
+		// The SDK polls one request at a time, so nothing installs between
+		// this load and store.
+		if current := t.definitions.Load(); current != nil {
+			t.definitions.Store(&definitionsSnapshot{confirmedAt: time.Now(), keys: current.keys, installing: false, generation: current.generation})
+		}
+	case http.StatusPaymentRequired:
+		t.definitions.Store(nil)
 	case http.StatusOK:
 		// Only definitions the SDK can load count, so a malformed body
 		// leaves the cached definitions aging.
@@ -153,11 +183,53 @@ func (t *definitionsTransport) RoundTrip(req *http.Request) (*http.Response, err
 		}
 		res.Body = io.NopCloser(bytes.NewReader(body))
 		var definitions posthog.FeatureFlagsResponse
-		if json.Unmarshal(body, &definitions) == nil && definitions.Flags != nil {
-			t.confirmedAt.Store(time.Now().UnixNano())
+		if json.Unmarshal(body, &definitions) != nil {
+			return res, nil
 		}
+		if definitions.Flags == nil {
+			t.definitions.Store(nil)
+			return res, nil
+		}
+		// The SDK decodes a missing or null active as false, so such a
+		// definition would read as a confirmed "off". Only an explicit
+		// boolean counts.
+		var states struct {
+			Flags []struct {
+				Active *bool `json:"active"`
+			} `json:"flags"`
+		}
+		if json.Unmarshal(body, &states) != nil || len(states.Flags) != len(definitions.Flags) {
+			t.definitions.Store(nil)
+			return res, nil
+		}
+		keys := make(map[string]struct{}, len(definitions.Flags))
+		for i, definition := range definitions.Flags {
+			if definition.Key == "" || states.Flags[i].Active == nil {
+				t.definitions.Store(nil)
+				return res, nil
+			}
+			keys[definition.Key] = struct{}{}
+		}
+		if current := t.definitions.Load(); current != nil {
+			t.definitions.Store(&definitionsSnapshot{confirmedAt: current.confirmedAt, keys: current.keys, installing: true, generation: current.generation})
+		}
+		installed := &definitionsSnapshot{confirmedAt: time.Now(), keys: keys, installing: false, generation: t.installs.Add(1)}
+		res.Body = &installedBody{Reader: bytes.NewReader(body), once: sync.Once{}, installed: func() { t.definitions.Store(installed) }}
 	}
 	return res, nil
+}
+
+// installedBody runs installed when the SDK closes it, after the SDK has
+// installed the definitions it read.
+type installedBody struct {
+	*bytes.Reader
+	once      sync.Once
+	installed func()
+}
+
+func (b *installedBody) Close() error {
+	b.once.Do(b.installed)
+	return nil
 }
 
 // FlagDefinitionsConfirmedAt reports when the flag definitions behind
@@ -169,10 +241,14 @@ func (p *Posthog) FlagDefinitionsConfirmedAt() (time.Time, bool) {
 		return time.Time{}, false
 	case !p.localEvaluation:
 		return time.Now(), true
-	case p.definitionsConfirmedAt == nil || p.definitionsConfirmedAt.Load() == 0:
+	case p.definitions == nil:
 		return time.Time{}, false
 	}
-	return time.Unix(0, p.definitionsConfirmedAt.Load()), true
+	snapshot := p.definitions.Load()
+	if snapshot == nil {
+		return time.Time{}, false
+	}
+	return snapshot.confirmedAt, true
 }
 
 func (p *Posthog) IsFlagEnabled(ctx context.Context, flag feature.Flag, distinctID string, groups map[string]string) (bool, error) {
@@ -267,6 +343,39 @@ func (p *Posthog) EvaluateFlag(ctx context.Context, flag feature.Flag, distinctI
 	return feature.EvaluationDisabled, nil
 }
 
+// errNoLocalDefinitions reports a provider that holds no flag definitions to
+// read: PostHog is disabled, or it evaluates flags remotely because it has no
+// personal API key.
+var errNoLocalDefinitions = errors.New("no local feature flag definitions")
+
+// errDefinitionsNotConfirmed reports local evaluation whose definitions were
+// never confirmed, or were dropped since.
+var errDefinitionsNotConfirmed = errors.New("feature flag definitions are not confirmed")
+
+// errDefinitionsInstalling reports that the SDK is installing newer
+// definitions, so the cached keys may not match what it evaluates.
+var errDefinitionsInstalling = errors.New("feature flag definitions are being installed")
+
+// HasFlagDefinition reports whether flag is in the last definitions the SDK
+// installed, when those definitions were last confirmed current and which
+// install they came from. It never calls out. Without local evaluation,
+// without confirmed definitions, or while newer ones are being installed, it
+// returns an error rather than guess.
+func (p *Posthog) HasFlagDefinition(_ context.Context, flag feature.Flag) (feature.FlagDefinition, error) {
+	if p == nil || p.disabled || p.client == nil || !p.localEvaluation || p.definitions == nil {
+		return feature.FlagDefinition{}, errNoLocalDefinitions
+	}
+	snapshot := p.definitions.Load()
+	if snapshot == nil {
+		return feature.FlagDefinition{}, errDefinitionsNotConfirmed
+	}
+	if snapshot.installing {
+		return feature.FlagDefinition{}, errDefinitionsInstalling
+	}
+	_, defined := snapshot.keys[string(flag)]
+	return feature.FlagDefinition{Defined: defined, ConfirmedAt: snapshot.confirmedAt, Generation: snapshot.generation}, nil
+}
+
 // FlagVariant returns the variant key a multivariate flag resolves to for
 // distinctID, or "" when posthog is disabled, the flag is off, the flag does
 // not exist, or it is a boolean flag (no variant). Callers map "" to their own
@@ -345,6 +454,29 @@ func localFlagPayload(flag feature.Flag, distinctID string, groups, personProper
 func localFlagUndecided(err error) bool {
 	var inconclusive *posthog.InconclusiveMatchError
 	return errors.As(err, &inconclusive) || errors.Is(err, posthog.ErrFlagNotFound)
+}
+
+// EvaluateFlagLocal evaluates a boolean flag from the cached definitions
+// only. A flag missing from the definitions, or one they cannot decide
+// without a remote call, is indeterminate rather than disabled. PostHog being
+// disabled, or local evaluation being off, is a deployment setting rather
+// than a passing failure, so it reads as disabled.
+func (p *Posthog) EvaluateFlagLocal(ctx context.Context, flag feature.Flag, distinctID string, groups, personProperties map[string]string) (feature.Evaluation, error) {
+	if p == nil || p.disabled || p.client == nil || !p.localEvaluation {
+		return feature.EvaluationDisabled, nil
+	}
+
+	result, err := p.client.GetFeatureFlagResult(localFlagPayload(flag, distinctID, groups, personProperties))
+	if err != nil {
+		if localFlagUndecided(err) {
+			return feature.EvaluationIndeterminate, nil
+		}
+		return feature.EvaluationIndeterminate, fmt.Errorf("locally evaluate feature flag: %w", err)
+	}
+	if result != nil && result.Enabled {
+		return feature.EvaluationEnabled, nil
+	}
+	return feature.EvaluationDisabled, nil
 }
 
 func (p *Posthog) IsFlagEnabledLocal(ctx context.Context, flag feature.Flag, distinctID string, groups, personProperties map[string]string) (bool, error) {

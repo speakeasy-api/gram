@@ -467,7 +467,6 @@ SET disable_causes = ARRAY(
     END
 WHERE organization_id = @organization_id
   AND key_type = 'chat'
-  AND key_hash = @key_hash
   AND disable_causes IS NOT NULL
   AND deleted IS FALSE;
 

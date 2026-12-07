@@ -58,11 +58,17 @@ export function AccessRequestsTab({
         key: "resourceName",
         header: "Resource",
         width: "1fr",
-        render: (row) => (
-          <Text muted small className="truncate" title={row.resourceName}>
-            {row.resourceName || "Every resource"}
-          </Text>
-        ),
+        render: (row) => {
+          const resource =
+            row.selector.resourceId === "*"
+              ? "Every resource"
+              : row.resourceName || row.selector.resourceId;
+          return (
+            <Text muted small className="truncate" title={resource}>
+              {resource}
+            </Text>
+          );
+        },
       },
       {
         key: "requestedDurationSeconds",

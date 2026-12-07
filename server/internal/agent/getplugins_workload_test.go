@@ -71,7 +71,7 @@ func newWorkloadDeviceInProject(t *testing.T, ctx context.Context, ti *testInsta
 	// permissions. The owner holds everything these tests exercise, so the
 	// agent's grants alone decide.
 	for _, grant := range []authz.Grant{
-		authz.NewGrant(authz.ScopeOrgDeviceAgentSync, ti.orgID),
+		authz.NewGrant(authz.ScopeDeviceAgentSync, ti.orgID),
 		authz.NewGrant(authz.ScopeProjectRead, authz.WildcardResource),
 	} {
 		selectors, err := grant.Selector.MarshalJSON()
@@ -125,7 +125,7 @@ func TestJWTAuth_WorkloadTokenPollsItsAgentsPlugins(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestAgentService(t)
 	publishMarketplace(t, ctx, ti.conn, ti.projectID, "tok")
-	device := newWorkloadDevice(t, ctx, ti, []authz.Grant{authz.NewGrant(authz.ScopeOrgDeviceAgentSync, ti.orgID)})
+	device := newWorkloadDevice(t, ctx, ti, []authz.Grant{authz.NewGrant(authz.ScopeDeviceAgentSync, ti.orgID)})
 	agentTool := seedPlugin(t, ctx, ti.conn, ti.orgID, ti.projectID, "agent-tool")
 	assignPlugin(t, ctx, ti.conn, agentTool, ti.orgID, device.actor.String())
 	otherTool := seedPlugin(t, ctx, ti.conn, ti.orgID, ti.projectID, "other-tool")
@@ -154,7 +154,7 @@ func TestJWTAuth_WorkloadTokenPollsItsAgentsMCPServers(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestAgentService(t)
 	publishMarketplace(t, ctx, ti.conn, ti.projectID, "tok")
-	device := newWorkloadDevice(t, ctx, ti, []authz.Grant{authz.NewGrant(authz.ScopeOrgDeviceAgentSync, ti.orgID)})
+	device := newWorkloadDevice(t, ctx, ti, []authz.Grant{authz.NewGrant(authz.ScopeDeviceAgentSync, ti.orgID)})
 	agentTool := seedPlugin(t, ctx, ti.conn, ti.orgID, ti.projectID, "agent-tool")
 	assignPlugin(t, ctx, ti.conn, agentTool, ti.orgID, device.actor.String())
 	_, linearURL := seedToolsetServer(t, ti, agentTool, "team-linear", "Team Linear")
@@ -174,7 +174,7 @@ func TestJWTAuth_WorkloadTokenPollsItsAgentsMCPServers(t *testing.T) {
 func TestJWTAuth_WithdrawnAssignmentRefusedOnNextCall(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestAgentService(t)
-	device := newWorkloadDevice(t, ctx, ti, []authz.Grant{authz.NewGrant(authz.ScopeOrgDeviceAgentSync, ti.orgID)})
+	device := newWorkloadDevice(t, ctx, ti, []authz.Grant{authz.NewGrant(authz.ScopeDeviceAgentSync, ti.orgID)})
 
 	_, err := ti.service.JWTAuth(getPluginsContext(t), device.token, deviceAgentTokenScheme)
 	require.NoError(t, err)
@@ -198,7 +198,7 @@ func TestJWTAuth_WithdrawnAssignmentRefusedOnNextCall(t *testing.T) {
 func TestJWTAuth_AgentInDeletedProjectStillPolls(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestAgentService(t)
-	device := newWorkloadDeviceInProject(t, ctx, ti, []authz.Grant{authz.NewGrant(authz.ScopeOrgDeviceAgentSync, ti.orgID)}, uuid.NullUUID{UUID: ti.projectID, Valid: true})
+	device := newWorkloadDeviceInProject(t, ctx, ti, []authz.Grant{authz.NewGrant(authz.ScopeDeviceAgentSync, ti.orgID)}, uuid.NullUUID{UUID: ti.projectID, Valid: true})
 
 	_, err := ti.service.JWTAuth(getPluginsContext(t), device.token, deviceAgentTokenScheme)
 	require.NoError(t, err)
@@ -230,7 +230,7 @@ func TestJWTAuth_WorkloadWithoutDeviceSyncIsForbidden(t *testing.T) {
 func TestJWTAuth_ExpiredTokenIsRefused(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestAgentService(t)
-	device := newWorkloadDevice(t, ctx, ti, []authz.Grant{authz.NewGrant(authz.ScopeOrgDeviceAgentSync, ti.orgID)})
+	device := newWorkloadDevice(t, ctx, ti, []authz.Grant{authz.NewGrant(authz.ScopeDeviceAgentSync, ti.orgID)})
 	expired, _, err := ti.deviceAgentTokens.Mint(ti.orgID, urn.NewWorkloadPrincipal(device.issuerID, device.subject), time.Now().Add(-2*deviceagenttoken.Lifetime))
 	require.NoError(t, err)
 
@@ -243,7 +243,7 @@ func TestJWTAuth_ExpiredTokenIsRefused(t *testing.T) {
 func TestJWTAuth_ForgedTokenRefusalReachesTheKeyRequirement(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestAgentService(t)
-	device := newWorkloadDevice(t, ctx, ti, []authz.Grant{authz.NewGrant(authz.ScopeOrgDeviceAgentSync, ti.orgID)})
+	device := newWorkloadDevice(t, ctx, ti, []authz.Grant{authz.NewGrant(authz.ScopeDeviceAgentSync, ti.orgID)})
 	forged, _, err := deviceagenttoken.New(mcpauthztest.NewIssuer(t), ti.conn).Mint(ti.orgID, urn.NewWorkloadPrincipal(device.issuerID, device.subject), time.Now())
 	require.NoError(t, err)
 

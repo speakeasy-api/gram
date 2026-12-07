@@ -2,11 +2,17 @@ package cache
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"time"
+
+	redisCache "github.com/go-redis/cache/v9"
 )
 
 var NoopCache = &noopCache{}
+
+// errNoopCacheMiss matches redisCache.ErrCacheMiss so callers can tell a miss
+// from a backend failure the same way for every Cache implementation.
+var errNoopCacheMiss = fmt.Errorf("no cache entry for key: %w", redisCache.ErrCacheMiss)
 
 type noopCache struct{}
 
@@ -25,12 +31,12 @@ func (s *noopCache) DeleteByPrefix(ctx context.Context, prefix string) error {
 
 // Get implements [Cache].
 func (s *noopCache) Get(ctx context.Context, key string, value any) error {
-	return errors.New("no cache entry for key")
+	return errNoopCacheMiss
 }
 
 // GetAndDelete implements [Cache].
 func (s *noopCache) GetAndDelete(ctx context.Context, key string, value any) error {
-	return errors.New("no cache entry for key")
+	return errNoopCacheMiss
 }
 
 // ListAppend implements [Cache].

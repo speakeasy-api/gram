@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
 import { formatRelativeTime } from "@/lib/dates";
+import { useIdleKeyRevocationNotice } from "@/pages/org/idle-key-revocation";
 import { cn } from "@/lib/utils";
 import type { AgentRuntimeGatewayUnavailableReason } from "@gram/client/models/components/agentruntimegateway.js";
 import { useState, type JSX } from "react";
@@ -101,6 +102,7 @@ export function StepInstall({
   serverCount: number | "all";
 }): JSX.Element {
   const [tab, setTab] = useState("manual");
+  const idleKeyNotice = useIdleKeyRevocationNotice();
   // Every recipe here puts a bearer key on the wire, and the key itself is on
   // screen beside them, so a plaintext endpoint would hand it to anyone on
   // the path. Loopback is exempt: it never leaves the machine, and local
@@ -297,7 +299,7 @@ export function StepInstall({
               <Text muted small>
                 Put it where that runtime reads its secrets. The blocks below
                 name it rather than carry it, so they are safe to paste into a
-                repository.
+                repository.{idleKeyNotice && ` ${idleKeyNotice}`}
               </Text>
             </div>
             <CodeBlock

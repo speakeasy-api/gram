@@ -5,10 +5,12 @@ import { Icon } from "@/components/ui/Icon";
 import { MultiSelect } from "@/components/ui/MultiSelect";
 import { Stack } from "@/components/ui/Stack";
 import { Text } from "@/components/ui/Text";
+import { useProject } from "@/contexts/Auth";
 import { useSdkClient } from "@/contexts/Sdk";
 import { useTelemetry } from "@/contexts/Telemetry";
 import { useToolset } from "@/hooks/toolTypes";
 import { useRBAC } from "@/hooks/useRBAC";
+import * as authz from "@/lib/authz.gen";
 import { handleAPIError } from "@/lib/errors";
 import { useToolUpdate } from "@/hooks/useToolUpdate";
 import { type Toolset, useGroupedTools } from "@/lib/toolTypes";
@@ -41,8 +43,11 @@ export function HostedToolsTab({
   /** This server's Inspect tab, where its tools can be tried in chat. */
   inspectHref: string;
 }): React.JSX.Element {
-  const { hasScope } = useRBAC();
+  const project = useProject();
+  const { hasScope, can } = useRBAC();
   const canWrite = hasScope("mcp:write", toolset.id);
+  const canEditVariations = can(authz.mcpServers(project.id).write());
+  const canEditPromptDescription = can(authz.project(project.id).write());
   const queryClient = useQueryClient();
   const telemetry = useTelemetry();
   const client = useSdkClient();
@@ -257,7 +262,13 @@ export function HostedToolsTab({
         <ToolList
           tools={toolsToDisplay}
           toolset={fullToolset}
-          onToolUpdate={canWrite ? updateTool : undefined}
+          onToolUpdate={
+            canEditVariations || canEditPromptDescription
+              ? updateTool
+              : undefined
+          }
+          canEditVariations={canEditVariations}
+          canEditPromptDescription={canEditPromptDescription}
           isToolUpdating={isUpdating}
           onToolsRemove={canWrite ? handleToolsRemove : undefined}
           onTestInInspect={handleTestInInspect}

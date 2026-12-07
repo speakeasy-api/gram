@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 
 	gen "github.com/speakeasy-api/gram/server/gen/auditlogs"
 	srv "github.com/speakeasy-api/gram/server/gen/http/auditlogs/server"
+	"github.com/speakeasy-api/gram/server/internal/access"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/audit/repo"
@@ -292,12 +294,33 @@ func (s *Service) resolveProjectID(ctx context.Context, organizationID string, p
 	}
 }
 
+// accessRequestActions are the actions whose snapshots are access requests.
+// Their entries are read with the target named by its selector, since audit
+// reads need only org:read.
+var accessRequestActions = []audit.Action{
+	audit.ActionAccessRequestCreate,
+	audit.ActionAccessRequestApprove,
+	audit.ActionAccessRequestDeny,
+	audit.ActionAccessRequestWithdraw,
+}
+
 func toAuditLog(row repo.ListAuditLogsRow, category audit.Category) (*gen.AuditLog, error) {
 	var metadata map[string]any
 	if len(row.Metadata) > 0 {
 		metadata = make(map[string]any)
 		if err := json.Unmarshal(row.Metadata, &metadata); err != nil {
 			return nil, fmt.Errorf("unmarshal metadata: %w", err)
+		}
+	}
+
+	before, after := json.RawMessage(row.BeforeSnapshot), json.RawMessage(row.AfterSnapshot)
+	if slices.Contains(accessRequestActions, audit.Action(row.Action)) {
+		var err error
+		if before, err = access.AccessRequestAuditSnapshotForReaders(before); err != nil {
+			return nil, fmt.Errorf("project access request before snapshot: %w", err)
+		}
+		if after, err = access.AccessRequestAuditSnapshotForReaders(after); err != nil {
+			return nil, fmt.Errorf("project access request after snapshot: %w", err)
 		}
 	}
 
@@ -321,8 +344,8 @@ func toAuditLog(row repo.ListAuditLogsRow, category audit.Category) (*gen.AuditL
 		SubjectType:        row.SubjectType,
 		SubjectDisplayName: conv.FromPGText[string](row.SubjectDisplayName),
 		SubjectSlug:        conv.FromPGText[string](row.SubjectSlug),
-		BeforeSnapshot:     row.BeforeSnapshot,
-		AfterSnapshot:      row.AfterSnapshot,
+		BeforeSnapshot:     before,
+		AfterSnapshot:      after,
 		Metadata:           metadata,
 		ActingSurface:      actingSurfaceOrUnknown(row.ActingSurface),
 		ActingClientID:     customerFacingActingClientID(row.ActingSurface, row.ActingClientID),

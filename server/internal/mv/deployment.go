@@ -13,7 +13,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/deployments/repo"
 	"github.com/speakeasy-api/gram/server/internal/inv"
 	"github.com/speakeasy-api/gram/server/internal/oops"
-	"github.com/speakeasy-api/gram/server/internal/packages/semver"
 )
 
 func DescribeDeployment(ctx context.Context, logger *slog.Logger, depRepo *repo.Queries, projectID ProjectID, depID DeploymentID) (*types.Deployment, error) {
@@ -34,10 +33,8 @@ func DescribeDeployment(ctx context.Context, logger *slog.Logger, depRepo *repo.
 	functionsToolCount := rows[0].FunctionsToolCount
 	attachedOpenAPIv3 := make([]*types.OpenAPIv3DeploymentAsset, 0, len(rows))
 	attachedFunctionsAssets := make([]*types.DeploymentFunctions, 0, len(rows))
-	attachedPackages := make([]*types.DeploymentPackage, 0, len(rows))
 	var seenOpenAPIv3 = make(map[uuid.UUID]bool)
 	var seenFunctions = make(map[uuid.UUID]bool)
-	var seenPackages = make(map[uuid.UUID]bool)
 
 	for _, r := range rows {
 		depOpenAPIv3ID := r.DeploymentsOpenapiv3AssetID.UUID
@@ -92,41 +89,25 @@ func DescribeDeployment(ctx context.Context, logger *slog.Logger, depRepo *repo.
 			})
 			seenFunctions[functionsID] = true
 		}
-
-		pkgID := r.DeploymentPackageID.UUID
-		if pkgID != uuid.Nil && !seenPackages[pkgID] && r.PackageName.Valid {
-			pkgName := r.PackageName.String
-			attachedPackages = append(attachedPackages, &types.DeploymentPackage{
-				ID:   pkgID.String(),
-				Name: pkgName,
-				Version: semver.Semver{
-					Valid:      true,
-					Major:      r.PackageVersionMajor.Int64,
-					Minor:      r.PackageVersionMinor.Int64,
-					Patch:      r.PackageVersionPatch.Int64,
-					Prerelease: r.PackageVersionPrerelease.String,
-					Build:      r.PackageVersionBuild.String,
-				}.String(),
-			})
-			seenPackages[pkgID] = true
-		}
 	}
 
 	return &types.Deployment{
-		ID:                   deployment.ID.String(),
-		CreatedAt:            deployment.CreatedAt.Time.Format(time.RFC3339),
-		OrganizationID:       deployment.OrganizationID,
-		ProjectID:            deployment.ProjectID.String(),
-		UserID:               deployment.UserID,
-		Status:               stat,
-		ExternalID:           conv.FromPGText[string](deployment.ExternalID),
-		ExternalURL:          conv.FromPGText[string](deployment.ExternalUrl),
-		GithubSha:            conv.FromPGText[string](deployment.GithubSha),
-		GithubPr:             conv.FromPGText[string](deployment.GithubPr),
-		GithubRepo:           conv.FromPGText[string](deployment.GithubRepo),
-		IdempotencyKey:       new(deployment.IdempotencyKey),
-		ClonedFrom:           conv.FromNullableUUID(deployment.ClonedFrom),
-		Packages:             attachedPackages,
+		ID:             deployment.ID.String(),
+		CreatedAt:      deployment.CreatedAt.Time.Format(time.RFC3339),
+		OrganizationID: deployment.OrganizationID,
+		ProjectID:      deployment.ProjectID.String(),
+		UserID:         deployment.UserID,
+		Status:         stat,
+		ExternalID:     conv.FromPGText[string](deployment.ExternalID),
+		ExternalURL:    conv.FromPGText[string](deployment.ExternalUrl),
+		GithubSha:      conv.FromPGText[string](deployment.GithubSha),
+		GithubPr:       conv.FromPGText[string](deployment.GithubPr),
+		GithubRepo:     conv.FromPGText[string](deployment.GithubRepo),
+		IdempotencyKey: new(deployment.IdempotencyKey),
+		ClonedFrom:     conv.FromNullableUUID(deployment.ClonedFrom),
+		// Deployments no longer include packages. The field stays, always
+		// empty, because older clients require it.
+		Packages:             []*types.DeploymentPackage{},
 		Openapiv3Assets:      attachedOpenAPIv3,
 		Openapiv3ToolCount:   openapiv3ToolCount,
 		FunctionsToolCount:   functionsToolCount,

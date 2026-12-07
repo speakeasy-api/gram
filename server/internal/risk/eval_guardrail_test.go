@@ -68,6 +68,7 @@ func TestEvaluatePromptGuardrail_FlagsAndIsolates(t *testing.T) {
 	authCtx, _ := contextvalues.GetAuthContext(ctx)
 	ctx = withExactAccessGrants(t, ctx, ti.conn,
 		authz.Grant{Scope: authz.ScopeOrgAdmin, Selector: authz.NewSelector(authz.ScopeOrgAdmin, authCtx.ActiveOrganizationID)},
+		authz.NewGrant(authz.ScopeChatRead, authz.WildcardResource),
 	)
 
 	// The judge flags any message whose body mentions "delete production".
@@ -170,6 +171,7 @@ func TestEvaluatePromptGuardrail_MetersPersistedChatOwnerNotAdmin(t *testing.T) 
 	authCtx, _ := contextvalues.GetAuthContext(ctx)
 	ctx = withExactAccessGrants(t, ctx, ti.conn,
 		authz.Grant{Scope: authz.ScopeOrgAdmin, Selector: authz.NewSelector(authz.ScopeOrgAdmin, authCtx.ActiveOrganizationID)},
+		authz.NewGrant(authz.ScopeChatRead, authz.WildcardResource),
 	)
 	ti.judge.evaluate = func(promptpolicy.Input) (*promptpolicy.Verdict, error) {
 		return &promptpolicy.Verdict{
@@ -235,6 +237,7 @@ func TestEvaluatePromptGuardrail_MessageTypeFilter(t *testing.T) {
 	authCtx, _ := contextvalues.GetAuthContext(ctx)
 	ctx = withExactAccessGrants(t, ctx, ti.conn,
 		authz.Grant{Scope: authz.ScopeOrgAdmin, Selector: authz.NewSelector(authz.ScopeOrgAdmin, authCtx.ActiveOrganizationID)},
+		authz.NewGrant(authz.ScopeChatRead, authz.WildcardResource),
 	)
 
 	seen := map[string]int{}
@@ -268,6 +271,7 @@ func TestEvaluatePromptGuardrail_FailClosedFallback(t *testing.T) {
 	authCtx, _ := contextvalues.GetAuthContext(ctx)
 	ctx = withExactAccessGrants(t, ctx, ti.conn,
 		authz.Grant{Scope: authz.ScopeOrgAdmin, Selector: authz.NewSelector(authz.ScopeOrgAdmin, authCtx.ActiveOrganizationID)},
+		authz.NewGrant(authz.ScopeChatRead, authz.WildcardResource),
 	)
 
 	chatID, _ := seedChatTranscript(t, ti, *authCtx.ProjectID, authCtx.ActiveOrganizationID, [][2]string{
@@ -299,6 +303,7 @@ func TestEvaluatePromptGuardrail_CELScopeExemptSkipsToolCall(t *testing.T) {
 	authCtx, _ := contextvalues.GetAuthContext(ctx)
 	ctx = withExactAccessGrants(t, ctx, ti.conn,
 		authz.Grant{Scope: authz.ScopeOrgAdmin, Selector: authz.NewSelector(authz.ScopeOrgAdmin, authCtx.ActiveOrganizationID)},
+		authz.NewGrant(authz.ScopeChatRead, authz.WildcardResource),
 	)
 
 	seen := []judgemessage.Message{}
@@ -353,6 +358,7 @@ func TestEvaluatePromptGuardrail_ChatNotFound(t *testing.T) {
 	authCtx, _ := contextvalues.GetAuthContext(ctx)
 	ctx = withExactAccessGrants(t, ctx, ti.conn,
 		authz.Grant{Scope: authz.ScopeOrgAdmin, Selector: authz.NewSelector(authz.ScopeOrgAdmin, authCtx.ActiveOrganizationID)},
+		authz.NewGrant(authz.ScopeChatRead, authz.WildcardResource),
 	)
 
 	missing, err := uuid.NewV7()
@@ -442,6 +448,7 @@ func TestEvaluatePromptGuardrail_BlankPrompt(t *testing.T) {
 	authCtx, _ := contextvalues.GetAuthContext(ctx)
 	ctx = withExactAccessGrants(t, ctx, ti.conn,
 		authz.Grant{Scope: authz.ScopeOrgAdmin, Selector: authz.NewSelector(authz.ScopeOrgAdmin, authCtx.ActiveOrganizationID)},
+		authz.NewGrant(authz.ScopeChatRead, authz.WildcardResource),
 	)
 
 	chatID, _ := seedChatTranscript(t, ti, *authCtx.ProjectID, authCtx.ActiveOrganizationID, [][2]string{

@@ -2,7 +2,20 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { StepInstall } from "./StepInstall";
 
-afterEach(cleanup);
+const flags = vi.hoisted(() => ({ idleKeyRevocationDryRun: "disabled" }));
+vi.mock("@/hooks/useFeatureFlag", () => ({
+  useFeatureFlag: (flag: string) => ({
+    status:
+      flag === "idle-api-key-revocation-dry-run"
+        ? flags.idleKeyRevocationDryRun
+        : "disabled",
+  }),
+}));
+
+afterEach(() => {
+  cleanup();
+  flags.idleKeyRevocationDryRun = "disabled";
+});
 
 const gatewayURL = "https://api.example.test/mcp/gateway/example/projects/main";
 
@@ -137,5 +150,35 @@ it.each([
     expect(screen.getByRole("alert").textContent).toContain(action);
     expect(screen.queryByRole("tab", { name: "One-line setup" })).toBeNull();
     expect(screen.queryByLabelText("Claude Code")).toBeNull();
+  },
+);
+
+it.each([
+  ["enabled", false],
+  ["disabled", true],
+  ["missing", true],
+  ["error", true],
+])(
+  "with the idle revocation dry-run switch %s, says unused keys are revoked: %s",
+  (status, shown) => {
+    flags.idleKeyRevocationDryRun = status;
+    render(
+      <StepInstall
+        onIssue={vi.fn<() => void>()}
+        issuing={false}
+        secret="gram_secret"
+        existingKey={null}
+        gatewayURL={gatewayURL}
+        serverCount={1}
+      />,
+    );
+    const notice = screen.queryByText(
+      /Unused keys are revoked after 30 days\./,
+    );
+    if (shown) {
+      expect(notice).not.toBeNull();
+      return;
+    }
+    expect(notice).toBeNull();
   },
 );

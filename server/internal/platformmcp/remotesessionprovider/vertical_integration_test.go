@@ -407,7 +407,7 @@ func seedPlatformRegistration(t *testing.T, ctx context.Context, conn *pgxpool.P
 	t.Helper()
 	organizationID := "org_" + uuid.NewString()
 	_, err := organizationsrepo.New(conn).UpsertOrganizationMetadata(ctx, organizationsrepo.UpsertOrganizationMetadataParams{
-		ID: organizationID, Name: "Platform MCP fixture organization", Slug: "platform-mcp-" + uuid.NewString()[:8], WorkosID: pgtype.Text{}, Whitelisted: pgtype.Bool{},
+		ID: organizationID, Name: "Platform MCP fixture organization", Slug: "platform-mcp-" + uuid.NewString()[:8], WorkosID: pgtype.Text{}, Whitelisted: pgtype.Bool{Bool: true, Valid: true},
 	})
 	require.NoError(t, err)
 	project, err := projectsrepo.New(conn).CreateProject(ctx, projectsrepo.CreateProjectParams{Name: "Platform MCP fixture project", Slug: "project-" + uuid.NewString()[:8], OrganizationID: organizationID})

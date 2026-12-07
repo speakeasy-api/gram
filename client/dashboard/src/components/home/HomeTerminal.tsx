@@ -9,6 +9,7 @@ import {
   TERMINAL_HOST_CLASS,
   TerminalSkinContext,
 } from "./terminal-skin-theme";
+import { projectAssistantUnavailableMessage } from "@/lib/demo";
 
 /**
  * The Project Assistant as a terminal window on the project homepage. It
@@ -57,7 +58,7 @@ export function HomeTerminal({
       <div className="min-h-0 flex-1">
         {assistantNeedsAdmin ? (
           <p className="text-muted-foreground p-6 font-mono text-sm">
-            Ask an admin to enable the Project Assistant for this project.
+            {projectAssistantUnavailableMessage()}
           </p>
         ) : assistantError && !assistantReady ? (
           // The dock that would show this is hidden on Home. A failed refetch

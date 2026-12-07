@@ -54,7 +54,9 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/organizations/orgprovision"
 	orgRepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
+	"github.com/speakeasy-api/gram/server/internal/plugins"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
+	"github.com/speakeasy-api/gram/server/internal/ratelimit"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/staff"
@@ -71,6 +73,9 @@ import (
 )
 
 type Service struct {
+	pluginRepositoryGitHub      *plugins.GitHubConfig
+	pluginRepositoryGitHubLimit *ratelimit.Limiter
+
 	catalogPromotion *catalogpromotion.Service
 	providerHealth   *mcpconnectionattempts.ProviderHealth
 	registry         *mcpregistry.Service
@@ -89,6 +94,14 @@ type Service struct {
 	// gcpIdentity screens and verifies platform external credentials. Nil
 	// leaves those methods unavailable.
 	gcpIdentity *gcpauth.Identity
+
+	// aiProductListLimit caps one AI client catalog list; zero means
+	// maxListedAIProducts. Tests lower it to reach the truncated path.
+	aiProductListLimit int
+
+	// cimdCandidateListLimit caps one review queue list; zero means
+	// maxListedCIMDClientCandidates. Tests lower it to reach the truncated path.
+	cimdCandidateListLimit int
 
 	tracerProvider       trace.TracerProvider
 	tracer               trace.Tracer
@@ -304,7 +317,9 @@ func NewService(
 		encryptionClient,
 	)
 
-	return &Service{orgEncryption: nil, applicationEncryption: nil, mcpSourceStorage: nil, catalogPromotion: nil, providerHealth: nil, projectRedeployer: nil, assistantIdentities: nil, remoteSessions: nil, tailscaleOAuthMigration: nil, secretBackfillPlatformKey: nil, assets: nil, gcpIdentity: nil, mcpServerURL: nil, workosEnvironmentID: "", stripeDashboardBase: "", registry: registry,
+	return &Service{aiProductListLimit: 0, cimdCandidateListLimit: 0, pluginRepositoryGitHub: nil, orgEncryption: nil, applicationEncryption: nil, mcpSourceStorage: nil, catalogPromotion: nil, providerHealth: nil, projectRedeployer: nil, assistantIdentities: nil, remoteSessions: nil, tailscaleOAuthMigration: nil, secretBackfillPlatformKey: nil, assets: nil, gcpIdentity: nil, mcpServerURL: nil, workosEnvironmentID: "", stripeDashboardBase: "", registry: registry,
+		pluginRepositoryGitHubLimit: newPluginRepositoryGitHubLimit(redisClient),
+
 		newOrganizationDefaultHost: pgtype.Text{String: "", Valid: false},
 		orgCreations:               nil,
 		tracerProvider:             tracerProvider,
@@ -370,11 +385,11 @@ func productFeaturesResult(snapshot productfeatures.ProductFeaturesSnapshot) *ge
 		LogsEnabled: snapshot.LogsEnabled, ToolIoLogsEnabled: snapshot.ToolIoLogsEnabled, SessionCaptureEnabled: snapshot.SessionCaptureEnabled,
 		AuthzChallengeLoggingEnabled: snapshot.AuthzChallengeLoggingEnabled, SsoEnabled: snapshot.SsoEnabled, ScimEnabled: snapshot.ScimEnabled,
 		HooksBrowserLoginEnabled: snapshot.HooksBrowserLoginEnabled, HooksFailOpenEnabled: snapshot.HooksFailOpenEnabled,
-		CustomModelKeysEnabled: snapshot.CustomModelKeysEnabled, SkillsEnabled: snapshot.SkillsEnabled, SkillCaptureMetadataOnly: snapshot.SkillCaptureMetadataOnly,
+		CustomModelKeysEnabled: false, SkillsEnabled: snapshot.SkillsEnabled, SkillCaptureMetadataOnly: snapshot.SkillCaptureMetadataOnly,
 		AiPlatformPushIntegrationsEnabled: snapshot.AiPlatformPushIntegrationsEnabled, PlatformMcpEnabled: snapshot.PlatformMcpEnabled,
-		CustomerManagedEncryptionKeysEnabled: snapshot.CustomerManagedEncryptionKeysEnabled, RemoteSessionAutoRefreshEnabled: snapshot.RemoteSessionAutoRefreshEnabled,
-		RemoteSessionAutoRefreshEnforcedEnabled: snapshot.RemoteSessionAutoRefreshEnforcedEnabled,
-		NetworkIngressEnabled:                   snapshot.NetworkIngressEnabled, SessionPortabilityEnabled: snapshot.SessionPortabilityEnabled,
+		CustomerManagedEncryptionKeysEnabled: snapshot.CustomerManagedEncryptionKeysEnabled,
+		RemoteSessionAutoRefreshEnabled:      false, RemoteSessionAutoRefreshEnforcedEnabled: true,
+		NetworkIngressEnabled: snapshot.NetworkIngressEnabled, SessionPortabilityEnabled: snapshot.SessionPortabilityEnabled,
 		SignalsIntelligenceEnabled: snapshot.SignalsIntelligenceEnabled, OrganizationGatewayDisabled: snapshot.OrganizationGatewayDisabled,
 		CodeModeEnabled: snapshot.CodeModeEnabled, DeviceAgent: snapshot.DeviceAgent,
 		// Deployment-wide settings, not part of an organization's features.
@@ -416,12 +431,7 @@ func (s *Service) SetOrganizationFeature(ctx context.Context, payload *gen.SetOr
 	mutator := productfeatures.NewMutator(s.productFeatures, s.audit)
 	feature := productfeatures.Feature(payload.FeatureName)
 	mutationActor := productfeatures.MutationActor{Principal: actor, DisplayName: displayName, Slug: nil}
-	if feature == productfeatures.FeatureRemoteSessionAutoRefresh {
-		err = mutator.SetRemoteSessionAutoRefreshEnabled(ctx, organizationID, payload.Enabled, mutationActor)
-	} else {
-		err = mutator.SetFeature(ctx, organizationID, feature, payload.Enabled, mutationActor)
-	}
-	if err != nil {
+	if err := mutator.SetFeature(ctx, organizationID, feature, payload.Enabled, mutationActor); err != nil {
 		return nil, fmt.Errorf("set organization feature: %w", err)
 	}
 	return productFeaturesResult(s.productFeatures.Snapshot(ctx, organizationID)), nil
@@ -539,6 +549,9 @@ func Attach(mux goahttp.Muxer, service *Service) {
 	server.ListMemoryEvalRuns = service.preauthorizeAdmin(server.ListMemoryEvalRuns)
 	server.GetMemoryEvalRun = service.preauthorizeAdmin(server.GetMemoryEvalRun)
 	server.StartMemoryEvalRun = service.strictAdminJSON(server.StartMemoryEvalRun, func() any { return new(adminserver.StartMemoryEvalRunRequestBody) })
+	server.ListPluginRepositoryMigrations = service.preauthorizeAdmin(server.ListPluginRepositoryMigrations)
+	server.ApplyPluginRepositoryMigrations = service.strictAdminJSON(server.ApplyPluginRepositoryMigrations, func() any { return new(adminserver.ApplyPluginRepositoryMigrationsRequestBody) })
+	server.ReprovisionPluginRepository = service.strictAdminJSON(server.ReprovisionPluginRepository, func() any { return new(adminserver.ReprovisionPluginRepositoryRequestBody) })
 	server.GetHooksRollout = service.preauthorizeAdmin(server.GetHooksRollout)
 	server.GetHooksReleaseProgress = service.preauthorizeAdmin(server.GetHooksReleaseProgress)
 	server.GetOrganizationHooksRollout = service.preauthorizeAdmin(server.GetOrganizationHooksRollout)
@@ -574,6 +587,9 @@ func Attach(mux goahttp.Muxer, service *Service) {
 	server.CreateRegistryEntry = service.strictAdminJSONLimit(server.CreateRegistryEntry, func() any { return new(adminserver.CreateRegistryEntryRequestBody) }, 16<<20)
 	server.SaveRegistryEntry = service.strictAdminJSONLimit(server.SaveRegistryEntry, func() any { return new(adminserver.SaveRegistryEntryRequestBody) }, 16<<20)
 	server.SetRegistryEntryPublished = service.strictAdminJSON(server.SetRegistryEntryPublished, func() any { return new(adminserver.SetRegistryEntryPublishedRequestBody) })
+	server.ListCIMDClientCandidates = service.preauthorizeAdmin(server.ListCIMDClientCandidates)
+	server.GetCIMDClientCandidate = service.preauthorizeAdmin(server.GetCIMDClientCandidate)
+	server.DecideCIMDClientCandidate = service.strictAdminJSON(server.DecideCIMDClientCandidate, func() any { return new(adminserver.DecideCIMDClientCandidateRequestBody) })
 	server.GetSupportMatrix = service.preauthorizeAdmin(server.GetSupportMatrix)
 	server.UpdateSupportMatrix = service.strictAdminJSON(server.UpdateSupportMatrix, func() any { return new(adminserver.UpdateSupportMatrixRequestBody) })
 	server.SetMcpServerScopePin = service.strictAdminJSON(server.SetMcpServerScopePin, func() any { return new(adminserver.SetMcpServerScopePinRequestBody) })
@@ -602,6 +618,8 @@ func Attach(mux goahttp.Muxer, service *Service) {
 	server.GetSecretBackfills = service.preauthorizeAdmin(server.GetSecretBackfills)
 	server.RunMarketplaceTokenBackfill = service.strictAdminJSON(server.RunMarketplaceTokenBackfill, func() any { return new(adminserver.RunMarketplaceTokenBackfillRequestBody) })
 	server.RunRunnerKeyOrganizationBackfill = service.strictAdminJSON(server.RunRunnerKeyOrganizationBackfill, func() any { return new(adminserver.RunRunnerKeyOrganizationBackfillRequestBody) })
+	server.GetRiskResultsPlaintextCleanup = service.preauthorizeAdmin(server.GetRiskResultsPlaintextCleanup)
+	server.RunRiskResultsPlaintextCleanup = service.strictAdminJSON(server.RunRiskResultsPlaintextCleanup, func() any { return new(adminserver.RunRiskResultsPlaintextCleanupRequestBody) })
 	server.GetOrganizationEncryption = service.preauthorizeAdmin(server.GetOrganizationEncryption)
 	server.ListOrganizationEncryptionTransitions = service.preauthorizeAdmin(server.ListOrganizationEncryptionTransitions)
 	server.EnrollOrganizationEncryption = service.strictAdminJSON(server.EnrollOrganizationEncryption, func() any { return new(adminserver.EnrollOrganizationEncryptionRequestBody) })

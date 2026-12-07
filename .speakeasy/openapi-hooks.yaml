@@ -8,22 +8,22 @@ servers:
 paths:
   /rpc/hooks.ingest:
     post:
-      description: Feature-first unified endpoint for hook events from supported coding assistants.
+      description: Feature-first unified endpoint for hook events from supported coding assistants. Callers must send either a `Gram-Key` API key or a device-agent `Bearer` token in `Authorization`. A request with neither gets 401 before its payload is read. `Gram-Project` is required with a device-agent token, and with an API key unless the organization has exactly one project.
       operationId: ingestHookEvent
       parameters:
         - allowEmptyValue: true
-          description: Optional API key for plugin-driven attribution.
+          description: API key. Required unless a device-agent token is sent.
           in: header
           name: Gram-Key
           schema:
-            description: Optional API key for plugin-driven attribution.
+            description: API key. Required unless a device-agent token is sent.
             type: string
         - allowEmptyValue: true
-          description: Optional project slug for plugin-driven attribution.
+          description: Project slug. Required with a device-agent token, and with an API key unless the organization has exactly one project.
           in: header
           name: Gram-Project
           schema:
-            description: Optional project slug for plugin-driven attribution.
+            description: Project slug. Required with a device-agent token, and with an API key unless the organization has exactly one project.
             type: string
         - allowEmptyValue: true
           description: Optional per-invocation token reused across retries so the server stores a redelivered event exactly once.
@@ -937,6 +937,8 @@ tags:
     description: Manages deployments of tools from upstream sources.
   - name: deviceIntegrations
     description: 'Manage organization-level device integrations: MDM inventory sources and compliance evidence sinks.'
+  - name: deviceProfiles
+    description: 'Manage device config profiles: what each harness gets on managed devices, and the ordered rules that assign profiles to audiences.'
   - name: domains
     description: Manage custom domains for gram.
   - name: environments
@@ -959,8 +961,6 @@ tags:
     description: Resolves the identifiers Speakeasy records activity under into a single identity.
   - name: identityProviderConnections
     description: 'Manage the organization''s Okta connection: provision the private_key_jwt credential, submit the Okta client ID, verify granted scopes, and revoke.'
-  - name: integrations
-    description: Explore third-party tools in Speakeasy.
   - name: intentPolicies
     description: Staff-only retroactive analysis of recorded tool calls against the intent-based guardrail. Read-only apart from storing uploaded transcripts; nothing is enforced.
   - name: internalSessionIssuers
@@ -974,7 +974,7 @@ tags:
   - name: mcpApproval
     description: Dashboard API for reviewing and deciding MCP server approval requests.
   - name: mcpConnectionHealth
-    description: Read MCP connection attempts, sign-in activity and sessions for one MCP authentication provider in a project.
+    description: Read MCP connection attempts, sign-in activity, sessions and suspected problems for one MCP sign-in in a project, and a project's suspected problems across its MCP sign-ins.
   - name: mcpEndpoints
     description: Managing MCP endpoints, the url-friendly slug identifiers that address MCP servers and meta MCP servers.
   - name: mcpFeedback
@@ -987,8 +987,6 @@ tags:
     description: Managing MCP servers, which configure authentication, environment, and backend selection for an MCP server.
   - name: metaMcp
     description: 'Managing meta MCP servers: aggregate servers that front an explicitly managed set of MCP servers through a single endpoint.'
-  - name: modelKeys
-    description: Manage customer-supplied model provider API keys, scoped per project and responsibility slot.
   - name: networkIngress
     description: Manage an organization's private network ingress desired state.
   - name: oktaResourceConnections
@@ -1001,8 +999,6 @@ tags:
     description: 'Manage the key encryption key that protects an organization''s data: Speakeasy-managed by default, or a customer-managed GCP KMS key.'
   - name: otel
     description: Receives OpenTelemetry signals from LLM providers and harnesses.
-  - name: packages
-    description: Manages packages in Speakeasy.
   - name: adminAssets
     description: Platform-admin management of platform-tier assets — files shared across every organization (project_id NULL, organization_id NULL). Speakeasy-staff only; every method requires the platform-admin flag.
   - name: adminChatAnalysis

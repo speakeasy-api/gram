@@ -185,6 +185,13 @@ func (h *Interactions) handleClick(ctx context.Context, payload clickPayload, ac
 	target := Target{OrganizationID: message.OrganizationID, RequestID: message.AccessRequestID}
 	logger := h.logger.With(attr.SlogOrganizationID(message.OrganizationID), attr.SlogUserID(message.RecipientUserID))
 
+	// A request that has left pending is shown as it stands, whatever the
+	// menu says, so a stale card never keeps its details or buttons.
+	current, err := h.cards.request(ctx, target)
+	if err == nil && access.EffectiveAccessRequestStatus(current.AccessRequest, h.now()) != access.AccessRequestStatusPending {
+		return h.replaceWithCurrent(ctx, logger, target, message.RecipientUserID)
+	}
+
 	approve := actionID == actionAllow
 	deadline := time.Time{}
 	switch {
@@ -215,7 +222,7 @@ func (h *Interactions) handleClick(ctx context.Context, payload clickPayload, ac
 	case errors.Is(err, access.ErrAccessRequestNotFound):
 		return slackdm.Ephemeral("This access request no longer exists.")
 	case errors.Is(err, access.ErrAccessRequestNotPending):
-		return h.replaceWithCurrent(ctx, logger, target)
+		return h.replaceWithCurrent(ctx, logger, target, message.RecipientUserID)
 	case errors.As(err, &shareable) && shareable.Code != oops.CodeUnexpected:
 		// A refusal the temporary grant rules give, such as access the
 		// requester already holds: tell the clicker why.
@@ -224,22 +231,26 @@ func (h *Interactions) handleClick(ctx context.Context, payload clickPayload, ac
 		logger.ErrorContext(ctx, "decide access request from Slack", attr.SlogError(err))
 		return slackdm.Ephemeral("Something went wrong. Try again, or decide in Speakeasy.")
 	}
-	return h.replaceWithCurrent(ctx, logger, target)
+	return h.replaceWithCurrent(ctx, logger, target, message.RecipientUserID)
 }
 
-// replaceWithCurrent shows the request as it stands now.
-func (h *Interactions) replaceWithCurrent(ctx context.Context, logger *slog.Logger, target Target) slackdm.ResponseMessage {
+// replaceWithCurrent shows the request as it stands, or a closed card when
+// the clicker is not an active administrator. It is only called for a
+// request that has left pending, so when the request or its outcome cannot be
+// read it replaces the card with the closed card, which names nothing and
+// has no buttons.
+func (h *Interactions) replaceWithCurrent(ctx context.Context, logger *slog.Logger, target Target, viewerUserID string) slackdm.ResponseMessage {
 	row, err := h.cards.request(ctx, target)
 	if err != nil {
 		logger.ErrorContext(ctx, "reload access request after a Slack click", attr.SlogError(err))
-		return slackdm.Ephemeral("This request was already decided or has expired.")
+		return slackdm.Replace(closedCard())
 	}
-	content, err := h.cards.input(ctx, row)
+	card, err := h.cards.finishedCard(ctx, row, viewerUserID)
 	if err != nil {
 		logger.ErrorContext(ctx, "build decided access request card", attr.SlogError(err))
-		return slackdm.Ephemeral("Your decision was recorded.")
+		return slackdm.Replace(closedCard())
 	}
-	return slackdm.Replace(decidedCard(content))
+	return slackdm.Replace(card)
 }
 
 // memberEmail names a decider in the audit log the way dashboard decisions

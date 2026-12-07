@@ -1,4 +1,5 @@
 import { MCP_SERVER_KIND_LABEL } from "@/components/mcp/mcp-server-kind";
+import { memberAddressIssue } from "@/pages/plugins/address-issue";
 import { SimpleTooltip } from "@/components/ui/Tooltip";
 import {
   pluginServerRef,
@@ -136,16 +137,21 @@ export function useMcpServerDetailChrome(): McpDetailChrome | null {
     { enabled: idOrSlug !== "", throwOnError: isNotNotFound },
   );
   const mcpServerId = mcpServer?.id ?? "";
-  const { data: endpointsResult, isLoading: isLoadingEndpoints } =
-    useMcpEndpoints({ mcpServerId }, undefined, {
-      enabled: mcpServerId !== "",
-    });
+  const {
+    data: endpointsResult,
+    isLoading: isLoadingEndpoints,
+    isError: endpointsFailed,
+  } = useMcpEndpoints({ mcpServerId }, undefined, {
+    enabled: mcpServerId !== "",
+  });
   const endpoints = endpointsResult?.mcpEndpoints ?? [];
   const {
     mcpUrl,
     installPageUrl,
     loading: isResolvingUrl,
-  } = useResolvedMcpServerUrl(endpoints, isLoadingEndpoints);
+  } = useResolvedMcpServerUrl(endpoints, isLoadingEndpoints, {
+    isPublic: mcpServer?.visibility === "public",
+  });
   // A custom-domain endpoint has no URL until its domain resolves; until
   // then the server isn't missing one, it is still being checked.
   const hasCustomDomainEndpoint = endpoints.some(
@@ -265,7 +271,15 @@ export function useMcpServerDetailChrome(): McpDetailChrome | null {
     publishStatus.repoName &&
     publishStatus.hasCollaborators !== false
   );
-  const isTrulyIncluded = isPluginMember && marketplaceReady;
+  // A member server with no usable address can't be published.
+  const pluginAddressIssue = pluginRef
+    ? memberAddressIssue(
+        memberPlugins.flatMap((plugin) => plugin.servers ?? []),
+        (s) => serverMatchesRef(s, pluginRef),
+      )
+    : undefined;
+  const isTrulyIncluded =
+    isPluginMember && marketplaceReady && !pluginAddressIssue;
   // Settings carries the warning the toolset page put on Authentication.
   const missingRequiredEnvVars = useMissingRequiredEnvVars(
     canonicalToolset,
@@ -377,6 +391,7 @@ export function useMcpServerDetailChrome(): McpDetailChrome | null {
             isResolvingUrl ||
             (publicRoutesEnabled && resolvingCustomDomain) ||
             (canReadPrivateUrls && isLoadingPrivateUrls),
+          endpointsFailed,
           serverUrlReady,
           reachability,
           settingsHref,
@@ -427,13 +442,15 @@ export function useMcpServerDetailChrome(): McpDetailChrome | null {
               {
                 key: "plugin",
                 label: "Included in a plugin",
-                description: isTrulyIncluded
-                  ? `Published to ${memberPlugins.length} plugin${memberPlugins.length > 1 ? "s" : ""}.`
-                  : isPluginMember && publishStatusFailed
-                    ? "Couldn't check whether the marketplace is published."
-                    : isPluginMember
-                      ? "Marketplace needs publishing before this plugin is installable."
-                      : "Add this server to a plugin so your team can install it.",
+                description: pluginAddressIssue
+                  ? pluginAddressIssue
+                  : isTrulyIncluded
+                    ? `Published to ${memberPlugins.length} plugin${memberPlugins.length > 1 ? "s" : ""}.`
+                    : isPluginMember && publishStatusFailed
+                      ? "Couldn't check whether the marketplace is published."
+                      : isPluginMember
+                        ? "Marketplace needs publishing before this plugin is installable."
+                        : "Add this server to a plugin so your team can install it.",
                 ready: isTrulyIncluded,
                 // Distribution is a later choice, not part of making the
                 // server work, so it never counts as a step left.
@@ -677,6 +694,7 @@ function serverUrlCheck({
   canReadPrivateUrls,
   privateUrlAssessable,
   loadingUrl,
+  endpointsFailed,
   serverUrlReady,
   reachability,
   settingsHref,
@@ -688,6 +706,7 @@ function serverUrlCheck({
   canReadPrivateUrls: boolean;
   privateUrlAssessable: boolean;
   loadingUrl: boolean;
+  endpointsFailed: boolean;
   serverUrlReady: boolean;
   reachability: McpServerReachability;
   settingsHref: string;
@@ -717,6 +736,14 @@ function serverUrlCheck({
         description: "Checking this server's URL.",
         ready: null,
         pending: true,
+      };
+    }
+    // A refused address list looks empty; it must not read as a missing URL.
+    if (endpointsFailed) {
+      return {
+        description:
+          "This server's addresses could not be loaded. You may not have access to view them.",
+        ready: null,
       };
     }
     if (privateOnly && !privateUrlAssessable) {

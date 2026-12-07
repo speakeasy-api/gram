@@ -52,6 +52,11 @@ func NewService(logger *slog.Logger, sender loops.Client, ids TemplateIDs, enabl
 	}
 }
 
+// Enabled reports whether this service dispatches emails to its provider.
+func (s *Service) Enabled() bool {
+	return s != nil && s.enabled
+}
+
 // Send dispatches a transactional email rendered from the supplied template.
 // The template carries strongly typed variables and a stable key resolved
 // by the selected provider.

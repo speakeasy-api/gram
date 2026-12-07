@@ -86,6 +86,7 @@ export function ServerUrlSection({
   backend,
   endpoints,
   isLoadingEndpoints,
+  endpointsFailed = false,
   /** What the addresses point at, for copy that reads naturally. */
   subject = "server",
   mcpServer,
@@ -93,6 +94,8 @@ export function ServerUrlSection({
   backend: EndpointBackendRef;
   endpoints: McpEndpoint[];
   isLoadingEndpoints: boolean;
+  /** The address list was refused or failed, so its absence says nothing. */
+  endpointsFailed?: boolean;
   subject?: "server" | "gateway";
   mcpServer?: McpServer | MetaMcpServer;
 }): JSX.Element {
@@ -281,6 +284,10 @@ export function ServerUrlSection({
           {isLoadingEndpoints ? (
             <Text muted small>
               Loading…
+            </Text>
+          ) : endpointsFailed ? (
+            <Text muted small>
+              {`This ${subject}'s addresses could not be loaded. You may not have access to view them.`}
             </Text>
           ) : (
             <FieldGroup className="gap-6">

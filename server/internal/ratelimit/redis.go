@@ -39,3 +39,20 @@ func (s *redisStore) take(ctx context.Context, key string, r Rate, n int) (Resul
 		RetryAfter: res.RetryAfter,
 	}, nil
 }
+
+func (s *redisStore) peek(ctx context.Context, key string, r Rate) (Result, error) {
+	res, err := s.limiter.AllowN(ctx, key, redis_rate.Limit{
+		Rate:   r.Tokens,
+		Burst:  r.Burst,
+		Period: r.Interval,
+	}, 0)
+	if err != nil {
+		return Result{Allowed: false, Remaining: 0, RetryAfter: 0}, fmt.Errorf("redis rate limit peek: %w", err)
+	}
+
+	return Result{
+		Allowed:    res.Remaining > 0,
+		Remaining:  res.Remaining,
+		RetryAfter: res.RetryAfter,
+	}, nil
+}

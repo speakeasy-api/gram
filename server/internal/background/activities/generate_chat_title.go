@@ -209,7 +209,6 @@ func (g *GenerateChatTitle) generateTitle(ctx context.Context, orgID, projectID 
 		Stream:                    false,
 		UsageSource:               billing.ModelUsageSourceGram,
 		KeyType:                   openrouter.KeyTypeInternal,
-		KeySlot:                   "",
 		UserID:                    "",
 		ExternalUserID:            "",
 		UserEmail:                 "",

@@ -60,7 +60,7 @@ func newIdentityFixture(t *testing.T) identityFixture {
 	ctx := t.Context()
 	db, err := triggerInfra.CloneTestDatabase(t, "trigger_identity")
 	require.NoError(t, err)
-	_, err = orgrepo.New(db).UpsertOrganizationMetadata(ctx, orgrepo.UpsertOrganizationMetadataParams{ID: "org-trigger-test", Name: "Trigger tests", Slug: "trigger-tests", WorkosID: pgtype.Text{}, Whitelisted: pgtype.Bool{}, CreationSource: pgtype.Text{}})
+	_, err = orgrepo.New(db).UpsertOrganizationMetadata(ctx, orgrepo.UpsertOrganizationMetadataParams{ID: "org-trigger-test", Name: "Trigger tests", Slug: "trigger-tests", WorkosID: pgtype.Text{}, Whitelisted: pgtype.Bool{Bool: true, Valid: true}, CreationSource: pgtype.Text{}})
 	require.NoError(t, err)
 	project, err := projectsrepo.New(db).CreateProject(ctx, projectsrepo.CreateProjectParams{Name: "Identity tests", Slug: "identity-tests", OrganizationID: "org-trigger-test"})
 	require.NoError(t, err)

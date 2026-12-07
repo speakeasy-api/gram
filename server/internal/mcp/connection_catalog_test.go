@@ -27,7 +27,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/customdomains"
 	customdomainsrepo "github.com/speakeasy-api/gram/server/internal/customdomains/repo"
-	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/mcp"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpversions"
 	"github.com/speakeasy-api/gram/server/internal/mcp/metamcp"
@@ -1169,8 +1168,6 @@ func TestGatewayConsentLockdownPreventsCaptureAndApproval(t *testing.T) {
 		require.ErrorAs(t, err, &refused)
 		return refused
 	}
-	require.Equal(t, oops.CodeBadRequest, postAction("switch_account").Code, "off, the switch is an unknown action")
-	ti.features.SetFlag(feature.FlagMCPConsentAccountSwitch, auth.ActiveOrganizationID, true)
 	for _, action := range []string{"identity_chaining_check", "validate", "switch_account"} {
 		require.Equal(t, oops.CodeForbidden, postAction(action).Code, action)
 	}

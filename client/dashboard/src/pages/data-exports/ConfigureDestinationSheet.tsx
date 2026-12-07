@@ -35,11 +35,14 @@ export type ConfigureDestinationValues = {
 
 function destinationValuesAreValid(
   values: ConfigureDestinationValues,
+  originalEndpointUrl: string,
 ): boolean {
+  const allowPreserved =
+    values.endpointUrl.trim() === originalEndpointUrl.trim();
   return (
     values.destinationName.trim() !== "" &&
     isValidDataExportEndpointURL(values.endpointUrl.trim()) &&
-    hasValidWriteOnlyHeaders(values.headers)
+    hasValidWriteOnlyHeaders(values.headers, { allowPreserved })
   );
 }
 
@@ -61,7 +64,21 @@ export function ConfigureDestinationSheet({
       includeSensitiveData: destination.sensitiveData === "include",
       headers: destination.otel.headers.map(editableHeaderFromServer),
     } satisfies ConfigureDestinationValues,
-    onSubmit: async ({ value }) => onSave(value),
+    onSubmit: async ({ value }) => {
+      const endpointChanged =
+        value.endpointUrl.trim() !== destination.otel.endpointUrl.trim();
+      if (!endpointChanged) {
+        return onSave(value);
+      }
+      return onSave({
+        ...value,
+        headers: value.headers.map((header) => ({
+          ...header,
+          storedName: null,
+          hasStoredValue: false,
+        })),
+      });
+    },
   });
 
   return (
@@ -131,68 +148,89 @@ export function ConfigureDestinationSheet({
               </Text>
             </div>
 
-            <form.Field name="headers" mode="array">
-              {(headersField) => (
-                <div className="space-y-3 border-t py-5">
-                  <div className="flex items-center justify-between gap-3">
-                    <Label>Headers</Label>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      onClick={() =>
-                        headersField.pushValue(blankWriteOnlyHeader())
-                      }
-                    >
-                      <Button.LeftIcon>
-                        <Plus className="size-3.5" />
-                      </Button.LeftIcon>
-                      Add header
-                    </Button>
-                  </div>
-                  {headersField.state.value.length === 0 ? (
-                    <Text muted className="text-sm">
-                      No custom headers.
-                    </Text>
-                  ) : (
-                    <Stack gap={2}>
-                      {headersField.state.value.map((header, index) => (
-                        <form.Field
-                          key={header.rowID}
-                          name={`headers[${index}].name` as const}
-                        >
-                          {(nameField) => (
-                            <form.Field
-                              name={`headers[${index}].value` as const}
-                            >
-                              {(valueField) => (
-                                <WriteOnlyHeaderRow
-                                  name={nameField.state.value}
-                                  value={valueField.state.value}
-                                  hasStoredValue={header.hasStoredValue}
-                                  nameInputName={nameField.name}
-                                  valueInputName={valueField.name}
-                                  nameInputLabel={`Header ${index + 1} name`}
-                                  valueInputLabel={`Header ${index + 1} value`}
-                                  disabled={saving}
-                                  onNameChange={nameField.handleChange}
-                                  onNameBlur={nameField.handleBlur}
-                                  onValueChange={valueField.handleChange}
-                                  onValueBlur={valueField.handleBlur}
-                                  onRemove={() =>
-                                    headersField.removeValue(index)
-                                  }
-                                />
-                              )}
-                            </form.Field>
-                          )}
-                        </form.Field>
-                      ))}
-                    </Stack>
-                  )}
-                </div>
-              )}
-            </form.Field>
+            <form.Subscribe selector={(state) => state.values.endpointUrl}>
+              {(endpointUrl) => {
+                const endpointChanged =
+                  endpointUrl.trim() !== destination.otel.endpointUrl.trim();
+                return (
+                  <form.Field name="headers" mode="array">
+                    {(headersField) => (
+                      <div className="space-y-3 border-t py-5">
+                        <div className="flex items-center justify-between gap-3">
+                          <Label>Headers</Label>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={() =>
+                              headersField.pushValue(blankWriteOnlyHeader())
+                            }
+                          >
+                            <Button.LeftIcon>
+                              <Plus className="size-3.5" />
+                            </Button.LeftIcon>
+                            Add header
+                          </Button>
+                        </div>
+                        {endpointChanged &&
+                        headersField.state.value.some(
+                          (header) => header.storedName !== null,
+                        ) ? (
+                          <Text muted className="text-xs leading-relaxed">
+                            Re-enter header values when changing the endpoint
+                            URL.
+                          </Text>
+                        ) : null}
+                        {headersField.state.value.length === 0 ? (
+                          <Text muted className="text-sm">
+                            No custom headers.
+                          </Text>
+                        ) : (
+                          <Stack gap={2}>
+                            {headersField.state.value.map((header, index) => (
+                              <form.Field
+                                key={header.rowID}
+                                name={`headers[${index}].name` as const}
+                              >
+                                {(nameField) => (
+                                  <form.Field
+                                    name={`headers[${index}].value` as const}
+                                  >
+                                    {(valueField) => (
+                                      <WriteOnlyHeaderRow
+                                        name={nameField.state.value}
+                                        value={valueField.state.value}
+                                        hasStoredValue={
+                                          endpointChanged
+                                            ? false
+                                            : header.hasStoredValue
+                                        }
+                                        nameInputName={nameField.name}
+                                        valueInputName={valueField.name}
+                                        nameInputLabel={`Header ${index + 1} name`}
+                                        valueInputLabel={`Header ${index + 1} value`}
+                                        disabled={saving}
+                                        onNameChange={nameField.handleChange}
+                                        onNameBlur={nameField.handleBlur}
+                                        onValueChange={valueField.handleChange}
+                                        onValueBlur={valueField.handleBlur}
+                                        onRemove={() =>
+                                          headersField.removeValue(index)
+                                        }
+                                      />
+                                    )}
+                                  </form.Field>
+                                )}
+                              </form.Field>
+                            ))}
+                          </Stack>
+                        )}
+                      </div>
+                    )}
+                  </form.Field>
+                );
+              }}
+            </form.Subscribe>
 
             <form.Field name="includeSensitiveData">
               {(field) => (
@@ -243,7 +281,10 @@ export function ConfigureDestinationSheet({
                     disabled={
                       saving ||
                       isSubmitting ||
-                      !destinationValuesAreValid(values)
+                      !destinationValuesAreValid(
+                        values,
+                        destination.otel.endpointUrl,
+                      )
                     }
                   >
                     {saving ? "Saving" : "Save destination"}

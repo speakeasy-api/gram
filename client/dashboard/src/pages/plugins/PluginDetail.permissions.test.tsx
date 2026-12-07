@@ -36,6 +36,10 @@ vi.mock("@/hooks/usePluginWriteAccess", () => ({
 }));
 const features = vi.hoisted(() => vi.fn(() => ({})));
 const publish = vi.hoisted(() => vi.fn());
+const publishFailure = vi.hoisted(() => ({ error: undefined as unknown }));
+const REFUSAL =
+  'Plugin packages can\'t include server "Bad API" in plugin "Example plugin": it has no public address.';
+
 const update = vi.hoisted(() => vi.fn());
 // Runs after each update mutate with the hook's options, so a test can play the
 // server's answer back through onSuccess or onError.
@@ -159,7 +163,15 @@ vi.mock("@gram/client/react-query/publishStatus", () => ({
   usePublishStatus: () => ({ data: { connected: true, configured: true } }),
 }));
 vi.mock("@gram/client/react-query/publishPlugins", () => ({
-  usePublishPluginsMutation: () => ({ mutate: publish }),
+  usePublishPluginsMutation: (options?: {
+    onError?: (error: unknown) => void;
+  }) => ({
+    mutate: (variables: unknown) => {
+      publish(variables);
+      if (publishFailure.error !== undefined)
+        options?.onError?.(publishFailure.error);
+    },
+  }),
 }));
 vi.mock("@gram/client/react-query/updatePlugin", () => ({
   useUpdatePluginMutation: (options: {
@@ -266,6 +278,7 @@ beforeEach(() => {
   serverData.mcpEndpoints = undefined;
   vi.clearAllMocks();
   adminQuery.mockClear();
+  publishFailure.error = undefined;
 });
 
 vi.mock("@gram/client/react-query/plugins", () => ({
@@ -605,9 +618,16 @@ describe("plugin detail permission boundary", () => {
       state.pluginWrite = true;
       renderAdmin(section);
       if (section === "overview" || section === "servers") {
-        expect(screen.getByText("Overview")).toBeTruthy();
+        expect(
+          screen
+            .getByRole("link", { name: "Overview" })
+            .getAttribute("aria-current"),
+        ).toBe("page");
         expect(screen.getByText("Example server")).toBeTruthy();
       }
+      // Writers get Settings; Assignments stays with org admins.
+      expect(screen.getByRole("link", { name: "Settings" })).toBeTruthy();
+      expect(screen.queryByRole("link", { name: "Assignments" })).toBeNull();
       expect(adminQuery).toHaveBeenCalled();
       expect(features).not.toHaveBeenCalled();
       expect(screen.queryByText("Distribution-only skills")).toBeNull();
@@ -622,6 +642,25 @@ describe("plugin detail permission boundary", () => {
     expect(publish).toHaveBeenCalled();
     for (const query of Object.values(assignments))
       expect(query).not.toHaveBeenCalled();
+  });
+  it.each([
+    [
+      "the server's refusal",
+      Object.assign(new Error(REFUSAL), { statusCode: 412 }),
+      REFUSAL,
+    ],
+    [
+      "the generic text without a message",
+      new TypeError(""),
+      "Failed to publish plugins to GitHub",
+    ],
+  ])("toasts %s once when Sync fails", (_name, error, expected) => {
+    state.pluginWrite = true;
+    publishFailure.error = error;
+    renderAdmin("overview");
+    fireEvent.click(screen.getByRole("button", { name: "Sync" }));
+    expect(toastError).toHaveBeenCalledTimes(1);
+    expect(toastError).toHaveBeenCalledWith(expected);
   });
   it("does not offer MCP discovery to plugin-only writers", () => {
     state.pluginWrite = true;

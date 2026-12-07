@@ -14,6 +14,10 @@ export type RedeemResponseBody = {
    */
   accessToken: string;
   /**
+   * Organization ID the key was minted for.
+   */
+  organizationId?: string | undefined;
+  /**
    * Slug of the project the key is scoped to.
    */
   projectSlug: string;
@@ -30,12 +34,14 @@ export const RedeemResponseBody$inboundSchema: z.ZodMiniType<
 > = z.pipe(
   z.object({
     access_token: z.string(),
+    organization_id: z.optional(z.string()),
     project_slug: z.string(),
     user_email: z.string(),
   }),
   z.transform((v) => {
     return remap$(v, {
       "access_token": "accessToken",
+      "organization_id": "organizationId",
       "project_slug": "projectSlug",
       "user_email": "userEmail",
     });

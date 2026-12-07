@@ -582,6 +582,29 @@ func (q *Queries) ListProjectsByOrganizationPage(ctx context.Context, arg ListPr
 	return items, nil
 }
 
+const lockLiveProjectForWorkloadGrant = `-- name: LockLiveProjectForWorkloadGrant :one
+SELECT id
+FROM projects
+WHERE id = $1
+  AND organization_id = $2
+  AND deleted IS FALSE
+FOR SHARE
+`
+
+type LockLiveProjectForWorkloadGrantParams struct {
+	ProjectID      uuid.UUID
+	OrganizationID string
+}
+
+// FOR SHARE orders a device-agent token exchange against a concurrent project
+// delete: the exchange waits for it, then sees the project gone.
+func (q *Queries) LockLiveProjectForWorkloadGrant(ctx context.Context, arg LockLiveProjectForWorkloadGrantParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockLiveProjectForWorkloadGrant, arg.ProjectID, arg.OrganizationID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const lockOtherActiveProject = `-- name: LockOtherActiveProject :one
 SELECT id
 FROM projects
@@ -620,23 +643,6 @@ func (q *Queries) LockProjectForEMADeletion(ctx context.Context, arg LockProject
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
-}
-
-const setOrganizationWhitelist = `-- name: SetOrganizationWhitelist :exec
-UPDATE organization_metadata
-SET whitelisted = $1,
-    updated_at = clock_timestamp()
-WHERE id = $2
-`
-
-type SetOrganizationWhitelistParams struct {
-	Whitelisted    bool
-	OrganizationID string
-}
-
-func (q *Queries) SetOrganizationWhitelist(ctx context.Context, arg SetOrganizationWhitelistParams) error {
-	_, err := q.db.Exec(ctx, setOrganizationWhitelist, arg.Whitelisted, arg.OrganizationID)
-	return err
 }
 
 const updateProject = `-- name: UpdateProject :one

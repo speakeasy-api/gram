@@ -183,7 +183,7 @@ func connectGrantsFromForms(forms []*gen.ExtendAgentKeyGrantForm) ([]authz.Grant
 func withGrants(requested []runtimepolicy.DelegatedPolicyGrant, additions []authz.Grant) ([]authz.Grant, []authz.Grant) {
 	merged := make([]authz.Grant, 0, len(requested)+len(additions))
 	for _, grant := range requested {
-		merged = append(merged, authz.NewGrantWithSelector(grant.Scope, grant.Selector))
+		merged = append(merged, authz.CurrentGrant(authz.NewGrantWithSelector(grant.Scope, grant.Selector)))
 	}
 	var added []authz.Grant
 	for _, addition := range additions {

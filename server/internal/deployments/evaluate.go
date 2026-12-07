@@ -46,6 +46,9 @@ const (
 const codeSourceRemoved = "source_removed"
 
 func (s *Service) EvaluateOpenAPIv3(ctx context.Context, form *gen.EvaluateOpenAPIv3Payload) (*gen.OpenAPIv3Evaluation, error) {
+	ctx, cancel := context.WithTimeout(ctx, openapi.DefaultEvaluationTimeout)
+	defer cancel()
+
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
@@ -103,6 +106,9 @@ func (s *Service) EvaluateOpenAPIv3(ctx context.Context, form *gen.EvaluateOpenA
 }
 
 func (s *Service) GetDeploymentEvaluation(ctx context.Context, form *gen.GetDeploymentEvaluationPayload) (*gen.GetDeploymentEvaluationResult, error) {
+	ctx, cancel := context.WithTimeout(ctx, openapi.DefaultEvaluationTimeout)
+	defer cancel()
+
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
@@ -129,6 +135,14 @@ func (s *Service) GetDeploymentEvaluation(ctx context.Context, form *gen.GetDepl
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "error listing deployment openapi documents").LogError(ctx, s.logger)
 	}
+	if len(nextDocs) > openapi.MaxDocumentsPerDeployment {
+		return nil, oops.E(
+			oops.CodeInvalid,
+			openapi.ErrDocumentLimitExceeded,
+			"deployment exceeds the maximum of %d OpenAPI documents",
+			openapi.MaxDocumentsPerDeployment,
+		).LogWarn(ctx, s.logger)
+	}
 
 	var baseDeploymentID *string
 	var baseDocs []repo.DeploymentsOpenapiv3Asset
@@ -143,6 +157,14 @@ func (s *Service) GetDeploymentEvaluation(ctx context.Context, form *gen.GetDepl
 		baseDocs, err = s.repo.ListProjectDeploymentOpenAPIv3(ctx, repo.ListProjectDeploymentOpenAPIv3Params{DeploymentID: prevID, ProjectID: projectID})
 		if err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "error listing base deployment openapi documents").LogError(ctx, s.logger)
+		}
+		if len(baseDocs) > openapi.MaxDocumentsPerDeployment {
+			return nil, oops.E(
+				oops.CodeInvalid,
+				openapi.ErrDocumentLimitExceeded,
+				"baseline deployment exceeds the maximum of %d OpenAPI documents",
+				openapi.MaxDocumentsPerDeployment,
+			).LogWarn(ctx, s.logger)
 		}
 	}
 

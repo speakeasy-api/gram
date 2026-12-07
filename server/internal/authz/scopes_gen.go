@@ -16,8 +16,8 @@ const (
 	ScopeOrgAdmin Scope = "org:admin"
 	// ScopeOrgBlockedAdmin stores exceptions for organization admin access. Internal: granted, never checked directly.
 	ScopeOrgBlockedAdmin Scope = "org:blocked_admin"
-	// ScopeOrgDeviceAgentSync is "Sync device agent plugins": Let an agent's device agent sync the plugins assigned to it.
-	ScopeOrgDeviceAgentSync Scope = "org:device_agent_sync"
+	// ScopeOrgDemoAdminRead is "View organization admin data (demo)": View what an organization admin can view, such as costs and risk findings, without changing anything. Only the read-only demo organization holds it.
+	ScopeOrgDemoAdminRead Scope = "org:demo_admin_read"
 	// ScopeOrgHooksIngest is "Send hook events": Let an agent send AI-tool hook events and telemetry.
 	ScopeOrgHooksIngest Scope = "org:hooks_ingest"
 	// ScopeChatRead is "View agent sessions": Read and pin other members' agent session transcripts, and reveal secrets flagged in Risk Events. Everyone keeps their own sessions and those of agents they own or edit.
@@ -104,6 +104,10 @@ const (
 	ScopeAgentAuthorize Scope = "agent:authorize"
 	// ScopeAgentTransfer is "Transfer agent ownership": Hand an agent to another owner. The previous owner loses control of it.
 	ScopeAgentTransfer Scope = "agent:transfer"
+	// ScopeDeviceAgentAuthorize is "Sign members in on the device agent": Issue a member's device agent key from the organization's install key, given only the member's email.
+	ScopeDeviceAgentAuthorize Scope = "device_agent:authorize"
+	// ScopeDeviceAgentSync is "Use the device agent": Let a device agent sync its plugins and report back for the member or agent it runs as.
+	ScopeDeviceAgentSync Scope = "device_agent:sync"
 	// ScopeWorkloadRead is "View workload identities": View workload identity trust policy: issuers, admitted subjects, and assigned agents.
 	ScopeWorkloadRead Scope = "workload:read"
 	// ScopeWorkloadBlockedRead stores exceptions for workload read access. Internal: granted, never checked directly.

@@ -100,6 +100,7 @@ func (s *seeder) runPostgres(ctx context.Context) error {
 		{"deployment and connections", s.seedDeployment},
 		{"mcp servers", s.seedServers},
 		{"connection health", s.seedConnectionHealth},
+		{"plugin servers", s.seedPluginServers},
 		{"mcp server feedback", s.seedServerFeedback},
 		{"prompts and skills", s.seedSkills},
 		{"risk and chats", s.seedRiskAndChats},
@@ -108,6 +109,7 @@ func (s *seeder) runPostgres(ctx context.Context) error {
 		{"agent owner sessions", s.seedAgentOwnerSessions},
 		{"signal conversations", s.seedSignalConversations},
 		{"channels", s.seedChannels},
+		{"device profiles", s.seedDeviceProfiles},
 		{"fixture servers", s.seedFixtureServers},
 		{"postflight", s.postflight},
 	}

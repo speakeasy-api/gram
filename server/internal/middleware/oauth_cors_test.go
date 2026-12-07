@@ -52,6 +52,7 @@ func TestCORSMiddleware_SharedOAuthPublicEndpoints(t *testing.T) {
 					require.Empty(t, w.Header().Get("Access-Control-Allow-Credentials"))
 					require.Equal(t, tc.method, w.Header().Get("Access-Control-Allow-Methods"))
 					require.Equal(t, "Content-Type, Authorization", w.Header().Get("Access-Control-Allow-Headers"))
+					require.Contains(t, strings.Split(w.Header().Get("Access-Control-Expose-Headers"), ", "), "Retry-After", "a rate-limited client must be able to read when to retry")
 					require.Equal(t, "Accept-Encoding", w.Header().Get("Vary"))
 					if method == http.MethodOptions {
 						require.Equal(t, http.StatusNoContent, w.Code)

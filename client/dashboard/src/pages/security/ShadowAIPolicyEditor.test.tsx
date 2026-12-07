@@ -8,11 +8,14 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { MemoryRouter, useLocation } from "react-router";
 import { GramError } from "@gram/client/models/errors/gramerror.js";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/Tooltip";
+import * as authz from "@/lib/authz.gen";
+import { PolicyReadOnlyContext } from "./policy-read-only";
 import { accessLibrary, detection } from "./shadow-ai/access-fixtures";
 import { ShadowAIPolicyEditor } from "./ShadowAIPolicyEditor";
 
@@ -24,6 +27,7 @@ const mocks = vi.hoisted(() => ({
     | { onError?: (error: Error) => void }
     | undefined,
   step: null as string | null,
+  setStep: vi.fn(),
 }));
 
 vi.mock("sonner", () => ({
@@ -31,7 +35,15 @@ vi.mock("sonner", () => ({
 }));
 
 vi.mock("nuqs", () => ({
-  useQueryState: () => [mocks.step, vi.fn()],
+  useQueryState: () => [mocks.step, mocks.setStep],
+}));
+
+// The real gate reads grants and the access-request API; a marker is enough
+// to show which controls sit behind it.
+vi.mock("@/components/require-scope", () => ({
+  RequireScope: ({ children }: { children: ReactNode }) => (
+    <div data-testid="read-only-gate">{children}</div>
+  ),
 }));
 
 vi.mock("@/contexts/Sdk", () => ({
@@ -133,12 +145,16 @@ function LocationDisplay() {
 
 const currentPath = () => screen.getByTestId("location").textContent;
 
-function renderEditor(target: RiskPolicy | null) {
+function renderEditor(target: RiskPolicy | null, readOnly = false) {
   return render(
     <MemoryRouter>
       <QueryClientProvider client={new QueryClient()}>
         <TooltipProvider>
-          <ShadowAIPolicyEditor policy={target} />
+          <PolicyReadOnlyContext.Provider
+            value={readOnly ? authz.org("org-1").admin() : null}
+          >
+            <ShadowAIPolicyEditor policy={target} />
+          </PolicyReadOnlyContext.Provider>
         </TooltipProvider>
       </QueryClientProvider>
       <LocationDisplay />
@@ -347,5 +363,37 @@ describe("ShadowAIPolicyEditor", () => {
     ).toBeTruthy();
     expect(screen.getByText("1 inventory only")).toBeTruthy();
     expect(screen.getByText("MCP servers blocked until allowed")).toBeTruthy();
+  });
+
+  it("lets a read-only viewer step through the policy without editing it", () => {
+    renderEditor(policy(), true);
+
+    // happy-dom does not apply a disabled fieldset to its controls, so check
+    // the fieldset itself; browsers disable every control inside it.
+
+    expect(
+      within(cursorControl()).getByText("Deny").closest("fieldset")?.disabled,
+    ).toBe(true);
+    expect(screen.queryByTestId("read-only-gate")).not.toBeNull();
+    expect(
+      within(screen.getByTestId("read-only-gate")).getByRole("switch"),
+    ).toBeTruthy();
+
+    const continueButton = screen.getByRole("button", { name: "Continue" });
+    expect(continueButton.matches(":disabled")).toBe(false);
+    fireEvent.click(continueButton);
+    expect(mocks.setStep).toHaveBeenLastCalledWith("scope");
+
+    fireEvent.click(screen.getByRole("button", { name: /Review/ }));
+    expect(mocks.setStep).toHaveBeenLastCalledWith("review");
+  });
+
+  it("leaves the editor editable without a read-only check", () => {
+    renderEditor(policy());
+
+    expect(
+      within(cursorControl()).getByText("Deny").closest("fieldset")?.disabled,
+    ).toBe(false);
+    expect(screen.queryByTestId("read-only-gate")).toBeNull();
   });
 });

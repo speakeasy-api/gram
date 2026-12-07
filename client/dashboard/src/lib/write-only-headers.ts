@@ -63,7 +63,9 @@ function hasInvalidHTTPHeaderValue(value: string): boolean {
 
 export function hasValidWriteOnlyHeaders(
   headers: EditableWriteOnlyHeader[],
+  options: { allowPreserved?: boolean } = {},
 ): boolean {
+  const allowPreserved = options.allowPreserved ?? true;
   const names = new Set<string>();
   return headers.every((header) => {
     const name = header.name.trim();
@@ -73,7 +75,7 @@ export function hasValidWriteOnlyHeaders(
     }
     names.add(foldedName);
 
-    if (preservesStoredHeaderValue(header)) return true;
+    if (allowPreserved && preservesStoredHeaderValue(header)) return true;
     return header.value !== "" && !hasInvalidHTTPHeaderValue(header.value);
   });
 }

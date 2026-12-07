@@ -17,7 +17,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/customdomains"
-	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/mcp"
 	"github.com/speakeasy-api/gram/server/internal/requestorigin"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
@@ -28,23 +27,12 @@ import (
 
 func TestAuthorize_CustomDomainPrivateChallengeUsesGramIDPCallback(t *testing.T) {
 	t.Parallel()
-	for _, switchOn := range []bool{false, true} {
-		t.Run(map[bool]string{false: "account switch off", true: "account switch on"}[switchOn], func(t *testing.T) {
-			t.Parallel()
-			authorizeCustomDomainPrivateChallenge(t, switchOn)
-		})
-	}
-}
-
-func authorizeCustomDomainPrivateChallenge(t *testing.T, switchOn bool) {
-	t.Helper()
 
 	ctx, ti, _ := newTestMCPServiceWithDevIDP(t)
 
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	require.True(t, ok)
 	require.NotNil(t, authCtx.ProjectID)
-	ti.features.SetFlag(feature.FlagMCPConsentAccountSwitch, authCtx.ActiveOrganizationID, switchOn)
 
 	slug := "auth-callback-cd-" + uuid.New().String()[:8]
 	toolset, issuer := createPrivateIssuerGatedToolset(t, ctx, ti, authCtx, slug)
@@ -107,14 +95,9 @@ func authorizeCustomDomainPrivateChallenge(t *testing.T, switchOn bool) {
 		MCPResourceID:       toolset.ID,
 	}, stored.AgentAuthorizationTarget)
 
-	if !switchOn {
-		require.Empty(t, w.Result().Cookies(), "as before the switch: no browser binding on this path")
-		require.Empty(t, stored.ConsentBrowserHash)
-		return
-	}
 	cookies := w.Result().Cookies()
 	require.Len(t, cookies, 1, "the starting browser is bound on the consent page's host")
-	require.Equal(t, "__Host-speakeasy_consent_"+stored.FlowID, cookies[0].Name)
+	require.Equal(t, "__Host-gram-federation-"+stored.ID, cookies[0].Name)
 	require.Empty(t, cookies[0].Domain)
 	require.Equal(t, "/", cookies[0].Path)
 	require.True(t, cookies[0].Secure)
@@ -184,7 +167,6 @@ func TestAuthorize_PublicToolset_IgnoresAmbientSessionCredentials(t *testing.T) 
 	require.True(t, ok)
 	require.NotNil(t, authCtx.ProjectID)
 
-	ti.features.SetFlag(feature.FlagMCPConsentAccountSwitch, authCtx.ActiveOrganizationID, true)
 	slug := "auth-public-anon-" + uuid.New().String()[:8]
 	toolset, issuer := createPrivateIssuerGatedToolset(t, ctx, ti, authCtx, slug)
 	testenv.SetHostedMCP(t, ctx, ti.conn, toolset.ProjectID, toolset.ID, testenv.HostedMCP{Visibility: "public"})
@@ -226,8 +208,14 @@ func TestAuthorize_PublicToolset_IgnoresAmbientSessionCredentials(t *testing.T) 
 		"public /authorize must not promote ambient credentials to a user subject")
 	require.NotEqual(t, authCtx.UserID, stored.Subject.ID)
 	require.NotEqual(t, bearerUserID, stored.Subject.ID)
-	require.Empty(t, stored.ConsentBrowserHash, "an anonymous flow has no sign-in to switch")
-	require.Empty(t, w.Result().Cookies())
+	cookies := w.Result().Cookies()
+	require.Len(t, cookies, 1, "anonymous consent still requires the initiating browser")
+	consentReq := httptest.NewRequestWithContext(req.Context(), http.MethodGet, loc.String(), nil)
+	require.ErrorContains(t, ti.service.HandleConsent(httptest.NewRecorder(), consentReq), "invalid consent browser binding")
+	consentReq.AddCookie(cookies[0])
+	page := httptest.NewRecorder()
+	require.NoError(t, ti.service.HandleConsent(page, consentReq))
+	require.Equal(t, http.StatusOK, page.Code)
 }
 
 // Authorize rejects in two shapes — inline JSON while the redirect_uri is
@@ -378,4 +366,37 @@ func TestAuthorize_MatchingResourceStartsFlow(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, loc.Query().Get("error"), "matching resource must not be rejected")
 	require.Equal(t, idpURL.Host, loc.Host, "a matching resource must carry the flow on to the IDP")
+}
+
+// A private server's sign-in names the sign-in screen, because the identity
+// provider's default screen is its sign-up or waitlist form whenever
+// self-serve sign-up is gated.
+func TestAuthorize_PrivateServerSignInLandsOnSignInScreen(t *testing.T) {
+	t.Parallel()
+
+	idpURL, err := url.Parse("https://idp.example.test/authorize")
+	require.NoError(t, err)
+
+	mock := &mockIdentityResolver{buildAuthURLResult: idpURL}
+	ctx, ti := newTestMCPServiceWithIdentityResolver(t, mock)
+	toolset, _, client := seedPrivateToolsetWithIssuer(t, ctx, ti)
+	mcpSlug := toolset.McpSlug.String
+
+	q := url.Values{}
+	q.Set("response_type", "code")
+	q.Set("client_id", client.ClientID)
+	q.Set("redirect_uri", client.RedirectUris[0])
+	q.Set("state", "client-state")
+	q.Set("code_challenge", "challenge")
+	q.Set("code_challenge_method", "S256")
+	req := httptest.NewRequest(http.MethodGet, "/mcp/"+mcpSlug+"/authorize?"+q.Encode(), nil)
+
+	rctx := chi.NewRouteContext()
+	rctx.URLParams.Add("mcpSlug", mcpSlug)
+	req = req.WithContext(context.WithValue(ctx, chi.RouteCtxKey, rctx))
+
+	w := httptest.NewRecorder()
+	require.NoError(t, ti.service.HandleAuthorize(w, req))
+	require.Equal(t, http.StatusFound, w.Code)
+	require.Equal(t, "sign-in", mock.buildAuthURLParams.ScreenHint)
 }

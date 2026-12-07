@@ -586,6 +586,14 @@ export function AgentProviderIcon({
       return <TraeIcon className={className} />;
     case "vllm":
       return <VllmIcon className={className} />;
+    case "openwhispr":
+      return (
+        <img
+          src="/icons/platforms/openwhispr.png"
+          alt=""
+          className={className}
+        />
+      );
     case "ollama":
       return <OllamaIcon className={className} />;
     case "lmstudio":

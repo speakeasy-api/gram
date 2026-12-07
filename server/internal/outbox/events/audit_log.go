@@ -44,6 +44,7 @@ var (
 	AIToolDecisionV1                       = outbox.NewEventDef[AuditLogCreatedPayloadV1]("audit_log.ai_tool_decision_event_v1", "Emitted when an organization decides whether a detected AI tool may reach its MCP gateway")
 	ShadowMCPOfficialServerV1              = outbox.NewEventDef[AuditLogCreatedPayloadV1]("audit_log.shadow_mcp_official_server_event_v1", "Emitted when an organization adds, changes or removes the link from a Shadow MCP server to its official version")
 	DeviceIntegrationV1                    = outbox.NewEventDef[AuditLogCreatedPayloadV1]("audit_log.device_integration_event_v1", "Emitted when changes to device integration configs are made")
+	DeviceProfileV1                        = outbox.NewEventDef[AuditLogCreatedPayloadV1]("audit_log.device_profile_event_v1", "Emitted when an organization changes its device profiles or the rules that assign them")
 	DirectoryReviewItemV1                  = outbox.NewEventDef[AuditLogCreatedPayloadV1]("audit_log.directory_review_item_event_v1", "Emitted when an admin approves, dismisses or opts out of a directory review decision")
 	DirectoryReviewSettingsV1              = outbox.NewEventDef[AuditLogCreatedPayloadV1]("audit_log.directory_review_settings_event_v1", "Emitted when an admin turns directory review emails on or off")
 	DirectoryRoleMappingV1                 = outbox.NewEventDef[AuditLogCreatedPayloadV1]("audit_log.directory_role_mapping_event_v1", "Emitted when changes to directory role mappings are made")

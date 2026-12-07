@@ -13,7 +13,6 @@ import (
 
 	gen "github.com/speakeasy-api/gram/server/gen/risk"
 	"github.com/speakeasy-api/gram/server/internal/authz"
-	"github.com/speakeasy-api/gram/server/internal/billing"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/risk/chrepo"
@@ -49,10 +48,6 @@ func (c *suggestExclusionCompletionClient) GetCompletionStream(context.Context, 
 
 func (c *suggestExclusionCompletionClient) CreateEmbeddings(context.Context, string, string, []string, ...openrouter.EmbeddingOption) ([][]float32, error) {
 	return nil, errors.New("not implemented")
-}
-
-func (c *suggestExclusionCompletionClient) ResolveKey(context.Context, string, string, billing.ModelUsageSource, openrouter.KeyType) (openrouter.ResolvedKey, error) {
-	return openrouter.PlatformKey(), nil
 }
 
 func suggestExclusionResponse(text string) *openrouter.CompletionResponse {

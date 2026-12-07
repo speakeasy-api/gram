@@ -38,7 +38,6 @@ func TestDeploymentsService_DispatchRedeployCompletes(t *testing.T) {
 			Slug:    "initial-doc",
 		}},
 		Functions: []*gen.AddFunctionsForm{},
-		Packages:  []*gen.AddDeploymentPackageForm{},
 	})
 	require.NoError(t, err)
 
@@ -89,7 +88,6 @@ func TestDeploymentsService_DispatchRedeployRejectsStaleActiveDeployment(t *test
 				Slug:    "initial-doc",
 			}},
 			Functions: []*gen.AddFunctionsForm{},
-			Packages:  []*gen.AddDeploymentPackageForm{},
 		}
 	}
 

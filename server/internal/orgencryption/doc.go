@@ -53,6 +53,12 @@
 // copies, and once a use case reaches org_kms nothing reads a platform-key
 // copy.
 //
+// A use case can instead be in org_kms for every organization from the start
+// (UseCase.AlwaysOrgKMS, today ai-integration-keys). It has no transitions and
+// no copy stores: its values are only ever written and read under
+// organization keys, and the platform-key copies its columns held before stay
+// there, unread and never cleared.
+//
 // # Fencing
 //
 // Transition state is cached per process, and a writer can hold a Decision

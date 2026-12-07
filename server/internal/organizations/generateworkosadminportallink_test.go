@@ -4,7 +4,11 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/google/uuid"
+	mockidp "github.com/speakeasy-api/gram/dev-idp/pkg/testidp"
 	gen "github.com/speakeasy-api/gram/server/gen/organizations"
+	"github.com/speakeasy-api/gram/server/internal/auth/sessions"
+	"github.com/speakeasy-api/gram/server/internal/authztest"
 	"github.com/speakeasy-api/gram/server/internal/billing"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
@@ -511,4 +515,90 @@ func TestService_GenerateWorkOSAdminPortalLink_UnknownIntentDenied(t *testing.T)
 	require.Equal(t, oops.CodeForbidden, oopsErr.Code)
 
 	ti.orgs.AssertNotCalled(t, "GenerateAdminPortalLink", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+}
+
+func TestService_GenerateWorkOSAdminPortalLink_RefusesSupportAndImpersonatedSessions(t *testing.T) {
+	t.Parallel()
+
+	t.Run("support session refused", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, ti := newTestOrganizationsServiceWithFeatures(t, enabledFeatures(productfeatures.FeatureSSO))
+		authCtx, ok := contextvalues.GetAuthContext(ctx)
+		require.True(t, ok)
+
+		supportAuth := *authCtx
+		supportAuth.IsAdmin = true
+		supportAuth.SupportOrganizationID = authCtx.ActiveOrganizationID
+		supportCtx := contextvalues.WithValidatedSupportSession(ctx, &supportAuth)
+
+		ti.orgs.On("GenerateAdminPortalLink", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+			Return(testPortalLink, nil).Maybe()
+
+		res, err := ti.service.GenerateWorkOSAdminPortalLink(supportCtx, &gen.GenerateWorkOSAdminPortalLinkPayload{
+			Intent: "sso",
+		})
+		require.Nil(t, res)
+		var oopsErr *oops.ShareableError
+		require.ErrorAs(t, err, &oopsErr)
+		require.Equal(t, oops.CodeForbidden, oopsErr.Code)
+
+		ti.orgs.AssertNotCalled(t, "GenerateAdminPortalLink", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("impersonated user session refused", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, ti := newTestOrganizationsServiceWithFeatures(t, enabledFeatures(productfeatures.FeatureSSO))
+		authCtx, ok := contextvalues.GetAuthContext(ctx)
+		require.True(t, ok)
+
+		sessionID := uuid.NewString()
+		require.NoError(t, ti.sessionManager.StoreSession(ctx, sessions.Session{
+			SessionID:            sessionID,
+			UserID:               mockidp.MockUserID,
+			ActiveOrganizationID: authCtx.ActiveOrganizationID,
+			ImpersonatorEmail:    "support-admin@example.com",
+		}))
+		impersonatedCtx, err := ti.sessionManager.Authenticate(ctx, sessionID)
+		require.NoError(t, err)
+		impersonatedCtx = authztest.WithAdminGrants(impersonatedCtx)
+
+		ti.orgs.On("GenerateAdminPortalLink", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+			Return(testPortalLink, nil).Maybe()
+
+		res, err := ti.service.GenerateWorkOSAdminPortalLink(impersonatedCtx, &gen.GenerateWorkOSAdminPortalLinkPayload{
+			Intent: "sso",
+		})
+		require.Nil(t, res)
+		var oopsErr *oops.ShareableError
+		require.ErrorAs(t, err, &oopsErr)
+		require.Equal(t, oops.CodeForbidden, oopsErr.Code)
+
+		ti.orgs.AssertNotCalled(t, "GenerateAdminPortalLink", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("admin with support session on another organization succeeds on own organization", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, ti := newTestOrganizationsServiceWithFeatures(t, enabledFeatures(productfeatures.FeatureSSO))
+		authCtx, ok := contextvalues.GetAuthContext(ctx)
+		require.True(t, ok)
+
+		ownOrgAuth := *authCtx
+		ownOrgAuth.IsAdmin = true
+		ownOrgAuth.SupportOrganizationID = "other-organization"
+		ownOrgCtx := contextvalues.WithValidatedSupportSession(ctx, &ownOrgAuth)
+
+		ti.orgs.On("GenerateAdminPortalLink", mock.Anything, mock.Anything, thirdpartyworkos.PortalIntentSSO, thirdpartyworkos.GenerateAdminPortalLinkOpts{}).
+			Return(testPortalLink, nil).Once()
+
+		res, err := ti.service.GenerateWorkOSAdminPortalLink(ownOrgCtx, &gen.GenerateWorkOSAdminPortalLinkPayload{
+			Intent: "sso",
+		})
+		require.NoError(t, err)
+		require.Equal(t, testPortalLink, res.URL)
+
+		ti.orgs.AssertExpectations(t)
+	})
 }

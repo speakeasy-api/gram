@@ -89,7 +89,6 @@ var HTTPToolDefinition = Type("HTTPToolDefinition", func() {
 	Attribute("default_server_url", String, "The default server URL for the tool")
 	Attribute("http_method", String, "HTTP method for the request")
 	Attribute("path", String, "Path for the request")
-	Attribute("package_name", String, "The name of the source package")
 
 	Required("summary", "tags", "http_method", "path", "schema", "deployment_id", "asset_id")
 })

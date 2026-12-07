@@ -1,10 +1,13 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
+import type { RiskResult } from "@gram/client/models/components/riskresult.js";
 import type { RiskSignal } from "@gram/client/models/components/risksignal.js";
 import {
   filterSignalsByCategory,
   filterSignalsBySeverity,
   groupSignals,
+  hasLockedEvidenceWithoutAccessAction,
+  revealTarget,
   signalBucketStarts,
   toggleFilterValue,
   trendPercent,
@@ -237,5 +240,104 @@ describe("signalBucketStarts", () => {
     expect(
       signalBucketStarts(from, new Date("2026-08-08T00:00:01Z"), 24).bucketMs,
     ).toBe(25_201_000);
+  });
+});
+
+describe("hasLockedEvidenceWithoutAccessAction", () => {
+  const MASK = "<redacted len=32 sha=0123abcd>";
+  const result = (overrides: Partial<RiskResult>): RiskResult =>
+    ({
+      id: "r1",
+      ruleId: "generic-api-key",
+      source: "gitleaks",
+      matchRedacted: MASK,
+      ...overrides,
+    }) as RiskResult;
+  const none = () => false;
+
+  it("flags an MCP finding's locked match", () => {
+    expect(
+      hasLockedEvidenceWithoutAccessAction(
+        [result({ mcpServerId: "mcp-1", chatId: undefined })],
+        none,
+      ),
+    ).toBe(true);
+  });
+
+  it("flags an MCP finding even when it carries a chat", () => {
+    expect(
+      hasLockedEvidenceWithoutAccessAction(
+        [result({ mcpServerId: "mcp-1", chatId: "chat-1" })],
+        none,
+      ),
+    ).toBe(true);
+  });
+
+  it("flags a finding with no session", () => {
+    expect(
+      hasLockedEvidenceWithoutAccessAction(
+        [result({ chatId: undefined })],
+        none,
+      ),
+    ).toBe(true);
+  });
+
+  it("leaves chat findings to their title row", () => {
+    expect(
+      hasLockedEvidenceWithoutAccessAction(
+        [result({ chatId: "chat-1" })],
+        none,
+      ),
+    ).toBe(false);
+  });
+
+  it("ignores rationale rows and rows with no match", () => {
+    expect(
+      hasLockedEvidenceWithoutAccessAction(
+        [
+          result({ mcpServerId: "mcp-1", source: "llm_judge" }),
+          result({ mcpServerId: "mcp-1", matchRedacted: undefined }),
+        ],
+        none,
+      ),
+    ).toBe(false);
+  });
+
+  it("needs every-session access for a sessionless match", () => {
+    // A grant on one session doesn't reveal a match with no session.
+    const oneSession = (target: string) => target === "chat-a";
+    expect(
+      hasLockedEvidenceWithoutAccessAction(
+        [result({ mcpServerId: "mcp-1", chatId: undefined })],
+        oneSession,
+      ),
+    ).toBe(true);
+    expect(
+      hasLockedEvidenceWithoutAccessAction(
+        [result({ mcpServerId: "mcp-1", chatId: undefined })],
+        (target) => target === "*",
+      ),
+    ).toBe(false);
+  });
+
+  it("checks a chat-bound MCP match against its own session", () => {
+    expect(
+      hasLockedEvidenceWithoutAccessAction(
+        [result({ mcpServerId: "mcp-1", chatId: "chat-a" })],
+        (target) => target === "chat-a",
+      ),
+    ).toBe(false);
+  });
+
+  it("is false with no evidence", () => {
+    expect(hasLockedEvidenceWithoutAccessAction([], none)).toBe(false);
+  });
+});
+
+describe("revealTarget", () => {
+  it("is the finding's session, or every session without one", () => {
+    expect(revealTarget({ chatId: "chat-a" } as RiskResult)).toBe("chat-a");
+    expect(revealTarget({ chatId: undefined } as RiskResult)).toBe("*");
+    expect(revealTarget({ chatId: "" } as RiskResult)).toBe("*");
   });
 });

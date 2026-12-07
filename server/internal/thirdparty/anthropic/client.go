@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/speakeasy-api/gram/server/internal/guardian"
+	"github.com/speakeasy-api/gram/server/internal/urls"
 )
 
 const (
@@ -120,7 +121,7 @@ type Actor struct {
 }
 
 func (c *Client) ListActivities(ctx context.Context, params ListActivitiesParams) (*ActivitiesPage, error) {
-	endpoint, err := c.endpoint("/v1/compliance/activities")
+	endpoint, err := c.endpoint("v1", "compliance", "activities")
 	if err != nil {
 		return nil, err
 	}
@@ -230,7 +231,7 @@ type ChatSummary struct {
 }
 
 func (c *Client) ListChats(ctx context.Context, params ListChatsParams) (*ChatsPage, error) {
-	endpoint, err := c.endpoint("/v1/compliance/apps/chats")
+	endpoint, err := c.endpoint("v1", "compliance", "apps", "chats")
 	if err != nil {
 		return nil, err
 	}
@@ -326,7 +327,7 @@ func (c *Client) GetChatMessages(ctx context.Context, params GetChatMessagesPara
 	if params.ClaudeChatID == "" {
 		return nil, fmt.Errorf("claude chat id is required")
 	}
-	endpoint, err := c.endpoint("/v1/compliance/apps/chats/" + url.PathEscape(params.ClaudeChatID) + "/messages")
+	endpoint, err := c.endpoint("v1", "compliance", "apps", "chats", params.ClaudeChatID, "messages")
 	if err != nil {
 		return nil, err
 	}
@@ -358,19 +359,19 @@ type DownloadedContent struct {
 }
 
 func (c *Client) DownloadChatFile(ctx context.Context, id string) (*DownloadedContent, error) {
-	return c.download(ctx, "/v1/compliance/apps/chats/files/"+url.PathEscape(id)+"/content")
+	return c.download(ctx, "v1", "compliance", "apps", "chats", "files", id, "content")
 }
 
 func (c *Client) DownloadGeneratedFile(ctx context.Context, id string) (*DownloadedContent, error) {
-	return c.download(ctx, "/v1/compliance/apps/chats/generated-files/"+url.PathEscape(id)+"/content")
+	return c.download(ctx, "v1", "compliance", "apps", "chats", "generated-files", id, "content")
 }
 
 func (c *Client) DownloadArtifact(ctx context.Context, versionID string) (*DownloadedContent, error) {
-	return c.download(ctx, "/v1/compliance/apps/artifacts/"+url.PathEscape(versionID)+"/content")
+	return c.download(ctx, "v1", "compliance", "apps", "artifacts", versionID, "content")
 }
 
-func (c *Client) download(ctx context.Context, path string) (*DownloadedContent, error) {
-	endpoint, err := c.endpoint(path)
+func (c *Client) download(ctx context.Context, segments ...string) (*DownloadedContent, error) {
+	endpoint, err := c.endpoint(segments...)
 	if err != nil {
 		return nil, err
 	}
@@ -420,12 +421,12 @@ func (c *Client) doJSON(ctx context.Context, method string, endpoint *url.URL, o
 	return nil
 }
 
-func (c *Client) endpoint(path string) (*url.URL, error) {
-	base, err := url.Parse(c.baseURL)
+func (c *Client) endpoint(segments ...string) (*url.URL, error) {
+	endpoint, err := urls.JoinPath(c.baseURL, segments...)
 	if err != nil {
-		return nil, fmt.Errorf("parse anthropic base url: %w", err)
+		return nil, fmt.Errorf("build anthropic endpoint url: %w", err)
 	}
-	return base.JoinPath(path), nil
+	return endpoint, nil
 }
 
 func (c *Client) setHeaders(req *http.Request) {

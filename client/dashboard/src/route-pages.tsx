@@ -50,13 +50,16 @@ import DataExports from "./pages/data-exports/DataExports";
 import { LegacyDataRedirect } from "./pages/data-exports/LegacyDataRedirect";
 import DeviceAgent, { DeviceAgentRoot } from "./pages/device-agent/DeviceAgent";
 import MdmIntegrationDetail from "./pages/org/device-integrations/MdmIntegrationDetail";
+import DeviceProfileEditorPage from "./pages/device-agent/profiles/profile-editor";
+import DeviceProfilesPage, {
+  DeviceProfilesRoot,
+} from "./pages/device-agent/profiles/device-profiles-page";
 import EnvironmentPage from "./pages/environments/Environment";
 import Environments, {
   EnvironmentsRoot,
 } from "./pages/environments/Environments";
 import Home from "./pages/home/Home";
 import { ProjectGuidePage } from "./components/project-guide/ProjectGuidePage";
-import Integrations from "./pages/integrations/Integrations";
 import Login from "./pages/login/Login";
 import ExploreDemo from "./pages/demo/ExploreDemo";
 import SignUp from "./pages/login/SignUp";
@@ -234,9 +237,6 @@ const ROUTE_PAGES: PageTree<RouteStructure> = {
         component: ChatConversation,
       },
     },
-  },
-  integrations: {
-    component: Integrations,
   },
   prompts: {
     component: PromptsRoot,
@@ -859,6 +859,18 @@ const ORG_ROUTE_PAGES: PageTree<OrgRouteStructure> = {
       },
       mdmDetail: {
         component: MdmIntegrationDetail,
+      },
+    },
+  },
+  deviceProfiles: {
+    component: DeviceProfilesRoot,
+    indexComponent: DeviceProfilesPage,
+    subPages: {
+      new: {
+        component: DeviceProfileEditorPage,
+      },
+      detail: {
+        component: DeviceProfileEditorPage,
       },
     },
   },

@@ -181,7 +181,7 @@ export class OrganizationUserSessionIssuers extends ClientSDK {
    * getIssuer organizationUserSessionIssuers
    *
    * @remarks
-   * Get any user_session_issuer in the caller's organization, organization-owned or project-specific, by id. Requires org:read.
+   * Get any user_session_issuer in the caller's organization, organization-owned or project-specific, by id. Requires org:read. Registered redirect clients are optional and require read access to all registration projects.
    */
   async get(
     request: GetOrganizationUserSessionIssuerRequest,

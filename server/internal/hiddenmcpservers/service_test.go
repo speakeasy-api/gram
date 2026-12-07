@@ -17,6 +17,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authztest"
 	"github.com/speakeasy-api/gram/server/internal/billing"
 	"github.com/speakeasy-api/gram/server/internal/cache"
+	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/hiddenmcpservers"
@@ -316,6 +317,26 @@ func TestSupportSessionCannotChangeHiddenServers(t *testing.T) {
 	requireOopsCode(t, si.svc.Hide(supportCtx, &srv.HidePayload{SessionToken: nil, McpServerID: serverID.String()}), oops.CodeForbidden)
 	requireOopsCode(t, si.svc.Unhide(supportCtx, &srv.UnhidePayload{SessionToken: nil, McpServerID: serverID.String()}), oops.CodeForbidden)
 	require.Equal(t, []string{serverID.String()}, listedIDs(t, supportCtx, si))
+}
+
+// Hiding is open to any member without a write scope, so the read-only demo
+// organization must refuse it by organization.
+func TestDemoOrganizationCannotChangeHiddenServers(t *testing.T) {
+	t.Parallel()
+	ctx, si := newTestService(t)
+	project := createProject(t, ctx, si.conn, si.authCtx.ActiveOrganizationID)
+	serverID := createServer(t, ctx, si.conn, project, "docs", mcpservers.VisibilityPublic)
+
+	demo := *si.authCtx
+	demo.ActiveOrganizationID = constants.DemoOrganizationID
+	demoCtx := contextvalues.SetAuthContext(ctx, &demo)
+
+	err := si.svc.Hide(demoCtx, &srv.HidePayload{SessionToken: nil, McpServerID: serverID.String()})
+	requireOopsCode(t, err, oops.CodeForbidden)
+	require.ErrorContains(t, err, "read-only")
+	err = si.svc.Unhide(demoCtx, &srv.UnhidePayload{SessionToken: nil, McpServerID: serverID.String()})
+	requireOopsCode(t, err, oops.CodeForbidden)
+	require.ErrorContains(t, err, "read-only")
 }
 
 func TestHidePrivateServerRequiresConnectAccess(t *testing.T) {

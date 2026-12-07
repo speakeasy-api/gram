@@ -14,11 +14,12 @@ import { TextArea } from "@/components/ui/Textarea";
 import type { AIDetection } from "@gram/client/models/components/aidetection.js";
 import { invalidateAllAiDetectionUsers } from "@gram/client/react-query/aiDetectionUsers.js";
 import { invalidateAllAiDetections } from "@gram/client/react-query/aiDetections.js";
+import { invalidateAllAiScanTargets } from "@gram/client/react-query/aiScanTargets.js";
 import { useSetAIToolDecisionMutation } from "@gram/client/react-query/setAIToolDecision.js";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { accessOf } from "./access";
+import { accessOf, catalogStatusNote } from "./access";
 
 // Mirrors MaxLength on the rationale attribute of setAIToolDecision in the
 // Goa design (server/design/access/design.go).
@@ -98,6 +99,8 @@ function DecisionForm({
       void invalidateAllAiDetections(queryClient);
       // The tool page carries the same access summary on its own read.
       void invalidateAllAiDetectionUsers(queryClient);
+      // Scan targets carry the same summary, and a cleared retired block leaves that list.
+      void invalidateAllAiScanTargets(queryClient);
       toast.success(`Access decision saved for ${detection.displayName}`);
       onClose();
     },
@@ -147,6 +150,17 @@ function DecisionForm({
               {detection.displayName} will fail to authenticate with an error
               its client cannot recover from. The error carries a link to
               request access.
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        {/* The catalog no longer admits this tool, but the decision on
+            file still applies until the admin clears it. */}
+        {catalogStatusNote(accessOf(detection)) ? (
+          <Alert variant="info" dismissible={false}>
+            <AlertTitle>{catalogStatusNote(accessOf(detection))}</AlertTitle>
+            <AlertDescription>
+              You can change or clear this decision. Once you clear it, you
+              cannot add a new one.
             </AlertDescription>
           </Alert>
         ) : null}

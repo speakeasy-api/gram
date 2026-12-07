@@ -4,11 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -222,6 +220,15 @@ func newStripeWebhookService(t *testing.T, customerID string, handler stripeWebh
 	}, db
 }
 
+// stripeWebhookServiceWithClient is a webhook service with a test database and
+// the given Stripe client, for tests that only exercise request validation.
+func stripeWebhookServiceWithClient(t *testing.T, client stripeclient.Client) *Service {
+	t.Helper()
+	service, _ := newStripeWebhookService(t, "customer_placeholder", nil)
+	service.stripeClient = client
+	return service
+}
+
 func serveStripeWebhook(service *Service, body string) *httptest.ResponseRecorder {
 	return serveStripeWebhookWithContext(context.Background(), service, body)
 }
@@ -359,11 +366,9 @@ func configurePaygSubscriptionDeletion(t *testing.T, service *Service, eventID, 
 func createOpenRouterKeyFixture(t *testing.T, db *pgxpool.Pool, keyType openrouter.KeyType, credits int64) {
 	t.Helper()
 
-	_, err := openrouterrepo.New(db).CreateOpenRouterAPIKey(t.Context(), openrouterrepo.CreateOpenRouterAPIKeyParams{
+	_, err := openrouterrepo.New(db).CreateOpenRouterPolicyRow(t.Context(), openrouterrepo.CreateOpenRouterPolicyRowParams{
 		OrganizationID: stripeWebhookOrganizationID,
 		KeyType:        string(keyType),
-		KeyEncrypted:   pgtype.Text{String: "", Valid: false},
-		KeyHash:        "hash_placeholder_" + string(keyType),
 		MonthlyCredits: credits,
 	})
 	require.NoError(t, err)
@@ -381,19 +386,6 @@ func setOpenRouterKeyLifecycleFixture(t *testing.T, db *pgxpool.Pool, keyType op
 	})
 	require.NoError(t, err)
 	require.EqualValues(t, 1, rows)
-}
-
-func stripeLifecycleOpenRouterProvisioner(t *testing.T, db *pgxpool.Pool, baseURL string) openrouter.Provisioner {
-	t.Helper()
-
-	option, err := openrouter.WithTestBaseURL(baseURL)
-	require.NoError(t, err)
-	tracerProvider := testenv.NewTracerProvider(t)
-	guardianPolicy, err := guardian.NewUnsafePolicy(tracerProvider, []string{})
-	require.NoError(t, err)
-	return openrouter.New(
-		testenv.NewLogger(t), tracerProvider, guardianPolicy, db, "test", partition.US, "provisioning_key_placeholder", nil, nil, testenv.NewEncryptionClient(t), staff.Organization{}, option,
-	)
 }
 
 func openRouterKeyLifecycleFixture(t *testing.T, db *pgxpool.Pool, keyType openrouter.KeyType) openrouterrepo.OpenrouterApiKey {
@@ -1781,6 +1773,28 @@ func TestStripeCheckoutCompletionAfterTrialExpiryConvertsBothKeys(t *testing.T) 
 	require.Equal(t, 1, stripeWebhookReceiptCount(t, db))
 }
 
+// newUnmirroredOpenRouter returns the production provisioner over db with an
+// upstream that fails every request and counts it. No upstream key mirrors an
+// organization's rows, so a correct webhook sends it nothing.
+func newUnmirroredOpenRouter(t *testing.T, db *pgxpool.Pool) (*openrouter.OpenRouter, *atomic.Int32) {
+	t.Helper()
+
+	var requests atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		http.Error(w, "unexpected upstream request", http.StatusInternalServerError)
+	}))
+	t.Cleanup(upstream.Close)
+	option, err := openrouter.WithTestBaseURL(upstream.URL)
+	require.NoError(t, err)
+	tracerProvider := testenv.NewTracerProvider(t)
+	guardianPolicy, err := guardian.NewUnsafePolicy(tracerProvider, []string{})
+	require.NoError(t, err)
+	return openrouter.New(
+		testenv.NewLogger(t), tracerProvider, guardianPolicy, db, "test", partition.US, nil, nil, staff.Organization{}, option,
+	), &requests
+}
+
 func TestStripeCheckoutDomainReplayIsNoop(t *testing.T) {
 	t.Parallel()
 
@@ -1791,58 +1805,13 @@ func TestStripeCheckoutDomainReplayIsNoop(t *testing.T) {
 	createOpenRouterKeyFixture(t, db, openrouter.KeyTypeChat, 17)
 	setOpenRouterKeyLifecycleFixture(t, db, openrouter.KeyTypeChat, true, []string{"billing_inactive"}, 17)
 
-	var patches atomic.Int32
-	var firstPatchMu sync.Mutex
-	var firstPatch map[string]any
-	var handlerErrorsMu sync.Mutex
-	var handlerErrors []error
-	recordHandlerError := func(err error) {
-		handlerErrorsMu.Lock()
-		defer handlerErrorsMu.Unlock()
-		handlerErrors = append(handlerErrors, err)
-	}
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPatch {
-			recordHandlerError(fmt.Errorf("unexpected OpenRouter method %s", r.Method))
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-		if patches.Add(1) == 1 {
-			firstPatchMu.Lock()
-			err := json.NewDecoder(r.Body).Decode(&firstPatch)
-			firstPatchMu.Unlock()
-			if err != nil {
-				recordHandlerError(fmt.Errorf("decode OpenRouter PATCH: %w", err))
-				w.WriteHeader(http.StatusBadRequest)
-				return
-			}
-		}
-		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(map[string]any{
-			"data": map[string]any{"limit": 100.0, "hash": "hash_placeholder_chat"},
-		}); err != nil {
-			recordHandlerError(fmt.Errorf("encode OpenRouter response: %w", err))
-		}
-	}))
-	t.Cleanup(upstream.Close)
-	option, err := openrouter.WithTestBaseURL(upstream.URL)
-	require.NoError(t, err)
-	tracerProvider := testenv.NewTracerProvider(t)
-	guardianPolicy, err := guardian.NewUnsafePolicy(tracerProvider, []string{})
-	require.NoError(t, err)
-	service.openRouter = openrouter.New(
-		testenv.NewLogger(t), tracerProvider, guardianPolicy, db, "test", partition.US, "provisioning_key_placeholder", nil, nil, testenv.NewEncryptionClient(t), staff.Organization{}, option,
-	)
+	openRouter, patches := newUnmirroredOpenRouter(t, db)
+	service.openRouter = openRouter
 
 	require.Equal(t, http.StatusOK, serveStripeWebhook(service, "first").Code)
-	patchesAfterFirst := patches.Load()
-	require.Positive(t, patchesAfterFirst)
 	limit, ok := openrouter.AccountTypeCreditLimit("payg")
 	require.True(t, ok)
-	firstPatchMu.Lock()
-	patchedLimit := firstPatch["limit"]
-	firstPatchMu.Unlock()
-	require.EqualValues(t, limit, patchedLimit, "true recovery must PATCH the current PAYG cap")
+	require.EqualValues(t, limit, openRouterKeyLifecycleFixture(t, db, openrouter.KeyTypeChat).MonthlyCredits, "true recovery must apply the current PAYG cap")
 	cacheAfterFirst := featureCache.snapshot()
 	keyAfterFirst := openRouterKeyLifecycleFixture(t, db, openrouter.KeyTypeChat)
 
@@ -1859,12 +1828,6 @@ func TestStripeCheckoutDomainReplayIsNoop(t *testing.T) {
 		}, nil
 	}
 	require.Equal(t, http.StatusOK, serveStripeWebhook(service, "second").Code)
-	handlerErrorsMu.Lock()
-	collectedHandlerErrors := slices.Clone(handlerErrors)
-	handlerErrorsMu.Unlock()
-	for _, handlerErr := range collectedHandlerErrors {
-		require.NoError(t, handlerErr)
-	}
 
 	require.Equal(t, 1, paygSchedulingIntentCount(t, db))
 	require.Equal(t, 2, stripeWebhookReceiptCount(t, db), "the distinct event receipt remains durable")
@@ -1872,7 +1835,7 @@ func TestStripeCheckoutDomainReplayIsNoop(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 1, count)
 	require.Equal(t, 1, organizationBillingActionIntentCount(t, db, audit.ActionOrganizationPaygActivated))
-	require.Equal(t, patchesAfterFirst, patches.Load(), "unchanged active checkout must not PATCH OpenRouter again")
+	require.Zero(t, patches.Load(), "no upstream key mirrors the row")
 	require.Equal(t, cacheAfterFirst, featureCache.snapshot())
 	require.EqualValues(t, 2, client.checkoutCalls.Load(), "a distinct event must verify current Stripe state")
 	require.Zero(t, metrics.invoicePaymentFailures.Load())
@@ -1880,7 +1843,7 @@ func TestStripeCheckoutDomainReplayIsNoop(t *testing.T) {
 	require.Equal(t, keyAfterFirst, openRouterKeyLifecycleFixture(t, db, openrouter.KeyTypeChat))
 }
 
-func TestStripeCheckoutFinalBillingCauseRecoveryReconcilesStaleDisabledMirror(t *testing.T) {
+func TestStripeCheckoutFinalBillingCauseRecoveryEnablesTheRow(t *testing.T) {
 	t.Parallel()
 
 	service, db := newStripeWebhookService(t, "customer_placeholder", nil)
@@ -1890,72 +1853,11 @@ func TestStripeCheckoutFinalBillingCauseRecoveryReconcilesStaleDisabledMirror(t 
 	createOpenRouterKeyFixture(t, db, openrouter.KeyTypeChat, int64(limit))
 	setOpenRouterKeyLifecycleFixture(t, db, openrouter.KeyTypeChat, false, []string{"billing_inactive"}, int64(limit))
 
-	type openRouterPatch struct {
-		Limit      *float64 `json:"limit"`
-		LimitReset *string  `json:"limit_reset"`
-		Disabled   *bool    `json:"disabled"`
-	}
-	var recorder struct {
-		sync.Mutex
-		paths   []string
-		patches []openRouterPatch
-		errors  []error
-	}
-	recordHandlerError := func(err error) {
-		recorder.Lock()
-		defer recorder.Unlock()
-		recorder.errors = append(recorder.errors, err)
-	}
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPatch {
-			recordHandlerError(fmt.Errorf("unexpected OpenRouter method %s", r.Method))
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-		var patch openRouterPatch
-		if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
-			recordHandlerError(fmt.Errorf("decode OpenRouter PATCH: %w", err))
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		recorder.Lock()
-		recorder.paths = append(recorder.paths, r.URL.Path)
-		recorder.patches = append(recorder.patches, patch)
-		recorder.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(map[string]any{
-			"data": map[string]any{"limit": float64(limit), "hash": "hash_placeholder_chat"},
-		}); err != nil {
-			recordHandlerError(fmt.Errorf("encode OpenRouter response: %w", err))
-		}
-	}))
-	t.Cleanup(upstream.Close)
-	option, err := openrouter.WithTestBaseURL(upstream.URL)
-	require.NoError(t, err)
-	tracerProvider := testenv.NewTracerProvider(t)
-	guardianPolicy, err := guardian.NewUnsafePolicy(tracerProvider, []string{})
-	require.NoError(t, err)
-	service.openRouter = openrouter.New(
-		testenv.NewLogger(t), tracerProvider, guardianPolicy, db, "test", partition.US, "provisioning_key_placeholder", nil, nil, testenv.NewEncryptionClient(t), staff.Organization{}, option,
-	)
+	openRouter, patches := newUnmirroredOpenRouter(t, db)
+	service.openRouter = openRouter
 
 	require.Equal(t, http.StatusOK, serveStripeWebhook(service, "final cause recovery").Code)
-	recorder.Lock()
-	paths := slices.Clone(recorder.paths)
-	patches := slices.Clone(recorder.patches)
-	handlerErrors := slices.Clone(recorder.errors)
-	recorder.Unlock()
-	for _, handlerErr := range handlerErrors {
-		require.NoError(t, handlerErr)
-	}
-	require.Equal(t, []string{"/v1/keys/hash_placeholder_chat"}, paths)
-	require.Len(t, patches, 1, "removing the final cause must schedule postcommit reconciliation")
-	require.NotNil(t, patches[0].Disabled)
-	require.False(t, *patches[0].Disabled)
-	require.NotNil(t, patches[0].Limit)
-	require.InDelta(t, limit, *patches[0].Limit, 0)
-	require.NotNil(t, patches[0].LimitReset)
-	require.Equal(t, "monthly", *patches[0].LimitReset)
+	require.Zero(t, patches.Load(), "no upstream key mirrors the row")
 	key := openRouterKeyLifecycleFixture(t, db, openrouter.KeyTypeChat)
 	require.False(t, key.Disabled)
 	require.Empty(t, key.DisableCauses)
@@ -1973,23 +1875,11 @@ func TestStripeCheckoutLayeredBillingRecoveryDoesNotReconcileUnchangedAccess(t *
 	createOpenRouterKeyFixture(t, db, openrouter.KeyTypeChat, int64(limit))
 	setOpenRouterKeyLifecycleFixture(t, db, openrouter.KeyTypeChat, false, []string{"admin_lock", "billing_inactive", "unknown_policy"}, int64(limit))
 
-	var patches atomic.Int32
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		patches.Add(1)
-		w.WriteHeader(http.StatusServiceUnavailable)
-	}))
-	t.Cleanup(upstream.Close)
-	option, err := openrouter.WithTestBaseURL(upstream.URL)
-	require.NoError(t, err)
-	tracerProvider := testenv.NewTracerProvider(t)
-	guardianPolicy, err := guardian.NewUnsafePolicy(tracerProvider, []string{})
-	require.NoError(t, err)
-	service.openRouter = openrouter.New(
-		testenv.NewLogger(t), tracerProvider, guardianPolicy, db, "test", partition.US, "provisioning_key_placeholder", nil, nil, testenv.NewEncryptionClient(t), staff.Organization{}, option,
-	)
+	openRouter, patches := newUnmirroredOpenRouter(t, db)
+	service.openRouter = openRouter
 
 	require.Equal(t, http.StatusOK, serveStripeWebhook(service, "layered recovery").Code)
-	require.Zero(t, patches.Load(), "removing billing_inactive must not PATCH while another cause keeps access disabled")
+	require.Zero(t, patches.Load(), "no upstream key mirrors the row")
 	key := openRouterKeyLifecycleFixture(t, db, openrouter.KeyTypeChat)
 	require.True(t, key.Disabled)
 	require.Equal(t, []string{"admin_lock", "unknown_policy"}, key.DisableCauses)
@@ -2054,334 +1944,6 @@ func TestStripeCheckoutCleanupReplaySurvivesSubscriptionDeletion(t *testing.T) {
 	require.False(t, organization.Whitelisted)
 	require.Equal(t, 2, stripeWebhookReceiptCount(t, db))
 	require.Equal(t, 1, paygSchedulingIntentCount(t, db))
-}
-
-func TestStripeCheckoutConvertedDemotedTrialExactReplayRepairsInternalPostCommitFailure(t *testing.T) {
-	t.Parallel()
-
-	service, db := newStripeWebhookService(t, "customer_placeholder", nil)
-	configurePaygCheckout(t, service, "event_internal_repair_replay", "subscription_internal_repair_replay", "active")
-	createDemotedEnterpriseTrialFixture(t, db)
-	createOpenRouterKeyFixture(t, db, openrouter.KeyTypeChat, 17)
-	createOpenRouterKeyFixture(t, db, openrouter.KeyTypeInternal, 23)
-	setOpenRouterKeyLifecycleFixture(t, db, openrouter.KeyTypeChat, true, []string{"admin_lock", "trial_demotion", "billing_inactive"}, 17)
-	setOpenRouterKeyLifecycleFixture(t, db, openrouter.KeyTypeInternal, true, []string{"trial_demotion"}, 23)
-
-	var chatPatches atomic.Int32
-	var internalPatches atomic.Int32
-	var internalSecurityUpstream struct {
-		sync.Mutex
-		disabled     bool
-		monthlyLimit float64
-		limitReset   string
-		patchPaths   []string
-	}
-	internalSecurityUpstream.disabled = true
-	internalSecurityUpstream.monthlyLimit = 23
-	internalSecurityUpstream.limitReset = "monthly"
-	var failInternal atomic.Bool
-	failInternal.Store(true)
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPatch {
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-
-		var patch struct {
-			Limit      *float64 `json:"limit"`
-			LimitReset string   `json:"limit_reset"`
-			Disabled   *bool    `json:"disabled"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
-			http.Error(w, "invalid patch", http.StatusBadRequest)
-			return
-		}
-
-		keyHash := strings.TrimPrefix(r.URL.Path, "/v1/keys/")
-		switch keyHash {
-		case "hash_placeholder_chat":
-			chatPatches.Add(1)
-		case "hash_placeholder_internal":
-			internalPatches.Add(1)
-			internalSecurityUpstream.Lock()
-			internalSecurityUpstream.patchPaths = append(internalSecurityUpstream.patchPaths, r.URL.Path)
-			internalSecurityUpstream.Unlock()
-			if failInternal.Load() {
-				w.WriteHeader(http.StatusInternalServerError)
-				return
-			}
-			internalSecurityUpstream.Lock()
-			if patch.Disabled != nil {
-				internalSecurityUpstream.disabled = *patch.Disabled
-			}
-			if patch.Limit != nil {
-				internalSecurityUpstream.monthlyLimit = *patch.Limit
-				internalSecurityUpstream.limitReset = patch.LimitReset
-			}
-			internalSecurityUpstream.Unlock()
-		default:
-			w.WriteHeader(http.StatusNotFound)
-			return
-		}
-
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"data": map[string]any{"limit": 100.0, "hash": keyHash},
-		})
-	}))
-	t.Cleanup(upstream.Close)
-	option, err := openrouter.WithTestBaseURL(upstream.URL)
-	require.NoError(t, err)
-	tracerProvider := testenv.NewTracerProvider(t)
-	guardianPolicy, err := guardian.NewUnsafePolicy(tracerProvider, []string{})
-	require.NoError(t, err)
-	service.openRouter = openrouter.New(
-		testenv.NewLogger(t), tracerProvider, guardianPolicy, db, "test", partition.US, "provisioning_key_placeholder", nil, nil, testenv.NewEncryptionClient(t), staff.Organization{}, option,
-	)
-
-	require.Equal(t, http.StatusInternalServerError, serveStripeWebhook(service, "first").Code)
-	failedInternalPatchAttempts := internalPatches.Load()
-	require.Positive(t, failedInternalPatchAttempts)
-	require.Positive(t, chatPatches.Load())
-	require.Equal(t, 1, stripeWebhookReceiptCount(t, db))
-	require.Equal(t, 1, organizationBillingActionIntentCount(t, db, audit.ActionOrganizationPaygActivated))
-	require.Equal(t, 1, paygSchedulingIntentCount(t, db))
-
-	chat := openRouterKeyLifecycleFixture(t, db, openrouter.KeyTypeChat)
-	require.Equal(t, []string{"admin_lock"}, chat.DisableCauses)
-	require.True(t, chat.Disabled)
-	limit, ok := openrouter.AccountTypeCreditLimit("payg")
-	require.True(t, ok)
-	require.EqualValues(t, limit, chat.MonthlyCredits)
-	internal := openRouterKeyLifecycleFixture(t, db, openrouter.KeyTypeInternal)
-	require.Empty(t, internal.DisableCauses)
-	require.False(t, internal.Disabled)
-	require.EqualValues(t, limit, internal.MonthlyCredits)
-
-	failInternal.Store(false)
-	client, ok := service.stripeClient.(*fakeStripeWebhookClient)
-	require.True(t, ok)
-	require.EqualValues(t, 1, client.checkoutCalls.Load())
-	client.checkoutError = errors.New("exact replay must not fetch Stripe checkout state")
-
-	require.Equal(t, http.StatusOK, serveStripeWebhook(service, "exact replay").Code)
-	require.Greater(t, internalPatches.Load(), failedInternalPatchAttempts)
-	require.EqualValues(t, 1, client.checkoutCalls.Load())
-	require.Equal(t, 1, stripeWebhookReceiptCount(t, db))
-	require.Equal(t, 1, organizationBillingActionIntentCount(t, db, audit.ActionOrganizationPaygActivated))
-	require.Equal(t, 1, paygSchedulingIntentCount(t, db))
-
-	chat = openRouterKeyLifecycleFixture(t, db, openrouter.KeyTypeChat)
-	require.Equal(t, []string{"admin_lock"}, chat.DisableCauses)
-	require.True(t, chat.Disabled)
-	require.EqualValues(t, limit, chat.MonthlyCredits)
-	internal = openRouterKeyLifecycleFixture(t, db, openrouter.KeyTypeInternal)
-	require.Empty(t, internal.DisableCauses)
-	require.False(t, internal.Disabled)
-	require.EqualValues(t, limit, internal.MonthlyCredits)
-
-	internalSecurityUpstream.Lock()
-	defer internalSecurityUpstream.Unlock()
-	require.False(t, internalSecurityUpstream.disabled)
-	require.InDelta(t, limit, internalSecurityUpstream.monthlyLimit, 0)
-	require.Equal(t, "monthly", internalSecurityUpstream.limitReset)
-	require.NotEmpty(t, internalSecurityUpstream.patchPaths)
-	for _, path := range internalSecurityUpstream.patchPaths {
-		require.Equal(t, "/v1/keys/hash_placeholder_internal", path)
-	}
-}
-
-func TestStripeCheckoutLostReceiptInsertRepairsWinnerPostCommitFailure(t *testing.T) {
-	t.Parallel()
-
-	service, db := newStripeWebhookService(t, "customer_placeholder", nil)
-	configurePaygCheckout(t, service, "event_lost_insert_repair", "subscription_lost_insert_repair", "active")
-	createOpenRouterKeyFixture(t, db, openrouter.KeyTypeChat, 17)
-	setOpenRouterKeyLifecycleFixture(t, db, openrouter.KeyTypeChat, true, []string{"billing_inactive"}, 17)
-
-	const duplicateOrganizationID = "org_duplicate_placeholder"
-	require.NoError(t, orgrepo.New(db).CreateOrganizationMetadata(t.Context(), orgrepo.CreateOrganizationMetadataParams{
-		ID: duplicateOrganizationID, Name: "Duplicate Placeholder Organization", Slug: "duplicate-placeholder-organization",
-	}))
-	require.NoError(t, repo.New(db).CreateStripeBillingMetadataFixture(t.Context(), repo.CreateStripeBillingMetadataFixtureParams{
-		OrganizationID:   duplicateOrganizationID,
-		StripeCustomerID: pgtype.Text{String: "customer_duplicate_placeholder", Valid: true},
-	}))
-
-	failingUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPatch {
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-		w.WriteHeader(http.StatusInternalServerError)
-	}))
-	t.Cleanup(failingUpstream.Close)
-	service.openRouter = stripeLifecycleOpenRouterProvisioner(t, db, failingUpstream.URL)
-
-	var repairedPatches atomic.Int32
-	var repairedUpstream struct {
-		sync.Mutex
-		disabled *bool
-		limit    *float64
-	}
-	repairingUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPatch {
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-		var patch struct {
-			Limit    *float64 `json:"limit"`
-			Disabled *bool    `json:"disabled"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
-			http.Error(w, "invalid patch", http.StatusBadRequest)
-			return
-		}
-		repairedUpstream.Lock()
-		repairedUpstream.disabled = patch.Disabled
-		repairedUpstream.limit = patch.Limit
-		repairedUpstream.Unlock()
-		repairedPatches.Add(1)
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"data": map[string]any{"limit": 100.0, "hash": "hash_placeholder_chat"},
-		})
-	}))
-	t.Cleanup(repairingUpstream.Close)
-
-	winnerEntered := make(chan uint32, 1)
-	releaseWinner := make(chan struct{})
-	release := sync.OnceFunc(func() { close(releaseWinner) })
-	t.Cleanup(release)
-	originalHandler := service.stripeHandler
-	service.stripeHandler = func(ctx context.Context, logger *slog.Logger, tx pgx.Tx, organizationID string, event *stripeclient.WebhookEvent, checkout *stripeclient.CheckoutSessionState, invoice *stripeclient.InvoiceState) (stripeWebhookResult, error) {
-		result, err := originalHandler(ctx, logger, tx, organizationID, event, checkout, invoice)
-		if err != nil {
-			return stripeWebhookResult{}, err
-		}
-		pid := testenv.BackendPID(tx)
-		select {
-		case winnerEntered <- pid:
-		default:
-			return stripeWebhookResult{}, errors.New("winner backend was already reported")
-		}
-		select {
-		case <-releaseWinner:
-			return result, nil
-		case <-ctx.Done():
-			return stripeWebhookResult{}, ctx.Err()
-		}
-	}
-
-	duplicateClient := &fakeStripeWebhookClient{
-		verify: func(_ []byte, _ string) (*stripeclient.WebhookEvent, error) {
-			return &stripeclient.WebhookEvent{
-				ID: "event_lost_insert_repair", Type: "invoice.payment_failed", ObjectID: "invoice_duplicate_placeholder",
-				CustomerID: "customer_duplicate_placeholder",
-			}, nil
-		},
-		checkout: nil, checkoutError: nil, invoice: nil, invoiceError: nil,
-		checkoutCalls: atomic.Int32{}, invoiceCalls: atomic.Int32{}, verifyCalls: atomic.Int32{},
-	}
-	duplicate := *service
-	duplicate.stripeClient = duplicateClient
-	duplicate.openRouter = stripeLifecycleOpenRouterProvisioner(t, db, repairingUpstream.URL)
-
-	winnerResponse := make(chan int, 1)
-	go func() { winnerResponse <- serveStripeWebhook(service, "winner").Code }()
-	var winnerPID uint32
-	select {
-	case winnerPID = <-winnerEntered:
-	case <-time.After(2 * time.Second):
-		require.FailNow(t, "timed out waiting for winner transaction")
-	}
-
-	duplicateResponse := make(chan int, 1)
-	go func() { duplicateResponse <- serveStripeWebhook(&duplicate, "duplicate").Code }()
-	testenv.WaitForQueryBlockedBy(t, t.Context(), db, winnerPID, "%INSERT INTO stripe_webhook_receipts%")
-	release()
-
-	require.Equal(t, http.StatusInternalServerError, receiveStripeWebhookStatus(t, winnerResponse))
-	require.Equal(t, http.StatusOK, receiveStripeWebhookStatus(t, duplicateResponse))
-	require.Equal(t, 1, stripeWebhookReceiptCount(t, db))
-	require.Equal(t, 1, organizationBillingActionIntentCount(t, db, audit.ActionOrganizationPaygActivated))
-	require.Equal(t, 1, paygSchedulingIntentCount(t, db))
-	count, err := audittest.AuditLogCountByAction(t.Context(), db, audit.ActionOrganizationPaygActivated)
-	require.NoError(t, err)
-	require.EqualValues(t, 1, count)
-	winnerClient, ok := service.stripeClient.(*fakeStripeWebhookClient)
-	require.True(t, ok)
-	require.EqualValues(t, 1, winnerClient.checkoutCalls.Load())
-	require.Zero(t, duplicateClient.checkoutCalls.Load())
-	require.EqualValues(t, 1, repairedPatches.Load())
-
-	repairedUpstream.Lock()
-	defer repairedUpstream.Unlock()
-	require.NotNil(t, repairedUpstream.disabled)
-	require.False(t, *repairedUpstream.disabled)
-	limit, ok := openrouter.AccountTypeCreditLimit("payg")
-	require.True(t, ok)
-	require.NotNil(t, repairedUpstream.limit)
-	require.InDelta(t, limit, *repairedUpstream.limit, 0)
-}
-
-func TestStripeCheckoutExactReplayRepairsPostCommitOpenRouterFailure(t *testing.T) {
-	t.Parallel()
-
-	service, db := newStripeWebhookService(t, "customer_placeholder", nil)
-	configurePaygCheckout(t, service, "event_repair_replay", "subscription_repair_replay", "active")
-	createOpenRouterKeyFixture(t, db, openrouter.KeyTypeChat, 17)
-	setOpenRouterKeyLifecycleFixture(t, db, openrouter.KeyTypeChat, true, []string{"billing_inactive"}, 17)
-
-	var patches atomic.Int32
-	var failPatches atomic.Bool
-	failPatches.Store(true)
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPatch {
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-		patches.Add(1)
-		if failPatches.Load() {
-			w.WriteHeader(http.StatusInternalServerError)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"data": map[string]any{"limit": 100.0, "hash": "hash_placeholder_chat"},
-		})
-	}))
-	t.Cleanup(upstream.Close)
-	option, err := openrouter.WithTestBaseURL(upstream.URL)
-	require.NoError(t, err)
-	tracerProvider := testenv.NewTracerProvider(t)
-	guardianPolicy, err := guardian.NewUnsafePolicy(tracerProvider, []string{})
-	require.NoError(t, err)
-	service.openRouter = openrouter.New(
-		testenv.NewLogger(t), tracerProvider, guardianPolicy, db, "test", partition.US, "provisioning_key_placeholder", nil, nil, testenv.NewEncryptionClient(t), staff.Organization{}, option,
-	)
-
-	require.Equal(t, http.StatusInternalServerError, serveStripeWebhook(service, "first").Code)
-	failedPatchAttempts := patches.Load()
-	require.Positive(t, failedPatchAttempts)
-	failPatches.Store(false)
-	client, ok := service.stripeClient.(*fakeStripeWebhookClient)
-	require.True(t, ok)
-	require.EqualValues(t, 1, client.checkoutCalls.Load())
-	client.checkoutError = errors.New("exact replay must not fetch Stripe checkout state")
-
-	require.Equal(t, http.StatusOK, serveStripeWebhook(service, "exact replay").Code)
-	require.Greater(t, patches.Load(), failedPatchAttempts)
-	require.EqualValues(t, 1, client.checkoutCalls.Load())
-	require.Equal(t, 1, stripeWebhookReceiptCount(t, db))
-	require.Equal(t, 1, organizationBillingActionIntentCount(t, db, audit.ActionOrganizationPaygActivated))
-
-	chat := openRouterKeyLifecycleFixture(t, db, openrouter.KeyTypeChat)
-	limit, ok := openrouter.AccountTypeCreditLimit("payg")
-	require.True(t, ok)
-	require.EqualValues(t, limit, chat.MonthlyCredits)
-	require.Empty(t, chat.DisableCauses)
-	require.False(t, chat.Disabled)
 }
 
 func TestStripeCheckoutAuditFailureRollsBackActivationAndSchedulingIntent(t *testing.T) {
@@ -2602,105 +2164,6 @@ func TestStripeSubscriptionDeletionRejectsUnclassifiedKeyAndRollsBackAtomically(
 	require.Zero(t, organizationBillingActionIntentCount(t, db, audit.ActionOrganizationPaygDeactivated))
 }
 
-func TestStripeSubscriptionDeletionPostCommitReconcileFailurePreservesDurableIntent(t *testing.T) {
-	t.Parallel()
-
-	service, db := newStripeWebhookService(t, "customer_placeholder", nil)
-	configurePaygSubscriptionDeletion(t, service, "event_postcommit_failure", "subscription_current", "subscription_current")
-	createOpenRouterKeyFixture(t, db, openrouter.KeyTypeChat, 321)
-	var sawCommittedIntent atomic.Bool
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		chat, keyErr := openrouterrepo.New(db).GetOpenRouterAPIKey(r.Context(), openrouterrepo.GetOpenRouterAPIKeyParams{
-			OrganizationID: stripeWebhookOrganizationID,
-			KeyType:        string(openrouter.KeyTypeChat),
-		})
-		receipts, receiptErr := repo.New(db).CountStripeWebhookReceiptsFixture(r.Context(), stripeWebhookOrganizationID)
-		if r.Method == http.MethodPatch && keyErr == nil && receiptErr == nil && chat.Disabled && slices.Equal(chat.DisableCauses, []string{"billing_inactive"}) && receipts == 1 {
-			sawCommittedIntent.Store(true)
-		}
-		w.WriteHeader(http.StatusInternalServerError)
-	}))
-	t.Cleanup(upstream.Close)
-	option, err := openrouter.WithTestBaseURL(upstream.URL)
-	require.NoError(t, err)
-	tracerProvider := testenv.NewTracerProvider(t)
-	guardianPolicy, err := guardian.NewUnsafePolicy(tracerProvider, []string{})
-	require.NoError(t, err)
-	service.openRouter = openrouter.New(
-		testenv.NewLogger(t),
-		tracerProvider,
-		guardianPolicy,
-		db,
-		"test",
-		partition.US,
-		"provisioning_key_placeholder",
-		nil,
-		nil,
-		testenv.NewEncryptionClient(t),
-		staff.Organization{},
-		option,
-	)
-
-	require.Equal(t, http.StatusInternalServerError, serveStripeWebhook(service, "deactivate").Code)
-
-	chat := openRouterKeyLifecycleFixture(t, db, openrouter.KeyTypeChat)
-	require.Equal(t, []string{"billing_inactive"}, chat.DisableCauses)
-	require.True(t, chat.Disabled)
-	require.True(t, sawCommittedIntent.Load())
-	require.Equal(t, 1, stripeWebhookReceiptCount(t, db))
-	require.Equal(t, 1, organizationBillingActionIntentCount(t, db, audit.ActionOrganizationPaygDeactivated))
-}
-
-func TestStripeSubscriptionDeletionExactReplayRepairsPostCommitOpenRouterFailure(t *testing.T) {
-	t.Parallel()
-
-	service, db := newStripeWebhookService(t, "customer_placeholder", nil)
-	metrics := configurePaygSubscriptionDeletion(t, service, "event_deletion_repair_replay", "subscription_current", "subscription_current")
-	createOpenRouterKeyFixture(t, db, openrouter.KeyTypeChat, 321)
-
-	var patches atomic.Int32
-	var failPatches atomic.Bool
-	failPatches.Store(true)
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPatch {
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-		patches.Add(1)
-		if failPatches.Load() {
-			w.WriteHeader(http.StatusInternalServerError)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"data": map[string]any{"limit": 321.0, "hash": "hash_placeholder_chat"},
-		})
-	}))
-	t.Cleanup(upstream.Close)
-	option, err := openrouter.WithTestBaseURL(upstream.URL)
-	require.NoError(t, err)
-	tracerProvider := testenv.NewTracerProvider(t)
-	guardianPolicy, err := guardian.NewUnsafePolicy(tracerProvider, []string{})
-	require.NoError(t, err)
-	service.openRouter = openrouter.New(
-		testenv.NewLogger(t), tracerProvider, guardianPolicy, db, "test", partition.US, "provisioning_key_placeholder", nil, nil, testenv.NewEncryptionClient(t), staff.Organization{}, option,
-	)
-
-	require.Equal(t, http.StatusInternalServerError, serveStripeWebhook(service, "first").Code)
-	failedPatchAttempts := patches.Load()
-	require.Positive(t, failedPatchAttempts)
-	failPatches.Store(false)
-
-	require.Equal(t, http.StatusOK, serveStripeWebhook(service, "exact replay").Code)
-	require.Greater(t, patches.Load(), failedPatchAttempts)
-	require.EqualValues(t, 1, metrics.subscriptionLosses.Load())
-	require.Equal(t, 1, stripeWebhookReceiptCount(t, db))
-	require.Equal(t, 1, organizationBillingActionIntentCount(t, db, audit.ActionOrganizationPaygDeactivated))
-	chat := openRouterKeyLifecycleFixture(t, db, openrouter.KeyTypeChat)
-	require.True(t, chat.Disabled)
-	require.Equal(t, []string{"billing_inactive"}, chat.DisableCauses)
-}
-
 func TestStripeSubscriptionDeletionReplayCannotOverrideLaterConversion(t *testing.T) {
 	t.Parallel()
 
@@ -2711,44 +2174,16 @@ func TestStripeSubscriptionDeletionReplayCannotOverrideLaterConversion(t *testin
 	deletedEvent := client.verify
 	createOpenRouterKeyFixture(t, db, openrouter.KeyTypeChat, 73)
 
-	var patches atomic.Int32
-	var failPatches atomic.Bool
-	failPatches.Store(true)
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPatch {
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-		patches.Add(1)
-		if failPatches.Load() {
-			w.WriteHeader(http.StatusInternalServerError)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"data": map[string]any{"limit": 100.0, "hash": "hash_placeholder_chat"},
-		})
-	}))
-	t.Cleanup(upstream.Close)
-	option, err := openrouter.WithTestBaseURL(upstream.URL)
-	require.NoError(t, err)
-	tracerProvider := testenv.NewTracerProvider(t)
-	guardianPolicy, err := guardian.NewUnsafePolicy(tracerProvider, []string{})
-	require.NoError(t, err)
-	service.openRouter = openrouter.New(
-		testenv.NewLogger(t), tracerProvider, guardianPolicy, db, "test", partition.US, "provisioning_key_placeholder", nil, nil, testenv.NewEncryptionClient(t), staff.Organization{}, option,
-	)
+	openRouter, patches := newUnmirroredOpenRouter(t, db)
+	service.openRouter = openRouter
 
-	require.Equal(t, http.StatusInternalServerError, serveStripeWebhook(service, "loss").Code)
-	require.Positive(t, patches.Load())
-	failPatches.Store(false)
+	require.Equal(t, http.StatusOK, serveStripeWebhook(service, "loss").Code)
 
 	configurePaygCheckout(t, service, "event_conversion_after_loss", "subscription_replacement", "active")
 	require.Equal(t, http.StatusOK, serveStripeWebhook(service, "conversion").Code)
-	patchesAfterConversion := patches.Load()
 	client.verify = deletedEvent
 	require.Equal(t, http.StatusOK, serveStripeWebhook(service, "stale exact loss replay").Code)
-	require.Equal(t, patchesAfterConversion, patches.Load())
+	require.Zero(t, patches.Load(), "no upstream key mirrors the row")
 
 	require.EqualValues(t, 1, metrics.subscriptionLosses.Load())
 	require.Equal(t, 2, stripeWebhookReceiptCount(t, db))
@@ -2800,7 +2235,7 @@ func TestConvertedDemotedTrialSubscriptionLossWinsBeforeDelayedActivationReconci
 	guardianPolicy, err := guardian.NewUnsafePolicy(tracerProvider, []string{})
 	require.NoError(t, err)
 	production := openrouter.New(
-		testenv.NewLogger(t), tracerProvider, guardianPolicy, db, "test", partition.US, "provisioning_key_placeholder", nil, nil, testenv.NewEncryptionClient(t), staff.Organization{}, option,
+		testenv.NewLogger(t), tracerProvider, guardianPolicy, db, "test", partition.US, nil, nil, staff.Organization{}, option,
 	)
 	require.NoError(t, RepairPaygOpenRouterChatKey(
 		t.Context(), testenv.NewLogger(t), db, production, stripeWebhookOrganizationID, openrouter.KeyDesiredStateEnabled,
@@ -3111,14 +2546,17 @@ func TestStripeSubscriptionDeletionRejectsMissingObjectSubscription(t *testing.T
 			SubscriptionID: "subscription_payload_must_not_be_used",
 		}, nil
 	}}
-	service := &Service{logger: testenv.NewLogger(t), stripeClient: client, stripeHandler: testStripeWebhookHandler}
+	service := stripeWebhookServiceWithClient(t, client)
 	require.Equal(t, http.StatusBadRequest, serveStripeWebhook(service, "malformed").Code)
 }
 
 func TestStripeCheckoutRejectsMalformedIdentifiers(t *testing.T) {
 	t.Parallel()
 
-	client := &fakeStripeWebhookClient{verify: func(_ []byte, _ string) (*stripeclient.WebhookEvent, error) {
+	service, _ := newStripeWebhookService(t, "customer_placeholder", nil)
+	client, ok := service.stripeClient.(*fakeStripeWebhookClient)
+	require.True(t, ok)
+	client.verify = func(_ []byte, _ string) (*stripeclient.WebhookEvent, error) {
 		return &stripeclient.WebhookEvent{
 			ID:             "event_malformed",
 			Type:           "checkout.session.completed",
@@ -3127,8 +2565,7 @@ func TestStripeCheckoutRejectsMalformedIdentifiers(t *testing.T) {
 			CustomerID:     "customer_placeholder",
 			SubscriptionID: "",
 		}, nil
-	}}
-	service := &Service{logger: testenv.NewLogger(t), stripeClient: client, stripeHandler: testStripeWebhookHandler}
+	}
 	require.Equal(t, http.StatusBadRequest, serveStripeWebhook(service, "malformed").Code)
 }
 

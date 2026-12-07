@@ -285,8 +285,11 @@ type AddPluginServerResponseBody struct {
 	// Whether this server is required or optional.
 	Policy string `form:"policy" json:"policy" xml:"policy"`
 	// Ordering within the plugin.
-	SortOrder int32  `form:"sort_order" json:"sort_order" xml:"sort_order"`
-	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
+	SortOrder int32 `form:"sort_order" json:"sort_order" xml:"sort_order"`
+	// Why this server has no usable address, so plugin packages cannot include it.
+	// Absent when its address resolves. Set only on plugin reads.
+	AddressIssue *string `form:"address_issue,omitempty" json:"address_issue,omitempty" xml:"address_issue,omitempty"`
+	CreatedAt    string  `form:"created_at" json:"created_at" xml:"created_at"`
 }
 
 // UpdatePluginServerResponseBody is the type of the "plugins" service
@@ -309,8 +312,11 @@ type UpdatePluginServerResponseBody struct {
 	// Whether this server is required or optional.
 	Policy string `form:"policy" json:"policy" xml:"policy"`
 	// Ordering within the plugin.
-	SortOrder int32  `form:"sort_order" json:"sort_order" xml:"sort_order"`
-	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
+	SortOrder int32 `form:"sort_order" json:"sort_order" xml:"sort_order"`
+	// Why this server has no usable address, so plugin packages cannot include it.
+	// Absent when its address resolves. Set only on plugin reads.
+	AddressIssue *string `form:"address_issue,omitempty" json:"address_issue,omitempty" xml:"address_issue,omitempty"`
+	CreatedAt    string  `form:"created_at" json:"created_at" xml:"created_at"`
 }
 
 // SetPluginAssignmentsResponseBody is the type of the "plugins" service
@@ -3139,6 +3145,25 @@ type DownloadPluginPackageUnavailableResponseBody struct {
 	Fault bool `form:"fault" json:"fault" xml:"fault"`
 }
 
+// RotateObservabilityCredentialFailedPreconditionResponseBody is the type of
+// the "plugins" service "rotateObservabilityCredential" endpoint HTTP response
+// body for the "failed_precondition" error.
+type RotateObservabilityCredentialFailedPreconditionResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
 // RotateObservabilityCredentialUnauthorizedResponseBody is the type of the
 // "plugins" service "rotateObservabilityCredential" endpoint HTTP response
 // body for the "unauthorized" error.
@@ -3968,6 +3993,25 @@ type GetPublishStatusUnavailableResponseBody struct {
 	Fault bool `form:"fault" json:"fault" xml:"fault"`
 }
 
+// PublishPluginsFailedPreconditionResponseBody is the type of the "plugins"
+// service "publishPlugins" endpoint HTTP response body for the
+// "failed_precondition" error.
+type PublishPluginsFailedPreconditionResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
 // PublishPluginsUnauthorizedResponseBody is the type of the "plugins" service
 // "publishPlugins" endpoint HTTP response body for the "unauthorized" error.
 type PublishPluginsUnauthorizedResponseBody struct {
@@ -4377,6 +4421,25 @@ type GetMarketplaceSettingsUnavailableResponseBody struct {
 	Fault bool `form:"fault" json:"fault" xml:"fault"`
 }
 
+// UpdateMarketplaceSettingsFailedPreconditionResponseBody is the type of the
+// "plugins" service "updateMarketplaceSettings" endpoint HTTP response body
+// for the "failed_precondition" error.
+type UpdateMarketplaceSettingsFailedPreconditionResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
 // UpdateMarketplaceSettingsUnauthorizedResponseBody is the type of the
 // "plugins" service "updateMarketplaceSettings" endpoint HTTP response body
 // for the "unauthorized" error.
@@ -4656,8 +4719,11 @@ type PluginServerResponseBody struct {
 	// Whether this server is required or optional.
 	Policy string `form:"policy" json:"policy" xml:"policy"`
 	// Ordering within the plugin.
-	SortOrder int32  `form:"sort_order" json:"sort_order" xml:"sort_order"`
-	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
+	SortOrder int32 `form:"sort_order" json:"sort_order" xml:"sort_order"`
+	// Why this server has no usable address, so plugin packages cannot include it.
+	// Absent when its address resolves. Set only on plugin reads.
+	AddressIssue *string `form:"address_issue,omitempty" json:"address_issue,omitempty" xml:"address_issue,omitempty"`
+	CreatedAt    string  `form:"created_at" json:"created_at" xml:"created_at"`
 }
 
 // PluginAssignmentResponseBody is used to define fields on response body types.
@@ -4920,6 +4986,7 @@ func NewAddPluginServerResponseBody(res *plugins.PluginServer) *AddPluginServerR
 		DisplayName:     res.DisplayName,
 		Policy:          res.Policy,
 		SortOrder:       res.SortOrder,
+		AddressIssue:    res.AddressIssue,
 		CreatedAt:       res.CreatedAt,
 	}
 	return body
@@ -4936,6 +5003,7 @@ func NewUpdatePluginServerResponseBody(res *plugins.PluginServer) *UpdatePluginS
 		DisplayName:     res.DisplayName,
 		Policy:          res.Policy,
 		SortOrder:       res.SortOrder,
+		AddressIssue:    res.AddressIssue,
 		CreatedAt:       res.CreatedAt,
 	}
 	return body
@@ -7168,6 +7236,21 @@ func NewDownloadPluginPackageUnavailableResponseBody(res *goa.ServiceError) *Dow
 	return body
 }
 
+// NewRotateObservabilityCredentialFailedPreconditionResponseBody builds the
+// HTTP response body from the result of the "rotateObservabilityCredential"
+// endpoint of the "plugins" service.
+func NewRotateObservabilityCredentialFailedPreconditionResponseBody(res *goa.ServiceError) *RotateObservabilityCredentialFailedPreconditionResponseBody {
+	body := &RotateObservabilityCredentialFailedPreconditionResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
 // NewRotateObservabilityCredentialUnauthorizedResponseBody builds the HTTP
 // response body from the result of the "rotateObservabilityCredential"
 // endpoint of the "plugins" service.
@@ -7819,6 +7902,21 @@ func NewGetPublishStatusUnavailableResponseBody(res *goa.ServiceError) *GetPubli
 	return body
 }
 
+// NewPublishPluginsFailedPreconditionResponseBody builds the HTTP response
+// body from the result of the "publishPlugins" endpoint of the "plugins"
+// service.
+func NewPublishPluginsFailedPreconditionResponseBody(res *goa.ServiceError) *PublishPluginsFailedPreconditionResponseBody {
+	body := &PublishPluginsFailedPreconditionResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
 // NewPublishPluginsUnauthorizedResponseBody builds the HTTP response body from
 // the result of the "publishPlugins" endpoint of the "plugins" service.
 func NewPublishPluginsUnauthorizedResponseBody(res *goa.ServiceError) *PublishPluginsUnauthorizedResponseBody {
@@ -8129,6 +8227,21 @@ func NewGetMarketplaceSettingsGatewayErrorResponseBody(res *goa.ServiceError) *G
 // "plugins" service.
 func NewGetMarketplaceSettingsUnavailableResponseBody(res *goa.ServiceError) *GetMarketplaceSettingsUnavailableResponseBody {
 	body := &GetMarketplaceSettingsUnavailableResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewUpdateMarketplaceSettingsFailedPreconditionResponseBody builds the HTTP
+// response body from the result of the "updateMarketplaceSettings" endpoint of
+// the "plugins" service.
+func NewUpdateMarketplaceSettingsFailedPreconditionResponseBody(res *goa.ServiceError) *UpdateMarketplaceSettingsFailedPreconditionResponseBody {
+	body := &UpdateMarketplaceSettingsFailedPreconditionResponseBody{
 		Name:      res.Name,
 		ID:        res.ID,
 		Message:   res.Message,

@@ -986,3 +986,42 @@ func TestRemapPresidioOffsets_IndexesSourceText(t *testing.T) {
 	assert.Equal(t, 0, escaped[0].StartPos, "ambiguous occurrence counts get an empty span")
 	assert.Equal(t, 0, escaped[0].EndPos)
 }
+
+// TestAnalyzeOnceDoesNotFollowRedirects asserts the client reaches only the
+// configured analyzer: a redirect to another host is not followed.
+func TestAnalyzeOnceDoesNotFollowRedirects(t *testing.T) {
+	t.Parallel()
+
+	var canaryCalls atomic.Int64
+	canary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		canaryCalls.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		assert.NoError(t, json.NewEncoder(w).Encode([][]presidioResult{{}}))
+	}))
+	t.Cleanup(canary.Close)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, canary.URL+"/analyze", http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(srv.Close)
+
+	client := newTestPresidioClient(t, srv.URL)
+	_, err := client.analyzeOnce(t.Context(), "alpha", nil, 0, nil)
+	require.Error(t, err)
+	assert.Zero(t, canaryCalls.Load(), "a redirect away from the configured analyzer must not be followed")
+}
+
+// TestPresidioEndpointTransportRefusesOtherHosts asserts the client sends
+// requests only to the configured analyzer host.
+func TestPresidioEndpointTransportRefusesOtherHosts(t *testing.T) {
+	t.Parallel()
+
+	client := NewPresidioClient("http://presidio.example.test:3000", otel.GetTracerProvider(), otel.GetMeterProvider(), testLogger(t))
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://other.example.test:3000/analyze", http.NoBody)
+	require.NoError(t, err)
+	resp, err := client.httpClient.Do(req)
+	if resp != nil {
+		require.NoError(t, resp.Body.Close())
+	}
+	require.ErrorContains(t, err, "only the configured analyzer host is allowed")
+}

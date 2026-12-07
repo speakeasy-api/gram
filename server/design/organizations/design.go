@@ -3,6 +3,7 @@ package organizations
 import (
 	"github.com/speakeasy-api/gram/server/design/security"
 	"github.com/speakeasy-api/gram/server/design/shared"
+	"github.com/speakeasy-api/gram/server/internal/constants"
 	. "goa.design/goa/v3/dsl"
 )
 
@@ -324,13 +325,17 @@ var _ = Service("organizations", func() {
 	})
 
 	Method("sendEnterpriseAdminOnboardingEmail", func() {
-		Description("Send the enterprise admin onboarding email to one or more recipients. The email links each recipient to the wizard for the active organization. Used by the Platform Admin onboarding tools.")
+		Description("Send the enterprise admin onboarding email to one or more recipients. The email links each recipient to the wizard for the active organization. Requires a signed-in platform administrator session; recipients are bounded, validated, deduplicated, and suppressed on repeat delivery per organization and recipient.")
 
 		Payload(func() {
 			Attribute("recipients", ArrayOf(String, func() {
 				Format(FormatEmail)
+				MaxLength(constants.MaxEmailAddressLength)
+				Example("admin@example.com")
 			}), "Recipient email addresses.", func() {
 				MinLength(1)
+				MaxLength(constants.MaxEnterpriseAdminOnboardingRecipients)
+				Example([]string{"admin@example.com"})
 			})
 			Required("recipients")
 			security.SessionPayload()

@@ -140,7 +140,7 @@ func (s *Service) ListOwnPending(ctx context.Context, organizationID, userID str
 	if len(rows) == 0 {
 		return []OwnAccessRequest{}, nil
 	}
-	views, err := s.accessRequestViews(ctx, s.db, rows)
+	views, err := s.accessRequestViews(ctx, s.db, rows, userReadChecker(organizationID, userID))
 	if err != nil {
 		return nil, fmt.Errorf("render access requests: %w", err)
 	}
@@ -166,7 +166,7 @@ var ErrAccessRequestsOff = errors.New("access requests are off for this organiza
 // administrators are notified exactly as for a request from the dashboard.
 // It reports whether a new request was stored.
 func (s *Service) RequestAccessFromDevice(ctx context.Context, ac *contextvalues.AuthContext, payload *gen.RequestAccessPayload) (OwnAccessRequest, bool, error) {
-	result, created, err := s.requestAccess(ctx, ac, payload, true)
+	result, created, err := s.requestAccess(ctx, ac, payload, true, true)
 	if err != nil {
 		return OwnAccessRequest{}, false, err
 	}

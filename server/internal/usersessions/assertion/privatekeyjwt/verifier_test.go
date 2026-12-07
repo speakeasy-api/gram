@@ -2,6 +2,8 @@ package privatekeyjwt_test
 
 import (
 	"encoding/json"
+	"errors"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -623,4 +625,27 @@ func TestVerify_SelectsMatchingAlgorithmWhenKidIsShared(t *testing.T) {
 	ec.jwks = combined
 	_, err = newVerifier(t).Verify(t.Context(), assertionFor(ec.sign(t, validClaims())), expectationFor(t, ec))
 	require.NoError(t, err)
+}
+
+// panickingDoer is a key set transport that panics.
+type panickingDoer struct{}
+
+func (panickingDoer) Do(*http.Request) (*http.Response, error) {
+	panic("key set transport panicked")
+}
+
+// A fault inside the key resolver is no refusal of the client, so it is not an *Error.
+func TestVerify_KeyResolverFaultIsNotARefusal(t *testing.T) {
+	t.Parallel()
+
+	s := newSigner(t, testKeyID)
+	source, err := jwks.NewRemoteSource("https://keys.example.test/jwks.json")
+	require.NoError(t, err)
+	expect := privatekeyjwt.ClientExpectation(testClientID, source.WithTransport(panickingDoer{}), t.Name(), privatekeyjwt.Audiences{Issuer: testIssuer, Endpoint: testTokenURL})
+
+	_, err = newVerifier(t).Verify(t.Context(), assertionFor(s.sign(t, validClaims())), expect)
+	require.ErrorIs(t, err, jwks.ErrKeyResolverFault)
+	_, refused := errors.AsType[*privatekeyjwt.Error](err)
+	require.False(t, refused, "%v", err)
+	require.Empty(t, privatekeyjwt.ReasonOf(err))
 }

@@ -54,6 +54,7 @@ type Service struct {
 	usersRepo    *users_repo.Queries
 	projectsRepo *projects_repo.Queries
 	auth         *auth.Auth
+	authz        *authz.Engine
 	keyPrefix    string
 }
 
@@ -83,6 +84,7 @@ func NewService(
 		usersRepo:    users_repo.New(db),
 		projectsRepo: projects_repo.New(db),
 		auth:         auth.New(logger, db, sessionsManager, authzEngine),
+		authz:        authzEngine,
 		keyPrefix:    auth.APIKeyPrefix(env),
 	}
 }
@@ -117,6 +119,9 @@ func (s *Service) Exchange(ctx context.Context, payload *gen.ExchangePayload) (*
 	orgID := authCtx.ActiveOrganizationID
 	if orgID == "" {
 		return nil, oops.C(oops.CodeUnauthorized)
+	}
+	if err := s.authz.Require(ctx, authz.DeviceAgents(authz.OrgIDFrom(orgID)).Authorize()); err != nil {
+		return nil, fmt.Errorf("authorize device agent sign-in: %w", err)
 	}
 
 	email := conv.NormalizeEmail(payload.Email)

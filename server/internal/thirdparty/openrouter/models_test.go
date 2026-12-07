@@ -27,7 +27,6 @@ func TestUnifiedClientListModelsPreservesSupportedPolicy(t *testing.T) {
 	client := newTestClientForServer(t, server)
 	// Discovery must not resolve/provision a spending key or invoke capture,
 	// billing, title generation, or telemetry strategies.
-	client.keyResolver = nil
 	client.provisioner = nil
 	client.messageCaptureStrategy = nil
 	client.usageTrackingStrategy = nil

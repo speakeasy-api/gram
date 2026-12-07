@@ -10,6 +10,7 @@ import (
 	gen "github.com/speakeasy-api/gram/server/gen/intent_policies"
 	"github.com/speakeasy-api/gram/server/internal/authztest"
 	"github.com/speakeasy-api/gram/server/internal/classifier"
+	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/intentpolicy"
@@ -212,4 +213,24 @@ func TestUploadStripsNULCharacters(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, res.Assessments, 1)
 	require.JSONEq(t, `{"command":"cat ab"}`, res.Assessments[0].Arguments)
+}
+
+func TestAnalyzeRefusesDemoOrganization(t *testing.T) {
+	t.Parallel()
+	flags := new(feature.InMemory)
+	flags.SetFlag(feature.FlagIntentPolicies, feature.AnyDistinctID, true)
+	ctx, svc, results := newTestServiceWithResults(t, classifier.Noop{}, flags)
+
+	up, err := svc.UploadTranscript(ctx, &gen.UploadTranscriptPayload{SessionToken: nil, ProjectSlugInput: nil, Name: "upload.json", Content: transcript})
+	require.NoError(t, err)
+
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	demo := *authCtx
+	demo.ActiveOrganizationID = constants.DemoOrganizationID
+	demoCtx := contextvalues.SetAuthContext(ctx, &demo)
+
+	_, err = svc.AnalyzeSession(demoCtx, &gen.AnalyzeSessionPayload{SessionToken: nil, ProjectSlugInput: nil, ChatID: up.ChatID, Evaluator: "gemini", Generation: nil, Offset: 0, Limit: nil})
+	requireOopsCode(t, err, oops.CodeForbidden)
+	require.Empty(t, results.published(), "a refused analysis publishes nothing")
 }

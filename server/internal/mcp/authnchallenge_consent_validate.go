@@ -898,9 +898,9 @@ func (s *Service) metaValidationTarget(
 		projectID:        endpoint.ProjectID,
 		metaServerID:     endpoint.MetaMcpServerID.UUID,
 		// Agent keys reach no consent page.
-		agentID:             uuid.Nil,
-		organizationGateway: endpoint.IsOrganizationGateway(),
-		organizationID:      endpoint.OrganizationID,
+		agentID:        uuid.Nil,
+		kind:           endpoint.gatewayKind(),
+		organizationID: endpoint.OrganizationID,
 		// The probe routes exactly the grant being validated, whatever the
 		// gateway kind.
 		tokens:        selectedTokens,

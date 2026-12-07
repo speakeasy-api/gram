@@ -13,12 +13,6 @@ type OpenrouterApiKey struct {
 	OrganizationID string
 	// @access: confidential
 	KeyType string
-	// @access: secret-restricted
-	KeyEncrypted pgtype.Text
-	// @access: secret-restricted
-	KeyOrgEncrypted pgtype.Text
-	// @access: secret-restricted
-	KeyHash string
 	// @access: restricted
 	MonthlyCredits int64
 	// @access: confidential
@@ -33,4 +27,43 @@ type OpenrouterApiKey struct {
 	DeletedAt pgtype.Timestamptz
 	// @access: confidential
 	Deleted bool
+}
+
+type OpenrouterUsageDaily struct {
+	// @access: confidential
+	OrganizationID string
+	// @access: confidential
+	KeyType string
+	// @access: confidential
+	Day pgtype.Date
+	// @access: confidential
+	CostUsd pgtype.Numeric
+	// @access: confidential
+	GenerationCount int64
+	// @access: confidential
+	CreatedAt pgtype.Timestamptz
+	// @access: confidential
+	UpdatedAt pgtype.Timestamptz
+}
+
+type OpenrouterUsageLedger struct {
+	// @access: confidential
+	ID string
+	// @access: confidential
+	OrganizationID string
+	// @access: confidential
+	KeyType string
+	// @access: confidential
+	Credential string
+	// @access: confidential
+	Api string
+	// The product surface that made the request. The chat proxy passes the caller's X-Gram-Source header through, so this can hold arbitrary caller text.
+	// @access: opaque-restricted
+	UsageSource pgtype.Text
+	// @access: confidential
+	Day pgtype.Date
+	// @access: confidential
+	CostUsd pgtype.Numeric
+	// @access: confidential
+	CreatedAt pgtype.Timestamptz
 }

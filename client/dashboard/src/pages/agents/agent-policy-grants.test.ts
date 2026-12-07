@@ -46,7 +46,7 @@ describe("agent policy scope catalog", () => {
       ["skill:read", "skill"],
       ["assistant:write", "assistant"],
       ["risk_policy:evaluate", "risk_policy"],
-      ["org:device_agent_sync", "org"],
+      ["device_agent:sync", "device_agent"],
       ["org:hooks_ingest", "org"],
     ] as const) {
       expect(agentPolicyResourceKind(slug)).toBe(resourceType);
@@ -87,14 +87,14 @@ describe("agent policy draft to grants", () => {
   it("sends device agent permissions as organization-wide org grants", () => {
     expect(
       agentPolicyGrantsFromDraft({
-        "org:device_agent_sync": null,
+        "device_agent:sync": null,
         "org:hooks_ingest": null,
       }),
     ).toEqual([
       {
         effect: "allow",
-        scope: "org:device_agent_sync",
-        selector: { resourceKind: "org", resourceId: "*" },
+        scope: "device_agent:sync",
+        selector: { resourceKind: "device_agent", resourceId: "*" },
       },
       {
         effect: "allow",
@@ -443,14 +443,14 @@ describe("stored constraints the editor cannot show", () => {
 
   it("edits an organization-wide device agent grant and writes it back unchanged", () => {
     const stored = [
-      storedGrant("grant_sync", "org:device_agent_sync", {
-        resourceKind: "org",
+      storedGrant("grant_sync", "device_agent:sync", {
+        resourceKind: "device_agent",
         resourceId: "*",
       }),
     ];
     const view = agentPolicyViewFromGrants(stored);
     expect(view.preservedScopes).toEqual([]);
-    expect(view.draft).toEqual({ "org:device_agent_sync": null });
+    expect(view.draft).toEqual({ "device_agent:sync": null });
     expect(
       diffAgentPolicyGrants(stored, agentPolicyGrantsFromDraft(view.draft)),
     ).toEqual({ create: [], remove: [] });
@@ -808,8 +808,8 @@ describe("round trip through the editor", () => {
       resourceId: "assistant_one",
       projectId: "project_one",
     }),
-    storedGrant("sync", "org:device_agent_sync", {
-      resourceKind: "org",
+    storedGrant("sync", "device_agent:sync", {
+      resourceKind: "device_agent",
       resourceId: "org_one",
     }),
   ];

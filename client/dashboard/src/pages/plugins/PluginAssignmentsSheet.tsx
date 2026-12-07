@@ -10,16 +10,10 @@ import {
 } from "@/components/ui/Sheet";
 import { Text } from "@/components/ui/Text";
 import type { PluginAssignment } from "@gram/client/models/components/pluginassignment.js";
-import type { AccessMember } from "@gram/client/models/components/accessmember.js";
-import type {
-  PluginAudience,
-  PluginAudienceKind,
-} from "@gram/client/models/components/pluginaudience.js";
-import { useAudiences } from "@gram/client/react-query/audiences";
-import { useMembers } from "@gram/client/react-query/members";
 import { useSetPluginAssignmentsMutation } from "@gram/client/react-query/setPluginAssignments";
 import { Button } from "@/components/ui/Button";
 import { useMemo, useState } from "react";
+import { useAudienceOptions } from "./use-audience-options";
 import { Users } from "lucide-react";
 import { toast } from "sonner";
 import { InstallModeList } from "./InstallModeList";
@@ -29,15 +23,8 @@ import {
   type InstallMode,
 } from "./install-modes";
 import {
-  audienceKindForPrincipal,
-  audienceMapByUrn,
-  describePrincipal,
   individualMemberFacepileForUrns,
   isIndividualMemberPrincipal,
-  isIndividualUserAssignmentPrincipal,
-  memberMapByUrn,
-  memberCountDescription,
-  principalIcon,
 } from "./principals";
 
 const COLLAPSE_MEMBER_ASSIGNMENTS_AT = 5;
@@ -68,82 +55,6 @@ function MemberAssignmentSummary({
       )}
     />
   );
-}
-
-const audienceGroups: {
-  value: PluginAudienceKind;
-  heading: string;
-  icon: ReturnType<typeof principalIcon>;
-}[] = [
-  { value: "everyone", heading: "Everyone", icon: principalIcon("everyone") },
-  { value: "role", heading: "Roles", icon: principalIcon("role") },
-  {
-    value: "directory_group",
-    heading: "Directory groups",
-    icon: principalIcon("directory_group"),
-  },
-  {
-    value: "directory_attribute",
-    heading: "Directory attributes",
-    icon: principalIcon("directory_attribute"),
-  },
-];
-
-function existingAssignmentOption(
-  urn: string,
-  audienceByUrn: Map<string, PluginAudience>,
-  memberByUrn: Map<string, AccessMember>,
-  description: string,
-) {
-  const principal = describePrincipal(
-    urn,
-    new Map(),
-    memberByUrn,
-    audienceByUrn,
-  );
-  return {
-    label: principal.label,
-    value: urn,
-    description,
-    disabled: true,
-  };
-}
-
-function availableAudienceOptions(
-  audienceType: PluginAudienceKind,
-  audiences: PluginAudience[],
-  disabled: boolean,
-) {
-  return audiences
-    .filter((audience) => audience.kind === audienceType)
-    .map((audience) => ({
-      label: audience.displayName,
-      value: audience.principalUrn,
-      description: memberCountDescription(audience.memberCount),
-      disabled,
-    }));
-}
-
-function unavailableAudienceOptions(
-  audienceType: PluginAudienceKind,
-  selected: string[],
-  audienceByUrn: Map<string, PluginAudience>,
-  memberByUrn: Map<string, AccessMember>,
-) {
-  return selected
-    .filter(
-      (urn) =>
-        audienceKindForPrincipal(urn, audienceByUrn) === audienceType &&
-        !audienceByUrn.has(urn),
-    )
-    .map((urn) =>
-      existingAssignmentOption(
-        urn,
-        audienceByUrn,
-        memberByUrn,
-        "Unavailable. Remove this assignment to stop using it.",
-      ),
-    );
 }
 
 export function PluginAssignmentsSheet({
@@ -200,19 +111,6 @@ function AssignmentsEditor({
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
 }): JSX.Element {
-  const audiencesQuery = useAudiences();
-  const { data: membersData } = useMembers();
-  const { data: audiencesData } = audiencesQuery;
-  const audiences = useMemo(
-    () => audiencesData?.audiences ?? [],
-    [audiencesData?.audiences],
-  );
-  const members = useMemo(
-    () => membersData?.members ?? [],
-    [membersData?.members],
-  );
-  const memberByUrn = useMemo(() => memberMapByUrn(members), [members]);
-
   // Seed the draft from the stored assignments.
   const initialUrns = useMemo(
     () => assignments.map((a) => a.principalUrn),
@@ -223,126 +121,8 @@ function AssignmentsEditor({
     Object.fromEntries(assignments.map((a) => [a.principalUrn, a.installMode])),
   );
 
-  const audienceByUrn = useMemo(() => audienceMapByUrn(audiences), [audiences]);
-  const canSelectAudiences =
-    !audiencesQuery.isPending && !audiencesQuery.isError;
-  const availableAudienceGroups = useMemo(
-    () =>
-      audienceGroups.map((group) => ({
-        value: group.value,
-        heading: group.heading,
-        icon: group.icon,
-        options: availableAudienceOptions(
-          group.value,
-          audiences,
-          !canSelectAudiences,
-        ),
-      })),
-    [audiences, canSelectAudiences],
-  );
-  const unavailableAudienceGroups = useMemo(
-    () =>
-      audienceGroups.map((group) => ({
-        heading: group.heading,
-        icon: group.icon,
-        options: unavailableAudienceOptions(
-          group.value,
-          selected,
-          audienceByUrn,
-          memberByUrn,
-        ),
-      })),
-    [audienceByUrn, memberByUrn, selected],
-  );
-  const userOptions = useMemo(
-    () =>
-      members.map((member) => ({
-        label: member.email,
-        value: member.principalUrn,
-        description: member.name || undefined,
-      })),
-    [members],
-  );
-  const unavailableUserOptions = useMemo(
-    () =>
-      selected
-        .filter(
-          (urn) =>
-            isIndividualUserAssignmentPrincipal(urn) &&
-            (!isIndividualMemberPrincipal(urn) || !memberByUrn.has(urn)),
-        )
-        .map((urn) =>
-          existingAssignmentOption(
-            urn,
-            audienceByUrn,
-            memberByUrn,
-            "Unavailable. Remove this assignment to stop using it.",
-          ),
-        ),
-    [audienceByUrn, memberByUrn, selected],
-  );
-  const options = useMemo(
-    () =>
-      availableAudienceGroups
-        .flatMap((group, index) => {
-          const audienceGroup = {
-            heading: group.heading,
-            icon: group.icon,
-            options: [
-              ...group.options,
-              ...unavailableAudienceGroups[index]!.options,
-            ],
-          };
-          if (group.value !== "role") return [audienceGroup];
-          return [
-            audienceGroup,
-            {
-              heading: "Users",
-              icon: principalIcon("user"),
-              options: [...userOptions, ...unavailableUserOptions],
-            },
-          ];
-        })
-        .filter((group) => group.options.length > 0),
-    [
-      availableAudienceGroups,
-      unavailableAudienceGroups,
-      unavailableUserOptions,
-      userOptions,
-    ],
-  );
-  const legacyOptions = useMemo(
-    () =>
-      selected
-        .filter(
-          (urn) =>
-            !isIndividualUserAssignmentPrincipal(urn) &&
-            !audienceKindForPrincipal(urn, audienceByUrn),
-        )
-        .map((urn) =>
-          existingAssignmentOption(
-            urn,
-            audienceByUrn,
-            memberByUrn,
-            "Legacy assignment. Remove it to stop using this audience.",
-          ),
-        ),
-    [audienceByUrn, memberByUrn, selected],
-  );
-
-  const groupedOptions = useMemo(
-    () =>
-      legacyOptions.length > 0
-        ? [
-            ...options,
-            {
-              heading: "Legacy assignments",
-              options: legacyOptions,
-            },
-          ]
-        : options,
-    [legacyOptions, options],
-  );
+  const { groupedOptions, audiencesQuery, audienceByUrn, memberByUrn } =
+    useAudienceOptions(selected);
 
   const mutation = useSetPluginAssignmentsMutation({
     onSuccess: () => {

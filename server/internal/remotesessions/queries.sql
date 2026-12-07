@@ -1012,35 +1012,33 @@ SET deleted_at = clock_timestamp(),
 FROM user_session_issuers issuer, remote_session_clients c
 WHERE issuer.id = @user_session_issuer_id::uuid AND issuer.deleted
   AND (issuer.project_id = @project_id::uuid OR (issuer.project_id IS NULL AND issuer.organization_id = @organization_id::text))
-  AND s.user_session_issuer_id = issuer.id AND NOT s.deleted
-  AND c.id = s.remote_session_client_id AND NOT c.deleted
+  AND s.user_session_issuer_id = issuer.id AND s.deleted IS FALSE
+  AND c.id = s.remote_session_client_id AND c.deleted IS FALSE
   AND (
     (c.project_id IS NOT NULL AND EXISTS (SELECT 1 FROM projects p WHERE p.id = c.project_id AND p.organization_id = @organization_id::text
       AND (issuer.project_id IS NULL OR issuer.project_id = p.id)))
     OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = @organization_id::text))
   )
+  -- Join from the subject's few live sessions; starting from selections scans the whole project per grant.
   AND NOT EXISTS (
-    SELECT 1 FROM upstream_client_selections choice
-    JOIN projects p ON p.id = choice.project_id AND p.organization_id = choice.organization_id AND NOT p.deleted
-    JOIN mcp_servers server ON server.id = choice.mcp_server_id AND server.project_id = p.id AND NOT server.deleted
+    SELECT 1 FROM user_sessions downstream
+    JOIN user_session_issuers survivor ON survivor.id = downstream.user_session_issuer_id AND survivor.deleted IS FALSE
+    JOIN upstream_client_selections choice ON choice.credential_kind = 'user_session'
+      AND choice.credential_id = COALESCE(downstream.credential_id, downstream.id) AND choice.deleted IS FALSE AND NOT choice.no_auth
+    JOIN projects p ON p.id = choice.project_id AND p.organization_id = choice.organization_id AND p.deleted IS FALSE
+    JOIN mcp_servers server ON server.id = choice.mcp_server_id AND server.project_id = p.id AND server.deleted IS FALSE
     JOIN mcp_server_auth_clients offer ON offer.mcp_server_id = server.id AND offer.project_id = p.id
-      AND offer.organization_id = p.organization_id AND offer.auth_client_id = choice.auth_client_id AND NOT offer.deleted
+      AND offer.organization_id = p.organization_id AND offer.auth_client_id = choice.auth_client_id AND offer.deleted IS FALSE
     JOIN mcp_auth_clients auth ON auth.id = offer.auth_client_id AND auth.organization_id = p.organization_id
-      AND (auth.project_id IS NULL OR auth.project_id = p.id) AND NOT auth.deleted AND auth.enabled
+      AND (auth.project_id IS NULL OR auth.project_id = p.id) AND auth.deleted IS FALSE AND auth.enabled
       AND auth.client_type = 'remote_session' AND auth.remote_session_client_id = s.remote_session_client_id
-    JOIN remote_session_issuers provider ON provider.id = c.remote_session_issuer_id AND NOT provider.deleted
+    JOIN remote_session_issuers provider ON provider.id = c.remote_session_issuer_id AND provider.deleted IS FALSE
       AND (provider.project_id = p.id OR (provider.project_id IS NULL AND (provider.organization_id IS NULL OR provider.organization_id = p.organization_id)))
-    WHERE choice.credential_kind = 'user_session' AND NOT choice.deleted AND NOT choice.no_auth
+    WHERE downstream.subject_urn = s.subject_urn AND downstream.deleted IS FALSE AND downstream.refresh_expires_at > now()
+      AND (downstream.project_id IS NULL OR downstream.project_id = p.id)
+      AND (survivor.project_id = p.id OR (survivor.project_id IS NULL AND survivor.organization_id = p.organization_id))
       AND p.organization_id = @organization_id::text AND (issuer.project_id IS NULL OR p.id = issuer.project_id)
       AND (c.project_id IS NULL OR c.project_id = p.id)
-      AND EXISTS (
-        SELECT 1 FROM user_sessions downstream
-        JOIN user_session_issuers survivor ON survivor.id = downstream.user_session_issuer_id AND NOT survivor.deleted
-        WHERE COALESCE(downstream.credential_id, downstream.id) = choice.credential_id
-          AND downstream.subject_urn = s.subject_urn AND NOT downstream.deleted AND downstream.refresh_expires_at > now()
-          AND (downstream.project_id IS NULL OR downstream.project_id = p.id)
-          AND (survivor.project_id = p.id OR (survivor.project_id IS NULL AND survivor.organization_id = p.organization_id))
-      )
   )
 RETURNING s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.refresh_token_encrypted, s.refresh_token_org_encrypted;
 
@@ -1241,6 +1239,15 @@ FROM user_session_issuers
 WHERE id = @id
   AND (project_id = @project_id::uuid OR (project_id IS NULL AND organization_id = @organization_id::text))
   AND deleted IS FALSE
+FOR SHARE;
+
+-- name: LockOrganizationForRemoteSessionWrite :one
+-- Lock the organization row before storing a remote session grant. FOR SHARE
+-- conflicts with serving-state updates so a grant cannot commit for an
+-- unserved organization.
+SELECT id, whitelisted, disabled_at
+FROM organization_metadata
+WHERE id = @id
 FOR SHARE;
 
 -- name: ListRemoteSessionClientsByProjectID :many
@@ -1665,7 +1672,8 @@ VALUES (
     @refresh_expires_at,
     @scopes,
     @resource,
-    @auto_refresh,
+    -- auto_refresh is no longer read; new rows get TRUE until it is dropped.
+    TRUE,
     @upstream_subject,
     @upstream_email,
     @upstream_display_name,
@@ -2045,7 +2053,6 @@ WHERE s.id = @id
 -- organization-level requesting issuer.
 SELECT
   s.remote_session_client_id,
-  s.auto_refresh,
   s.resource,
   s.scopes,
   s.access_expires_at,
@@ -2650,24 +2657,6 @@ WHERE s.id = @id
   AND c.deleted IS FALSE
 RETURNING s.*;
 
--- name: SetRemoteSessionAutoRefresh :execrows
--- Records the subject's preference without changing the refresh CAS version.
--- An untyped surface can control its exact source grant only. Cross-issuer
--- shared grants require tenant-scoped typed authorization at the caller.
-UPDATE remote_sessions AS s
-SET auto_refresh = @auto_refresh
-FROM remote_session_clients AS c, user_session_issuers AS usi
-WHERE s.subject_urn = @subject_urn
-  AND s.remote_session_client_id = @remote_session_client_id
-  AND c.id = s.remote_session_client_id
-  AND usi.id = @user_session_issuer_id
-  AND s.user_session_issuer_id = usi.id
-  AND (usi.project_id = @project_id::uuid OR (usi.project_id IS NULL AND usi.organization_id = @organization_id::text))
-  AND (c.project_id = @project_id::uuid OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = @organization_id::text)))
-  AND c.deleted IS FALSE
-  AND usi.deleted IS FALSE
-  AND s.deleted IS FALSE;
-
 -- name: SoftDeleteRemoteSessionsBySubjectAndUserSessionIssuer :many
 -- A revoked downstream session may retire a same-subject grant minted on its
 -- issuer, or a grant reached by that exact downstream credential's live typed
@@ -2776,18 +2765,8 @@ RETURNING s.remote_session_client_id, s.organization_id, s.access_token_encrypte
 -- any network call, so failed sessions rotate out for 24 hours instead of
 -- pinning the oldest batch.
 --
--- Eligibility is the organization's automatic-refresh policy applied to the
--- session's own preference, so the policy the dashboard shows is the policy the
--- keepalive runs:
---
---   * remote_session_auto_refresh_enforced -> every eligible session, whatever
---     its stored preference.
---   * remote_session_auto_refresh -> subjects choose, so auto_refresh decides.
---   * neither -> refresh is off for the organization, and a preference left
---     over from an earlier policy does not resurrect it.
---
--- Preferences are read, never rewritten, so restoring the opt-in policy
--- restores each subject's original choice.
+-- Automatic refresh is always on: every otherwise eligible session qualifies,
+-- whatever its stored auto_refresh preference or organization features.
 --
 -- A live typed offer reaches the offering server's sign-in and the sign-in
 -- recorded on the grant. Each requires a live subject session. The source
@@ -2802,7 +2781,7 @@ RETURNING s.remote_session_client_id, s.organization_id, s.access_token_encrypte
 -- name: ClaimDueRemoteSessionRefreshCandidates :many
 WITH due AS (
   -- A live typed offer plus a live subject session, or a live attachment
-  -- to this exact row, can keep the grant alive under its organization policy.
+  -- to this exact row, can keep the grant alive.
   -- The source issuer records consent provenance; another live issuer in the
   -- same scope can still present a typed offer.
   SELECT s.id, s.updated_at, elig.organization_id, i.token_endpoint
@@ -2907,8 +2886,8 @@ WITH due AS (
       -- tenancy rule the interactive surfaces apply (its project's own
       -- clients, org-level clients of its organization, or clients from the
       -- tenantless global catalog), so a binding row that ever crossed
-      -- tenants cannot put this credential under a foreign organization's
-      -- refresh policy. An organization-tier issuer can also reach clients
+      -- tenants cannot keep this credential alive for a foreign organization.
+      -- An organization-tier issuer can also reach clients
       -- owned by a live project in its organization.
       AND (
         (c.project_id IS NOT NULL AND (c.project_id = usi.project_id OR (usi.project_id IS NULL AND cp.organization_id = usi.organization_id)))
@@ -2928,22 +2907,9 @@ WITH due AS (
             AND gs.deleted IS FALSE
             AND gs.refresh_expires_at > @now_ts::timestamptz
       ))
-      AND (
-        EXISTS (
-          SELECT 1 FROM organization_features AS orgf
-          WHERE orgf.organization_id = COALESCE(p.organization_id, usi.organization_id)
-            AND orgf.feature_name = 'remote_session_auto_refresh_enforced'
-            AND orgf.deleted IS FALSE
-        )
-        OR (
-          s.auto_refresh IS TRUE
-          AND EXISTS (
-            SELECT 1 FROM organization_features AS orgf
-            WHERE orgf.organization_id = COALESCE(p.organization_id, usi.organization_id)
-              AND orgf.feature_name = 'remote_session_auto_refresh'
-              AND orgf.deleted IS FALSE
-          )
-        )
+      AND EXISTS (
+        SELECT 1 FROM organization_metadata AS o
+        WHERE o.id = COALESCE(p.organization_id, usi.organization_id) AND o.disabled_at IS NULL
       )
     ORDER BY usi.id
     LIMIT 1
@@ -3099,22 +3065,9 @@ CROSS JOIN LATERAL (
             AND gs.deleted IS FALSE
             AND gs.refresh_expires_at > @now_ts::timestamptz
       ))
-      AND (
-        EXISTS (
-          SELECT 1 FROM organization_features AS orgf
-          WHERE orgf.organization_id = COALESCE(p.organization_id, usi.organization_id)
-            AND orgf.feature_name = 'remote_session_auto_refresh_enforced'
-            AND orgf.deleted IS FALSE
-        )
-        OR (
-          s.auto_refresh IS TRUE
-          AND EXISTS (
-            SELECT 1 FROM organization_features AS orgf
-            WHERE orgf.organization_id = COALESCE(p.organization_id, usi.organization_id)
-              AND orgf.feature_name = 'remote_session_auto_refresh'
-              AND orgf.deleted IS FALSE
-          )
-        )
+      AND EXISTS (
+        SELECT 1 FROM organization_metadata AS o
+        WHERE o.id = COALESCE(p.organization_id, usi.organization_id) AND o.disabled_at IS NULL
       )
   ) AS eligible_reach
   LEFT JOIN mcp_server_remote_session_clients AS association
@@ -3139,7 +3092,7 @@ WHERE s.id = @id
 
 -- name: ClaimDueRemoteSessionRecheckCandidates :many
 -- Due once the verdict (or, before any, the grant) is older than the interval and no claim lease is live; last_refresh_attempt_at is the lease.
--- Routability, not the auto-refresh opt-in, is the population: a bound issuer entitled to the client (project client under its own or an org-tier issuer of its org; org client under either), with a live Speakeasy session or an exact attachment for the subject. Reach comes from a live offer or exact attachment.
+-- Routability is the population: a bound issuer entitled to the client (project client under its own or an org-tier issuer of its org; org client under either), with a live Speakeasy session or an exact attachment for the subject. Reach comes from a live offer or exact attachment.
 -- Rejected and inactive grants stay in the population while their offer/session or attachment is live.
 -- Every organization the grant is eligible under comes back, so the probe can try each one's endpoints; excluded_hosts skips issuer hosts this pass already found rate limited.
 WITH due AS (
@@ -6924,7 +6877,6 @@ WHERE s.subject_urn = @subject_urn AND s.remote_session_client_id = @remote_sess
 -- consent must have come through a sign-in of the server's organization.
 SELECT
   s.remote_session_client_id,
-  s.auto_refresh,
   s.resource,
   s.scopes,
   s.access_expires_at,
@@ -7011,33 +6963,6 @@ WHERE s.subject_urn = @subject_urn
   AND c.deleted IS FALSE
   AND s.deleted IS FALSE
 RETURNING s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.refresh_token_encrypted, s.refresh_token_org_encrypted;
-
--- name: SetRemoteSessionAutoRefreshInTenant :execrows
--- SetRemoteSessionAutoRefresh for a registration a server offers through an
--- auth client, scoped as SoftDeleteRemoteSessionBySubjectAndClientInTenant.
--- Does not touch updated_at, which is the refresh CAS token and keepalive
--- clock.
-UPDATE remote_sessions AS s
-SET auto_refresh = @auto_refresh
-FROM remote_session_clients AS c,
-     remote_session_issuers AS i,
-     user_session_issuers AS u
-     LEFT JOIN projects AS up ON up.id = u.project_id,
-     projects AS p
-WHERE s.subject_urn = @subject_urn
-  AND s.remote_session_client_id = @remote_session_client_id
-  AND c.id = s.remote_session_client_id
-  AND i.id = c.remote_session_issuer_id
-  AND i.deleted IS FALSE
-  AND u.id = s.user_session_issuer_id
-  AND p.id = @project_id::uuid
-  AND p.organization_id = @organization_id::text
-  AND p.deleted IS FALSE
-  AND (c.project_id = p.id OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = p.organization_id)))
-  AND (i.project_id = p.id OR (i.project_id IS NULL AND (i.organization_id IS NULL OR i.organization_id = p.organization_id)))
-  AND (up.organization_id = p.organization_id OR (u.project_id IS NULL AND u.organization_id = p.organization_id))
-  AND c.deleted IS FALSE
-  AND s.deleted IS FALSE;
 
 -- name: GetTenantUserRemoteSession :one
 -- A user's own session, only when its consent originated in this tenant and

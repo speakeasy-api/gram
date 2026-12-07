@@ -1,15 +1,19 @@
 package mcp_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -19,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/speakeasy-api/gram/dev-idp/pkg/devidptest"
 	"github.com/speakeasy-api/gram/server/internal/agents/runtimepolicy"
+	"github.com/speakeasy-api/gram/server/internal/aivendors"
 	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/audit"
@@ -115,6 +120,29 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
+// fixtureAuthnCache binds handcrafted third-party consent states and records
+// their browser cookie. Real /authorize flows bypass this cache adapter and
+// must forward their Set-Cookie explicitly.
+type fixtureAuthnCache struct {
+	cache.TypedCacheObject[mcp.AuthnChallengeState]
+	browsers *sync.Map // challenge ID to cookie
+	origin   string
+}
+
+func (c fixtureAuthnCache) Store(ctx context.Context, state mcp.AuthnChallengeState) error {
+	if !state.FirstParty && state.Federation == nil && state.Browser == nil && state.Subject != nil {
+		cookie, err := mcp.BindConsentBrowser(&state, c.origin)
+		if err != nil {
+			return fmt.Errorf("bind fixture browser: %w", err)
+		}
+		c.browsers.Store(state.ID, cookie)
+	}
+	if err := c.TypedCacheObject.Store(ctx, state); err != nil {
+		return fmt.Errorf("store fixture challenge: %w", err)
+	}
+	return nil
+}
+
 type testInstance struct {
 	principalCredentials *principalcredential.Issuer
 	// assistantTokens mints and authorizes assistant turn credentials.
@@ -128,7 +156,7 @@ type testInstance struct {
 	tracerProvider      trace.TracerProvider
 	cacheAdapter        cache.Cache
 	chatSessionsManager *chatsessions.Manager
-	authnChallengeCache cache.TypedCacheObject[mcp.AuthnChallengeState]
+	authnChallengeCache fixtureAuthnCache
 	enc                 *encryption.Client
 	authzEngine         *authz.Engine
 	audit               *audit.Logger
@@ -148,6 +176,9 @@ type testInstance struct {
 	// remoteProxyManager builds the service's remote and tunnel proxies; tests
 	// that assert tunnel activity metrics install a collector on it.
 	remoteProxyManager *remotemcp.ProxyManager
+
+	// aiCatalog is the service's catalog store; tests publish snapshots to it.
+	aiCatalog *aivendors.Store
 	// slackTransport intercepts outbound Slack API calls made by the built-in
 	// assistant-slack toolset in tests.
 	slackTransport *testSlackTransport
@@ -178,8 +209,10 @@ func (t *testSlackTransport) RoundTrip(req *http.Request) (*http.Response, error
 // server offer but don't exercise credential issuance themselves.
 type migratedService struct {
 	*mcp.Service
-	conn  *pgxpool.Pool
-	orgID string
+	conn             *pgxpool.Pool
+	orgID            string
+	authnCache       fixtureAuthnCache
+	remoteLoginCache cache.TypedCacheObject[remotesessions.RemoteLoginState]
 	// manual leaves associations and choices to the test, for tests of how
 	// serving treats a missing or particular choice.
 	manual bool
@@ -205,17 +238,61 @@ func (s *migratedService) ServeOrganizationGateway(w http.ResponseWriter, r *htt
 	return s.Service.ServeOrganizationGateway(w, r) //nolint:wrapcheck // a transparent wrapper returns the service's own error
 }
 
+// carryFixtureBrowser simulates the browser for handcrafted fixtures only.
+func (s *migratedService) carryFixtureBrowser(r *http.Request, stateID string) {
+	if stateID == "" {
+		return
+	}
+	if value, ok := s.authnCache.browsers.Load(stateID); ok {
+		cookie, ok := value.(*http.Cookie)
+		if !ok {
+			panic("invalid fixture browser cookie")
+		}
+		if _, err := r.Cookie(cookie.Name); errors.Is(err, http.ErrNoCookie) {
+			r.AddCookie(cookie)
+		}
+	}
+}
+
+func (s *migratedService) carryConsentBrowser(r *http.Request) {
+	stateID := r.Header.Get("Gram-Consent-State")
+	if stateID == "" {
+		stateID = r.URL.Query().Get("state")
+	}
+	if stateID == "" && r.Method == http.MethodPost && r.Body != nil {
+		if r.PostForm != nil {
+			stateID = r.PostForm.Get("state")
+		} else {
+			body, err := io.ReadAll(r.Body)
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			if err != nil {
+				return
+			}
+			for field := range strings.SplitSeq(string(body), "&") {
+				if value, found := strings.CutPrefix(field, "state="); found {
+					stateID, _ = url.QueryUnescape(value)
+					break
+				}
+			}
+		}
+	}
+	s.carryFixtureBrowser(r, stateID)
+}
+
 func (s *migratedService) ServeConsent(w http.ResponseWriter, r *http.Request, endpoint *mcp.ResolvedMcpEndpoint) error {
+	s.carryConsentBrowser(r)
 	s.migrate(r.Context())
 	return s.Service.ServeConsent(w, r, endpoint) //nolint:wrapcheck // a transparent wrapper returns the service's own error
 }
 
 func (s *migratedService) ServeConsentAction(w http.ResponseWriter, r *http.Request, endpoint *mcp.ResolvedMcpEndpoint) error {
+	s.carryConsentBrowser(r)
 	s.migrate(r.Context())
 	return s.Service.ServeConsentAction(w, r, endpoint) //nolint:wrapcheck // a transparent wrapper returns the service's own error
 }
 
 func (s *migratedService) ServeConsentMCP(w http.ResponseWriter, r *http.Request, endpoint *mcp.ResolvedMcpEndpoint) error {
+	s.carryConsentBrowser(r)
 	s.migrate(r.Context())
 	return s.Service.ServeConsentMCP(w, r, endpoint) //nolint:wrapcheck // a transparent wrapper returns the service's own error
 }
@@ -226,8 +303,42 @@ func (s *migratedService) HandleToken(w http.ResponseWriter, r *http.Request) er
 }
 
 func (s *migratedService) HandleConsent(w http.ResponseWriter, r *http.Request) error {
+	s.carryConsentBrowser(r)
 	s.migrate(r.Context())
 	return s.Service.HandleConsent(w, r) //nolint:wrapcheck // a transparent wrapper returns the service's own error
+}
+
+func (s *migratedService) HandleConsentAction(w http.ResponseWriter, r *http.Request) error {
+	s.carryConsentBrowser(r)
+	return s.Service.HandleConsentAction(w, r) //nolint:wrapcheck // a transparent wrapper returns the service's own error
+}
+
+func (s *migratedService) HandleConsentMCP(w http.ResponseWriter, r *http.Request) error {
+	s.carryConsentBrowser(r)
+	return s.Service.HandleConsentMCP(w, r) //nolint:wrapcheck // a transparent wrapper returns the service's own error
+}
+
+func (s *migratedService) HandleSharedConsent(w http.ResponseWriter, r *http.Request) error {
+	s.carryConsentBrowser(r)
+	return s.Service.HandleSharedConsent(w, r) //nolint:wrapcheck // a transparent wrapper returns the service's own error
+}
+
+func (s *migratedService) HandleSharedConsentAction(w http.ResponseWriter, r *http.Request) error {
+	s.carryConsentBrowser(r)
+	return s.Service.HandleSharedConsentAction(w, r) //nolint:wrapcheck // a transparent wrapper returns the service's own error
+}
+
+func (s *migratedService) HandleSharedConsentMCP(w http.ResponseWriter, r *http.Request) error {
+	s.carryConsentBrowser(r)
+	return s.Service.HandleSharedConsentMCP(w, r) //nolint:wrapcheck // a transparent wrapper returns the service's own error
+}
+
+func (s *migratedService) HandleRemoteLoginCallback(w http.ResponseWriter, r *http.Request) error {
+	remote, err := s.remoteLoginCache.Get(r.Context(), "remoteLogin:"+r.URL.Query().Get("state"))
+	if err == nil {
+		s.carryFixtureBrowser(r, remote.ParentChallengeID)
+	}
+	return s.Service.HandleRemoteLoginCallback(w, r) //nolint:wrapcheck // a transparent wrapper returns the service's own error
 }
 
 func (s *migratedService) ApplyIssuerGate(ctx context.Context, w http.ResponseWriter, authToken, baseURL string, endpoint *mcp.ResolvedMcpEndpoint) (context.Context, map[uuid.UUID]remotesessions.UpstreamToken, *toolfilter.SessionPolicy, error) {
@@ -646,7 +757,7 @@ func buildTestMCPService(
 	}
 	billingStub := billing.NewStubClient(logger, tracerProvider)
 	devProvisioner := openrouter.NewDevelopment("test-openrouter-key")
-	chatClient := openrouter.NewUnifiedClient(logger, guardianPolicy, openrouter.EndpointsFor(partition.US), devProvisioner, &openrouter.PlatformKeyResolver{Provisioner: devProvisioner}, nil, nil, nil, nil)
+	chatClient := openrouter.NewUnifiedClient(logger, guardianPolicy, openrouter.EndpointsFor(partition.US), devProvisioner, nil, nil, nil, nil)
 	vectorToolStore := rag.NewToolsetVectorStore(logger, tracerProvider, conn, chatClient)
 	chatSessions := chatsessions.NewManager(logger, redisClient, "test-jwt-secret", sessionManager)
 	featClient := productfeatures.NewClient(logger, tracerProvider, conn, redisClient)
@@ -752,7 +863,8 @@ func buildTestMCPService(
 	toolCallRecords := &toolCallRecorder{}
 	// Named as in production, so the pipeline derives the same source.
 	toolCallLogs := otelpub.NewLogger(toolCallRecords, resource.NewSchemaless(semconv.ServiceNameKey.String("gram-server")), dialect.GatewayLogScope)
-	svc, err := mcp.NewService(aivendorstest.NewStore(), logger, tracerProvider, meterProvider, conn, sessionManager, chatSessionsManager, env, posthog, features, serverURL, siteURL, enc, mcpCache, guardianPolicy, funcs, billingStub, billingStub, telemLogger, toolCallLogs, telemService, vectorToolStore, nil, authzEngine, assistantTokens, principalCredentials, shadowMCPClient, auditLogger, assistantSkillTools, featClient.PlatformFeatureCheck, platformToolsets, identityResolver, userSessionSigner, remoteChallengeMgr, scanEvaluator, remoteProxyManager, tunnelRoutes, "", nil, callerAssertions, redisClient, tunnelPublicConfig, metaRuntime, nil, nil)
+	aiCatalog := aivendorstest.NewStore()
+	svc, err := mcp.NewService(aiCatalog, logger, tracerProvider, meterProvider, conn, sessionManager, chatSessionsManager, env, posthog, features, serverURL, siteURL, enc, mcpCache, guardianPolicy, funcs, billingStub, billingStub, telemLogger, toolCallLogs, telemService, vectorToolStore, nil, authzEngine, assistantTokens, principalCredentials, shadowMCPClient, auditLogger, assistantSkillTools, featClient.PlatformFeatureCheck, platformToolsets, identityResolver, userSessionSigner, remoteChallengeMgr, scanEvaluator, remoteProxyManager, tunnelRoutes, "", nil, callerAssertions, redisClient, tunnelPublicConfig, metaRuntime, nil, nil)
 	require.NoError(t, err)
 	// Identity chaining runs as in production, so gate tests without bindings
 	// prove it leaves their behavior unchanged.
@@ -761,12 +873,17 @@ func buildTestMCPService(
 	chainer.SetCachedResourceResolver(remoteChallengeMgr.CachedEMAResource)
 	svc.SetIdentityChainer(chainer)
 
-	authnCache := cache.NewTypedObjectCache[mcp.AuthnChallengeState](logger, cacheAdapter, cache.SuffixNone)
+	authnCache := fixtureAuthnCache{
+		TypedCacheObject: cache.NewTypedObjectCache[mcp.AuthnChallengeState](logger, cacheAdapter, cache.SuffixNone),
+		browsers:         &sync.Map{},
+		origin:           serverURL.String(),
+	}
+	remoteLoginCache := cache.NewTypedObjectCache[remotesessions.RemoteLoginState](logger, cacheAdapter, cache.SuffixNone)
 
 	return ctx, &testInstance{
 		principalCredentials: principalCredentials,
 		assistantTokens:      assistantTokens,
-		service:              &migratedService{Service: svc, conn: conn, orgID: fixtureAuth.ActiveOrganizationID, manual: false},
+		service:              &migratedService{Service: svc, conn: conn, orgID: fixtureAuth.ActiveOrganizationID, authnCache: authnCache, remoteLoginCache: remoteLoginCache, manual: false},
 		conn:                 conn,
 		sessionManager:       sessionManager,
 		serverURL:            serverURL,
@@ -786,6 +903,7 @@ func buildTestMCPService(
 		clientCredentials:    clientCredentials,
 		toolCallRecords:      toolCallRecords,
 		remoteProxyManager:   remoteProxyManager,
+		aiCatalog:            aiCatalog,
 		slackTransport:       slackTransport,
 	}
 }
@@ -826,7 +944,7 @@ func (ti *testInstance) createTestAPIKey(ctx context.Context, t *testing.T) stri
 		projectID = &id
 	}
 	key, err := keysService.CreateKey(ctx, &keys_gen.CreateKeyPayload{
-		Name:      "test-key",
+		Name:      "test-key-" + uuid.NewString()[:8],
 		Scopes:    []string{"consumer"},
 		ProjectID: projectID,
 	})

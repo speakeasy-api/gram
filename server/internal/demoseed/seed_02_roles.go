@@ -104,6 +104,13 @@ var rolesCustomRoles = []rolesCustomRole{
 		agents:      []string{},
 	},
 	{
+		slug: "dev", name: "Dev",
+		description: "Engineers who build with Claude Code. Holds no access of its own; device profile rules use it.",
+		scopes:      []string{},
+		members:     []string{"priya", "lucas"},
+		agents:      []string{},
+	},
+	{
 		slug: "support-desk", name: "Support Desk",
 		description: "Connects to the OpenAPI Server with every tool, and to the Example Shared Credential server for read-only tools only.",
 		scopes:      []string{},
@@ -470,6 +477,24 @@ func (s *seeder) seedRolesDirectory(ctx context.Context) error {
 		}); err != nil {
 			return fmt.Errorf("insert demo directory group membership %s: %w", p.handle, err)
 		}
+	}
+
+	// Data Platform is a directory group with no role mapping; a device
+	// profile rule gives it the Vertex AI profile.
+	if err := s.q.RolesInsertNewDirectoryGroup(ctx, repo.RolesInsertNewDirectoryGroupParams{
+		OrganizationID: org,
+		GroupPrefix:    s.spec.GroupPrefix,
+		Slug:           "data-platform",
+		Name:           demoDataPlatformGroup,
+	}); err != nil {
+		return fmt.Errorf("insert demo data platform directory group: %w", err)
+	}
+	if err := s.q.RolesInsertDirectoryGroupMembership(ctx, repo.RolesInsertDirectoryGroupMembershipParams{
+		WorkosDirectoryUserID: "demo_dir_" + s.userID("hana"),
+		OrganizationID:        org,
+		Team:                  demoDataPlatformGroup,
+	}); err != nil {
+		return fmt.Errorf("insert demo data platform group membership: %w", err)
 	}
 
 	// Directory role mappings: Infra grants two roles from one source, alongside

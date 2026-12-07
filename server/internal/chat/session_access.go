@@ -142,6 +142,13 @@ func (a *SessionAccess) authorizeChatAccess(ctx context.Context, authCtx *contex
 			if isAPIKeyChatSession {
 				externalOwnerMatches := chat.ExternalUserID.Valid && chat.ExternalUserID.String != "" && chat.ExternalUserID.String == authCtx.ExternalUserID
 				userOwnerMatches := chat.UserID.Valid && chat.UserID.String != "" && chat.UserID.String == authCtx.UserID
+				// A named token speaks for its end user. It also carries the
+				// user id of the key's creator, which must not let the end user
+				// write to the creator's own chats. Writes need the end user's
+				// stored identity. Unnamed tokens keep the user id match.
+				if access == chatAccessWrite && authCtx.ExternalUserID != "" && !externalOwnerMatches {
+					return oops.C(oops.CodeUnauthorized)
+				}
 				if !externalOwnerMatches && !userOwnerMatches {
 					return oops.C(oops.CodeUnauthorized)
 				}

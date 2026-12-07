@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
-import { gatewayInstallPageUrl, platformEndpointSlug } from "./useToolsetUrl";
+import { installPageUrl, platformEndpointSlug } from "./useToolsetUrl";
 
 vi.mock("@/lib/utils", () => ({
   getServerURL: () => "https://gram.example",
@@ -25,25 +25,21 @@ describe("platformEndpointSlug", () => {
   });
 });
 
-describe("gatewayInstallPageUrl", () => {
-  it("links a platform endpoint on the Speakeasy origin", () => {
-    expect(
-      gatewayInstallPageUrl([
-        { slug: "on-custom-domain", customDomainId: "domain-1" },
-        { slug: "on-gram", customDomainId: undefined },
-      ]),
-    ).toBe("https://gram.example/mcp/on-gram/install");
+describe("installPageUrl", () => {
+  it("links a platform slug on the Speakeasy origin", () => {
+    expect(installPageUrl("on-gram")).toBe(
+      "https://gram.example/mcp/on-gram/install",
+    );
   });
 
-  it("marks a custom-domain-only slug so the Speakeasy origin can resolve it", () => {
+  it("names the custom domain a custom-domain slug lives on", () => {
     expect(
-      gatewayInstallPageUrl([
-        { slug: "on-custom-domain", customDomainId: "domain-1" },
-      ]),
-    ).toBe("https://gram.example/mcp/on-custom-domain/install?domain=custom");
-  });
-
-  it("returns undefined without a slug", () => {
-    expect(gatewayInstallPageUrl([])).toBeUndefined();
+      installPageUrl(
+        "on-custom-domain",
+        "0b6f7d2e-3c1a-4e5f-9a8b-7c6d5e4f3a2b",
+      ),
+    ).toBe(
+      "https://gram.example/mcp/on-custom-domain/install?domain=0b6f7d2e-3c1a-4e5f-9a8b-7c6d5e4f3a2b",
+    );
   });
 });

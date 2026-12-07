@@ -10,6 +10,7 @@ import (
 
 	gen "github.com/speakeasy-api/gram/server/gen/risk"
 	"github.com/speakeasy-api/gram/server/internal/authz"
+	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	hooksrepo "github.com/speakeasy-api/gram/server/internal/hooks/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -318,6 +319,27 @@ func TestSubmitRiskBlockFeedback_RecordsVote(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, got.Feedback)
 	require.Equal(t, "down", *got.Feedback)
+}
+
+// Any block viewer may vote without a write scope, so the read-only demo
+// organization must refuse it by organization.
+func TestSubmitRiskBlockFeedback_RefusedInDemoOrganization(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestRiskService(t)
+	ctx, authCtx := orgAdminContext(t, ctx, ti)
+
+	blockID := seedToolCallBlock(t, ti, authCtx.ActiveOrganizationID, *authCtx.ProjectID, "blocked", "Bash")
+
+	demo := *authCtx
+	demo.ActiveOrganizationID = constants.DemoOrganizationID
+	demoCtx := contextvalues.SetAuthContext(ctx, &demo)
+	block, err := ti.service.SubmitRiskBlockFeedback(demoCtx, &gen.SubmitRiskBlockFeedbackPayload{ID: blockID.String(), Sentiment: "up"})
+	require.Nil(t, block)
+
+	var oopsErr *oops.ShareableError
+	require.ErrorAs(t, err, &oopsErr)
+	require.Equal(t, oops.CodeForbidden, oopsErr.Code)
+	require.ErrorContains(t, err, "read-only")
 }
 
 func TestSubmitRiskBlockFeedback_InvalidSentiment(t *testing.T) {

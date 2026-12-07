@@ -153,10 +153,12 @@ func TestWithdrawIssuer_WithoutAProjectWithdrawsTheOrganizationTier(t *testing.T
 	issuer := onlyIssuer(t, registerAnthropic(t, orgCtx, ti, true))
 
 	policy, err := ti.service.WithdrawIssuer(orgCtx, &gen.WithdrawIssuerPayload{
-		SessionToken:     nil,
-		ApikeyToken:      nil,
-		ProjectSlugInput: nil,
-		ID:               issuer.ID,
+		SessionToken:       nil,
+		ApikeyToken:        nil,
+		ProjectSlugInput:   nil,
+		ID:                 issuer.ID,
+		CheckExpectedRules: nil,
+		ExpectedRules:      nil,
 	})
 	require.NoError(t, err)
 	require.Empty(t, policy.Issuers)

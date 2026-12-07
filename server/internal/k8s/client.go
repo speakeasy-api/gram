@@ -105,6 +105,7 @@ func (k *KubernetesClients) Provisioner(kind ProvisionerKind) CustomDomainProvis
 	}
 	return &IngressProvisioner{
 		clientset:            k.Clientset,
+		dynamicClient:        k.DynamicClient,
 		namespace:            k.namespace,
 		mcpBackendService:    k.mcpBackendService,
 		serverBackendService: k.serverBackendService,

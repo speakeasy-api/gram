@@ -71,19 +71,32 @@ func TestAgentManagementScopesAreIndependent(t *testing.T) {
 	}
 }
 
-// Org admins can delegate device-agent grants without a backfill, but the
-// grants themselves confer nothing beyond their own check.
-func TestDeviceAgentScopesAreSatisfiedByOrgAdminOnly(t *testing.T) {
+// Org admins can delegate hook grants without a backfill, but the grants
+// themselves confer nothing beyond their own check. Device-agent sync sits on
+// the device_agent type, which org:admin cannot reach, so the Admin role
+// holds it directly.
+func TestOrgAdminStillSatisfiesDeviceAgentSync(t *testing.T) {
 	t.Parallel()
 
-	for _, scope := range []Scope{ScopeOrgDeviceAgentSync, ScopeOrgHooksIngest} {
+	admin := []Grant{NewGrant(ScopeOrgAdmin, "org_123")}
+
+	require.True(t, GrantsSatisfy(admin, DeviceAgents(OrgIDFrom("org_123")).Sync()))
+	require.False(t, GrantsSatisfy(admin, DeviceAgents(OrgIDFrom("org_456")).Sync()))
+	require.NotContains(t, systemRoleScopes[SystemRoleAdmin], ScopeDeviceAgentSync)
+}
+
+func TestDeviceAgentScopesConferOnlyTheirOwnCheck(t *testing.T) {
+	t.Parallel()
+
+	for _, scope := range []Scope{ScopeDeviceAgentSync, ScopeOrgHooksIngest} {
 		check := Check{Scope: scope, ResourceID: "org_123"}
-		require.True(t, GrantsSatisfy([]Grant{NewGrant(ScopeOrgAdmin, "org_123")}, check), scope)
 		require.False(t, GrantsSatisfy([]Grant{NewGrant(ScopeOrgRead, "org_123")}, check), scope)
 		require.Equal(t, []Scope{scope}, ScopeImplicationClosure(scope))
 		require.False(t, GrantsSatisfy([]Grant{NewGrant(scope, "org_123")}, Check{Scope: ScopeOrgRead, ResourceID: "org_123"}))
 	}
-	require.False(t, GrantsSatisfy([]Grant{NewGrant(ScopeOrgDeviceAgentSync, "org_123")}, Check{Scope: ScopeOrgHooksIngest, ResourceID: "org_123"}))
+	require.True(t, GrantsSatisfy([]Grant{NewGrant(ScopeOrgAdmin, "org_123")}, Check{Scope: ScopeOrgHooksIngest, ResourceID: "org_123"}))
+	require.False(t, GrantsSatisfy([]Grant{NewGrant(ScopeDeviceAgentSync, "org_123")}, Check{Scope: ScopeOrgAdmin, ResourceID: "org_123"}))
+	require.False(t, GrantsSatisfy([]Grant{NewGrant(ScopeDeviceAgentSync, "org_123")}, Check{Scope: ScopeOrgHooksIngest, ResourceID: "org_123"}))
 }
 
 func TestScopeExclusionsCoversKnownScopes(t *testing.T) {
@@ -429,7 +442,7 @@ func TestCalculateSubScopes(t *testing.T) {
 		scope string
 		want  []string
 	}{
-		{scope: string(ScopeOrgAdmin), want: []string{string(ScopeOrgDeviceAgentSync), string(ScopeOrgHooksIngest), string(ScopeOrgRead)}},
+		{scope: string(ScopeOrgAdmin), want: []string{string(ScopeOrgDemoAdminRead), string(ScopeOrgHooksIngest), string(ScopeOrgRead)}},
 		{scope: string(ScopeProjectWrite), want: []string{string(ScopeProjectRead)}},
 		{scope: string(ScopeMCPWrite), want: []string{string(ScopeMCPRead)}},
 		{scope: string(ScopeMCPRead), want: []string{}},

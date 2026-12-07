@@ -2,6 +2,7 @@ package remotesessions_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -21,7 +22,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	mcpendpointsrepo "github.com/speakeasy-api/gram/server/internal/mcpendpoints/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
-	"github.com/speakeasy-api/gram/server/internal/productfeatures"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/remotesessionmetrics"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
@@ -175,7 +175,6 @@ func offeredReachCases() []offeredReachCase {
 func TestRefreshSweep_OfferedRegistrationWithoutASignInLink(t *testing.T) {
 	t.Parallel()
 	ctx, o := seedOfferedRegistration(t, "sweep-offered", "https://issuer.example.com/sweep-offered")
-	enableOrgAutoRefreshFeature(t, ctx, o.ti, o.organization, productfeatures.FeatureRemoteSessionAutoRefresh)
 	sessionID := o.grant(t, ctx, o.signIn, true, true)
 	seedGramSession(t, ctx, o.ti, o.subject, o.signIn, "sweep-offered", 24*time.Hour)
 	window := newSweepWindow()
@@ -206,7 +205,6 @@ func TestRefreshSweep_OfferedRegistrationOutOfReach(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			ctx, o := seedOfferedRegistration(t, "sweep-out", "https://issuer.example.com/sweep-out")
-			enableOrgAutoRefreshFeature(t, ctx, o.ti, o.organization, productfeatures.FeatureRemoteSessionAutoRefreshEnforced)
 			sessionID := o.grant(t, ctx, o.signIn, true, true)
 			if !tc.skipSession {
 				seedGramSession(t, ctx, o.ti, o.subject, o.signIn, "sweep-out", tc.sessionLifetime())
@@ -227,80 +225,28 @@ func TestRefreshSweep_OfferedRegistrationOutOfReach(t *testing.T) {
 	}
 }
 
-// The organization's automatic-refresh policy and the subject's own choice
-// decide an offered registration's sweep as they do a linked one's.
-func TestRefreshSweep_OfferedRegistrationFollowsAutoRefreshPolicy(t *testing.T) {
+// An offered registration's grant is swept whatever its stored preference,
+// with no organization feature rows.
+func TestRefreshSweep_OfferedRegistrationIgnoresStoredPreference(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		name        string
-		policy      productfeatures.Feature
-		autoRefresh bool
-		want        bool
-	}{
-		{name: "enforced policy overrides an opt-out", policy: productfeatures.FeatureRemoteSessionAutoRefreshEnforced, autoRefresh: false, want: true},
-		{name: "opt-in policy with the choice on", policy: productfeatures.FeatureRemoteSessionAutoRefresh, autoRefresh: true, want: true},
-		{name: "opt-in policy with the choice off", policy: productfeatures.FeatureRemoteSessionAutoRefresh, autoRefresh: false, want: false},
-		{name: "no policy with the choice on", policy: "", autoRefresh: true, want: false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
+	for _, autoRefresh := range []bool{false, true} {
+		t.Run(fmt.Sprintf("auto_refresh=%v", autoRefresh), func(t *testing.T) {
 			t.Parallel()
 			ctx, o := seedOfferedRegistration(t, "sweep-policy", "https://issuer.example.com/sweep-policy")
 			enforceUpstreamAuth(t, ctx, o.ti.conn, o.organization)
-			if tc.policy != "" {
-				enableOrgAutoRefreshFeature(t, ctx, o.ti, o.organization, tc.policy)
-			}
-			sessionID := o.grant(t, ctx, o.signIn, true, tc.autoRefresh)
+			sessionID := o.grant(t, ctx, o.signIn, true, autoRefresh)
 			seedGramSession(t, ctx, o.ti, o.subject, o.signIn, "sweep-policy", 24*time.Hour)
 			window := newSweepWindow()
 			q := repo.New(o.ti.conn)
 
+			_, recheckErr := q.GetDueRemoteSessionRefreshCandidate(ctx, window.candidateParams(sessionID, o.organization))
+			require.NoError(t, recheckErr)
 			rows, err := q.ClaimDueRemoteSessionRefreshCandidates(ctx, window.claimParams())
 			require.NoError(t, err)
-			_, recheckErr := q.GetDueRemoteSessionRefreshCandidate(ctx, window.candidateParams(sessionID, o.organization))
-			if tc.want {
-				require.Len(t, rows, 1)
-				require.NoError(t, recheckErr)
-				return
-			}
-			require.Empty(t, rows)
-			require.ErrorIs(t, recheckErr, pgx.ErrNoRows)
+			require.Len(t, rows, 1)
+			require.Equal(t, sessionID, rows[0].ID)
 		})
 	}
-}
-
-// The consent card's auto-refresh choice for an offered registration is what
-// the next sweep acts on.
-func TestRefreshSweep_OfferedRegistrationHonorsTheCardChoice(t *testing.T) {
-	t.Parallel()
-	ctx, o := seedOfferedRegistration(t, "sweep-card", "https://issuer.example.com/sweep-card")
-	enforceUpstreamAuth(t, ctx, o.ti.conn, o.organization)
-	enableOrgAutoRefreshFeature(t, ctx, o.ti, o.organization, productfeatures.FeatureRemoteSessionAutoRefresh)
-	sessionID := o.grant(t, ctx, o.signIn, true, false)
-	seedGramSession(t, ctx, o.ti, o.subject, o.signIn, "sweep-card", 24*time.Hour)
-	window := newSweepWindow()
-	q := repo.New(o.ti.conn)
-	mgr := newDisconnectChallengeManager(t, o.ti)
-
-	rows, err := q.ClaimDueRemoteSessionRefreshCandidates(ctx, window.claimParams())
-	require.NoError(t, err)
-	require.Empty(t, rows, "the subject has not chosen auto-refresh")
-
-	n, err := mgr.SetAuthClientRemoteSessionAutoRefresh(ctx, o.subject, o.projectID, o.organization, o.registration, true)
-	require.NoError(t, err)
-	require.Equal(t, int64(1), n)
-	rows, err = q.ClaimDueRemoteSessionRefreshCandidates(ctx, window.claimParams())
-	require.NoError(t, err)
-	require.Len(t, rows, 1, "choosing auto-refresh on the card puts the grant in the sweep")
-	require.Equal(t, sessionID, rows[0].ID)
-
-	_, err = testrepo.New(o.ti.conn).ClearAttachmentRefreshClaimFixture(ctx, sessionID)
-	require.NoError(t, err)
-	n, err = mgr.SetAuthClientRemoteSessionAutoRefresh(ctx, o.subject, o.projectID, o.organization, o.registration, false)
-	require.NoError(t, err)
-	require.Equal(t, int64(1), n)
-	rows, err = q.ClaimDueRemoteSessionRefreshCandidates(ctx, window.claimParams())
-	require.NoError(t, err)
-	require.Empty(t, rows, "turning it off takes the grant back out")
 }
 
 // A person who connected through a gateway holds their session on the sign-in
@@ -310,7 +256,6 @@ func TestRefreshSweep_OfferedRegistrationConsentedThroughAnotherSignIn(t *testin
 	t.Parallel()
 	ctx, o := seedOfferedRegistration(t, "sweep-gateway", "https://issuer.example.com/sweep-gateway")
 	enforceUpstreamAuth(t, ctx, o.ti.conn, o.organization)
-	enableOrgAutoRefreshFeature(t, ctx, o.ti, o.organization, productfeatures.FeatureRemoteSessionAutoRefreshEnforced)
 	issuer := seedOrgLevelRemoteIssuer(t, ctx, o.ti.conn, o.organization, "sweep-gateway-org-issuer")
 	o.registration = seedOrgLevelRemoteClient(t, ctx, o.ti.conn, o.organization, issuer, "sweep-gateway-org-cid")
 	offerRegistration(t, ctx, o.ti.conn, o.organization, o.projectID, o.serverID, o.registration)
@@ -341,7 +286,6 @@ func TestRefreshSweep_OfferedRegistrationConsentedThroughAnotherSignIn(t *testin
 func TestRefreshSweep_OrganizationOfferPreservesSiblingProjectConsent(t *testing.T) {
 	t.Parallel()
 	ctx, o := seedOfferedRegistration(t, "sweep-sibling-project", "https://issuer.example.com/sweep-sibling-project")
-	enableOrgAutoRefreshFeature(t, ctx, o.ti, o.organization, productfeatures.FeatureRemoteSessionAutoRefreshEnforced)
 	issuer := seedOrgLevelRemoteIssuer(t, ctx, o.ti.conn, o.organization, "sweep-sibling-project-issuer")
 	o.registration = seedOrgLevelRemoteClient(t, ctx, o.ti.conn, o.organization, issuer, "sweep-sibling-project-cid")
 	offerRegistration(t, ctx, o.ti.conn, o.organization, o.projectID, o.serverID, o.registration)
@@ -370,12 +314,10 @@ func TestRefreshSweep_OfferedRegistrationStaysInItsOrganization(t *testing.T) {
 		t.Parallel()
 		ctx, o := seedOfferedRegistration(t, "sweep-foreign-grant", "https://issuer.example.com/sweep-foreign-grant")
 		enforceUpstreamAuth(t, ctx, o.ti.conn, o.organization)
-		enableOrgAutoRefreshFeature(t, ctx, o.ti, o.organization, productfeatures.FeatureRemoteSessionAutoRefreshEnforced)
 		foreign := seedForeignOrganizationSignIn(t, ctx, o.ti, "sweep-foreign-grant")
 		sessionID := o.grant(t, ctx, foreign.signIn, true, true)
 		seedGramSession(t, ctx, o.ti, o.subject, o.signIn, "sweep-foreign-grant-a", 24*time.Hour)
 		seedGramSession(t, ctx, o.ti, o.subject, foreign.signIn, "sweep-foreign-grant-b", 24*time.Hour)
-		enableOrgAutoRefreshFeature(t, ctx, o.ti, foreign.organization, productfeatures.FeatureRemoteSessionAutoRefreshEnforced)
 		window := newSweepWindow()
 		q := repo.New(o.ti.conn)
 
@@ -392,11 +334,9 @@ func TestRefreshSweep_OfferedRegistrationStaysInItsOrganization(t *testing.T) {
 		t.Parallel()
 		ctx, o := seedOfferedRegistration(t, "sweep-foreign-server", "https://issuer.example.com/sweep-foreign-server")
 		enforceUpstreamAuth(t, ctx, o.ti.conn, o.organization)
-		enableOrgAutoRefreshFeature(t, ctx, o.ti, o.organization, productfeatures.FeatureRemoteSessionAutoRefreshEnforced)
 		issuer := seedOrgLevelRemoteIssuer(t, ctx, o.ti.conn, o.organization, "sweep-foreign-server-org-issuer")
 		o.registration = seedOrgLevelRemoteClient(t, ctx, o.ti.conn, o.organization, issuer, "sweep-foreign-server-org-cid")
 		foreign := seedForeignOrganizationSignIn(t, ctx, o.ti, "sweep-foreign-server")
-		enableOrgAutoRefreshFeature(t, ctx, o.ti, foreign.organization, productfeatures.FeatureRemoteSessionAutoRefreshEnforced)
 		crossed := seedRemoteMcpServerForLogin(t, ctx, o.ti.conn, o.projectID, foreign.signIn, "sweep-foreign-crossed", "https://crossed.example.com/mcp")
 		offerRegistration(t, ctx, o.ti.conn, o.organization, o.projectID, crossed, o.registration)
 		sessionID := o.grant(t, ctx, o.signIn, true, true)
@@ -546,7 +486,6 @@ func TestRemoteSessionRefreshActivity_RefreshesAnOfferedRegistration(t *testing.
 	var posted atomic.Pointer[url.Values]
 	upstream := newFormCapturingTokenUpstream(t, &posted)
 	ctx, o := seedOfferedRegistration(t, "activity-offered", upstream.URL)
-	enableOrgAutoRefreshFeature(t, ctx, o.ti, o.organization, productfeatures.FeatureRemoteSessionAutoRefreshEnforced)
 	subject := seedRefreshableSharedSession(t, ctx, o.ti, o.signIn, o.registration, "activity-offered")
 	q := repo.New(o.ti.conn)
 	session, err := q.GetActiveRemoteSession(ctx, repo.GetActiveRemoteSessionParams{SubjectUrn: subject, RemoteSessionClientID: o.registration})
@@ -658,10 +597,6 @@ func TestRefreshSweep_ProjectClientWithOrganizationSignIn(t *testing.T) {
 
 			enforceUpstreamAuth(t, ctx, o.ti.conn, o.organization)
 			o.requireNoLink(t, ctx)
-			enableOrgAutoRefreshFeature(t, ctx, o.ti, o.organization, productfeatures.FeatureRemoteSessionAutoRefreshEnforced)
-			if organization.Valid && organization.String != o.organization {
-				enableOrgAutoRefreshFeature(t, ctx, o.ti, organization.String, productfeatures.FeatureRemoteSessionAutoRefreshEnforced)
-			}
 			sessionID := o.grant(t, ctx, o.signIn, true, false)
 			seedGramSession(t, ctx, o.ti, o.subject, o.signIn, slug, 24*time.Hour)
 			if tenancy == "deleted-project" {

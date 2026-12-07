@@ -222,6 +222,9 @@ const (
 	// anthropicAnalyticsInitialLookback bounds the first analytics ingest for
 	// a config that has never synced.
 	anthropicAnalyticsInitialLookback = 24 * time.Hour
+
+	// syncPositionCarryMaxAge caps how old a resumed sync position can be.
+	syncPositionCarryMaxAge = 30 * 24 * time.Hour
 )
 
 const (
@@ -318,6 +321,8 @@ type UpsertResult struct {
 	Config               Config
 	Row                  *repo.AiIntegrationConfig
 	CreatedNewGeneration bool
+	// ReplacedConfigID is the config a new key replaced, or uuid.Nil.
+	ReplacedConfigID uuid.UUID
 }
 
 func NewStore(logger *slog.Logger, db *pgxpool.Pool, keys *aiproviderkeys.Keys) *Store {
@@ -419,12 +424,17 @@ func (s *Store) upsertWithTx(ctx context.Context, dbtx repo.DBTX, orgID string, 
 
 	var row repo.AiIntegrationConfig
 	createdNewGeneration := apiKeySupplied
+	replacedConfigID := uuid.Nil
 	if apiKeySupplied {
-		if err := q.SoftDeleteConfig(ctx, repo.SoftDeleteConfigParams{
+		replaced, err := q.SoftDeleteConfig(ctx, repo.SoftDeleteConfigParams{
 			OrganizationID: orgID,
 			Provider:       provider,
-		}); err != nil {
+		})
+		if err != nil {
 			return UpsertResult{}, oops.E(oops.CodeUnexpected, err, "failed to replace ai integration config")
+		}
+		if len(replaced) > 0 {
+			replacedConfigID = replaced[0]
 		}
 		apiKey = strings.TrimSpace(apiKey)
 		if apiKey == "" {
@@ -584,7 +594,23 @@ func (s *Store) upsertWithTx(ctx context.Context, dbtx repo.DBTX, orgID string, 
 		Config:               cfg,
 		Row:                  &row,
 		CreatedNewGeneration: createdNewGeneration,
+		ReplacedConfigID:     replacedConfigID,
 	}, nil
+}
+
+// carrySyncPositionsWithTx copies each schedule's position from the config a
+// save replaced to the new config, in the save's transaction. Schedules it
+// skips keep the position the save gave them. Returns how many it copied.
+func (s *Store) carrySyncPositionsWithTx(ctx context.Context, dbtx repo.DBTX, fromConfigID, toConfigID uuid.UUID) (int64, error) {
+	carried, err := repo.New(dbtx).CopySyncPositions(ctx, repo.CopySyncPositionsParams{
+		FromConfigID:      fromConfigID,
+		ToConfigID:        toConfigID,
+		OldestWatermarkAt: conv.ToPGTimestamptz(time.Now().UTC().Add(-syncPositionCarryMaxAge)),
+	})
+	if err != nil {
+		return 0, oops.E(oops.CodeUnexpected, err, "failed to resume ai integration sync schedules")
+	}
+	return carried, nil
 }
 
 func providerRequiresExternalOrganizationID(provider string) bool {
@@ -596,7 +622,7 @@ func (s *Store) softDeleteWithTx(ctx context.Context, dbtx repo.DBTX, orgID stri
 	if err != nil {
 		return err
 	}
-	if err := repo.New(dbtx).SoftDeleteConfig(ctx, repo.SoftDeleteConfigParams{
+	if _, err := repo.New(dbtx).SoftDeleteConfig(ctx, repo.SoftDeleteConfigParams{
 		OrganizationID: orgID,
 		Provider:       provider,
 	}); err != nil {
@@ -1038,6 +1064,31 @@ func (s *Store) RecordSchedulePollFailure(ctx context.Context, configID uuid.UUI
 	return nil
 }
 
+// DeferSchedulePoll skips a schedule for one base interval and records why,
+// without counting a failure. It is for polls that were not attempted, such
+// as a rollout flag being off: skips must not feed the failure backoff or the
+// auto-pause threshold that a real provider rejection uses later.
+// shareableErr must already be safe to show to organization members.
+func (s *Store) DeferSchedulePoll(ctx context.Context, configID uuid.UUID, schedule string, shareableErr error) error {
+	var errStr string
+	if shareableErr != nil {
+		errStr = shareableErr.Error()
+	}
+	rows, err := s.repo.DeferSyncSchedule(ctx, repo.DeferSyncScheduleParams{
+		AiIntegrationConfigID: configID,
+		Schedule:              schedule,
+		NextPollAfter:         conv.ToPGTimestamptz(time.Now().UTC().Add(pollIntervalForSchedule(schedule))),
+		LastPollError:         conv.ToPGTextEmpty(conv.TruncateString(errStr, maxUsagePollErrorMessage)),
+	})
+	if err != nil {
+		return fmt.Errorf("defer ai integration sync schedule: %w", err)
+	}
+	if rows == 0 {
+		return fmt.Errorf("defer ai integration sync schedule: no %s schedule for config %s", schedule, configID)
+	}
+	return nil
+}
+
 func (s *Store) RecordUsagePollFailure(ctx context.Context, configID uuid.UUID, provider string, t time.Time, shareableErr error) error {
 	return s.RecordSchedulePollFailure(ctx, configID, provider, t, shareableErr, 0)
 }
@@ -1075,8 +1126,19 @@ func decodeRowPollCheckpoint(encoded pgtype.Text, legacy pgtype.Timestamptz) (ti
 	return checkpoint, nil
 }
 
+// configFromGetRow builds the config an admin views and edits. A key that
+// can't be read, such as one stored under the platform key before these keys
+// moved to organization keys, reads as no key: the admin sees it unset and
+// can enter a new one. Pollers read keys strictly and fail instead.
 func (s *Store) configFromGetRow(ctx context.Context, db repo.DBTX, row repo.GetConfigByOrgAndProviderRow) (Config, error) {
 	apiKey, err := s.decryptAPIKey(ctx, db, row.OrganizationID, aiproviderkeys.Stored(row.ApiKeyEncrypted, row.ApiKeyOrgEncrypted))
+	if aiproviderkeys.IsUnreadable(err) {
+		s.logger.WarnContext(ctx, "ai integration api key is unreadable, showing it as unset",
+			attr.SlogError(err),
+			attr.SlogOrganizationID(row.OrganizationID),
+		)
+		apiKey, err = "", nil
+	}
 	if err != nil {
 		return emptyConfig(row.OrganizationID, row.Provider), err
 	}
@@ -1273,13 +1335,14 @@ func (s *Store) configFromRows(ctx context.Context, db repo.DBTX, row repo.AiInt
 	}, nil
 }
 
-// storeAPIKey seals plaintext for the organization and stores it on config
-// id, in the caller's transaction.
+// storeAPIKey seals plaintext under the organization's key and stores it on
+// config id, in the caller's transaction. A platform-key copy already on the
+// row stays as it was.
 func (s *Store) storeAPIKey(ctx context.Context, dbtx repo.DBTX, orgID string, id uuid.UUID, plaintext []byte) (repo.AiIntegrationConfig, error) {
 	q := repo.New(dbtx)
 	var row repo.AiIntegrationConfig
 	err := s.keys.Store(ctx, dbtx, orgID, aiproviderkeys.AIIntegrationConfigs, plaintext, func(ctx context.Context, copies orgencryption.Copies, generation int64) (bool, error) {
-		stored, err := q.SetConfigAPIKey(ctx, repo.SetConfigAPIKeyParams{PlatformCopy: copies.Platform, OrgCopy: copies.Org, ID: id, OrganizationID: orgID, DecidedGeneration: generation})
+		stored, err := q.SetConfigAPIKey(ctx, repo.SetConfigAPIKeyParams{OrgCopy: copies.Org, ID: id, OrganizationID: orgID, DecidedGeneration: generation})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return false, nil
 		}

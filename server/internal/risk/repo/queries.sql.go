@@ -12,128 +12,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const applyExactExclusionBatch = `-- name: ApplyExactExclusionBatch :many
-UPDATE risk_results
-SET excluded_at = clock_timestamp()
-  , excluded_exclusion_id = $1
-WHERE id IN (
-  SELECT rr.id
-  FROM risk_results rr
-  WHERE rr.project_id = $2
-    AND ($3::uuid IS NULL OR rr.risk_policy_id = $3)
-    AND rr.found IS TRUE
-    AND rr.excluded_at IS NULL
-    AND rr.match = $4
-    AND ($5::text IS NULL OR rr.rule_id = $5)
-    AND ($6::text IS NULL OR rr.source = $6)
-    AND rr.id > $7
-  ORDER BY rr.id
-  LIMIT $8
-)
-RETURNING id
-`
-
-type ApplyExactExclusionBatchParams struct {
-	ExclusionID  uuid.NullUUID
-	ProjectID    uuid.UUID
-	PolicyID     uuid.NullUUID
-	MatchValue   pgtype.Text
-	RuleIDFilter pgtype.Text
-	SourceFilter pgtype.Text
-	Cursor       uuid.UUID
-	BatchLimit   int32
-}
-
-func (q *Queries) ApplyExactExclusionBatch(ctx context.Context, arg ApplyExactExclusionBatchParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, applyExactExclusionBatch,
-		arg.ExclusionID,
-		arg.ProjectID,
-		arg.PolicyID,
-		arg.MatchValue,
-		arg.RuleIDFilter,
-		arg.SourceFilter,
-		arg.Cursor,
-		arg.BatchLimit,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []uuid.UUID
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const applyRegexExclusionBatch = `-- name: ApplyRegexExclusionBatch :many
-UPDATE risk_results
-SET excluded_at = clock_timestamp()
-  , excluded_exclusion_id = $1
-WHERE id IN (
-  SELECT rr.id
-  FROM risk_results rr
-  WHERE rr.project_id = $2
-    AND ($3::uuid IS NULL OR rr.risk_policy_id = $3)
-    AND rr.found IS TRUE
-    AND rr.excluded_at IS NULL
-    AND rr.match ~ $4
-    AND ($5::text IS NULL OR rr.rule_id = $5)
-    AND ($6::text IS NULL OR rr.source = $6)
-    AND rr.id > $7
-  ORDER BY rr.id
-  LIMIT $8
-)
-RETURNING id
-`
-
-type ApplyRegexExclusionBatchParams struct {
-	ExclusionID  uuid.NullUUID
-	ProjectID    uuid.UUID
-	PolicyID     uuid.NullUUID
-	Pattern      pgtype.Text
-	RuleIDFilter pgtype.Text
-	SourceFilter pgtype.Text
-	Cursor       uuid.UUID
-	BatchLimit   int32
-}
-
-func (q *Queries) ApplyRegexExclusionBatch(ctx context.Context, arg ApplyRegexExclusionBatchParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, applyRegexExclusionBatch,
-		arg.ExclusionID,
-		arg.ProjectID,
-		arg.PolicyID,
-		arg.Pattern,
-		arg.RuleIDFilter,
-		arg.SourceFilter,
-		arg.Cursor,
-		arg.BatchLimit,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []uuid.UUID
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const applyRuleIDExclusionBatch = `-- name: ApplyRuleIDExclusionBatch :many
 UPDATE risk_results
 SET excluded_at = clock_timestamp()
@@ -1099,91 +977,6 @@ func (q *Queries) DeleteRiskResultsByPolicy(ctx context.Context, arg DeleteRiskR
 		return 0, err
 	}
 	return result.RowsAffected(), nil
-}
-
-const deleteRiskResultsForUnits = `-- name: DeleteRiskResultsForUnits :many
-DELETE FROM risk_results
-WHERE risk_policy_id = $1
-  AND project_id = $2
-  AND (chat_message_id = ANY($3::uuid[])
-    OR chat_content_part_id = ANY($4::uuid[]))
-RETURNING id, risk_policy_version, chat_message_id, chat_content_part_id,
-  found, source, rule_id, description, match, start_pos, end_pos,
-  dead_letter_reason, false_positive_at, false_positive_reason
-`
-
-type DeleteRiskResultsForUnitsParams struct {
-	RiskPolicyID   uuid.UUID
-	ProjectID      uuid.UUID
-	MessageIds     []uuid.UUID
-	ContentPartIds []uuid.UUID
-}
-
-type DeleteRiskResultsForUnitsRow struct {
-	ID                  uuid.UUID
-	RiskPolicyVersion   int64
-	ChatMessageID       uuid.NullUUID
-	ChatContentPartID   uuid.NullUUID
-	Found               bool
-	Source              string
-	RuleID              pgtype.Text
-	Description         pgtype.Text
-	Match               pgtype.Text
-	StartPos            pgtype.Int4
-	EndPos              pgtype.Int4
-	DeadLetterReason    pgtype.Text
-	FalsePositiveAt     pgtype.Timestamptz
-	FalsePositiveReason pgtype.Text
-}
-
-// Replaces a batch's rows across both anchor kinds in one statement.
-// Returns the identity and dismissal columns of what the re-analysis
-// replaced: the writer recomputes each row's deterministic id from the
-// identity columns to learn which findings an earlier committed attempt
-// already announced (their webhook outbox events must not be re-emitted) and
-// which carried a manual dismissal to re-stamp onto the reinserted rows.
-// Recomputing from identity rather than trusting the stored id keeps rows
-// written before ids became deterministic (random UUIDs) on the same footing
-// as new ones. Heavy payload columns (match aside, which is identity) stay
-// out of the RETURNING set.
-func (q *Queries) DeleteRiskResultsForUnits(ctx context.Context, arg DeleteRiskResultsForUnitsParams) ([]DeleteRiskResultsForUnitsRow, error) {
-	rows, err := q.db.Query(ctx, deleteRiskResultsForUnits,
-		arg.RiskPolicyID,
-		arg.ProjectID,
-		arg.MessageIds,
-		arg.ContentPartIds,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []DeleteRiskResultsForUnitsRow
-	for rows.Next() {
-		var i DeleteRiskResultsForUnitsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.RiskPolicyVersion,
-			&i.ChatMessageID,
-			&i.ChatContentPartID,
-			&i.Found,
-			&i.Source,
-			&i.RuleID,
-			&i.Description,
-			&i.Match,
-			&i.StartPos,
-			&i.EndPos,
-			&i.DeadLetterReason,
-			&i.FalsePositiveAt,
-			&i.FalsePositiveReason,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const fetchUnanalyzedContentPartIDs = `-- name: FetchUnanalyzedContentPartIDs :many
@@ -2440,7 +2233,7 @@ func (q *Queries) GetRiskPolicyNameIncludingDeleted(ctx context.Context, arg Get
 
 const getRiskResultsByIDs = `-- name: GetRiskResultsByIDs :many
 
-SELECT id, project_id, organization_id, risk_policy_id, risk_policy_version, chat_message_id, chat_content_part_id, skill_version_id, source, found, rule_id, description, match, start_pos, end_pos, confidence, tags, spans, dead_letter_reason, excluded_at, excluded_exclusion_id, false_positive_at, false_positive_reason, created_at
+SELECT id, project_id, organization_id, risk_policy_id, risk_policy_version, chat_message_id, chat_content_part_id, skill_version_id, source, found, rule_id, description, start_pos, end_pos, confidence, tags, dead_letter_reason, excluded_at, excluded_exclusion_id, false_positive_at, false_positive_reason, created_at
 FROM risk_results
 WHERE project_id = $1
   AND id = ANY($2::uuid[])
@@ -2486,12 +2279,10 @@ func (q *Queries) GetRiskResultsByIDs(ctx context.Context, arg GetRiskResultsByI
 			&i.Found,
 			&i.RuleID,
 			&i.Description,
-			&i.Match,
 			&i.StartPos,
 			&i.EndPos,
 			&i.Confidence,
 			&i.Tags,
-			&i.Spans,
 			&i.DeadLetterReason,
 			&i.ExcludedAt,
 			&i.ExcludedExclusionID,
@@ -2651,12 +2442,10 @@ type InsertRiskResultsParams struct {
 	Found             bool
 	RuleID            pgtype.Text
 	Description       pgtype.Text
-	Match             pgtype.Text
 	StartPos          pgtype.Int4
 	EndPos            pgtype.Int4
 	Confidence        pgtype.Float8
 	Tags              []string
-	Spans             []byte
 	DeadLetterReason  pgtype.Text
 }
 
@@ -4212,7 +4001,7 @@ func (q *Queries) ListRiskPolicyMCPScopeServerIDs(ctx context.Context, arg ListR
 }
 
 const listRiskResultsByProjectAndPolicy = `-- name: ListRiskResultsByProjectAndPolicy :many
-SELECT rr.id, rr.project_id, rr.organization_id, rr.risk_policy_id, rr.risk_policy_version, rr.chat_message_id, rr.chat_content_part_id, rr.skill_version_id, rr.source, rr.found, rr.rule_id, rr.description, rr.match, rr.start_pos, rr.end_pos, rr.confidence, rr.tags, rr.spans, rr.dead_letter_reason, rr.excluded_at, rr.excluded_exclusion_id, rr.false_positive_at, rr.false_positive_reason, rr.created_at, COALESCE(cm.chat_id, ccp.chat_id) AS chat_id, COALESCE(cm.created_at, ccp.created_at) AS message_created_at, c.title AS chat_title, c.external_user_id AS chat_user_id, COALESCE(blk.block_id, '00000000-0000-0000-0000-000000000000'::uuid) AS block_id
+SELECT rr.id, rr.project_id, rr.organization_id, rr.risk_policy_id, rr.risk_policy_version, rr.chat_message_id, rr.chat_content_part_id, rr.skill_version_id, rr.source, rr.found, rr.rule_id, rr.description, rr.start_pos, rr.end_pos, rr.confidence, rr.tags, rr.dead_letter_reason, rr.excluded_at, rr.excluded_exclusion_id, rr.false_positive_at, rr.false_positive_reason, rr.created_at, COALESCE(cm.chat_id, ccp.chat_id) AS chat_id, COALESCE(cm.created_at, ccp.created_at) AS message_created_at, c.title AS chat_title, c.external_user_id AS chat_user_id, COALESCE(blk.block_id, '00000000-0000-0000-0000-000000000000'::uuid) AS block_id
 FROM risk_results rr
 LEFT JOIN chat_messages cm ON cm.id = rr.chat_message_id
 LEFT JOIN chat_content_parts ccp ON ccp.id = rr.chat_content_part_id
@@ -4260,12 +4049,10 @@ type ListRiskResultsByProjectAndPolicyRow struct {
 	Found               bool
 	RuleID              pgtype.Text
 	Description         pgtype.Text
-	Match               pgtype.Text
 	StartPos            pgtype.Int4
 	EndPos              pgtype.Int4
 	Confidence          pgtype.Float8
 	Tags                []string
-	Spans               []byte
 	DeadLetterReason    pgtype.Text
 	ExcludedAt          pgtype.Timestamptz
 	ExcludedExclusionID uuid.NullUUID
@@ -4307,12 +4094,10 @@ func (q *Queries) ListRiskResultsByProjectAndPolicy(ctx context.Context, arg Lis
 			&i.Found,
 			&i.RuleID,
 			&i.Description,
-			&i.Match,
 			&i.StartPos,
 			&i.EndPos,
 			&i.Confidence,
 			&i.Tags,
-			&i.Spans,
 			&i.DeadLetterReason,
 			&i.ExcludedAt,
 			&i.ExcludedExclusionID,
@@ -4824,7 +4609,7 @@ SET false_positive_at = clock_timestamp()
 WHERE project_id = $2
   AND id = ANY($3::uuid[])
   AND false_positive_at IS NULL
-RETURNING id, project_id, organization_id, risk_policy_id, risk_policy_version, chat_message_id, chat_content_part_id, skill_version_id, source, found, rule_id, description, match, start_pos, end_pos, confidence, tags, spans, dead_letter_reason, excluded_at, excluded_exclusion_id, false_positive_at, false_positive_reason, created_at
+RETURNING id, project_id, organization_id, risk_policy_id, risk_policy_version, chat_message_id, chat_content_part_id, skill_version_id, source, found, rule_id, description, start_pos, end_pos, confidence, tags, dead_letter_reason, excluded_at, excluded_exclusion_id, false_positive_at, false_positive_reason, created_at
 `
 
 type MarkRiskResultsFalsePositiveParams struct {
@@ -4857,12 +4642,10 @@ func (q *Queries) MarkRiskResultsFalsePositive(ctx context.Context, arg MarkRisk
 			&i.Found,
 			&i.RuleID,
 			&i.Description,
-			&i.Match,
 			&i.StartPos,
 			&i.EndPos,
 			&i.Confidence,
 			&i.Tags,
-			&i.Spans,
 			&i.DeadLetterReason,
 			&i.ExcludedAt,
 			&i.ExcludedExclusionID,
@@ -4933,10 +4716,10 @@ func (q *Queries) PruneRiskPolicyMCPScope(ctx context.Context, arg PruneRiskPoli
 }
 
 const recordSkillPromptInjectionScan = `-- name: RecordSkillPromptInjectionScan :exec
-INSERT INTO risk_results (project_id, organization_id, risk_policy_id, risk_policy_version, skill_version_id, source, found, rule_id, description, match, confidence)
-SELECT p.project_id, p.organization_id, p.id, p.version, $1, $2::text, $3::boolean, $4::text, $5::text, $6::text, $7::double precision
+INSERT INTO risk_results (project_id, organization_id, risk_policy_id, risk_policy_version, skill_version_id, source, found, rule_id, description, confidence)
+SELECT p.project_id, p.organization_id, p.id, p.version, $1, $2::text, $3::boolean, $4::text, $5::text, $6::double precision
 FROM risk_policies p
-WHERE p.project_id = $8
+WHERE p.project_id = $7
   AND p.enabled IS TRUE
   AND p.deleted IS FALSE
   AND 'prompt_injection' = ANY (p.sources)
@@ -4957,7 +4740,6 @@ DO UPDATE SET
   found = TRUE,
   rule_id = EXCLUDED.rule_id,
   description = EXCLUDED.description,
-  match = EXCLUDED.match,
   confidence = EXCLUDED.confidence
 WHERE EXCLUDED.found IS TRUE
   AND risk_results.found IS FALSE
@@ -4969,7 +4751,6 @@ type RecordSkillPromptInjectionScanParams struct {
 	Found          bool
 	RuleID         pgtype.Text
 	Description    pgtype.Text
-	Match          pgtype.Text
 	Confidence     pgtype.Float8
 	ProjectID      uuid.UUID
 }
@@ -4987,60 +4768,10 @@ func (q *Queries) RecordSkillPromptInjectionScan(ctx context.Context, arg Record
 		arg.Found,
 		arg.RuleID,
 		arg.Description,
-		arg.Match,
 		arg.Confidence,
 		arg.ProjectID,
 	)
 	return err
-}
-
-const refreshAccountIdentityFindingMatch = `-- name: RefreshAccountIdentityFindingMatch :execrows
-UPDATE risk_results rr
-SET description = $1, match = $2
-FROM chat_messages cm
-WHERE rr.chat_message_id = cm.id
-  AND cm.chat_id = $3::uuid
-  AND rr.project_id = $4::uuid
-  AND rr.risk_policy_id = $5
-  AND rr.risk_policy_version = $6
-  AND rr.source = 'account_identity'
-  AND rr.rule_id = $7
-  AND rr.found IS TRUE
-  AND (rr.match IS NULL OR rr.match = '')
-`
-
-type RefreshAccountIdentityFindingMatchParams struct {
-	Description       pgtype.Text
-	Match             pgtype.Text
-	ChatID            uuid.UUID
-	ProjectID         uuid.UUID
-	RiskPolicyID      uuid.UUID
-	RiskPolicyVersion int64
-	RuleID            pgtype.Text
-}
-
-// Enriches an already-recorded account_identity finding in place once identity
-// fields that were unknown at first analysis arrive — e.g. a personal account
-// classified before its email was known. Session-scoped findings dedupe per
-// rule (GetBatchChatIdentities.flagged_rule_ids), so a later batch's richer
-// finding is dropped rather than inserted; without this the original row keeps
-// its empty match and generic description forever. Restricted to rows whose
-// match is still empty so it is idempotent and never clobbers a finding that
-// already carries its detail.
-func (q *Queries) RefreshAccountIdentityFindingMatch(ctx context.Context, arg RefreshAccountIdentityFindingMatchParams) (int64, error) {
-	result, err := q.db.Exec(ctx, refreshAccountIdentityFindingMatch,
-		arg.Description,
-		arg.Match,
-		arg.ChatID,
-		arg.ProjectID,
-		arg.RiskPolicyID,
-		arg.RiskPolicyVersion,
-		arg.RuleID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
 }
 
 const releaseSessionQuarantine = `-- name: ReleaseSessionQuarantine :one
@@ -5208,6 +4939,69 @@ type ReverseExclusionFlagsBatchParams struct {
 // Clears flags previously set by an exclusion (reversal / restore findings).
 func (q *Queries) ReverseExclusionFlagsBatch(ctx context.Context, arg ReverseExclusionFlagsBatchParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, reverseExclusionFlagsBatch, arg.ExclusionID, arg.Cursor, arg.BatchLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const reverseExclusionFlagsOutsideScopeBatch = `-- name: ReverseExclusionFlagsOutsideScopeBatch :many
+UPDATE risk_results
+SET excluded_at = NULL
+  , excluded_exclusion_id = NULL
+WHERE id IN (
+  SELECT rr.id
+  FROM risk_results rr
+  WHERE rr.excluded_exclusion_id = $1
+    AND NOT (
+      rr.project_id = $2
+      AND ($3::uuid IS NULL OR rr.risk_policy_id IS NOT DISTINCT FROM $3)
+      AND rr.found IS TRUE
+      AND ($4::text IS NULL OR rr.rule_id IS NOT DISTINCT FROM $4)
+      AND ($5::text IS NULL OR rr.source = $5)
+    )
+    AND rr.id > $6
+  ORDER BY rr.id
+  LIMIT $7
+)
+RETURNING id
+`
+
+type ReverseExclusionFlagsOutsideScopeBatchParams struct {
+	ExclusionID  uuid.NullUUID
+	ProjectID    uuid.UUID
+	PolicyID     uuid.NullUUID
+	RuleIDFilter pgtype.Text
+	SourceFilter pgtype.Text
+	Cursor       uuid.UUID
+	BatchLimit   int32
+}
+
+// Clears an active exact or regex exclusion's flags on findings its current
+// policy, rule and source scope no longer covers. Postgres findings do not
+// store matched text, so flags inside the scope are kept as they are.
+func (q *Queries) ReverseExclusionFlagsOutsideScopeBatch(ctx context.Context, arg ReverseExclusionFlagsOutsideScopeBatchParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, reverseExclusionFlagsOutsideScopeBatch,
+		arg.ExclusionID,
+		arg.ProjectID,
+		arg.PolicyID,
+		arg.RuleIDFilter,
+		arg.SourceFilter,
+		arg.Cursor,
+		arg.BatchLimit,
+	)
 	if err != nil {
 		return nil, err
 	}

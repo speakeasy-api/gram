@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 	collectorlogsv1 "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	commonv1 "go.opentelemetry.io/proto/otlp/common/v1"
 	logsv1 "go.opentelemetry.io/proto/otlp/logs/v1"
@@ -20,9 +21,9 @@ import (
 	"github.com/speakeasy-api/gram/infra/pkg/gcp"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/dataexports"
+	organizationsrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	riskrepo "github.com/speakeasy-api/gram/server/internal/risk/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
-	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/stretchr/testify/require"
 )
 
@@ -186,7 +187,10 @@ func TestRiskFindingRelayFailsClosedOnExclusionLookupError(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NotNil(t, destination)
-	handler.relay.db.Close()
+	closedExclusionsDB, err := pgxpool.New(t.Context(), handler.relay.db.Config().ConnString())
+	require.NoError(t, err)
+	closedExclusionsDB.Close()
+	handler.exclusionDB = closedExclusionsDB
 	finding := riskFindingRelayTestFinding(projectID)
 	message, _, ok := newRiskFindingRelayMessage(finding, nil)
 	require.True(t, ok)
@@ -211,17 +215,9 @@ func TestRiskFindingRelayAppliesExclusionsAddedBetweenBatches(t *testing.T) {
 
 	handler, projectID := newRiskFindingRelayTestHandler(t, server.URL, "exclude")
 	finding := riskFindingRelayTestFinding(projectID)
-	require.NoError(t, testrepo.New(handler.relay.db).CreateOrganizationMetadataFixture(t.Context(), testrepo.CreateOrganizationMetadataFixtureParams{
-		ID:                 finding.GetOrganizationId(),
-		Name:               "Risk Finding Relay Test",
-		Slug:               "risk-finding-relay-test",
-		GramAccountType:    "enterprise",
-		WorkosID:           pgtype.Text{},
-		Whitelisted:        false,
-		FreeTrialStartedAt: pgtype.Timestamptz{Time: riskFindingRelayObservedAt, Valid: true},
-		FreeTrialEndsAt:    pgtype.Timestamptz{Time: riskFindingRelayObservedAt.Add(14 * 24 * time.Hour), Valid: true},
-		DisabledAt:         pgtype.Timestamptz{},
-		CreatedAt:          pgtype.Timestamptz{},
+	require.NoError(t, organizationsrepo.New(handler.relay.db).SetAccountType(t.Context(), organizationsrepo.SetAccountTypeParams{
+		ID:              finding.GetOrganizationId(),
+		GramAccountType: "enterprise",
 	}))
 	require.NoError(t, handler.HandleBatchWithResult(t.Context(), []gcp.BatchMessage[*riskv1.Finding]{{Message: finding}}))
 	require.Equal(t, int64(1), requests.Load())

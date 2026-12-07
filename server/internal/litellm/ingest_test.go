@@ -89,7 +89,22 @@ type fixedAuthorizer struct {
 }
 
 func (f fixedAuthorizer) Authorize(ctx context.Context, _ string, _ *security.APIKeyScheme) (context.Context, error) {
-	return contextvalues.SetAuthContext(ctx, f.authCtx), nil
+	return authenticatedContext(ctx, f.authCtx), nil
+}
+
+func (f fixedAuthorizer) AuthorizeWithHandlerProjectAccess(ctx context.Context, _ string, _ *security.APIKeyScheme) (context.Context, error) {
+	return authenticatedContext(ctx, f.authCtx), nil
+}
+
+// authenticatedContext puts authCtx on ctx the way authenticating an ordinary
+// API key does: with the legacy key profile, which leaves the key to its own
+// scoping rather than RBAC, as every caller of these routes is a key.
+func authenticatedContext(ctx context.Context, authCtx *contextvalues.AuthContext) context.Context {
+	key := *authCtx
+	if key.APIKeyID == "" {
+		key.APIKeyID = "key_fixture"
+	}
+	return contextvalues.WithLegacyAPIKeyAuthorization(ctx, &key)
 }
 
 func testPayload() *gen.IngestPayload {

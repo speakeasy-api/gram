@@ -47,7 +47,9 @@ func CORSMiddleware(env string, serverURL string, platformOrigins []string, chat
 					w.Header().Del("Access-Control-Allow-Credentials")
 					w.Header().Set("Access-Control-Allow-Methods", method)
 					w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
-					w.Header().Set("Access-Control-Expose-Headers", "x-trace-id")
+					// Retry-After is not CORS-safelisted, and the token and
+					// registration endpoints send it with a 429.
+					w.Header().Set("Access-Control-Expose-Headers", "Retry-After, x-trace-id")
 				}
 				if r.Method == http.MethodOptions {
 					w.WriteHeader(http.StatusNoContent)
@@ -79,7 +81,7 @@ func CORSMiddleware(env string, serverURL string, platformOrigins []string, chat
 			// requires echoing Access-Control-Request-Headers instead of a
 			// static list.
 			w.Header().Set("Access-Control-Allow-Headers", "Accept, Content-Type, Content-Length, Accept-Encoding, Authorization, User-Agent, Gram-Session, Gram-Project, Gram-Key, Gram-Token, idempotency-key, Gram-Admin-Override, Gram-Chat-ID, Gram-Assistant-ID, Gram-Chat-Session, MCP-Protocol-Version, Mcp-Method, Mcp-Name, Mcp-Session-Id, X-Gram-Scope-Override, X-Gram-Source, Speakeasy-AI-Key, Speakeasy-AI-Project, Speakeasy-AI-Session, Speakeasy-AI-Chat-Session, Speakeasy-AI-Environment, Speakeasy-AI-Mode, Speakeasy-AI-User-Email, Speakeasy-AI-Device-Serial, Speakeasy-AI-Device-Hostname, Speakeasy-AI-Device-Environment")
-			w.Header().Set("Access-Control-Expose-Headers", "Accept, Content-Type, Content-Length, Accept-Encoding, x-trace-id, Gram-Session, Gram-Chat-ID, Gram-Chat-Session, Mcp-Session-Id, Gram-Required-Scope, Gram-Required-Resource-Kind")
+			w.Header().Set("Access-Control-Expose-Headers", "Accept, Content-Type, Content-Length, Accept-Encoding, Retry-After, x-trace-id, Gram-Session, Gram-Chat-ID, Gram-Chat-Session, Mcp-Session-Id, Gram-Required-Scope, Gram-Required-Resource-Kind")
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
 
 			// Special CORS policy for OAuth well-known endpoints

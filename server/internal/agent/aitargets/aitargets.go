@@ -31,6 +31,10 @@ const (
 	// local_model: it is echoed by deployed agent binaries and stored on every
 	// detection row, so the rename is a label, not a contract change.
 	CategoryLocalModel Category = "local_model"
+
+	// CategoryOther is sent only for a built-in listed for its decision whose
+	// catalog row has no category. Never accepted on input.
+	CategoryOther Category = "other"
 )
 
 // KnownCategories lists every category the catalog, the scan-report ingest,
@@ -248,9 +252,10 @@ type Snapshot struct {
 	// targets.
 	ETag string
 
-	targets  []Target
-	byID     map[string]Target
-	envelope map[string]any
+	targets       []Target
+	byID          map[string]Target
+	envelope      map[string]any
+	envelopeBytes int
 }
 
 // NewSnapshot builds a snapshot over a copy of targets, sorted by id.
@@ -266,13 +271,14 @@ func NewSnapshot(listVersion int32, targets []Target) *Snapshot {
 		return strings.Compare(a.ID, b.ID)
 	})
 	snapshot := &Snapshot{
-		ListVersion: listVersion,
-		ETag:        fingerprint(listVersion, owned),
-		targets:     owned,
-		byID:        byID,
-		envelope:    nil,
+		ListVersion:   listVersion,
+		ETag:          fingerprint(listVersion, owned),
+		targets:       owned,
+		byID:          byID,
+		envelope:      nil,
+		envelopeBytes: 0,
 	}
-	snapshot.envelope = encodeEnvelope(snapshot.Envelope())
+	snapshot.envelope, snapshot.envelopeBytes = encodeEnvelope(snapshot.Envelope())
 	return snapshot
 }
 
@@ -342,16 +348,16 @@ func (s *Snapshot) EnvelopeValue() map[string]any {
 	return s.envelope
 }
 
-func encodeEnvelope(envelope Envelope) map[string]any {
+func encodeEnvelope(envelope Envelope) (map[string]any, int) {
 	data, err := json.Marshal(envelope)
 	if err != nil {
-		return map[string]any{}
+		return map[string]any{}, 0
 	}
 	var value map[string]any
 	if err := json.Unmarshal(data, &value); err != nil {
-		return map[string]any{}
+		return map[string]any{}, 0
 	}
-	return value
+	return value, len(data)
 }
 
 func fingerprint(listVersion int32, sorted []Target) string {

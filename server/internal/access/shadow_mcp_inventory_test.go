@@ -13,6 +13,8 @@ import (
 
 	gen "github.com/speakeasy-api/gram/server/gen/access"
 	"github.com/speakeasy-api/gram/server/internal/authz"
+	"github.com/speakeasy-api/gram/server/internal/constants"
+	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	mcpapprovalrepo "github.com/speakeasy-api/gram/server/internal/mcpapproval/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -647,6 +649,38 @@ func TestService_ListShadowMCPInventory_RequiresOrgAdmin(t *testing.T) {
 	_, err := ti.service.ListShadowMCPInventory(ctx, &gen.ListShadowMCPInventoryPayload{
 		ProjectID: authCtx.ProjectID.String(),
 		Limit:     10,
+	})
+	var oopsErr *oops.ShareableError
+	require.ErrorAs(t, err, &oopsErr)
+	require.Equal(t, oops.CodeForbidden, oopsErr.Code)
+}
+
+// The read-only demo's grant set holds org:demo_admin_read without org:admin:
+// it reads the inventory and still cannot change it.
+func TestService_ShadowMCPInventory_DemoGrantsReadButCannotWrite(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestAccessService(t)
+	authCtx := testAccessAuthContext(t, ctx)
+	demo := *authCtx
+	demo.ActiveOrganizationID = constants.DemoOrganizationID
+	ctx = contextvalues.SetAuthContext(ctx, &demo)
+	ctx = withRBACGrants(t, ctx, authz.DemoScopeGrants()...)
+
+	_, err := ti.service.ListShadowMCPInventory(ctx, &gen.ListShadowMCPInventoryPayload{
+		ProjectID: authCtx.ProjectID.String(),
+		Limit:     10,
+	})
+	// The test project belongs to another organization, so the read passes
+	// the admin-read check and then misses the project; it is never refused.
+	var readErr *oops.ShareableError
+	require.ErrorAs(t, err, &readErr)
+	require.Equal(t, oops.CodeNotFound, readErr.Code)
+
+	err = ti.service.UpdateShadowMCPInventoryServerName(ctx, &gen.UpdateShadowMCPInventoryServerNamePayload{
+		ProjectID: authCtx.ProjectID.String(),
+		ServerURL: "https://github.example.com/mcp",
+		Name:      "Engineering GitHub",
 	})
 	var oopsErr *oops.ShareableError
 	require.ErrorAs(t, err, &oopsErr)

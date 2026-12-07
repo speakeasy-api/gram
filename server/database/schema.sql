@@ -507,6 +507,87 @@ COMMENT ON COLUMN openrouter_spend_daily.updated_at IS '@access: confidential';
 CREATE UNIQUE INDEX IF NOT EXISTS openrouter_spend_daily_organization_id_key_type_day_key
 ON openrouter_spend_daily (organization_id, key_type, day);
 
+-- One row per OpenRouter generation billed to the platform: a completion,
+-- embedding or Decisions request made with an organization's own key or with
+-- a federated access token. Customer-supplied keys are never recorded. Under
+-- a shared federated key OpenRouter cannot report spend per organization, so
+-- this ledger is the metered record of it. Allowed values of key_type,
+-- credential and api are validated in application code.
+CREATE TABLE IF NOT EXISTS openrouter_usage_ledger (
+  -- OpenRouter generation id, or a locally generated id when the response
+  -- carries none. Recording the same generation twice is a no-op.
+  id TEXT NOT NULL,
+  organization_id TEXT NOT NULL,
+  -- Which OpenRouter key type pays: 'chat' or 'internal'.
+  key_type TEXT NOT NULL,
+  -- How the request authenticated: 'organization_key' or 'federated'.
+  credential TEXT NOT NULL,
+  -- Which OpenRouter API served it: 'completion', 'embedding' or 'decision'.
+  api TEXT NOT NULL,
+  -- The product surface that made the request, when known. Caller-supplied
+  -- through the chat proxy's X-Gram-Source header, so it is not limited to
+  -- known surfaces.
+  usage_source TEXT,
+  -- UTC day the generation completed.
+  day DATE NOT NULL,
+  -- Fractional USD as reported inline by OpenRouter.
+  cost_usd NUMERIC(20, 10) NOT NULL,
+
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+
+  CONSTRAINT openrouter_usage_ledger_pkey PRIMARY KEY (id),
+  CONSTRAINT openrouter_usage_ledger_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organization_metadata (id) ON DELETE CASCADE
+);
+
+COMMENT ON COLUMN openrouter_usage_ledger.id IS '@access: confidential';
+COMMENT ON COLUMN openrouter_usage_ledger.organization_id IS '@access: confidential';
+COMMENT ON COLUMN openrouter_usage_ledger.key_type IS '@access: confidential';
+COMMENT ON COLUMN openrouter_usage_ledger.credential IS '@access: confidential';
+COMMENT ON COLUMN openrouter_usage_ledger.api IS '@access: confidential';
+COMMENT ON COLUMN openrouter_usage_ledger.usage_source IS 'The product surface that made the request. The chat proxy passes the caller''s X-Gram-Source header through, so this can hold arbitrary caller text.
+@access: opaque-restricted';
+COMMENT ON COLUMN openrouter_usage_ledger.day IS '@access: confidential';
+COMMENT ON COLUMN openrouter_usage_ledger.cost_usd IS '@access: confidential';
+COMMENT ON COLUMN openrouter_usage_ledger.created_at IS '@access: confidential';
+
+-- Daily comparison against OpenRouter's own spend reads one day's rows by
+-- credential and key type; retention prunes by day.
+CREATE INDEX IF NOT EXISTS openrouter_usage_ledger_day_credential_key_type_idx
+ON openrouter_usage_ledger (day, credential, key_type);
+
+-- Deleting an organization cascades to its ledger rows; without this index the
+-- cascade scans the whole shared ledger.
+CREATE INDEX IF NOT EXISTS openrouter_usage_ledger_organization_id_idx
+ON openrouter_usage_ledger (organization_id);
+
+-- Running daily total of openrouter_usage_ledger per organization and key
+-- type, maintained in the same transaction as each new ledger row. Limit
+-- enforcement and usage reads sum at most one month of these rows instead of
+-- the ledger itself.
+CREATE TABLE IF NOT EXISTS openrouter_usage_daily (
+  organization_id TEXT NOT NULL,
+  -- 'chat' or 'internal', validated in application code.
+  key_type TEXT NOT NULL,
+  -- UTC day.
+  day DATE NOT NULL,
+  cost_usd NUMERIC(20, 10) NOT NULL DEFAULT 0,
+  generation_count BIGINT NOT NULL DEFAULT 0,
+
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+
+  CONSTRAINT openrouter_usage_daily_pkey PRIMARY KEY (organization_id, key_type, day),
+  CONSTRAINT openrouter_usage_daily_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organization_metadata (id) ON DELETE CASCADE
+);
+
+COMMENT ON COLUMN openrouter_usage_daily.organization_id IS '@access: confidential';
+COMMENT ON COLUMN openrouter_usage_daily.key_type IS '@access: confidential';
+COMMENT ON COLUMN openrouter_usage_daily.day IS '@access: confidential';
+COMMENT ON COLUMN openrouter_usage_daily.cost_usd IS '@access: confidential';
+COMMENT ON COLUMN openrouter_usage_daily.generation_count IS '@access: confidential';
+COMMENT ON COLUMN openrouter_usage_daily.created_at IS '@access: confidential';
+COMMENT ON COLUMN openrouter_usage_daily.updated_at IS '@access: confidential';
+
 -- Stripe invoice identity and its UTC service period. Status values are
 -- validated by the application so Stripe can add states without a migration.
 -- Rows survive organization deletion because invoices remain an external
@@ -1966,6 +2047,128 @@ COMMENT ON COLUMN device_agent_configurations.schema_version IS '@access: confid
 COMMENT ON COLUMN device_agent_configurations.config IS '@access: opaque-restricted';
 COMMENT ON COLUMN device_agent_configurations.created_at IS '@access: confidential';
 COMMENT ON COLUMN device_agent_configurations.updated_at IS '@access: confidential';
+
+-- Device agent profiles: named bundles of harness settings that rules assign
+-- to audiences. layer says where a device writes the settings ('user' for the
+-- harness's user settings, 'managed' for its managed settings). harnesses
+-- lists the harnesses the profile configures. Both are validated in
+-- application code.
+CREATE TABLE IF NOT EXISTS device_agent_profiles (
+  id uuid NOT NULL DEFAULT generate_uuidv7(),
+  organization_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  layer TEXT NOT NULL,
+  harnesses TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  deleted_at timestamptz,
+  deleted boolean NOT NULL GENERATED ALWAYS AS (deleted_at IS NOT NULL) STORED,
+
+  CONSTRAINT device_agent_profiles_pkey PRIMARY KEY (id),
+  CONSTRAINT device_agent_profiles_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organization_metadata (id) ON DELETE CASCADE
+);
+
+-- Target of the tenant-pinning foreign keys from configurations and rules.
+CREATE UNIQUE INDEX IF NOT EXISTS device_agent_profiles_organization_id_id_key
+ON device_agent_profiles (organization_id, id);
+
+CREATE UNIQUE INDEX IF NOT EXISTS device_agent_profiles_organization_id_name_key
+ON device_agent_profiles (organization_id, name)
+WHERE deleted IS FALSE;
+
+COMMENT ON COLUMN device_agent_profiles.id IS '@access: confidential';
+COMMENT ON COLUMN device_agent_profiles.organization_id IS '@access: confidential';
+COMMENT ON COLUMN device_agent_profiles.name IS 'Admin-facing profile name.
+@access: opaque-confidential';
+COMMENT ON COLUMN device_agent_profiles.layer IS 'Settings layer the profile writes: user or managed.
+@access: confidential';
+COMMENT ON COLUMN device_agent_profiles.harnesses IS 'Harnesses the profile configures, such as claude_code.
+@access: confidential';
+COMMENT ON COLUMN device_agent_profiles.created_at IS '@access: confidential';
+COMMENT ON COLUMN device_agent_profiles.updated_at IS '@access: confidential';
+COMMENT ON COLUMN device_agent_profiles.deleted_at IS '@access: confidential';
+COMMENT ON COLUMN device_agent_profiles.deleted IS '@access: confidential';
+
+-- One typed configuration of a profile, such as inference_endpoint or
+-- hard_coded_config. A profile has at most one live configuration of each
+-- type. The body's shape depends on the type and is validated in application
+-- code.
+CREATE TABLE IF NOT EXISTS device_agent_profile_configurations (
+  id uuid NOT NULL DEFAULT generate_uuidv7(),
+  organization_id TEXT NOT NULL,
+  profile_id uuid NOT NULL,
+  type TEXT NOT NULL,
+  body jsonb NOT NULL DEFAULT '{}'::jsonb,
+
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  deleted_at timestamptz,
+  deleted boolean NOT NULL GENERATED ALWAYS AS (deleted_at IS NOT NULL) STORED,
+
+  CONSTRAINT device_agent_profile_configurations_pkey PRIMARY KEY (id),
+  CONSTRAINT device_agent_profile_configurations_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organization_metadata (id) ON DELETE CASCADE,
+  CONSTRAINT device_agent_profile_configurations_profile_tenant_fkey FOREIGN KEY (organization_id, profile_id) REFERENCES device_agent_profiles (organization_id, id) ON DELETE CASCADE
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS device_agent_profile_configurations_profile_id_type_key
+ON device_agent_profile_configurations (profile_id, type)
+WHERE deleted IS FALSE;
+
+CREATE INDEX IF NOT EXISTS device_agent_profile_configurations_profile_tenant_idx
+ON device_agent_profile_configurations (organization_id, profile_id);
+
+COMMENT ON COLUMN device_agent_profile_configurations.id IS '@access: confidential';
+COMMENT ON COLUMN device_agent_profile_configurations.organization_id IS '@access: confidential';
+COMMENT ON COLUMN device_agent_profile_configurations.profile_id IS '@access: confidential';
+COMMENT ON COLUMN device_agent_profile_configurations.type IS 'Configuration type, such as inference_endpoint or hard_coded_config.
+@access: confidential';
+COMMENT ON COLUMN device_agent_profile_configurations.body IS 'Admin-authored configuration for the type.
+@access: opaque-restricted';
+COMMENT ON COLUMN device_agent_profile_configurations.created_at IS '@access: confidential';
+COMMENT ON COLUMN device_agent_profile_configurations.updated_at IS '@access: confidential';
+COMMENT ON COLUMN device_agent_profile_configurations.deleted_at IS '@access: confidential';
+COMMENT ON COLUMN device_agent_profile_configurations.deleted IS '@access: confidential';
+
+-- The organization's ordered rule list: each rule assigns a profile to an
+-- audience. Position is the only precedence; lower positions are higher in
+-- the list and win. principal_urn uses the same audience URNs as
+-- plugin_assignments; everyone is '*'. Admins replace the whole list at once.
+CREATE TABLE IF NOT EXISTS device_agent_profile_rules (
+  id uuid NOT NULL DEFAULT generate_uuidv7(),
+  organization_id TEXT NOT NULL,
+  position integer NOT NULL,
+  principal_urn TEXT NOT NULL,
+  profile_id uuid NOT NULL,
+
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  deleted_at timestamptz,
+  deleted boolean NOT NULL GENERATED ALWAYS AS (deleted_at IS NOT NULL) STORED,
+
+  CONSTRAINT device_agent_profile_rules_pkey PRIMARY KEY (id),
+  CONSTRAINT device_agent_profile_rules_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organization_metadata (id) ON DELETE CASCADE,
+  CONSTRAINT device_agent_profile_rules_profile_tenant_fkey FOREIGN KEY (organization_id, profile_id) REFERENCES device_agent_profiles (organization_id, id) ON DELETE CASCADE
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS device_agent_profile_rules_organization_id_position_key
+ON device_agent_profile_rules (organization_id, position)
+WHERE deleted IS FALSE;
+
+CREATE INDEX IF NOT EXISTS device_agent_profile_rules_profile_tenant_idx
+ON device_agent_profile_rules (organization_id, profile_id);
+
+COMMENT ON COLUMN device_agent_profile_rules.id IS '@access: confidential';
+COMMENT ON COLUMN device_agent_profile_rules.organization_id IS '@access: confidential';
+COMMENT ON COLUMN device_agent_profile_rules.position IS 'Place in the list, from 0 at the top.
+@access: confidential';
+COMMENT ON COLUMN device_agent_profile_rules.principal_urn IS 'Audience the rule matches, in plugin_assignments URN form.
+@access: confidential-pii';
+COMMENT ON COLUMN device_agent_profile_rules.profile_id IS '@access: confidential';
+COMMENT ON COLUMN device_agent_profile_rules.created_at IS '@access: confidential';
+COMMENT ON COLUMN device_agent_profile_rules.updated_at IS '@access: confidential';
+COMMENT ON COLUMN device_agent_profile_rules.deleted_at IS '@access: confidential';
+COMMENT ON COLUMN device_agent_profile_rules.deleted IS '@access: confidential';
 
 -- Global AI client catalog: the AI products Speakeasy knows, what each looks
 -- like on a laptop, and which Client ID Metadata Documents it publishes. Staff
@@ -4787,6 +4990,10 @@ CREATE TABLE IF NOT EXISTS user_session_issuers (
 
   -- Chooses which CIMD clients this issuer permits.
   client_id_metadata_admission_mode TEXT,
+  -- Chooses whether this issuer accepts Dynamic Client Registration.
+  -- One of ('enabled', 'disabled'); the database does not constrain it.
+  -- NULL means no operator choice yet; application code resolves it.
+  dynamic_client_registration_admission_mode TEXT,
   -- External authorization server whose assertions this issuer trusts.
   -- NULL preserves the standard interactive or chained authentication flow.
   trusted_remote_session_issuer_id uuid,
@@ -4831,6 +5038,7 @@ COMMENT ON COLUMN user_session_issuers.authn_challenge_mode IS '@access: confide
 COMMENT ON COLUMN user_session_issuers.session_duration IS '@access: confidential';
 COMMENT ON COLUMN user_session_issuers.classification IS '@access: confidential';
 COMMENT ON COLUMN user_session_issuers.client_id_metadata_admission_mode IS '@access: confidential';
+COMMENT ON COLUMN user_session_issuers.dynamic_client_registration_admission_mode IS '@access: confidential';
 COMMENT ON COLUMN user_session_issuers.trusted_remote_session_issuer_id IS '@access: confidential';
 COMMENT ON COLUMN user_session_issuers.trusted_remote_session_client_id IS '@access: confidential';
 COMMENT ON COLUMN user_session_issuers.use_authentication_host IS '@access: confidential';
@@ -4996,6 +5204,7 @@ CREATE TABLE IF NOT EXISTS organization_user_relationships (
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   deleted_at timestamptz,
+  admin_removed_at timestamptz,
   deleted boolean NOT NULL GENERATED ALWAYS AS (deleted_at IS NOT NULL) stored,
 
   CONSTRAINT organization_user_relationships_pkey PRIMARY KEY (id),
@@ -5013,6 +5222,8 @@ COMMENT ON COLUMN organization_user_relationships.workos_last_event_id IS '@acce
 COMMENT ON COLUMN organization_user_relationships.created_at IS '@access: confidential';
 COMMENT ON COLUMN organization_user_relationships.updated_at IS '@access: confidential';
 COMMENT ON COLUMN organization_user_relationships.deleted_at IS '@access: confidential';
+COMMENT ON COLUMN organization_user_relationships.admin_removed_at IS 'Timestamp recorded when an organization administrator removes the member. Identity-provider sync and WorkOS membership events do not clear this column; explicit re-addition through an invitation or organization provisioning does.
+@access: confidential';
 COMMENT ON COLUMN organization_user_relationships.deleted IS '@access: confidential';
 
 CREATE UNIQUE INDEX IF NOT EXISTS organization_user_relationships_workos_membership_id_key
@@ -5811,6 +6022,97 @@ ON user_session_issuer_cimd_clients (user_session_issuer_id);
 
 CREATE INDEX IF NOT EXISTS user_session_issuer_cimd_clients_organization_id_idx
 ON user_session_issuer_cimd_clients (organization_id);
+
+-- cimd_client_candidates is the staff review queue of CIMD client URLs seen on
+-- open-mode issuers that no catalog document covers. Global, like ai_products:
+-- no project_id or organization_id. One row per URL, never deleted, so a
+-- dismissed URL is not raised again. Status values are validated in
+-- application code.
+CREATE TABLE IF NOT EXISTS cimd_client_candidates (
+  id uuid NOT NULL DEFAULT generate_uuidv7(),
+  url TEXT NOT NULL,
+  client_name TEXT,
+  status TEXT NOT NULL DEFAULT 'pending',
+  reason TEXT,
+  reviewed_by TEXT,
+  reviewed_at timestamptz,
+  document_id uuid,
+
+  first_seen_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  last_seen_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+
+  CONSTRAINT cimd_client_candidates_pkey PRIMARY KEY (id),
+  CONSTRAINT cimd_client_candidates_document_id_fkey FOREIGN KEY (document_id) REFERENCES ai_product_cimd_documents (id) ON DELETE SET NULL,
+  CONSTRAINT cimd_client_candidates_url_check CHECK (url <> '' AND octet_length(url) <= 2048)
+);
+
+COMMENT ON TABLE cimd_client_candidates IS 'Staff review queue of CIMD client URLs no catalog document covers. One row per URL; rows are never deleted.';
+COMMENT ON COLUMN cimd_client_candidates.id IS '@access: confidential';
+COMMENT ON COLUMN cimd_client_candidates.url IS 'The client_id the client presented, stored exactly as received.
+@access: restricted';
+COMMENT ON COLUMN cimd_client_candidates.client_name IS 'client_name from the fetched metadata document; null when absent.
+@access: opaque-confidential';
+COMMENT ON COLUMN cimd_client_candidates.status IS 'One of pending, approved, dismissed, customer_specific; validated in application code.
+@access: confidential';
+COMMENT ON COLUMN cimd_client_candidates.reason IS 'Staff note recorded with the decision.
+@access: opaque-restricted';
+COMMENT ON COLUMN cimd_client_candidates.reviewed_by IS 'Subject URN of the staff member who decided; null while pending.
+@access: confidential-pii';
+COMMENT ON COLUMN cimd_client_candidates.reviewed_at IS '@access: confidential';
+COMMENT ON COLUMN cimd_client_candidates.document_id IS 'Catalog document created on approval; null otherwise.
+@access: confidential';
+COMMENT ON COLUMN cimd_client_candidates.first_seen_at IS '@access: confidential';
+COMMENT ON COLUMN cimd_client_candidates.last_seen_at IS '@access: confidential';
+COMMENT ON COLUMN cimd_client_candidates.created_at IS '@access: confidential';
+COMMENT ON COLUMN cimd_client_candidates.updated_at IS '@access: confidential';
+
+CREATE UNIQUE INDEX IF NOT EXISTS cimd_client_candidates_url_key
+ON cimd_client_candidates (url);
+
+-- Serves the queue: filter by status, newest first.
+CREATE INDEX IF NOT EXISTS cimd_client_candidates_status_first_seen_at_idx
+ON cimd_client_candidates (status, first_seen_at DESC);
+
+-- cimd_client_candidate_sightings records each issuer that saw a candidate, so
+-- staff see its reach across organizations and issuers rather than a count.
+CREATE TABLE IF NOT EXISTS cimd_client_candidate_sightings (
+  id uuid NOT NULL DEFAULT generate_uuidv7(),
+  candidate_id uuid NOT NULL,
+  user_session_issuer_id uuid NOT NULL,
+  organization_id TEXT,
+
+  last_seen_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+
+  CONSTRAINT cimd_client_candidate_sightings_pkey PRIMARY KEY (id),
+  CONSTRAINT cimd_client_candidate_sightings_candidate_id_fkey FOREIGN KEY (candidate_id) REFERENCES cimd_client_candidates (id) ON DELETE CASCADE,
+  CONSTRAINT cimd_client_candidate_sightings_user_session_issuer_id_fkey FOREIGN KEY (user_session_issuer_id) REFERENCES user_session_issuers (id) ON DELETE CASCADE,
+  CONSTRAINT cimd_client_candidate_sightings_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organization_metadata (id) ON DELETE CASCADE
+);
+
+COMMENT ON TABLE cimd_client_candidate_sightings IS 'Issuers, and their organizations, that saw each CIMD client candidate.';
+COMMENT ON COLUMN cimd_client_candidate_sightings.id IS '@access: confidential';
+COMMENT ON COLUMN cimd_client_candidate_sightings.candidate_id IS '@access: confidential';
+COMMENT ON COLUMN cimd_client_candidate_sightings.user_session_issuer_id IS '@access: confidential';
+COMMENT ON COLUMN cimd_client_candidate_sightings.organization_id IS 'The issuer''s organization; null for a platform-global issuer.
+@access: confidential';
+COMMENT ON COLUMN cimd_client_candidate_sightings.last_seen_at IS '@access: confidential';
+COMMENT ON COLUMN cimd_client_candidate_sightings.created_at IS '@access: confidential';
+COMMENT ON COLUMN cimd_client_candidate_sightings.updated_at IS '@access: confidential';
+
+-- Upsert target; also serves per-candidate reach reads.
+CREATE UNIQUE INDEX IF NOT EXISTS cimd_client_candidate_sightings_candidate_issuer_key
+ON cimd_client_candidate_sightings (candidate_id, user_session_issuer_id);
+
+-- Back the issuer and organization cascades.
+CREATE INDEX IF NOT EXISTS cimd_client_candidate_sightings_user_session_issuer_id_idx
+ON cimd_client_candidate_sightings (user_session_issuer_id);
+
+CREATE INDEX IF NOT EXISTS cimd_client_candidate_sightings_organization_id_idx
+ON cimd_client_candidate_sightings (organization_id);
 
 -- User Session Consents track records of consent between Clients and Issuers
 -- Consents are scoped to given sets of underlying credentials so they can be reused between login events
@@ -6828,21 +7130,10 @@ CREATE TABLE IF NOT EXISTS openrouter_api_keys (
   -- and 402 the customer's chat surface.
   key_type TEXT NOT NULL DEFAULT 'chat',
 
-  -- Plaintext upstream OpenRouter key. Deprecated in favor of key_encrypted:
-  -- new rows dual-write both columns during the expand phase, and the
-  -- platform-admin encrypt action clears this column once the encrypted copy
-  -- is verified. Kept nullable until a later contract migration drops it.
+  -- Plaintext upstream OpenRouter key from before organization keys were
+  -- removed. Nothing reads or writes it; kept nullable until its contract
+  -- migration drops it (DNO-1571).
   key TEXT,
-  -- AES-256-GCM encrypted upstream OpenRouter key, encrypted at rest and
-  -- never returned by the API. Nullable while pre-encryption rows are
-  -- migrated; reads prefer this column and fall back to key.
-  key_encrypted TEXT,
-  -- The same upstream OpenRouter key sealed under the organization's own key
-  -- (orgencryption use case 'ai-provider-keys'). NULL until the organization
-  -- is enrolled. key_encrypted is cleared once the organization finishes
-  -- moving, so a row can hold either copy or both.
-  key_org_encrypted TEXT,
-  key_hash TEXT NOT NULL,
   monthly_credits BIGINT NOT NULL DEFAULT 0,
   disabled BOOLEAN NOT NULL DEFAULT FALSE,
   -- NULL is reserved for legacy rows awaiting provenance classification. New
@@ -6860,9 +7151,6 @@ CREATE TABLE IF NOT EXISTS openrouter_api_keys (
 COMMENT ON COLUMN openrouter_api_keys.organization_id IS '@access: confidential';
 COMMENT ON COLUMN openrouter_api_keys.key_type IS '@access: confidential';
 COMMENT ON COLUMN openrouter_api_keys.key IS '@access: secret-restricted';
-COMMENT ON COLUMN openrouter_api_keys.key_encrypted IS '@access: secret-restricted';
-COMMENT ON COLUMN openrouter_api_keys.key_org_encrypted IS '@access: secret-restricted';
-COMMENT ON COLUMN openrouter_api_keys.key_hash IS '@access: secret-restricted';
 COMMENT ON COLUMN openrouter_api_keys.monthly_credits IS '@access: restricted';
 COMMENT ON COLUMN openrouter_api_keys.disabled IS '@access: confidential';
 COMMENT ON COLUMN openrouter_api_keys.disable_causes IS '@access: confidential';
@@ -10019,11 +10307,12 @@ CREATE TABLE IF NOT EXISTS ai_integration_configs (
   project_id uuid NOT NULL,
   external_organization_id TEXT,
   api_key_encrypted TEXT,
-  -- The same credential as api_key_encrypted (an API key, or the Anthropic
-  -- webhook signing-secret JSON) sealed under the organization's own key
-  -- (orgencryption use case 'ai-provider-keys'). NULL until the organization
-  -- is enrolled. api_key_encrypted is cleared once the organization finishes
-  -- moving, so a row can hold either copy or both.
+  -- The credential (an API key, or the Anthropic webhook signing-secret JSON)
+  -- sealed under the organization's own key (orgencryption use case
+  -- 'ai-integration-keys', always in org_kms). Every save writes only this
+  -- column. api_key_encrypted holds only copies saved under the platform key
+  -- before that: nothing reads, copies, clears or overwrites them, and a row
+  -- holding only that copy reads as having no key.
   api_key_org_encrypted TEXT,
   enabled boolean NOT NULL DEFAULT true,
   -- Billing mode for the provider org this integration covers. Dashboard cost
@@ -10465,6 +10754,17 @@ ON security_audit_logs (organization_id, project_id, seq DESC);
 
 CREATE INDEX IF NOT EXISTS security_audit_logs_organization_subject_action_seq_idx
 ON security_audit_logs (organization_id, subject_type, subject_id, action, seq DESC);
+
+-- The newest entry for a subject and action in one project, or with a NULL
+-- project_id in the organization, so a check that one was just recorded in
+-- that scope reads a single row however many other scopes share the subject.
+-- For the organization, order by project_id too:
+--   WHERE ... AND project_id IS NULL ORDER BY project_id, seq DESC LIMIT 1
+-- Postgres does not treat IS NULL as fixing project_id, so ORDER BY seq DESC
+-- alone would read security_audit_logs_organization_subject_action_seq_idx
+-- and skip other projects' newer entries one by one.
+CREATE INDEX IF NOT EXISTS security_audit_logs_org_subject_action_project_seq_idx
+ON security_audit_logs (organization_id, subject_type, subject_id, action, project_id, seq DESC);
 
 CREATE INDEX IF NOT EXISTS security_audit_logs_organization_subject_seq_idx
 ON security_audit_logs (organization_id, subject_id, seq DESC);

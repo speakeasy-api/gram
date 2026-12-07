@@ -494,6 +494,21 @@ func (q *Queries) GetTriggerInstanceByIDPublic(ctx context.Context, id uuid.UUID
 	return i, err
 }
 
+const getTriggerInstanceProjectIncludingDeleted = `-- name: GetTriggerInstanceProjectIncludingDeleted :one
+SELECT ti.project_id
+FROM trigger_instances ti
+WHERE ti.id = $1
+`
+
+// Includes soft-deleted rows, so dispatch can still check which project a
+// deleted trigger belonged to before it delivers a queued event.
+func (q *Queries) GetTriggerInstanceProjectIncludingDeleted(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getTriggerInstanceProjectIncludingDeleted, id)
+	var project_id uuid.UUID
+	err := row.Scan(&project_id)
+	return project_id, err
+}
+
 const getTriggerThreadRoute = `-- name: GetTriggerThreadRoute :one
 SELECT id, project_id, target_kind, target_ref, correlation_id, route_to_correlation_id, state, last_seen_cursor, created_at, updated_at, deleted_at, deleted
 FROM trigger_thread_routes

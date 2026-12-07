@@ -13,4 +13,8 @@ type GrantSource string
 const (
 	GrantSourceRoles      GrantSource = "access"
 	GrantSourceRiskPolicy GrantSource = "risk_policy"
+	// GrantSourceDemo marks a scope only the read-only demo organization's
+	// fixed grants hold. No role or policy can grant it, and it is never shown
+	// as a permission.
+	GrantSourceDemo GrantSource = "demo"
 )

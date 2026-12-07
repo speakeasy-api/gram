@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -24,6 +23,7 @@ import (
 	agentsrepo "github.com/speakeasy-api/gram/server/internal/agents/repo"
 	"github.com/speakeasy-api/gram/server/internal/agents/runtimepolicy"
 	"github.com/speakeasy-api/gram/server/internal/attr"
+	"github.com/speakeasy-api/gram/server/internal/auth"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/authztest"
 	"github.com/speakeasy-api/gram/server/internal/cache"
@@ -109,48 +109,6 @@ func admittedAgentContext(t *testing.T, ctx context.Context, ti *testInstance, g
 	return prepared, nil
 }
 
-func TestRequireAgentHooksIngest_AllowsGrantedAgent(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestHooksService(t)
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	require.True(t, ok)
-
-	agentCtx, err := admittedAgentContext(t, ctx, ti, true, authCtx.ActiveOrganizationID)
-	require.NoError(t, err)
-	require.NoError(t, ti.service.requireAgentHooksIngest(agentCtx))
-}
-
-func TestRequireAgentHooksIngest_RejectsAgentWithoutGrant(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestHooksService(t)
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	require.True(t, ok)
-
-	agentCtx, err := admittedAgentContext(t, ctx, ti, false, authCtx.ActiveOrganizationID)
-	require.NoError(t, err)
-	var oopsErr *oops.ShareableError
-	require.ErrorAs(t, ti.service.requireAgentHooksIngest(agentCtx), &oopsErr)
-	require.Equal(t, oops.CodeForbidden, oopsErr.Code)
-}
-
-func TestRequireAgentHooksIngest_RejectsGrantOnAnotherOrg(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestHooksService(t)
-
-	agentCtx, err := admittedAgentContext(t, ctx, ti, true, "org-other-"+uuid.NewString())
-	if err == nil {
-		err = ti.service.requireAgentHooksIngest(agentCtx)
-	}
-	require.Error(t, err)
-}
-
-func TestRequireAgentHooksIngest_HumanUnaffected(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestHooksService(t)
-
-	require.NoError(t, ti.service.requireAgentHooksIngest(authztest.WithExactGrants(t, ctx)))
-}
-
 func TestResolveCanonicalActor_AgentIgnoresSelfReportedEmail(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestHooksService(t)
@@ -169,40 +127,6 @@ func TestResolveCanonicalActor_AgentIgnoresSelfReportedEmail(t *testing.T) {
 	agentAuth, ok := contextvalues.GetAuthContext(agentCtx)
 	require.True(t, ok)
 	require.Equal(t, canonicalActor{UserID: "", Email: ""}, ti.service.resolveCanonicalActor(agentCtx, payload, agentAuth))
-}
-
-func TestResolveClaudeSessionMetadata_AgentIgnoresCachedHuman(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestHooksService(t)
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	require.True(t, ok)
-
-	sessionID := "agent-claude-" + uuid.NewString()
-	humanEmail := "cached-human@example.com"
-	require.NoError(t, ti.service.cache.Set(ctx, sessionCacheKey(sessionID), SessionMetadata{
-		SessionID:           sessionID,
-		ServiceName:         "claude-code",
-		UserEmail:           humanEmail,
-		UserID:              authCtx.UserID,
-		Provider:            providerAnthropic,
-		ExternalOrgID:       "",
-		ExternalAccountUUID: "",
-		ExternalAccountID:   "",
-		DeviceID:            "",
-		Hostname:            "",
-		Cwd:                 "",
-		AccountType:         "",
-		BillingMode:         "",
-		UserAccountID:       "",
-		ObservedUserEmail:   humanEmail,
-		GramOrgID:           authCtx.ActiveOrganizationID,
-		ProjectID:           authCtx.ProjectID.String(),
-	}, time.Hour))
-
-	metadata, err := ti.service.resolveClaudeSessionMetadata(agentKeyContext(t, ctx, ti), sessionID, humanEmail)
-	require.NoError(t, err)
-	require.Empty(t, metadata.UserEmail)
-	require.Empty(t, metadata.UserID)
 }
 
 func TestIngest_AgentKeyPersistsChatWithoutHumanIdentity(t *testing.T) {
@@ -251,28 +175,6 @@ func TestCursor_AgentKeyAcceptedWithoutEmail(t *testing.T) {
 
 	_, err = ti.service.Cursor(agentKeyContext(t, ctx, ti), payload)
 	require.NoError(t, err)
-}
-
-func TestCodex_AgentKeyAcceptedWithoutEmail(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestHooksService(t)
-	sessionID := "agent-codex-" + uuid.NewString()
-
-	_, err := ti.service.Codex(ctx, &gen.CodexPayload{HookEventName: "Stop", SessionID: &sessionID})
-	var oopsErr *oops.ShareableError
-	require.ErrorAs(t, err, &oopsErr, "human requests still require user_email")
-	require.Equal(t, oops.CodeInvalid, oopsErr.Code)
-
-	agentCtx := agentKeyContext(t, ctx, ti)
-	_, err = ti.service.Codex(agentCtx, &gen.CodexPayload{HookEventName: "Stop", SessionID: &sessionID})
-	require.NoError(t, err)
-
-	authCtx, ok := contextvalues.GetAuthContext(agentCtx)
-	require.True(t, ok)
-	humanEmail := "codex-human@example.com"
-	metadata := ti.service.codexSessionMetadata(agentCtx, &gen.CodexPayload{HookEventName: "Stop", SessionID: &sessionID, UserEmail: &humanEmail}, authCtx.ActiveOrganizationID, authCtx.ProjectID.String())
-	require.Empty(t, metadata.UserEmail)
-	require.Empty(t, metadata.UserID)
 }
 
 func TestWithAgentActor_StripsSpoofedActorOnHumanRequests(t *testing.T) {
@@ -339,6 +241,41 @@ func TestWithAgentActor_StripsSelfReportedIdentityForAgentsOnly(t *testing.T) {
 	require.Equal(t, "agent", agentAttrs[attr.AuthorizationActorTypeKey])
 }
 
+func TestRequireHooksIngest_AllowsGrantedAgent(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestHooksService(t)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+
+	agentCtx, err := admittedAgentContext(t, ctx, ti, true, authCtx.ActiveOrganizationID)
+	require.NoError(t, err)
+	require.NoError(t, auth.RequireHooksIngest(agentCtx, ti.service.authz))
+}
+
+func TestRequireHooksIngest_RejectsAgentWithoutGrant(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestHooksService(t)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+
+	agentCtx, err := admittedAgentContext(t, ctx, ti, false, authCtx.ActiveOrganizationID)
+	require.NoError(t, err)
+	var oopsErr *oops.ShareableError
+	require.ErrorAs(t, auth.RequireHooksIngest(agentCtx, ti.service.authz), &oopsErr)
+	require.Equal(t, oops.CodeForbidden, oopsErr.Code)
+}
+
+func TestRequireHooksIngest_RejectsGrantOnAnotherOrg(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestHooksService(t)
+
+	agentCtx, err := admittedAgentContext(t, ctx, ti, true, "org-other-"+uuid.NewString())
+	if err == nil {
+		err = auth.RequireHooksIngest(agentCtx, ti.service.authz)
+	}
+	require.Error(t, err)
+}
+
 // stubAuthorizer returns the same result for every scheme.
 type stubAuthorizer func() (context.Context, error)
 
@@ -350,75 +287,13 @@ func (a stubAuthorizer) AuthorizeWithHandlerProjectAccess(context.Context, strin
 	return a()
 }
 
-func claudePluginPrompt(sessionID string) *gen.ClaudePayload {
-	key := "gram_local_test"
-	slug := "project"
-	prompt := "agent prompt"
-	return &gen.ClaudePayload{HookEventName: "UserPromptSubmit", SessionID: &sessionID, ApikeyToken: &key, ProjectSlugInput: &slug, Prompt: &prompt}
-}
-
 func requireNothingRecorded(t *testing.T, ctx context.Context, ti *testInstance, sessionID string, projectID uuid.UUID) {
 	t.Helper()
 	var buffered []gen.ClaudePayload
-	require.NoError(t, ti.service.cache.ListRange(ctx, hookPendingCacheKey("", sessionID), 0, -1, &buffered))
-	require.Empty(t, buffered, "a denied agent event is never buffered for OTEL attribution")
 	require.NoError(t, ti.service.cache.ListRange(ctx, hookPendingCacheKey(projectID.String(), sessionID), 0, -1, &buffered))
 	require.Empty(t, buffered, "a denied agent event is never buffered under its project either")
 	_, err := chatRepo.New(ti.conn).GetChat(ctx, chatRepo.GetChatParams{ID: sessionIDToUUID(sessionID), ProjectID: projectID})
 	require.Error(t, err, "a denied agent event is never persisted")
-}
-
-func TestClaude_UngrantedAgentKeyRejected(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestHooksService(t)
-	ti.service.productFeatures = alwaysEnabledFeatures{}
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	require.True(t, ok)
-
-	deniedCtx, err := admittedAgentContext(t, ctx, ti, false, authCtx.ActiveOrganizationID)
-	require.NoError(t, err)
-	ti.service.auth = stubAuthorizer(func() (context.Context, error) { return deniedCtx, nil })
-
-	sessionID := "agent-denied-" + uuid.NewString()
-	_, err = ti.service.Claude(t.Context(), claudePluginPrompt(sessionID))
-	var oopsErr *oops.ShareableError
-	require.ErrorAs(t, err, &oopsErr)
-	require.Equal(t, oops.CodeForbidden, oopsErr.Code)
-	requireNothingRecorded(t, ctx, ti, sessionID, *authCtx.ProjectID)
-}
-
-func TestClaude_AgentKeyFailingAdmissionRejected(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestHooksService(t)
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	require.True(t, ok)
-	agentCtx := agentKeyContext(t, ctx, ti)
-	ti.service.auth = stubAuthorizer(func() (context.Context, error) {
-		return agentCtx, errors.New("principal credential admission failed")
-	})
-
-	sessionID := "agent-unadmitted-" + uuid.NewString()
-	_, err := ti.service.Claude(t.Context(), claudePluginPrompt(sessionID))
-	var oopsErr *oops.ShareableError
-	require.ErrorAs(t, err, &oopsErr)
-	require.Equal(t, oops.CodeForbidden, oopsErr.Code)
-	requireNothingRecorded(t, ctx, ti, sessionID, *authCtx.ProjectID)
-}
-
-func TestClaude_InvalidCredentialsStillFallBack(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestHooksService(t)
-	ti.service.auth = stubAuthorizer(func() (context.Context, error) {
-		return t.Context(), errors.New("invalid api key")
-	})
-
-	sessionID := "invalid-key-" + uuid.NewString()
-	_, err := ti.service.Claude(t.Context(), claudePluginPrompt(sessionID))
-	require.NoError(t, err, "bad or missing credentials keep the unauthenticated fallback")
-
-	var buffered []gen.ClaudePayload
-	require.NoError(t, ti.service.cache.ListRange(ctx, hookPendingCacheKey("", sessionID), 0, -1, &buffered))
-	require.Len(t, buffered, 1)
 }
 
 func TestClearAgentAccountIdentity(t *testing.T) {
@@ -594,18 +469,6 @@ func TestMCPInventoryReadStatus_OtherProjectCannotSetIt(t *testing.T) {
 	require.False(t, ti.service.canonicalClientReportsMCPInventory(ctx, payload))
 }
 
-func TestSessionAgentVariant_OtherProjectCannotSetIt(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestHooksService(t)
-	otherCtx := otherProjectContext(t, ctx)
-
-	sessionID := uuid.NewString()
-	require.True(t, ti.service.cacheMCPListSnapshot(otherCtx, testProjectID(t, otherCtx), sessionID, nil, agentVariantCowork))
-
-	require.Empty(t, ti.service.sessionAgentVariant(ctx, sessionID))
-	require.Equal(t, agentVariantCowork, ti.service.sessionAgentVariant(otherCtx, sessionID))
-}
-
 // A writer with no project scope writes nothing any guard reads.
 func TestMCPListSnapshot_UnscopedWriterWritesNothing(t *testing.T) {
 	t.Parallel()
@@ -645,9 +508,6 @@ func TestGetCachedMCPList_OwnerReadErrorFailsClosed(t *testing.T) {
 	_, err := ti.service.getCachedMCPList(agentCtx, sessionID)
 	require.Error(t, err)
 	require.NotErrorIs(t, err, redisCache.ErrCacheMiss, "an owner decode failure is not a miss")
-
-	_, err = ti.service.resolveMCPListForEnforcement(agentCtx, &gen.ClaudePayload{HookEventName: "PreToolUse", SessionID: &sessionID}, sessionID)
-	require.Error(t, err, "enforcement fails closed on an owner read failure")
 }
 
 // ownerWriteFailingCache fails every MCP-list owner write.
@@ -689,65 +549,6 @@ func TestLocalSessionCache_AgentFallbackHasNoHumanIdentity(t *testing.T) {
 	require.Empty(t, metadata.UserID, "the local-dev fallback never lends an agent a human identity")
 	require.Empty(t, metadata.UserEmail)
 	require.NotEmpty(t, metadata.ProjectID, "routing scope is still resolved")
-}
-
-// keyRecordingCache records every key read through it.
-type keyRecordingCache struct {
-	cache.Cache
-	mu   *sync.Mutex
-	keys *[]string
-}
-
-func (c keyRecordingCache) Get(ctx context.Context, key string, value any) error {
-	c.mu.Lock()
-	*c.keys = append(*c.keys, key)
-	c.mu.Unlock()
-	if err := c.Cache.Get(ctx, key, value); err != nil {
-		return fmt.Errorf("get: %w", err)
-	}
-	return nil
-}
-
-func TestClaude_AgentReusingHumanSessionNeverReadsHumanCache(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestHooksService(t)
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	require.True(t, ok)
-
-	sessionID := "human-claude-" + uuid.NewString()
-	require.NoError(t, ti.service.cache.Set(ctx, sessionCacheKey(sessionID), SessionMetadata{
-		SessionID:           sessionID,
-		ServiceName:         "cowork",
-		UserEmail:           "human@example.com",
-		UserID:              authCtx.UserID,
-		Provider:            providerAnthropic,
-		ExternalOrgID:       "",
-		ExternalAccountUUID: "",
-		ExternalAccountID:   "",
-		DeviceID:            "",
-		Hostname:            "",
-		Cwd:                 "",
-		AccountType:         "",
-		BillingMode:         "",
-		UserAccountID:       "",
-		ObservedUserEmail:   "",
-		GramOrgID:           authCtx.ActiveOrganizationID,
-		ProjectID:           authCtx.ProjectID.String(),
-	}, time.Hour))
-
-	agentCtx := grantedAgentContext(t, ctx, ti)
-	var mu sync.Mutex
-	var keys []string
-	ti.service.cache = keyRecordingCache{Cache: ti.service.cache, mu: &mu, keys: &keys}
-	ti.service.auth = stubAuthorizer(func() (context.Context, error) { return agentCtx, nil })
-
-	_, err := ti.service.Claude(t.Context(), claudePluginPrompt(sessionID))
-	require.NoError(t, err)
-
-	mu.Lock()
-	defer mu.Unlock()
-	require.NotContains(t, keys, sessionCacheKey(sessionID), "an agent never reads the human's session cache entry")
-	require.Contains(t, keys, sessionCacheKey(agentSessionID(agentCtx, sessionID)), "the ServiceName lookup uses the namespaced id")
 }
 
 func TestAgentSessionID_ReservesAgentPrefix(t *testing.T) {
@@ -1035,35 +836,6 @@ func TestIngest_AgentReusingHumanSessionLandsInSeparateChat(t *testing.T) {
 	require.Equal(t, "human", humanEntries[0].Name, "the human's MCP snapshot is untouched")
 }
 
-func TestCodex_AgentReusingHumanSessionLandsInSeparateChat(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestHooksService(t)
-	ti.service.productFeatures = alwaysEnabledFeatures{}
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	require.True(t, ok)
-
-	sessionID := "shared-codex-" + uuid.NewString()
-	humanEmail := "codex-human@example.com"
-	humanPrompt := "human codex prompt"
-	_, err := ti.service.Codex(ctx, &gen.CodexPayload{HookEventName: "UserPromptSubmit", SessionID: new(sessionID), UserEmail: &humanEmail, Prompt: &humanPrompt})
-	require.NoError(t, err)
-	require.Eventually(t, func() bool {
-		msgs, err := chatRepo.New(ti.conn).ListChatMessages(t.Context(), chatRepo.ListChatMessagesParams{ChatID: sessionIDToUUID(sessionID), ProjectID: *authCtx.ProjectID})
-		return err == nil && len(msgs) == 1
-	}, 2*time.Second, 25*time.Millisecond)
-
-	agentCtx, err := hooksAPIKeyAuth(t, ti, grantedAgentContext(t, ctx, ti), "codex")
-	require.NoError(t, err)
-	agentPrompt := "agent codex prompt"
-	_, err = ti.service.Codex(agentCtx, &gen.CodexPayload{HookEventName: "UserPromptSubmit", SessionID: new(sessionID), Prompt: &agentPrompt})
-	require.NoError(t, err)
-
-	requireAgentChat(t, ti, agentSessionID(agentCtx, sessionID), *authCtx.ProjectID)
-	humanMessages, err := chatRepo.New(ti.conn).ListChatMessages(t.Context(), chatRepo.ListChatMessagesParams{ChatID: sessionIDToUUID(sessionID), ProjectID: *authCtx.ProjectID})
-	require.NoError(t, err)
-	require.Len(t, humanMessages, 1, "the agent's event never lands in the human's chat")
-}
-
 // grantedAgentContext admits a real agent credential holding org:hooks_ingest.
 func grantedAgentContext(t *testing.T, ctx context.Context, ti *testInstance) context.Context {
 	t.Helper()
@@ -1098,21 +870,6 @@ func hooksAPIKeyAuth(t *testing.T, ti *testInstance, agentCtx context.Context, m
 	return authed, nil
 }
 
-func TestClaude_GrantedAgentKeyAccepted(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestHooksService(t)
-	ti.service.productFeatures = alwaysEnabledFeatures{}
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	require.True(t, ok)
-	agentCtx := grantedAgentContext(t, ctx, ti)
-	ti.service.auth = stubAuthorizer(func() (context.Context, error) { return agentCtx, nil })
-
-	sessionID := "granted-claude-" + uuid.NewString()
-	_, err := ti.service.Claude(t.Context(), claudePluginPrompt(sessionID))
-	require.NoError(t, err)
-	requireAgentChat(t, ti, agentSessionID(agentCtx, sessionID), *authCtx.ProjectID)
-}
-
 func TestCursor_GrantedAgentKeyAccepted(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestHooksService(t)
@@ -1131,22 +888,6 @@ func TestCursor_GrantedAgentKeyAccepted(t *testing.T) {
 	sessionID := "granted-cursor-" + uuid.NewString()
 	prompt := "granted cursor prompt"
 	_, err = ti.service.Cursor(authed, &gen.CursorPayload{HookEventName: "beforeSubmitPrompt", ConversationID: &sessionID, Prompt: &prompt})
-	require.NoError(t, err)
-	requireAgentChat(t, ti, agentSessionID(authed, sessionID), *authCtx.ProjectID)
-}
-
-func TestCodex_GrantedAgentKeyAccepted(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestHooksService(t)
-	ti.service.productFeatures = alwaysEnabledFeatures{}
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	require.True(t, ok)
-
-	authed, err := hooksAPIKeyAuth(t, ti, grantedAgentContext(t, ctx, ti), "codex")
-	require.NoError(t, err)
-	sessionID := "granted-codex-" + uuid.NewString()
-	prompt := "granted codex prompt"
-	_, err = ti.service.Codex(authed, &gen.CodexPayload{HookEventName: "UserPromptSubmit", SessionID: &sessionID, Prompt: &prompt})
 	require.NoError(t, err)
 	requireAgentChat(t, ti, agentSessionID(authed, sessionID), *authCtx.ProjectID)
 }

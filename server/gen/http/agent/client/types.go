@@ -33,8 +33,9 @@ type UnhideMcpServerRequestBody struct {
 type UpdateConfigurationRequestBody struct {
 	// Shareable device-agent settings. Supported keys include platforms,
 	// update_channel, auto_update, pinned_target, blocked_versions,
-	// sync_interval_seconds, ai_scan_interval_seconds, disable_ai_scan, and
-	// disable_crash_reports. update_channel and blocked_versions can only be set
+	// sync_interval_seconds, ai_scan_interval_seconds, disable_ai_scan,
+	// disable_crash_reports, and organization_gateway (required, preferred,
+	// opt_in, or unavailable). update_channel and blocked_versions can only be set
 	// by Speakeasy platform administrators; per-device identity and secret keys
 	// are forbidden, as is ai_scan, which Speakeasy injects from the
 	// organization's scan target list when serving agents.
@@ -183,8 +184,9 @@ type RequestAccessRequestBody struct {
 type GetPluginsResponseBody struct {
 	// Opaque revision identifier covering the marketplace, plugin, MCP server
 	// (including each server's token endpoint, audience and resource),
-	// remote-configuration, and organization-gateway set. The agent stores this to
-	// detect changes between polls.
+	// remote-configuration, user and managed tool configuration, and
+	// organization-gateway set. The agent stores this to detect changes between
+	// polls.
 	Etag *string `form:"etag,omitempty" json:"etag,omitempty" xml:"etag,omitempty"`
 	// Plugin marketplaces the agent should register with the tools it manages.
 	// Sorted by name.
@@ -199,6 +201,19 @@ type GetPluginsResponseBody struct {
 	// a configuration, allowing an agent with no cached remote layer to keep using
 	// its local configuration.
 	Configuration *DeviceAgentConfigurationResponseBody `form:"configuration,omitempty" json:"configuration,omitempty" xml:"configuration,omitempty"`
+	// User-layer settings for individual AI tools, keyed by stable tool id,
+	// resolved from the device config profiles whose rules match the caller. The
+	// claude_code value is merged into the user's Claude Code settings; the agent
+	// removes the leaves it wrote when they disappear from this map. Absent when
+	// no profile applies to the caller.
+	ToolConfig map[string]map[string]any `form:"tool_config,omitempty" json:"tool_config,omitempty" xml:"tool_config,omitempty"`
+	// Managed-layer settings for individual AI tools, keyed by stable tool id,
+	// resolved from the device config profiles whose rules match the caller. The
+	// agent writes the claude_code value to Claude Code's managed settings through
+	// its privileged helper, which users cannot override, and removes the leaves
+	// it wrote when they disappear from this map. Absent when no managed-layer
+	// profile applies to the caller.
+	ManagedToolConfig map[string]map[string]any `form:"managed_tool_config,omitempty" json:"managed_tool_config,omitempty" xml:"managed_tool_config,omitempty"`
 	// URL of the active organization's gateway. Absent when the organization
 	// gateway is unavailable.
 	OrganizationGatewayURL *string `form:"organization_gateway_url,omitempty" json:"organization_gateway_url,omitempty" xml:"organization_gateway_url,omitempty"`
@@ -4192,7 +4207,9 @@ type AiScanTargetResponseBody struct {
 	// Name shown in the dashboard.
 	DisplayName *string `form:"display_name,omitempty" json:"display_name,omitempty" xml:"display_name,omitempty"`
 	// Target category: harness (an AI coding tool), assistant (a general-purpose
-	// AI assistant or agent), or local_model (an open model run locally).
+	// AI assistant or agent), or local_model (an open model run locally). other
+	// only on a built-in listed for its decision whose catalog entry has no
+	// category.
 	Category   *string                             `form:"category,omitempty" json:"category,omitempty" xml:"category,omitempty"`
 	Signatures *AiScanTargetSignaturesResponseBody `form:"signatures,omitempty" json:"signatures,omitempty" xml:"signatures,omitempty"`
 	// Info.plist key the installed version is read from on a bundle match;
@@ -4201,16 +4218,25 @@ type AiScanTargetResponseBody struct {
 	GatewayClient   *AiScanTargetGatewayClientResponseBody `form:"gateway_client,omitempty" json:"gateway_client,omitempty" xml:"gateway_client,omitempty"`
 	// Where the target comes from: default (a Speakeasy built-in, whose definition
 	// is read-only) or organization (added by the organization, fully editable).
-	// Every target listed here is probed for; a built-in leaves the list by being
-	// removed from Speakeasy's catalog, an organization target by being deleted.
+	// Every target listed here is probed for, including a built-in whose sign-in
+	// documents are turned off (access.catalog_status documents_disabled) and that
+	// has signatures, except a built-in with no signatures, such as one removed
+	// from Speakeasy's catalog (access.catalog_status removed), which is listed
+	// only while the organization's decision on it still applies. Otherwise a
+	// built-in leaves the list by being removed from Speakeasy's catalog, an
+	// organization target by being deleted.
 	Origin *string `form:"origin,omitempty" json:"origin,omitempty" xml:"origin,omitempty"`
 	// For a built-in, whether the organization has recorded an access decision
 	// about it. Always false for organization targets.
 	Customized *bool `form:"customized,omitempty" json:"customized,omitempty" xml:"customized,omitempty"`
 	// The organization's access decision for the target, computed with the same
 	// rules the AI detections carry: unreviewed when nothing is recorded, and
-	// never enforceable without a verifiable gateway matcher. Absent only from a
-	// server that predates it; read a missing summary as unreviewed.
+	// never enforceable without a verifiable gateway matcher, except a built-in
+	// the catalog no longer admits whose recorded decision still applies (see
+	// catalog_status). A built-in with no signatures is listed for its decision
+	// only and is never served to device agents; a documents_disabled one with
+	// signatures is still probed for. Absent only from a server that predates it;
+	// read a missing summary as unreviewed.
 	Access *AIToolAccessSummaryResponseBody `form:"access,omitempty" json:"access,omitempty" xml:"access,omitempty"`
 	// When the organization's row was created; absent for an untouched default.
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
@@ -4266,13 +4292,25 @@ type AIToolAccessSummaryResponseBody struct {
 	// stored one. Absent rows read as unreviewed, so every tool has a value, and a
 	// tool that is not enforceable reads as unreviewed however it was decided —
 	// the stored decision is left untouched and takes effect again if the tool
-	// gains a verifiable gateway matcher.
+	// gains a verifiable gateway matcher. A tool with catalog_status set reads its
+	// stored decision, because that decision still applies.
 	Decision *string `form:"decision,omitempty" json:"decision,omitempty" xml:"decision,omitempty"`
-	// Whether a block on this tool would actually reach the gateway. False when
-	// the tool is linked only by a self-reported client name, or by nothing at
-	// all: the decision is recorded honestly and enforces nothing. Surfaced so an
-	// admin is never told a tool is blocked when it is not.
+	// Whether a decision about this tool reaches the gateway, and so whether one
+	// can be recorded or changed. False when the tool has no verifiable gateway
+	// matcher (it is linked only by a self-reported client name, or by nothing at
+	// all) and no stored decision applies through a removed or turned-off sign-in
+	// document: no decision can be recorded, and any decision stored earlier
+	// enforces nothing and reads as unreviewed. True for a tool with
+	// catalog_status set: Speakeasy no longer admits it, but its stored decision
+	// still applies and can be changed or cleared. Surfaced so an admin is never
+	// told a tool is blocked when it is not.
 	Enforceable *bool `form:"enforceable,omitempty" json:"enforceable,omitempty" xml:"enforceable,omitempty"`
+	// Set only when the Speakeasy catalog no longer admits this tool but a
+	// decision the organization recorded still applies: removed when Speakeasy
+	// removed the tool from its catalog, documents_disabled when every sign-in
+	// document for it is turned off. The decision can be changed or cleared, but
+	// once cleared it cannot be set again. Absent for every other tool.
+	CatalogStatus *string `form:"catalog_status,omitempty" json:"catalog_status,omitempty" xml:"catalog_status,omitempty"`
 	// Why the decision was made, when an admin gave a reason. Who recorded it and
 	// when are in the audit log rather than here, so there is one record of that
 	// and not two.
@@ -4773,6 +4811,32 @@ func NewGetPluginsResultOK(body *GetPluginsResponseBody) *agent.GetPluginsResult
 	}
 	if body.Configuration != nil {
 		v.Configuration = unmarshalDeviceAgentConfigurationResponseBodyToAgentDeviceAgentConfiguration(body.Configuration)
+	}
+	if body.ToolConfig != nil {
+		v.ToolConfig = make(map[string]map[string]any, len(body.ToolConfig))
+		for key, val := range body.ToolConfig {
+			tk := key
+			tvb := make(map[string]any, len(val))
+			for key, val := range val {
+				tk := key
+				tv := val
+				tvb[tk] = tv
+			}
+			v.ToolConfig[tk] = tvb
+		}
+	}
+	if body.ManagedToolConfig != nil {
+		v.ManagedToolConfig = make(map[string]map[string]any, len(body.ManagedToolConfig))
+		for key, val := range body.ManagedToolConfig {
+			tk := key
+			tvb := make(map[string]any, len(val))
+			for key, val := range val {
+				tk := key
+				tv := val
+				tvb[tk] = tv
+			}
+			v.ManagedToolConfig[tk] = tvb
+		}
 	}
 	if body.Principal != nil {
 		v.Principal = unmarshalAgentPollingPrincipalResponseBodyToAgentAgentPollingPrincipal(body.Principal)
@@ -13312,8 +13376,8 @@ func ValidateAiScanTargetResponseBody(body *AiScanTargetResponseBody) (err error
 		}
 	}
 	if body.Category != nil {
-		if !(*body.Category == "harness" || *body.Category == "assistant" || *body.Category == "local_model") {
-			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.category", *body.Category, []any{"harness", "assistant", "local_model"}))
+		if !(*body.Category == "harness" || *body.Category == "assistant" || *body.Category == "local_model" || *body.Category == "other") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.category", *body.Category, []any{"harness", "assistant", "local_model", "other"}))
 		}
 	}
 	if body.Signatures != nil {
@@ -13444,6 +13508,11 @@ func ValidateAIToolAccessSummaryResponseBody(body *AIToolAccessSummaryResponseBo
 	if body.Decision != nil {
 		if !(*body.Decision == "unreviewed" || *body.Decision == "approved" || *body.Decision == "blocked") {
 			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.decision", *body.Decision, []any{"unreviewed", "approved", "blocked"}))
+		}
+	}
+	if body.CatalogStatus != nil {
+		if !(*body.CatalogStatus == "removed" || *body.CatalogStatus == "documents_disabled") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.catalog_status", *body.CatalogStatus, []any{"removed", "documents_disabled"}))
 		}
 	}
 	return

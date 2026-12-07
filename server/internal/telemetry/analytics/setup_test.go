@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -21,6 +22,25 @@ import (
 )
 
 var infra *testenv.Environment
+
+const (
+	// fixtureDaysAgo is how many days before today fixture events start.
+	// ClickHouse drops telemetry rows 90 days after their timestamp, so
+	// fixtures must stay recent. Two days leaves room for events a day and an
+	// hour after the base without reaching the future.
+	fixtureDaysAgo = 2
+
+	// fixtureHourOfDay places the base mid-morning UTC, so events up to a day
+	// and a few hours later stay on the next calendar day for day buckets.
+	fixtureHourOfDay = 10
+)
+
+// recentFixtureTime returns 10:00 UTC two days ago, a base time for fixture
+// events that stays inside ClickHouse's telemetry TTL whenever the tests run.
+func recentFixtureTime() time.Time {
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	return today.AddDate(0, 0, -fixtureDaysAgo).Add(fixtureHourOfDay * time.Hour)
+}
 
 func TestMain(m *testing.M) {
 	res, cleanup, err := testenv.Launch(context.Background(), testenv.LaunchOptions{Postgres: true, Redis: true, ClickHouse: true})

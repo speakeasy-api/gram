@@ -30,14 +30,17 @@ type RiskCopyChatMessagesParams struct {
 }
 
 type RiskCopyChatsParams struct {
-	ID             uuid.UUID
-	ProjectID      uuid.UUID
-	OrganizationID string
-	UserID         pgtype.Text
-	ExternalUserID pgtype.Text
-	Title          pgtype.Text
-	CreatedAt      pgtype.Timestamptz
-	UpdatedAt      pgtype.Timestamptz
+	ID                 uuid.UUID
+	ProjectID          uuid.UUID
+	OrganizationID     string
+	UserID             pgtype.Text
+	ExternalUserID     pgtype.Text
+	Title              pgtype.Text
+	Summary            pgtype.Text
+	SummaryGeneratedAt pgtype.Timestamptz
+	SummaryRedacted    bool
+	CreatedAt          pgtype.Timestamptz
+	UpdatedAt          pgtype.Timestamptz
 }
 
 type RiskCopyRiskResultsParams struct {
@@ -51,7 +54,6 @@ type RiskCopyRiskResultsParams struct {
 	Found               bool
 	RuleID              pgtype.Text
 	Description         pgtype.Text
-	Match               pgtype.Text
 	StartPos            pgtype.Int4
 	EndPos              pgtype.Int4
 	Confidence          pgtype.Float8

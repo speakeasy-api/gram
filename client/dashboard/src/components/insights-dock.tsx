@@ -81,6 +81,7 @@ import { InsightsShortcutKeys } from "./insights-dock-shortcut-hint";
 import { useAskAiListener } from "./command-palette/askAiBridge";
 import { TERMINAL_SKIN_COMPONENTS } from "./home/terminal-skin-components";
 import { TERMINAL_SKIN_CSS } from "./home/terminal-skin-theme";
+import { projectAssistantUnavailableMessage } from "@/lib/demo";
 
 // Types-only re-export (erased at compile time, won't break Fast Refresh)
 export type { InsightsConfigOptions } from "./insights-context";
@@ -1641,9 +1642,7 @@ export function InsightsProvider({
       {assistantNeedsAdmin && (
         <div className="border-border bg-muted/50 text-muted-foreground mx-4 mt-1 flex items-start gap-2 border px-3 py-2 text-xs">
           <Terminal className="mt-0.5 size-3.5 shrink-0" />
-          <span>
-            Ask an admin to enable the Project Assistant for this project.
-          </span>
+          <span>{projectAssistantUnavailableMessage()}</span>
         </div>
       )}
 

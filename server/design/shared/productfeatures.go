@@ -7,10 +7,9 @@ var ProductFeatureName = Type("ProductFeatureName", String, func() {
 	Enum(
 		"logs", "tool_io_logs", "session_capture", "authz_challenge_logging",
 		"sso", "scim", "hooks_browser_login", "hooks_fail_open",
-		"custom_model_keys", "skills", "skill_capture_metadata_only",
+		"skills", "skill_capture_metadata_only",
 		"ai_platform_push_integrations", "platform_mcp",
-		"customer_managed_encryption_keys", "remote_session_auto_refresh",
-		"remote_session_auto_refresh_enforced",
+		"customer_managed_encryption_keys",
 		"session_portability", "network_ingress", "signals_intelligence",
 		"organization_gateway_disabled", "code_mode",
 	)
@@ -25,14 +24,14 @@ var ProductFeatures = ResultType("application/vnd.product-features", func() {
 	Attribute("scim_enabled", Boolean, "Whether SCIM/directory sync setup is enabled for the organization")
 	Attribute("hooks_browser_login_enabled", Boolean, "Whether generated hook plugins may mint per-user keys via the interactive browser login")
 	Attribute("hooks_fail_open_enabled", Boolean, "Whether hooks fail open when the Speakeasy control plane is unreachable or erroring — blocking policies are not enforced for the duration of the outage")
-	Attribute("custom_model_keys_enabled", Boolean, "Whether the organization can supply its own model provider API keys (BYOK)")
+	Attribute("custom_model_keys_enabled", Boolean, "Deprecated compatibility field for already-open clients; always false. Customer-supplied model provider keys are retired.")
 	Attribute("skills_enabled", Boolean, "Whether the Skills page is enabled for the organization")
 	Attribute("skill_capture_metadata_only", Boolean, "Whether skill capture stores activation metadata without requesting manifest content")
 	Attribute("ai_platform_push_integrations_enabled", Boolean, "Whether the organization can provision push integrations for AI platforms")
 	Attribute("platform_mcp_enabled", Boolean, "Whether the organization can use the Speakeasy Platform MCP capability")
 	Attribute("customer_managed_encryption_keys_enabled", Boolean, "Whether the organization can manage the external credentials and cloud KMS keys backing customer-managed encryption")
-	Attribute("remote_session_auto_refresh_enabled", Boolean, "Whether consent screens expose automatic remote-session refresh for the organization")
-	Attribute("remote_session_auto_refresh_enforced_enabled", Boolean, "Whether automatic remote-session refresh is enforced as the organization default: forced on for every user, shown locked on consent screens, and applied by the keepalive regardless of per-session preference")
+	Attribute("remote_session_auto_refresh_enabled", Boolean, "Deprecated compatibility field for already-open clients; always false. Automatic connection refresh is always on and has no setting.")
+	Attribute("remote_session_auto_refresh_enforced_enabled", Boolean, "Deprecated compatibility field for already-open clients; always true. Automatic connection refresh is always on and has no setting.")
 	Attribute("session_portability_enabled", Boolean, "Whether agent session portability is enabled for the organization: session sharing links, move reporting with lineage, and picker title enrichment via the device agent")
 	Attribute("network_ingress_enabled", Boolean, "Whether the organization has the staff-managed private network ingress entitlement")
 	Attribute("signals_intelligence_enabled", Boolean, "Whether the organization can configure signals intelligence")

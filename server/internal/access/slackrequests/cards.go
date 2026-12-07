@@ -144,6 +144,16 @@ func decidedCard(in cardInput) slackdm.Message {
 	return slackdm.Message{Text: text, Blocks: blocks}
 }
 
+// closedText is the whole of a closed card.
+const closedText = "This access request is closed."
+
+// closedCard replaces the DM of a recipient who is not an active
+// organization administrator once the request has left pending. It names
+// nothing about the request and has no buttons.
+func closedCard() slackdm.Message {
+	return slackdm.Message{Text: closedText, Blocks: []slackdm.Block{slackdm.MrkdwnSection(closedText)}}
+}
+
 func decidedHeadline(in cardInput) (string, string) {
 	requester := label(in.RequesterName)
 	permission := label(in.PermissionLabel)
@@ -204,7 +214,7 @@ func requesterOutcome(in cardInput) (slackdm.Message, bool) {
 func detailFields(in cardInput) slackdm.Block {
 	resource := in.ResourceName
 	if resource == "" {
-		resource = "Every resource"
+		resource = access.AccessRequestWildcardLabel
 	}
 	fields := []slackdm.TextObject{
 		{Type: "mrkdwn", Text: "*Requester*\n" + label(in.RequesterName)},

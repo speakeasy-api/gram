@@ -3891,7 +3891,7 @@ FOR UPDATE;
 -- asked to expose a freshly pushed tool; it reports generated tool definitions
 -- only and never reads an environment, a secret, or a runtime credential.
 --
--- The deployment and all_deployment_ids CTEs below are duplicated verbatim in
+-- The deployment CTE below is duplicated verbatim in
 -- ListPlatformMCPProjectToolURNs, because sqlc cannot share a CTE between
 -- queries. The two MUST stay identical: this one decides what a caller is
 -- offered and that one decides what the mutation accepts, so any divergence
@@ -3907,14 +3907,6 @@ WITH deployment AS (
       AND ds.status = 'completed'
     ORDER BY d.seq DESC
     LIMIT 1
-),
-all_deployment_ids AS (
-    SELECT id FROM deployment
-    UNION
-    SELECT DISTINCT pv.deployment_id
-    FROM deployment d
-    JOIN deployments_packages dp ON dp.deployment_id = d.id
-    JOIN package_versions pv ON dp.version_id = pv.id
 ),
 project_tools AS (
     SELECT
@@ -3938,7 +3930,7 @@ project_tools AS (
         COALESCE(doa.name, '')::TEXT AS source_name
     FROM http_tool_definitions htd
     LEFT JOIN deployments_openapiv3_assets doa ON htd.openapiv3_document_id = doa.id
-    WHERE htd.deployment_id IN (SELECT id FROM all_deployment_ids)
+    WHERE htd.deployment_id = (SELECT id FROM deployment)
       AND htd.deleted IS FALSE
 )
 SELECT
@@ -3966,7 +3958,7 @@ LIMIT @limit_value;
 -- latest completed deployment. A URN missing from the result is named back to
 -- the caller rather than silently skipped.
 --
--- The deployment and all_deployment_ids CTEs below are duplicated verbatim from
+-- The deployment CTE below is duplicated verbatim from
 -- ListPlatformMCPProjectTools, because sqlc cannot share a CTE between
 -- queries. The two MUST stay identical: that one decides what a caller is
 -- offered and this one decides what the mutation accepts, so any divergence
@@ -3982,14 +3974,6 @@ WITH deployment AS (
       AND ds.status = 'completed'
     ORDER BY d.seq DESC
     LIMIT 1
-),
-all_deployment_ids AS (
-    SELECT id FROM deployment
-    UNION
-    SELECT DISTINCT pv.deployment_id
-    FROM deployment d
-    JOIN deployments_packages dp ON dp.deployment_id = d.id
-    JOIN package_versions pv ON dp.version_id = pv.id
 )
 SELECT ftd.tool_urn::TEXT AS tool_urn
 FROM function_tool_definitions ftd
@@ -3999,7 +3983,7 @@ WHERE ftd.deployment_id = (SELECT id FROM deployment)
 UNION
 SELECT htd.tool_urn::TEXT AS tool_urn
 FROM http_tool_definitions htd
-WHERE htd.deployment_id IN (SELECT id FROM all_deployment_ids)
+WHERE htd.deployment_id = (SELECT id FROM deployment)
   AND htd.deleted IS FALSE
   AND htd.tool_urn = ANY(@tool_urns::text[]);
 
@@ -4355,3 +4339,95 @@ JOIN projects AS project
 WHERE m.deleted IS FALSE
   AND (m.id = ANY(@resource_ids::uuid[]) OR m.toolset_id = ANY(@resource_ids::uuid[]))
 ORDER BY (m.id = m.toolset_id) DESC NULLS LAST, m.created_at, m.id;
+
+-- name: CountLiveUserSessionIssuerRedirectClients :one
+-- Every live registration with callbacks that OAuth resolves at this issuer.
+-- Sign-in resolves clients by issuer and client ID alone, so a redirect host
+-- review must cover all of them, not only the project-scoped inventory.
+SELECT count(*)::bigint
+FROM user_session_clients
+WHERE user_session_issuer_id = @user_session_issuer_id::uuid
+  AND deleted IS FALSE
+  AND cardinality(redirect_uris) > 0;
+
+-- name: GetPlatformMCPServerIssuerAttachment :one
+-- The sign-in issuer an MCP server is attached to now, which can differ from
+-- the one its registration recorded.
+SELECT user_session_issuer_id
+FROM mcp_servers
+WHERE id = @id
+  AND project_id = @project_id
+  AND deleted IS FALSE;
+
+-- name: LockPlatformMCPServerIssuerAttachment :one
+-- As GetPlatformMCPServerIssuerAttachment, holding the server row so its
+-- issuer cannot be replaced until the caller commits. Take it before any
+-- issuer lock, the order a management update of the server uses.
+SELECT user_session_issuer_id
+FROM mcp_servers
+WHERE id = @id
+  AND project_id = @project_id
+  AND deleted IS FALSE
+FOR SHARE;
+
+-- name: ListPlatformMCPIssuerRedirectClients :many
+-- The dashboard's callback inventory for one issuer, bounded so a tool result
+-- stays readable. Callers ask for one row more than they can return to detect
+-- an inventory too large to show in full.
+SELECT client.id, client.client_id, client.project_id, client.client_name, client.redirect_uris,
+       (client.client_id_metadata_uri IS NOT NULL)::boolean AS is_cimd
+FROM user_session_clients AS client
+JOIN user_session_issuers AS issuer ON issuer.id = client.user_session_issuer_id
+LEFT JOIN projects AS issuer_project ON issuer_project.id = issuer.project_id
+LEFT JOIN projects AS client_project ON client_project.id = client.project_id
+WHERE issuer.id = @user_session_issuer_id::uuid
+  AND issuer.deleted IS FALSE
+  AND (
+    (issuer.project_id IS NULL AND issuer.organization_id = @organization_id::text)
+    OR (issuer_project.organization_id = @organization_id::text AND issuer_project.deleted IS FALSE)
+  )
+  AND client.deleted IS FALSE
+  AND cardinality(client.redirect_uris) > 0
+  AND (client.organization_id IS NULL OR client.organization_id = @organization_id::text)
+  AND (
+    client.project_id IS NULL
+    OR (
+      client_project.organization_id = @organization_id::text
+      AND client_project.deleted IS FALSE
+      AND (issuer.project_id IS NULL OR issuer.project_id = client.project_id)
+    )
+  )
+ORDER BY client.id
+LIMIT @limit_value::int;
+
+-- name: LockPlatformMCPIssuerRedirectClients :many
+-- ListPlatformMCPIssuerRedirectClients for a confirmed redirect host write.
+-- The share lock holds every listed client's callbacks until commit, so a
+-- metadata refresh or callback edit either commits before the review token is
+-- checked, changing it, or waits until the new policy has committed.
+SELECT client.id, client.client_id, client.project_id, client.client_name, client.redirect_uris,
+       (client.client_id_metadata_uri IS NOT NULL)::boolean AS is_cimd
+FROM user_session_clients AS client
+JOIN user_session_issuers AS issuer ON issuer.id = client.user_session_issuer_id
+LEFT JOIN projects AS issuer_project ON issuer_project.id = issuer.project_id
+LEFT JOIN projects AS client_project ON client_project.id = client.project_id
+WHERE issuer.id = @user_session_issuer_id::uuid
+  AND issuer.deleted IS FALSE
+  AND (
+    (issuer.project_id IS NULL AND issuer.organization_id = @organization_id::text)
+    OR (issuer_project.organization_id = @organization_id::text AND issuer_project.deleted IS FALSE)
+  )
+  AND client.deleted IS FALSE
+  AND cardinality(client.redirect_uris) > 0
+  AND (client.organization_id IS NULL OR client.organization_id = @organization_id::text)
+  AND (
+    client.project_id IS NULL
+    OR (
+      client_project.organization_id = @organization_id::text
+      AND client_project.deleted IS FALSE
+      AND (issuer.project_id IS NULL OR issuer.project_id = client.project_id)
+    )
+  )
+ORDER BY client.id
+LIMIT @limit_value::int
+FOR SHARE OF client;

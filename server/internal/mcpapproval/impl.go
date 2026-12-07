@@ -216,6 +216,40 @@ func (s *Service) project(ctx context.Context) (uuid.UUID, string, error) {
 	return *authCtx.ProjectID, authCtx.ActiveOrganizationID, nil
 }
 
+// mutationProject is project for a handler that changes review state: it
+// starts research, records a decision, or opens, promotes or refreshes a
+// request. It also refuses a legacy API key, because project's org:admin
+// check evaluates no grants for one and a producer key would otherwise decide
+// what the organization may use.
+func (s *Service) mutationProject(ctx context.Context) (uuid.UUID, string, error) {
+	projectID, organizationID, err := s.project(ctx)
+	if err != nil {
+		return uuid.Nil, "", err
+	}
+	if err := s.authz.RefuseLegacyAPIKey(ctx, organizationID); err != nil {
+		return uuid.Nil, "", err
+	}
+
+	return projectID, organizationID, nil
+}
+
+// readProject is project for the handlers that only read the review queue.
+// org:admin implies org:demo_admin_read, so an admin passes unchanged; the
+// read-only demo organization holds it without org:admin, so its visitors
+// can view the queue but never decide on it.
+func (s *Service) readProject(ctx context.Context) (uuid.UUID, error) {
+	authCtx, _ := contextvalues.GetAuthContext(ctx)
+	if authCtx == nil || authCtx.ProjectID == nil {
+		return uuid.Nil, oops.C(oops.CodeUnauthorized)
+	}
+
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).AdminRead()); err != nil {
+		return uuid.Nil, fmt.Errorf("authorize mcp approval read: %w", err)
+	}
+
+	return *authCtx.ProjectID, nil
+}
+
 // requireResearchEnabled enforces the research kill switch: affirmatively on
 // stops research everywhere.
 func (s *Service) requireResearchEnabled(ctx context.Context, organizationID string) error {
@@ -422,7 +456,7 @@ func (s *Service) AdmitBlockedServer(ctx context.Context, organizationID string,
 // actually requests the server. Reading evidence must never require deciding
 // first, so the server page calls this for any URL it shows.
 func (s *Service) EnsureServerReview(ctx context.Context, payload *gen.EnsureServerReviewPayload) (*gen.ApprovalRequestSummary, error) {
-	projectID, organizationID, err := s.project(ctx)
+	projectID, organizationID, err := s.mutationProject(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -578,6 +612,9 @@ func (s *Service) CreateRequest(ctx context.Context, payload *gen.CreateRequestP
 	if err != nil {
 		return nil, err
 	}
+	if err := authz.RequireWritable(ctx); err != nil {
+		return nil, err
+	}
 
 	return s.createRequest(ctx, projectID, authCtx.ActiveOrganizationID, authCtx.UserID, authCtx.Email, payload.TargetKind, payload.Target, payload.Note)
 }
@@ -662,7 +699,7 @@ func (s *Service) createRequest(ctx context.Context, projectID uuid.UUID, organi
 }
 
 func (s *Service) Promote(ctx context.Context, payload *gen.PromotePayload) (*gen.ApprovalRequestSummary, error) {
-	projectID, _, err := s.project(ctx)
+	projectID, _, err := s.mutationProject(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -777,7 +814,7 @@ func bypassServerURL(bypass repo.GetBypassRequestForPromotionRow) string {
 }
 
 func (s *Service) ListRequests(ctx context.Context, payload *gen.ListRequestsPayload) (*gen.ListApprovalRequestsResult, error) {
-	projectID, _, err := s.project(ctx)
+	projectID, err := s.readProject(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -805,7 +842,7 @@ func (s *Service) ListRequests(ctx context.Context, payload *gen.ListRequestsPay
 }
 
 func (s *Service) GetRequest(ctx context.Context, payload *gen.GetRequestPayload) (*gen.ApprovalRequestDetail, error) {
-	projectID, _, err := s.project(ctx)
+	projectID, err := s.readProject(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -847,7 +884,7 @@ const researchStatusRunning = "running"
 const ResearchRunStaleAfter = 45 * time.Minute
 
 func (s *Service) StartResearch(ctx context.Context, payload *gen.StartResearchPayload) (*gen.ResearchReport, error) {
-	projectID, orgID, err := s.project(ctx)
+	projectID, orgID, err := s.mutationProject(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -1000,7 +1037,7 @@ func (s *Service) StartResearch(ctx context.Context, payload *gen.StartResearchP
 }
 
 func (s *Service) RefreshEvidence(ctx context.Context, payload *gen.RefreshEvidencePayload) (*gen.ApprovalRequestDetail, error) {
-	projectID, _, err := s.project(ctx)
+	projectID, _, err := s.mutationProject(ctx)
 	if err != nil {
 		return nil, err
 	}

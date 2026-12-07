@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
 import { useOrganization } from "@/contexts/Auth";
 import { useAgentToken } from "@/hooks/useAgentToken";
+import { useIdleKeyRevocationNotice } from "@/pages/org/idle-key-revocation";
 import { useFeatureFlag } from "@/hooks/useFeatureFlag";
 import { clientServerURLOverride } from "@/lib/client-host";
 import { FEATURE_FLAGS } from "@/lib/featureFlags";
@@ -42,6 +43,7 @@ export function IntunePackageDownload({
   const { name: orgName, slug: orgSlug } = useOrganization();
   const apiKeysHref = useOrgRoutes().apiKeys.href();
   const { canGenerate, generateAsync } = useAgentToken({});
+  const idleKeyNotice = useIdleKeyRevocationNotice();
   const revokeKey = useRevokeAPIKeyMutation();
   const [status, setStatus] = useState<Status>({ kind: "idle" });
 
@@ -141,7 +143,7 @@ export function IntunePackageDownload({
             <Link to={apiKeysHref} className={LINK_CLASS}>
               API Keys
             </Link>
-            .
+            .{idleKeyNotice && ` ${idleKeyNotice}`}
           </AlertDescription>
         </Alert>
       )}

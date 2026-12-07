@@ -4,14 +4,45 @@
 
 import * as z from "zod/v4-mini";
 import { remap as remap$ } from "../../lib/primitives.js";
+import { ClosedEnum } from "../../types/enums.js";
 
 export type ListAPIKeysSecurity = {
   sessionHeaderGramSession?: string | undefined;
 };
 
+/**
+ * Only return keys that carry this scope.
+ */
+export const Scope = {
+  Consumer: "consumer",
+  Producer: "producer",
+  Chat: "chat",
+  Hooks: "hooks",
+  Agent: "agent",
+  AgentUser: "agent_user",
+} as const;
+/**
+ * Only return keys that carry this scope.
+ */
+export type Scope = ClosedEnum<typeof Scope>;
+
+/**
+ * Only return keys by when they were last used: never, within the last 30 days, or more than 30 or 90 days ago. Keys that were never used only match never.
+ */
+export const LastUsed = {
+  Never: "never",
+  Within30Days: "within_30_days",
+  Over30Days: "over_30_days",
+  Over90Days: "over_90_days",
+} as const;
+/**
+ * Only return keys by when they were last used: never, within the last 30 days, or more than 30 or 90 days ago. Keys that were never used only match never.
+ */
+export type LastUsed = ClosedEnum<typeof LastUsed>;
+
 export type ListAPIKeysRequest = {
   /**
-   * When set, list keys for this first-class agent. Cannot be combined with cursor, limit or search.
+   * When set, list keys for this first-class agent. Cannot be combined with cursor, limit, search or the filters.
    */
   agentId?: string | undefined;
   /**
@@ -26,6 +57,22 @@ export type ListAPIKeysRequest = {
    * Only return keys whose name contains this text, ignoring case.
    */
   search?: string | undefined;
+  /**
+   * Only return keys bound to this project. Cannot be combined with organization_wide.
+   */
+  projectId?: string | undefined;
+  /**
+   * When true, only return keys with no project binding. Cannot be combined with project_id.
+   */
+  organizationWide?: boolean | undefined;
+  /**
+   * Only return keys that carry this scope.
+   */
+  scope?: Scope | undefined;
+  /**
+   * Only return keys by when they were last used: never, within the last 30 days, or more than 30 or 90 days ago. Keys that were never used only match never.
+   */
+  lastUsed?: LastUsed | undefined;
   /**
    * Session header
    */
@@ -61,11 +108,23 @@ export function listAPIKeysSecurityToJSON(
 }
 
 /** @internal */
+export const Scope$outboundSchema: z.ZodMiniEnum<typeof Scope> = z.enum(Scope);
+
+/** @internal */
+export const LastUsed$outboundSchema: z.ZodMiniEnum<typeof LastUsed> = z.enum(
+  LastUsed,
+);
+
+/** @internal */
 export type ListAPIKeysRequest$Outbound = {
   agent_id?: string | undefined;
   cursor?: string | undefined;
   limit?: number | undefined;
   search?: string | undefined;
+  project_id?: string | undefined;
+  organization_wide?: boolean | undefined;
+  scope?: string | undefined;
+  last_used?: string | undefined;
   "Gram-Session"?: string | undefined;
 };
 
@@ -79,11 +138,18 @@ export const ListAPIKeysRequest$outboundSchema: z.ZodMiniType<
     cursor: z.optional(z.string()),
     limit: z.optional(z.int()),
     search: z.optional(z.string()),
+    projectId: z.optional(z.string()),
+    organizationWide: z.optional(z.boolean()),
+    scope: z.optional(Scope$outboundSchema),
+    lastUsed: z.optional(LastUsed$outboundSchema),
     gramSession: z.optional(z.string()),
   }),
   z.transform((v) => {
     return remap$(v, {
       agentId: "agent_id",
+      projectId: "project_id",
+      organizationWide: "organization_wide",
+      lastUsed: "last_used",
       gramSession: "Gram-Session",
     });
   }),

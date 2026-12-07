@@ -26,6 +26,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/userblock"
 	usersrepo "github.com/speakeasy-api/gram/server/internal/users/repo"
@@ -54,6 +55,10 @@ const (
 	AccessRequestStatusDenied    = "denied"
 	AccessRequestStatusExpired   = "expired"
 	AccessRequestStatusWithdrawn = "withdrawn"
+
+	// AccessRequestWildcardLabel labels an access request whose selector covers
+	// every resource of its kind.
+	AccessRequestWildcardLabel = "Every resource"
 )
 
 // accessRequestStatuses are the statuses a request can be listed by.
@@ -119,7 +124,10 @@ type storedAccessRequest struct {
 //
 // member says whether the caller acts for a member: a signed-in member, or a
 // device agent's per-user key whose owner the agent service has verified.
-func (s *Service) recordAccessRequest(ctx context.Context, ac *contextvalues.AuthContext, payload *gen.RequestAccessPayload, member bool) (*storedAccessRequest, error) {
+// fromDevice indicates the caller authenticated through the device agent
+// rather than an HTTP session, so project visibility checks load the member's
+// live grants from the database.
+func (s *Service) recordAccessRequest(ctx context.Context, ac *contextvalues.AuthContext, orgName string, payload *gen.RequestAccessPayload, member, fromDevice bool) (*storedAccessRequest, error) {
 	if !s.AccessRequestsEnabled(ctx, ac.ActiveOrganizationID, ac.OrganizationSlug) {
 		return nil, nil
 	}
@@ -133,13 +141,29 @@ func (s *Service) recordAccessRequest(ctx context.Context, ac *contextvalues.Aut
 		return nil, oops.E(oops.CodeBadRequest, err, "%s cannot be requested; ask an organization administrator to assign it", payload.Scope).LogError(ctx, logger)
 	}
 
-	resourceID := strings.TrimSpace(conv.PtrValOr(payload.ResourceID, ""))
-	if resourceID == "" {
-		resourceID = authz.WildcardResource
+	canReadTargets := s.contextReadChecker(ctx)
+	if fromDevice {
+		if scope == authz.ScopeMCPConnect {
+			// RequestAccessFromDevice is only called after the device agent has
+			// verified the member was delivered this exact MCP server. Its
+			// label is the server's own name, slug or id, which the device
+			// agent already shows the member.
+			canReadTargets = allowAllReadChecker()
+		} else {
+			canReadTargets = userReadChecker(ac.ActiveOrganizationID, ac.UserID)
+		}
+	}
+	resourceID, resourceName, err := resolveAccessRequestResource(ctx, s.db, ac.ActiveOrganizationID, orgName, scope, conv.PtrValOr(payload.ResourceID, ""), canReadTargets)
+	if err != nil {
+		var shareable *oops.ShareableError
+		if !errors.As(err, &shareable) || shareable.Code == oops.CodeUnexpected {
+			return nil, oops.E(oops.CodeUnexpected, err, "resolve access request resource").LogError(ctx, logger)
+		}
+		return nil, err
 	}
 	selector := authz.NewSelector(scope, resourceID)
 	if err := authz.ValidateSelector(scope, selector); err != nil {
-		return nil, oops.E(oops.CodeBadRequest, err, "invalid resource: %s", err.Error()).LogError(ctx, logger)
+		return nil, oops.E(oops.CodeBadRequest, err, "invalid resource: %s", err.Error()).LogWarn(ctx, logger)
 	}
 	selectorJSON, err := json.Marshal(selector)
 	if err != nil {
@@ -160,6 +184,7 @@ func (s *Service) recordAccessRequest(ctx context.Context, ac *contextvalues.Aut
 	queries := repo.New(dbtx)
 
 	if err := queries.ExpireLapsedAccessRequest(ctx, repo.ExpireLapsedAccessRequestParams{
+		ResourceName:    conv.ToPGTextEmpty(resourceName),
 		OrganizationID:  ac.ActiveOrganizationID,
 		RequesterUserID: ac.UserID,
 		Scope:           string(scope),
@@ -173,7 +198,7 @@ func (s *Service) recordAccessRequest(ctx context.Context, ac *contextvalues.Aut
 		RequesterUserID:          ac.UserID,
 		Scope:                    string(scope),
 		Selector:                 selectorJSON,
-		ResourceName:             conv.PtrToPGTextEmpty(trimmedPtr(payload.ResourceName)),
+		ResourceName:             conv.ToPGTextEmpty(resourceName),
 		Message:                  conv.PtrToPGTextEmpty(trimmedPtr(payload.Message)),
 		ChallengeIds:             []string{},
 		RequestedDurationSeconds: requestedSeconds,
@@ -192,7 +217,7 @@ func (s *Service) recordAccessRequest(ctx context.Context, ac *contextvalues.Aut
 		if err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "get pending access request").LogError(ctx, logger)
 		}
-		view, err := s.accessRequestView(ctx, dbtx, existing, noGrantExpiry)
+		view, err := s.accessRequestView(ctx, dbtx, existing, noGrantExpiry, canReadTargets)
 		if err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "render access request").LogError(ctx, logger)
 		}
@@ -205,7 +230,7 @@ func (s *Service) recordAccessRequest(ctx context.Context, ac *contextvalues.Aut
 		return nil, oops.E(oops.CodeUnexpected, err, "store access request").LogError(ctx, logger)
 	}
 
-	view, err := s.accessRequestView(ctx, dbtx, inserted, noGrantExpiry)
+	view, err := s.accessRequestView(ctx, dbtx, inserted, noGrantExpiry, canReadTargets)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "render access request").LogError(ctx, logger)
 	}
@@ -215,7 +240,7 @@ func (s *Service) recordAccessRequest(ctx context.Context, ac *contextvalues.Aut
 		ActorDisplayName:           ac.Email,
 		ActorSlug:                  nil,
 		AccessRequestURN:           urn.NewAccessRequest(inserted.ID),
-		AccessRequestSnapshotAfter: view,
+		AccessRequestSnapshotAfter: auditAccessRequestSnapshot(view),
 	}); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "log access request").LogError(ctx, logger)
 	}
@@ -223,6 +248,676 @@ func (s *Service) recordAccessRequest(ctx context.Context, ac *contextvalues.Aut
 		return nil, oops.E(oops.CodeUnexpected, err, "commit access request").LogError(ctx, logger)
 	}
 	return &storedAccessRequest{view: view, created: true}, nil
+}
+
+type accessRequestLookupKind int
+
+const (
+	accessRequestLookupNone accessRequestLookupKind = iota
+	accessRequestLookupOrg
+	accessRequestLookupProject
+	accessRequestLookupMCPServer
+	accessRequestLookupMCPResource
+	accessRequestLookupEnvironment
+	accessRequestLookupSkill
+	accessRequestLookupAssistant
+	accessRequestLookupChat
+	accessRequestLookupAgent
+)
+
+func accessRequestLookupKindForScope(scope authz.Scope) accessRequestLookupKind {
+	switch authz.ResourceKindForScope(scope) {
+	case authz.ResourceKindOrg, authz.ResourceKindWorkload:
+		return accessRequestLookupOrg
+	case authz.ResourceKindProject:
+		return accessRequestLookupProject
+	case authz.ResourceKindMCP:
+		if scope == authz.ScopeMCPConnect {
+			return accessRequestLookupMCPServer
+		}
+		return accessRequestLookupMCPResource
+	case authz.ResourceKindEnvironment:
+		return accessRequestLookupEnvironment
+	case authz.ResourceKindSkill:
+		return accessRequestLookupSkill
+	case authz.ResourceKindAssistant:
+		return accessRequestLookupAssistant
+	case authz.ResourceKindChat:
+		return accessRequestLookupChat
+	case authz.ResourceKindAgent:
+		return accessRequestLookupAgent
+	default:
+		return accessRequestLookupNone
+	}
+}
+
+type accessRequestTargetKey struct {
+	kind accessRequestLookupKind
+	id   string
+}
+
+type resolvedAccessRequestTarget struct {
+	canonicalID string
+	grantID     string
+	name        string
+	projectID   string
+	isGateway   bool
+	isProject   bool
+}
+
+// accessRequestReadRequirement represents the authorization requirement for a
+// viewer to see a resolved target's display name. A single check is evaluated
+// directly; multiple checks represent authz.Either alternatives.
+type accessRequestReadRequirement struct {
+	alternatives []authz.Check
+}
+
+func singleReadRequirement(check authz.Check) accessRequestReadRequirement {
+	return accessRequestReadRequirement{alternatives: []authz.Check{check}}
+}
+
+// accessRequestTargetReadCheck returns the authorization requirement for a
+// viewer to see target's display name rather than its concrete resource ID.
+func accessRequestTargetReadCheck(kind accessRequestLookupKind, id string, target resolvedAccessRequestTarget) (accessRequestReadRequirement, bool) {
+	if target.isProject {
+		return singleReadRequirement(authz.Project(authz.ProjectIDFrom(id)).Read()), true
+	}
+	switch kind {
+	case accessRequestLookupMCPServer, accessRequestLookupMCPResource:
+		var mcpCheck authz.Check
+		if target.isGateway {
+			mcpCheck = authz.MCPServers(authz.ProjectIDFrom(target.projectID)).Read()
+		} else {
+			grantID := target.grantID
+			if grantID == "" {
+				grantID = id
+			}
+			mcpCheck = authz.MCPServer(authz.MCPServerIDFrom(grantID), authz.ProjectIDFrom(target.projectID)).Read()
+		}
+		return singleReadRequirement(mcpCheck), true
+	case accessRequestLookupEnvironment:
+		return singleReadRequirement(authz.Project(authz.ProjectIDFrom(target.projectID)).Read()), true
+	case accessRequestLookupSkill:
+		return accessRequestReadRequirement{
+			alternatives: []authz.Check{
+				authz.Skills(authz.ProjectIDFrom(target.projectID)).Read(),
+				authz.Skill(authz.SkillIDFrom(id)).Read(),
+			},
+		}, true
+	case accessRequestLookupAssistant:
+		return singleReadRequirement(authz.Assistant(authz.AssistantIDFrom(id), authz.ProjectIDFrom(target.projectID)).Read()), true
+	case accessRequestLookupNone,
+		accessRequestLookupOrg,
+		accessRequestLookupProject,
+		accessRequestLookupChat,
+		accessRequestLookupAgent:
+		return accessRequestReadRequirement{alternatives: nil}, false
+	default:
+		return accessRequestReadRequirement{alternatives: nil}, false
+	}
+}
+
+func allowAllReadChecker() accessRequestReadChecker {
+	return func(_ context.Context, _ database.DBTX, reqs []accessRequestReadRequirement) ([]bool, error) {
+		allowed := make([]bool, len(reqs))
+		for i := range allowed {
+			allowed[i] = true
+		}
+		return allowed, nil
+	}
+}
+
+type accessRequestReadChecker func(ctx context.Context, db database.DBTX, reqs []accessRequestReadRequirement) ([]bool, error)
+
+func (s *Service) contextReadChecker(authzCtx context.Context) accessRequestReadChecker {
+	return func(_ context.Context, _ database.DBTX, reqs []accessRequestReadRequirement) ([]bool, error) {
+		allowed := make([]bool, len(reqs))
+		if len(reqs) == 0 {
+			return allowed, nil
+		}
+		checks := make([]authz.Check, 0, len(reqs))
+		for _, req := range reqs {
+			if len(req.alternatives) == 1 {
+				checks = append(checks, req.alternatives[0])
+			} else {
+				checks = append(checks, authz.Either(req.alternatives...))
+			}
+		}
+		decision, err := s.authz.Decide(authz.WithoutChallenges(authzCtx), checks...)
+		if err != nil {
+			return nil, fmt.Errorf("check access request target read: %w", err)
+		}
+		for i := range checks {
+			if i < len(decision.Each) {
+				allowed[i] = decision.Each[i].Allowed
+			}
+		}
+		return allowed, nil
+	}
+}
+
+func userReadChecker(organizationID, userID string) accessRequestReadChecker {
+	return func(ctx context.Context, db database.DBTX, reqs []accessRequestReadRequirement) ([]bool, error) {
+		allowed := make([]bool, len(reqs))
+		if userID == "" || len(reqs) == 0 {
+			return allowed, nil
+		}
+		principals, err := authz.ResolveUserPrincipals(ctx, db, organizationID, userID)
+		if err != nil {
+			return nil, fmt.Errorf("resolve principals for target read: %w", err)
+		}
+		grants, err := authz.LoadGrants(ctx, db, organizationID, principals)
+		if err != nil {
+			return nil, fmt.Errorf("load grants for target read: %w", err)
+		}
+		for i, req := range reqs {
+			ok, err := authorizeReadRequirement(grants, req)
+			if err != nil {
+				return nil, fmt.Errorf("evaluate target read: %w", err)
+			}
+			allowed[i] = ok
+		}
+		return allowed, nil
+	}
+}
+
+// authorizeReadRequirement evaluates a single check or an authz.Either pair
+// against already-loaded grants using flat authz.GrantsAuthorize calls,
+// preserving exclusion semantics without modifying shared authz.GrantsAuthorize.
+func authorizeReadRequirement(grants []authz.Grant, req accessRequestReadRequirement) (bool, error) {
+	if len(req.alternatives) == 0 {
+		return false, nil
+	}
+	if len(req.alternatives) == 1 {
+		ok, err := authz.GrantsAuthorize(grants, req.alternatives[0])
+		if err != nil {
+			return false, fmt.Errorf("authorize target read: %w", err)
+		}
+		return ok, nil
+	}
+	anyAllowed := false
+	for _, alt := range req.alternatives {
+		ok, err := authz.GrantsAuthorize(grants, alt)
+		if err != nil {
+			return false, fmt.Errorf("authorize target read alternative: %w", err)
+		}
+		if !ok && alt.Scope == authz.ScopeSkillRead && hasSkillReadBlock(grants, alt.ResourceID) {
+			return false, nil
+		}
+		anyAllowed = anyAllowed || ok
+	}
+	return anyAllowed, nil
+}
+
+func hasSkillReadBlock(grants []authz.Grant, resourceID string) bool {
+	for _, grant := range grants {
+		if grant.Scope != authz.ScopeSkillBlockedRead {
+			continue
+		}
+		blockedID := grant.Selector[authz.SelectorKeyResourceID]
+		if blockedID == authz.WildcardResource || blockedID == resourceID {
+			return true
+		}
+	}
+	return false
+}
+
+// AccessRequestResourceLabel derives the display label for an access request
+// from its selector and status for viewerUserID. Wildcard selectors always
+// render as AccessRequestWildcardLabel. Completed rows render from their
+// persisted snapshot after verifying the viewer holds read permission for the
+// target (falling back to the concrete selector ID when visibility cannot be
+// established or is denied). Pending rows (including expired-in-place rows
+// whose DB status is still pending) resolve live against tenant resources and
+// fall back to the concrete selector ID rather than unverified stored text.
+func AccessRequestResourceLabel(ctx context.Context, db database.DBTX, organizationID string, scope authz.Scope, selector authz.Selector, rowStatus string, storedName pgtype.Text, viewerUserID string) (string, error) {
+	resourceID := strings.TrimSpace(selector[authz.SelectorKeyResourceID])
+	if resourceID == "" || resourceID == authz.WildcardResource {
+		return AccessRequestWildcardLabel, nil
+	}
+	checker := userReadChecker(organizationID, viewerUserID)
+	if rowStatus != AccessRequestStatusPending {
+		return completedAccessRequestResourceLabel(ctx, db, organizationID, scope, resourceID, storedName, checker)
+	}
+	_, resolved, err := resolveAccessRequestResource(ctx, db, organizationID, "", scope, resourceID, checker)
+	if err == nil {
+		return resolved, nil
+	}
+	var shareable *oops.ShareableError
+	if errors.As(err, &shareable) && (shareable.Code == oops.CodeNotFound || shareable.Code == oops.CodeBadRequest) {
+		return resourceID, nil
+	}
+	return "", fmt.Errorf("resolve access request resource label: %w", err)
+}
+
+func completedAccessRequestResourceLabel(ctx context.Context, db database.DBTX, organizationID string, scope authz.Scope, resourceID string, storedName pgtype.Text, canReadTargets accessRequestReadChecker) (string, error) {
+	snapshot := strings.TrimSpace(storedName.String)
+	kind := accessRequestLookupKindForScope(scope)
+	// An mcp:connect endpoint is named by its own live label, so a blank
+	// stored label does not matter for it.
+	if (!storedName.Valid || snapshot == "") && kind != accessRequestLookupMCPServer {
+		return resourceID, nil
+	}
+	switch kind {
+	case accessRequestLookupOrg:
+		if resourceID == organizationID {
+			return snapshot, nil
+		}
+		return resourceID, nil
+	case accessRequestLookupProject:
+		if canReadTargets == nil {
+			return resourceID, nil
+		}
+		allowed, err := canReadTargets(ctx, db, []accessRequestReadRequirement{singleReadRequirement(authz.Project(authz.ProjectIDFrom(resourceID)).Read())})
+		if err != nil {
+			return "", fmt.Errorf("check completed project label read: %w", err)
+		}
+		if len(allowed) > 0 && allowed[0] {
+			return snapshot, nil
+		}
+		return resourceID, nil
+	case accessRequestLookupChat, accessRequestLookupAgent:
+		if resourceID == organizationID {
+			return snapshot, nil
+		}
+		if kind == accessRequestLookupAgent {
+			return resourceID, nil
+		}
+		// Chat requests may target a project collection; authorize project:read
+		// only when the ID resolves to a live project in the organization.
+		byKind := make(map[accessRequestLookupKind][]string, 1)
+		byKind[kind] = []string{resourceID}
+		resolved, err := batchResolveAccessRequestTargets(ctx, db, organizationID, "", byKind)
+		if err != nil {
+			return "", err
+		}
+		lookupID := canonicalUUIDString(resourceID)
+		target, ok := resolved[accessRequestTargetKey{kind: kind, id: lookupID}]
+		if !ok || !target.isProject || canReadTargets == nil {
+			return resourceID, nil
+		}
+		allowed, err := canReadTargets(ctx, db, []accessRequestReadRequirement{singleReadRequirement(authz.Project(authz.ProjectIDFrom(lookupID)).Read())})
+		if err != nil {
+			return "", err
+		}
+		if len(allowed) > 0 && allowed[0] {
+			return snapshot, nil
+		}
+		return resourceID, nil
+	case accessRequestLookupMCPServer,
+		accessRequestLookupMCPResource,
+		accessRequestLookupEnvironment,
+		accessRequestLookupSkill,
+		accessRequestLookupAssistant:
+		byKind := make(map[accessRequestLookupKind][]string, 1)
+		byKind[kind] = []string{resourceID}
+		resolved, err := batchResolveAccessRequestTargets(ctx, db, organizationID, "", byKind)
+		if err != nil {
+			return "", err
+		}
+		lookupID := canonicalUUIDString(resourceID)
+		target, ok := resolved[accessRequestTargetKey{kind: kind, id: lookupID}]
+		if !ok {
+			return resourceID, nil
+		}
+		req, needsRead := accessRequestTargetReadCheck(kind, lookupID, target)
+		if needsRead {
+			if canReadTargets == nil {
+				return resourceID, nil
+			}
+			allowed, err := canReadTargets(ctx, db, []accessRequestReadRequirement{req})
+			if err != nil {
+				return "", err
+			}
+			if len(allowed) == 0 || !allowed[0] {
+				return resourceID, nil
+			}
+		}
+		if kind == accessRequestLookupMCPServer {
+			return target.name, nil
+		}
+		return snapshot, nil
+	case accessRequestLookupNone:
+		return resourceID, nil
+	default:
+		return resourceID, nil
+	}
+}
+
+func canonicalUUIDString(resourceID string) string {
+	if parsed, err := uuid.Parse(resourceID); err == nil && parsed != uuid.Nil {
+		return parsed.String()
+	}
+	return resourceID
+}
+
+// resolveAccessRequestResource validates rawResourceID inside organizationID
+// for scope and returns the canonical selector resource ID together with the
+// server-derived display label. An empty or wildcard ID covers every resource
+// of the scope's kind and receives AccessRequestWildcardLabel.
+func resolveAccessRequestResource(ctx context.Context, db database.DBTX, organizationID, orgName string, scope authz.Scope, rawResourceID string, canReadTargets accessRequestReadChecker) (string, string, error) {
+	resourceID := strings.TrimSpace(rawResourceID)
+	if resourceID == "" || resourceID == authz.WildcardResource {
+		return authz.WildcardResource, AccessRequestWildcardLabel, nil
+	}
+
+	kind := accessRequestLookupKindForScope(scope)
+	if kind == accessRequestLookupNone {
+		return "", "", oops.E(oops.CodeBadRequest, nil, "unsupported resource kind")
+	}
+
+	canonicalID := resourceID
+	switch kind {
+	case accessRequestLookupOrg:
+		if resourceID != organizationID {
+			return "", "", oops.E(oops.CodeNotFound, nil, "resource not found")
+		}
+	case accessRequestLookupChat, accessRequestLookupAgent:
+		if resourceID != organizationID {
+			parsed, err := parseAccessRequestUUID(resourceID)
+			if err != nil {
+				return "", "", err
+			}
+			canonicalID = parsed.String()
+		}
+	default:
+		parsed, err := parseAccessRequestUUID(resourceID)
+		if err != nil {
+			return "", "", err
+		}
+		canonicalID = parsed.String()
+	}
+
+	byKind := make(map[accessRequestLookupKind][]string, 1)
+	byKind[kind] = []string{canonicalID}
+	resolved, err := batchResolveAccessRequestTargets(ctx, db, organizationID, orgName, byKind)
+	if err != nil {
+		return "", "", err
+	}
+	target, ok := resolved[accessRequestTargetKey{kind: kind, id: canonicalID}]
+	if !ok {
+		return "", "", oops.E(oops.CodeNotFound, nil, "resource not found")
+	}
+	if kind == accessRequestLookupMCPResource && target.canonicalID != "" {
+		canonicalID = target.canonicalID
+	}
+	label := target.name
+	if req, needsCheck := accessRequestTargetReadCheck(kind, canonicalID, target); needsCheck {
+		label = canonicalID
+		if canReadTargets != nil {
+			allowed, err := canReadTargets(ctx, db, []accessRequestReadRequirement{req})
+			if err != nil {
+				return "", "", err
+			}
+			if len(allowed) > 0 && allowed[0] {
+				label = target.name
+			}
+		}
+	}
+	return canonicalID, label, nil
+}
+
+func parseAccessRequestUUID(resourceID string) (uuid.UUID, error) {
+	parsed, err := uuid.Parse(resourceID)
+	if err != nil {
+		return uuid.Nil, oops.E(oops.CodeBadRequest, err, "resource id is not a valid identifier")
+	}
+	if parsed == uuid.Nil {
+		return uuid.Nil, oops.E(oops.CodeBadRequest, nil, "resource id must name a resource")
+	}
+	return parsed, nil
+}
+
+// batchResolveAccessRequestTargets resolves concrete resource IDs inside one
+// organization with at most one database query per lookup kind.
+func batchResolveAccessRequestTargets(ctx context.Context, db database.DBTX, organizationID, orgName string, byKind map[accessRequestLookupKind][]string) (map[accessRequestTargetKey]resolvedAccessRequestTarget, error) {
+	out := make(map[accessRequestTargetKey]resolvedAccessRequestTarget)
+	if len(byKind) == 0 {
+		return out, nil
+	}
+
+	needsOrgName := false
+	for kind, ids := range byKind {
+		if kind == accessRequestLookupOrg || kind == accessRequestLookupChat || kind == accessRequestLookupAgent {
+			if slices.Contains(ids, organizationID) {
+				needsOrgName = true
+				break
+			}
+		}
+	}
+	var resolvedOrgName string
+	if needsOrgName {
+		name, err := resolveAccessRequestOrgName(ctx, db, organizationID, orgName)
+		if err != nil {
+			var shareable *oops.ShareableError
+			if !errors.As(err, &shareable) || shareable.Code != oops.CodeNotFound {
+				return nil, err
+			}
+		} else {
+			resolvedOrgName = name
+		}
+	}
+
+	queries := repo.New(db)
+	for kind, rawIDs := range byKind {
+		if kind == accessRequestLookupOrg || kind == accessRequestLookupChat || kind == accessRequestLookupAgent {
+			if resolvedOrgName != "" && slices.Contains(rawIDs, organizationID) {
+				out[accessRequestTargetKey{kind: kind, id: organizationID}] = resolvedAccessRequestTarget{
+					canonicalID: organizationID,
+					grantID:     organizationID,
+					name:        resolvedOrgName,
+					projectID:   "",
+					isGateway:   false,
+					isProject:   false,
+				}
+			}
+		}
+		if kind == accessRequestLookupOrg {
+			continue
+		}
+
+		uuids := dedupeValidUUIDs(rawIDs)
+		if len(uuids) == 0 {
+			continue
+		}
+		switch kind {
+		case accessRequestLookupNone, accessRequestLookupOrg:
+			continue
+		case accessRequestLookupProject:
+			rows, err := queries.FindAccessRequestProjectNames(ctx, repo.FindAccessRequestProjectNamesParams{OrganizationID: organizationID, ResourceIds: uuids})
+			if err != nil {
+				return nil, fmt.Errorf("resolve access request projects: %w", err)
+			}
+			for _, row := range rows {
+				out[accessRequestTargetKey{kind: kind, id: row.ID}] = resolvedAccessRequestTarget{
+					canonicalID: row.ID,
+					grantID:     row.ID,
+					name:        row.Name,
+					projectID:   row.ID,
+					isGateway:   false,
+					isProject:   row.IsProject,
+				}
+			}
+		case accessRequestLookupMCPServer:
+			rows, err := queries.FindAccessRequestMCPServerNames(ctx, repo.FindAccessRequestMCPServerNamesParams{OrganizationID: organizationID, ResourceIds: uuids})
+			if err != nil {
+				return nil, fmt.Errorf("resolve access request mcp servers: %w", err)
+			}
+			for _, row := range rows {
+				out[accessRequestTargetKey{kind: kind, id: row.ID}] = resolvedAccessRequestTarget{
+					canonicalID: row.ID,
+					grantID:     row.GrantID,
+					name:        row.Name,
+					projectID:   row.ProjectID,
+					isGateway:   row.IsGateway,
+					isProject:   row.IsProject,
+				}
+			}
+		case accessRequestLookupMCPResource:
+			rows, err := queries.FindAccessRequestMCPResourceNames(ctx, repo.FindAccessRequestMCPResourceNamesParams{OrganizationID: organizationID, ResourceIds: uuids})
+			if err != nil {
+				return nil, fmt.Errorf("resolve access request mcp resources: %w", err)
+			}
+			for _, row := range rows {
+				out[accessRequestTargetKey{kind: kind, id: row.ID}] = resolvedAccessRequestTarget{
+					canonicalID: row.CanonicalID,
+					grantID:     row.CanonicalID,
+					name:        row.Name,
+					projectID:   row.ProjectID,
+					isGateway:   row.IsGateway,
+					isProject:   row.IsProject,
+				}
+			}
+		case accessRequestLookupEnvironment:
+			rows, err := queries.FindAccessRequestEnvironmentNames(ctx, repo.FindAccessRequestEnvironmentNamesParams{OrganizationID: organizationID, ResourceIds: uuids})
+			if err != nil {
+				return nil, fmt.Errorf("resolve access request environments: %w", err)
+			}
+			for _, row := range rows {
+				out[accessRequestTargetKey{kind: kind, id: row.ID}] = resolvedAccessRequestTarget{
+					canonicalID: row.ID,
+					grantID:     row.ID,
+					name:        row.Name,
+					projectID:   row.ProjectID,
+					isGateway:   false,
+					isProject:   row.IsProject,
+				}
+			}
+		case accessRequestLookupSkill:
+			rows, err := queries.FindAccessRequestSkillNames(ctx, repo.FindAccessRequestSkillNamesParams{OrganizationID: organizationID, ResourceIds: uuids})
+			if err != nil {
+				return nil, fmt.Errorf("resolve access request skills: %w", err)
+			}
+			for _, row := range rows {
+				out[accessRequestTargetKey{kind: kind, id: row.ID}] = resolvedAccessRequestTarget{
+					canonicalID: row.ID,
+					grantID:     row.ID,
+					name:        row.Name,
+					projectID:   row.ProjectID,
+					isGateway:   false,
+					isProject:   row.IsProject,
+				}
+			}
+		case accessRequestLookupAssistant:
+			rows, err := queries.FindAccessRequestAssistantNames(ctx, repo.FindAccessRequestAssistantNamesParams{OrganizationID: organizationID, ResourceIds: uuids})
+			if err != nil {
+				return nil, fmt.Errorf("resolve access request assistants: %w", err)
+			}
+			for _, row := range rows {
+				out[accessRequestTargetKey{kind: kind, id: row.ID}] = resolvedAccessRequestTarget{
+					canonicalID: row.ID,
+					grantID:     row.ID,
+					name:        row.Name,
+					projectID:   row.ProjectID,
+					isGateway:   false,
+					isProject:   row.IsProject,
+				}
+			}
+		case accessRequestLookupChat:
+			rows, err := queries.FindAccessRequestChatNames(ctx, repo.FindAccessRequestChatNamesParams{OrganizationID: organizationID, ResourceIds: uuids})
+			if err != nil {
+				return nil, fmt.Errorf("resolve access request chats: %w", err)
+			}
+			for _, row := range rows {
+				out[accessRequestTargetKey{kind: kind, id: row.ID}] = resolvedAccessRequestTarget{
+					canonicalID: row.ID,
+					grantID:     row.ID,
+					name:        row.Name,
+					projectID:   "",
+					isGateway:   false,
+					isProject:   row.IsProject,
+				}
+			}
+		case accessRequestLookupAgent:
+			rows, err := queries.FindAccessRequestAgentNames(ctx, repo.FindAccessRequestAgentNamesParams{OrganizationID: organizationID, ResourceIds: uuids})
+			if err != nil {
+				return nil, fmt.Errorf("resolve access request agents: %w", err)
+			}
+			for _, row := range rows {
+				out[accessRequestTargetKey{kind: kind, id: row.ID}] = resolvedAccessRequestTarget{
+					canonicalID: row.ID,
+					grantID:     row.ID,
+					name:        row.Name,
+					projectID:   "",
+					isGateway:   false,
+					isProject:   row.IsProject,
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
+func dedupeValidUUIDs(rawIDs []string) []uuid.UUID {
+	seen := make(map[uuid.UUID]struct{}, len(rawIDs))
+	out := make([]uuid.UUID, 0, len(rawIDs))
+	for _, raw := range rawIDs {
+		parsed, err := uuid.Parse(raw)
+		if err != nil || parsed == uuid.Nil {
+			continue
+		}
+		if _, dup := seen[parsed]; dup {
+			continue
+		}
+		seen[parsed] = struct{}{}
+		out = append(out, parsed)
+	}
+	return out
+}
+
+func resolveAccessRequestOrgName(ctx context.Context, db database.DBTX, organizationID, orgName string) (string, error) {
+	if trimmed := strings.TrimSpace(orgName); trimmed != "" {
+		return trimmed, nil
+	}
+	org, err := orgrepo.New(db).GetOrganizationMetadata(ctx, organizationID)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return "", oops.E(oops.CodeNotFound, err, "resource not found")
+	case err != nil:
+		return "", fmt.Errorf("get organization metadata: %w", err)
+	}
+	return org.Name, nil
+}
+
+func validateApprovedAccessRequestSelector(ctx context.Context, db database.DBTX, organizationID string, scope authz.Scope, selector authz.Selector) error {
+	resourceID := strings.TrimSpace(selector[authz.SelectorKeyResourceID])
+	if resourceID == "" || resourceID == authz.WildcardResource {
+		return nil
+	}
+	if authz.ResourceKindForScope(scope) == authz.ResourceKindWorkload && resourceID != organizationID {
+		return oops.E(oops.CodeBadRequest, nil, "workload access requests must target the organization or every resource")
+	}
+	if scope == authz.ScopeMCPConnect {
+		if parsed, err := uuid.Parse(resourceID); err == nil && parsed != uuid.Nil {
+			projects, err := repo.New(db).FindAccessRequestProjectNames(ctx, repo.FindAccessRequestProjectNamesParams{
+				OrganizationID: organizationID,
+				ResourceIds:    []uuid.UUID{parsed},
+			})
+			if err != nil {
+				return fmt.Errorf("check mcp connect selector project: %w", err)
+			}
+			if len(projects) > 0 {
+				return oops.E(oops.CodeBadRequest, nil, "mcp:connect access requests must target an MCP server, toolset, gateway, or every resource")
+			}
+		}
+	}
+	if scope == authz.ScopeMCPRead || scope == authz.ScopeMCPWrite {
+		if parsed, err := uuid.Parse(resourceID); err == nil && parsed != uuid.Nil {
+			rows, err := repo.New(db).FindAccessRequestMCPResourceNames(ctx, repo.FindAccessRequestMCPResourceNamesParams{
+				OrganizationID: organizationID,
+				ResourceIds:    []uuid.UUID{parsed},
+			})
+			if err != nil {
+				return fmt.Errorf("check mcp management selector target: %w", err)
+			}
+			for _, row := range rows {
+				if row.CanonicalID != parsed.String() {
+					return oops.E(oops.CodeBadRequest, nil, "MCP management access requests must target the backing toolset or project")
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // requestedWindowColumns turns what RequestedAccessWindow read into the
@@ -301,7 +996,7 @@ func (s *Service) ListAccessRequests(ctx context.Context, payload *gen.ListAcces
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "list access requests").LogError(ctx, logger)
 	}
-	views, err := s.accessRequestViews(ctx, s.db, rows)
+	views, err := s.accessRequestViews(ctx, s.db, rows, s.contextReadChecker(ctx))
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "render access requests").LogError(ctx, logger)
 	}
@@ -326,7 +1021,7 @@ func (s *Service) DecideAccessRequest(ctx context.Context, payload *gen.DecideAc
 		return nil, oops.E(oops.CodeBadRequest, nil, "expires_at is required to approve").LogError(ctx, s.logger)
 	}
 
-	decided, err := s.DecideAccessRequestAs(ctx, DecideAccessRequestInput{
+	decided, err := s.decideAccessRequestAs(ctx, DecideAccessRequestInput{
 		OrganizationID: ac.ActiveOrganizationID,
 		RequestID:      requestID,
 		DeciderUserID:  ac.UserID,
@@ -334,7 +1029,7 @@ func (s *Service) DecideAccessRequest(ctx context.Context, payload *gen.DecideAc
 		Approve:        payload.Approve,
 		GrantExpiresAt: conv.PtrValOr(payload.ExpiresAt, ""),
 		Via:            AccessRequestDecidedViaDashboard,
-	})
+	}, s.contextReadChecker(ctx))
 	switch {
 	case errors.Is(err, ErrAccessRequestNotFound):
 		return nil, oops.E(oops.CodeNotFound, err, "access request not found").LogError(ctx, s.logger)
@@ -384,6 +1079,10 @@ type DecideAccessRequestInput struct {
 // temporary grant path as createTemporaryGrant, so its limits, conflict
 // checks, challenge resolution and audit events apply unchanged.
 func (s *Service) DecideAccessRequestAs(ctx context.Context, input DecideAccessRequestInput) (*gen.AccessRequest, error) {
+	return s.decideAccessRequestAs(ctx, input, userReadChecker(input.OrganizationID, input.DeciderUserID))
+}
+
+func (s *Service) decideAccessRequestAs(ctx context.Context, input DecideAccessRequestInput, deciderTargets accessRequestReadChecker) (*gen.AccessRequest, error) {
 	logger := s.logger.With(attr.SlogOrganizationID(input.OrganizationID), attr.SlogUserID(input.DeciderUserID))
 
 	current, err := repo.New(s.db).GetAccessRequest(ctx, repo.GetAccessRequestParams{OrganizationID: input.OrganizationID, ID: input.RequestID})
@@ -423,6 +1122,13 @@ func (s *Service) DecideAccessRequestAs(ctx context.Context, input DecideAccessR
 		if err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "read access request selector").LogError(ctx, logger)
 		}
+		if err := validateApprovedAccessRequestSelector(ctx, s.db, input.OrganizationID, authz.Scope(current.AccessRequest.Scope), selector); err != nil {
+			var shareable *oops.ShareableError
+			if !errors.As(err, &shareable) || shareable.Code == oops.CodeUnexpected {
+				return nil, oops.E(oops.CodeUnexpected, err, "validate access request selector").LogError(ctx, logger)
+			}
+			return nil, err
+		}
 		challengeIDs := current.AccessRequest.ChallengeIds
 		if len(challengeIDs) == 0 {
 			challengeIDs = s.openChallengesForRequest(ctx, current.AccessRequest, selector)
@@ -457,7 +1163,8 @@ func (s *Service) DecideAccessRequestAs(ctx context.Context, input DecideAccessR
 	if EffectiveAccessRequestStatus(locked, time.Now()) != AccessRequestStatusPending {
 		return nil, ErrAccessRequestNotPending
 	}
-	before, err := s.accessRequestView(ctx, dbtx, locked, noGrantExpiry)
+	requesterTargets := userReadChecker(input.OrganizationID, locked.RequesterUserID)
+	before, err := s.accessRequestView(ctx, dbtx, locked, noGrantExpiry, requesterTargets)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "render access request").LogError(ctx, logger)
 	}
@@ -481,6 +1188,7 @@ func (s *Service) DecideAccessRequestAs(ctx context.Context, input DecideAccessR
 
 	if _, err := queries.DecideAccessRequest(ctx, repo.DecideAccessRequestParams{
 		Status:           status,
+		ResourceName:     conv.PtrToPGTextEmpty(before.ResourceName),
 		DecidedByUserID:  pgtype.Text{String: input.DeciderUserID, Valid: true},
 		DecidedVia:       pgtype.Text{String: string(input.Via), Valid: true},
 		TemporaryGrantID: grantID,
@@ -494,7 +1202,11 @@ func (s *Service) DecideAccessRequestAs(ctx context.Context, input DecideAccessR
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "reload access request").LogError(ctx, logger)
 	}
-	after, err := s.accessRequestView(ctx, dbtx, decided.AccessRequest, decided.GrantExpiresAt)
+	after, err := s.accessRequestView(ctx, dbtx, decided.AccessRequest, decided.GrantExpiresAt, requesterTargets)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "render access request").LogError(ctx, logger)
+	}
+	responseView, err := s.accessRequestView(ctx, dbtx, decided.AccessRequest, decided.GrantExpiresAt, deciderTargets)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "render access request").LogError(ctx, logger)
 	}
@@ -505,8 +1217,8 @@ func (s *Service) DecideAccessRequestAs(ctx context.Context, input DecideAccessR
 		ActorDisplayName:            input.DeciderEmail,
 		ActorSlug:                   nil,
 		AccessRequestURN:            urn.NewAccessRequest(input.RequestID),
-		AccessRequestSnapshotBefore: before,
-		AccessRequestSnapshotAfter:  after,
+		AccessRequestSnapshotBefore: auditAccessRequestSnapshot(before),
+		AccessRequestSnapshotAfter:  auditAccessRequestSnapshot(after),
 	}
 	logDecision := s.audit.LogAccessRequestDeny
 	if input.Approve {
@@ -519,7 +1231,7 @@ func (s *Service) DecideAccessRequestAs(ctx context.Context, input DecideAccessR
 	if err := dbtx.Commit(ctx); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "commit access request decision").LogError(ctx, logger)
 	}
-	return after, nil
+	return responseView, nil
 }
 
 // GetAccessRequest reads one request for a caller that has already checked
@@ -532,7 +1244,7 @@ func (s *Service) GetAccessRequest(ctx context.Context, organizationID string, r
 	if err != nil {
 		return nil, fmt.Errorf("get access request: %w", err)
 	}
-	view, err := s.accessRequestView(ctx, s.db, row.AccessRequest, row.GrantExpiresAt)
+	view, err := s.accessRequestView(ctx, s.db, row.AccessRequest, row.GrantExpiresAt, userReadChecker(organizationID, row.AccessRequest.RequesterUserID))
 	if err != nil {
 		return nil, fmt.Errorf("render access request: %w", err)
 	}
@@ -547,6 +1259,9 @@ func (s *Service) WithdrawAccessRequest(ctx context.Context, payload *gen.Withdr
 	}
 	trace.SpanFromContext(ctx).SetAttributes(attr.OrganizationID(ac.ActiveOrganizationID), attr.UserID(ac.UserID))
 	logger := s.logger.With(attr.SlogOrganizationID(ac.ActiveOrganizationID), attr.SlogUserID(ac.UserID))
+	if err := authz.RequireWritable(ctx); err != nil {
+		return nil, err
+	}
 	requestID, err := uuid.Parse(payload.ID)
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid access request id").LogError(ctx, logger)
@@ -570,15 +1285,21 @@ func (s *Service) WithdrawAccessRequest(ctx context.Context, payload *gen.Withdr
 	if EffectiveAccessRequestStatus(locked, time.Now()) != AccessRequestStatusPending {
 		return nil, oops.E(oops.CodeConflict, nil, "access request was already decided, withdrawn or has expired").LogError(ctx, logger)
 	}
-	before, err := s.accessRequestView(ctx, dbtx, locked, noGrantExpiry)
+	requesterTargets := s.contextReadChecker(ctx)
+	before, err := s.accessRequestView(ctx, dbtx, locked, noGrantExpiry, requesterTargets)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "render access request").LogError(ctx, logger)
 	}
-	withdrawn, err := queries.WithdrawAccessRequest(ctx, repo.WithdrawAccessRequestParams{OrganizationID: ac.ActiveOrganizationID, ID: requestID, RequesterUserID: ac.UserID})
+	withdrawn, err := queries.WithdrawAccessRequest(ctx, repo.WithdrawAccessRequestParams{
+		ResourceName:    conv.PtrToPGTextEmpty(before.ResourceName),
+		OrganizationID:  ac.ActiveOrganizationID,
+		ID:              requestID,
+		RequesterUserID: ac.UserID,
+	})
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "withdraw access request").LogError(ctx, logger)
 	}
-	after, err := s.accessRequestView(ctx, dbtx, withdrawn, noGrantExpiry)
+	after, err := s.accessRequestView(ctx, dbtx, withdrawn, noGrantExpiry, requesterTargets)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "render access request").LogError(ctx, logger)
 	}
@@ -588,8 +1309,8 @@ func (s *Service) WithdrawAccessRequest(ctx context.Context, payload *gen.Withdr
 		ActorDisplayName:            ac.Email,
 		ActorSlug:                   nil,
 		AccessRequestURN:            urn.NewAccessRequest(requestID),
-		AccessRequestSnapshotBefore: before,
-		AccessRequestSnapshotAfter:  after,
+		AccessRequestSnapshotBefore: auditAccessRequestSnapshot(before),
+		AccessRequestSnapshotAfter:  auditAccessRequestSnapshot(after),
 	}); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "log access request withdrawal").LogError(ctx, logger)
 	}
@@ -597,6 +1318,55 @@ func (s *Service) WithdrawAccessRequest(ctx context.Context, payload *gen.Withdr
 		return nil, oops.E(oops.CodeUnexpected, err, "commit access request withdrawal").LogError(ctx, logger)
 	}
 	return after, nil
+}
+
+// auditAccessRequestSnapshot is view as the audit log and its outbox event
+// record it. Audit reads need only org:read, so the snapshot names the target
+// by its selector: the resource id, or AccessRequestWildcardLabel for every
+// resource of the scope's kind.
+func auditAccessRequestSnapshot(view *gen.AccessRequest) *gen.AccessRequest {
+	if view == nil {
+		return nil
+	}
+	snapshot := *view
+	label := AccessRequestWildcardLabel
+	if resourceID := requestResourceID(view); resourceID != "" {
+		label = resourceID
+	}
+	snapshot.ResourceName = &label
+	return &snapshot
+}
+
+// AccessRequestAuditSnapshotForReaders rewrites a stored access request audit
+// snapshot so ResourceName names the target by its selector, the form
+// auditAccessRequestSnapshot records. Audit reads need only org:read, and an
+// entry may carry the label its writer could see. An empty or null snapshot is
+// returned as stored.
+func AccessRequestAuditSnapshotForReaders(raw json.RawMessage) (json.RawMessage, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return raw, nil
+	}
+	var snapshot map[string]any
+	if err := json.Unmarshal(raw, &snapshot); err != nil {
+		return nil, fmt.Errorf("decode access request audit snapshot: %w", err)
+	}
+	if snapshot == nil {
+		return raw, nil
+	}
+	label := AccessRequestWildcardLabel
+	if selector, ok := snapshot["Selector"].(map[string]any); ok {
+		if resourceID, ok := selector["ResourceID"].(string); ok {
+			if trimmed := strings.TrimSpace(resourceID); trimmed != "" && trimmed != authz.WildcardResource {
+				label = trimmed
+			}
+		}
+	}
+	snapshot["ResourceName"] = label
+	out, err := json.Marshal(snapshot)
+	if err != nil {
+		return nil, fmt.Errorf("encode access request audit snapshot: %w", err)
+	}
+	return out, nil
 }
 
 // EffectiveAccessRequestStatus reports a pending request whose window has
@@ -608,22 +1378,73 @@ func EffectiveAccessRequestStatus(row repo.AccessRequest, now time.Time) string 
 	return row.Status
 }
 
-func (s *Service) accessRequestView(ctx context.Context, db database.DBTX, row repo.AccessRequest, grantExpiresAt pgtype.Timestamptz) (*gen.AccessRequest, error) {
-	views, err := s.accessRequestViews(ctx, db, []repo.ListAccessRequestsRow{{AccessRequest: row, GrantExpiresAt: grantExpiresAt}})
+func (s *Service) accessRequestView(ctx context.Context, db database.DBTX, row repo.AccessRequest, grantExpiresAt pgtype.Timestamptz, canReadTargets accessRequestReadChecker) (*gen.AccessRequest, error) {
+	views, err := s.accessRequestViews(ctx, db, []repo.ListAccessRequestsRow{{AccessRequest: row, GrantExpiresAt: grantExpiresAt}}, canReadTargets)
 	if err != nil {
 		return nil, err
 	}
 	return views[0], nil
 }
 
-// accessRequestViews renders requests, naming every requester and decider
-// with one lookup.
-func (s *Service) accessRequestViews(ctx context.Context, db database.DBTX, rows []repo.ListAccessRequestsRow) ([]*gen.AccessRequest, error) {
+// accessRequestViews renders requests, batching people lookups, target
+// metadata lookups, and target read checks across the list. Completed rows
+// preserve their persisted snapshot when the current viewer holds read access
+// to the target, and otherwise fall back to the concrete selector ID.
+func (s *Service) accessRequestViews(ctx context.Context, db database.DBTX, rows []repo.ListAccessRequestsRow, canReadTargets accessRequestReadChecker) ([]*gen.AccessRequest, error) {
 	ids := make([]string, 0, len(rows)*2)
-	for _, row := range rows {
-		ids = append(ids, row.AccessRequest.RequesterUserID)
-		if row.AccessRequest.DecidedByUserID.Valid {
-			ids = append(ids, row.AccessRequest.DecidedByUserID.String)
+	selectors := make([]authz.Selector, len(rows))
+	lookupByOrg := make(map[string]map[accessRequestLookupKind][]string)
+	for i, item := range rows {
+		row := item.AccessRequest
+		ids = append(ids, row.RequesterUserID)
+		if row.DecidedByUserID.Valid {
+			ids = append(ids, row.DecidedByUserID.String)
+		}
+		selector, err := authz.SelectorFromRow(row.Selector)
+		if err != nil {
+			return nil, fmt.Errorf("unmarshal access request selector: %w", err)
+		}
+		selectors[i] = selector
+		resourceID := strings.TrimSpace(selector[authz.SelectorKeyResourceID])
+		if resourceID == "" || resourceID == authz.WildcardResource {
+			continue
+		}
+		kind := accessRequestLookupKindForScope(authz.Scope(row.Scope))
+		if kind == accessRequestLookupNone {
+			continue
+		}
+		// Pending rows resolve live for every kind. Completed rows only need
+		// target metadata for kinds whose viewer read check requires owning
+		// project / gateway / backing-toolset metadata (project-kind rows only
+		// check project:read on resourceID directly, and org/agent/empty-name
+		// rows need no lookup).
+		// Pending rows, and completed mcp:connect rows (named by the endpoint's
+		// live label), resolve the target whatever label is stored.
+		needsLookup := row.Status == AccessRequestStatusPending || kind == accessRequestLookupMCPServer
+		if !needsLookup && row.ResourceName.Valid && strings.TrimSpace(row.ResourceName.String) != "" {
+			switch kind {
+			case accessRequestLookupMCPServer,
+				accessRequestLookupMCPResource,
+				accessRequestLookupEnvironment,
+				accessRequestLookupSkill,
+				accessRequestLookupAssistant:
+				needsLookup = true
+			case accessRequestLookupChat:
+				needsLookup = resourceID != row.OrganizationID
+			case accessRequestLookupNone,
+				accessRequestLookupOrg,
+				accessRequestLookupProject,
+				accessRequestLookupAgent:
+				needsLookup = false
+			}
+		}
+		if needsLookup {
+			byKind := lookupByOrg[row.OrganizationID]
+			if byKind == nil {
+				byKind = make(map[accessRequestLookupKind][]string)
+				lookupByOrg[row.OrganizationID] = byKind
+			}
+			byKind[kind] = append(byKind[kind], resourceID)
 		}
 	}
 	names := make(map[string]string, len(ids))
@@ -637,13 +1458,149 @@ func (s *Service) accessRequestViews(ctx context.Context, db database.DBTX, rows
 		}
 	}
 
+	type targetReadKey struct {
+		orgID string
+		key   accessRequestTargetKey
+	}
+	resolvedByOrg := make(map[string]map[accessRequestTargetKey]resolvedAccessRequestTarget, len(lookupByOrg))
+	checkKeys := make([]targetReadKey, 0)
+	reqs := make([]accessRequestReadRequirement, 0)
+	seenCheckKeys := make(map[targetReadKey]struct{})
+	addCheck := func(key targetReadKey, req accessRequestReadRequirement) {
+		if _, dup := seenCheckKeys[key]; dup {
+			return
+		}
+		seenCheckKeys[key] = struct{}{}
+		checkKeys = append(checkKeys, key)
+		reqs = append(reqs, req)
+	}
+	for orgID, byKind := range lookupByOrg {
+		resolved, err := batchResolveAccessRequestTargets(ctx, db, orgID, "", byKind)
+		if err != nil {
+			return nil, err
+		}
+		resolvedByOrg[orgID] = resolved
+		for key, target := range resolved {
+			if req, needsCheck := accessRequestTargetReadCheck(key.kind, key.id, target); needsCheck {
+				addCheck(targetReadKey{orgID: orgID, key: key}, req)
+			}
+		}
+	}
+	for i, item := range rows {
+		row := item.AccessRequest
+		if row.Status == AccessRequestStatusPending {
+			continue
+		}
+		resourceID := strings.TrimSpace(selectors[i][authz.SelectorKeyResourceID])
+		if resourceID == "" || resourceID == authz.WildcardResource {
+			continue
+		}
+		if authz.ResourceKindForScope(authz.Scope(row.Scope)) == authz.ResourceKindProject {
+			key := targetReadKey{orgID: row.OrganizationID, key: accessRequestTargetKey{kind: accessRequestLookupProject, id: resourceID}}
+			addCheck(key, singleReadRequirement(authz.Project(authz.ProjectIDFrom(resourceID)).Read()))
+		}
+	}
+	allowedTargets := make(map[targetReadKey]bool, len(checkKeys))
+	if len(reqs) > 0 && canReadTargets != nil {
+		results, err := canReadTargets(ctx, db, reqs)
+		if err != nil {
+			return nil, err
+		}
+		for i, key := range checkKeys {
+			if i < len(results) {
+				allowedTargets[key] = results[i]
+			}
+		}
+	}
+
 	now := time.Now()
 	out := make([]*gen.AccessRequest, 0, len(rows))
-	for _, item := range rows {
+	for i, item := range rows {
 		row := item.AccessRequest
-		selector, err := authz.SelectorFromRow(row.Selector)
-		if err != nil {
-			return nil, fmt.Errorf("unmarshal access request selector: %w", err)
+		selector := selectors[i]
+		status := EffectiveAccessRequestStatus(row, now)
+		resourceID := strings.TrimSpace(selector[authz.SelectorKeyResourceID])
+		kind := accessRequestLookupKindForScope(authz.Scope(row.Scope))
+		lookupID := canonicalUUIDString(resourceID)
+		var label string
+		switch {
+		case resourceID == "" || resourceID == authz.WildcardResource:
+			label = AccessRequestWildcardLabel
+		case row.Status != AccessRequestStatusPending && kind == accessRequestLookupMCPServer:
+			// An endpoint is named by its own live label: a stored one may be
+			// blank or name a backing toolset or upstream server instead.
+			key := accessRequestTargetKey{kind: kind, id: lookupID}
+			target, ok := resolvedByOrg[row.OrganizationID][key]
+			_, needsRead := accessRequestTargetReadCheck(kind, lookupID, target)
+			if ok && (!needsRead || allowedTargets[targetReadKey{orgID: row.OrganizationID, key: key}]) {
+				label = target.name
+			} else {
+				label = resourceID
+			}
+		case row.Status != AccessRequestStatusPending:
+			snapshot := strings.TrimSpace(row.ResourceName.String)
+			if !row.ResourceName.Valid || snapshot == "" {
+				label = resourceID
+				break
+			}
+			switch kind {
+			case accessRequestLookupOrg:
+				if resourceID == row.OrganizationID {
+					label = snapshot
+				} else {
+					label = resourceID
+				}
+			case accessRequestLookupProject:
+				key := targetReadKey{orgID: row.OrganizationID, key: accessRequestTargetKey{kind: accessRequestLookupProject, id: resourceID}}
+				if allowedTargets[key] {
+					label = snapshot
+				} else {
+					label = resourceID
+				}
+			case accessRequestLookupChat, accessRequestLookupAgent:
+				if resourceID == row.OrganizationID {
+					label = snapshot
+					break
+				}
+				if kind == accessRequestLookupAgent {
+					label = resourceID
+					break
+				}
+				key := accessRequestTargetKey{kind: kind, id: lookupID}
+				target, ok := resolvedByOrg[row.OrganizationID][key]
+				if ok && target.isProject && allowedTargets[targetReadKey{orgID: row.OrganizationID, key: key}] {
+					label = snapshot
+				} else {
+					label = resourceID
+				}
+			case accessRequestLookupMCPServer,
+				accessRequestLookupMCPResource,
+				accessRequestLookupEnvironment,
+				accessRequestLookupSkill,
+				accessRequestLookupAssistant:
+				key := accessRequestTargetKey{kind: kind, id: lookupID}
+				target, ok := resolvedByOrg[row.OrganizationID][key]
+				_, needsRead := accessRequestTargetReadCheck(kind, lookupID, target)
+				if ok && (!needsRead || allowedTargets[targetReadKey{orgID: row.OrganizationID, key: key}]) {
+					label = snapshot
+				} else {
+					label = resourceID
+				}
+			case accessRequestLookupNone:
+				label = resourceID
+			}
+		default:
+			key := accessRequestTargetKey{kind: kind, id: lookupID}
+			target, ok := resolvedByOrg[row.OrganizationID][key]
+			_, needsRead := accessRequestTargetReadCheck(kind, lookupID, target)
+			switch {
+			case !ok:
+				label = resourceID
+			case needsRead && !allowedTargets[targetReadKey{orgID: row.OrganizationID, key: key}]:
+				label = resourceID
+			default:
+				label = target.name
+			}
 		}
 		view := &gen.AccessRequest{
 			ID:                       row.ID.String(),
@@ -651,11 +1608,11 @@ func (s *Service) accessRequestViews(ctx context.Context, db database.DBTX, rows
 			RequesterName:            conv.Default(names[row.RequesterUserID], "A former member"),
 			Scope:                    row.Scope,
 			Selector:                 authzSelectorToGen(selector),
-			ResourceName:             conv.FromPGText[string](row.ResourceName),
+			ResourceName:             new(label),
 			Message:                  conv.FromPGText[string](row.Message),
 			RequestedDurationSeconds: nil,
 			RequestedUntil:           nil,
-			Status:                   EffectiveAccessRequestStatus(row, now),
+			Status:                   status,
 			DecidedByUserID:          conv.FromPGText[string](row.DecidedByUserID),
 			DecidedByName:            nil,
 			DecidedVia:               conv.FromPGText[string](row.DecidedVia),
@@ -768,6 +1725,22 @@ func (s *Service) openChallengesForRequest(ctx context.Context, request repo.Acc
 		}
 	}
 	return ids
+}
+
+// IsActiveAccessRequestDecider reports whether the member may decide the
+// organization's access requests: an organization administrator by their live
+// grants whose account is not blocked from the platform. Callers that show a
+// request's outcome to a former decider, such as a Slack DM, use it to choose
+// between the outcome and a closed card.
+func IsActiveAccessRequestDecider(ctx context.Context, db database.DBTX, organizationID, userID string) (bool, error) {
+	blocked, err := usersrepo.New(db).IsUserBlacklisted(ctx, userID)
+	if err != nil {
+		return false, fmt.Errorf("check decider block state: %w", err)
+	}
+	if blocked {
+		return false, nil
+	}
+	return isOrganizationAdmin(ctx, db, organizationID, userID)
 }
 
 // isOrganizationAdmin reports whether the member holds org:admin in the
