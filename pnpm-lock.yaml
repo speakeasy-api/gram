@@ -7,11 +7,11 @@ settings:
 catalogs:
   default:
     '@ai-sdk/react':
-      specifier: ^4.0.180
-      version: 4.0.180
+      specifier: ^4.0.190
+      version: 4.0.190
     '@assistant-ui/react':
-      specifier: ^0.15.37
-      version: 0.15.37
+      specifier: ^0.15.38
+      version: 0.15.38
     '@cfworker/json-schema':
       specifier: ^4.1.1
       version: 4.1.1
@@ -34,8 +34,8 @@ catalogs:
       specifier: ^6.3.0
       version: 6.3.0
     ai:
-      specifier: ^7.0.176
-      version: 7.0.176
+      specifier: ^7.0.185
+      version: 7.0.185
     lucide-react:
       specifier: ^1.28.0
       version: 1.28.0
@@ -47,9 +47,9 @@ catalogs:
       version: 8.3.7
 
 overrides:
-  '@ai-sdk/react': 4.0.180
+  '@ai-sdk/react': 4.0.190
   '@radix-ui/react-dismissable-layer': 1.2.1
-  ai: 7.0.176
+  ai: 7.0.185
   dompurify@<3.4.17: 3.4.17
   vite>@types/node: ^24.13.3
 
@@ -223,20 +223,20 @@ importers:
   client/dashboard:
     dependencies:
       '@ai-sdk/mcp':
-        specifier: 2.0.101
-        version: 2.0.101(zod@4.6.7)
+        specifier: 2.0.107
+        version: 2.0.107(zod@4.6.7)
       '@ai-sdk/react':
-        specifier: 4.0.180
-        version: 4.0.180(react@19.3.1)
+        specifier: 4.0.190
+        version: 4.0.190(react@19.3.1)
       '@assistant-ui/react':
         specifier: 'catalog:'
-        version: 0.15.37(@types/react@19.3.0)(@types/react-dom@19.3.0(@types/react@19.3.0))(react@19.3.1)(react-dom@19.3.1(react@19.3.1))
+        version: 0.15.38(@types/react@19.3.0)(@types/react-dom@19.3.0(@types/react@19.3.0))(react@19.3.1)(react-dom@19.3.1(react@19.3.1))
       '@assistant-ui/react-ai-sdk':
-        specifier: ~1.4.23
-        version: 1.4.23(@types/react@19.3.0)(ai@7.0.176(zod@4.6.7))(react@19.3.1)
+        specifier: ~1.4.25
+        version: 1.4.25(@types/react@19.3.0)(ai@7.0.185(zod@4.6.7))(react@19.3.1)
       '@assistant-ui/react-markdown':
         specifier: ^0.14.26
-        version: 0.14.26(@assistant-ui/react@0.15.37(@types/react@19.3.0)(@types/react-dom@19.3.0(@types/react@19.3.0))(react@19.3.1)(react-dom@19.3.1(react@19.3.1)))(@types/react@19.3.0)(react@19.3.1)
+        version: 0.14.26(@assistant-ui/react@0.15.38(@types/react@19.3.0)(@types/react-dom@19.3.0(@types/react@19.3.0))(react@19.3.1)(react-dom@19.3.1(react@19.3.1)))(@types/react@19.3.0)(react@19.3.1)
       '@calcom/embed-react':
         specifier: ^1.5.3
         version: 1.5.3(react@19.3.1)(react-dom@19.3.1(react@19.3.1))
@@ -254,7 +254,7 @@ importers:
         version: 4.7.0(monaco-editor@0.57.0)(react@19.3.1)(react-dom@19.3.1(react@19.3.1))
       '@openrouter/ai-sdk-provider':
         specifier: ^3.1.0
-        version: 3.1.0(ai@7.0.176(zod@4.6.7))(zod@4.6.7)
+        version: 3.1.0(ai@7.0.185(zod@4.6.7))(zod@4.6.7)
       '@pierre/diffs':
         specifier: ^1.2.11
         version: 1.2.11(react@19.3.1)(react-dom@19.3.1(react@19.3.1))
@@ -337,11 +337,11 @@ importers:
         specifier: ^12.12.1
         version: 12.12.1(@types/react@19.3.0)(@types/react-dom@19.3.0(@types/react@19.3.0))(react@19.3.1)(react-dom@19.3.1(react@19.3.1))
       ai:
-        specifier: 7.0.176
-        version: 7.0.176(zod@4.6.7)
+        specifier: 7.0.185
+        version: 7.0.185(zod@4.6.7)
       assistant-stream:
-        specifier: ^0.3.58
-        version: 0.3.58(ai@7.0.176(zod@4.6.7))
+        specifier: ^0.3.59
+        version: 0.3.59(ai@7.0.185(zod@4.6.7))
       canvas-confetti:
         specifier: ^1.9.4
         version: 1.9.4
@@ -720,52 +720,36 @@ packages:
   '@adobe/css-tools@4.5.0':
     resolution: {integrity: sha512-6OzddxPio9UiWTCemp4N8cYLV2ZN1ncRnV1cVGtve7dhPOtRkleRyx32GQCYSwDYgaHU3USMm84tNsvKzRCa1Q==}
 
-  '@ai-sdk/gateway@4.0.149':
-    resolution: {integrity: sha512-xUDEBEU/3I4+8vAKomK3qCIIYHlWv0YF23EWxO+Th6lVAGWYNcdVn5uj5cV5Zp6W1PGdBVT+MQqO9sNoY3fY/g==}
+  '@ai-sdk/gateway@4.0.158':
+    resolution: {integrity: sha512-kYAY2Ogh6T5+f0Zj87nfo37F3sV4k3fimsQVShM0no2h5FMLb/7Uflvz9I9gvcYBDEHVhHB8Yr7oOyUNRVWc3g==}
     engines: {node: '>=22'}
     peerDependencies:
       zod: ^3.25.76 || ^4.1.8
 
-  '@ai-sdk/mcp@2.0.101':
-    resolution: {integrity: sha512-lat/6Y6IT5zBRoy1klgfGs9KWhYPjxLkbws4iLd4j3svw2IKcc8nP3huNn8vSqn4VlzGo8nYH20mJITt+eSFrA==}
+  '@ai-sdk/mcp@2.0.107':
+    resolution: {integrity: sha512-TqbxKYaEpRE7jTg/6sSeuEQIyP/MzyjccEaDMPxJIGT7GBCWV346UpN/aAKJQWhT/B9OrFmpem3rAlguZKaTyA==}
     engines: {node: '>=22'}
     peerDependencies:
       zod: ^3.25.76 || ^4.1.8
 
-  '@ai-sdk/mcp@2.0.98':
-    resolution: {integrity: sha512-KSXh7KMA9KZiDbUSoq7TR292lXm8MKfGJrI5D0UggeiWNM/2H1IXq0qZtfY+y67PEpecEAJM6MCUeIG7fhDKmA==}
+  '@ai-sdk/provider-utils@5.0.86':
+    resolution: {integrity: sha512-mni1RnIiyLdXGdsZJz5Zq3XyOx4MjeO7oaWfjrNIA2984zdDv44HBNBXjh294dLZ4BV3p9yKqJrC7vBDP5elBQ==}
     engines: {node: '>=22'}
     peerDependencies:
       zod: ^3.25.76 || ^4.1.8
-
-  '@ai-sdk/provider-utils@5.0.80':
-    resolution: {integrity: sha512-WJ/eiRiBUWbuIBX8v2+U4FssBFskNo4z9TnzEwqTtSQ56TF6H2g/sPkOq0SDMz9yY9u5uOT+tEq28CBUTWVNlA==}
-    engines: {node: '>=22'}
-    peerDependencies:
-      zod: ^3.25.76 || ^4.1.8
-
-  '@ai-sdk/provider-utils@5.0.82':
-    resolution: {integrity: sha512-9s3Le9LsTR0exy14H8SERw4uMgFhiP0yJVoLefzfQCnnptj71noYh1AoVEsjfJjmMH1y16+1OqBVTDpTpU6M3Q==}
-    engines: {node: '>=22'}
-    peerDependencies:
-      zod: ^3.25.76 || ^4.1.8
-
-  '@ai-sdk/provider@4.0.38':
-    resolution: {integrity: sha512-GElz70UUCuDFFyD6m6aQJFgRY0HEABQzB5otzgkrisYaF5mnss7o0upAmbBTSD6KWiM9h7lZm1ls2c7xzHR8CA==}
-    engines: {node: '>=22'}
 
   '@ai-sdk/provider@4.0.39':
     resolution: {integrity: sha512-jRvAhvW23+TeMGVCME2WGejP/TjzyDg7TplUep3t8HcEYnC2/8zqhCy9RRrjjVs1ljcygABZ8pQ21MbCRdF01w==}
     engines: {node: '>=22'}
 
-  '@ai-sdk/react@4.0.180':
-    resolution: {integrity: sha512-mASgjeRO3mL6XWQXrPBkZgDEtLmiDUWPGUPVdldixCWRw69T+91BgWFSxVvPuJb3IYbsoWmSQSpm4U+O+0ga0w==}
+  '@ai-sdk/react@4.0.190':
+    resolution: {integrity: sha512-gLx5m4HRpmJgVsgtpDFTdnFi3uRwrAdC3vB1+c0GleMRD8IKG1ae5Ju7IlJ9Ht8LqhcjSxhs2fF+m92re2HSgQ==}
     engines: {node: '>=22'}
     peerDependencies:
       react: ^18 || ~19.0.1 || ~19.1.2 || ^19.2.1
 
-  '@assistant-ui/ai-sdk@0.0.18':
-    resolution: {integrity: sha512-7+waRz2VJIuld2c0bdAaYs8Yk7VOhagfk7HIg4hyacSYSCv87vB8/QlmCt3CaPtiIjoxvPCpI8GqtBBklpFF6A==}
+  '@assistant-ui/ai-sdk@0.0.20':
+    resolution: {integrity: sha512-W9U6+9s9y9OMKi8dRgmU114rR5FJjobAMXjoLb7PPXIOSAXMpMeXDNFu+gkBjl2zEO/nWesNh/Eg+NzKvRIIFg==}
     peerDependencies:
       '@types/react': '*'
       ai: ^7.0.101
@@ -776,11 +760,11 @@ packages:
       react:
         optional: true
 
-  '@assistant-ui/core@0.3.37':
-    resolution: {integrity: sha512-270cEx02M5ihxTJFe+mVoCNrN/frpurNJqjWkB0Sp2VDg2jVmaSwqZtRp/0Hfy6v3p0/ek2Ti+ToE3vI0p+66Q==}
+  '@assistant-ui/core@0.3.38':
+    resolution: {integrity: sha512-dSeiVJVWna8A6hHSRBJdlF9Zl4f9N1OQDmDQ/CHjpjH8Q2GFsaGU7GlQGzTKBH0FvxyCJqf+G9+j1+BVq9qZhA==}
     peerDependencies:
-      '@assistant-ui/store': ^0.3.24
-      '@assistant-ui/tap': ^0.9.26
+      '@assistant-ui/store': ^0.3.25
+      '@assistant-ui/tap': ^0.9.27
       '@types/react': '*'
       react: ^18 || ^19
     peerDependenciesMeta:
@@ -789,8 +773,8 @@ packages:
       react:
         optional: true
 
-  '@assistant-ui/react-ai-sdk@1.4.23':
-    resolution: {integrity: sha512-McdPJJMNg3vBvZZRqaqOwLajDNTg/AscXY//3BB9jHgMJcNZxx4/yzdU59M9RABV89GUP8mxmLOXowU2PlyJog==}
+  '@assistant-ui/react-ai-sdk@1.4.25':
+    resolution: {integrity: sha512-WfeGPq0/yEljYnDekO4pjtFTkFFG6bzoUdEZeVeRYUZnvTymcsZBCcvkKb10YrAz/2eH+5w0dnj5GPPld/WKRQ==}
     peerDependencies:
       '@types/react': '*'
       ai: ^7.0.101
@@ -809,8 +793,8 @@ packages:
       '@types/react':
         optional: true
 
-  '@assistant-ui/react@0.15.37':
-    resolution: {integrity: sha512-N2nLqEYYv9+Rfo5CWoQN0mLHeiEZCfX7+bjbEnxLX8VpS+mkNCwnD6iY20upT4CHpDWbXqk80PxwowbW/Cd30w==}
+  '@assistant-ui/react@0.15.38':
+    resolution: {integrity: sha512-al1L1rkafRZLuHSz+ZtHOtDC8kjmTYvWvmp6bulbLGvbEqQLdf4Q7rHAOdU9lkXEYuhPbwyngIncRIbfYP090g==}
     peerDependencies:
       '@types/react': '*'
       '@types/react-dom': '*'
@@ -822,10 +806,10 @@ packages:
       '@types/react-dom':
         optional: true
 
-  '@assistant-ui/store@0.3.24':
-    resolution: {integrity: sha512-m/4r48Enclgh0C5Y6/r19SVfLIrrJqjpxv1bzG0IDOL4PdU1t68w8JJgYnjO1t1oPGQiOLqC/kg2u7myr6htuw==}
+  '@assistant-ui/store@0.3.25':
+    resolution: {integrity: sha512-7iG8fRILIN1Z8tsu61iY1PyTriiH1eKly+SlhBJg58RLs+lqmsTvH99ukuvZaNxNSJp8+QHeVL30PWi2xYJZ1Q==}
     peerDependencies:
-      '@assistant-ui/tap': ^0.9.26
+      '@assistant-ui/tap': ^0.9.27
       '@types/react': '*'
       react: ^18 || ^19
     peerDependenciesMeta:
@@ -834,8 +818,8 @@ packages:
       react:
         optional: true
 
-  '@assistant-ui/tap@0.9.26':
-    resolution: {integrity: sha512-Rbau9i+EfPPNfXZBv0rXqZxbexR572xfKMnRXOrudRLfTYbzT2nfkyDh5NCpEutUV9uAJi1bBRoZqKrSQBpAKQ==}
+  '@assistant-ui/tap@0.9.27':
+    resolution: {integrity: sha512-DG0LAGq7UqO11h5BlYavqndHx3/2YYtV16dEXkzIhMUwGpu5I4ost/vt781K/Zqt1YDa9BC0u0Kl0FhZoTOacQ==}
     peerDependencies:
       '@types/react': '*'
       react: ^18 || ^19
@@ -4470,8 +4454,8 @@ packages:
       react-dom:
         optional: true
 
-  ai@7.0.176:
-    resolution: {integrity: sha512-zIbiX58LQx3NB3+e0vYFcn4fipIqkVG9FHtWj7HVBCjh5f7GfWz5WVDeKmQ+M89RHAw9MU9pzfkFIAYEBeQi0g==}
+  ai@7.0.185:
+    resolution: {integrity: sha512-+35KFsrSboiWoPrq5q9hhiLiI/E11H0u2eLzI+R7SoNiI/Q93VDQMedNmFzvasmtN5ash7zHRU5d30qp1R9hxQ==}
     engines: {node: '>=22'}
     peerDependencies:
       zod: ^3.25.76 || ^4.1.8
@@ -4550,6 +4534,20 @@ packages:
 
   assistant-stream@0.3.58:
     resolution: {integrity: sha512-i3g2FPxq2bC45Ac1J4bDuAJOHga1f7LdkJjw0nl0tEAIjENhZSVI/FjdLI0qxL1XPkMeWDT7IIBtJfnIXw8jZA==}
+    peerDependencies:
+      ai: ^6.0.0 || ^7.0.0
+      ioredis: ^5.10.1 || ^6.0.0
+      redis: ^5.12.1
+    peerDependenciesMeta:
+      ai:
+        optional: true
+      ioredis:
+        optional: true
+      redis:
+        optional: true
+
+  assistant-stream@0.3.59:
+    resolution: {integrity: sha512-VSfGhMRFH8+NPOqtzAHLXL53USRMpJe/VGOdzW9khOY1TK/CyBwb1/iQRLvPzsBTptt4NV2MGCD1Soc7K5O/kg==}
     peerDependencies:
       ai: ^6.0.0 || ^7.0.0
       ioredis: ^5.10.1 || ^6.0.0
@@ -5250,6 +5248,10 @@ packages:
 
   eventsource-parser@3.1.0:
     resolution: {integrity: sha512-kJezFj9YFAMLeORyi7aCLxLbD5/qWMQnoMVlVPyHIll7lgRJCc3JVln9Vgl9nwQi0YkMnhdGTMNn7CkRRAptMg==}
+    engines: {node: '>=18.0.0'}
+
+  eventsource-parser@3.1.1:
+    resolution: {integrity: sha512-EKN1vKAMcZ8MlYMpaNuxN6R9yakzH6uajHcHVTqWJzvu5pWw9DyhbP35HH8MVBQ+dZjAfDxk+A8NiR9KWaXiyQ==}
     engines: {node: '>=18.0.0'}
 
   eventsource@3.0.7:
@@ -7821,74 +7823,54 @@ snapshots:
 
   '@adobe/css-tools@4.5.0': {}
 
-  '@ai-sdk/gateway@4.0.149(zod@4.6.7)':
+  '@ai-sdk/gateway@4.0.158(zod@4.6.7)':
     dependencies:
       '@ai-sdk/provider': 4.0.39
-      '@ai-sdk/provider-utils': 5.0.82(zod@4.6.7)
+      '@ai-sdk/provider-utils': 5.0.86(zod@4.6.7)
       '@vercel/oidc': 3.2.0
       zod: 4.6.7
 
-  '@ai-sdk/mcp@2.0.101(zod@4.6.7)':
+  '@ai-sdk/mcp@2.0.107(zod@4.6.7)':
     dependencies:
       '@ai-sdk/provider': 4.0.39
-      '@ai-sdk/provider-utils': 5.0.82(zod@4.6.7)
+      '@ai-sdk/provider-utils': 5.0.86(zod@4.6.7)
       cross-spawn: 7.0.6
       pkce-challenge: 5.0.1
       zod: 4.6.7
 
-  '@ai-sdk/mcp@2.0.98(zod@4.6.7)':
-    dependencies:
-      '@ai-sdk/provider': 4.0.38
-      '@ai-sdk/provider-utils': 5.0.80(zod@4.6.7)
-      cross-spawn: 7.0.6
-      pkce-challenge: 5.0.1
-      zod: 4.6.7
-
-  '@ai-sdk/provider-utils@5.0.80(zod@4.6.7)':
-    dependencies:
-      '@ai-sdk/provider': 4.0.38
-      '@standard-schema/spec': 1.1.0
-      '@workflow/serde': 4.1.0
-      eventsource-parser: 3.1.0
-      zod: 4.6.7
-
-  '@ai-sdk/provider-utils@5.0.82(zod@4.6.7)':
+  '@ai-sdk/provider-utils@5.0.86(zod@4.6.7)':
     dependencies:
       '@ai-sdk/provider': 4.0.39
       '@standard-schema/spec': 1.1.0
       '@workflow/serde': 4.1.0
-      eventsource-parser: 3.1.0
+      eventsource-parser: 3.1.1
       zod: 4.6.7
-
-  '@ai-sdk/provider@4.0.38':
-    dependencies:
-      json-schema: 0.4.0
 
   '@ai-sdk/provider@4.0.39':
     dependencies:
       json-schema: 0.4.0
 
-  '@ai-sdk/react@4.0.180(react@19.3.1)':
+  '@ai-sdk/react@4.0.190(react@19.3.1)':
     dependencies:
-      '@ai-sdk/mcp': 2.0.101(zod@4.6.7)
+      '@ai-sdk/mcp': 2.0.107(zod@4.6.7)
       '@ai-sdk/provider': 4.0.39
-      '@ai-sdk/provider-utils': 5.0.82(zod@4.6.7)
-      ai: 7.0.176(zod@4.6.7)
+      '@ai-sdk/provider-utils': 5.0.86(zod@4.6.7)
+      ai: 7.0.185(zod@4.6.7)
       react: 19.3.1
       swr: 2.5.0(react@19.3.1)
       throttleit: 2.1.0
 
-  '@assistant-ui/ai-sdk@0.0.18(@types/react@19.3.0)(ai@7.0.176(zod@4.6.7))(react@19.3.1)':
+  '@assistant-ui/ai-sdk@0.0.20(@types/react@19.3.0)(ai@7.0.185(zod@4.6.7))(react@19.3.1)':
     dependencies:
-      '@ai-sdk/mcp': 2.0.98(zod@4.6.7)
-      '@ai-sdk/react': 4.0.180(react@19.3.1)
-      '@assistant-ui/core': 0.3.37(@assistant-ui/store@0.3.24(@assistant-ui/tap@0.9.26(@types/react@19.3.0)(react@19.3.1))(@types/react@19.3.0)(react@19.3.1))(@assistant-ui/tap@0.9.26(@types/react@19.3.0)(react@19.3.1))(@types/react@19.3.0)(react@19.3.1)
-      '@assistant-ui/store': 0.3.24(@assistant-ui/tap@0.9.26(@types/react@19.3.0)(react@19.3.1))(@types/react@19.3.0)(react@19.3.1)
-      '@assistant-ui/tap': 0.9.26(@types/react@19.3.0)(react@19.3.1)
+      '@ai-sdk/mcp': 2.0.107(zod@4.6.7)
+      '@ai-sdk/react': 4.0.190(react@19.3.1)
+      '@assistant-ui/core': 0.3.38(@assistant-ui/store@0.3.25(@assistant-ui/tap@0.9.27(@types/react@19.3.0)(react@19.3.1))(@types/react@19.3.0)(react@19.3.1))(@assistant-ui/tap@0.9.27(@types/react@19.3.0)(react@19.3.1))(@types/react@19.3.0)(react@19.3.1)
+      '@assistant-ui/store': 0.3.25(@assistant-ui/tap@0.9.27(@types/react@19.3.0)(react@19.3.1))(@types/react@19.3.0)(react@19.3.1)
+      '@assistant-ui/tap': 0.9.27(@types/react@19.3.0)(react@19.3.1)
       '@types/react': 19.3.0
-      ai: 7.0.176(zod@4.6.7)
-      assistant-cloud: 0.2.13(ai@7.0.176(zod@4.6.7))
-      assistant-stream: 0.3.58(ai@7.0.176(zod@4.6.7))
+      ai: 7.0.185(zod@4.6.7)
+      assistant-cloud: 0.2.13(ai@7.0.185(zod@4.6.7))
+      assistant-stream: 0.3.59(ai@7.0.185(zod@4.6.7))
       react: 19.3.1
     transitivePeerDependencies:
       - '@opentelemetry/api'
@@ -7897,13 +7879,13 @@ snapshots:
       - ioredis
       - redis
 
-  '@assistant-ui/core@0.3.37(@assistant-ui/store@0.3.24(@assistant-ui/tap@0.9.26(@types/react@19.3.0)(react@19.3.1))(@types/react@19.3.0)(react@19.3.1))(@assistant-ui/tap@0.9.26(@types/react@19.3.0)(react@19.3.1))(@types/react@19.3.0)(react@19.3.1)':
+  '@assistant-ui/core@0.3.38(@assistant-ui/store@0.3.25(@assistant-ui/tap@0.9.27(@types/react@19.3.0)(react@19.3.1))(@types/react@19.3.0)(react@19.3.1))(@assistant-ui/tap@0.9.27(@types/react@19.3.0)(react@19.3.1))(@types/react@19.3.0)(react@19.3.1)':
     dependencies:
-      '@assistant-ui/store': 0.3.24(@assistant-ui/tap@0.9.26(@types/react@19.3.0)(react@19.3.1))(@types/react@19.3.0)(react@19.3.1)
-      '@assistant-ui/tap': 0.9.26(@types/react@19.3.0)(react@19.3.1)
+      '@assistant-ui/store': 0.3.25(@assistant-ui/tap@0.9.27(@types/react@19.3.0)(react@19.3.1))(@types/react@19.3.0)(react@19.3.1)
+      '@assistant-ui/tap': 0.9.27(@types/react@19.3.0)(react@19.3.1)
       '@types/react': 19.3.0
-      assistant-cloud: 0.2.13(ai@7.0.176(zod@4.6.7))
-      assistant-stream: 0.3.58(ai@7.0.176(zod@4.6.7))
+      assistant-cloud: 0.2.13(ai@7.0.185(zod@4.6.7))
+      assistant-stream: 0.3.59(ai@7.0.185(zod@4.6.7))
       nanoid: 6.0.2
       react: 19.3.1
     transitivePeerDependencies:
@@ -7913,11 +7895,11 @@ snapshots:
       - ioredis
       - redis
 
-  '@assistant-ui/react-ai-sdk@1.4.23(@types/react@19.3.0)(ai@7.0.176(zod@4.6.7))(react@19.3.1)':
+  '@assistant-ui/react-ai-sdk@1.4.25(@types/react@19.3.0)(ai@7.0.185(zod@4.6.7))(react@19.3.1)':
     dependencies:
-      '@assistant-ui/ai-sdk': 0.0.18(@types/react@19.3.0)(ai@7.0.176(zod@4.6.7))(react@19.3.1)
+      '@assistant-ui/ai-sdk': 0.0.20(@types/react@19.3.0)(ai@7.0.185(zod@4.6.7))(react@19.3.1)
       '@types/react': 19.3.0
-      ai: 7.0.176(zod@4.6.7)
+      ai: 7.0.185(zod@4.6.7)
       react: 19.3.1
     transitivePeerDependencies:
       - '@opentelemetry/api'
@@ -7926,9 +7908,9 @@ snapshots:
       - ioredis
       - redis
 
-  '@assistant-ui/react-markdown@0.14.26(@assistant-ui/react@0.15.37(@types/react@19.3.0)(@types/react-dom@19.3.0(@types/react@19.3.0))(react@19.3.1)(react-dom@19.3.1(react@19.3.1)))(@types/react@19.3.0)(react@19.3.1)':
+  '@assistant-ui/react-markdown@0.14.26(@assistant-ui/react@0.15.38(@types/react@19.3.0)(@types/react-dom@19.3.0(@types/react@19.3.0))(react@19.3.1)(react-dom@19.3.1(react@19.3.1)))(@types/react@19.3.0)(react@19.3.1)':
     dependencies:
-      '@assistant-ui/react': 0.15.37(@types/react@19.3.0)(@types/react-dom@19.3.0(@types/react@19.3.0))(react@19.3.1)(react-dom@19.3.1(react@19.3.1))
+      '@assistant-ui/react': 0.15.38(@types/react@19.3.0)(@types/react-dom@19.3.0(@types/react@19.3.0))(react@19.3.1)(react-dom@19.3.1(react@19.3.1))
       '@radix-ui/react-primitive': 2.2.0(@types/react@19.3.0)(@types/react-dom@19.3.0(@types/react@19.3.0))(react@19.3.1)(react-dom@19.3.1(react@19.3.1))
       '@types/hast': 3.0.5
       '@types/react': 19.3.0
@@ -7939,15 +7921,15 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@assistant-ui/react@0.15.37(@types/react@19.3.0)(@types/react-dom@19.3.0(@types/react@19.3.0))(react@19.3.1)(react-dom@19.3.1(react@19.3.1))':
+  '@assistant-ui/react@0.15.38(@types/react@19.3.0)(@types/react-dom@19.3.0(@types/react@19.3.0))(react@19.3.1)(react-dom@19.3.1(react@19.3.1))':
     dependencies:
-      '@assistant-ui/core': 0.3.37(@assistant-ui/store@0.3.24(@assistant-ui/tap@0.9.26(@types/react@19.3.0)(react@19.3.1))(@types/react@19.3.0)(react@19.3.1))(@assistant-ui/tap@0.9.26(@types/react@19.3.0)(react@19.3.1))(@types/react@19.3.0)(react@19.3.1)
-      '@assistant-ui/store': 0.3.24(@assistant-ui/tap@0.9.26(@types/react@19.3.0)(react@19.3.1))(@types/react@19.3.0)(react@19.3.1)
-      '@assistant-ui/tap': 0.9.26(@types/react@19.3.0)(react@19.3.1)
+      '@assistant-ui/core': 0.3.38(@assistant-ui/store@0.3.25(@assistant-ui/tap@0.9.27(@types/react@19.3.0)(react@19.3.1))(@types/react@19.3.0)(react@19.3.1))(@assistant-ui/tap@0.9.27(@types/react@19.3.0)(react@19.3.1))(@types/react@19.3.0)(react@19.3.1)
+      '@assistant-ui/store': 0.3.25(@assistant-ui/tap@0.9.27(@types/react@19.3.0)(react@19.3.1))(@types/react@19.3.0)(react@19.3.1)
+      '@assistant-ui/tap': 0.9.27(@types/react@19.3.0)(react@19.3.1)
       '@types/react': 19.3.0
       '@types/react-dom': 19.3.0(@types/react@19.3.0)
-      assistant-cloud: 0.2.13(ai@7.0.176(zod@4.6.7))
-      assistant-stream: 0.3.58(ai@7.0.176(zod@4.6.7))
+      assistant-cloud: 0.2.13(ai@7.0.185(zod@4.6.7))
+      assistant-stream: 0.3.59(ai@7.0.185(zod@4.6.7))
       radix-ui: 1.8.1(@types/react@19.3.0)(@types/react-dom@19.3.0(@types/react@19.3.0))(react@19.3.1)(react-dom@19.3.1(react@19.3.1))
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
@@ -7964,13 +7946,13 @@ snapshots:
       - redis
       - use-sync-external-store
 
-  '@assistant-ui/store@0.3.24(@assistant-ui/tap@0.9.26(@types/react@19.3.0)(react@19.3.1))(@types/react@19.3.0)(react@19.3.1)':
+  '@assistant-ui/store@0.3.25(@assistant-ui/tap@0.9.27(@types/react@19.3.0)(react@19.3.1))(@types/react@19.3.0)(react@19.3.1)':
     dependencies:
-      '@assistant-ui/tap': 0.9.26(@types/react@19.3.0)(react@19.3.1)
+      '@assistant-ui/tap': 0.9.27(@types/react@19.3.0)(react@19.3.1)
       '@types/react': 19.3.0
       react: 19.3.1
 
-  '@assistant-ui/tap@0.9.26(@types/react@19.3.0)(react@19.3.1)':
+  '@assistant-ui/tap@0.9.27(@types/react@19.3.0)(react@19.3.1)':
     dependencies:
       '@types/react': 19.3.0
       react: 19.3.1
@@ -8746,9 +8728,9 @@ snapshots:
 
   '@open-draft/until@2.1.0': {}
 
-  '@openrouter/ai-sdk-provider@3.1.0(ai@7.0.176(zod@4.6.7))(zod@4.6.7)':
+  '@openrouter/ai-sdk-provider@3.1.0(ai@7.0.185(zod@4.6.7))(zod@4.6.7)':
     dependencies:
-      ai: 7.0.176(zod@4.6.7)
+      ai: 7.0.185(zod@4.6.7)
       zod: 4.6.7
 
   '@oxc-parser/binding-android-arm-eabi@0.127.0':
@@ -11378,11 +11360,11 @@ snapshots:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  ai@7.0.176(zod@4.6.7):
+  ai@7.0.185(zod@4.6.7):
     dependencies:
-      '@ai-sdk/gateway': 4.0.149(zod@4.6.7)
+      '@ai-sdk/gateway': 4.0.158(zod@4.6.7)
       '@ai-sdk/provider': 4.0.39
-      '@ai-sdk/provider-utils': 5.0.82(zod@4.6.7)
+      '@ai-sdk/provider-utils': 5.0.86(zod@4.6.7)
       zod: 4.6.7
 
   ajv-formats@2.1.1:
@@ -11442,19 +11424,27 @@ snapshots:
 
   assertion-error@2.0.1: {}
 
-  assistant-cloud@0.2.13(ai@7.0.176(zod@4.6.7)):
+  assistant-cloud@0.2.13(ai@7.0.185(zod@4.6.7)):
     dependencies:
-      ai: 7.0.176(zod@4.6.7)
-      assistant-stream: 0.3.58(ai@7.0.176(zod@4.6.7))
+      ai: 7.0.185(zod@4.6.7)
+      assistant-stream: 0.3.58(ai@7.0.185(zod@4.6.7))
     transitivePeerDependencies:
       - ioredis
       - redis
 
-  assistant-stream@0.3.58(ai@7.0.176(zod@4.6.7)):
+  assistant-stream@0.3.58(ai@7.0.185(zod@4.6.7)):
     dependencies:
       '@standard-schema/spec': 1.1.0
       '@types/json-schema': 7.0.15
-      ai: 7.0.176(zod@4.6.7)
+      ai: 7.0.185(zod@4.6.7)
+      nanoid: 6.0.2
+      secure-json-parse: 4.1.1
+
+  assistant-stream@0.3.59(ai@7.0.185(zod@4.6.7)):
+    dependencies:
+      '@standard-schema/spec': 1.1.0
+      '@types/json-schema': 7.0.15
+      ai: 7.0.185(zod@4.6.7)
       nanoid: 6.0.2
       secure-json-parse: 4.1.1
 
@@ -12075,6 +12065,8 @@ snapshots:
   events@3.3.0: {}
 
   eventsource-parser@3.1.0: {}
+
+  eventsource-parser@3.1.1: {}
 
   eventsource@3.0.7:
     dependencies:
