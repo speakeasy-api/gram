@@ -423,21 +423,21 @@ var _ = Service("hooks", func() {
 	})
 
 	Method("ingest", func() {
-		Description("Feature-first unified endpoint for hook events from supported coding assistants.")
+		Description("Feature-first unified endpoint for hook events from supported coding assistants. Callers must send either a `Gram-Key` API key or a device-agent `Bearer` token in `Authorization`. A request with neither gets 401 before its payload is read. `Gram-Project` is required with a device-agent token, and with an API key unless the organization has exactly one project.")
 
 		// A headless device sends a device-agent token in Authorization in place
 		// of Gram-Key; it is then required to name its Gram-Project.
 		//
-		// Gram-Key + Gram-Project are OPTIONAL: hook senders must stay
-		// non-blocking for machines that never signed in. A request with no
-		// key is acknowledged without processing (fail open); a request that
-		// presents a key gets it validated and receives a 401 on rejection so
-		// the sender's credential-recovery path can react.
+		// Credentials are checked in the handler rather than through Security()
+		// so that AHP, which authenticates before calling ingest, can reuse it.
+		// A request with a missing or rejected credential gets the same 401
+		// before its payload is inspected. Senders never call without one: the
+		// relay skips the request on a machine that never signed in.
 		Payload(func() {
 			Extend(IngestHookPayload)
-			Attribute("apikey_token", String, "Optional API key for plugin-driven attribution.")
-			Attribute("project_slug_input", String, "Optional project slug for plugin-driven attribution.")
-			Attribute("device_agent_token", String, "Optional `Bearer` device-agent token a headless device presents in place of an API key.")
+			Attribute("apikey_token", String, "API key. Required unless a device-agent token is sent.")
+			Attribute("project_slug_input", String, "Project slug. Required with a device-agent token, and with an API key unless the organization has exactly one project.")
+			Attribute("device_agent_token", String, "`Bearer` device-agent token a headless device presents in place of an API key. Requires `Gram-Project`.")
 			Attribute("replayed", Boolean, "Set when the event is redelivered from a device's offline spool after control-plane downtime, under its original Idempotency-Key and occurred_at.")
 		})
 

@@ -52,7 +52,7 @@ func TestIngest_OrgSettingsEffectsCarryFailOpenDisabled(t *testing.T) {
 }
 
 // TestIngest_KeylessCarriesNoOrgSettings: without credentials there is no org
-// to resolve the setting for, so the acknowledgment carries no effects.
+// to resolve the setting for, so the request is refused with no result.
 func TestIngest_KeylessCarriesNoOrgSettings(t *testing.T) {
 	t.Parallel()
 
@@ -60,10 +60,8 @@ func TestIngest_KeylessCarriesNoOrgSettings(t *testing.T) {
 	ti.service.productFeatures = staticFeatures{failOpen: true}
 
 	result, err := ti.service.Ingest(t.Context(), canonicalIngestPayload("claude", "session.started", "org-settings-keyless"))
-	require.NoError(t, err)
-	require.NotNil(t, result)
-	require.Equal(t, "allow", result.Decision)
-	require.Nil(t, result.Effects)
+	require.Error(t, err)
+	require.Nil(t, result)
 }
 
 func TestWithOrgSettings_MergesSkillCaptureEffects(t *testing.T) {

@@ -20780,7 +20780,7 @@ func hooksUsage() {
 	fmt.Fprintln(os.Stderr, "COMMAND:")
 	fmt.Fprintln(os.Stderr, `    claude: Deprecated. Always answers HTTP 200 with an empty result. The request is not read, authenticated, recorded, or checked against policies. Send hook events to `+"`"+`hooks.ingest`+"`"+` instead.`)
 	fmt.Fprintln(os.Stderr, `    cursor: Endpoint for Cursor hook events. Handles beforeSubmitPrompt, stop, afterAgentResponse, afterAgentThought, preToolUse, postToolUse, postToolUseFailure, beforeMCPExecution, and afterMCPExecution.`)
-	fmt.Fprintln(os.Stderr, `    ingest: Feature-first unified endpoint for hook events from supported coding assistants.`)
+	fmt.Fprintln(os.Stderr, `    ingest: Feature-first unified endpoint for hook events from supported coding assistants. Callers must send either a `+"`"+`Gram-Key`+"`"+` API key or a device-agent `+"`"+`Bearer`+"`"+` token in `+"`"+`Authorization`+"`"+`. A request with neither gets 401 before its payload is read. `+"`"+`Gram-Project`+"`"+` is required with a device-agent token, and with an API key unless the organization has exactly one project.`)
 	fmt.Fprintln(os.Stderr, `    upload-skill-content: Uploads skill manifest content requested by the unified hook ingest endpoint.`)
 	fmt.Fprintln(os.Stderr, `    skill-feedback: Records agent-volunteered feedback about a distributed skill.`)
 	fmt.Fprintln(os.Stderr, `    logs: Endpoint to receive OTEL logs data from Claude Code. Requires API key authentication, or a device-agent token from a headless device enrolled as a workload.`)
@@ -20859,7 +20859,7 @@ func hooksIngestUsage() {
 
 	// Description
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `Feature-first unified endpoint for hook events from supported coding assistants.`)
+	fmt.Fprintln(os.Stderr, `Feature-first unified endpoint for hook events from supported coding assistants. Callers must send either a `+"`"+`Gram-Key`+"`"+` API key or a device-agent `+"`"+`Bearer`+"`"+` token in `+"`"+`Authorization`+"`"+`. A request with neither gets 401 before its payload is read. `+"`"+`Gram-Project`+"`"+` is required with a device-agent token, and with an API key unless the organization has exactly one project.`)
 
 	// Flags list
 	fmt.Fprintln(os.Stderr, `    -body JSON: `)

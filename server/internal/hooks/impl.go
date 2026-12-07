@@ -464,7 +464,7 @@ func Attach(mux goahttp.Muxer, service *Service) {
 	server.Logs = deviceagenttoken.BearerChallenge(server.Logs)
 	server.Metrics = deviceagenttoken.BearerChallenge(server.Metrics)
 	server.Claude = http.HandlerFunc(claudeDeprecatedHandler)
-	server.Ingest = deviceagenttoken.BearerChallenge(server.Ingest)
+	server.Ingest = deviceagenttoken.BearerChallenge(service.requireIngestCredential(server.Ingest))
 	srv.Mount(mux, server)
 	AttachServerNames(mux, service)
 }

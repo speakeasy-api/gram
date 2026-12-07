@@ -12,11 +12,11 @@ import {
 
 export type IngestHookEventRequest = {
   /**
-   * Optional API key for plugin-driven attribution.
+   * API key. Required unless a device-agent token is sent.
    */
   gramKey?: string | undefined;
   /**
-   * Optional project slug for plugin-driven attribution.
+   * Project slug. Required with a device-agent token, and with an API key unless the organization has exactly one project.
    */
   gramProject?: string | undefined;
   /**

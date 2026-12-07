@@ -31,6 +31,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/hooks/repo"
 	"github.com/speakeasy-api/gram/server/internal/message"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
+	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/risk"
 	"github.com/speakeasy-api/gram/server/internal/risk/chrepo"
 	riskRepo "github.com/speakeasy-api/gram/server/internal/risk/repo"
@@ -193,11 +194,9 @@ func TestIngest_RequiresCurrentSchemaVersion(t *testing.T) {
 	require.Contains(t, err.Error(), "unsupported hook schema_version")
 }
 
-// A keyless request on the optional-auth ingest endpoint is acknowledged
-// without processing: hook senders must stay non-blocking for machines that
-// never signed in, and without credentials there is no org to attribute the
-// event to. Even a shadow-MCP-shaped tool request comes back "allow".
-func TestIngest_NoCredentialsFailsOpen(t *testing.T) {
+// A keyless request gets the same 401 as a rejected key, and before its
+// payload is validated, so anonymous callers learn nothing from the response.
+func TestIngest_NoCredentialsUnauthorized(t *testing.T) {
 	t.Parallel()
 
 	_, ti := newTestHooksService(t)
@@ -218,9 +217,17 @@ func TestIngest_NoCredentialsFailsOpen(t *testing.T) {
 	}
 
 	result, err := ti.service.Ingest(t.Context(), payload)
-	require.NoError(t, err)
-	require.NotNil(t, result)
-	require.Equal(t, "allow", result.Decision)
+	require.Nil(t, result)
+	var oopsErr *oops.ShareableError
+	require.ErrorAs(t, err, &oopsErr)
+	require.Equal(t, oops.CodeUnauthorized, oopsErr.Code)
+
+	invalid := canonicalIngestPayload("claude", "tool.requested", "keyless-session")
+	invalid.SchemaVersion = "hook.ingest.v0"
+	result, err = ti.service.Ingest(t.Context(), invalid)
+	require.Nil(t, result)
+	require.ErrorAs(t, err, &oopsErr)
+	require.Equal(t, oops.CodeUnauthorized, oopsErr.Code, "auth is checked before the payload is validated")
 }
 
 // A request that presents an API key must have it validated: a rejected key
@@ -3010,4 +3017,15 @@ func TestCanonicalTelemetryRows_AttributesOpenClawMCPResultToServer(t *testing.T
 	require.Equal(t, "speakeasy", rows[0].attrs[attr.ToolCallSourceKey])
 	require.Equal(t, "speakeasy__execute_tool", rows[0].toolName)
 	require.Equal(t, "speakeasy__execute_tool", rows[0].attrs[attr.ToolNameKey])
+}
+
+func TestIngest_NilPayloadIsInvalid(t *testing.T) {
+	t.Parallel()
+	_, ti := newTestHooksService(t)
+
+	result, err := ti.service.Ingest(t.Context(), nil)
+	require.Nil(t, result)
+	var invalid *oops.ShareableError
+	require.ErrorAs(t, err, &invalid)
+	require.Equal(t, oops.CodeInvalid, invalid.Code)
 }

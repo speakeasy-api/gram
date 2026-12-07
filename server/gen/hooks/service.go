@@ -25,7 +25,10 @@ type Service interface {
 	// postToolUseFailure, beforeMCPExecution, and afterMCPExecution.
 	Cursor(context.Context, *CursorPayload) (res *CursorHookResult, err error)
 	// Feature-first unified endpoint for hook events from supported coding
-	// assistants.
+	// assistants. Callers must send either a `Gram-Key` API key or a device-agent
+	// `Bearer` token in `Authorization`. A request with neither gets 401 before
+	// its payload is read. `Gram-Project` is required with a device-agent token,
+	// and with an API key unless the organization has exactly one project.
 	Ingest(context.Context, *IngestPayload) (res *IngestHookResult, err error)
 	// Uploads skill manifest content requested by the unified hook ingest endpoint.
 	UploadSkillContent(context.Context, *UploadSkillContentPayload) (err error)
@@ -564,12 +567,13 @@ type IngestHookResult struct {
 
 // IngestPayload is the payload type of the hooks service ingest method.
 type IngestPayload struct {
-	// Optional API key for plugin-driven attribution.
+	// API key. Required unless a device-agent token is sent.
 	ApikeyToken *string
-	// Optional project slug for plugin-driven attribution.
+	// Project slug. Required with a device-agent token, and with an API key unless
+	// the organization has exactly one project.
 	ProjectSlugInput *string
-	// Optional `Bearer` device-agent token a headless device presents in place of
-	// an API key.
+	// `Bearer` device-agent token a headless device presents in place of an API
+	// key. Requires `Gram-Project`.
 	DeviceAgentToken *string
 	// Set when the event is redelivered from a device's offline spool after
 	// control-plane downtime, under its original Idempotency-Key and occurred_at.

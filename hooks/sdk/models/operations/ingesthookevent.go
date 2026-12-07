@@ -9,9 +9,9 @@ import (
 )
 
 type IngestHookEventRequest struct {
-	// Optional API key for plugin-driven attribution.
+	// API key. Required unless a device-agent token is sent.
 	GramKey *string `header:"style=simple,explode=false,name=Gram-Key"`
-	// Optional project slug for plugin-driven attribution.
+	// Project slug. Required with a device-agent token, and with an API key unless the organization has exactly one project.
 	GramProject *string `header:"style=simple,explode=false,name=Gram-Project"`
 	// Optional per-invocation token reused across retries so the server stores a redelivered event exactly once.
 	IdempotencyKey *string `header:"style=simple,explode=false,name=Idempotency-Key"`

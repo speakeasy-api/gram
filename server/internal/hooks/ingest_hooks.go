@@ -8,13 +8,19 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+	goahttp "goa.design/goa/v3/http"
+	goa "goa.design/goa/v3/pkg"
 
 	gen "github.com/speakeasy-api/gram/server/gen/hooks"
+	srv "github.com/speakeasy-api/gram/server/gen/http/hooks/server"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/chat"
 	chatRepo "github.com/speakeasy-api/gram/server/internal/chat/repo"
@@ -203,8 +209,128 @@ func (s *Service) Ingest(ctx context.Context, payload *gen.IngestPayload) (res *
 	return s.withVersionStatus(ctx, detailed.Result), nil
 }
 
+// ingestPreAuthenticatedKey marks a request that requireIngestCredential
+// already authenticated; the value is the time that authentication took.
+type ingestPreAuthenticatedKey struct{}
+
+func ingestPreAuthElapsed(ctx context.Context) (time.Duration, bool) {
+	elapsed, ok := ctx.Value(ingestPreAuthenticatedKey{}).(time.Duration)
+	return elapsed, ok
+}
+
+// hasBearerCredential uses the same rule as deviceagenttoken.BearerChallenge:
+// any non-empty Bearer value counts as a presented credential.
+func hasBearerCredential(authorization string) bool {
+	scheme, token, ok := strings.Cut(strings.TrimSpace(authorization), " ")
+	return ok && strings.EqualFold(scheme, "Bearer") && strings.TrimSpace(token) != ""
+}
+
+// authenticateIngest resolves the ingest caller's project from a device-agent
+// token or an API key. A context that already carries a project (AHP
+// authenticates before calling ingest) is accepted as is. A missing credential
+// gets the same 401 as a rejected one.
+func (s *Service) authenticateIngest(ctx context.Context, authorization, apikeyToken, projectSlug *string) (context.Context, error) {
+	project := strings.TrimSpace(conv.PtrValOr(projectSlug, ""))
+	if token := pluginDeviceAgentToken(authorization); token != "" {
+		authedCtx, err := s.authorizeWorkloadPluginRequest(ctx, token, project)
+		if err != nil {
+			return ctx, workloadHookAuthError(err)
+		}
+		return authedCtx, nil
+	}
+	if apikey := strings.TrimSpace(conv.PtrValOr(apikeyToken, "")); apikey != "" {
+		authedCtx, err := s.authorizePluginRequest(ctx, apikey, project)
+		if err != nil {
+			if errors.Is(err, errAgentHooksDenied) {
+				return ctx, oops.E(oops.CodeForbidden, err, "forbidden")
+			}
+			return ctx, oops.E(oops.CodeUnauthorized, err, "unauthorized")
+		}
+		return authedCtx, nil
+	}
+	if authCtx, ok := contextvalues.GetAuthContext(ctx); ok && authCtx != nil && authCtx.ProjectID != nil {
+		return ctx, nil
+	}
+	s.logger.InfoContext(ctx, "unauthenticated hook refused",
+		attr.SlogEvent("hooks_ingest_unauthenticated"),
+	)
+	return ctx, oops.E(oops.CodeUnauthorized, errors.New("no hook credential"), "unauthorized")
+}
+
+// recordIngestAuthError matches middleware.TraceMethods, recording the private
+// reason so a key-store failure is distinguishable from a rejected key.
+// authenticateIngest can wrap an error a boundary helper already recorded (or
+// deliberately suppressed), so any handled error in the chain wins.
+func recordIngestAuthError(span trace.Span, err error) {
+	for e := err; e != nil; {
+		se, ok := errors.AsType[*oops.ShareableError](e)
+		if !ok {
+			break
+		}
+		if se.SpanHandled() {
+			return
+		}
+		e = se.Unwrap()
+	}
+	if se, ok := errors.AsType[*oops.ShareableError](err); ok {
+		span.SetStatus(codes.Error, se.String())
+		span.RecordError(se)
+		return
+	}
+	span.SetStatus(codes.Error, err.Error())
+	span.RecordError(err)
+}
+
+// requireIngestCredential authenticates a hooks.ingest request from its
+// headers before the body is decoded, so an anonymous caller gets a 401
+// whatever the body holds.
+func (s *Service) requireIngestCredential(next http.Handler) http.Handler {
+	encodeError := srv.EncodeIngestError(goahttp.ResponseEncoder, hooksErrorFormatter)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		header := func(name string) *string {
+			v := r.Header.Get(name)
+			return &v
+		}
+		// The shared authorizer's read-only gate keys on the Goa service and
+		// method, which Goa only sets after this wrapper runs.
+		ctx := context.WithValue(r.Context(), goa.ServiceKey, "hooks")
+		ctx = context.WithValue(ctx, goa.MethodKey, "ingest")
+		// The hooks.ingest endpoint span starts only after decoding, so the
+		// early check gets its own span for both accepted and refused calls.
+		ctx, span := s.tracer.Start(ctx, "hooks.ingest.authenticate")
+		ctx, err := s.authenticateIngest(ctx, header("Authorization"), header("Gram-Key"), header("Gram-Project"))
+		if err != nil {
+			recordIngestAuthError(span, err)
+		}
+		span.End()
+		// Keep the endpoint span a sibling of the finished auth span.
+		ctx = trace.ContextWithSpan(ctx, trace.SpanFromContext(r.Context()))
+		if err != nil {
+			outcome := hookMetricOutcomeUnauthorized
+			if strings.TrimSpace(r.Header.Get("Gram-Key")) == "" && !hasBearerCredential(r.Header.Get("Authorization")) {
+				outcome = hookMetricOutcomeUnauthenticated
+			}
+			s.metrics.RecordHookEventDuration(ctx, "", "", outcome, hookMetricDecisionNone, "", false, time.Since(start))
+			var se *oops.ShareableError
+			if errors.As(err, &se) {
+				err = se.AsGoa(ctx)
+			}
+			if encodeErr := encodeError(ctx, w, err); encodeErr != nil {
+				s.logger.ErrorContext(ctx, "failed to encode ingest auth error", attr.SlogError(encodeErr))
+			}
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, ingestPreAuthenticatedKey{}, time.Since(start))))
+	})
+}
+
 func (s *Service) ingest(ctx context.Context, payload *gen.IngestPayload) (res *AuthenticatedIngestResult, err error) {
 	start := time.Now()
+	authElapsed, preAuthenticated := ingestPreAuthElapsed(ctx)
+	if preAuthenticated {
+		start = start.Add(-authElapsed)
+	}
 	source := ""
 	eventType := ""
 	orgSlug := ""
@@ -222,42 +348,23 @@ func (s *Service) ingest(ctx context.Context, payload *gen.IngestPayload) (res *
 		s.metrics.RecordHookEventDuration(ctx, source, eventType, outcome, decision, orgSlug, riskScanned.Load(), time.Since(start))
 	}()
 
+	if payload == nil {
+		return nil, oops.E(oops.CodeInvalid, nil, "source and event are required")
+	}
+	if !preAuthenticated {
+		authedCtx, err := s.authenticateIngest(ctx, payload.DeviceAgentToken, payload.ApikeyToken, payload.ProjectSlugInput)
+		if err != nil {
+			outcome = hookMetricOutcomeUnauthorized
+			return nil, err
+		}
+		ctx = authedCtx
+	}
+	authCtx, _ := contextvalues.GetAuthContext(ctx)
 	if err := validateCanonicalIngestPayload(payload); err != nil {
 		return nil, err
 	}
 	source = strings.TrimSpace(payload.Source.Adapter)
 	eventType = strings.TrimSpace(payload.Event.Type)
-	if token := pluginDeviceAgentToken(payload.DeviceAgentToken); token != "" {
-		authedCtx, err := s.authorizeWorkloadPluginRequest(ctx, token, strings.TrimSpace(conv.PtrValOr(payload.ProjectSlugInput, "")))
-		if err != nil {
-			outcome = hookMetricOutcomeUnauthorized
-			return nil, workloadHookAuthError(err)
-		}
-		ctx = authedCtx
-	} else if apikey := strings.TrimSpace(conv.PtrValOr(payload.ApikeyToken, "")); apikey != "" {
-		authedCtx, err := s.authorizePluginRequest(ctx, apikey, strings.TrimSpace(conv.PtrValOr(payload.ProjectSlugInput, "")))
-		if err != nil {
-			outcome = hookMetricOutcomeUnauthorized
-			if errors.Is(err, errAgentHooksDenied) {
-				return nil, oops.E(oops.CodeForbidden, err, "forbidden")
-			}
-			return nil, oops.E(oops.CodeUnauthorized, err, "unauthorized")
-		}
-		ctx = authedCtx
-	}
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	if !ok || authCtx == nil || authCtx.ProjectID == nil {
-		outcome = hookMetricOutcomeUnauthenticated
-		s.logger.InfoContext(ctx, "unauthenticated hook acknowledged without processing",
-			attr.SlogEvent("hooks_ingest_unauthenticated"),
-			attr.SlogHookSource(source),
-			attr.SlogHookEvent(eventType),
-		)
-		return &AuthenticatedIngestResult{
-			Result: canonicalAllowResult(),
-			Actor:  ResolvedActor{UserID: "", Email: ""},
-		}, nil
-	}
 	orgSlug = authCtx.OrganizationSlug
 	if isInstallCheck(payload) {
 		// The install script's self-test has already proved what it checks:

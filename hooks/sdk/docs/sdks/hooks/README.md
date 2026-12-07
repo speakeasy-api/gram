@@ -12,7 +12,7 @@ Receives hook events from coding assistants for tool usage observability.
 
 ## Ingest
 
-Feature-first unified endpoint for hook events from supported coding assistants.
+Feature-first unified endpoint for hook events from supported coding assistants. Callers must send either a `Gram-Key` API key or a device-agent `Bearer` token in `Authorization`. A request with neither gets 401 before its payload is read. `Gram-Project` is required with a device-agent token, and with an API key unless the organization has exactly one project.
 
 ### Example Usage
 
