@@ -1,0 +1,1049 @@
+about.openapi | public | none
+access.applyDirectoryRoleSetup | key(producer), session | RequireOrgAdminMutation, RequireUserOrganizationScopeWithDBTX, org:admin
+access.createRole | key(producer), session | RequireOrgAdminMutation
+access.createTemporaryGrant | session | org:admin
+access.decideAccessRequest | session | assistant:read, mcp:read, org:admin, project:read, skill:read
+access.deleteDirectoryRoleMapping | key(producer), session | RequireOrgAdminMutation, RequireUserOrganizationScopeWithDBTX, org:admin
+access.deleteRole | key(producer), session | RequireOrgAdminMutation
+access.explainResourceAccess | session | mcp:connect, mcp:read, org:admin, org:read
+access.findShadowMCPInventoryServers | session | org:admin, org:demo_admin_read
+access.getDirectoryReviewSettings | key(producer), session | org:admin
+access.getRole | key(consumer), session | org:read
+access.getShadowMCPInventoryServer | session | org:admin, org:demo_admin_read
+access.listAIDetectionUsers | session | RequireUserOrganizationScopeWithDBTX, org:admin, org:demo_admin_read
+access.listAIDetections | session | RequireUserOrganizationScopeWithDBTX, org:admin, org:demo_admin_read
+access.listAccessRequests | session | assistant:read, mcp:read, org:admin, project:read, skill:read
+access.listAgentPolicyScopes | session | none
+access.listAudienceOptions | key(consumer), session | org:read
+access.listChallengeBuckets | key(consumer), session | org:read
+access.listChallenges | key(consumer), session | org:read
+access.listDirectoryPeople | session | org:admin
+access.listDirectoryReviewItems | key(producer), session | org:admin
+access.listDirectoryRoleMappings | key(producer), session | org:admin
+access.listEmployeeAIDetections | session+project | project:read (project slug), project:read
+access.listGrants | key(consumer), session | none
+access.listIdentityAccess | session | org:read
+access.listMembers | key(consumer), session | org:read, project:read
+access.listResourceAudience | key(consumer), session | mcp:read, org:admin, org:read
+access.listRoles | key(consumer), session | org:read, project:read
+access.listScopes | key(consumer), session | org:read
+access.listShadowMCPInventory | session | org:admin, org:demo_admin_read
+access.listShadowMCPInventoryServersForUser | session | org:admin, org:demo_admin_read
+access.listShadowMCPInventoryUsers | session | org:admin, org:demo_admin_read
+access.listTemporaryGrants | session | org:admin
+access.previewDirectoryRoleSetup | key(producer), session | org:admin
+access.renewTemporaryGrant | session | org:admin
+access.requestAccess | key(consumer), session | assistant:read, mcp:read, project:read, skill:read
+access.resolveChallenge | key(producer), session | RequireOrgAdminMutation
+access.resolveDirectoryReviewItem | key(producer), session | RequireOrgAdminMutation, RequireUserOrganizationScopeWithDBTX, org:admin
+access.resolveShadowMCPInventoryRequest | session | org:admin
+access.revokeTemporaryGrant | session | org:admin
+access.setAIToolDecision | session | RequireUserOrganizationScopeWithDBTX, org:admin
+access.setDirectoryRoleMapping | key(producer), session | RequireOrgAdminMutation, RequireUserOrganizationScopeWithDBTX, org:admin
+access.setDirectoryRoleMappings | key(producer), session | RequireOrgAdminMutation, RequireUserOrganizationScopeWithDBTX, org:admin
+access.setResourceAudience | key(producer), session | RequireOrgAdminMutation
+access.setShadowMCPOfficialServer | session | org:admin
+access.syncDirectoryGroups | key(producer), session | RequireOrgAdminMutation
+access.updateDirectoryReviewSettings | key(producer), session | RequireOrgAdminMutation, RequireUserOrganizationScopeWithDBTX, org:admin
+access.updateMemberRoles | key(producer), session | RequireOrgAdminMutation
+access.updateRole | key(producer), session | RequireOrgAdminMutation
+access.updateShadowMCPInventoryServerName | session | org:admin
+access.withdrawAccessRequest | session | assistant:read, mcp:read, project:read, skill:read
+admin.applyPluginRepositoryMigrations | admin_auth | none
+admin.assignOrganizationOnboardingPlaybook | admin_auth | none
+admin.backfillMcpAuthGrants | admin_auth | none
+admin.backfillMcpConnectGrants | admin_auth | none
+admin.backfillOrganizationAssistantBuiltinGrants | admin_auth | none
+admin.bulkDisableOrganizations | admin_auth | none
+admin.bulkUpdateAccountType | admin_auth | none
+admin.callback | public | none
+admin.cancelStripeSubscription | admin_auth | none
+admin.changeTrialEndDate | admin_auth | none
+admin.clearOrganizationHooksRollout | admin_auth | none
+admin.cloneOnboardingPlaybook | admin_auth | none
+admin.createGcpIamPlatformCredential | admin_auth | none
+admin.createGlobalIssuer | admin_auth | none
+admin.createOnboardingPlaybook | admin_auth | none
+admin.createOnboardingUseCase | admin_auth | none
+admin.createOrganization | admin_auth | none
+admin.createRegistryEntry | admin_auth | none
+admin.createSignupOffer | admin_auth | none
+admin.curateRegistryPromotionCandidate | admin_auth | none
+admin.decideCIMDClientCandidate | admin_auth | none
+admin.deleteGcpIamPlatformCredential | admin_auth | none
+admin.deleteGlobalIssuer | admin_auth | none
+admin.deleteOnboardingPlaybook | admin_auth | none
+admin.deleteOnboardingUseCase | admin_auth | none
+admin.describeMcpServerHealth | admin_auth | none
+admin.disableOrganization | admin_auth | none
+admin.disableUpstreamAuthEnforcement | admin_auth | none
+admin.enableOrganization | admin_auth | none
+admin.enableUpstreamAuthEnforcement | admin_auth | none
+admin.enrollOrganizationEncryption | admin_auth | none
+admin.extendTrial | admin_auth | none
+admin.fetchGlobalIssuerMetadata | admin_auth | none
+admin.finalizeOrganizationEncryption | admin_auth | none
+admin.getAIProduct | admin_auth | none
+admin.getCIMDClientCandidate | admin_auth | none
+admin.getGcpIamPlatformCredential | admin_auth | none
+admin.getGlobalIssuer | admin_auth | none
+admin.getGlobalIssuerDuplicatePreflight | admin_auth | none
+admin.getGlobalIssuerMigratePreflight | admin_auth | none
+admin.getHookClients | admin_auth | none
+admin.getHooksReleaseProgress | admin_auth | none
+admin.getHooksRollout | admin_auth | none
+admin.getInferenceKeys | admin_auth | none
+admin.getInferenceSpendHistory | admin_auth | none
+admin.getMcpServerToolCalls | admin_auth | none
+admin.getMemoryEvalOptions | admin_auth | none
+admin.getMemoryEvalRun | admin_auth | none
+admin.getMeterUsage | admin_auth | none
+admin.getOnboardingStackOptions | admin_auth | none
+admin.getOrganization | admin_auth | none
+admin.getOrganizationChatAnalysisSettings | admin_auth | none
+admin.getOrganizationEncryption | admin_auth | none
+admin.getOrganizationFeatures | admin_auth | none
+admin.getOrganizationHookFleet | admin_auth | none
+admin.getOrganizationHooksRollout | admin_auth | none
+admin.getOrganizationOnboardingPlaybook | admin_auth | none
+admin.getOrganizationOnboardingStack | admin_auth | none
+admin.getOrganizationStats | admin_auth | none
+admin.getPaygBillingSummary | admin_auth | none
+admin.getProject | admin_auth | none
+admin.getProjectRedeployPreview | admin_auth | none
+admin.getRegistryEntry | admin_auth | none
+admin.getRegistryOktaCandidates | admin_auth | none
+admin.getRegistryPromotionCandidate | admin_auth | none
+admin.getSecretBackfills | admin_auth | none
+admin.getSelfServeStatus | admin_auth | none
+admin.getSession | admin_auth | none
+admin.getSpendBreakdown | admin_auth | none
+admin.getStripeCustomer | admin_auth | none
+admin.getStripeSubscription | admin_auth | none
+admin.getStripeSubscriptionCandidate | admin_auth | none
+admin.getSupportCoverage | admin_auth | none
+admin.getSupportMatrix | admin_auth | none
+admin.getUpstreamOAuthMigrationStatus | admin_auth | none
+admin.listAIProducts | admin_auth | none
+admin.listAssistantOrganizations | admin_auth | none
+admin.listCIMDClientCandidates | admin_auth | none
+admin.listCustomDomains | admin_auth | none
+admin.listCustomerUsage | admin_auth | none
+admin.listGlobalIssuerConvergenceCandidates | admin_auth | none
+admin.listGlobalIssuers | admin_auth | none
+admin.listMemoryEvalRuns | admin_auth | none
+admin.listOnboardingPlaybooks | admin_auth | none
+admin.listOnboardingSteps | admin_auth | none
+admin.listOnboardingUseCases | admin_auth | none
+admin.listOrganizationActivity | admin_auth | none
+admin.listOrganizationAssistants | admin_auth | none
+admin.listOrganizationEncryptionTransitions | admin_auth | none
+admin.listOrganizationMembers | admin_auth | none
+admin.listOrganizationProjects | admin_auth | none
+admin.listOrganizations | admin_auth | none
+admin.listPlatformExternalCredentials | admin_auth | none
+admin.listPlatformMcpFeedback | admin_auth | none
+admin.listPluginRepositoryMigrations | admin_auth | none
+admin.listProjectMcpServers | admin_auth | none
+admin.listRegistryEntries | admin_auth | none
+admin.listRegistryOktaUnmapped | admin_auth | none
+admin.listRegistryPromotionCandidates | admin_auth | none
+admin.listSignupOffers | admin_auth | none
+admin.listTailscaleOAuthMigration | admin_auth | none
+admin.listUpstreamOAuthMigrationOrganizations | admin_auth | none
+admin.listUserOrganizations | admin_auth | none
+admin.listUsers | admin_auth | none
+admin.login | public | none
+admin.logout | public | none
+admin.markEnterpriseTrialConverted | admin_auth | none
+admin.migrateOrganizationAssistantIdentities | admin_auth | none
+admin.migrateOrganizationAssistantSlack | admin_auth | none
+admin.migrateOrganizationAssistantsToKit | admin_auth | none
+admin.migrateToGlobalIssuer | admin_auth | none
+admin.openOrganizationInDashboard | admin_auth | none
+admin.promoteRegistryCandidate | admin_auth | none
+admin.rearmTrial | admin_auth | none
+admin.redeployProject | admin_auth | none
+admin.refreshGlobalIssuerMetadata | admin_auth | none
+admin.repairInferenceKey | admin_auth | none
+admin.repairOrganizationAssistantAgentNames | admin_auth | none
+admin.reprovisionPluginRepository | admin_auth | none
+admin.resolveOrganizations | admin_auth | none
+admin.resumeStripeSubscription | admin_auth | none
+admin.retryRegistryPromotionDocs | admin_auth | none
+admin.rollbackOrganizationEncryption | admin_auth | none
+admin.runMarketplaceTokenBackfill | admin_auth | none
+admin.runOrganizationEncryption | admin_auth | none
+admin.runRunnerKeyOrganizationBackfill | admin_auth | none
+admin.runTailscaleOAuthMigrationStep | admin_auth | none
+admin.runUpstreamOAuthMigration | admin_auth | none
+admin.saveRegistryEntry | admin_auth | none
+admin.serveImage | public | none
+admin.setAdoptionDashboardUrl | admin_auth | none
+admin.setHooksRolloutDefault | admin_auth | none
+admin.setInferenceKeyMonthlyLimit | admin_auth | none
+admin.setMcpServerScopePin | admin_auth | none
+admin.setOrganizationChatAnalysisSettings | admin_auth | none
+admin.setOrganizationFeature | admin_auth | none
+admin.setOrganizationHooksRollout | admin_auth | none
+admin.setOrganizationOnboardingStack | admin_auth | none
+admin.setRegistryEntryPublished | admin_auth | none
+admin.setSelfServeDisabled | admin_auth | none
+admin.setStripeCustomer | admin_auth | none
+admin.setStripeSubscription | admin_auth | none
+admin.startMemoryEvalRun | admin_auth | none
+admin.startTrial | admin_auth | none
+admin.triggerOrganizationChatAnalysis | admin_auth | none
+admin.updateGcpIamPlatformCredential | admin_auth | none
+admin.updateGlobalIssuer | admin_auth | none
+admin.updateOnboardingPlaybook | admin_auth | none
+admin.updateOnboardingUseCase | admin_auth | none
+admin.updateOrganization | admin_auth | none
+admin.updateSignupOffer | admin_auth | none
+admin.updateSupportMatrix | admin_auth | none
+admin.uploadPlatformImage | admin_auth | none
+admin.verifyGcpIamPlatformCredential | admin_auth | none
+adminAssets.uploadPlatformImage | session | none
+adminChatAnalysis.getSettings | session | none
+adminChatAnalysis.triggerAnalysis | session | none
+adminChatAnalysis.upsertBusinessMemorySettings | session | none
+adminChatAnalysis.upsertWorkUnitsSettings | session | none
+adminOpenRouterKeys.disableKey | session | none
+adminOpenRouterKeys.enableKey | session | none
+adminOpenRouterKeys.getKeyUsage | session | none
+adminOpenRouterKeys.listKeys | session | none
+adminRemoteSessions.createGlobalClient | session | none
+adminRemoteSessions.createGlobalIssuer | session | none
+adminRemoteSessions.deleteGlobalClient | session | none
+adminRemoteSessions.deleteGlobalIssuer | session | none
+adminRemoteSessions.fetchGlobalIssuerMetadata | session | none
+adminRemoteSessions.getGlobalClient | session | none
+adminRemoteSessions.getGlobalIssuer | session | none
+adminRemoteSessions.getGlobalIssuerDuplicatePreflight | session | none
+adminRemoteSessions.getGlobalIssuerMigratePreflight | session | none
+adminRemoteSessions.listGlobalClients | session | none
+adminRemoteSessions.listGlobalIssuerConvergenceCandidates | session | none
+adminRemoteSessions.listGlobalIssuers | session | none
+adminRemoteSessions.migrateToGlobalIssuer | session | none
+adminRemoteSessions.refreshGlobalIssuerMetadata | session | none
+adminRemoteSessions.updateGlobalClient | session | none
+adminRemoteSessions.updateGlobalIssuer | session | none
+agent.createSessionHandoff | key(agent_user) | none
+agent.deleteAiScanTarget | session | org:admin
+agent.getClaudeObservabilityPlugin | key(agent_user) | none
+agent.getConfiguration | session | org:admin
+agent.getMyConnections | key(agent_user) | none
+agent.getPlugins | device_agent_token, key(agent_user) | none
+agent.getSessionMeta | key(agent_user) | none
+agent.hideMcpServer | key(agent_user) | none
+agent.listAiScanTargets | session | org:admin, org:demo_admin_read
+agent.listPendingAccessRequests | key(agent_user) | none
+agent.listRequestableAccess | key(agent_user) | none
+agent.listSyncedUsers | session | org:admin
+agent.reportAIScan | key(agent_user) | none
+agent.reportCrash | device_agent_token, key(agent_user) | none
+agent.reportSessionMoved | key(agent_user) | none
+agent.reportState | key(agent_user) | none
+agent.requestAccess | key(agent_user) | none
+agent.unhideMcpServer | key(agent_user) | none
+agent.updateConfiguration | session | org:admin
+agent.upsertAiScanTarget | session | org:admin
+agents.blockAgentOnConnection | session | none
+agents.checkPolicyGrants | session | none
+agents.create | session | none
+agents.createPolicyGrant | session | none
+agents.delete | session | none
+agents.deletePolicyGrant | session | none
+agents.get | session | none
+agents.getRuntimeGateway | session | none
+agents.list | session | none
+agents.listConnectionBlocks | session | none
+agents.listDelegableGrants | session | none
+agents.listPolicyGrants | session | none
+agents.listSessions | session | none
+agents.reassign | session | none
+agents.removeConnectionBlock | session | none
+agents.rename | session | none
+agents.resume | session | none
+agents.revoke | session | none
+agents.revokeSession | session | none
+agents.suspend | session | none
+agents.transfer | session | none
+agents.updatePolicyGrant | session | none
+aiIntegrations.deleteAnthropicInferenceConfig | key(producer), session | RequireOrgAdminMutation
+aiIntegrations.deleteConfig | key(producer), session | RequireOrgAdminMutation
+aiIntegrations.getAnthropicInferenceConfig | key(consumer), session | org:admin
+aiIntegrations.getConfig | key(consumer), session | org:read
+aiIntegrations.listOrgUnits | key(producer), session | org:admin
+aiIntegrations.listSchedules | key(consumer), session | org:read
+aiIntegrations.retrySchedule | key(producer), session | RequireOrgAdminMutation
+aiIntegrations.setScheduleEnabled | key(producer), session | RequireOrgAdminMutation
+aiIntegrations.upsertAnthropicInferenceConfig | key(producer), session | RequireOrgAdminMutation
+aiIntegrations.upsertConfig | key(producer), session | RequireOrgAdminMutation
+analytics.describe | session+project | project:read (project slug), org:admin, org:demo_admin_read, project:read
+analytics.dimensionValues | session+project | project:read (project slug), org:admin, org:demo_admin_read, project:read
+analytics.query | session+project | project:read (project slug), org:admin, org:demo_admin_read, project:read
+analytics.signalDefinition | session+project | project:read (project slug), project:read
+analytics.signalFindings | session+project | project:read (project slug), project:read
+assets.createSignedChatAttachmentURL | key(producer)+project, session+project, chat_sessions_token+project | project:read (project slug)
+assets.fetchImageFromURL | key(producer)+project, session+project | project:read (project slug)
+assets.fetchOpenAPIv3FromURL | key(producer)+project, session+project | project:read (project slug)
+assets.listAssets | key(producer)+project, session+project | project:read (project slug)
+assets.serveChatAttachment | key(any), session, chat_sessions_token | none
+assets.serveChatAttachmentSigned | public | none
+assets.serveFunction | key(any), session | none
+assets.serveImage | public | none
+assets.serveOpenAPIv3 | key(any), session | none
+assets.uploadChatAttachment | key(producer)+project, session+project, chat_sessions_token+project | project:read (project slug)
+assets.uploadFunctions | key(producer)+project, session+project | project:read (project slug)
+assets.uploadImage | key(producer)+project, session+project | project:read (project slug)
+assets.uploadOpenAPIv3 | key(producer)+project, session+project | project:read (project slug)
+assistantMemories.deleteAssistantMemory | session+project | project:read (project slug), assistant:read, assistant:write
+assistantMemories.getAssistantMemory | session+project | project:read (project slug), assistant:read, assistant:write
+assistantMemories.listAssistantMemories | session+project | project:read (project slug), assistant:read
+assistants.createAssistant | session+project | project:read (project slug), assistant:write, environment:read, mcp:connect, mcp:write
+assistants.deleteAssistant | session+project | project:read (project slug), assistant:write
+assistants.ensureManagedAssistant | session+project | project:read (project slug), assistant:write
+assistants.getAssistant | session+project | project:read (project slug), assistant:read
+assistants.getManagedAssistant | session+project | project:read (project slug), assistant:read
+assistants.inferIntent | session+project | project:read (project slug), assistant:read
+assistants.interruptTurn | session+project | project:read (project slug), assistant:read
+assistants.listAssistants | session+project | project:read (project slug), assistant:read
+assistants.listExecutionProfiles | session+project | project:read (project slug), assistant:read
+assistants.sendMessage | session+project | project:read (project slug), assistant:read, skill:read
+assistants.setExecutionProfileChoice | session+project | project:read (project slug), assistant:write
+assistants.updateAssistant | session+project | project:read (project slug), assistant:write, environment:read, mcp:connect, mcp:write
+auditlogs.list | key(producer), session | org:read
+auditlogs.listFacets | key(producer), session | org:read
+auth.callback | public | none
+auth.enterDemo | session | none
+auth.info | session | project:read
+auth.login | public | none
+auth.logout | session | none
+auth.logoutEverywhere | session | none
+auth.register | session | none
+auth.switchScopes | session | none
+auth.transferIn | public | none
+auth.transferOut | public | none
+authClients.attachAuthClientToMcpServer | session, key(producer) | org:admin
+authClients.createAuthClient | session, key(producer) | org:admin
+authClients.deleteIssuanceProfile | session, key(producer) | org:admin
+authClients.detachAuthClientFromMcpServer | session, key(producer) | org:admin
+authClients.getAuthClient | session, key(producer) | org:read
+authClients.getAuthClientAudience | session, key(producer) | org:read
+authClients.getMcpServerAuthentication | session, key(producer) | org:read
+authClients.listAuthClients | session, key(producer) | org:read
+authClients.listIssuanceProfiles | session, key(producer) | org:read
+authClients.listMcpServerAuthClientChoices | session, key(producer) | mcp:connect
+authClients.setAuthClientAudience | session, key(producer) | org:admin
+authClients.setAuthClientHeaders | session, key(producer) | org:admin
+authClients.setIssuanceProfile | session, key(producer) | org:admin
+authClients.setMcpServerUpstreamAuthRequirement | session, key(producer) | mcp:write, org:admin
+authClients.updateAuthClient | session, key(producer) | org:admin
+businessMemories.listBusinessMemories | session+project | project:read (project slug), org:admin
+businessMemories.listBusinessMemoryContentScopes | session+project | project:read (project slug), org:admin
+businessMemories.searchBusinessMemories | session+project | project:read (project slug), org:admin
+chat.countByUser | session+project, chat_sessions_token | project:read (project slug), agent:write, chat:read
+chat.creditUsage | session | none
+chat.deleteChat | session+project | project:read (project slug), agent:write, chat:read, chat:write
+chat.generateTitle | session+project, chat_sessions_token | project:read (project slug), agent:write, chat:read, chat:write
+chat.getAssistantSessionSummary | session+project | project:read (project slug), agent:write, chat:read, project:read
+chat.getWorkUnitsTrend | session+project | project:read (project slug), chat:read
+chat.listChats | session+project, chat_sessions_token | project:read (project slug), agent:write, chat:read
+chat.listSessionLinks | session+project, chat_sessions_token | project:read (project slug), agent:write, chat:read
+chat.listSources | session+project, chat_sessions_token | project:read (project slug), agent:write, chat:read
+chat.loadChat | session+project, chat_sessions_token, key(producer)+project | project:read (project slug), agent:write, chat:read, chat:write
+chat.loadChatOverview | session+project, chat_sessions_token, key(producer)+project | project:read (project slug), agent:write, chat:read, chat:write
+chat.setPinned | session+project | project:read (project slug), agent:write, chat:read, chat:write
+chat.submitFeedback | session+project, chat_sessions_token | project:read (project slug), agent:write, chat:read, chat:write
+chat.summarize | session+project | project:read (project slug), agent:write, chat:read, chat:write
+chat.summarizeToolCall | session+project | project:read (project slug), agent:write, chat:read, chat:write
+chatSessions.create | session+project, key(chat)+project | project:read (project slug)
+chatSessions.revoke | session+project, key(chat)+project | project:read (project slug)
+cliAuth.authorize | session | org:admin
+cliAuth.redeem | public | none
+commandSearch.search | session+project, key(producer)+project | project:read (project slug)
+dashboards.addDashboardWidget | session+project | project:read (project slug), project:read, project:write
+dashboards.createDashboard | session+project | project:read (project slug), project:read
+dashboards.deleteDashboard | session+project | project:read (project slug), project:read, project:write
+dashboards.duplicateBuiltInDashboard | session+project | project:read (project slug), project:read
+dashboards.duplicateDashboard | session+project | project:read (project slug), project:read
+dashboards.getDashboard | session+project | project:read (project slug), project:read
+dashboards.listDashboards | session+project | project:read (project slug), project:read
+dashboards.removeDashboardWidget | session+project | project:read (project slug), project:read, project:write
+dashboards.saveDashboardFilters | session+project | project:read (project slug), project:read, project:write
+dashboards.saveDashboardLayout | session+project | project:read (project slug), project:read, project:write
+dashboards.updateDashboard | session+project | project:read (project slug), project:read, project:write
+dataExports.createDestination | session+project, key(producer)+project | project:read (project slug), RequireOrgAdminMutation
+dataExports.createRoute | session+project, key(producer)+project | project:read (project slug), RequireOrgAdminMutation
+dataExports.deleteDestination | session+project, key(producer)+project | project:read (project slug), RequireOrgAdminMutation
+dataExports.deleteRoute | session+project, key(producer)+project | project:read (project slug), RequireOrgAdminMutation
+dataExports.listDestinations | session+project, key(producer)+project | project:read (project slug), org:read
+dataExports.listForOrg | session | org:read
+dataExports.listRoutes | session+project, key(producer)+project | project:read (project slug), org:read
+dataExports.testRoute | session+project, key(producer)+project | project:read (project slug), RequireOrgAdminMutation
+dataExports.updateDestination | session+project, key(producer)+project | project:read (project slug), RequireOrgAdminMutation
+dataExports.updateRoute | session+project, key(producer)+project | project:read (project slug), RequireOrgAdminMutation
+deployments.createDeployment | key(producer)+project, session+project | project:read (project slug), project:write
+deployments.evaluateOpenAPIv3 | key(producer)+project, session+project | project:read (project slug), project:read
+deployments.evolve | key(producer)+project, session+project | project:read (project slug), project:write
+deployments.getActiveDeployment | key(producer)+project, session+project | project:read (project slug), project:read
+deployments.getDeployment | key(producer)+project, session+project | project:read (project slug), project:read
+deployments.getDeploymentEvaluation | key(producer)+project, session+project | project:read (project slug), project:read
+deployments.getDeploymentLogs | key(producer)+project, session+project | project:read (project slug), project:read
+deployments.getLatestDeployment | key(producer)+project, session+project | project:read (project slug), project:read
+deployments.listDeployments | key(producer)+project, session+project | project:read (project slug), project:read
+deployments.redeploy | key(producer)+project, session+project | project:read (project slug), project:write
+deviceIntegrations.deleteConfig | key(producer), session | RequireOrgAdminMutation
+deviceIntegrations.getConfig | key(consumer), session | org:read
+deviceIntegrations.getCoverage | key(consumer), session | org:read
+deviceIntegrations.getFleetCoverage | key(consumer), session | org:read
+deviceIntegrations.listFleetDevices | key(consumer), session | org:read
+deviceIntegrations.listManagedDevices | key(consumer), session | org:read
+deviceIntegrations.listProviders | key(consumer), session | org:read
+deviceIntegrations.listSchedules | key(consumer), session | org:read
+deviceIntegrations.retrySchedule | key(producer), session | RequireOrgAdminMutation
+deviceIntegrations.setScheduleEnabled | key(producer), session | RequireOrgAdminMutation
+deviceIntegrations.testConnection | key(producer), session | org:admin
+deviceIntegrations.upsertConfig | key(producer), session | RequireOrgAdminMutation
+deviceProfiles.checkPerson | key(consumer), session | org:admin
+deviceProfiles.createProfile | key(producer), session | RequireOrgAdminMutation
+deviceProfiles.deleteProfile | key(producer), session | RequireOrgAdminMutation
+deviceProfiles.getProfile | key(consumer), session | org:read
+deviceProfiles.listProfiles | key(consumer), session | org:read
+deviceProfiles.listRules | key(consumer), session | org:read
+deviceProfiles.replaceRules | key(producer), session | RequireOrgAdminMutation
+deviceProfiles.updateProfile | key(producer), session | RequireOrgAdminMutation
+domains.checkHealth | session | org:admin
+domains.createDomain | session | org:admin
+domains.deleteDomain | session | org:admin
+domains.getDomain | session | org:read
+domains.listDomains | session | org:read
+domains.listMcpEndpoints | session | org:read
+domains.listRootMcpServers | session | org:read
+domains.reconcileDomain | session | org:admin
+domains.setRootMcpEndpoint | session | org:admin
+domains.updateDomain | session | org:admin
+environments.cloneEnvironment | session+project | project:read (project slug), environment:write
+environments.createEnvironment | session+project | project:read (project slug), environment:write
+environments.deleteEnvironment | session+project | project:read (project slug), environment:write
+environments.deleteSourceEnvironmentLink | session+project | project:read (project slug), environment:read
+environments.deleteToolsetEnvironmentLink | session+project | project:read (project slug), environment:read
+environments.getSourceEnvironment | session+project | project:read (project slug), project:read
+environments.getToolsetEnvironment | session+project | project:read (project slug), project:read
+environments.listEnvironments | session+project | project:read (project slug), project:read
+environments.setSourceEnvironmentLink | session+project | project:read (project slug), environment:read
+environments.setToolsetEnvironmentLink | session+project | project:read (project slug), environment:read
+environments.updateEnvironment | session+project | project:read (project slug), environment:write
+external.receiveWorkOSWebhook | public | none
+externalCredentials.createAwsIamCredential | session | org:admin
+externalCredentials.createGcpIamCredential | session | org:admin
+externalCredentials.deleteAwsIamCredential | session | org:admin
+externalCredentials.deleteGcpIamCredential | session | org:admin
+externalCredentials.getAwsIamCredential | session | org:read
+externalCredentials.getGcpIamCredential | session | org:read
+externalCredentials.getGcpSetupInfo | session | org:read
+externalCredentials.listAwsIamCredentials | session | org:read
+externalCredentials.listExternalCredentials | session | org:read
+externalCredentials.listGcpIamCredentials | session | org:read
+externalCredentials.updateAwsIamCredential | session | org:admin
+externalCredentials.updateGcpIamCredential | session | org:admin
+externalCredentials.verifyGcpIamCredential | session | org:admin
+externalKeys.createAwsKmsKey | session | org:admin
+externalKeys.createGcpKmsKey | session | org:admin
+externalKeys.deleteAwsKmsKey | session | org:admin
+externalKeys.deleteGcpKmsKey | session | org:admin
+externalKeys.getAwsKmsKey | session | org:read
+externalKeys.getGcpKmsKey | session | org:read
+externalKeys.listAwsKmsKeys | session | org:read
+externalKeys.listExternalKeys | session | org:read
+externalKeys.listGcpKmsKeys | session | org:read
+externalKeys.updateAwsKmsKey | session | org:admin
+externalKeys.updateGcpKmsKey | session | org:admin
+externalKeys.verifyGcpKmsKey | session | org:admin
+features.getProductFeatures | session | RequireUserOrganizationScope, org:read
+features.setProductFeature | session | RequireUserOrganizationScope, org:admin
+functions.getSignedAssetURL | function_token | none
+gatewaySessions.listGatewaySessionFacets | session, key(producer) | org:read, project:read
+gatewaySessions.listGatewaySessions | session, key(producer) | org:read, project:read
+hiddenMcpServers.hide | session | mcp:connect
+hiddenMcpServers.list | session | mcp:connect
+hiddenMcpServers.unhide | session | none
+hooks.claude | public | none
+hooks.cursor | device_agent_token+project, key(hooks)+project | none
+hooks.getStatus | session+project, key(producer)+project | project:read
+hooks.ingest | public | org:hooks_ingest
+hooks.logs | device_agent_token+project, key(hooks)+project | none
+hooks.metrics | device_agent_token+project, key(hooks)+project | none
+hooks.skillFeedback | key(hooks)+project | none
+hooks.uploadSkillContent | key(hooks)+project | none
+hooksServerNames.delete | session+project, key(producer)+project | project:write
+hooksServerNames.list | session+project, key(producer)+project | project:read
+hooksServerNames.upsert | session+project, key(producer)+project | project:write
+identity.resolve | key(producer), session | org:read
+identityProviderConnections.create | session | org:admin
+identityProviderConnections.get | session | org:read
+identityProviderConnections.listApplications | session | org:admin
+identityProviderConnections.recordAgent | session | org:admin
+identityProviderConnections.replaceClientSecret | session | org:admin
+identityProviderConnections.revoke | session | org:admin
+identityProviderConnections.setSetupMethod | session | org:admin
+identityProviderConnections.submitClientId | session | org:admin
+identityProviderConnections.syncApplications | session | org:admin
+identityProviderConnections.verify | session | org:admin
+intentPolicies.analyzeSession | session+project | project:read (project slug), chat:read
+intentPolicies.getGuardrail | session+project | project:read (project slug), project:read
+intentPolicies.uploadTranscript | session+project | project:read (project slug), chat:write
+internalSessionIssuers.get | session | org:read
+internalSessionIssuers.rotate | session | org:admin
+internalSessionIssuers.setEnabled | session | org:admin
+jsonWebKeySets.activateKey | session | org:admin
+jsonWebKeySets.createSet | session | org:admin
+jsonWebKeySets.deleteSet | session | org:admin
+jsonWebKeySets.getSet | session | org:read
+jsonWebKeySets.getSetDeletePreflight | session | org:read
+jsonWebKeySets.listKeys | session | org:read
+jsonWebKeySets.listSets | session | org:read
+jsonWebKeySets.publishKey | session | org:admin
+jsonWebKeySets.retireKey | session | org:admin
+jsonWebKeySets.revokeKey | session | org:admin
+jsonWebKeySets.updateSet | session | org:admin
+keys.createKey | session | mcp:connect, org:admin, project:read
+keys.extendAgentKeys | session | none
+keys.listKeys | session | org:admin
+keys.revokeKey | session | org:admin
+keys.rotateKey | session | none
+keys.updateKeyPolicy | session | org:admin
+keys.verifyKey | key(any) | none
+killswitches.batchUserBadges | session | none
+killswitches.create | session | none
+killswitches.edit | session | none
+killswitches.get | session | none
+killswitches.lift | session | none
+killswitches.list | session | none
+killswitches.listCapabilities | session | none
+killswitches.listMCPServers | session | none
+killswitches.previewOverlaps | session | none
+litellm.createInstance | session+project | org:admin
+litellm.ingest | key(hooks)+project | none
+litellm.listInstances | session+project | org:admin
+litellm.revokeInstance | session+project | org:admin
+litellm.rotateInstanceKey | session+project | org:admin
+litellm.traces | key(hooks)+project | none
+mcpApproval.createRequest | session+project | project:read (project slug)
+mcpApproval.ensureServerReview | session+project | project:read (project slug), org:admin
+mcpApproval.getRequest | session+project, key(consumer)+project | project:read (project slug), org:admin, org:demo_admin_read
+mcpApproval.listRequests | session+project, key(consumer)+project | project:read (project slug), org:admin, org:demo_admin_read
+mcpApproval.promote | session+project | project:read (project slug), org:admin
+mcpApproval.recordDecision | session+project, key(producer)+project | project:read (project slug), org:admin
+mcpApproval.refreshEvidence | session+project | project:read (project slug), org:admin
+mcpApproval.startResearch | session+project, key(producer)+project | project:read (project slug), org:admin
+mcpConnectionHealth.getAttempt | session+project, key(producer)+project | project:read (project slug), ResolveReadScope
+mcpConnectionHealth.getAttemptCounts | session+project, key(producer)+project | project:read (project slug), ResolveReadScope
+mcpConnectionHealth.getSessionActivity | session+project, key(producer)+project | project:read (project slug), project:read
+mcpConnectionHealth.getSignInSummary | session+project, key(producer)+project | project:read (project slug), ResolveReadScope
+mcpConnectionHealth.getSuspectedProblem | session+project, key(producer)+project | project:read (project slug), ResolveReadScope
+mcpConnectionHealth.listAttempts | session+project, key(producer)+project | project:read (project slug), ResolveReadScope
+mcpConnectionHealth.listDeniedClients | session+project, key(producer)+project | project:read (project slug), ResolveReadScope
+mcpConnectionHealth.listSuspectedProblems | session+project, key(producer)+project | project:read (project slug), ResolveReadScope
+mcpEndpoints.checkMcpEndpointSlugAvailability | session+project, key(producer)+project | project:read (project slug), mcp:read
+mcpEndpoints.createMcpEndpoint | session+project, key(producer)+project | project:read (project slug), mcp:write
+mcpEndpoints.deleteMcpEndpoint | session+project, key(producer)+project | project:read (project slug), mcp:write
+mcpEndpoints.getMcpEndpoint | session+project, key(producer)+project | project:read (project slug), mcp:read
+mcpEndpoints.listMcpEndpoints | session+project, key(producer)+project | project:read (project slug), mcp:read
+mcpEndpoints.updateMcpEndpoint | session+project, key(producer)+project | project:read (project slug), mcp:write
+mcpFeedback.getSettings | session+project, key(producer)+project | project:read (project slug), mcp:read, mcp:write
+mcpFeedback.list | session+project, key(producer)+project | project:read (project slug), mcp:read, mcp:write
+mcpFeedback.updateSettings | session+project, key(producer)+project | project:read (project slug), mcp:read, mcp:write
+mcpMetadata.exportMcpMetadata | key(consumer)+project, session+project | project:read (project slug)
+mcpMetadata.getMcpMetadata | key(consumer)+project, session+project | project:read (project slug)
+mcpMetadata.setMcpMetadata | key(consumer)+project, session+project | project:read (project slug)
+mcpRegistries.clearCache | session+project, key(producer)+project | project:read (project slug)
+mcpRegistries.getServerDetails | session+project, key(producer)+project | project:read (project slug), project:read
+mcpRegistries.getSetupDocs | session+project, key(producer)+project | project:read (project slug), project:read
+mcpRegistries.listCatalog | session+project, key(producer)+project | project:read (project slug), project:read
+mcpRegistries.listRegistries | session+project, key(producer)+project | project:read (project slug)
+mcpServers.addToolMetadataBatch | session+project, key(producer)+project | project:read (project slug), mcp:write
+mcpServers.createMcpServer | session+project, key(producer)+project | project:read (project slug), mcp:write
+mcpServers.deleteMcpServer | session+project, key(producer)+project | project:read (project slug), mcp:write
+mcpServers.deleteToolMetadata | session+project, key(producer)+project | project:read (project slug), mcp:write
+mcpServers.getMcpServer | session+project, key(producer)+project | project:read (project slug), mcp:read
+mcpServers.getMcpServerUsageImpact | session+project, key(producer)+project | project:read (project slug), mcp:write
+mcpServers.listMcpServers | session+project, key(producer)+project | project:read (project slug), mcp:read
+mcpServers.listMcpServersForOrg | session | mcp:read, org:read
+mcpServers.listToolFilters | session+project, key(producer)+project | project:read (project slug), mcp:read
+mcpServers.listToolMetadata | session+project, key(producer)+project | project:read (project slug), mcp:read
+mcpServers.setSetupGuideCompleted | session+project, key(producer)+project | project:read (project slug), mcp:write
+mcpServers.setToolMetadata | session+project, key(producer)+project | project:read (project slug), mcp:write
+mcpServers.setToolMetadataBatch | session+project, key(producer)+project | project:read (project slug), mcp:write
+mcpServers.updateMcpServer | session+project, key(producer)+project | project:read (project slug), mcp:write
+metaMcp.addMetaMcpMember | session+project, key(producer)+project | project:read (project slug), mcp:write
+metaMcp.createMetaMcpServer | session+project, key(producer)+project | project:read (project slug), mcp:write
+metaMcp.deleteMetaMcpServer | session+project, key(producer)+project | project:read (project slug), mcp:write
+metaMcp.getMetaMcpServer | session+project, key(producer)+project | project:read (project slug), mcp:read
+metaMcp.listMetaMcpMembers | session+project, key(producer)+project | project:read (project slug), mcp:read
+metaMcp.listMetaMcpServers | session+project, key(producer)+project | project:read (project slug), mcp:read
+metaMcp.removeMetaMcpMember | session+project, key(producer)+project | project:read (project slug), mcp:write
+metaMcp.updateMetaMcpMember | session+project, key(producer)+project | project:read (project slug), mcp:write
+metaMcp.updateMetaMcpServer | session+project, key(producer)+project | project:read (project slug), mcp:write
+networkIngress.checkHealth | session | org:admin
+networkIngress.createIngress | session | org:admin
+networkIngress.deleteIngress | session | org:admin
+networkIngress.getDeleteImpact | session | org:admin
+networkIngress.getIngress | session | org:admin
+networkIngress.rotateCredentials | session | org:admin
+networkIngress.updateIngress | session | org:admin
+oktaResourceConnections.confirm | session | mcp:read, org:admin
+oktaResourceConnections.list | session | mcp:read, org:admin
+oktaResourceConnections.reset | session | mcp:read, org:admin
+oktaServerSuggestions.dismiss | session | org:admin
+oktaServerSuggestions.list | session | org:admin
+oktaServerSuggestions.restore | session | org:admin
+orgEncryption.completeSwitch | session | org:admin
+orgEncryption.createGcpKey | session | org:admin
+orgEncryption.deleteKey | session | org:admin
+orgEncryption.getConfig | session | org:read
+orgEncryption.listKeys | session | org:read
+orgEncryption.resume | session | org:admin
+orgEncryption.rollbackSwitch | session | org:admin
+orgEncryption.rotateDataKey | session | org:admin
+orgEncryption.switchKey | session | org:admin
+orgEncryption.verifyKey | session | org:admin
+organizationAssets.uploadOrganizationImage | session | org:admin
+organizationRemoteSessionClients.attachClientKeySet | session, key(producer) | RequireOrgAdminMutation
+organizationRemoteSessionClients.createCimdClient | session, key(producer) | RequireOrgAdminMutation
+organizationRemoteSessionClients.createClient | session, key(producer) | RequireOrgAdminMutation
+organizationRemoteSessionClients.deleteClient | session, key(producer) | RequireOrgAdminMutation
+organizationRemoteSessionClients.detachClientKeySet | session, key(producer) | RequireOrgAdminMutation
+organizationRemoteSessionClients.duplicateClient | session, key(producer) | RequireOrgAdminMutation
+organizationRemoteSessionClients.getClient | session, key(producer) | org:read
+organizationRemoteSessionClients.getClientDelegationStatus | session | org:admin
+organizationRemoteSessionClients.getClientDeletePreflight | session, key(producer) | org:read
+organizationRemoteSessionClients.listClientMcpServers | session, key(producer) | org:read
+organizationRemoteSessionClients.listClients | session, key(producer) | org:read
+organizationRemoteSessionClients.removeClientFromMcpServer | session, key(producer) | RequireOrgAdminMutation
+organizationRemoteSessionClients.rotateClient | session, key(producer) | RequireOrgAdminMutation
+organizationRemoteSessionClients.updateClient | session, key(producer) | RequireOrgAdminMutation
+organizationRemoteSessionIssuers.createIssuer | session, key(producer) | RequireOrgAdminMutation
+organizationRemoteSessionIssuers.deleteIssuer | session, key(producer) | RequireOrgAdminMutation
+organizationRemoteSessionIssuers.fetchIssuerMetadata | session, key(producer) | org:admin
+organizationRemoteSessionIssuers.getIssuer | session, key(producer) | org:read
+organizationRemoteSessionIssuers.getIssuerDeletePreflight | session, key(producer) | org:read
+organizationRemoteSessionIssuers.getIssuerDuplicatePreflight | session, key(producer) | org:read
+organizationRemoteSessionIssuers.getIssuerMigratePreflight | session, key(producer) | org:read
+organizationRemoteSessionIssuers.listEMAServices | session | mcp:read, org:read
+organizationRemoteSessionIssuers.listIssuers | session, key(producer) | org:read
+organizationRemoteSessionIssuers.migrateIssuer | session, key(producer) | RequireOrgAdminMutation
+organizationRemoteSessionIssuers.moveIssuer | session, key(producer) | RequireOrgAdminMutation
+organizationRemoteSessionIssuers.refreshIssuerMetadata | session, key(producer) | RequireOrgAdminMutation
+organizationRemoteSessionIssuers.setEMAProviders | session | org:admin
+organizationRemoteSessionIssuers.updateIssuer | session, key(producer) | RequireOrgAdminMutation
+organizationRemoteSessions.listClientSessions | session, key(producer) | org:read
+organizationRemoteSessions.refreshSession | session, key(producer) | RequireOrgAdminMutation
+organizationRemoteSessions.revokeAllClientSessions | session, key(producer) | RequireOrgAdminMutation
+organizationRemoteSessions.revokeSession | session, key(producer) | RequireOrgAdminMutation
+organizationUserSessionIssuers.createCimdClient | session | org:admin
+organizationUserSessionIssuers.createIssuer | session | org:admin
+organizationUserSessionIssuers.deleteCimdClient | session | org:admin
+organizationUserSessionIssuers.deleteIssuer | session | org:admin
+organizationUserSessionIssuers.getAuthenticationHostImpact | session | org:read
+organizationUserSessionIssuers.getCimdClient | session | org:read
+organizationUserSessionIssuers.getIssuer | session | org:read, project:read
+organizationUserSessionIssuers.getIssuerDeletePreflight | session | org:read
+organizationUserSessionIssuers.getIssuerMigratePreflight | session | org:admin
+organizationUserSessionIssuers.listCimdClients | session | org:read
+organizationUserSessionIssuers.listIssuers | session | org:read
+organizationUserSessionIssuers.listMcpServers | session | org:read
+organizationUserSessionIssuers.migrateIssuer | session | org:admin
+organizationUserSessionIssuers.moveIssuer | session | org:admin
+organizationUserSessionIssuers.setAuthenticationHost | session | org:admin
+organizationUserSessionIssuers.updateIssuer | session | org:admin
+organizations.createPortalSession | session | org:admin, org:read
+organizations.disableWebhooks | session | org:admin
+organizations.enableWebhooks | session | org:admin
+organizations.generateWorkOSAdminPortalLink | session | org:admin
+organizations.get | session | org:read
+organizations.getGateway | session | org:read
+organizations.getOnboardingStatus | session | org:admin
+organizations.getProjectGateway | session+project | project:read (project slug), project:read
+organizations.listInvites | session | org:read
+organizations.listSetupTasks | session | org:read
+organizations.listUsers | session | org:read
+organizations.removeUser | session | org:admin
+organizations.revokeInvite | session | org:admin
+organizations.revokeMemberSignIns | session | org:admin
+organizations.sendEnterpriseAdminOnboardingEmail | session | org:admin
+organizations.sendInvite | session | org:admin
+organizations.submitOnboardingSurvey | session | org:admin, org:read
+organizations.updateInviteRole | session | org:admin
+organizations.updateSetupTask | session | org:admin, org:read
+organizations.verifyOnboardingHooksSetup | session | org:admin
+otel.getEventFacets | session | org:read
+otel.getEventVolume | session | org:read
+otel.listEventLog | session | org:read
+otel.logs | key(hooks)+project | none
+otel.metrics | key(hooks)+project | none
+otel.traces | key(hooks)+project | none
+platformKillswitches.activatePrescription | session | none
+platformKillswitches.changePrescription | session | none
+platformKillswitches.deactivatePrescription | session | none
+platformKillswitches.getPrescription | session | none
+platformKillswitches.listDefinitions | session | none
+platformKillswitches.listPrescriptions | session | none
+platformMcp.dismissOnboarding | session | none
+platformMcp.distributeOnboardingCandidate | session | none
+platformMcp.getOnboarding | session | none
+platformMcp.recheckOnboardingReadiness | session | none
+platformMcp.recordAgentConfigurationCopied | session | none
+platformMcp.recordDashboardCtaEvent | session | none
+platformMcp.recordInstallIntent | session | none
+platformMcp.removeOnboardingDistribution | session | none
+platformMcp.repairOnboardingPublication | session | none
+platformMcp.startOnboarding | session | none
+platformMcp.startOnboardingSetup | session | none
+plugins.addPluginServer | session+project | RequirePluginWrite
+plugins.createPlugin | session+project | RequirePluginWrite
+plugins.deletePlugin | session+project | RequirePluginWrite
+plugins.downloadCodexInstallScript | session+project | org:admin
+plugins.downloadObservabilityPlugin | session+project | org:admin
+plugins.downloadPluginPackage | session+project | RequirePluginWrite, org:read
+plugins.getDistributionPlugin | session+project | skill:read
+plugins.getMarketplaceSettings | session+project | org:read
+plugins.getPlugin | session+project | RequirePluginWrite, org:admin, org:read
+plugins.getPublishStatus | session+project | RequirePluginWrite, org:admin, org:read
+plugins.listAudiences | session+project | org:admin
+plugins.listDistributionPlugins | session+project | RequirePluginWrite, skill:read
+plugins.listPlugins | session+project | RequirePluginWrite, org:admin, org:read
+plugins.publishPlugins | session+project | RequirePluginWrite
+plugins.removePluginServer | session+project | RequirePluginWrite
+plugins.rotateObservabilityCredential | session+project | org:admin
+plugins.setPluginAssignments | session+project | org:admin
+plugins.updateMarketplaceSettings | session+project | org:admin
+plugins.updatePlugin | session+project | RequirePluginWrite, org:admin
+plugins.updatePluginServer | session+project | RequirePluginWrite
+projects.createProject | key(producer), session | RequireOrgAdminMutation
+projects.deleteProject | key(producer), session | RequireOrgAdminMutation
+projects.getProject | key(producer), session | project:read
+projects.listAllowedOrigins | key(producer)+project, project+session | project:read (project slug), project:read
+projects.listProjects | key(producer), session | project:read
+projects.setLogo | key(producer)+project, project+session | project:read (project slug), project:write
+projects.updateProject | session+project | project:read (project slug), project:write
+projects.upsertAllowedOrigin | key(producer)+project, project+session | project:read (project slug), project:write
+registryDiscovery.discoverServers | session+project, key(producer)+project | project:read (project slug), project:read
+registryDiscovery.discoverVersion | session+project, key(producer)+project | project:read (project slug), project:read
+registryDiscovery.discoverVersions | session+project, key(producer)+project | project:read (project slug), project:read
+remoteMcp.createServer | session+project, key(producer)+project | project:read (project slug), mcp:write
+remoteMcp.createServerAndMcpServer | session+project, key(producer)+project | project:read (project slug), mcp:write
+remoteMcp.createServerHeader | session+project, key(producer)+project | project:read (project slug), mcp:write
+remoteMcp.deleteServer | session+project, key(producer)+project | project:read (project slug), mcp:write
+remoteMcp.deleteServerHeader | session+project, key(producer)+project | project:read (project slug), mcp:write
+remoteMcp.discoverProtectedResourceMetadata | session+project, key(producer)+project | project:read (project slug), mcp:write
+remoteMcp.getServer | session+project, key(producer)+project | project:read (project slug), mcp:read
+remoteMcp.getServerHeader | session+project, key(producer)+project | project:read (project slug), mcp:read
+remoteMcp.getServerScopes | session+project, key(producer)+project | project:read (project slug), mcp:read, mcp:write
+remoteMcp.listServerHeaders | session+project, key(producer)+project | project:read (project slug), mcp:read
+remoteMcp.listServers | session+project, key(producer)+project | project:read (project slug)
+remoteMcp.probeURL | session+project, key(producer)+project | project:read (project slug), mcp:write
+remoteMcp.setServerScopePin | session+project, key(producer)+project | project:read (project slug), mcp:write
+remoteMcp.updateServer | session+project, key(producer)+project | project:read (project slug), mcp:write
+remoteMcp.updateServerHeader | session+project, key(producer)+project | project:read (project slug), mcp:write
+remoteMcp.verifyURL | session+project, key(producer)+project | project:read (project slug), mcp:write
+remoteSessionClients.attachKeySet | session+project, key(producer)+project | project:write
+remoteSessionClients.createCimd | session+project, key(producer)+project | project:write
+remoteSessionClients.createRemoteSessionClient | session+project, key(producer)+project | project:write
+remoteSessionClients.deleteRemoteSessionClient | session+project, key(producer)+project | project:write
+remoteSessionClients.detachKeySet | session+project, key(producer)+project | project:write
+remoteSessionClients.getNewClientCallbackUrl | session+project, key(producer)+project | project:read
+remoteSessionClients.getRemoteSessionClient | session+project, key(producer)+project | project:read
+remoteSessionClients.listRemoteSessionClients | session+project, key(producer)+project | project:read
+remoteSessionClients.prepareEMA | session+project, key(producer)+project | RequireOrgAdminMutation, project:read, project:write
+remoteSessionClients.readEMA | session+project, key(producer)+project | org:read, project:read, project:write
+remoteSessionClients.unlinkEMA | session+project, key(producer)+project | RequireOrgAdminMutation, project:read, project:write
+remoteSessionClients.updateRemoteSessionClient | session+project, key(producer)+project | project:write
+remoteSessionIssuers.createRemoteSessionIssuer | session+project, key(producer)+project | project:write
+remoteSessionIssuers.deleteRemoteSessionIssuer | session+project, key(producer)+project | project:write
+remoteSessionIssuers.fetchRemoteSessionIssuerMetadata | session+project, key(producer)+project | none
+remoteSessionIssuers.getRemoteSessionIssuer | session+project, key(producer)+project | project:read
+remoteSessionIssuers.getRemoteSessionIssuerDuplicatePreflight | session+project, key(producer)+project | project:read
+remoteSessionIssuers.listRemoteSessionIssuers | session+project, key(producer)+project | project:read
+remoteSessionIssuers.refreshRemoteSessionIssuerMetadata | session+project, key(producer)+project | project:write
+remoteSessionIssuers.updateRemoteSessionIssuer | session+project, key(producer)+project | project:write
+remoteSessions.attachBinding | session+project | none
+remoteSessions.attachServerClientAssociation | session+project, key(producer)+project | mcp:write
+remoteSessions.beginBindingRefresh | session+project | none
+remoteSessions.commitServerIdentityConfiguration | session+project, key(producer)+project | mcp:write, org:admin, project:write
+remoteSessions.completeBindingRefresh | session+project | none
+remoteSessions.countRemoteSessions | session+project, key(producer)+project | project:read
+remoteSessions.detachBinding | session+project | none
+remoteSessions.detachServerClientAssociation | session+project, key(producer)+project | mcp:write
+remoteSessions.getServerIdentityImpact | session+project, key(producer)+project | mcp:read, mcp:write, org:admin, project:write
+remoteSessions.listBindings | session+project | none
+remoteSessions.listRemoteSessions | session+project, key(producer)+project | project:read
+remoteSessions.listServerClientAssociations | session+project, key(producer)+project | mcp:read
+remoteSessions.revokeRemoteSession | session+project, key(producer)+project | project:write
+remoteSessions.testServerConnection | session+project | mcp:connect
+resources.listResources | session+project | project:read (project slug), project:read
+risk.acknowledgeRiskPolicyChallenge | session | none
+risk.approveRiskPolicyBypassRequest | key(producer)+project, session+project | project:read (project slug), RequireOrgAdminMutation
+risk.compileExpr | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
+risk.createCustomDetectionRule | key(producer)+project, session+project | project:read (project slug), RequireOrgAdminMutation
+risk.createRiskExclusion | key(producer)+project, session+project | project:read (project slug), RequireOrgAdminMutation
+risk.createRiskPolicy | key(producer)+project, session+project | project:read (project slug), RequireOrgAdminMutation
+risk.createRiskPolicyBypassRequest | session, key(agent_user) | none
+risk.decideRiskPolicyApproval | key(producer)+project, session+project | project:read (project slug), org:admin, project:read
+risk.declineRiskPolicyChallenge | session | none
+risk.deleteCustomDetectionRule | key(producer)+project, session+project | project:read (project slug), RequireOrgAdminMutation
+risk.deleteRiskEvalReview | key(producer)+project, session+project | project:read (project slug), RequireOrgAdminMutation
+risk.deleteRiskExclusion | key(producer)+project, session+project | project:read (project slug), RequireOrgAdminMutation
+risk.deleteRiskPolicy | key(producer)+project, session+project | project:read (project slug), RequireOrgAdminMutation
+risk.denyRiskPolicyBypassRequest | key(producer)+project, session+project | project:read (project slug), RequireOrgAdminMutation
+risk.evaluatePromptGuardrail | key(producer)+project, session+project | project:read (project slug), chat:read, org:admin
+risk.getCustomDetectionRule | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
+risk.getRiskAnalysisStatus | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
+risk.getRiskBlock | session | project:write
+risk.getRiskMcpServerCounts | key(producer)+project, session+project | project:read (project slug), mcp:read, org:admin, org:demo_admin_read
+risk.getRiskOverview | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
+risk.getRiskPolicy | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
+risk.getRiskPolicyApproval | key(producer)+project, session+project | project:read (project slug), org:admin, project:read
+risk.getRiskPolicyBypassRequestTarget | session | none
+risk.getRiskPolicyChallenge | session | none
+risk.getRiskSignals | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
+risk.getRiskUserBreakdown | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
+risk.listBuiltinExclusions | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
+risk.listCustomDetectionRules | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
+risk.listDismissedRiskResults | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
+risk.listMCPPlatformToolsets | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
+risk.listRiskCategories | key(producer)+project, session+project | project:read (project slug)
+risk.listRiskEvalReviews | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
+risk.listRiskExclusions | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
+risk.listRiskPolicies | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
+risk.listRiskPoliciesForMcpServer | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
+risk.listRiskPolicyApprovals | key(producer)+project, session+project | project:read (project slug), org:admin, project:read
+risk.listRiskPolicyBypassRequests | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
+risk.listRiskPresets | key(producer)+project, session+project | project:read (project slug)
+risk.listRiskResults | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
+risk.listRiskResultsByChat | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
+risk.listRiskResultsForAgent | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
+risk.listSessionQuarantines | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
+risk.markRiskResultsFalsePositive | key(producer)+project, session+project | project:read (project slug), RequireOrgAdminMutation
+risk.releaseSessionQuarantine | key(producer)+project, session+project | project:read (project slug), RequireOrgAdminMutation
+risk.revealRiskResultPayload | key(producer)+project, session+project | project:read (project slug), chat:read
+risk.revokeRiskPolicyBypassRequest | key(producer)+project, session+project | project:read (project slug), RequireOrgAdminMutation
+risk.saveRiskEvalReview | key(producer)+project, session+project | project:read (project slug), RequireOrgAdminMutation
+risk.submitRiskBlockFeedback | session | project:write
+risk.suggestCustomDetectionRule | key(producer)+project, session+project | project:read (project slug), org:admin
+risk.suggestExclusion | key(producer)+project, session+project | project:read (project slug), org:admin
+risk.suggestRiskPolicy | key(producer)+project, session+project | project:read (project slug), org:admin
+risk.testDetectionRule | key(producer)+project, session+project | project:read (project slug), org:admin
+risk.triggerRiskAnalysis | key(producer)+project, session+project | project:read (project slug)
+risk.unmarkRiskResultsFalsePositive | key(producer)+project, session+project | project:read (project slug), RequireOrgAdminMutation
+risk.unmaskRiskResult | key(producer)+project, session+project | project:read (project slug), chat:read
+risk.updateCustomDetectionRule | key(producer)+project, session+project | project:read (project slug), RequireOrgAdminMutation
+risk.updateRiskExclusion | key(producer)+project, session+project | project:read (project slug), RequireOrgAdminMutation
+risk.updateRiskPolicy | key(producer)+project, session+project | project:read (project slug), RequireOrgAdminMutation
+sigint.createSensor | session+project, key(producer)+project | project:read (project slug), project:write
+sigint.createSignal | session+project, key(producer)+project | project:read (project slug), project:write
+sigint.deleteSensor | session+project, key(producer)+project | project:read (project slug), project:write
+sigint.deleteSignal | session+project, key(producer)+project | project:read (project slug), project:write
+sigint.getSensor | session+project, key(producer)+project | project:read (project slug), project:read
+sigint.getSignal | session+project, key(producer)+project | project:read (project slug), project:read
+sigint.listSensors | session+project, key(producer)+project | project:read (project slug), project:read
+sigint.listSignals | session+project, key(producer)+project | project:read (project slug), project:read
+sigint.updateSensor | session+project, key(producer)+project | project:read (project slug), project:write
+sigint.updateSignal | session+project, key(producer)+project | project:read (project slug), project:write
+skillEfficacy.getSettings | key(consumer), session | org:read
+skillEfficacy.queryInsights | session+project | project:read (project slug), chat:read, skill:read
+skillEfficacy.upsertSettings | key(producer), session | org:admin
+skills.addVersion | session+project, key(producer)+project | skill:write
+skills.approveAllSuggestions | session+project, key(producer)+project | skill:write
+skills.approveSuggestion | session+project, key(producer)+project | skill:write
+skills.archive | session+project, key(producer)+project | skill:write
+skills.create | session+project, key(producer)+project | skill:write
+skills.dismissSuggestion | session+project, key(producer)+project | skill:write
+skills.distribute | session+project, key(producer)+project | RequirePluginWrite, project:write, skill:read
+skills.get | session+project, key(producer)+project | skill:read
+skills.getShared | public | none
+skills.link | session+project, key(producer)+project | mcp:write, project:write, skill:read
+skills.list | session+project, key(producer)+project | skill:read
+skills.listDistributions | session+project, key(producer)+project | skill:read
+skills.listFeedback | session+project, key(producer)+project | skill:read
+skills.listLinks | session+project, key(producer)+project | mcp:read, skill:read
+skills.listSuggestionFeedback | session+project, key(producer)+project | skill:read
+skills.listSuggestions | session+project, key(producer)+project | skill:read
+skills.listTags | session+project, key(producer)+project | skill:read
+skills.listUnknownActivations | session+project, key(producer)+project | skill:read
+skills.listVersions | session+project, key(producer)+project | skill:read
+skills.restoreVersion | session+project, key(producer)+project | skill:write
+skills.share | session+project, key(producer)+project | skill:write
+skills.triggerSuggestion | session+project, key(producer)+project | skill:write
+skills.undistribute | session+project, key(producer)+project | RequirePluginWrite, project:write, skill:read
+skills.unlink | session+project, key(producer)+project | mcp:write, project:write, skill:read
+skills.unshare | session+project, key(producer)+project | skill:write
+skills.update | session+project, key(producer)+project | skill:write
+slackDirectoryConnections.begin | session | org:admin, org:demo_admin_read
+slackDirectoryConnections.disconnect | session | org:admin, org:demo_admin_read
+slackDirectoryConnections.getMember | session | org:admin, org:demo_admin_read
+slackDirectoryConnections.list | session | org:admin, org:demo_admin_read
+slackDirectoryConnections.listMembers | session | org:admin, org:demo_admin_read
+slackDirectoryConnections.listPersonAccounts | session | org:admin, org:demo_admin_read
+slackDirectoryConnections.setDefaultProject | session | org:admin, org:demo_admin_read
+slackDirectoryConnections.setMapping | session | org:admin, org:demo_admin_read
+slackDirectoryConnections.sync | session | org:admin, org:demo_admin_read
+spendRules.archiveSpendRule | key(producer)+project, session+project | project:read (project slug), RequireOrgAdminMutation
+spendRules.createSpendRule | key(producer)+project, session+project | project:read (project slug), RequireOrgAdminMutation
+spendRules.getSpendRule | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
+spendRules.getSpendRulesOverview | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
+spendRules.listActorAttributes | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
+spendRules.listSpendRuleEvents | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
+spendRules.listSpendRules | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
+spendRules.previewSpendRule | key(producer)+project, session+project | project:read (project slug), org:admin, org:demo_admin_read
+spendRules.updateSpendRule | key(producer)+project, session+project | project:read (project slug), RequireOrgAdminMutation
+telemetry.captureEvent | key(producer)+project, session+project, chat_sessions_token | project:read (project slug)
+telemetry.getEmployeeDataFlowGraph | key(producer)+project, session+project | project:read (project slug), project:read
+telemetry.getHooksSummary | key(producer)+project, session+project | project:read (project slug), project:read
+telemetry.getMcpNetworkTraffic | key(producer)+project, session+project | project:read (project slug), mcp:read, project:read
+telemetry.getMcpServerActivity | key(producer)+project, session+project | project:read (project slug), project:read
+telemetry.getMetaMcpServerUsage | key(producer)+project, session+project | project:read (project slug), project:read
+telemetry.getObservabilityOverview | key(producer)+project, session+project | project:read (project slug), project:read
+telemetry.getOrgMcpServerActivity | session | project:read
+telemetry.getProjectGatewayOverview | session+project | project:read (project slug), project:read
+telemetry.getProjectGatewayUsage | session+project | project:read (project slug), project:read
+telemetry.getProjectMetricsSummary | key(producer)+project, session+project | project:read (project slug), project:read
+telemetry.getProjectOverview | key(producer)+project, session+project | project:read (project slug), agent:read, org:read, project:read
+telemetry.getToolUsageClientToolBreakdown | key(producer)+project, session+project | project:read (project slug), agent:read, project:read
+telemetry.getToolUsageClients | key(producer)+project, session+project | project:read (project slug), agent:read, project:read
+telemetry.getToolUsageFilterOptions | key(producer)+project, session+project | project:read (project slug), agent:read, project:read
+telemetry.getToolUsageSummary | key(producer)+project, session+project | project:read (project slug), agent:read, project:read
+telemetry.getToolUsageTargetTimeSeries | key(producer)+project, session+project | project:read (project slug), agent:read, project:read
+telemetry.getToolUsageTargetToolBreakdown | key(producer)+project, session+project | project:read (project slug), agent:read, project:read
+telemetry.getToolUsageTargets | key(producer)+project, session+project | project:read (project slug), agent:read, project:read
+telemetry.getToolUsageTotals | key(producer)+project, session+project | project:read (project slug), agent:read, project:read
+telemetry.getToolUsageUserTimeSeries | key(producer)+project, session+project | project:read (project slug), agent:read, project:read
+telemetry.getToolUsageUsers | key(producer)+project, session+project | project:read (project slug), agent:read, project:read
+telemetry.getToolUsageUsersByTarget | key(producer)+project, session+project | project:read (project slug), agent:read, project:read
+telemetry.getUnproxiedMcpServerClientUsage | key(producer)+project, session+project | project:read (project slug), project:read
+telemetry.getUnproxiedMcpServerToolUsage | key(producer)+project, session+project | project:read (project slug), project:read
+telemetry.getUnproxiedMcpServerUsage | key(producer)+project, session+project | project:read (project slug), project:read
+telemetry.getUnproxiedMcpServerUserUsage | key(producer)+project, session+project | project:read (project slug), project:read
+telemetry.getUserMetricsSummary | key(producer)+project, session+project | project:read (project slug), project:read
+telemetry.listAttributeKeys | key(producer)+project, session+project | project:read (project slug), project:read
+telemetry.listFilterOptions | key(producer)+project, session+project | project:read (project slug), project:read
+telemetry.listHooksTraces | key(producer)+project, session+project | project:read (project slug), ResolveReadScope
+telemetry.listSessions | session | chat:read, org:read
+telemetry.listToolUsageTraces | key(producer)+project, session+project | project:read (project slug), ResolveReadScope, agent:read, project:read
+telemetry.query | session | org:read
+telemetry.queryTumDetails | session | org:read
+telemetry.searchChats | key(producer)+project, session+project | project:read (project slug), ResolveReadScope
+telemetry.searchLogs | key(producer)+project, session+project | project:read (project slug), ResolveReadScope
+telemetry.searchToolCalls | key(producer)+project, session+project | project:read (project slug), ResolveReadScope
+telemetry.searchUsers | key(producer)+project, session+project | project:read (project slug), ResolveReadScope
+templates.createTemplate | session+project, key(producer)+project | project:read (project slug), project:write
+templates.deleteTemplate | session+project, key(producer)+project | project:read (project slug), project:write
+templates.getTemplate | session+project, key(producer)+project, key(consumer)+project | project:read (project slug), project:read
+templates.listTemplates | session+project, key(producer)+project | project:read (project slug), project:read
+templates.renderTemplate | session+project, key(producer)+project, key(consumer)+project | project:read (project slug), project:read
+templates.renderTemplateByID | session+project, key(producer)+project, key(consumer)+project | project:read (project slug), project:read
+templates.updateTemplate | session+project, key(producer)+project | project:read (project slug), project:write
+tokenExchange.exchange | key(agent) | device_agent:authorize
+tools.listTools | session+project | project:read (project slug), project:read
+toolsets.addExternalOAuthServer | session+project, key(producer)+project | project:read (project slug), mcp:write
+toolsets.cloneToolset | session+project, key(producer)+project | project:read (project slug), environment:read, mcp:read, mcp:write
+toolsets.createToolset | session+project, key(producer)+project | project:read (project slug), environment:read, mcp:write
+toolsets.deleteToolset | session+project, key(producer)+project | project:read (project slug), mcp:write
+toolsets.getToolset | session+project, key(producer)+project | project:read (project slug), mcp:read
+toolsets.listToolFilters | session+project, key(producer)+project | project:read (project slug), mcp:read
+toolsets.listToolSchemaStaticValues | session+project, key(producer)+project | project:read (project slug), mcp:read
+toolsets.listToolsets | session+project, key(producer)+project | project:read (project slug), mcp:read
+toolsets.listToolsetsForOrg | session, key(producer) | org:read
+toolsets.removeOAuthServer | session+project, key(producer)+project | project:read (project slug), mcp:write
+toolsets.setToolVariationsGroup | session+project, key(producer)+project | project:read (project slug), mcp:write
+toolsets.updateExternalOAuthServer | session+project, key(producer)+project | project:read (project slug), mcp:write
+toolsets.updateToolset | session+project, key(producer)+project | project:read (project slug), mcp:write
+triggers.createTriggerInstance | session+project | project:read (project slug), assistant:write, project:write
+triggers.deleteTriggerInstance | session+project | project:read (project slug), project:write
+triggers.getTriggerInstance | session+project | project:read (project slug), project:read
+triggers.listTriggerDefinitions | session+project | project:read (project slug)
+triggers.listTriggerEvents | session+project | project:read (project slug), project:read
+triggers.listTriggerInstances | session+project | project:read (project slug), project:read
+triggers.pauseTriggerInstance | session+project | project:read (project slug), project:write
+triggers.resumeTriggerInstance | session+project | project:read (project slug), assistant:write, project:write
+triggers.updateTriggerInstance | session+project | project:read (project slug), assistant:write, project:write
+tunneledMcp.createServer | session+project, key(producer)+project | project:read (project slug), mcp:write
+tunneledMcp.deleteServer | session+project, key(producer)+project | project:read (project slug), mcp:write
+tunneledMcp.getServer | session+project, key(producer)+project | project:read (project slug), Require
+tunneledMcp.getServerMetrics | session+project, key(producer)+project | project:read (project slug), Require
+tunneledMcp.listServerConnections | session+project, key(producer)+project | project:read (project slug), Require
+tunneledMcp.listServers | session+project, key(producer)+project | project:read (project slug)
+tunneledMcp.rotateServerKey | session+project, key(producer)+project | project:read (project slug), mcp:write
+tunneledMcp.updateServer | session+project, key(producer)+project | project:read (project slug), mcp:write
+unproxiedMcp.createServer | session+project, key(producer)+project | project:read (project slug), mcp:write
+unproxiedMcp.deleteServer | session+project, key(producer)+project | project:read (project slug), mcp:write
+unproxiedMcp.getServer | session+project, key(producer)+project | project:read (project slug), mcp:read
+unproxiedMcp.listServers | session+project, key(producer)+project | project:read (project slug)
+usage.cancelStripeSubscription | session | org:admin
+usage.createCustomerSession | session | org:admin
+usage.createStripeCheckout | session | org:admin
+usage.createStripePortalSession | session | org:admin
+usage.createTopUpCheckout | session | org:admin
+usage.createTrialPaymentMethodCheckout | session | org:admin
+usage.getBillingEmail | session | org:admin
+usage.getInferenceSpendCaps | session | org:read
+usage.getMeterUsage | session | org:read
+usage.getPaygBillingSummary | session | org:read
+usage.getPeriodUsage | session | org:read
+usage.getSpendBreakdown | session | org:read
+usage.getStripeCheckoutStatus | session | org:admin, org:read
+usage.getStripeSubscription | session | org:read
+usage.getTokensUnderManagement | session | org:read
+usage.getUsageTiers | public | none
+usage.resumeStripeSubscription | session | org:admin
+usage.setBillingEmail | session | org:admin
+usage.setBillingMetadata | session | org:read
+usage.setSpendCap | session | org:admin
+userSessionClients.createUserSessionClient | session+project, key(producer)+project | project:read (project slug), org:admin, project:write
+userSessionClients.getUserSessionClient | session+project, key(producer)+project | project:read (project slug), project:read
+userSessionClients.listUserSessionClients | session+project, key(producer)+project | project:read (project slug), project:read
+userSessionClients.refreshUserSessionClientCIMD | session+project, key(producer)+project | project:read (project slug), project:write
+userSessionClients.revokeUserSessionClient | session+project, key(producer)+project | project:read (project slug), project:write
+userSessionClients.updateUserSessionClientRedirectURIs | session+project, key(producer)+project | project:read (project slug), org:admin, project:write
+userSessionConsents.listUserSessionConsents | session+project, key(producer)+project | project:read (project slug), project:read
+userSessionConsents.revokeUserSessionConsent | session+project, key(producer)+project | project:read (project slug), project:write
+userSessionIssuers.createUserSessionIssuer | session+project, key(producer)+project | project:read (project slug), project:write
+userSessionIssuers.deleteUserSessionIssuer | session+project, key(producer)+project | project:read (project slug), project:write
+userSessionIssuers.getAttachImpact | session+project, key(producer)+project | project:read (project slug), mcp:write
+userSessionIssuers.getUserSessionIssuer | session+project, key(producer)+project | project:read (project slug), project:read
+userSessionIssuers.listUserSessionIssuers | session+project, key(producer)+project | project:read (project slug), mcp:write, project:read
+userSessionIssuers.updateUserSessionIssuer | session+project, key(producer)+project | project:read (project slug), project:write
+userSessionIssuersCimdClients.createUserSessionIssuerCimdClient | session+project, key(producer)+project | project:read (project slug), project:write
+userSessionIssuersCimdClients.deleteUserSessionIssuerCimdClient | session+project, key(producer)+project | project:read (project slug), project:write
+userSessionIssuersCimdClients.getUserSessionIssuerCimdClient | session+project, key(producer)+project | project:read (project slug), project:read
+userSessionIssuersCimdClients.listPresets | session+project, key(producer)+project | project:read (project slug), project:read
+userSessionIssuersCimdClients.listUserSessionIssuerCimdClients | session+project, key(producer)+project | project:read (project slug), project:read
+userSessionIssuersCimdClients.verifyURL | session+project, key(producer)+project | project:read (project slug), project:write
+userSessions.listFacets | session+project, key(producer)+project | project:read (project slug), project:read
+userSessions.listUserSessions | session+project, key(producer)+project | project:read (project slug), project:read
+userSessions.mintUserSession | session+project | project:read (project slug), mcp:connect
+userSessions.revokeUserSession | session+project, key(producer)+project | project:read (project slug), project:write
+variations.createGlobal | session+project, key(producer)+project | project:read (project slug), mcp:write
+variations.deleteGlobal | session+project, key(producer)+project | project:read (project slug), mcp:write
+variations.listGlobal | session+project, key(producer)+project | project:read (project slug), project:read
+variations.listGroups | session+project, key(producer)+project | project:read (project slug), project:read
+variations.upsertGlobal | session+project, key(producer)+project | project:read (project slug), mcp:write
+widgets.createWidget | session+project | project:read (project slug), project:read
+widgets.deleteWidget | session+project | project:read (project slug), project:read, project:write
+widgets.duplicateWidget | session+project | project:read (project slug), project:read
+widgets.getWidget | session+project | project:read (project slug), project:read
+widgets.listWidgets | session+project | project:read (project slug), project:read
+widgets.updateWidget | session+project | project:read (project slug), project:read, project:write
+workloadIdentities.admitSubject | session, key(producer)+project | project:read (project slug), agent:authorize, workload:write
+workloadIdentities.createDeviceJoinToken | session, key(producer)+project | project:read (project slug), agent:authorize, device_agent:sync, workload:write
+workloadIdentities.getCustomFlows | session, key(producer)+project | project:read (project slug), workload:read
+workloadIdentities.list | session, key(producer)+project | project:read (project slug), workload:read
+workloadIdentities.listPlatforms | session, key(producer)+project | project:read (project slug), workload:read
+workloadIdentities.listTokenEndpoints | session, key(producer)+project | project:read (project slug), workload:read
+workloadIdentities.registerDevice | public | none
+workloadIdentities.registerIssuer | session, key(producer)+project | project:read (project slug), workload:write
+workloadIdentities.updateIssuer | session, key(producer)+project | project:read (project slug), workload:write
+workloadIdentities.updateSubject | session, key(producer)+project | project:read (project slug), agent:authorize, workload:write
+workloadIdentities.withdrawIssuer | session, key(producer)+project | project:read (project slug), workload:write
+workloadIdentities.withdrawSubject | session, key(producer)+project | project:read (project slug), workload:write
