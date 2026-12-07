@@ -121,7 +121,7 @@ func (s *Service) claimBlockedPromptTelemetry(ctx context.Context, payload *gen.
 func (s *Service) bufferHook(ctx context.Context, sessionID string, payload *gen.ClaudePayload) error {
 	// Use atomic RPUSH operation to append to the list
 	// This eliminates the race condition from read-modify-write
-	ttl := 5 * time.Minute // TTL for buffered hooks. This is very generous. Could be lower since this can trigger through an unauthenticated endpoint.
+	ttl := 5 * time.Minute // TTL for buffered hooks.
 	projectID := ""
 	if authCtx, ok := contextvalues.GetAuthContext(ctx); ok && authCtx != nil && authCtx.ProjectID != nil {
 		projectID = authCtx.ProjectID.String()

@@ -88,7 +88,7 @@ func (*requestTooLargeResponse) StatusCode() int { return http.StatusRequestEnti
 const claudeShadowMCPMetadataUnavailableReason = "Speakeasy could not verify this MCP tool call. Try restarting Claude, or running /reload-plugins."
 
 // Diagnostic codes appended to claudeShadowMCPMetadataUnavailableReason. The
-// three fail-closed branches that can't verify an MCP call all surface the
+// fail-closed branches that can't verify an MCP call all surface the
 // same generic copy, so the code is the only thing that tells a user (or
 // support) which branch denied the call from the message alone. They mirror
 // the slog event suffixes on each branch.
@@ -96,6 +96,7 @@ const (
 	denyCodeNoSession   = "NO_SESSION"
 	denyCodeNoMetadata  = "NO_METADATA"
 	denyCodeNoUserEmail = "NO_USER_EMAIL"
+	denyCodeNoAuth      = "NO_AUTH"
 )
 
 // decoderFunc adapts a plain function to the goahttp.Decoder interface so we
@@ -318,9 +319,7 @@ func (s *Service) Claude(ctx context.Context, payload *gen.ClaudePayload) (res *
 		// send_hook.sh maps any non-2xx to "block all tool calls", but
 		// recovering (e.g. `gram login`) requires Bash, which the hook just
 		// blocked. On failure we leave ctx unchanged and fall through to the
-		// same path a no-headers request takes — recordHook buffers the event
-		// in Redis, and the OTEL Logs endpoint flushes it once the session is
-		// validated. Policies that need auth context degrade gracefully.
+		// same no-op acknowledgement a no-headers request gets.
 		if authedCtx, err := s.authorizePluginRequest(ctx, conv.PtrValOr(payload.ApikeyToken, ""), projectSlugHint); errors.Is(err, errAgentHooksDenied) {
 			// An authenticated agent key that fails its grant never falls back
 			// to the unauthenticated buffer, where OTEL could attribute it to a human.
@@ -344,9 +343,20 @@ func (s *Service) Claude(ctx context.Context, payload *gen.ClaudePayload) (res *
 			)
 		}
 	}
-	if authCtx, ok := contextvalues.GetAuthContext(ctx); ok && authCtx != nil {
-		orgSlug = authCtx.OrganizationSlug
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	if !ok || authCtx == nil || authCtx.ProjectID == nil {
+		// Without a verified project the caller proves nothing but a session
+		// id, so nothing is buffered, attributed, or evaluated. The response
+		// stays 2xx: the legacy hook script blocks every tool call on non-2xx.
+		if outcome == hookMetricOutcomeAccepted {
+			outcome = hookMetricOutcomeUnauthenticated
+		}
+		authLogger.InfoContext(ctx, "unauthenticated claude hook acknowledged without processing",
+			attr.SlogEvent("claude_hook_unauthenticated"),
+		)
+		return s.unauthenticatedClaudeHookResult(payload), nil
 	}
+	orgSlug = authCtx.OrganizationSlug
 
 	// Scope the session id before anything reads it: the actor is known now.
 	if sessionID, changed := scopedSessionPtr(ctx, payload.SessionID); changed {
@@ -397,6 +407,39 @@ func (s *Service) Claude(ctx context.Context, payload *gen.ClaudePayload) (res *
 		outcome = postureOutcome
 	}
 	return result, err
+}
+
+// unauthenticatedClaudeHookResult answers a request that has no verified
+// project. Sessions start and native tools run, so a machine with a bad key
+// can still recover; MCP tool calls fail closed, because no policy can be
+// evaluated for them.
+func (s *Service) unauthenticatedClaudeHookResult(payload *gen.ClaudePayload) *gen.ClaudeHookResult {
+	result := makeHookResult(payload.HookEventName)
+	switch payload.HookEventName {
+	case "SessionStart":
+		continueVal := true
+		result.Continue = &continueVal
+		if s.versionPolicy.Latest != nil {
+			notice := legacyHooksNotice
+			result.SystemMessage = &notice
+		}
+	case "PreToolUse":
+		output, _ := result.HookSpecificOutput.(*HookSpecificOutput)
+		if output == nil {
+			return result
+		}
+		if !parseClaudeToolName(conv.PtrValOr(payload.ToolName, "")).IsMCP {
+			allow := "allow"
+			output.PermissionDecision = &allow
+			return result
+		}
+		deny := "deny"
+		reason := fmt.Sprintf("%s (err code: %s)", claudeShadowMCPMetadataUnavailableReason, denyCodeNoAuth)
+		result.SystemMessage = &reason
+		output.PermissionDecision = &deny
+		output.PermissionDecisionReason = &reason
+	}
+	return result
 }
 
 // dispatchClaudeHookEvent routes a normalized Claude hook event to its handler.

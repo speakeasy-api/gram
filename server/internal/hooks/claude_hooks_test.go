@@ -1003,20 +1003,15 @@ func TestClaude_ContinuesWhenPluginAuthFails(t *testing.T) {
 	require.NoError(t, err, "expired plugin auth must not return an error")
 	require.NotNil(t, result)
 
-	// The whole point of the fallback is that the event still lands in
-	// the Redis buffer, ready for flushPendingHooks once OTEL Logs seeds
-	// the session metadata. Asserting on the buffer (not just NoError)
-	// is what catches a regression to the early-return shape.
 	var buffered []gen.ClaudePayload
 	require.NoError(t, ti.service.cache.ListRange(ctx, hookPendingCacheKey("", sessionID), 0, -1, &buffered))
-	require.Len(t, buffered, 1, "hook should be buffered when plugin auth fails")
-	require.Equal(t, "UserPromptSubmit", buffered[0].HookEventName)
+	require.Empty(t, buffered, "an unauthenticated event is never buffered")
 }
 
 // When Claude PreToolUse cannot resolve org/project metadata for an MCP call,
 // fail closed. Buffered telemetry can be replayed later, but it cannot undo an
 // already-allowed tool call.
-func TestClaude_PreToolUse_DeniesMCPWhenNoAuthAndNoCachedMetadata(t *testing.T) {
+func TestClaude_PreToolUse_DeniesMCPWhenNoAuth(t *testing.T) {
 	t.Parallel()
 	_, ti := newTestHooksService(t)
 	ti.service.productFeatures = alwaysEnabledFeatures{}
@@ -1044,7 +1039,7 @@ func TestClaude_PreToolUse_DeniesMCPWhenNoAuthAndNoCachedMetadata(t *testing.T) 
 	require.NotNil(t, output.PermissionDecisionReason)
 	assert.Contains(t, *output.PermissionDecisionReason, "could not verify this MCP tool call")
 	assert.Contains(t, *output.PermissionDecisionReason, "/reload-plugins")
-	assert.Contains(t, *output.PermissionDecisionReason, "(err code: "+denyCodeNoMetadata+")")
+	assert.Contains(t, *output.PermissionDecisionReason, "(err code: "+denyCodeNoAuth+")")
 }
 
 func TestClaude_PreToolUse_DeniesMCPWhenResolvedMetadataHasNoUserEmail(t *testing.T) {
@@ -1131,4 +1126,44 @@ func TestClaude_SessionStart_OmitsHookSpecificOutput(t *testing.T) {
 	assert.Nil(t, result.HookSpecificOutput)
 	require.NotNil(t, result.Continue)
 	assert.True(t, *result.Continue, "SessionStart should always allow the session to continue")
+}
+
+func TestClaude_UnauthenticatedKnownSessionGetsNothing(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestHooksService(t)
+	ti.service.productFeatures = alwaysEnabledFeatures{}
+
+	sessionID := uuid.NewString()
+	require.NoError(t, ti.service.cacheSessionMetadata(ctx, testSessionMetadata(t, ctx, sessionID)))
+
+	mcpTool := "mcp__gram__do_thing"
+	result, err := ti.service.Claude(t.Context(), &gen.ClaudePayload{
+		HookEventName: "PreToolUse",
+		SessionID:     &sessionID,
+		ToolName:      &mcpTool,
+		ToolInput:     map[string]any{"foo": "bar"},
+	})
+	require.NoError(t, err)
+	output, ok := result.HookSpecificOutput.(*HookSpecificOutput)
+	require.True(t, ok)
+	require.NotNil(t, output.PermissionDecision)
+	assert.Equal(t, "deny", *output.PermissionDecision, "a session id alone does not lend the session's identity")
+
+	nativeTool := "Bash"
+	result, err = ti.service.Claude(t.Context(), &gen.ClaudePayload{
+		HookEventName: "PreToolUse",
+		SessionID:     &sessionID,
+		ToolName:      &nativeTool,
+	})
+	require.NoError(t, err)
+	output, ok = result.HookSpecificOutput.(*HookSpecificOutput)
+	require.True(t, ok)
+	require.NotNil(t, output.PermissionDecision)
+	assert.Equal(t, "allow", *output.PermissionDecision)
+
+	for _, projectID := range []string{"", testProjectID(t, ctx)} {
+		var buffered []gen.ClaudePayload
+		require.NoError(t, ti.service.cache.ListRange(ctx, hookPendingCacheKey(projectID, sessionID), 0, -1, &buffered))
+		require.Empty(t, buffered)
+	}
 }

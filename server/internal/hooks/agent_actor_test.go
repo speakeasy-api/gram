@@ -405,7 +405,7 @@ func TestClaude_AgentKeyFailingAdmissionRejected(t *testing.T) {
 	requireNothingRecorded(t, ctx, ti, sessionID, *authCtx.ProjectID)
 }
 
-func TestClaude_InvalidCredentialsStillFallBack(t *testing.T) {
+func TestClaude_InvalidCredentialsAreAcknowledgedWithoutBuffering(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestHooksService(t)
 	ti.service.auth = stubAuthorizer(func() (context.Context, error) {
@@ -414,11 +414,11 @@ func TestClaude_InvalidCredentialsStillFallBack(t *testing.T) {
 
 	sessionID := "invalid-key-" + uuid.NewString()
 	_, err := ti.service.Claude(t.Context(), claudePluginPrompt(sessionID))
-	require.NoError(t, err, "bad or missing credentials keep the unauthenticated fallback")
+	require.NoError(t, err, "bad credentials are acknowledged so the legacy script keeps running")
 
 	var buffered []gen.ClaudePayload
 	require.NoError(t, ti.service.cache.ListRange(ctx, hookPendingCacheKey("", sessionID), 0, -1, &buffered))
-	require.Len(t, buffered, 1)
+	require.Empty(t, buffered, "an unauthenticated event is never buffered")
 }
 
 func TestClearAgentAccountIdentity(t *testing.T) {
