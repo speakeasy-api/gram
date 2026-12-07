@@ -921,22 +921,6 @@ func (r *Resolver) InvalidateUserInfoCache(ctx context.Context, userID string) e
 
 const workosAuthorizeEndpoint = "https://api.workos.com/user_management/authorize"
 
-// HasWorkOSUser reports whether WorkOS already has an account for email.
-// An unset client is treated as "no such user" so local and test environments
-// keep the current signup flow. Callers must fail open on error: a temporary
-// WorkOS problem must not block new signups.
-func (r *Resolver) HasWorkOSUser(ctx context.Context, email string) (bool, error) {
-	if r.workosClient == nil || email == "" {
-		return false, nil
-	}
-
-	user, err := r.workosClient.GetUserByEmail(ctx, email)
-	if err != nil {
-		return false, fmt.Errorf("lookup workos user by email: %w", err)
-	}
-	return user != nil, nil
-}
-
 // BuildAuthorizationURL constructs the OIDC authorization URL that the
 // browser should be redirected to.
 func (r *Resolver) BuildAuthorizationURL(ctx context.Context, params AuthorizationURLParams) (*url.URL, error) {

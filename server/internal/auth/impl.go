@@ -986,25 +986,12 @@ func (s *Service) Login(ctx context.Context, payload *gen.LoginPayload) (res *ge
 	state := encodeStateParam(destination, nonce)
 
 	// The company name is what marks a login as having begun on /sign-up.
-	// AuthKit's hosted sign-up screen rejects emails that already have a
-	// WorkOS account ("This email is not available"), so look the address up
-	// first and send known users to sign-in with the field pre-filled. The
-	// lookup is signup-only: ordinary login must not pay the extra WorkOS
-	// round trip. Fail open on a lookup error so a temporary API problem
-	// cannot block new users. Signup intent is still stored either way —
-	// a WorkOS account with no Speakeasy org still provisions on callback.
+	// Every sign-up gets the hosted sign-up screen, whether or not the email
+	// already has a WorkOS account: choosing the screen from a lookup would
+	// let an anonymous caller learn which emails have accounts.
 	screenHint := ""
 	if orgName != "" {
 		screenHint = "sign-up"
-		if email != "" {
-			exists, lookupErr := s.identity.HasWorkOSUser(ctx, email)
-			switch {
-			case lookupErr != nil:
-				s.logger.WarnContext(ctx, "workos user lookup failed, continuing signup", attr.SlogError(lookupErr), attr.SlogAuthUserEmail(email))
-			case exists:
-				screenHint = ""
-			}
-		}
 	}
 
 	authURL, err := s.identity.BuildAuthorizationURL(ctx, identity.AuthorizationURLParams{
