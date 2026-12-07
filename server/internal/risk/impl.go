@@ -25,6 +25,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.opentelemetry.io/otel/trace"
 	goahttp "goa.design/goa/v3/http"
+	goa "goa.design/goa/v3/pkg"
 	"goa.design/goa/v3/security"
 
 	srv "github.com/speakeasy-api/gram/server/gen/http/risk/server"
@@ -41,6 +42,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/chat"
 	chatrepo "github.com/speakeasy-api/gram/server/internal/chat/repo"
+	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/feature"
@@ -320,6 +322,17 @@ func (s *Service) APIKeyAuth(ctx context.Context, key string, schema *security.A
 	// Bypass requests bind to a human requester; agent-principal keys never qualify.
 	if mode, ok := contextvalues.APIKeyAuthorization(ctx); ok && mode == contextvalues.APIKeyAuthorizationModePrincipal {
 		return ctx, oops.C(oops.CodeForbidden)
+	}
+	// The device agent files bypass requests for its member, like every other
+	// device agent route.
+	if method, _ := ctx.Value(goa.MethodKey).(string); schema.Name == constants.KeySecurityScheme && method == "createRiskPolicyBypassRequest" {
+		authCtx, ok := contextvalues.GetAuthContext(ctx)
+		if !ok || authCtx == nil {
+			return ctx, oops.C(oops.CodeUnauthorized)
+		}
+		if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).DeviceAgentSync()); err != nil {
+			return ctx, fmt.Errorf("authorize device agent sync: %w", err)
+		}
 	}
 	return ctx, nil
 }

@@ -18,6 +18,7 @@ export const scopeResourceKinds: Readonly<Record<string, string>> = {
   "channels:read_all": "project",
   "chat:read": "chat",
   "chat:write": "chat",
+  "device_agent:authorize": "device_agent",
   "environment:blocked_read": "environment",
   "environment:blocked_write": "environment",
   "environment:read": "environment",
@@ -270,7 +271,7 @@ export function org(id: string): {
     /** org:demo_admin_read: View organization admin data (demo) */
     demoAdminRead: (): Check =>
       newCheck("org:demo_admin_read", "org", id, {}, [id]),
-    /** org:device_agent_sync: Sync device agent plugins */
+    /** org:device_agent_sync: Use the device agent */
     deviceAgentSync: (): Check =>
       newCheck("org:device_agent_sync", "org", id, {}, [id]),
     /** org:hooks_ingest: Send hook events */
@@ -523,6 +524,28 @@ export function agents(orgId: string): {
     /** agent:transfer: Transfer agent ownership */
     transfer: (): Check =>
       newCheck("agent:transfer", "agent", orgId, {}, [orgId], { collection: true }),
+  };
+}
+
+/** One device_agent resource: authz.DeviceAgent(id). */
+export function deviceAgent(id: string): {
+  readonly authorize: () => Check;
+} {
+  return {
+    /** device_agent:authorize: Sign members in on the device agent */
+    authorize: (): Check =>
+      newCheck("device_agent:authorize", "device_agent", id, {}, [id]),
+  };
+}
+
+/** Every device_agent resource of one parent: authz.DeviceAgents(org). */
+export function deviceAgents(orgId: string): {
+  readonly authorize: () => Check;
+} {
+  return {
+    /** device_agent:authorize: Sign members in on the device agent */
+    authorize: (): Check =>
+      newCheck("device_agent:authorize", "device_agent", orgId, {}, [orgId], { collection: true }),
   };
 }
 

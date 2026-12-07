@@ -70,8 +70,8 @@
     },
     {
       "slug": "org:device_agent_sync",
-      "label": "Sync device agent plugins",
-      "description": "Let an agent's device agent sync the plugins assigned to it.",
+      "label": "Use the device agent",
+      "description": "Let a device agent sync its plugins and report back for the member or agent it runs as.",
       "resource_type": "org",
       "category": "org",
       "sensitive": false,
@@ -90,6 +90,18 @@
       "sub_scopes": [],
       "visibility": "user_visible",
       "agent_eligible": true,
+      "temporary_grantable": false
+    },
+    {
+      "slug": "device_agent:authorize",
+      "label": "Sign members in on the device agent",
+      "description": "Issue a member's device agent key from the organization's install key, given only the member's email.",
+      "resource_type": "device_agent",
+      "category": "org",
+      "sensitive": false,
+      "sub_scopes": [],
+      "visibility": "user_visible",
+      "agent_eligible": false,
       "temporary_grantable": false
     },
     {

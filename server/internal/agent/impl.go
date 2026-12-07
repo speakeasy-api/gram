@@ -36,6 +36,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/auth/deviceagenttoken"
 	"github.com/speakeasy-api/gram/server/internal/auth/sessions"
 	"github.com/speakeasy-api/gram/server/internal/authz"
+	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/deviceagentversions"
@@ -250,21 +251,23 @@ func (s *Service) APIKeyAuth(ctx context.Context, key string, schema *security.A
 	if err != nil {
 		return ctx, err
 	}
-	if mode, ok := contextvalues.APIKeyAuthorization(ctx); !ok || mode != contextvalues.APIKeyAuthorizationModePrincipal {
+	// Session routes for fleet admins run their own checks in the handler.
+	if schema.Name != constants.KeySecurityScheme {
 		return ctx, nil
 	}
 
-	// Agent-principal keys may only call agentPrincipalMethods, and only with
-	// an explicit grant.
-	if method, _ := ctx.Value(goa.MethodKey).(string); !slices.Contains(agentPrincipalMethods, method) {
-		return ctx, oops.C(oops.CodeForbidden)
+	// Agent-principal keys poll plugins and report crashes, nothing else.
+	if mode, ok := contextvalues.APIKeyAuthorization(ctx); ok && mode == contextvalues.APIKeyAuthorizationModePrincipal {
+		if method, _ := ctx.Value(goa.MethodKey).(string); !slices.Contains(agentPrincipalMethods, method) {
+			return ctx, oops.C(oops.CodeForbidden)
+		}
 	}
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil {
 		return ctx, oops.C(oops.CodeUnauthorized)
 	}
 	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).DeviceAgentSync()); err != nil {
-		return ctx, fmt.Errorf("authorize agent device sync: %w", err)
+		return ctx, fmt.Errorf("authorize device agent sync: %w", err)
 	}
 	return ctx, nil
 }

@@ -812,6 +812,7 @@ func userVisibleScopeGrants() []*gen.ListRoleGrant {
 		{Scope: string(authz.ScopeWorkloadWrite), Selectors: nil, SubScopes: nil, DirectSelectors: nil},
 		{Scope: string(authz.ScopeOrgDeviceAgentSync), Selectors: nil, SubScopes: nil, DirectSelectors: nil},
 		{Scope: string(authz.ScopeOrgHooksIngest), Selectors: nil, SubScopes: nil, DirectSelectors: nil},
+		{Scope: string(authz.ScopeDeviceAgentAuthorize), Selectors: nil, SubScopes: nil, DirectSelectors: nil},
 		{Scope: string(authz.ScopeChannelsConnect), Selectors: nil, SubScopes: nil, DirectSelectors: nil},
 		{Scope: string(authz.ScopeChannelsAdmin), Selectors: nil, SubScopes: nil, DirectSelectors: nil},
 		{Scope: string(authz.ScopeChannelsReadAll), Selectors: nil, SubScopes: nil, DirectSelectors: nil},

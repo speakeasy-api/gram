@@ -37,7 +37,7 @@ func (r OrgRef) DemoAdminRead() Check {
 	return newRefCheck(ScopeOrgDemoAdminRead, r.id.String(), r.dimensions())
 }
 
-// DeviceAgentSync requests ScopeOrgDeviceAgentSync: Let an agent's device agent sync the plugins assigned to it.
+// DeviceAgentSync requests ScopeOrgDeviceAgentSync: Let a device agent sync its plugins and report back for the member or agent it runs as.
 func (r OrgRef) DeviceAgentSync() Check {
 	return newRefCheck(ScopeOrgDeviceAgentSync, r.id.String(), r.dimensions())
 }
@@ -296,6 +296,25 @@ func (r AgentRef) Transfer() Check {
 	return newRefCheck(ScopeAgentTransfer, r.id.String(), r.dimensions())
 }
 
+// DeviceAgentRef names one device_agent resource for a request.
+type DeviceAgentRef struct {
+	id DeviceAgentID
+}
+
+// DeviceAgent names the device_agent resource id.
+func DeviceAgent(id DeviceAgentID) DeviceAgentRef {
+	return DeviceAgentRef{id: id}
+}
+
+func (r DeviceAgentRef) dimensions() map[string]string {
+	return nil
+}
+
+// Authorize requests ScopeDeviceAgentAuthorize: Issue a member's device agent key from the organization's install key, given only the member's email.
+func (r DeviceAgentRef) Authorize() Check {
+	return newRefCheck(ScopeDeviceAgentAuthorize, r.id.String(), r.dimensions())
+}
+
 // WorkloadRef names one workload resource for a request.
 type WorkloadRef struct {
 	id WorkloadID
@@ -446,6 +465,19 @@ func (c AgentCollection) Authorize() Check {
 // Transfer requests ScopeAgentTransfer on every agent resource of the organization.
 func (c AgentCollection) Transfer() Check {
 	return Agent(AgentID{id: c.org.id}).Transfer()
+}
+
+// DeviceAgentCollection names every device_agent resource of one organization.
+type DeviceAgentCollection struct{ org OrgID }
+
+// DeviceAgents names every device_agent resource of org.
+func DeviceAgents(org OrgID) DeviceAgentCollection {
+	return DeviceAgentCollection{org: org}
+}
+
+// Authorize requests ScopeDeviceAgentAuthorize on every device_agent resource of the organization.
+func (c DeviceAgentCollection) Authorize() Check {
+	return DeviceAgent(DeviceAgentID{id: c.org.id}).Authorize()
 }
 
 // WorkloadCollection names every workload resource of one organization.

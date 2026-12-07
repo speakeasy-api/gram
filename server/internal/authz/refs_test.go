@@ -86,6 +86,7 @@ func TestRefs_CoverEveryPermission(t *testing.T) {
 		Chat(ChatIDFrom("c")).Read(), Chat(ChatIDFrom("c")).Write(),
 		Agent(AgentIDFrom("a")).Read(), Agent(AgentIDFrom("a")).Write(), Agent(AgentIDFrom("a")).Authorize(), Agent(AgentIDFrom("a")).Transfer(),
 		Workload(WorkloadIDFrom("w")).Read(), Workload(WorkloadIDFrom("w")).Write(),
+		DeviceAgent(DeviceAgentIDFrom("d")).Authorize(),
 	} {
 		reached[check.Scope] = true
 	}

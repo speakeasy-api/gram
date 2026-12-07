@@ -68,6 +68,10 @@ var constructors = []constructor{
 	{name: "agents", method: "write", scope: "agent:write", parent: "org", ref: "agent", keys: []string{""}, build: func(args []string) authz.Check { return authz.Agents(authz.OrgIDFrom(args[0])).Write() }},
 	{name: "agents", method: "authorize", scope: "agent:authorize", parent: "org", ref: "agent", keys: []string{""}, build: func(args []string) authz.Check { return authz.Agents(authz.OrgIDFrom(args[0])).Authorize() }},
 	{name: "agents", method: "transfer", scope: "agent:transfer", parent: "org", ref: "agent", keys: []string{""}, build: func(args []string) authz.Check { return authz.Agents(authz.OrgIDFrom(args[0])).Transfer() }},
+	{name: "deviceAgent", method: "authorize", scope: "device_agent:authorize", parent: "", ref: "", keys: []string{""}, build: func(args []string) authz.Check {
+		return authz.DeviceAgent(authz.DeviceAgentIDFrom(args[0])).Authorize()
+	}},
+	{name: "deviceAgents", method: "authorize", scope: "device_agent:authorize", parent: "org", ref: "deviceAgent", keys: []string{""}, build: func(args []string) authz.Check { return authz.DeviceAgents(authz.OrgIDFrom(args[0])).Authorize() }},
 	{name: "workload", method: "read", scope: "workload:read", parent: "", ref: "", keys: []string{""}, build: func(args []string) authz.Check { return authz.Workload(authz.WorkloadIDFrom(args[0])).Read() }},
 	{name: "workload", method: "write", scope: "workload:write", parent: "", ref: "", keys: []string{""}, build: func(args []string) authz.Check { return authz.Workload(authz.WorkloadIDFrom(args[0])).Write() }},
 	{name: "workloads", method: "read", scope: "workload:read", parent: "org", ref: "workload", keys: []string{""}, build: func(args []string) authz.Check { return authz.Workloads(authz.OrgIDFrom(args[0])).Read() }},

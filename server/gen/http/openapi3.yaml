@@ -126678,6 +126678,7 @@ components:
                         - org:demo_admin_read
                         - org:device_agent_sync
                         - org:hooks_ingest
+                        - device_agent:authorize
                         - channels:connect
                         - channels:admin
                         - channels:read_all
@@ -126741,6 +126742,7 @@ components:
                             - org:demo_admin_read
                             - org:device_agent_sync
                             - org:hooks_ingest
+                            - device_agent:authorize
                             - channels:connect
                             - channels:admin
                             - channels:read_all
@@ -136971,6 +136973,7 @@ components:
                         - org:demo_admin_read
                         - org:device_agent_sync
                         - org:hooks_ingest
+                        - device_agent:authorize
                         - channels:connect
                         - channels:admin
                         - channels:read_all
@@ -137466,6 +137469,7 @@ components:
                         - inference
                         - agent
                         - workload
+                        - device_agent
                         - mcp_auth_client
                 sensitive:
                     type: boolean
@@ -137488,6 +137492,7 @@ components:
                         - org:demo_admin_read
                         - org:device_agent_sync
                         - org:hooks_ingest
+                        - device_agent:authorize
                         - channels:connect
                         - channels:admin
                         - channels:read_all
@@ -137578,6 +137583,7 @@ components:
                             - org:demo_admin_read
                             - org:device_agent_sync
                             - org:hooks_ingest
+                            - device_agent:authorize
                             - channels:connect
                             - channels:admin
                             - channels:read_all
@@ -138128,6 +138134,7 @@ components:
                         - inference
                         - agent
                         - workload
+                        - device_agent
                         - mcp_auth_client
                         - '*'
                 server_url:

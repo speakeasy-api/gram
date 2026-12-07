@@ -31,11 +31,20 @@ export type ResourceType =
   | "chat"
   | "agent"
   | "workload"
+  | "device_agent"
   | "mcp_auth_client";
+
+type UnrestrictedResourceType =
+  | "org"
+  | "environment"
+  | "chat"
+  | "agent"
+  | "workload"
+  | "device_agent";
 
 export function isUnrestrictedResourceType(
   resourceType: ResourceType,
-): resourceType is "org" | "environment" | "chat" | "agent" | "workload" {
+): resourceType is UnrestrictedResourceType {
   return (
     resourceType === "org" ||
     resourceType === "environment" ||
@@ -43,7 +52,8 @@ export function isUnrestrictedResourceType(
     resourceType === "agent" ||
     // The trust policy is configured for the organization as a whole; there is
     // no per-workload resource a grant could name.
-    resourceType === "workload"
+    resourceType === "workload" ||
+    resourceType === "device_agent"
   );
 }
 
@@ -151,5 +161,6 @@ export function isKnownResourceType(value: string): value is ResourceType {
     "chat",
     "agent",
     "workload",
+    "device_agent",
   ].includes(value);
 }
