@@ -104,7 +104,7 @@ jobs:
       - name: Generate a token
         if: github.repository == 'speakeasy-api/aicp'
         id: generate-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.GRAM_BOT_CLIENT_ID }}
           private-key: ${{ secrets.GRAM_BOT_PRIVATE_KEY }}
@@ -196,7 +196,7 @@ jobs:
           env: false
       - name: Generate GitHub App token for the release
         id: bot-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.GRAM_RELEASE_CLIENT_ID }}
           private-key: ${{ secrets.GRAM_RELEASE_PRIVATE_KEY }}
