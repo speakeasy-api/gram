@@ -60,6 +60,7 @@ export const AgentPolicySelectorResourceKind = {
   Chat: "chat",
   Inference: "inference",
   Agent: "agent",
+  DeviceAgent: "device_agent",
   McpAuthClient: "mcp_auth_client",
   Wildcard: "*",
 } as const;

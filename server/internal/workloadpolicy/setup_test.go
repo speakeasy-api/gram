@@ -117,12 +117,12 @@ func newTestService(t *testing.T) (context.Context, *testInstance) {
 }
 
 // newAgent creates an agent whose policy grants what enrolling a device needs:
-// org:device_agent_sync, and no hooks grant.
+// device_agent:sync, and no hooks grant.
 func newAgent(t *testing.T, ctx context.Context, ti *testInstance, name string) uuid.UUID {
 	t.Helper()
 
 	agentID := newAgentWithoutDeviceGrants(t, ctx, ti, name)
-	seedAgentGrant(t, ctx, ti, agentID, authz.ScopeOrgDeviceAgentSync)
+	seedAgentGrant(t, ctx, ti, agentID, authz.ScopeDeviceAgentSync)
 	return agentID
 }
 

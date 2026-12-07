@@ -48,7 +48,7 @@ var expectedFullAccessScopes = []string{
 	string(authz.ScopeAgentTransfer),
 	string(authz.ScopeWorkloadRead),
 	string(authz.ScopeWorkloadWrite),
-	string(authz.ScopeOrgDeviceAgentSync),
+	string(authz.ScopeDeviceAgentSync),
 	string(authz.ScopeOrgHooksIngest),
 	string(authz.ScopeDeviceAgentAuthorize),
 }

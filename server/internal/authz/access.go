@@ -236,6 +236,9 @@ func (c Check) expand() []Check {
 	for _, s := range scopeExpansions[c.Scope] {
 		checks = append(checks, Check{Scope: s, ResourceKind: c.ResourceKind, ResourceID: c.ResourceID, Dimensions: c.Dimensions, exact: c.exact, representedUser: c.representedUser, probe: c.probe, group: nil, operation: c.operation})
 	}
+	if c.Scope == ScopeDeviceAgentSync {
+		checks = append(checks, Check{Scope: ScopeOrgAdmin, ResourceKind: ResourceKindOrg, ResourceID: c.ResourceID, Dimensions: c.Dimensions, exact: c.exact, representedUser: c.representedUser, probe: c.probe, group: nil, operation: c.operation})
+	}
 	// Root administers everything but uses no auth client.
 	if c.isAuthClientCheck() {
 		checks = slices.DeleteFunc(checks, func(e Check) bool { return e.Scope == ScopeRoot })

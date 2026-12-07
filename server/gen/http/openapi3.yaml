@@ -101450,7 +101450,7 @@ paths:
                 name: WorkloadTokenEndpoints
     /rpc/workloadIdentities.registerDevice:
         post:
-            description: 'Enroll a device with its public key, redeeming a join token. No session or API key: the single-use join token is the credential, and an unknown, expired, or already redeemed token returns 401. A key already registered to another device returns 409, and an agent whose policy no longer grants org:device_agent_sync returns a failed precondition without spending the token. In one transaction the device''s key is registered, the device is admitted under the organization''s Speakeasy device issuer, and it is assigned the token''s agent.'
+            description: 'Enroll a device with its public key, redeeming a join token. No session or API key: the single-use join token is the credential, and an unknown, expired, or already redeemed token returns 401. A key already registered to another device returns 409, and an agent whose policy no longer grants device_agent:sync returns a failed precondition without spending the token. In one transaction the device''s key is registered, the device is admitted under the organization''s Speakeasy device issuer, and it is assigned the token''s agent.'
             operationId: registerWorkloadDevice
             requestBody:
                 content:
@@ -109028,6 +109028,7 @@ components:
                         - chat
                         - inference
                         - agent
+                        - device_agent
                         - mcp_auth_client
                         - '*'
                 server_identity:
@@ -126676,9 +126677,9 @@ components:
                         - org:admin
                         - org:blocked_admin
                         - org:demo_admin_read
-                        - org:device_agent_sync
                         - org:hooks_ingest
                         - device_agent:authorize
+                        - device_agent:sync
                         - channels:connect
                         - channels:admin
                         - channels:read_all
@@ -126740,9 +126741,9 @@ components:
                             - org:admin
                             - org:blocked_admin
                             - org:demo_admin_read
-                            - org:device_agent_sync
                             - org:hooks_ingest
                             - device_agent:authorize
+                            - device_agent:sync
                             - channels:connect
                             - channels:admin
                             - channels:read_all
@@ -134686,7 +134687,7 @@ components:
                         - agent:transfer
                         - workload:read
                         - workload:write
-                        - org:device_agent_sync
+                        - device_agent:sync
                         - org:hooks_ingest
                         - channels:connect
                         - channels:admin
@@ -136971,9 +136972,9 @@ components:
                         - org:admin
                         - org:blocked_admin
                         - org:demo_admin_read
-                        - org:device_agent_sync
                         - org:hooks_ingest
                         - device_agent:authorize
+                        - device_agent:sync
                         - channels:connect
                         - channels:admin
                         - channels:read_all
@@ -137490,9 +137491,9 @@ components:
                         - org:admin
                         - org:blocked_admin
                         - org:demo_admin_read
-                        - org:device_agent_sync
                         - org:hooks_ingest
                         - device_agent:authorize
+                        - device_agent:sync
                         - channels:connect
                         - channels:admin
                         - channels:read_all
@@ -137581,9 +137582,9 @@ components:
                             - org:admin
                             - org:blocked_admin
                             - org:demo_admin_read
-                            - org:device_agent_sync
                             - org:hooks_ingest
                             - device_agent:authorize
+                            - device_agent:sync
                             - channels:connect
                             - channels:admin
                             - channels:read_all

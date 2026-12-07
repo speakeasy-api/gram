@@ -38,7 +38,7 @@ import (
 // newGitHubActionsGrantFixture writes what the GitHub Actions guided setup
 // writes by default: the issuer and a wildcard over one repository, both at
 // the organization tier, assigned to one agent. That agent holds what the
-// setup grants it: mcp:connect on the fixture's server, org:device_agent_sync,
+// setup grants it: mcp:connect on the fixture's server, device_agent:sync,
 // and org:hooks_ingest for the server's project alone.
 //
 // Nobody can sign as GitHub in a test, so a dev-idp stands in for its issuer;
@@ -73,12 +73,12 @@ func newGitHubActionsRuleFixture(t *testing.T, rule string, matchKind workloadid
 	agent := createConsentAgent(t, ctx, ti, fx, "Release bot")
 	agentPrincipal := urn.NewPrincipal(urn.PrincipalTypeAgent, agent.ID.String())
 	seedPrincipalMCPConnectGrant(t, ctx, ti, fx.orgID, agentPrincipal, fx.target.MCPResourceID)
-	seedPrincipalGrant(t, ctx, ti, fx.orgID, agentPrincipal, authz.ScopeOrgDeviceAgentSync, authz.WildcardResource)
+	seedPrincipalGrant(t, ctx, ti, fx.orgID, agentPrincipal, authz.ScopeDeviceAgentSync, authz.WildcardResource)
 	seedProjectHooksIngestGrant(t, ti, fx.orgID, agentPrincipal, fx.target.ProjectID)
 	// A workload's reach is also bounded by its agent owner's, who in an
 	// organization would be an administrator.
 	agentOwner := urn.NewPrincipal(urn.PrincipalTypeUser, fx.userID)
-	seedPrincipalGrant(t, ctx, ti, fx.orgID, agentOwner, authz.ScopeOrgDeviceAgentSync, authz.WildcardResource)
+	seedPrincipalGrant(t, ctx, ti, fx.orgID, agentOwner, authz.ScopeDeviceAgentSync, authz.WildcardResource)
 	seedPrincipalGrant(t, ctx, ti, fx.orgID, agentOwner, authz.ScopeOrgHooksIngest, authz.WildcardResource)
 
 	fixtures := testrepo.New(ti.conn)

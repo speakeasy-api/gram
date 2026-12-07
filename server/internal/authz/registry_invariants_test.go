@@ -87,6 +87,11 @@ func TestModelInvariant_GrantSatisfiesNothingElse(t *testing.T) {
 					if checkType.Kind == grantType.Kind && (checked.Action == granted.Action || slices.Contains(closure, checked.Action)) {
 						continue
 					}
+					// org:admin kept covering device agent sync when sync moved
+					// to the device_agent type.
+					if invariantName(grantType, granted) == "org.admin" && invariantName(checkType, checked) == "device_agent.sync" {
+						continue
+					}
 					check := invariantCheck(checkType, checkType.ScopeFor(checked), "resource-1", "project-1")
 					require.False(t, invariantAuthorizes(t, grants, check), "%s must not satisfy %s", invariantName(grantType, granted), invariantName(checkType, checked))
 				}

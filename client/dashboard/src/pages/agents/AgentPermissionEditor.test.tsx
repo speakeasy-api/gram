@@ -87,8 +87,8 @@ vi.mock("@gram/client/react-query/listAgentPolicyScopes.js", () => ({
               policyScope("skill:read", "skill", "View skills"),
               policyScope("assistant:read", "assistant", "View assistants"),
               policyScope(
-                "org:device_agent_sync",
-                "org",
+                "device_agent:sync",
+                "device_agent",
                 "Sync device agent plugins",
               ),
               policyScope("org:hooks_ingest", "org", "Send hook events"),
@@ -211,7 +211,7 @@ describe("Agent permission editor", () => {
     setup();
     openPlatform();
     fireEvent.click(screen.getByRole("button", { name: "Add permissions" }));
-    fireEvent.click(screen.getByText("org:device_agent_sync"));
+    fireEvent.click(screen.getByText("device_agent:sync"));
     expect(
       within(
         await screen.findByRole("region", { name: "Changes to save" }),
@@ -223,9 +223,9 @@ describe("Agent permission editor", () => {
     expect(mocks.create).toHaveBeenCalledWith({
       createAgentPolicyGrantForm: {
         agentId: agent.id,
-        scope: "org:device_agent_sync",
+        scope: "device_agent:sync",
         effect: "allow",
-        selector: { resourceKind: "org", resourceId: "*" },
+        selector: { resourceKind: "device_agent", resourceId: "*" },
       },
     });
     expect(mocks.remove).not.toHaveBeenCalled();
@@ -699,8 +699,8 @@ describe("loading an agent's grants exactly as stored", () => {
       resourceId: "assistant_one",
       projectId: "project_one",
     }),
-    stored("device_sync", "org:device_agent_sync", {
-      resourceKind: "org",
+    stored("device_sync", "device_agent:sync", {
+      resourceKind: "device_agent",
       resourceId: "*",
     }),
     stored("hooks", "org:hooks_ingest", {
@@ -807,14 +807,14 @@ describe("loading an agent's grants exactly as stored", () => {
 
   it("names an org grant stored with the organization's id as the whole organization", () => {
     setup([
-      stored("device_sync", "org:device_agent_sync", {
-        resourceKind: "org",
+      stored("device_sync", "device_agent:sync", {
+        resourceKind: "device_agent",
         resourceId: "org_example",
       }),
     ]);
     openPlatform();
     fireEvent.click(
-      screen.getByRole("button", { name: "Remove org:device_agent_sync" }),
+      screen.getByRole("button", { name: "Remove device_agent:sync" }),
     );
     const changes = screen.getByRole("region", { name: "Changes to save" });
     expect(changes.textContent).toContain("Whole organization");

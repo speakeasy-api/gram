@@ -47,7 +47,7 @@ export const RequestAccessFormScope = {
   AgentTransfer: "agent:transfer",
   WorkloadRead: "workload:read",
   WorkloadWrite: "workload:write",
-  OrgDeviceAgentSync: "org:device_agent_sync",
+  DeviceAgentSync: "device_agent:sync",
   OrgHooksIngest: "org:hooks_ingest",
   ChannelsConnect: "channels:connect",
   ChannelsAdmin: "channels:admin",

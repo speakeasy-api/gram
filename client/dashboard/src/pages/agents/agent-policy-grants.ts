@@ -46,7 +46,16 @@ export function isAgentPolicyNarrowable(resourceType: ResourceType): boolean {
  * so a caller passes no kind unless `isAgentPolicySelectorUnrestricted` holds.
  */
 export function agentPolicyUnrestrictedLabel(kind: string | undefined): string {
-  return kind === "org" ? "Whole organization" : "All resources";
+  return isOrganizationWideKind(kind) ? "Whole organization" : "All resources";
+}
+
+/**
+ * Kinds whose only resource is the organization itself, so a grant naming the
+ * organization's id reaches the whole organization. Device agent permissions
+ * are granted on the organization's device agents as one resource.
+ */
+export function isOrganizationWideKind(kind: unknown): boolean {
+  return kind === "org" || kind === "device_agent";
 }
 
 /**
@@ -60,6 +69,7 @@ const RESOURCE_KIND_BY_SCOPE_FAMILY: Record<
   AgentPolicySelectorResourceKind
 > = {
   org: "org",
+  device_agent: "device_agent",
   project: "project",
   mcp: "mcp",
   environment: "environment",
@@ -201,8 +211,8 @@ export function agentPolicyBroadGrantLabel(
 ): string | undefined {
   const unconstrained =
     Object.keys(constrainedDimensions(selector)).length === 0;
-  if (selector.resourceKind === "org" && unconstrained)
-    return agentPolicyUnrestrictedLabel("org");
+  if (isOrganizationWideKind(selector.resourceKind) && unconstrained)
+    return agentPolicyUnrestrictedLabel(selector.resourceKind);
   if (selector.resourceId !== ANY_RESOURCE) return undefined;
   return agentPolicyUnrestrictedLabel(undefined);
 }
@@ -288,7 +298,7 @@ function isAgentPolicyScopeShowable(
     // other narrowing has nowhere to show.
     return grants.every(
       (grant) =>
-        grant.selector.resourceKind === "org" &&
+        isOrganizationWideKind(grant.selector.resourceKind) &&
         Object.keys(constrainedDimensions(grant.selector)).length === 0,
     );
   }

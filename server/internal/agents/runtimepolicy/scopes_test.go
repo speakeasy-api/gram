@@ -54,13 +54,13 @@ func TestRuntimeScopeAllowlist(t *testing.T) {
 		authz.ScopeSkillRead, authz.ScopeSkillWrite,
 		authz.ScopeAssistantRead, authz.ScopeAssistantWrite,
 		authz.ScopeRiskPolicyEvaluate,
-		authz.ScopeOrgDeviceAgentSync, authz.ScopeOrgHooksIngest,
+		authz.ScopeDeviceAgentSync, authz.ScopeOrgHooksIngest,
 	}
 	for _, scope := range safe {
 		require.True(t, IsRuntimeScopeSafe(CurrentRuntimeScopeRegistryVersion, scope), scope)
 	}
 	// Registry versions are immutable: scopes added in v2 stay unsafe at v1.
-	for _, scope := range []authz.Scope{authz.ScopeOrgDeviceAgentSync, authz.ScopeOrgHooksIngest} {
+	for _, scope := range []authz.Scope{authz.ScopeDeviceAgentSync, authz.ScopeOrgHooksIngest} {
 		require.False(t, IsRuntimeScopeSafe(RuntimeScopeRegistryVersion1, scope), scope)
 	}
 	for _, scope := range []authz.Scope{authz.ScopeAssistantRead, authz.ScopeAssistantWrite} {

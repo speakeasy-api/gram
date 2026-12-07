@@ -266,7 +266,7 @@ func (s *Service) APIKeyAuth(ctx context.Context, key string, schema *security.A
 	if !ok || authCtx == nil {
 		return ctx, oops.C(oops.CodeUnauthorized)
 	}
-	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).DeviceAgentSync()); err != nil {
+	if err := s.authz.Require(ctx, authz.DeviceAgents(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Sync()); err != nil {
 		return ctx, fmt.Errorf("authorize device agent sync: %w", err)
 	}
 	return ctx, nil
@@ -300,7 +300,7 @@ func (s *Service) JWTAuth(ctx context.Context, token string, _ *security.JWTSche
 	if !ok || authCtx == nil {
 		return ctx, oops.C(oops.CodeUnauthorized)
 	}
-	if err := s.authz.Require(admitted, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).DeviceAgentSync()); err != nil {
+	if err := s.authz.Require(admitted, authz.DeviceAgents(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Sync()); err != nil {
 		err = fmt.Errorf("authorize workload device sync: %w", err)
 		return deviceagenttoken.WithAuthFailure(ctx, err), err
 	}

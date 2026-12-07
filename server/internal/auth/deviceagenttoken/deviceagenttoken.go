@@ -102,7 +102,7 @@ func TokenURL(serverURL, organizationID string) string {
 // which projects a hook may name.
 func Ceiling(organizationID string) []authz.Grant {
 	return []authz.Grant{
-		authz.NewGrant(authz.ScopeOrgDeviceAgentSync, organizationID),
+		authz.NewGrant(authz.ScopeDeviceAgentSync, organizationID),
 		authz.NewGrant(authz.ScopeProjectRead, authz.WildcardResource),
 		authz.NewGrant(authz.ScopeOrgHooksIngest, organizationID),
 	}

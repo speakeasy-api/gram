@@ -120,12 +120,12 @@ func delegableGrants(agent, owner, caller []authz.Grant, representedUserID strin
 				continue
 			}
 			for _, ownerGrant := range owner {
-				selector, ok := intersectSelectors(selector, ownerGrant.Selector, representedUserID)
+				selector, ok := intersectSelectors(selector, authz.GrantSelectorFor(ownerGrant, scope), representedUserID)
 				if !ok || !authz.GrantsContainSelectorFor(representedUserID, []authz.Grant{ownerGrant}, scope, selector) {
 					continue
 				}
 				for _, callerGrant := range caller {
-					narrowed, ok := intersectSelectors(selector, callerGrant.Selector, representedUserID)
+					narrowed, ok := intersectSelectors(selector, authz.GrantSelectorFor(callerGrant, scope), representedUserID)
 					if !ok || !authz.GrantsContainSelectorFor(representedUserID, []authz.Grant{callerGrant}, scope, narrowed) {
 						continue
 					}

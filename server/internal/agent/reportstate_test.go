@@ -336,7 +336,7 @@ func TestReportState_RefusesAgentKey(t *testing.T) {
 func TestReportState_RefusesDeviceAgentToken(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestAgentService(t)
-	device := newWorkloadDevice(t, ctx, ti, []authz.Grant{authz.NewGrant(authz.ScopeOrgDeviceAgentSync, ti.orgID)})
+	device := newWorkloadDevice(t, ctx, ti, []authz.Grant{authz.NewGrant(authz.ScopeDeviceAgentSync, ti.orgID)})
 	admitted, err := ti.service.JWTAuth(getPluginsContext(t), device.token, deviceAgentTokenScheme)
 	require.NoError(t, err)
 

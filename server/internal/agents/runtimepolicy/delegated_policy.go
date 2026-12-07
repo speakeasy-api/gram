@@ -365,12 +365,13 @@ var legacyIndependentMCPBlocks = []authz.Scope{
 
 func runtimeGrants(version DelegatedPolicyVersion, effective []DelegatedPolicyGrant) []authz.Grant {
 	grants := make([]authz.Grant, 0, len(effective))
-	for _, grant := range effective {
+	for _, stored := range effective {
+		grant := authz.CurrentGrant(authz.Grant{PrincipalUrn: "", Scope: stored.Scope, Selector: cloneSelector(stored.Selector), Inferred: false})
 		definition, known := runtimeScopeDefinitions[grant.Scope]
 		if !known || definition.lifecycle != RuntimeScopeLifecycleActive || definition.safeSince == 0 || definition.safeSince > RuntimeScopeRegistryVersion(version) {
 			continue
 		}
-		grants = append(grants, authz.Grant{PrincipalUrn: "", Scope: grant.Scope, Selector: cloneSelector(grant.Selector), Inferred: false})
+		grants = append(grants, grant)
 	}
 	return grants
 }

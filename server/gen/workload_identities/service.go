@@ -83,10 +83,10 @@ type Service interface {
 	// API key: the single-use join token is the credential, and an unknown,
 	// expired, or already redeemed token returns 401. A key already registered to
 	// another device returns 409, and an agent whose policy no longer grants
-	// org:device_agent_sync returns a failed precondition without spending the
-	// token. In one transaction the device's key is registered, the device is
-	// admitted under the organization's Speakeasy device issuer, and it is
-	// assigned the token's agent.
+	// device_agent:sync returns a failed precondition without spending the token.
+	// In one transaction the device's key is registered, the device is admitted
+	// under the organization's Speakeasy device issuer, and it is assigned the
+	// token's agent.
 	RegisterDevice(context.Context, *RegisterDevicePayload) (res *WorkloadDeviceRegistration, err error)
 }
 

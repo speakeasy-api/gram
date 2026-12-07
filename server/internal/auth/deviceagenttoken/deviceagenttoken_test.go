@@ -69,9 +69,9 @@ func TestEncodeCeiling_CarriesTheOrganizationsDeviceAgentGrants(t *testing.T) {
 	require.NoError(t, err)
 
 	grants := policy.RuntimeGrants()
-	sync := authz.Check{Scope: authz.ScopeOrgDeviceAgentSync, ResourceKind: "", ResourceID: "org-123", Dimensions: nil}
+	sync := authz.Check{Scope: authz.ScopeDeviceAgentSync, ResourceKind: "", ResourceID: "org-123", Dimensions: nil}
 	require.True(t, authz.GrantsSatisfy(grants, sync))
-	require.False(t, authz.GrantsSatisfy(grants, authz.Check{Scope: authz.ScopeOrgDeviceAgentSync, ResourceKind: "", ResourceID: "org-other", Dimensions: nil}), "device sync must be scoped to its organization")
+	require.False(t, authz.GrantsSatisfy(grants, authz.Check{Scope: authz.ScopeDeviceAgentSync, ResourceKind: "", ResourceID: "org-other", Dimensions: nil}), "device sync must be scoped to its organization")
 
 	// Hooks reach any project in the organization and none outside it. The
 	// agent's own grants are what bound them to particular projects.

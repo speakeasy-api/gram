@@ -120,7 +120,7 @@ func TestReportCrash_AgentKeyReportsWithDeviceSyncGrant(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestAgentService(t)
-	minted := mintAgentKey(t, ctx, ti, []authz.Grant{authz.NewGrant(authz.ScopeOrgDeviceAgentSync, ti.orgID)})
+	minted := mintAgentKey(t, ctx, ti, []authz.Grant{authz.NewGrant(authz.ScopeDeviceAgentSync, ti.orgID)})
 
 	admitted, err := ti.service.APIKeyAuth(context.WithValue(t.Context(), goa.MethodKey, "reportCrash"), minted.key, getPluginsScheme)
 	require.NoError(t, err)

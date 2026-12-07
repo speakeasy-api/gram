@@ -95,7 +95,7 @@ func TestAPIKeyAuth_AgentKeyWithDeviceSyncGrantPollsPlugins(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestAgentService(t)
 	publishMarketplace(t, ctx, ti.conn, ti.projectID, "tok")
-	minted := mintAgentKey(t, ctx, ti, []authz.Grant{authz.NewGrant(authz.ScopeOrgDeviceAgentSync, ti.orgID)})
+	minted := mintAgentKey(t, ctx, ti, []authz.Grant{authz.NewGrant(authz.ScopeDeviceAgentSync, ti.orgID)})
 	agentTool := seedPlugin(t, ctx, ti.conn, ti.orgID, ti.projectID, "agent-tool")
 	assignPlugin(t, ctx, ti.conn, agentTool, ti.orgID, minted.actor.String())
 
@@ -121,7 +121,7 @@ func TestAPIKeyAuth_AgentKeyWithoutDeviceSyncGrantIsForbidden(t *testing.T) {
 func TestAPIKeyAuth_AgentKeyOnOtherMethodIsForbidden(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestAgentService(t)
-	minted := mintAgentKey(t, ctx, ti, []authz.Grant{authz.NewGrant(authz.ScopeOrgDeviceAgentSync, ti.orgID)})
+	minted := mintAgentKey(t, ctx, ti, []authz.Grant{authz.NewGrant(authz.ScopeDeviceAgentSync, ti.orgID)})
 
 	_, err := ti.service.APIKeyAuth(context.WithValue(t.Context(), goa.MethodKey, "listSyncedUsers"), minted.key, getPluginsScheme)
 	requireCode(t, err, oops.CodeForbidden)
@@ -131,7 +131,7 @@ func TestGetPlugins_AgentKeyReceivesRoleAssignedPlugins(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestAgentService(t)
 	publishMarketplace(t, ctx, ti.conn, ti.projectID, "tok")
-	minted := mintAgentKey(t, ctx, ti, []authz.Grant{authz.NewGrant(authz.ScopeOrgDeviceAgentSync, ti.orgID)})
+	minted := mintAgentKey(t, ctx, ti, []authz.Grant{authz.NewGrant(authz.ScopeDeviceAgentSync, ti.orgID)})
 
 	q := accessrepo.New(ti.conn)
 	now := time.Now()
@@ -194,7 +194,7 @@ func TestAPIKeyAuth_UserKeyPassesDeviceSyncCheckOnEveryKeyRoute(t *testing.T) {
 func TestAPIKeyAuth_AgentKeyWithDeviceSyncGrantStillLimitedToPolling(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestAgentService(t)
-	minted := mintAgentKey(t, ctx, ti, []authz.Grant{authz.NewGrant(authz.ScopeOrgDeviceAgentSync, ti.orgID)})
+	minted := mintAgentKey(t, ctx, ti, []authz.Grant{authz.NewGrant(authz.ScopeDeviceAgentSync, ti.orgID)})
 
 	_, err := ti.service.APIKeyAuth(context.WithValue(t.Context(), goa.MethodKey, "hideMcpServer"), minted.key, getPluginsScheme)
 	requireCode(t, err, oops.CodeForbidden)

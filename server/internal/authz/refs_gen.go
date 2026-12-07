@@ -37,11 +37,6 @@ func (r OrgRef) DemoAdminRead() Check {
 	return newRefCheck(ScopeOrgDemoAdminRead, r.id.String(), r.dimensions())
 }
 
-// DeviceAgentSync requests ScopeOrgDeviceAgentSync: Let a device agent sync its plugins and report back for the member or agent it runs as.
-func (r OrgRef) DeviceAgentSync() Check {
-	return newRefCheck(ScopeOrgDeviceAgentSync, r.id.String(), r.dimensions())
-}
-
 // HooksIngest requests ScopeOrgHooksIngest: Let an agent send AI-tool hook events and telemetry.
 func (r OrgRef) HooksIngest(project ProjectID) Check {
 	dimensions := r.dimensions()
@@ -315,6 +310,11 @@ func (r DeviceAgentRef) Authorize() Check {
 	return newRefCheck(ScopeDeviceAgentAuthorize, r.id.String(), r.dimensions())
 }
 
+// Sync requests ScopeDeviceAgentSync: Let a device agent sync its plugins and report back for the member or agent it runs as.
+func (r DeviceAgentRef) Sync() Check {
+	return newRefCheck(ScopeDeviceAgentSync, r.id.String(), r.dimensions())
+}
+
 // WorkloadRef names one workload resource for a request.
 type WorkloadRef struct {
 	id WorkloadID
@@ -478,6 +478,11 @@ func DeviceAgents(org OrgID) DeviceAgentCollection {
 // Authorize requests ScopeDeviceAgentAuthorize on every device_agent resource of the organization.
 func (c DeviceAgentCollection) Authorize() Check {
 	return DeviceAgent(DeviceAgentID{id: c.org.id}).Authorize()
+}
+
+// Sync requests ScopeDeviceAgentSync on every device_agent resource of the organization.
+func (c DeviceAgentCollection) Sync() Check {
+	return DeviceAgent(DeviceAgentID{id: c.org.id}).Sync()
 }
 
 // WorkloadCollection names every workload resource of one organization.

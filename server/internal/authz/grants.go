@@ -391,12 +391,12 @@ func scopedGrantsFromGrantRows(rows []repo.GetPrincipalGrantsRow) ([]*ScopedGran
 		if err != nil {
 			return nil, err
 		}
-		grantRows = append(grantRows, Grant{
+		grantRows = append(grantRows, CurrentGrant(Grant{
 			PrincipalUrn: row.PrincipalUrn.String(),
 			Scope:        scope,
 			Selector:     selectors,
 			Inferred:     false,
-		})
+		}))
 	}
 
 	return GrantsToScopedGrants(grantRows), nil

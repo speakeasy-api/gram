@@ -110,7 +110,7 @@ func TestScopeCatalog_SubScopesMatchExpansions(t *testing.T) {
 
 	admin, ok := ScopeEntryFor(ScopeOrgAdmin)
 	require.True(t, ok)
-	require.Equal(t, []string{"org:demo_admin_read", "org:device_agent_sync", "org:hooks_ingest", "org:read"}, admin.SubScopes())
+	require.Equal(t, []string{"org:demo_admin_read", "org:hooks_ingest", "org:read"}, admin.SubScopes())
 
 	write, ok := ScopeEntryFor(ScopeMCPWrite)
 	require.True(t, ok)

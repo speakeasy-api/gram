@@ -35,12 +35,12 @@ func LoadGrants(ctx context.Context, db accessrepo.DBTX, organizationID string, 
 		if err != nil {
 			return nil, fmt.Errorf("unmarshal grant selector: %w", err)
 		}
-		grantRows = append(grantRows, Grant{
+		grantRows = append(grantRows, CurrentGrant(Grant{
 			PrincipalUrn: row.PrincipalUrn.String(),
 			Scope:        Scope(row.Scope),
 			Selector:     selectors,
 			Inferred:     row.Inferred,
-		})
+		}))
 	}
 
 	return grantRows, nil

@@ -332,8 +332,8 @@ describe("GitHub Actions setup", () => {
     expect(githubActionsAgentGrants("org-1", "project-1")).toEqual([
       {
         effect: "allow",
-        scope: "org:device_agent_sync",
-        selector: { resourceKind: "org", resourceId: "*" },
+        scope: "device_agent:sync",
+        selector: { resourceKind: "device_agent", resourceId: "*" },
       },
       {
         effect: "allow",

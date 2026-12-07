@@ -56,6 +56,18 @@ function renderLink(
 afterEach(cleanup);
 
 describe("ResourceLink", () => {
+  it("links device agent sync checks to the organization", () => {
+    renderLink(
+      makeBucket({
+        scope: "device_agent:sync",
+        resourceKind: "device_agent",
+        resourceId: "org-1",
+      }),
+    );
+    const link = screen.getByRole("link", { name: /Organization/ });
+    expect(link.getAttribute("href")).toBe("/acme");
+  });
+
   it("links skill resources to the project's skills page", () => {
     renderLink(
       makeBucket({

@@ -63,7 +63,7 @@ var (
 )
 
 // requireDeviceEnrollmentGrant refuses a join token for an agent whose live
-// policy lacks org:device_agent_sync, without which an enrolled device could
+// policy lacks device_agent:sync, without which an enrolled device could
 // not even poll its policy. Enrollment needs nothing else: hooks access is
 // checked per request against the project each hook names, so an agent with
 // no hooks grant can still enroll devices that only use MCP. db is the
@@ -74,8 +74,8 @@ func (s *Service) requireDeviceEnrollmentGrant(ctx context.Context, db accessrep
 	if err != nil {
 		return oops.E(oops.CodeUnexpected, err, "error loading agent policy").LogError(ctx, s.logger)
 	}
-	if !authz.GrantsSatisfy(grants, authz.Org(authz.OrgIDFrom(organizationID)).DeviceAgentSync()) {
-		return oops.E(oops.CodeFailedPrecondition, nil, "the agent's policy must grant %s on the organization before a device can enroll under it", authz.ScopeOrgDeviceAgentSync)
+	if !authz.GrantsSatisfy(grants, authz.DeviceAgents(authz.OrgIDFrom(organizationID)).Sync()) {
+		return oops.E(oops.CodeFailedPrecondition, nil, "the agent's policy must grant %s on the organization before a device can enroll under it", authz.ScopeDeviceAgentSync)
 	}
 	return nil
 }

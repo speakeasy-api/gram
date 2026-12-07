@@ -357,8 +357,8 @@ describe("Agent profile permissions", () => {
     mocks.list.mockResolvedValue([
       {
         id: "grant_sync",
-        scope: "org:device_agent_sync",
-        selector: { resourceKind: "org", resourceId: "*" },
+        scope: "device_agent:sync",
+        selector: { resourceKind: "device_agent", resourceId: "*" },
       },
       {
         id: "grant_hooks",
@@ -371,7 +371,7 @@ describe("Agent profile permissions", () => {
       },
     ]);
     setup();
-    expect(await screen.findByText("org:device_agent_sync")).toBeTruthy();
+    expect(await screen.findByText("device_agent:sync")).toBeTruthy();
     expect(screen.getAllByText("Whole organization")).toHaveLength(1);
     expect(screen.getByText("All resources")).toBeTruthy();
     expect(screen.getByText("Project: Example project")).toBeTruthy();
@@ -403,8 +403,8 @@ describe("Agent profile permissions", () => {
     mocks.list.mockResolvedValue([
       {
         id: "grant_sync",
-        scope: "org:device_agent_sync",
-        selector: { resourceKind: "org", resourceId: "org_example" },
+        scope: "device_agent:sync",
+        selector: { resourceKind: "device_agent", resourceId: "org_example" },
       },
     ]);
     setup();

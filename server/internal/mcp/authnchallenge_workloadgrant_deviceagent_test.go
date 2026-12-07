@@ -122,7 +122,7 @@ func (f deviceAgentGrantFixture) registerDevice(t *testing.T) registeredDevice {
 	// A join token is refused for an agent that could not poll. The agent gets
 	// no hooks grant: enrolling does not need one.
 	agentPrincipal := urn.NewPrincipal(urn.PrincipalTypeAgent, f.agentID.String())
-	seedPrincipalGrant(t, f.ctx, f.ti, f.fx.orgID, agentPrincipal, authz.ScopeOrgDeviceAgentSync, f.fx.orgID)
+	seedPrincipalGrant(t, f.ctx, f.ti, f.fx.orgID, agentPrincipal, authz.ScopeDeviceAgentSync, f.fx.orgID)
 
 	join, err := policy.CreateDeviceJoinToken(f.ctx, &gen.CreateDeviceJoinTokenPayload{
 		AgentID:          f.agentID.String(),

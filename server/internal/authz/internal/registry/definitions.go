@@ -40,7 +40,7 @@ var Definitions = Registry{
 				{
 					Action:        ActionAdmin,
 					LegacyScope:   "",
-					Implies:       []Action{ActionRead, ActionDeviceAgentSync, ActionHooksIngest, ActionDemoAdminRead},
+					Implies:       []Action{ActionRead, ActionHooksIngest, ActionDemoAdminRead},
 					Exclusions:    Blocked(SafeSince(7), "organization admin access"),
 					Dimensions:    nil,
 					Source:        GrantSourceRoles,
@@ -66,21 +66,6 @@ var Definitions = Registry{
 					Description:   "View what an organization admin can view, such as costs and risk findings, without changing anything. Only the read-only demo organization holds it.",
 					Sensitivity:   SensitivityNone,
 					Agent:         AgentUnsafe(),
-				},
-				{
-					Action:        ActionDeviceAgentSync,
-					LegacyScope:   "",
-					Implies:       nil,
-					Exclusions:    nil,
-					Dimensions:    nil,
-					Source:        GrantSourceRoles,
-					Open:          nil,
-					DimensionSets: nil,
-					Category:      "",
-					Label:         "Use the device agent",
-					Description:   "Let a device agent sync its plugins and report back for the member or agent it runs as.",
-					Sensitivity:   SensitivityNone,
-					Agent:         SafeSince(2),
 				},
 				{
 					Action:      ActionHooksIngest,
@@ -685,6 +670,23 @@ var Definitions = Registry{
 					Sensitivity:   SensitivityNone,
 					Agent:         AgentUnsafe(),
 				},
+				{
+					Action:        ActionSync,
+					LegacyScope:   "",
+					Implies:       nil,
+					Exclusions:    nil,
+					Dimensions:    nil,
+					Source:        GrantSourceRoles,
+					Open:          nil,
+					DimensionSets: nil,
+					Category:      "",
+					Label:         "Use the device agent",
+					Description:   "Let a device agent sync its plugins and report back for the member or agent it runs as.",
+					Sensitivity:   SensitivityNone,
+					// Agent policies stored at version 2 held this permission
+					// as org:device_agent_sync before the rename.
+					Agent: SafeSince(2),
+				},
 			},
 		},
 		{
@@ -793,7 +795,7 @@ var Definitions = Registry{
 		// org:hooks_ingest in place of project:read before keys are enforced.
 		APIKeyPresetHooks: {"org:hooks_ingest"},
 	},
-	Retired: []Scope{"mcp_approval:read", "mcp_approval:decide"},
+	Retired: []Scope{"mcp_approval:read", "mcp_approval:decide", "org:device_agent_sync"},
 }
 
 // serverDimensions limit a risk policy bypass or block to one server. Evaluate

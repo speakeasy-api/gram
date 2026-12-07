@@ -123,12 +123,12 @@ func TestExchange_CallerWithoutSignInPermissionMintsNothing(t *testing.T) {
 	})
 	require.NoError(t, err)
 	actor := urn.NewPrincipal(urn.PrincipalTypeAgent, agent.ID.String())
-	delegated := []authz.Grant{authz.NewGrant(authz.ScopeOrgDeviceAgentSync, authCtx.ActiveOrganizationID)}
+	delegated := []authz.Grant{authz.NewGrant(authz.ScopeDeviceAgentSync, authCtx.ActiveOrganizationID)}
 	for _, principal := range []urn.Principal{actor, urn.NewPrincipal(urn.PrincipalTypeUser, authCtx.UserID)} {
 		_, err = accessrepo.New(et.conn).UpsertPrincipalGrant(ctx, accessrepo.UpsertPrincipalGrantParams{
 			OrganizationID: authCtx.ActiveOrganizationID,
 			PrincipalUrn:   principal,
-			Scope:          string(authz.ScopeOrgDeviceAgentSync),
+			Scope:          string(authz.ScopeDeviceAgentSync),
 			Selectors:      []byte(`{"resource_kind":"org","resource_id":"` + authCtx.ActiveOrganizationID + `"}`),
 		})
 		require.NoError(t, err)

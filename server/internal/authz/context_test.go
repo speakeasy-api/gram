@@ -321,7 +321,7 @@ func TestPrepareContext_demoOrgIsReadOnly(t *testing.T) {
 
 	writes := []Check{
 		Org(org).Admin(),
-		Org(org).DeviceAgentSync(),
+		DeviceAgents(org).Sync(),
 		Project(project).Write(),
 		Project(project).PluginWrite(),
 		Project(project).MemoryWrite(),

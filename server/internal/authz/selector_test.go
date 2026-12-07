@@ -320,7 +320,7 @@ func TestValidateSelector_ProjectBoundsHooksIngestOnly(t *testing.T) {
 		return selector
 	}
 	require.NoError(t, ValidateSelector(ScopeOrgHooksIngest, bounded(ScopeOrgHooksIngest)))
-	require.Error(t, ValidateSelector(ScopeOrgDeviceAgentSync, bounded(ScopeOrgDeviceAgentSync)), "project_id must not read as a restriction on scopes not checked by project")
+	require.Error(t, ValidateSelector(ScopeDeviceAgentSync, bounded(ScopeDeviceAgentSync)), "project_id must not read as a restriction on scopes not checked by project")
 	require.Error(t, ValidateSelector(ScopeOrgRead, bounded(ScopeOrgRead)))
 }
 

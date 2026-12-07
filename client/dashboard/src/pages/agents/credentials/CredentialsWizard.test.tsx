@@ -4684,8 +4684,8 @@ describe("Connecting a GitHub repository", () => {
       {
         id: "grant_sync",
         effect: "allow",
-        scope: "org:device_agent_sync",
-        selector: { resourceKind: "org", resourceId: "*" },
+        scope: "device_agent:sync",
+        selector: { resourceKind: "device_agent", resourceId: "*" },
       },
     ]);
     await reachRepositoryStepForExistingAgent();
@@ -4724,8 +4724,8 @@ describe("Connecting a GitHub repository", () => {
       {
         id: "grant_sync",
         effect: "allow",
-        scope: "org:device_agent_sync",
-        selector: { resourceKind: "org", resourceId: "*" },
+        scope: "device_agent:sync",
+        selector: { resourceKind: "device_agent", resourceId: "*" },
       },
       {
         id: "grant_hooks",
@@ -4781,7 +4781,7 @@ describe("Connecting a GitHub repository", () => {
     );
     fireEvent.focus(can);
     expect(
-      (await screen.findAllByText("org:device_agent_sync")).length,
+      (await screen.findAllByText("device_agent:sync")).length,
     ).toBeGreaterThan(0);
     fireEvent.click(
       screen.getByRole("button", { name: "Connect GitHub Actions" }),
@@ -4811,8 +4811,8 @@ describe("Connecting a GitHub repository", () => {
       expect.arrayContaining([
         {
           effect: "allow",
-          scope: "org:device_agent_sync",
-          selector: { resourceKind: "org", resourceId: "*" },
+          scope: "device_agent:sync",
+          selector: { resourceKind: "device_agent", resourceId: "*" },
         },
         {
           effect: "allow",

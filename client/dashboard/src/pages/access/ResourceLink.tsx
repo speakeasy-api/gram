@@ -1,5 +1,6 @@
 import { Text } from "@/components/ui/Text";
 import { mcpServerRouteParam } from "@/lib/sources";
+import { isOrganizationWideKind } from "@/pages/agents/agent-policy-grants";
 import type { ChallengeBucket } from "@gram/client/models/components/challengebucket.js";
 import {
   Blocks,
@@ -52,7 +53,7 @@ export function ResourceLink({
   let label = resourceId;
   let IconEl: typeof Building2 | null = null;
 
-  if (resourceKind === "org") {
+  if (isOrganizationWideKind(resourceKind)) {
     label = "Organization";
     IconEl = Building2;
     to = `/${orgSlug}`;

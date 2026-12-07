@@ -51,7 +51,7 @@ v2:
     - mcp:read {"resource_id":"*","resource_kind":"mcp"}
     - mcp:write {"resource_id":"*","resource_kind":"mcp"}
   org:device_agent_sync:
-    - org:device_agent_sync {"resource_id":"*","resource_kind":"org"}
+    - device_agent:sync {"resource_id":"*","resource_kind":"device_agent"}
   org:hooks_ingest:
     - org:hooks_ingest {"resource_id":"*","resource_kind":"org"}
   project:read:
@@ -93,7 +93,7 @@ v3:
     - mcp:read {"resource_id":"*","resource_kind":"mcp"}
     - mcp:write {"resource_id":"*","resource_kind":"mcp"}
   org:device_agent_sync:
-    - org:device_agent_sync {"resource_id":"*","resource_kind":"org"}
+    - device_agent:sync {"resource_id":"*","resource_kind":"device_agent"}
   org:hooks_ingest:
     - org:hooks_ingest {"resource_id":"*","resource_kind":"org"}
   project:read:
@@ -151,7 +151,7 @@ v4:
     - mcp:read {"resource_id":"*","resource_kind":"mcp"}
     - mcp:write {"resource_id":"*","resource_kind":"mcp"}
   org:device_agent_sync:
-    - org:device_agent_sync {"resource_id":"*","resource_kind":"org"}
+    - device_agent:sync {"resource_id":"*","resource_kind":"device_agent"}
   org:hooks_ingest:
     - org:hooks_ingest {"resource_id":"*","resource_kind":"org"}
   project:blocked_read:
@@ -223,7 +223,7 @@ v5:
     - mcp:read {"resource_id":"*","resource_kind":"mcp"}
     - mcp:write {"resource_id":"*","resource_kind":"mcp"}
   org:device_agent_sync:
-    - org:device_agent_sync {"resource_id":"*","resource_kind":"org"}
+    - device_agent:sync {"resource_id":"*","resource_kind":"device_agent"}
   org:hooks_ingest:
     - org:hooks_ingest {"resource_id":"*","resource_kind":"org"}
   project:blocked_read:
@@ -297,7 +297,7 @@ v6:
     - mcp:read {"resource_id":"*","resource_kind":"mcp"}
     - mcp:write {"resource_id":"*","resource_kind":"mcp"}
   org:device_agent_sync:
-    - org:device_agent_sync {"resource_id":"*","resource_kind":"org"}
+    - device_agent:sync {"resource_id":"*","resource_kind":"device_agent"}
   org:hooks_ingest:
     - org:hooks_ingest {"resource_id":"*","resource_kind":"org"}
   project:blocked_read:
@@ -376,7 +376,7 @@ v7:
     - org:blocked_admin {"resource_id":"*","resource_kind":"org"}
     - org:blocked_read {"resource_id":"*","resource_kind":"org"}
   org:device_agent_sync:
-    - org:device_agent_sync {"resource_id":"*","resource_kind":"org"}
+    - device_agent:sync {"resource_id":"*","resource_kind":"device_agent"}
   org:hooks_ingest:
     - org:hooks_ingest {"resource_id":"*","resource_kind":"org"}
   org:read:
@@ -454,7 +454,7 @@ v8:
     - org:blocked_admin {"resource_id":"*","resource_kind":"org"}
     - org:blocked_read {"resource_id":"*","resource_kind":"org"}
   org:device_agent_sync:
-    - org:device_agent_sync {"resource_id":"*","resource_kind":"org"}
+    - device_agent:sync {"resource_id":"*","resource_kind":"device_agent"}
   org:hooks_ingest:
     - org:hooks_ingest {"resource_id":"*","resource_kind":"org"}
   org:read:

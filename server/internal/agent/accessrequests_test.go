@@ -89,7 +89,7 @@ func TestListPendingAccessRequests_RefusesDeviceAgentToken(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestAgentService(t)
 	attachAccessRequests(t, ti, true)
-	device := newWorkloadDevice(t, ctx, ti, []authz.Grant{authz.NewGrant(authz.ScopeOrgDeviceAgentSync, ti.orgID)})
+	device := newWorkloadDevice(t, ctx, ti, []authz.Grant{authz.NewGrant(authz.ScopeDeviceAgentSync, ti.orgID)})
 
 	_, err := ti.service.JWTAuth(context.WithValue(t.Context(), goa.MethodKey, "listPendingAccessRequests"), device.token, deviceAgentTokenScheme)
 	requireCode(t, err, oops.CodeForbidden)
