@@ -4007,6 +4007,46 @@ func BuildRunRunnerKeyOrganizationBackfillPayload(adminRunRunnerKeyOrganizationB
 	return v, nil
 }
 
+// BuildGetRiskResultsPlaintextCleanupPayload builds the payload for the admin
+// getRiskResultsPlaintextCleanup endpoint from CLI flags.
+func BuildGetRiskResultsPlaintextCleanupPayload(adminGetRiskResultsPlaintextCleanupAdminSessionToken string) (*admin.GetRiskResultsPlaintextCleanupPayload, error) {
+	var adminSessionToken *string
+	{
+		if adminGetRiskResultsPlaintextCleanupAdminSessionToken != "" {
+			adminSessionToken = &adminGetRiskResultsPlaintextCleanupAdminSessionToken
+		}
+	}
+	v := &admin.GetRiskResultsPlaintextCleanupPayload{}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildRunRiskResultsPlaintextCleanupPayload builds the payload for the admin
+// runRiskResultsPlaintextCleanup endpoint from CLI flags.
+func BuildRunRiskResultsPlaintextCleanupPayload(adminRunRiskResultsPlaintextCleanupBody string, adminRunRiskResultsPlaintextCleanupAdminSessionToken string) (*admin.RunRiskResultsPlaintextCleanupPayload, error) {
+	var err error
+	var body RunRiskResultsPlaintextCleanupRequestBody
+	{
+		err = json.Unmarshal([]byte(adminRunRiskResultsPlaintextCleanupBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"after_id\": \"550e8400-e29b-41d4-a716-446655440000\"\n   }'")
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminRunRiskResultsPlaintextCleanupAdminSessionToken != "" {
+			adminSessionToken = &adminRunRiskResultsPlaintextCleanupAdminSessionToken
+		}
+	}
+	v := &admin.RunRiskResultsPlaintextCleanupPayload{
+		AfterID: body.AfterID,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
 // BuildGetProjectRedeployPreviewPayload builds the payload for the admin
 // getProjectRedeployPreview endpoint from CLI flags.
 func BuildGetProjectRedeployPreviewPayload(adminGetProjectRedeployPreviewOrganizationID string, adminGetProjectRedeployPreviewProjectID string, adminGetProjectRedeployPreviewAdminSessionToken string) (*admin.GetProjectRedeployPreviewPayload, error) {

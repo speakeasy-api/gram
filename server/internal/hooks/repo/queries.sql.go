@@ -344,7 +344,6 @@ INSERT INTO risk_results (
   , found
   , rule_id
   , description
-  , match
   , confidence
 )
 VALUES (
@@ -359,7 +358,6 @@ VALUES (
   , 'shadow_mcp.unverified_call'
   , $7
   , $8
-  , $9
 )
 `
 
@@ -371,7 +369,6 @@ type InsertShadowMCPBlockResultParams struct {
 	RiskPolicyVersion int64
 	ChatMessageID     uuid.NullUUID
 	Description       pgtype.Text
-	Match             pgtype.Text
 	Confidence        pgtype.Float8
 }
 
@@ -384,7 +381,6 @@ func (q *Queries) InsertShadowMCPBlockResult(ctx context.Context, arg InsertShad
 		arg.RiskPolicyVersion,
 		arg.ChatMessageID,
 		arg.Description,
-		arg.Match,
 		arg.Confidence,
 	)
 	return err

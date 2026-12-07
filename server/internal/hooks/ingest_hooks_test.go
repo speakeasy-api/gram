@@ -1365,7 +1365,6 @@ func TestIngest_PersistsPromptAttachmentsAsScannableToolRows(t *testing.T) {
 		Found:             true,
 		RuleID:            pgtype.Text{String: "secret.test", Valid: true},
 		Description:       pgtype.Text{String: "test finding", Valid: true},
-		Match:             pgtype.Text{String: "secret", Valid: true},
 		StartPos:          pgtype.Int4{Int32: 0, Valid: true},
 		EndPos:            pgtype.Int4{Int32: 6, Valid: true},
 		Confidence:        pgtype.Float8{Float64: 1, Valid: true},

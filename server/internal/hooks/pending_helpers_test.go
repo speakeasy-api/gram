@@ -18,7 +18,7 @@ import (
 // MCP-routed tool calls must carry the resolved server identifier on every
 // telemetry log via gram.mcp.match — for *every* MCP tool call regardless
 // of policy state. The offline risk batch scanner reads this back by
-// trace_id to populate risk_results.match.
+// trace_id.
 func TestBuildTelemetryAttributesWithMetadata_SetsMCPMatchFromCachedList(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestHooksService(t)

@@ -54,7 +54,6 @@ type RiskCopyRiskResultsParams struct {
 	Found               bool
 	RuleID              pgtype.Text
 	Description         pgtype.Text
-	Match               pgtype.Text
 	StartPos            pgtype.Int4
 	EndPos              pgtype.Int4
 	Confidence          pgtype.Float8

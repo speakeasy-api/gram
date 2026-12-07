@@ -439,12 +439,15 @@ WHERE e.organization_id = $1::text AND e.deleted IS FALSE
   AND e.match_type = 'exact'
   AND NOT EXISTS (
     SELECT 1 FROM risk_results r
+    JOIN chat_messages cm ON cm.id = r.chat_message_id
     WHERE r.organization_id = $1::text AND r.excluded_exclusion_id = e.id
-      AND r.match = e.match_value)
+      AND substring(cm.content FROM r.start_pos + 1 FOR r.end_pos - r.start_pos) = e.match_value)
 `
 
 // An exclusion whose match_value no finding carries would make the
-// suppressed rows above untraceable to the rule that claims them.
+// suppressed rows above untraceable to the rule that claims them. Findings
+// no longer store the matched text, so it is read back from the message at
+// the finding's 0-based offsets.
 func (q *Queries) PostflightCountIdleExactExclusions(ctx context.Context, orgID string) (int64, error) {
 	row := q.db.QueryRow(ctx, postflightCountIdleExactExclusions, orgID)
 	var count int64

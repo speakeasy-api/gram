@@ -702,6 +702,14 @@ type RunRunnerKeyOrganizationBackfillRequestBody struct {
 	OrganizationID *string `form:"organization_id,omitempty" json:"organization_id,omitempty" xml:"organization_id,omitempty"`
 }
 
+// RunRiskResultsPlaintextCleanupRequestBody is the type of the "admin" service
+// "runRiskResultsPlaintextCleanup" endpoint HTTP request body.
+type RunRiskResultsPlaintextCleanupRequestBody struct {
+	// Continues the walk after this finding id. Omit it to start from the
+	// beginning of the table.
+	AfterID *string `form:"after_id,omitempty" json:"after_id,omitempty" xml:"after_id,omitempty"`
+}
+
 // RedeployProjectRequestBody is the type of the "admin" service
 // "redeployProject" endpoint HTTP request body.
 type RedeployProjectRequestBody struct {
@@ -3567,6 +3575,31 @@ type RunRunnerKeyOrganizationBackfillResponseBody struct {
 	// Runner keys without an organization whose project is gone or whose project's
 	// organization has no metadata row. They stay without one.
 	MissingOrganization *int64 `form:"missing_organization,omitempty" json:"missing_organization,omitempty" xml:"missing_organization,omitempty"`
+}
+
+// GetRiskResultsPlaintextCleanupResponseBody is the type of the "admin"
+// service "getRiskResultsPlaintextCleanup" endpoint HTTP response body.
+type GetRiskResultsPlaintextCleanupResponseBody struct {
+	// Findings that still have a match or spans value.
+	Plaintext *int64 `form:"plaintext,omitempty" json:"plaintext,omitempty" xml:"plaintext,omitempty"`
+	// Shadow MCP findings whose description still names a URL or command, or ends
+	// in a URL-valued server label.
+	ShadowMcpLocations *int64 `form:"shadow_mcp_locations,omitempty" json:"shadow_mcp_locations,omitempty" xml:"shadow_mcp_locations,omitempty"`
+	// Personal account and unapproved domain findings whose description still
+	// names an email.
+	AccountEmails *int64 `form:"account_emails,omitempty" json:"account_emails,omitempty" xml:"account_emails,omitempty"`
+}
+
+// RunRiskResultsPlaintextCleanupResponseBody is the type of the "admin"
+// service "runRiskResultsPlaintextCleanup" endpoint HTTP response body.
+type RunRiskResultsPlaintextCleanupResponseBody struct {
+	// Findings this call read.
+	Scanned *int64 `form:"scanned,omitempty" json:"scanned,omitempty" xml:"scanned,omitempty"`
+	// Findings this call updated.
+	Scrubbed *int64 `form:"scrubbed,omitempty" json:"scrubbed,omitempty" xml:"scrubbed,omitempty"`
+	// The finding id to continue after. Absent once the walk reached the end of
+	// the table.
+	NextAfterID *string `form:"next_after_id,omitempty" json:"next_after_id,omitempty" xml:"next_after_id,omitempty"`
 }
 
 // GetProjectRedeployPreviewResponseBody is the type of the "admin" service
@@ -26570,6 +26603,386 @@ type RunRunnerKeyOrganizationBackfillGatewayErrorResponseBody struct {
 	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
 }
 
+// GetRiskResultsPlaintextCleanupUnauthorizedResponseBody is the type of the
+// "admin" service "getRiskResultsPlaintextCleanup" endpoint HTTP response body
+// for the "unauthorized" error.
+type GetRiskResultsPlaintextCleanupUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetRiskResultsPlaintextCleanupForbiddenResponseBody is the type of the
+// "admin" service "getRiskResultsPlaintextCleanup" endpoint HTTP response body
+// for the "forbidden" error.
+type GetRiskResultsPlaintextCleanupForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetRiskResultsPlaintextCleanupBadRequestResponseBody is the type of the
+// "admin" service "getRiskResultsPlaintextCleanup" endpoint HTTP response body
+// for the "bad_request" error.
+type GetRiskResultsPlaintextCleanupBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetRiskResultsPlaintextCleanupNotFoundResponseBody is the type of the
+// "admin" service "getRiskResultsPlaintextCleanup" endpoint HTTP response body
+// for the "not_found" error.
+type GetRiskResultsPlaintextCleanupNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetRiskResultsPlaintextCleanupConflictResponseBody is the type of the
+// "admin" service "getRiskResultsPlaintextCleanup" endpoint HTTP response body
+// for the "conflict" error.
+type GetRiskResultsPlaintextCleanupConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetRiskResultsPlaintextCleanupUnsupportedMediaResponseBody is the type of
+// the "admin" service "getRiskResultsPlaintextCleanup" endpoint HTTP response
+// body for the "unsupported_media" error.
+type GetRiskResultsPlaintextCleanupUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetRiskResultsPlaintextCleanupInvalidResponseBody is the type of the "admin"
+// service "getRiskResultsPlaintextCleanup" endpoint HTTP response body for the
+// "invalid" error.
+type GetRiskResultsPlaintextCleanupInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetRiskResultsPlaintextCleanupInvariantViolationResponseBody is the type of
+// the "admin" service "getRiskResultsPlaintextCleanup" endpoint HTTP response
+// body for the "invariant_violation" error.
+type GetRiskResultsPlaintextCleanupInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetRiskResultsPlaintextCleanupUnexpectedResponseBody is the type of the
+// "admin" service "getRiskResultsPlaintextCleanup" endpoint HTTP response body
+// for the "unexpected" error.
+type GetRiskResultsPlaintextCleanupUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetRiskResultsPlaintextCleanupGatewayErrorResponseBody is the type of the
+// "admin" service "getRiskResultsPlaintextCleanup" endpoint HTTP response body
+// for the "gateway_error" error.
+type GetRiskResultsPlaintextCleanupGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// RunRiskResultsPlaintextCleanupUnauthorizedResponseBody is the type of the
+// "admin" service "runRiskResultsPlaintextCleanup" endpoint HTTP response body
+// for the "unauthorized" error.
+type RunRiskResultsPlaintextCleanupUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// RunRiskResultsPlaintextCleanupForbiddenResponseBody is the type of the
+// "admin" service "runRiskResultsPlaintextCleanup" endpoint HTTP response body
+// for the "forbidden" error.
+type RunRiskResultsPlaintextCleanupForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// RunRiskResultsPlaintextCleanupBadRequestResponseBody is the type of the
+// "admin" service "runRiskResultsPlaintextCleanup" endpoint HTTP response body
+// for the "bad_request" error.
+type RunRiskResultsPlaintextCleanupBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// RunRiskResultsPlaintextCleanupNotFoundResponseBody is the type of the
+// "admin" service "runRiskResultsPlaintextCleanup" endpoint HTTP response body
+// for the "not_found" error.
+type RunRiskResultsPlaintextCleanupNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// RunRiskResultsPlaintextCleanupConflictResponseBody is the type of the
+// "admin" service "runRiskResultsPlaintextCleanup" endpoint HTTP response body
+// for the "conflict" error.
+type RunRiskResultsPlaintextCleanupConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// RunRiskResultsPlaintextCleanupUnsupportedMediaResponseBody is the type of
+// the "admin" service "runRiskResultsPlaintextCleanup" endpoint HTTP response
+// body for the "unsupported_media" error.
+type RunRiskResultsPlaintextCleanupUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// RunRiskResultsPlaintextCleanupInvalidResponseBody is the type of the "admin"
+// service "runRiskResultsPlaintextCleanup" endpoint HTTP response body for the
+// "invalid" error.
+type RunRiskResultsPlaintextCleanupInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// RunRiskResultsPlaintextCleanupInvariantViolationResponseBody is the type of
+// the "admin" service "runRiskResultsPlaintextCleanup" endpoint HTTP response
+// body for the "invariant_violation" error.
+type RunRiskResultsPlaintextCleanupInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// RunRiskResultsPlaintextCleanupUnexpectedResponseBody is the type of the
+// "admin" service "runRiskResultsPlaintextCleanup" endpoint HTTP response body
+// for the "unexpected" error.
+type RunRiskResultsPlaintextCleanupUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// RunRiskResultsPlaintextCleanupGatewayErrorResponseBody is the type of the
+// "admin" service "runRiskResultsPlaintextCleanup" endpoint HTTP response body
+// for the "gateway_error" error.
+type RunRiskResultsPlaintextCleanupGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
 // GetProjectRedeployPreviewUnauthorizedResponseBody is the type of the "admin"
 // service "getProjectRedeployPreview" endpoint HTTP response body for the
 // "unauthorized" error.
@@ -37094,6 +37507,16 @@ func NewRunMarketplaceTokenBackfillRequestBody(p *admin.RunMarketplaceTokenBackf
 func NewRunRunnerKeyOrganizationBackfillRequestBody(p *admin.RunRunnerKeyOrganizationBackfillPayload) *RunRunnerKeyOrganizationBackfillRequestBody {
 	body := &RunRunnerKeyOrganizationBackfillRequestBody{
 		OrganizationID: p.OrganizationID,
+	}
+	return body
+}
+
+// NewRunRiskResultsPlaintextCleanupRequestBody builds the HTTP request body
+// from the payload of the "runRiskResultsPlaintextCleanup" endpoint of the
+// "admin" service.
+func NewRunRiskResultsPlaintextCleanupRequestBody(p *admin.RunRiskResultsPlaintextCleanupPayload) *RunRiskResultsPlaintextCleanupRequestBody {
+	body := &RunRiskResultsPlaintextCleanupRequestBody{
+		AfterID: p.AfterID,
 	}
 	return body
 }
@@ -58245,6 +58668,332 @@ func NewRunRunnerKeyOrganizationBackfillGatewayError(body *RunRunnerKeyOrganizat
 	return v
 }
 
+// NewGetRiskResultsPlaintextCleanupAdminRiskResultsPlaintextCleanupOK builds a
+// "admin" service "getRiskResultsPlaintextCleanup" endpoint result from a HTTP
+// "OK" response.
+func NewGetRiskResultsPlaintextCleanupAdminRiskResultsPlaintextCleanupOK(body *GetRiskResultsPlaintextCleanupResponseBody) *admin.AdminRiskResultsPlaintextCleanup {
+	v := &admin.AdminRiskResultsPlaintextCleanup{
+		Plaintext:          *body.Plaintext,
+		ShadowMcpLocations: *body.ShadowMcpLocations,
+		AccountEmails:      *body.AccountEmails,
+	}
+
+	return v
+}
+
+// NewGetRiskResultsPlaintextCleanupUnauthorized builds a admin service
+// getRiskResultsPlaintextCleanup endpoint unauthorized error.
+func NewGetRiskResultsPlaintextCleanupUnauthorized(body *GetRiskResultsPlaintextCleanupUnauthorizedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetRiskResultsPlaintextCleanupForbidden builds a admin service
+// getRiskResultsPlaintextCleanup endpoint forbidden error.
+func NewGetRiskResultsPlaintextCleanupForbidden(body *GetRiskResultsPlaintextCleanupForbiddenResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetRiskResultsPlaintextCleanupBadRequest builds a admin service
+// getRiskResultsPlaintextCleanup endpoint bad_request error.
+func NewGetRiskResultsPlaintextCleanupBadRequest(body *GetRiskResultsPlaintextCleanupBadRequestResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetRiskResultsPlaintextCleanupNotFound builds a admin service
+// getRiskResultsPlaintextCleanup endpoint not_found error.
+func NewGetRiskResultsPlaintextCleanupNotFound(body *GetRiskResultsPlaintextCleanupNotFoundResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetRiskResultsPlaintextCleanupConflict builds a admin service
+// getRiskResultsPlaintextCleanup endpoint conflict error.
+func NewGetRiskResultsPlaintextCleanupConflict(body *GetRiskResultsPlaintextCleanupConflictResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetRiskResultsPlaintextCleanupUnsupportedMedia builds a admin service
+// getRiskResultsPlaintextCleanup endpoint unsupported_media error.
+func NewGetRiskResultsPlaintextCleanupUnsupportedMedia(body *GetRiskResultsPlaintextCleanupUnsupportedMediaResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetRiskResultsPlaintextCleanupInvalid builds a admin service
+// getRiskResultsPlaintextCleanup endpoint invalid error.
+func NewGetRiskResultsPlaintextCleanupInvalid(body *GetRiskResultsPlaintextCleanupInvalidResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetRiskResultsPlaintextCleanupInvariantViolation builds a admin service
+// getRiskResultsPlaintextCleanup endpoint invariant_violation error.
+func NewGetRiskResultsPlaintextCleanupInvariantViolation(body *GetRiskResultsPlaintextCleanupInvariantViolationResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetRiskResultsPlaintextCleanupUnexpected builds a admin service
+// getRiskResultsPlaintextCleanup endpoint unexpected error.
+func NewGetRiskResultsPlaintextCleanupUnexpected(body *GetRiskResultsPlaintextCleanupUnexpectedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetRiskResultsPlaintextCleanupGatewayError builds a admin service
+// getRiskResultsPlaintextCleanup endpoint gateway_error error.
+func NewGetRiskResultsPlaintextCleanupGatewayError(body *GetRiskResultsPlaintextCleanupGatewayErrorResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewRunRiskResultsPlaintextCleanupAdminRiskResultsPlaintextCleanupRunOK
+// builds a "admin" service "runRiskResultsPlaintextCleanup" endpoint result
+// from a HTTP "OK" response.
+func NewRunRiskResultsPlaintextCleanupAdminRiskResultsPlaintextCleanupRunOK(body *RunRiskResultsPlaintextCleanupResponseBody) *admin.AdminRiskResultsPlaintextCleanupRun {
+	v := &admin.AdminRiskResultsPlaintextCleanupRun{
+		Scanned:     *body.Scanned,
+		Scrubbed:    *body.Scrubbed,
+		NextAfterID: body.NextAfterID,
+	}
+
+	return v
+}
+
+// NewRunRiskResultsPlaintextCleanupUnauthorized builds a admin service
+// runRiskResultsPlaintextCleanup endpoint unauthorized error.
+func NewRunRiskResultsPlaintextCleanupUnauthorized(body *RunRiskResultsPlaintextCleanupUnauthorizedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewRunRiskResultsPlaintextCleanupForbidden builds a admin service
+// runRiskResultsPlaintextCleanup endpoint forbidden error.
+func NewRunRiskResultsPlaintextCleanupForbidden(body *RunRiskResultsPlaintextCleanupForbiddenResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewRunRiskResultsPlaintextCleanupBadRequest builds a admin service
+// runRiskResultsPlaintextCleanup endpoint bad_request error.
+func NewRunRiskResultsPlaintextCleanupBadRequest(body *RunRiskResultsPlaintextCleanupBadRequestResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewRunRiskResultsPlaintextCleanupNotFound builds a admin service
+// runRiskResultsPlaintextCleanup endpoint not_found error.
+func NewRunRiskResultsPlaintextCleanupNotFound(body *RunRiskResultsPlaintextCleanupNotFoundResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewRunRiskResultsPlaintextCleanupConflict builds a admin service
+// runRiskResultsPlaintextCleanup endpoint conflict error.
+func NewRunRiskResultsPlaintextCleanupConflict(body *RunRiskResultsPlaintextCleanupConflictResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewRunRiskResultsPlaintextCleanupUnsupportedMedia builds a admin service
+// runRiskResultsPlaintextCleanup endpoint unsupported_media error.
+func NewRunRiskResultsPlaintextCleanupUnsupportedMedia(body *RunRiskResultsPlaintextCleanupUnsupportedMediaResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewRunRiskResultsPlaintextCleanupInvalid builds a admin service
+// runRiskResultsPlaintextCleanup endpoint invalid error.
+func NewRunRiskResultsPlaintextCleanupInvalid(body *RunRiskResultsPlaintextCleanupInvalidResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewRunRiskResultsPlaintextCleanupInvariantViolation builds a admin service
+// runRiskResultsPlaintextCleanup endpoint invariant_violation error.
+func NewRunRiskResultsPlaintextCleanupInvariantViolation(body *RunRiskResultsPlaintextCleanupInvariantViolationResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewRunRiskResultsPlaintextCleanupUnexpected builds a admin service
+// runRiskResultsPlaintextCleanup endpoint unexpected error.
+func NewRunRiskResultsPlaintextCleanupUnexpected(body *RunRiskResultsPlaintextCleanupUnexpectedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewRunRiskResultsPlaintextCleanupGatewayError builds a admin service
+// runRiskResultsPlaintextCleanup endpoint gateway_error error.
+func NewRunRiskResultsPlaintextCleanupGatewayError(body *RunRiskResultsPlaintextCleanupGatewayErrorResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
 // NewGetProjectRedeployPreviewAdminProjectRedeployPreviewOK builds a "admin"
 // service "getProjectRedeployPreview" endpoint result from a HTTP "OK"
 // response.
@@ -68743,6 +69492,36 @@ func ValidateRunRunnerKeyOrganizationBackfillResponseBody(body *RunRunnerKeyOrga
 	}
 	if body.MissingOrganization == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("missing_organization", "body"))
+	}
+	return
+}
+
+// ValidateGetRiskResultsPlaintextCleanupResponseBody runs the validations
+// defined on GetRiskResultsPlaintextCleanupResponseBody
+func ValidateGetRiskResultsPlaintextCleanupResponseBody(body *GetRiskResultsPlaintextCleanupResponseBody) (err error) {
+	if body.Plaintext == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("plaintext", "body"))
+	}
+	if body.ShadowMcpLocations == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("shadow_mcp_locations", "body"))
+	}
+	if body.AccountEmails == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("account_emails", "body"))
+	}
+	return
+}
+
+// ValidateRunRiskResultsPlaintextCleanupResponseBody runs the validations
+// defined on RunRiskResultsPlaintextCleanupResponseBody
+func ValidateRunRiskResultsPlaintextCleanupResponseBody(body *RunRiskResultsPlaintextCleanupResponseBody) (err error) {
+	if body.Scanned == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("scanned", "body"))
+	}
+	if body.Scrubbed == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("scrubbed", "body"))
+	}
+	if body.NextAfterID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.next_after_id", *body.NextAfterID, goa.FormatUUID))
 	}
 	return
 }
@@ -98731,6 +99510,498 @@ func ValidateRunRunnerKeyOrganizationBackfillUnexpectedResponseBody(body *RunRun
 // validations defined on
 // runRunnerKeyOrganizationBackfill_gateway_error_response_body
 func ValidateRunRunnerKeyOrganizationBackfillGatewayErrorResponseBody(body *RunRunnerKeyOrganizationBackfillGatewayErrorResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetRiskResultsPlaintextCleanupUnauthorizedResponseBody runs the
+// validations defined on
+// getRiskResultsPlaintextCleanup_unauthorized_response_body
+func ValidateGetRiskResultsPlaintextCleanupUnauthorizedResponseBody(body *GetRiskResultsPlaintextCleanupUnauthorizedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetRiskResultsPlaintextCleanupForbiddenResponseBody runs the
+// validations defined on getRiskResultsPlaintextCleanup_forbidden_response_body
+func ValidateGetRiskResultsPlaintextCleanupForbiddenResponseBody(body *GetRiskResultsPlaintextCleanupForbiddenResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetRiskResultsPlaintextCleanupBadRequestResponseBody runs the
+// validations defined on
+// getRiskResultsPlaintextCleanup_bad_request_response_body
+func ValidateGetRiskResultsPlaintextCleanupBadRequestResponseBody(body *GetRiskResultsPlaintextCleanupBadRequestResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetRiskResultsPlaintextCleanupNotFoundResponseBody runs the
+// validations defined on getRiskResultsPlaintextCleanup_not_found_response_body
+func ValidateGetRiskResultsPlaintextCleanupNotFoundResponseBody(body *GetRiskResultsPlaintextCleanupNotFoundResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetRiskResultsPlaintextCleanupConflictResponseBody runs the
+// validations defined on getRiskResultsPlaintextCleanup_conflict_response_body
+func ValidateGetRiskResultsPlaintextCleanupConflictResponseBody(body *GetRiskResultsPlaintextCleanupConflictResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetRiskResultsPlaintextCleanupUnsupportedMediaResponseBody runs the
+// validations defined on
+// getRiskResultsPlaintextCleanup_unsupported_media_response_body
+func ValidateGetRiskResultsPlaintextCleanupUnsupportedMediaResponseBody(body *GetRiskResultsPlaintextCleanupUnsupportedMediaResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetRiskResultsPlaintextCleanupInvalidResponseBody runs the
+// validations defined on getRiskResultsPlaintextCleanup_invalid_response_body
+func ValidateGetRiskResultsPlaintextCleanupInvalidResponseBody(body *GetRiskResultsPlaintextCleanupInvalidResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetRiskResultsPlaintextCleanupInvariantViolationResponseBody runs
+// the validations defined on
+// getRiskResultsPlaintextCleanup_invariant_violation_response_body
+func ValidateGetRiskResultsPlaintextCleanupInvariantViolationResponseBody(body *GetRiskResultsPlaintextCleanupInvariantViolationResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetRiskResultsPlaintextCleanupUnexpectedResponseBody runs the
+// validations defined on
+// getRiskResultsPlaintextCleanup_unexpected_response_body
+func ValidateGetRiskResultsPlaintextCleanupUnexpectedResponseBody(body *GetRiskResultsPlaintextCleanupUnexpectedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetRiskResultsPlaintextCleanupGatewayErrorResponseBody runs the
+// validations defined on
+// getRiskResultsPlaintextCleanup_gateway_error_response_body
+func ValidateGetRiskResultsPlaintextCleanupGatewayErrorResponseBody(body *GetRiskResultsPlaintextCleanupGatewayErrorResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateRunRiskResultsPlaintextCleanupUnauthorizedResponseBody runs the
+// validations defined on
+// runRiskResultsPlaintextCleanup_unauthorized_response_body
+func ValidateRunRiskResultsPlaintextCleanupUnauthorizedResponseBody(body *RunRiskResultsPlaintextCleanupUnauthorizedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateRunRiskResultsPlaintextCleanupForbiddenResponseBody runs the
+// validations defined on runRiskResultsPlaintextCleanup_forbidden_response_body
+func ValidateRunRiskResultsPlaintextCleanupForbiddenResponseBody(body *RunRiskResultsPlaintextCleanupForbiddenResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateRunRiskResultsPlaintextCleanupBadRequestResponseBody runs the
+// validations defined on
+// runRiskResultsPlaintextCleanup_bad_request_response_body
+func ValidateRunRiskResultsPlaintextCleanupBadRequestResponseBody(body *RunRiskResultsPlaintextCleanupBadRequestResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateRunRiskResultsPlaintextCleanupNotFoundResponseBody runs the
+// validations defined on runRiskResultsPlaintextCleanup_not_found_response_body
+func ValidateRunRiskResultsPlaintextCleanupNotFoundResponseBody(body *RunRiskResultsPlaintextCleanupNotFoundResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateRunRiskResultsPlaintextCleanupConflictResponseBody runs the
+// validations defined on runRiskResultsPlaintextCleanup_conflict_response_body
+func ValidateRunRiskResultsPlaintextCleanupConflictResponseBody(body *RunRiskResultsPlaintextCleanupConflictResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateRunRiskResultsPlaintextCleanupUnsupportedMediaResponseBody runs the
+// validations defined on
+// runRiskResultsPlaintextCleanup_unsupported_media_response_body
+func ValidateRunRiskResultsPlaintextCleanupUnsupportedMediaResponseBody(body *RunRiskResultsPlaintextCleanupUnsupportedMediaResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateRunRiskResultsPlaintextCleanupInvalidResponseBody runs the
+// validations defined on runRiskResultsPlaintextCleanup_invalid_response_body
+func ValidateRunRiskResultsPlaintextCleanupInvalidResponseBody(body *RunRiskResultsPlaintextCleanupInvalidResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateRunRiskResultsPlaintextCleanupInvariantViolationResponseBody runs
+// the validations defined on
+// runRiskResultsPlaintextCleanup_invariant_violation_response_body
+func ValidateRunRiskResultsPlaintextCleanupInvariantViolationResponseBody(body *RunRiskResultsPlaintextCleanupInvariantViolationResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateRunRiskResultsPlaintextCleanupUnexpectedResponseBody runs the
+// validations defined on
+// runRiskResultsPlaintextCleanup_unexpected_response_body
+func ValidateRunRiskResultsPlaintextCleanupUnexpectedResponseBody(body *RunRiskResultsPlaintextCleanupUnexpectedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateRunRiskResultsPlaintextCleanupGatewayErrorResponseBody runs the
+// validations defined on
+// runRiskResultsPlaintextCleanup_gateway_error_response_body
+func ValidateRunRiskResultsPlaintextCleanupGatewayErrorResponseBody(body *RunRiskResultsPlaintextCleanupGatewayErrorResponseBody) (err error) {
 	if body.Name == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
 	}

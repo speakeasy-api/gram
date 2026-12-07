@@ -513,6 +513,18 @@ sql:
         sql_package: "pgx/v5"
         omit_unused_structs: true
 
+  # Reads risk_results.match and spans to clear them, so it uses the schema
+  # without sqlc_retired_columns.sql. Remove with the column-drop migration.
+  - schema: [schema.sql]
+    queries: ../internal/secretbackfills/riskresultsplaintext/queries.sql
+    engine: postgresql
+    gen:
+      go:
+        package: "riskresultsplaintext"
+        out: "../internal/secretbackfills/riskresultsplaintext"
+        sql_package: "pgx/v5"
+        omit_unused_structs: true
+
   - schema: [schema.sql, sqlc_retired_columns.sql]
     queries: ../cmd/tools/migrations/remotesessionsorganization/queries.sql
     engine: postgresql

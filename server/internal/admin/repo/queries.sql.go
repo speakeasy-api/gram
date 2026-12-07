@@ -4721,6 +4721,20 @@ func (q *Queries) AdminTryLockSecretBackfill(ctx context.Context, backfill strin
 	return locked, err
 }
 
+const adminTryLockSecretBackfillSession = `-- name: AdminTryLockSecretBackfillSession :one
+SELECT pg_try_advisory_lock(hashtextextended('secret-backfill:' || $1::text, 0)) AS locked
+`
+
+// Takes the same lock as AdminTryLockSecretBackfill for the whole session, for
+// a run that commits on the same connection. Closing the connection releases
+// it.
+func (q *Queries) AdminTryLockSecretBackfillSession(ctx context.Context, backfill string) (bool, error) {
+	row := q.db.QueryRow(ctx, adminTryLockSecretBackfillSession, backfill)
+	var locked bool
+	err := row.Scan(&locked)
+	return locked, err
+}
+
 const adminUpdateOrganization = `-- name: AdminUpdateOrganization :exec
 UPDATE organization_metadata
 SET

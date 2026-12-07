@@ -200,8 +200,8 @@ func (s *Service) buildTelemetryAttributesWithMetadata(ctx context.Context, payl
 	// identifier (HTTP/SSE URL, stdio command, or — when the snapshot
 	// didn't resolve — the `mcp__<server>__` prefix). This runs on every
 	// hook event regardless of policy state, because the offline risk
-	// batch scanner reads it back by trace_id to populate
-	// risk_results.match for shadow_mcp findings: the chat_message alone
+	// batch scanner reads it back by trace_id for shadow_mcp findings:
+	// the chat_message alone
 	// only carries the tool name, which is too granular to allowlist on.
 	// Best-effort — when the MCP list snapshot is missing the attribute
 	// just isn't set, and the scanner falls back to its server-prefix

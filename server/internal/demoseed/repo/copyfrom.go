@@ -213,7 +213,6 @@ func (r iteratorForRiskCopyRiskResults) Values() ([]interface{}, error) {
 		r.rows[0].Found,
 		r.rows[0].RuleID,
 		r.rows[0].Description,
-		r.rows[0].Match,
 		r.rows[0].StartPos,
 		r.rows[0].EndPos,
 		r.rows[0].Confidence,
@@ -231,5 +230,5 @@ func (r iteratorForRiskCopyRiskResults) Err() error {
 }
 
 func (q *Queries) RiskCopyRiskResults(ctx context.Context, arg []RiskCopyRiskResultsParams) (int64, error) {
-	return q.db.CopyFrom(ctx, []string{"risk_results"}, []string{"id", "project_id", "organization_id", "risk_policy_id", "risk_policy_version", "chat_message_id", "source", "found", "rule_id", "description", "match", "start_pos", "end_pos", "confidence", "tags", "created_at", "excluded_at", "excluded_exclusion_id", "false_positive_at", "false_positive_reason"}, &iteratorForRiskCopyRiskResults{rows: arg})
+	return q.db.CopyFrom(ctx, []string{"risk_results"}, []string{"id", "project_id", "organization_id", "risk_policy_id", "risk_policy_version", "chat_message_id", "source", "found", "rule_id", "description", "start_pos", "end_pos", "confidence", "tags", "created_at", "excluded_at", "excluded_exclusion_id", "false_positive_at", "false_positive_reason"}, &iteratorForRiskCopyRiskResults{rows: arg})
 }

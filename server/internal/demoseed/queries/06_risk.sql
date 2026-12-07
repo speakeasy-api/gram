@@ -157,13 +157,13 @@ VALUES (@id, @chat_id, @project_id, @role, @content, @model,
 -- name: RiskCopyRiskResults :copyfrom
 INSERT INTO risk_results (id, project_id, organization_id, risk_policy_id,
                           risk_policy_version, chat_message_id, source, found,
-                          rule_id, description, match, start_pos, end_pos,
+                          rule_id, description, start_pos, end_pos,
                           confidence, tags, created_at,
                           excluded_at, excluded_exclusion_id,
                           false_positive_at, false_positive_reason)
 VALUES (@id, @project_id, @organization_id, @risk_policy_id,
         @risk_policy_version, @chat_message_id, @source, @found,
-        @rule_id, @description, @match, @start_pos, @end_pos,
+        @rule_id, @description, @start_pos, @end_pos,
         @confidence, @tags, @created_at,
         @excluded_at, @excluded_exclusion_id,
         @false_positive_at, @false_positive_reason);

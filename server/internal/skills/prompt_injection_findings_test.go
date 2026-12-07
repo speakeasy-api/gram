@@ -30,7 +30,6 @@ func TestGetSkillReturnsPromptInjectionFindingsForCurrentVersion(t *testing.T) {
 		ProjectID:      ti.projectID, Source: "prompt_injection", Found: true,
 		RuleID:      pgtype.Text{String: "prompt_injection", Valid: true},
 		Description: pgtype.Text{String: "Attempts to override trusted instructions.", Valid: true},
-		Match:       pgtype.Text{String: "raw manifest must not be returned", Valid: true},
 		Confidence:  pgtype.Float8{Float64: 0.98, Valid: true},
 	})
 	require.NoError(t, err)
@@ -55,7 +54,6 @@ func TestGetSkillReturnsPromptInjectionFindingsForCurrentVersion(t *testing.T) {
 		ProjectID:      ti.projectID, Source: "prompt_injection", Found: true,
 		RuleID:      pgtype.Text{String: "prompt_injection", Valid: true},
 		Description: pgtype.Text{String: "Detected by the updated policy.", Valid: true},
-		Match:       pgtype.Text{String: "updated raw match", Valid: true},
 		Confidence:  pgtype.Float8{Float64: 0.99, Valid: true},
 	})
 	require.NoError(t, err)

@@ -10666,6 +10666,75 @@ paths:
       tags:
         - admin
       x-speakeasy-name-override: getSecretBackfills
+  /admin/secretBackfills.getRiskResultsPlaintext:
+    get:
+      description: 'Previews the risk results plaintext cleanup: counts what is left to clean across the whole table. Writes nothing.'
+      operationId: adminGetRiskResultsPlaintextCleanup
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminRiskResultsPlaintextCleanup'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      summary: getRiskResultsPlaintextCleanup admin
+      tags:
+        - admin
+      x-speakeasy-name-override: getRiskResultsPlaintextCleanup
   /admin/secretBackfills.runMarketplaceTokens:
     post:
       description: 'Applies the marketplace token backfill to one organization or to all: gives each GitHub connection its project''s organization, then moves each plaintext marketplace token to its hash and the copies its organization''s transition state writes, sealed with this process''s platform key. Install URLs do not change. Safe to run again; an interrupted run continues where it stopped. Refused while another run of it is in progress, and when this process''s platform key fingerprint is not the one the operator checked.'
@@ -10749,6 +10818,83 @@ paths:
       x-speakeasy-name-override: runMarketplaceTokenBackfill
       x-speakeasy-react-hook:
         name: AdminRunMarketplaceTokenBackfill
+  /admin/secretBackfills.runRiskResultsPlaintext:
+    post:
+      description: 'Applies the risk results plaintext cleanup to every organization for a bounded time: clears match and spans and rewrites affected descriptions, walking risk_results in id order one page per statement. Each page commits on its own. Call again with the returned next_after_id until it is absent. There is no undo. Safe to run again. Refused while another call of it is in progress.'
+      operationId: adminRunRiskResultsPlaintextCleanup
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RunRiskResultsPlaintextCleanupRequestBody'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminRiskResultsPlaintextCleanupRun'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      summary: runRiskResultsPlaintextCleanup admin
+      tags:
+        - admin
+      x-speakeasy-name-override: runRiskResultsPlaintextCleanup
+      x-speakeasy-react-hook:
+        name: AdminRunRiskResultsPlaintextCleanup
   /admin/secretBackfills.runRunnerKeyOrganizations:
     post:
       description: 'Applies the runner key organization backfill to one organization or to all: sets functions_access.organization_id from each runner key''s project, in batches that each commit on their own. Runner keys and deployed function runners do not change. Safe to run again; an interrupted run continues where it stopped. Refused while another run of it is in progress.'
@@ -16728,6 +16874,45 @@ components:
         - slug
         - account_type
         - whitelisted
+    AdminRiskResultsPlaintextCleanup:
+      type: object
+      properties:
+        account_emails:
+          type: integer
+          description: Personal account and unapproved domain findings whose description still names an email.
+          format: int64
+        plaintext:
+          type: integer
+          description: Findings that still have a match or spans value.
+          format: int64
+        shadow_mcp_locations:
+          type: integer
+          description: Shadow MCP findings whose description still names a URL or command, or ends in a URL-valued server label.
+          format: int64
+      description: What the risk results plaintext cleanup has left to do across every organization. All three counts reach 0 once it is done.
+      required:
+        - plaintext
+        - shadow_mcp_locations
+        - account_emails
+    AdminRiskResultsPlaintextCleanupRun:
+      type: object
+      properties:
+        next_after_id:
+          type: string
+          description: The finding id to continue after. Absent once the walk reached the end of the table.
+          format: uuid
+        scanned:
+          type: integer
+          description: Findings this call read.
+          format: int64
+        scrubbed:
+          type: integer
+          description: Findings this call updated.
+          format: int64
+      description: How far one call of the risk results plaintext cleanup got. A call works through pages for a bounded time; call again with next_after_id until it is absent.
+      required:
+        - scanned
+        - scrubbed
     AdminRunnerKeyOrganizationBackfill:
       type: object
       properties:
@@ -19386,6 +19571,13 @@ components:
       required:
         - organization_id
         - use_case
+    RunRiskResultsPlaintextCleanupRequestBody:
+      type: object
+      properties:
+        after_id:
+          type: string
+          description: Continues the walk after this finding id. Omit it to start from the beginning of the table.
+          format: uuid
     RunRunnerKeyOrganizationBackfillRequestBody:
       type: object
       properties:

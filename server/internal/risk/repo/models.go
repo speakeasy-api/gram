@@ -265,8 +265,6 @@ type RiskResult struct {
 	RuleID pgtype.Text
 	// @access: opaque-restricted
 	Description pgtype.Text
-	// @access: secret-restricted
-	Match pgtype.Text
 	// Start offset of the primary match in the scanned content. Security finding.
 	// @access: restricted
 	StartPos pgtype.Int4
@@ -279,8 +277,6 @@ type RiskResult struct {
 	// Detector tags for the finding. Security finding.
 	// @access: restricted
 	Tags []string
-	// @access: secret-restricted
-	Spans []byte
 	// @access: opaque-restricted
 	DeadLetterReason pgtype.Text
 	// @access: confidential

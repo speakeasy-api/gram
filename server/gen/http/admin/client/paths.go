@@ -592,6 +592,16 @@ func RunRunnerKeyOrganizationBackfillAdminPath() string {
 	return "/admin/secretBackfills.runRunnerKeyOrganizations"
 }
 
+// GetRiskResultsPlaintextCleanupAdminPath returns the URL path to the admin service getRiskResultsPlaintextCleanup HTTP endpoint.
+func GetRiskResultsPlaintextCleanupAdminPath() string {
+	return "/admin/secretBackfills.getRiskResultsPlaintext"
+}
+
+// RunRiskResultsPlaintextCleanupAdminPath returns the URL path to the admin service runRiskResultsPlaintextCleanup HTTP endpoint.
+func RunRiskResultsPlaintextCleanupAdminPath() string {
+	return "/admin/secretBackfills.runRiskResultsPlaintext"
+}
+
 // GetProjectRedeployPreviewAdminPath returns the URL path to the admin service getProjectRedeployPreview HTTP endpoint.
 func GetProjectRedeployPreviewAdminPath() string {
 	return "/admin/project.redeployPreview"

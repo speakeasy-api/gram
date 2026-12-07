@@ -1258,8 +1258,7 @@ const (
 	// (as fallback) the `mcp__<server>__` prefix from the tool name. Set on
 	// the PreToolUse log so the offline risk batch scanner can read the
 	// same identifier the hook saw, instead of trying to re-derive it from
-	// the stored chat_message alone. Mirrors the value written to the
-	// risk_results.match column by hook-time blocks.
+	// the stored chat_message alone.
 	MCPMatchKey = attribute.Key("gram.mcp.match")
 	// MCPServerURLKey is the MCP server URL resolved from the SessionStart
 	// inventory snapshot (HTTP/SSE servers only). Empty for stdio servers.

@@ -725,7 +725,6 @@ func (s *seeder) seedRiskChats(ctx context.Context) error {
 			Found:               true,
 			RuleID:              riskText(f.rule),
 			Description:         riskText(f.desc),
-			Match:               riskText(f.match),
 			StartPos:            pgtype.Int4{Int32: int32(start), Valid: true},                                   //nolint:gosec // short fixed strings
 			EndPos:              pgtype.Int4{Int32: int32(start + utf8.RuneCountInString(f.match)), Valid: true}, //nolint:gosec // short fixed strings
 			Confidence:          pgtype.Float8{Float64: f.conf, Valid: true},

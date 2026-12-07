@@ -122,9 +122,7 @@ func applyMCPInventoryAttrs(attrs map[attr.Key]any, matched *MCPServerEntry) {
 // resolvedMCPMatch returns the canonical server identifier for a matched
 // MCP list entry: the URL for HTTP/SSE servers, the command for stdio
 // servers, or — when the snapshot didn't resolve to an entry — the
-// server-prefix portion of the tool name as a degraded fallback. Same
-// priority used by recordShadowMCPBlockFinding when populating the
-// risk_results.match column.
+// server-prefix portion of the tool name as a degraded fallback.
 func resolvedMCPMatch(matched *MCPServerEntry, serverPrefix string) string {
 	if matched != nil {
 		switch {

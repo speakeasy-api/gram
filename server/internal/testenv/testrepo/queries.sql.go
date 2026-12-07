@@ -3473,10 +3473,10 @@ func (q *Queries) InsertCompletedDeploymentFixture(ctx context.Context, arg Inse
 const insertContentPartRiskResultFixture = `-- name: InsertContentPartRiskResultFixture :exec
 INSERT INTO risk_results (
   id, project_id, organization_id, risk_policy_id, risk_policy_version,
-  chat_content_part_id, source, found, rule_id, description, match, tags
+  chat_content_part_id, source, found, rule_id, description, tags
 ) VALUES (
   $1, $2, $3, $4, $5,
-  $6, $7, TRUE, $8, $9, $10, $11
+  $6, $7, TRUE, $8, $9, $10
 )
 `
 
@@ -3490,7 +3490,6 @@ type InsertContentPartRiskResultFixtureParams struct {
 	Source            string
 	RuleID            pgtype.Text
 	Description       pgtype.Text
-	Match             pgtype.Text
 	Tags              []string
 }
 
@@ -3509,7 +3508,6 @@ func (q *Queries) InsertContentPartRiskResultFixture(ctx context.Context, arg In
 		arg.Source,
 		arg.RuleID,
 		arg.Description,
-		arg.Match,
 		arg.Tags,
 	)
 	return err
@@ -5249,7 +5247,7 @@ func (q *Queries) ListRemoteSessionTokensFixture(ctx context.Context, remoteSess
 }
 
 const listRiskResultsAll = `-- name: ListRiskResultsAll :many
-SELECT id, project_id, organization_id, risk_policy_id, risk_policy_version, chat_message_id, chat_content_part_id, skill_version_id, source, found, rule_id, description, match, start_pos, end_pos, confidence, tags, spans, dead_letter_reason, excluded_at, excluded_exclusion_id, false_positive_at, false_positive_reason, created_at
+SELECT id, project_id, organization_id, risk_policy_id, risk_policy_version, chat_message_id, chat_content_part_id, skill_version_id, source, found, rule_id, description, start_pos, end_pos, confidence, tags, dead_letter_reason, excluded_at, excluded_exclusion_id, false_positive_at, false_positive_reason, created_at
 FROM risk_results
 WHERE project_id = $1
   AND risk_policy_id = $2
@@ -5286,12 +5284,10 @@ func (q *Queries) ListRiskResultsAll(ctx context.Context, arg ListRiskResultsAll
 			&i.Found,
 			&i.RuleID,
 			&i.Description,
-			&i.Match,
 			&i.StartPos,
 			&i.EndPos,
 			&i.Confidence,
 			&i.Tags,
-			&i.Spans,
 			&i.DeadLetterReason,
 			&i.ExcludedAt,
 			&i.ExcludedExclusionID,
@@ -7034,8 +7030,8 @@ func (q *Queries) SeedRiskPolicyFixture(ctx context.Context, arg SeedRiskPolicyF
 }
 
 const seedRiskResultFixture = `-- name: SeedRiskResultFixture :one
-INSERT INTO risk_results (project_id, organization_id, risk_policy_id, risk_policy_version, chat_message_id, source, found, rule_id, match, start_pos, end_pos, spans)
-VALUES ($1, $2, $3, 1, $4, $5, TRUE, $6, $7, $8, $9, $10)
+INSERT INTO risk_results (project_id, organization_id, risk_policy_id, risk_policy_version, chat_message_id, source, found, rule_id, start_pos, end_pos)
+VALUES ($1, $2, $3, 1, $4, $5, TRUE, $6, $7, $8)
 RETURNING id
 `
 
@@ -7046,14 +7042,11 @@ type SeedRiskResultFixtureParams struct {
 	ChatMessageID  uuid.NullUUID
 	Source         string
 	RuleID         pgtype.Text
-	Match          pgtype.Text
 	StartPos       pgtype.Int4
 	EndPos         pgtype.Int4
-	Spans          []byte
 }
 
-// Test-only fixture: records one open finding against a chat message, with the
-// primary span mirrored into the spans JSONB set.
+// Test-only fixture: records one open finding against a chat message.
 func (q *Queries) SeedRiskResultFixture(ctx context.Context, arg SeedRiskResultFixtureParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, seedRiskResultFixture,
 		arg.ProjectID,
@@ -7062,10 +7055,8 @@ func (q *Queries) SeedRiskResultFixture(ctx context.Context, arg SeedRiskResultF
 		arg.ChatMessageID,
 		arg.Source,
 		arg.RuleID,
-		arg.Match,
 		arg.StartPos,
 		arg.EndPos,
-		arg.Spans,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)

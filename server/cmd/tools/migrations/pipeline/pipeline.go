@@ -1,7 +1,6 @@
 // Package pipeline is a small, generic Source -> Transform -> Sink harness for
 // moving records between arbitrary stores. Each stage is an interface so callers
-// can plug in any origin, mapping, or destination; the concrete risk-findings
-// backfill lives in the sibling riskfindings package.
+// can plug in any origin, mapping, or destination.
 //
 // The three stages run concurrently and are wired by Run:
 //

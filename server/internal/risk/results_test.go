@@ -75,7 +75,6 @@ func seedRiskResult(t *testing.T, ti *testInstance, projectID uuid.UUID, orgID s
 		Found:             found,
 		RuleID:            pgtype.Text{String: "aws-access-key-id", Valid: found},
 		Description:       pgtype.Text{String: "AWS Access Key ID", Valid: found},
-		Match:             pgtype.Text{String: "AKIAIOSFODNN7EXAMPLE", Valid: found},
 		StartPos:          pgtype.Int4{Int32: 0, Valid: found},
 		EndPos:            pgtype.Int4{Int32: 20, Valid: found},
 		Confidence:        pgtype.Float8{Float64: 1.0, Valid: found},

@@ -574,10 +574,10 @@ RETURNING id;
 -- chat_messages join takes when a finding has no chat message.
 INSERT INTO risk_results (
   id, project_id, organization_id, risk_policy_id, risk_policy_version,
-  chat_content_part_id, source, found, rule_id, description, match, tags
+  chat_content_part_id, source, found, rule_id, description, tags
 ) VALUES (
   @id, @project_id, @organization_id, @risk_policy_id, @risk_policy_version,
-  @chat_content_part_id, @source, TRUE, @rule_id, @description, @match, @tags
+  @chat_content_part_id, @source, TRUE, @rule_id, @description, @tags
 );
 
 -- name: GetPlatformMCPSetupHandoffHashFixture :one
@@ -890,10 +890,9 @@ VALUES (@project_id, @organization_id, @name, @sources, 1)
 RETURNING id;
 
 -- name: SeedRiskResultFixture :one
--- Test-only fixture: records one open finding against a chat message, with the
--- primary span mirrored into the spans JSONB set.
-INSERT INTO risk_results (project_id, organization_id, risk_policy_id, risk_policy_version, chat_message_id, source, found, rule_id, match, start_pos, end_pos, spans)
-VALUES (@project_id, @organization_id, @risk_policy_id, 1, @chat_message_id, @source, TRUE, @rule_id, @match, @start_pos, @end_pos, sqlc.narg(spans))
+-- Test-only fixture: records one open finding against a chat message.
+INSERT INTO risk_results (project_id, organization_id, risk_policy_id, risk_policy_version, chat_message_id, source, found, rule_id, start_pos, end_pos)
+VALUES (@project_id, @organization_id, @risk_policy_id, 1, @chat_message_id, @source, TRUE, @rule_id, @start_pos, @end_pos)
 RETURNING id;
 
 -- name: GetChatSessionLinkByParentFixture :one

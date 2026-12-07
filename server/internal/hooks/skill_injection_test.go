@@ -215,7 +215,6 @@ func TestSkillCapture_FindingWinsScanRecordConflict(t *testing.T) {
 			Found:          found,
 			RuleID:         pgtype.Text{String: "prompt_injection", Valid: found},
 			Description:    pgtype.Text{String: "injected", Valid: found},
-			Match:          pgtype.Text{String: "content", Valid: found},
 			Confidence:     pgtype.Float8{Float64: 1, Valid: found},
 		})
 		require.NoError(t, err)
