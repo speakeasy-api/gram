@@ -330,7 +330,7 @@ func newServerWithRiskMutations(reader Reader, catalog Catalog, registrations *R
 	}
 	if postgresReader, ok := reader.(*PostgresReader); ok {
 		registerWhoamiTool(reg, NewWhoamiService(postgresReader.db).WithFreeTrialStatus(postgresReader.freeTrial))
-		registerMCPConnectionSettingsTool(reg, NewMCPConnectionSettingsService(postgresReader.db).WithCodeModeAvailability(postgresReader.codeModeAvailable))
+		registerMCPConnectionSettingsTool(reg, NewMCPConnectionSettingsService(postgresReader.db).WithCodeModeAvailability(postgresReader.codeModeAvailable).WithOrganizationGatewayListing(postgresReader.organizationGatewayListing, postgresReader.logger))
 		registerGatewaySessionTool(reg, postgresReader.gatewaySessions)
 		registerAgentIdentityReadTools(reg, postgresReader.agentIdentityReads)
 		registerMCPConnectionMutationTools(reg, connectionMutationService)

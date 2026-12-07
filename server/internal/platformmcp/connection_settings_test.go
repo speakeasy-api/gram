@@ -223,7 +223,7 @@ func TestGatewayConnectionSettingsReportsReadableProxiedMemberSignIn(t *testing.
 		authz.NewGrant(authz.ScopeMCPRead, nonMember.String()),
 		authz.NewGrant(authz.ScopeMCPRead, f.toolsetID.String()),
 	})
-	got, err := service.readWithGatewayMemberSignIn(ctx, f.principal, input)
+	got, err := service.read(ctx, f.principal, input)
 	require.NoError(t, err)
 	require.NotNil(t, got.GatewayMemberSignIn)
 	require.Equal(t, []MCPGatewayMemberSignIn{
@@ -232,14 +232,14 @@ func TestGatewayConnectionSettingsReportsReadableProxiedMemberSignIn(t *testing.
 	}, *got.GatewayMemberSignIn)
 	require.Nil(t, got.UpstreamAuthentication)
 
-	direct, err := service.readWithGatewayMemberSignIn(ctx, f.principal, GetMCPConnectionSettingsInput{ProjectID: f.project.ID.String(), TargetKind: MCPConnectionSettingsMCPServer, TargetID: readable.String()})
+	direct, err := service.read(ctx, f.principal, GetMCPConnectionSettingsInput{ProjectID: f.project.ID.String(), TargetKind: MCPConnectionSettingsMCPServer, TargetID: readable.String()})
 	require.NoError(t, err)
 	require.Nil(t, direct.GatewayMemberSignIn)
 	require.NotNil(t, direct.UpstreamAuthentication)
 	require.Equal(t, direct.UpstreamAuthentication.Status, (*got.GatewayMemberSignIn)[1].Status)
 
 	withoutMemberRead := authz.GrantsToContext(ctx, []authz.Grant{authz.NewGrant(authz.ScopeOrgAdmin, f.principal.OrganizationID)})
-	empty, err := service.readWithGatewayMemberSignIn(withoutMemberRead, f.principal, input)
+	empty, err := service.read(withoutMemberRead, f.principal, input)
 	require.NoError(t, err)
 	require.NotNil(t, empty.GatewayMemberSignIn)
 	require.Empty(t, *empty.GatewayMemberSignIn)
@@ -262,11 +262,11 @@ func TestGatewayConnectionSettingsReportsReadableProxiedMemberSignIn(t *testing.
 
 	other := input
 	other.ProjectID = uuid.NewString()
-	_, err = service.readWithGatewayMemberSignIn(ctx, f.principal, other)
+	_, err = service.read(ctx, f.principal, other)
 	require.ErrorIs(t, err, ErrMCPConnectionSettingsNotFound)
 	foreign := f.principal
 	foreign.OrganizationID = "other-org"
-	_, err = service.readWithGatewayMemberSignIn(authz.GrantsToContext(ctx, []authz.Grant{authz.NewGrant(authz.ScopeOrgAdmin, foreign.OrganizationID)}), foreign, input)
+	_, err = service.read(authz.GrantsToContext(ctx, []authz.Grant{authz.NewGrant(authz.ScopeOrgAdmin, foreign.OrganizationID)}), foreign, input)
 	require.ErrorIs(t, err, ErrMCPConnectionSettingsNotFound)
 }
 

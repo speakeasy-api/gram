@@ -399,27 +399,7 @@ func (s *Service) resolveOrganizationMemberSnapshotWithRecheck(
 		if organizationGateway && row.HasPlatformTool {
 			continue
 		}
-		candidates = append(candidates, metaMemberCandidate{
-			serverID:    row.McpServerID,
-			projectID:   row.McpServerProjectID,
-			projectSlug: row.McpServerProjectSlug,
-			slug:        conv.PtrValOr(conv.FromPGText[string](row.McpServerSlug), ""),
-			name:        conv.PtrValOr(conv.FromPGText[string](row.McpServerName), ""),
-			// A derived gateway has no operator-authored ordering; the query
-			// orders by project and slug so the listing is stable across
-			// requests.
-			sortOrder:                  0,
-			visibility:                 row.McpServerVisibility,
-			toolsetID:                  row.McpServerToolsetID,
-			remoteServerID:             row.McpServerRemoteMcpServerID,
-			tunneledServerID:           row.McpServerTunneledMcpServerID,
-			platformToolsetSlug:        "",
-			environmentID:              row.McpServerEnvironmentID,
-			toolVariationsGroupID:      row.McpServerToolVariationsGroupID,
-			upstreamIssuer:             memberUpstreamIssuer(row.McpServerRemoteSessionIssuerID, row.McpServerAssociationProviderIds),
-			tunneledResourceIdentifier: row.TunneledResourceIdentifier,
-			feedbackToolEnabled:        row.McpServerFeedbackToolEnabled,
-		})
+		candidates = append(candidates, derivedMemberCandidate(row))
 	}
 
 	if !organizationGateway && scopeProjectID != uuid.Nil && recheck == nil {
@@ -553,6 +533,31 @@ func (s *Service) resolveOrganizationMemberSnapshotWithRecheck(
 	return ctx, qualifyMemberSlugsByProject(eligible), denied, nil
 }
 
+// derivedMemberCandidate is a servable server as a derived gateway lists it.
+func derivedMemberCandidate(row mcpserversrepo.ListServableMCPServersByOrganizationIDRow) metaMemberCandidate {
+	return metaMemberCandidate{
+		serverID:    row.McpServerID,
+		projectID:   row.McpServerProjectID,
+		projectSlug: row.McpServerProjectSlug,
+		slug:        conv.PtrValOr(conv.FromPGText[string](row.McpServerSlug), ""),
+		name:        conv.PtrValOr(conv.FromPGText[string](row.McpServerName), ""),
+		// A derived gateway has no operator-authored ordering; the query
+		// orders by project and slug so the listing is stable across
+		// requests.
+		sortOrder:                  0,
+		visibility:                 row.McpServerVisibility,
+		toolsetID:                  row.McpServerToolsetID,
+		remoteServerID:             row.McpServerRemoteMcpServerID,
+		tunneledServerID:           row.McpServerTunneledMcpServerID,
+		platformToolsetSlug:        "",
+		environmentID:              row.McpServerEnvironmentID,
+		toolVariationsGroupID:      row.McpServerToolVariationsGroupID,
+		upstreamIssuer:             memberUpstreamIssuer(row.McpServerRemoteSessionIssuerID, row.McpServerAssociationProviderIds),
+		tunneledResourceIdentifier: row.TunneledResourceIdentifier,
+		feedbackToolEnabled:        row.McpServerFeedbackToolEnabled,
+	}
+}
+
 // requestNetworkSurface is the ingress surface the request arrived on.
 func requestNetworkSurface(ctx context.Context) networkaccess.Surface {
 	if origin, ok := requestorigin.FromContext(ctx); ok && origin.Surface == requestorigin.SurfacePrivateNetwork {
@@ -608,16 +613,8 @@ func (s *Service) admitMetaMembers(
 	members := make([]metaMember, 0, len(candidates))
 	var denied []metaMember
 	for _, candidate := range candidates {
-		// Only platform, hosted, remote, and tunneled backends have a gateway dispatch path.
-		var backend metaMemberBackend
-		switch {
-		case candidate.platformToolsetSlug != "":
-			backend = metaMemberBackendPlatform
-		case candidate.toolsetID.Valid:
-			backend = metaMemberBackendHosted
-		case candidate.remoteServerID.Valid || candidate.tunneledServerID.Valid:
-			backend = metaMemberBackendProxied
-		default:
+		backend, dispatchable := candidateBackend(candidate)
+		if !dispatchable {
 			continue
 		}
 
@@ -639,35 +636,7 @@ func (s *Service) admitMetaMembers(
 			return ctx, nil, nil, oops.E(oops.CodeUnexpected, err, "check member authz").LogError(ctx, logger)
 		}
 
-		member := metaMember{
-			serverID:                       candidate.serverID,
-			configuration:                  memberConfiguration{hash: "", typedHash: ""},
-			otherConfiguration:             memberConfiguration{hash: "", typedHash: ""},
-			authClient:                     nil,
-			projectID:                      candidate.projectID,
-			projectSlug:                    candidate.projectSlug,
-			slug:                           candidate.slug,
-			name:                           candidate.name,
-			sortOrder:                      candidate.sortOrder,
-			backend:                        backend,
-			toolsetID:                      candidate.toolsetID,
-			remoteServerID:                 candidate.remoteServerID,
-			tunneledServerID:               candidate.tunneledServerID,
-			platformToolsetSlug:            candidate.platformToolsetSlug,
-			visibility:                     candidate.visibility,
-			environmentID:                  candidate.environmentID,
-			toolVariationsGroupID:          candidate.toolVariationsGroupID,
-			remoteSessionIssuerID:          candidate.upstreamIssuer.authoritative(fromAssociations),
-			upstreamIssuer:                 candidate.upstreamIssuer,
-			upstreamIssuerFromAssociations: fromAssociations,
-			tunneledResourceIdentifier:     candidate.tunneledResourceIdentifier,
-			feedbackToolEnabled:            candidate.feedbackToolEnabled,
-			chosenClientID:                 uuid.NullUUID{UUID: uuid.Nil, Valid: false},
-			upstreamNoAuth:                 false,
-			upstreamUnavailable:            nil,
-			associatedClients:              nil,
-			typedRegistrations:             false,
-		}
+		member := newMetaMember(candidate, backend, fromAssociations)
 		switch {
 		case refusal == nil:
 			members = append(members, member)
@@ -694,8 +663,7 @@ func (s *Service) admitMetaMembers(
 	ready := members[:0]
 	for _, member := range members {
 		if member.backend == metaMemberBackendHosted {
-			registration, err := assignments[member.serverID].registration(member.projectID)
-			if err != nil {
+			if err := placeHostedMember(&member, assignments[member.serverID]); err != nil {
 				logger.WarnContext(ctx, "hosted member upstream assignment unavailable", attr.SlogMcpServerID(member.serverID.String()), attr.SlogError(err))
 				if ctx.Value(hostedConsentPresentationKey{}) == true {
 					member.upstreamUnavailable = errHostedConsentSetupIncomplete
@@ -703,16 +671,76 @@ func (s *Service) admitMetaMembers(
 				}
 				continue
 			}
-			member.associatedClients = make(map[uuid.UUID]bool, 1)
-			if registration != uuid.Nil {
-				member.associatedClients[registration] = true
-			}
 		}
 		ready = append(ready, member)
 	}
 	members = ready
 
 	return ctx, members, denied, nil
+}
+
+// candidateBackend classifies how a gateway reaches candidate. Only platform,
+// hosted, remote, and tunneled backends have a gateway dispatch path.
+func candidateBackend(candidate metaMemberCandidate) (metaMemberBackend, bool) {
+	switch {
+	case candidate.platformToolsetSlug != "":
+		return metaMemberBackendPlatform, true
+	case candidate.toolsetID.Valid:
+		return metaMemberBackendHosted, true
+	case candidate.remoteServerID.Valid || candidate.tunneledServerID.Valid:
+		return metaMemberBackendProxied, true
+	default:
+		return metaMemberBackendHosted, false
+	}
+}
+
+// newMetaMember is candidate as an admitted member, before any credential
+// choice or sign-in placement is applied.
+func newMetaMember(candidate metaMemberCandidate, backend metaMemberBackend, fromAssociations bool) metaMember {
+	return metaMember{
+		serverID:                       candidate.serverID,
+		configuration:                  memberConfiguration{hash: "", typedHash: ""},
+		otherConfiguration:             memberConfiguration{hash: "", typedHash: ""},
+		authClient:                     nil,
+		projectID:                      candidate.projectID,
+		projectSlug:                    candidate.projectSlug,
+		slug:                           candidate.slug,
+		name:                           candidate.name,
+		sortOrder:                      candidate.sortOrder,
+		backend:                        backend,
+		toolsetID:                      candidate.toolsetID,
+		remoteServerID:                 candidate.remoteServerID,
+		tunneledServerID:               candidate.tunneledServerID,
+		platformToolsetSlug:            candidate.platformToolsetSlug,
+		visibility:                     candidate.visibility,
+		environmentID:                  candidate.environmentID,
+		toolVariationsGroupID:          candidate.toolVariationsGroupID,
+		remoteSessionIssuerID:          candidate.upstreamIssuer.authoritative(fromAssociations),
+		upstreamIssuer:                 candidate.upstreamIssuer,
+		upstreamIssuerFromAssociations: fromAssociations,
+		tunneledResourceIdentifier:     candidate.tunneledResourceIdentifier,
+		feedbackToolEnabled:            candidate.feedbackToolEnabled,
+		chosenClientID:                 uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+		upstreamNoAuth:                 false,
+		upstreamUnavailable:            nil,
+		associatedClients:              nil,
+		typedRegistrations:             false,
+	}
+}
+
+// placeHostedMember records the upstream registration a hosted member signs
+// people in through. It fails when the server has no unambiguous upstream
+// configuration, which leaves the member off every gateway.
+func placeHostedMember(member *metaMember, assignment hostedAssignment) error {
+	registration, err := assignment.registration(member.projectID)
+	if err != nil {
+		return err
+	}
+	member.associatedClients = make(map[uuid.UUID]bool, 1)
+	if registration != uuid.Nil {
+		member.associatedClients[registration] = true
+	}
+	return nil
 }
 
 // memberConnectDecision is the one connect decision for a server a caller
@@ -728,13 +756,12 @@ func (s *Service) admitMetaMembers(
 // follows ctx: callers that filter or list pass authz.WithoutChallenges.
 // The caller must have prepared the authz context.
 func (s *Service) memberConnectDecision(ctx context.Context, shadow *mandatoryShadow, surface string, visibility string, connect authz.Check) (refusal error, err error) {
-	switch visibility {
-	case mcpservers.VisibilityPublic:
+	if !recognizedMemberVisibility(visibility) {
+		return oops.E(oops.CodeForbidden, nil, "unrecognized server visibility %q", visibility), nil
+	}
+	if visibility == mcpservers.VisibilityPublic {
 		shadow.recordServer(ctx, surface, true, authz.MandatoryServerPublic, connect)
 		return nil, nil
-	case mcpservers.VisibilityPrivate:
-	default:
-		return oops.E(oops.CodeForbidden, nil, "unrecognized server visibility %q", visibility), nil
 	}
 	requireErr := s.authz.Require(ctx, connect)
 	if requireErr != nil && !isAccessDenial(requireErr) {
@@ -742,6 +769,13 @@ func (s *Service) memberConnectDecision(ctx context.Context, shadow *mandatorySh
 	}
 	shadow.recordServer(ctx, surface, requireErr == nil, authz.MandatoryServerPrivate, connect)
 	return requireErr, nil
+}
+
+// recognizedMemberVisibility reports whether a caller may ever reach a member
+// with this stored visibility: public is open, private needs connect, and any
+// other value (malformed or future) fails closed for everyone.
+func recognizedMemberVisibility(visibility string) bool {
+	return visibility == mcpservers.VisibilityPublic || visibility == mcpservers.VisibilityPrivate
 }
 
 // memberConnectCheck is the mcp:connect check a member's grants answer.

@@ -54,35 +54,53 @@ func (s *Service) derivedMemberAuth(ctx context.Context, shadow *mandatoryShadow
 		return supported, needsOAuth, nil
 	}
 
-	toolset, err := toolsetsrepo.New(s.db).GetToolsetByIDAndProject(ctx, toolsetsrepo.GetToolsetByIDAndProjectParams{
-		ID:        member.toolsetID.UUID,
-		ProjectID: member.projectID,
-	})
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-		return false, false, nil
-	case err != nil:
-		return false, false, fmt.Errorf("load member auth toolset: %w", err)
-	}
-	hosting, _, err := hostedmcp.LoadServerState(ctx, s.db, toolset)
-	if err != nil {
-		return false, false, fmt.Errorf("load member auth hosting state: %w", err)
-	}
-	// Same rules as loadMemberToolset. Derived gateways always have a
-	// signed-in caller.
-	if member.serverID == toolset.ID && !hosting.Enabled {
-		return false, false, nil
+	toolset, public, servable, err := s.servableMemberToolset(ctx, member)
+	if err != nil || !servable {
+		return false, false, err
 	}
 	// Admission runs this for every member, so it records no authorization
 	// check; a call that names the member records it (findNamedMember).
-	allowed, err := s.memberToolsetConnectAllowed(authz.WithoutChallenges(ctx), shadow, shadowSurface, true, &toolset, hosting.Public)
+	allowed, err := s.memberToolsetConnectAllowed(authz.WithoutChallenges(ctx), shadow, shadowSurface, true, &toolset, public)
 	if err != nil {
 		return false, false, err
 	}
 	if !allowed {
 		return false, false, errMemberToolsetDenied
 	}
+	return s.hostedMemberAuth(ctx, member, &toolset, public, oauth)
+}
 
+// servableMemberToolset loads a hosted member's toolset and whether it is
+// public. servable is false when the toolset is gone, or when the member is
+// the toolset's own server and its hosting is off.
+func (s *Service) servableMemberToolset(ctx context.Context, member metaMember) (toolset toolsetsrepo.Toolset, public bool, servable bool, err error) {
+	toolset, err = toolsetsrepo.New(s.db).GetToolsetByIDAndProject(ctx, toolsetsrepo.GetToolsetByIDAndProjectParams{
+		ID:        member.toolsetID.UUID,
+		ProjectID: member.projectID,
+	})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return toolset, false, false, nil
+	case err != nil:
+		return toolset, false, false, fmt.Errorf("load member auth toolset: %w", err)
+	}
+
+	hosting, _, err := hostedmcp.LoadServerState(ctx, s.db, toolset)
+	if err != nil {
+		return toolset, false, false, fmt.Errorf("load member auth hosting state: %w", err)
+	}
+	// Same rules as loadMemberToolset. Derived gateways always have a
+	// signed-in caller.
+	if member.serverID == toolset.ID && !hosting.Enabled {
+		return toolset, hosting.Public, false, nil
+	}
+	return toolset, hosting.Public, true, nil
+}
+
+// hostedMemberAuth reports whether a hosted member's toolset security can be
+// satisfied for a signed-in caller, and whether that takes the upstream OAuth
+// token a person gets by connecting it. It does not check who may connect.
+func (s *Service) hostedMemberAuth(ctx context.Context, member metaMember, toolset *toolsetsrepo.Toolset, public bool, oauth bool) (supported bool, needsOAuth bool, err error) {
 	environment := toolset.DefaultEnvironmentSlug.String
 	if member.environmentID.Valid {
 		row, err := environmentsrepo.New(s.db).GetEnvironmentByID(ctx, environmentsrepo.GetEnvironmentByIDParams{
@@ -106,7 +124,7 @@ func (s *Service) derivedMemberAuth(ctx context.Context, shadow *mandatoryShadow
 	inputs.toolset = toolset.Slug
 	inputs.environment = environment
 	inputs.authenticated = true
-	satisfied, err := s.checkToolsetSecurity(ctx, &toolset, hosting.Public, &inputs)
+	satisfied, err := s.checkToolsetSecurity(ctx, toolset, public, &inputs)
 	if err != nil || satisfied || !oauth {
 		return satisfied, false, err
 	}
@@ -118,7 +136,7 @@ func (s *Service) derivedMemberAuth(ctx context.Context, shadow *mandatoryShadow
 		shared:                false,
 		presented:             false,
 	}}
-	satisfied, err = s.checkToolsetSecurity(ctx, &toolset, hosting.Public, &inputs)
+	satisfied, err = s.checkToolsetSecurity(ctx, toolset, public, &inputs)
 	return satisfied, satisfied, err
 }
 

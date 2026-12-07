@@ -2136,6 +2136,7 @@ func newStartCommand() *cli.Command {
 				RegistryDiscoveryEnabled:     c.Bool("registry-discovery-enabled"),
 				ChannelsAccess:               platformmcp.NewChannelsAccessService(logger, authzEngine, db, serverURL, featureFlags),
 				CodeModeAvailable:            mcpService.CodeModeAvailable,
+				OrganizationGatewayListing:   platformMCPOrganizationGatewayListing(mcpService),
 				CodeExecutor:                 mcpService.CodeExecutor(),
 				FunctionsDisabled:            !functionsAvailable,
 			}

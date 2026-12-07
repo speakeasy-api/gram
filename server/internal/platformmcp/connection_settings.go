@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -115,6 +116,15 @@ type MCPConnectionSettings struct {
 	UpstreamAuthentication *MCPUpstreamAuthentication `json:"upstream_authentication,omitempty"`
 	// GatewayMemberSignIn is present on gateway reads, including an empty list.
 	GatewayMemberSignIn *[]MCPGatewayMemberSignIn `json:"gateway_member_sign_in,omitempty"`
+
+	// OrganizationGateway is set on MCP server reads when the deployment can
+	// evaluate the organization gateway's serving rules.
+	OrganizationGateway *MCPOrganizationGatewayListing `json:"organization_gateway,omitempty"`
+
+	// OrganizationGatewayUnavailable reports that the organization gateway's
+	// rules could not be evaluated for this read; the other settings are
+	// still current.
+	OrganizationGatewayUnavailable bool `json:"organization_gateway_unavailable,omitempty" jsonschema:"true when the organization_gateway section could not be read this time; the other settings are current, and calling get_mcp_connection_settings again may return it"`
 }
 
 // CodeModeAvailability reports whether an organization can use Code Mode now:
@@ -127,13 +137,20 @@ type MCPConnectionSettingsService struct {
 	// codeModeAvailable is nil when the deployment has no code runtime,
 	// which reads as unavailable.
 	codeModeAvailable CodeModeAvailability
+
+	// organizationGatewayListing is nil when the deployment cannot evaluate
+	// the organization gateway's rules, which omits that section.
+	organizationGatewayListing OrganizationGatewayListingReader
+
+	// logger records listings that could not be evaluated. Nil logs nothing.
+	logger *slog.Logger
 }
 
 func NewMCPConnectionSettingsService(db platformrepo.DBTX) *MCPConnectionSettingsService {
 	if db == nil {
 		return nil
 	}
-	return &MCPConnectionSettingsService{db: db, queries: platformrepo.New(db), codeModeAvailable: nil}
+	return &MCPConnectionSettingsService{db: db, queries: platformrepo.New(db), codeModeAvailable: nil, organizationGatewayListing: nil, logger: nil}
 }
 
 // WithCodeModeAvailability lets gateway settings report the discovery mode
@@ -145,6 +162,16 @@ func (s *MCPConnectionSettingsService) WithCodeModeAvailability(check CodeModeAv
 	return s
 }
 
+// WithOrganizationGatewayListing lets MCP server reads report whether the
+// organization gateway lists the server, logging reads that fail to logger.
+func (s *MCPConnectionSettingsService) WithOrganizationGatewayListing(reader OrganizationGatewayListingReader, logger *slog.Logger) *MCPConnectionSettingsService {
+	if s != nil {
+		s.organizationGatewayListing = reader
+		s.logger = logger
+	}
+	return s
+}
+
 func (s *MCPConnectionSettingsService) Get(ctx context.Context, principal Principal, input GetMCPConnectionSettingsInput) (MCPConnectionSettings, error) {
 	if s == nil || s.queries == nil {
 		return MCPConnectionSettings{}, ErrUnavailable
@@ -152,12 +179,19 @@ func (s *MCPConnectionSettingsService) Get(ctx context.Context, principal Princi
 	return s.get(ctx, s.db, s.queries, principal, input)
 }
 
-// readWithGatewayMemberSignIn enriches the read tool without changing snapshots
-// used to preview or commit address and network mutations.
-func (s *MCPConnectionSettingsService) readWithGatewayMemberSignIn(ctx context.Context, principal Principal, input GetMCPConnectionSettingsInput) (MCPConnectionSettings, error) {
+// read enriches the read tool with gateway member sign-in and organization
+// gateway listing, without changing snapshots used to preview or commit
+// address and network mutations.
+func (s *MCPConnectionSettingsService) read(ctx context.Context, principal Principal, input GetMCPConnectionSettingsInput) (MCPConnectionSettings, error) {
 	settings, err := s.Get(ctx, principal, input)
-	if err != nil || input.TargetKind != MCPConnectionSettingsGateway {
+	if err != nil {
 		return settings, err
+	}
+	if input.TargetKind == MCPConnectionSettingsMCPServer {
+		if s.organizationGatewayListing == nil {
+			return settings, nil
+		}
+		return s.withOrganizationGatewayListing(ctx, principal.OrganizationID, settings), nil
 	}
 	members, err := s.gatewayMemberSignIn(ctx, principal, uuid.MustParse(settings.ProjectID), uuid.MustParse(settings.TargetID))
 	if err != nil {
@@ -284,7 +318,7 @@ func (s *MCPConnectionSettingsService) get(ctx context.Context, db platformrepo.
 		ProjectID: projectID.String(), TargetKind: input.TargetKind, TargetID: targetID.String(),
 		Name: row.Name, Visibility: row.Visibility, NetworkMode: row.NetworkMode, DiscoveryMode: row.DiscoveryMode,
 		EffectiveDiscoveryMode: "", CodeModeAvailable: nil,
-		Version: "", Endpoints: endpoints, Ingress: ingress, PluginMemberships: memberships, UpstreamAuthentication: nil, GatewayMemberSignIn: nil,
+		Version: "", Endpoints: endpoints, Ingress: ingress, PluginMemberships: memberships, UpstreamAuthentication: nil, GatewayMemberSignIn: nil, OrganizationGateway: nil, OrganizationGatewayUnavailable: false,
 	}
 	if input.TargetKind == MCPConnectionSettingsMCPServer {
 		upstream, err := upstreamAuthentication(ctx, db, principal.OrganizationID, targetID)
