@@ -143,6 +143,11 @@ GRAM_HOST = "localhost" # Only needed for local development. In production, you 
 ## Public listener hosts accept IPv4 or bracketed IPv6 literals (e.g. [::1]).
 ## Empty uses wildcard public listeners; health/control listeners use loopback.
 GRAM_BIND_IP = "127.0.0.1" # Only needed for local development.
+## Host address for the ports compose.yml publishes (Postgres, Redis,
+## ClickHouse, Temporal, LiteLLM). Separate from GRAM_BIND_IP because the app
+## reaches these over 127.0.0.1 even when GRAM_BIND_IP is a Tailnet address.
+## Use "0.0.0.0" only if something off this machine must reach them.
+GRAM_INFRA_BIND_IP = "127.0.0.1"
 ## Setting this to 1 will run the server and worker in a single process.
 ## This is useful when debugging during local development. It can also be used
 ## for simple production deployments although you are encouraged to run the gram

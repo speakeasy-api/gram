@@ -112,12 +112,37 @@ if [ -z "$containers" ]; then
     exit $?
 fi
 
-# `pause` stops every profile, so start every container that exists before
-# `infra:start` asserts the default ones. Without this a worktree that had an
-# optional profile up (litellm, local-registry) comes back missing it.
-docker compose --profile "*" start > /dev/null 2>&1 || true
-
+# Nothing is resumed with `docker compose start`: it keeps each container's
+# saved config, so a container created before a compose change (such as the
+# move to loopback-only ports) would listen with its old settings until
+# recreated. infra:start's `compose up` recreates the default services from the
+# current compose.yml.
 mise run infra:start
+
+# `pause` stops every profile, but infra:start only brings back the default
+# services. Recreate the optional ones this worktree already has, again with
+# `up` so they pick up the current config. Worktrees that never enabled a
+# profile stay without it. On failure the container stays stopped (it was never
+# started), so warn rather than abort the wake.
+for optional in litellm:litellm mcp-registry-db:local-registry; do
+    service="${optional%%:*}"
+    profile="${optional#*:}"
+    # A failed lookup is not the same as no container: warn instead of
+    # silently skipping a service this worktree may have enabled.
+    # `ps -a` also lists containers left by `docker compose run`; only a
+    # regular service container means the profile was actually brought up.
+    if ! oneoff="$(docker compose --profile "$profile" ps -a \
+        --format '{{.Label "com.docker.compose.oneoff"}}' "$service" 2> /dev/null)"; then
+        echo "⚠️  Could not check for an existing $service container; if this worktree uses it, run \`docker compose --profile $profile up -d $service\`." >&2
+        continue
+    fi
+    if grep -qx False <<< "$oneoff"; then
+        if ! docker compose --profile "$profile" up -d --no-deps "$service" > /dev/null; then
+            echo "⚠️  Could not start $service; it stays stopped. Retry with \`docker compose --profile $profile up -d $service\`." >&2
+        fi
+    fi
+done
+
 release_port
 mise run start --lock-owner "$$"
 

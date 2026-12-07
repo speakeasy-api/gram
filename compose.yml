@@ -4,6 +4,11 @@
 # Services shared safely through explicit worktree namespaces live in
 # compose.shared.yml and run once for the whole machine. Pub/Sub starts
 # with `mise run infra:start`, as does a cheap OTLP sink on 4317/4318.
+#
+# Published ports bind to GRAM_INFRA_BIND_IP, which defaults to loopback so
+# local databases are not reachable from other machines on the network. The
+# app connects to them over 127.0.0.1. Set GRAM_INFRA_BIND_IP=0.0.0.0 in
+# mise.local.toml only if something off this machine needs to reach them.
 name: ${COMPOSE_PROJECT_NAME:-gram}
 
 services:
@@ -11,8 +16,8 @@ services:
     image: temporalio/temporal:1.8.1@sha256:59561b9ef060eaeb1f46cb6a1842d6cbdd8a393eb3b6d315ecef5fe2f0b1d7a6
     restart: unless-stopped
     ports:
-      - "127.0.0.1:${TEMPORAL_PORT:-17233}:7233"
-      - "127.0.0.1:${TEMPORAL_WEB_PORT:-18233}:8233"
+      - "${GRAM_INFRA_BIND_IP:-127.0.0.1}:${TEMPORAL_PORT:-17233}:7233"
+      - "${GRAM_INFRA_BIND_IP:-127.0.0.1}:${TEMPORAL_WEB_PORT:-18233}:8233"
     environment:
       # The dev server is a single Go process, so its footprint is governed by
       # the Go runtime rather than by cgroup limits. GOMEMLIMIT is a soft heap
@@ -85,7 +90,7 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD}
       POSTGRES_DB: ${DB_NAME}
     ports:
-      - "${DB_PORT}:5432"
+      - "${GRAM_INFRA_BIND_IP:-127.0.0.1}:${DB_PORT}:5432"
     volumes:
       # Postgres 18 images keep PGDATA under /var/lib/postgresql/18/docker,
       # so the volume mounts the parent directory. The volume is versioned
@@ -106,7 +111,7 @@ services:
     volumes:
       - cache_data:/var/lib/gram-cache/data
     ports:
-      - "${GRAM_REDIS_CACHE_PORT}:35299"
+      - "${GRAM_INFRA_BIND_IP:-127.0.0.1}:${GRAM_REDIS_CACHE_PORT}:35299"
     command: redis-server --port 35299 --requirepass xi9XILbY
 
   litellm:
@@ -119,7 +124,7 @@ services:
     volumes:
       - ./local/litellm/config.yaml:/app/config.yaml:ro
     ports:
-      - "${LITELLM_PORT}:4000"
+      - "${GRAM_INFRA_BIND_IP:-127.0.0.1}:${LITELLM_PORT}:4000"
     healthcheck:
       test:
         [
@@ -134,8 +139,8 @@ services:
     image: clickhouse/clickhouse-server:26.6.8.7-distroless@sha256:31f67400c46f94f7d9236728f369faa125067f13f98fa2ad620ee190fe70eed5
     restart: unless-stopped
     ports:
-      - "${CLICKHOUSE_HTTP_PORT}:8123"
-      - "${CLICKHOUSE_NATIVE_PORT}:9440"
+      - "${GRAM_INFRA_BIND_IP:-127.0.0.1}:${CLICKHOUSE_HTTP_PORT}:8123"
+      - "${GRAM_INFRA_BIND_IP:-127.0.0.1}:${CLICKHOUSE_NATIVE_PORT}:9440"
     environment:
       CLICKHOUSE_DB: gram
       CLICKHOUSE_USER: gram
