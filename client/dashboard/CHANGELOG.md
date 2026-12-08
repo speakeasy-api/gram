@@ -1,5 +1,29 @@
 # dashboard
 
+## 0.161.0
+
+### Minor Changes
+
+- 927dd41: Add a self-registration setting to MCP sign-in client access and to an MCP server's authentication settings, which turns Dynamic Client Registration on or off. When client documents and self-registration are both off, the page warns that no new client can connect by itself and offers to register one. Copy that said self-registration is always open is corrected.
+- 49c8052: Let organization admins choose how the device agent offers the organization gateway. `agent.updateConfiguration` accepts `organization_gateway` set to `required`, `preferred`, `opt_in`, or `unavailable`, and the Fleet configuration tab has a matching setting. The Organization Gateway page shows the saved mode and links to it. Unset means `unavailable`, so existing organizations see no change.
+- 9a208e8: MCP Sign-in settings gain an Allowed redirect hosts section to review the callback hosts an issuer's clients have registered, see which clients a change would block, and turn the host restriction on, edit it, or turn it off.
+- f48412c: Skill and plugin detail pages now use the same header-and-tabs layout as MCP server pages, and clicking a skill card on a plugin opens that skill.
+
+### Patch Changes
+
+- 1452d5d: A workload that signs in as an agent, to one MCP server or through the device agent, such as a GitHub Actions job using its OIDC token, is now recorded in the security audit log as "signed in as workload", attributed to the agent and naming the issuer and the admitted subject. A device-agent sign-in is recorded for the whole organization, not for one project. Exchanges for a token that covers all of an issuer's MCP servers at once, and the platform and inference exchanges assistant runtimes make on every start, are not recorded. Repeat sign-ins by the same workload for the same agent in the same project within an hour are folded into one entry, so each project's audit view keeps its own. The entries appear, with the issuer that vouched for them, on the Audit Logs Access tab, where search matches the issuer too, and in the agent's Audit trail under "Recent actions by this agent", which now combines the agent's security and configuration events. When either has more than a page of events in the period, the panel says it shows only some of them and points to the audit log for the full record.
+  
+  Audit log timestamps from the API now include milliseconds. An agent's Recent actions uses them to order the events it shows from its two feeds when they fall in the same second but different milliseconds; the audit log lists themselves still page in the order events were recorded.
+- 1e9f2d1: The API keys table can now be sorted by name, project binding, created date, and last used date, filtered by project binding, scope, and when a key was last used, and keys can be selected with checkboxes and revoked together. Revoking shows the affected keys before confirming, and the header stays in view while the list scrolls.
+- 971b209: Command K opens the right provider's Allowed redirect hosts settings when two sign-in providers' slugs share words.
+- d6a852b: The "Use the device agent" permission is renamed from `org:device_agent_sync` to `device_agent:sync`, next to "Sign members in on the device agent". Grants stored under the old name keep working until they are rewritten. "Manage organization" still covers it for people, as before.
+- 40a3e87: A gateway's Clients and Sessions tab now shows connection health, like an MCP server's. When connection health is on, the tab lists suspected problems and opens on the gateway's Connection Logs, with a switch to Active Sessions. Its text says "this gateway". Switching views does not carry a search or date range across. Closing a client registration opened from search now leaves you on Active Sessions. The Organization Gateway and Project Gateway are unchanged.
+- 159c71d: Install page links for private MCP servers now open on the Speakeasy domain, where you are signed in. A link for a server or gateway on a custom domain names that domain, so it opens the same server for anyone in the owning organization who can read it. Public server links still open on their own address, custom domain included, so you can share them with people who have no Speakeasy account. The exception is a custom domain with an IP allowlist: its install link opens on the Speakeasy domain and needs sign-in to the organization that owns the domain, while the page on the custom domain itself stays open to visitors from allowed IPs. A gateway's install link now points at the same address its header shows.
+- aec7f44: The dashboard's API client can read a project's suspected MCP connection problems.
+- b9309b4: `POST /rpc/hooks.codex` returns 404, and the TypeScript SDK has no `hooks.codex` method. Codex hooks send their events to `POST /rpc/hooks.ingest`, which the generated Speakeasy hooks plugin already uses. `/rpc/hooks.claude` and `/rpc/hooks.cursor` are unchanged.
+- 44cc8a8: A daily job revokes API keys idle 30 days: never-used keys (tracking began 2026-01-29) on any plan; used keys only in free and internal organizations, including just-upgraded ones. It skips keys expiring within 30 days, LiteLLM keys (revoked with their instance) and plugin keys, which have their own rotation rules. Revocations are audit-logged. PostHog flag `idle-api-key-revocation-dry-run` pauses it per organization.
+- 92b10f8: When the viewer's role does not let them read a server's address list, the server page now says the addresses could not be loaded instead of showing "No hosted address" with an Add button and marking the Server URL step as needing action.
+
 ## 0.160.0
 
 ### Minor Changes
