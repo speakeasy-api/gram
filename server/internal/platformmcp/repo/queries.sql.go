@@ -2266,9 +2266,6 @@ func (q *Queries) GetPlatformMCPCatalogRegistrationByID(ctx context.Context, arg
 const getPlatformMCPCatalogRegistrationForLifecycle = `-- name: GetPlatformMCPCatalogRegistrationForLifecycle :one
 SELECT registration.id, registration.organization_id, registration.project_id, registration.source_kind, registration.catalog_provider, registration.catalog_reference, registration.status, registration.remote_mcp_server_id, registration.remote_mcp_server_owned, registration.user_session_issuer_id, registration.user_session_issuer_owned, registration.mcp_server_id, registration.mcp_server_owned, registration.mcp_endpoint_id, registration.mcp_endpoint_owned, registration.connection_id, registration.connection_generation, registration.user_id, registration.acting_surface, registration.created_at, registration.updated_at, registration.deleted_at, registration.deleted
 FROM platform_mcp_catalog_registrations AS registration
-LEFT JOIN platform_mcp_connections AS created_connection
-  ON created_connection.id = registration.connection_id
- AND created_connection.organization_id = registration.organization_id
 LEFT JOIN platform_mcp_connections AS current_connection
   ON current_connection.id = $1
  AND current_connection.organization_id = registration.organization_id
@@ -2281,15 +2278,11 @@ WHERE registration.id = $2
   AND registration.project_id = $4
   AND registration.deleted IS FALSE
   AND (
-    registration.user_id = $5
-    OR (registration.user_id IS NULL AND created_connection.subject_urn = $6)
-  )
-  AND (
     $1 IS NULL
     OR (
       current_connection.id IS NOT NULL
-      AND current_connection.subject_urn = $6
-      AND current_connection.active_generation = $7
+      AND current_connection.subject_urn = $5
+      AND current_connection.active_generation = $6
       AND current_connection.revoked_at IS NULL
     )
   )
@@ -2300,27 +2293,24 @@ type GetPlatformMCPCatalogRegistrationForLifecycleParams struct {
 	RegistrationID       uuid.UUID
 	OrganizationID       string
 	ProjectID            uuid.UUID
-	UserID               pgtype.Text
 	SubjectUrn           string
 	ConnectionGeneration uuid.NullUUID
 }
 
-// Registrations are project desired state, not permanently owned by the OAuth
-// client that originally created them. Lifecycle actions require the caller to
-// be the same user that created the registration.
+// Registrations are project desired state, not owned by the member who created
+// them. Whoever may act on the server is decided by RBAC before this runs; any
+// caller it admits may act on the registration.
 //
-// A caller acting through an OAuth connection must additionally present a
-// live, unrevoked generation. A surface that holds no connection — the project
+// A caller acting through an OAuth connection must present its own live,
+// unrevoked generation. A surface that holds no connection — the project
 // assistant acts under assistant identity — passes a null connection and is
-// authorized on every call upstream instead. Ownership still matches on the
-// real user, so a null connection widens nothing.
+// authorized on every call upstream instead.
 func (q *Queries) GetPlatformMCPCatalogRegistrationForLifecycle(ctx context.Context, arg GetPlatformMCPCatalogRegistrationForLifecycleParams) (PlatformMcpCatalogRegistration, error) {
 	row := q.db.QueryRow(ctx, getPlatformMCPCatalogRegistrationForLifecycle,
 		arg.ConnectionID,
 		arg.RegistrationID,
 		arg.OrganizationID,
 		arg.ProjectID,
-		arg.UserID,
 		arg.SubjectUrn,
 		arg.ConnectionGeneration,
 	)
@@ -3765,38 +3755,28 @@ func (q *Queries) GetPlatformMCPServerProject(ctx context.Context, arg GetPlatfo
 const getPlatformMCPServerRegistrationForCaller = `-- name: GetPlatformMCPServerRegistrationForCaller :one
 SELECT
     m.id AS mcp_server_id,
-    COALESCE(registration.id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_id,
-    COALESCE(
-        registration.user_id = $1
-        OR (registration.user_id IS NULL AND created_connection.subject_urn = $2),
-        FALSE
-    )::boolean AS added_by_caller
+    COALESCE(registration.id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_id
 FROM mcp_servers AS m
 JOIN projects AS project
   ON project.id = m.project_id
- AND project.organization_id = $3
+ AND project.organization_id = $1
  AND project.deleted IS FALSE
 LEFT JOIN LATERAL (
-    SELECT registration.id, registration.user_id, registration.connection_id
+    SELECT registration.id
     FROM platform_mcp_catalog_registrations AS registration
-    WHERE registration.organization_id = $3
+    WHERE registration.organization_id = $1
       AND registration.project_id = m.project_id
       AND registration.mcp_server_id = m.id
       AND registration.deleted IS FALSE
     ORDER BY registration.created_at DESC, registration.id DESC
     LIMIT 1
 ) AS registration ON TRUE
-LEFT JOIN platform_mcp_connections AS created_connection
-  ON created_connection.id = registration.connection_id
- AND created_connection.organization_id = $3
-WHERE m.id = $4
-  AND m.project_id = $5
+WHERE m.id = $2
+  AND m.project_id = $3
   AND m.deleted IS FALSE
 `
 
 type GetPlatformMCPServerRegistrationForCallerParams struct {
-	UserID         pgtype.Text
-	SubjectUrn     string
 	OrganizationID string
 	McpServerID    uuid.UUID
 	ProjectID      uuid.UUID
@@ -3805,25 +3785,17 @@ type GetPlatformMCPServerRegistrationForCallerParams struct {
 type GetPlatformMCPServerRegistrationForCallerRow struct {
 	McpServerID    uuid.UUID
 	RegistrationID uuid.UUID
-	AddedByCaller  bool
 }
 
 // The Platform setup record behind an MCP server named by its ID: the newest
 // live registration of that server, as GetPlatformMCPInventoryItem picks it.
 // registration_id is the nil UUID when the server was not added through
-// Platform setup. added_by_caller applies the same ownership rule as
-// GetPlatformMCPCatalogRegistrationForLifecycle, so a refusal can say the
-// server belongs to another member instead of calling it unknown.
+// Platform setup. Who added it does not matter: the caller is authorized by
+// RBAC before this runs.
 func (q *Queries) GetPlatformMCPServerRegistrationForCaller(ctx context.Context, arg GetPlatformMCPServerRegistrationForCallerParams) (GetPlatformMCPServerRegistrationForCallerRow, error) {
-	row := q.db.QueryRow(ctx, getPlatformMCPServerRegistrationForCaller,
-		arg.UserID,
-		arg.SubjectUrn,
-		arg.OrganizationID,
-		arg.McpServerID,
-		arg.ProjectID,
-	)
+	row := q.db.QueryRow(ctx, getPlatformMCPServerRegistrationForCaller, arg.OrganizationID, arg.McpServerID, arg.ProjectID)
 	var i GetPlatformMCPServerRegistrationForCallerRow
-	err := row.Scan(&i.McpServerID, &i.RegistrationID, &i.AddedByCaller)
+	err := row.Scan(&i.McpServerID, &i.RegistrationID)
 	return i, err
 }
 

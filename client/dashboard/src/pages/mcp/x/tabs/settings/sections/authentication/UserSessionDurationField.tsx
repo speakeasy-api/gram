@@ -23,12 +23,15 @@ export function UserSessionDurationField({
   onChange,
   invalid,
   readOnly = false,
+  readOnlyReason,
 }: {
   value: SessionDurationDraft;
   onChange: (next: SessionDurationDraft) => void;
   /** The draft is under an hour; shown only once it differs from the saved value. */
   invalid: boolean;
   readOnly?: boolean;
+  /** Why the length cannot be changed here, shown under the field. */
+  readOnlyReason?: string;
 }): JSX.Element {
   const handleNumberChange = (raw: string) => {
     const parsed = parseInt(raw, 10);
@@ -78,6 +81,9 @@ export function UserSessionDurationField({
         </Select>
       </div>
 
+      {readOnlyReason && (
+        <p className="text-muted-foreground text-sm">{readOnlyReason}</p>
+      )}
       {invalid && (
         <FieldError id="mcp-auth-session-duration-error">
           Enter a duration of at least one hour.

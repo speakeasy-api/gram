@@ -130,6 +130,7 @@ trackedFiles:
   src/funcs/agentUpsertAiScanTarget.ts: {}
   src/funcs/agentsBlockOnConnection.ts: {}
   src/funcs/agentsCheckPolicyGrants.ts: {}
+  src/funcs/agentsCheckServerAccess.ts: {}
   src/funcs/agentsCreate.ts: {}
   src/funcs/agentsCreatePolicyGrant.ts: {}
   src/funcs/agentsDelete.ts: {}
@@ -461,6 +462,7 @@ trackedFiles:
   src/funcs/metaMcpDelete.ts: {}
   src/funcs/metaMcpGet.ts: {}
   src/funcs/metaMcpList.ts: {}
+  src/funcs/metaMcpListForOrg.ts: {}
   src/funcs/metaMcpListMembers.ts: {}
   src/funcs/metaMcpRemoveMember.ts: {}
   src/funcs/metaMcpUpdate.ts: {}
@@ -996,7 +998,9 @@ trackedFiles:
   src/models/components/agentrequestaccessform.ts: {}
   src/models/components/agentrequestaccessresult.ts: {}
   src/models/components/agentruntimegateway.ts: {}
+  src/models/components/agentserveraccess.ts: {}
   src/models/components/agentserverconnection.ts: {}
+  src/models/components/agentserverref.ts: {}
   src/models/components/agentsession.ts: {}
   src/models/components/agentsessionmeta.ts: {}
   src/models/components/agentstatepolicy.ts: {}
@@ -1124,6 +1128,8 @@ trackedFiles:
   src/models/components/chatusersessioncount.ts: {}
   src/models/components/checkagentpolicygrantsform.ts: {}
   src/models/components/checkagentpolicygrantsresult.ts: {}
+  src/models/components/checkagentserveraccessform.ts: {}
+  src/models/components/checkagentserveraccessresult.ts: {}
   src/models/components/checkdeviceprofilepersonresult.ts: {}
   src/models/components/cimdclientpreset.ts: {}
   src/models/components/claudeagentusage.ts: {}
@@ -1625,6 +1631,7 @@ trackedFiles:
   src/models/components/listmembersresponsebody.ts: {}
   src/models/components/listmembersresult.ts: {}
   src/models/components/listmetamcpmembersresult.ts: {}
+  src/models/components/listmetamcpserversfororgresult.ts: {}
   src/models/components/listmetamcpserversresult.ts: {}
   src/models/components/listoktaresourceconnectionsresult.ts: {}
   src/models/components/listoktaserversuggestionsresult.ts: {}
@@ -1756,6 +1763,7 @@ trackedFiles:
   src/models/components/metamcpmember.ts: {}
   src/models/components/metamcpmemberusage.ts: {}
   src/models/components/metamcpserver.ts: {}
+  src/models/components/metamcpservername.ts: {}
   src/models/components/meterusagebreakdown.ts: {}
   src/models/components/meterusagebucket.ts: {}
   src/models/components/meterusageresponse.ts: {}
@@ -2449,6 +2457,7 @@ trackedFiles:
   src/models/operations/cancelstripesubscription.ts: {}
   src/models/operations/captureevent.ts: {}
   src/models/operations/checkagentpolicygrants.ts: {}
+  src/models/operations/checkagentserveraccess.ts: {}
   src/models/operations/checkdeviceprofileperson.ts: {}
   src/models/operations/checkdomainhealth.ts: {}
   src/models/operations/checkmcpendpointslugavailability.ts: {}
@@ -2928,6 +2937,7 @@ trackedFiles:
   src/models/operations/listmembers.ts: {}
   src/models/operations/listmetamcpmembers.ts: {}
   src/models/operations/listmetamcpservers.ts: {}
+  src/models/operations/listmetamcpserversfororg.ts: {}
   src/models/operations/listoktaresourceconnections.ts: {}
   src/models/operations/listoktaserversuggestions.ts: {}
   src/models/operations/listorganizationremotesessionclientmcpservers.ts: {}
@@ -3431,6 +3441,7 @@ trackedFiles:
   src/react-query/chatSetPinned.ts: {}
   src/react-query/chatSubmitFeedback.ts: {}
   src/react-query/checkAgentPolicyGrants.ts: {}
+  src/react-query/checkAgentServerAccess.ts: {}
   src/react-query/checkDomainHealth.ts: {}
   src/react-query/checkMcpEndpointSlugAvailability.core.ts: {}
   src/react-query/checkMcpEndpointSlugAvailability.ts: {}
@@ -3916,6 +3927,8 @@ trackedFiles:
   src/react-query/listMcpServerToolMetadata.ts: {}
   src/react-query/listMcpServersForOrg.core.ts: {}
   src/react-query/listMcpServersForOrg.ts: {}
+  src/react-query/listMetaMcpServersForOrg.core.ts: {}
+  src/react-query/listMetaMcpServersForOrg.ts: {}
   src/react-query/listOrganizationUsers.core.ts: {}
   src/react-query/listOrganizationUsers.ts: {}
   src/react-query/listProjects.core.ts: {}
@@ -5221,6 +5234,17 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
+  checkAgentServerAccess:
+    speakeasy-default-check-agent-server-access:
+      requestBody:
+        application/json: {"agent_id": "46c89cdf-2fd9-48f9-9702-54dc0615eb31", "servers": []}
+      responses:
+        "200":
+          application/json: {"results": []}
+        "400":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+        "500":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
   checkDeviceProfilePerson:
     speakeasy-default-check-device-profile-person:
       parameters:
@@ -5873,7 +5897,7 @@ examples:
   createOrganizationUserSessionIssuer:
     speakeasy-default-create-organization-user-session-issuer:
       requestBody:
-        application/json: {"authn_challenge_mode": "chain", "session_duration_hours": 499598, "slug": "<value>"}
+        application/json: {"authn_challenge_mode": "chain", "session_duration_hours": 499598, "session_inactivity_timeout_seconds": 604800, "slug": "<value>"}
       responses:
         "200":
           application/json: {"allowed_redirect_hosts": [], "authn_challenge_mode": "<value>", "authorization_server_mode": "endpoint", "client_id_metadata_admission_mode": "presets", "created_at": "2024-06-20T22:02:10.421Z", "dynamic_client_registration_admission_mode": "enabled", "id": "0c256f1c-5d81-493b-ba3e-4ab2399908f6", "issuer_url_pinned": true, "organization_id": "<id>", "project_id": "<id>", "session_duration_hours": 357767, "slug": "<value>", "updated_at": "2025-01-11T19:31:48.102Z", "use_authentication_host": true}
@@ -6265,7 +6289,7 @@ examples:
   createUserSessionIssuer:
     speakeasy-default-create-user-session-issuer:
       requestBody:
-        application/json: {"authn_challenge_mode": "chain", "authorization_server_mode": "endpoint", "session_duration_hours": 781659, "slug": "<value>"}
+        application/json: {"authn_challenge_mode": "chain", "authorization_server_mode": "endpoint", "session_duration_hours": 781659, "session_inactivity_timeout_seconds": 604800, "slug": "<value>"}
       responses:
         "200":
           application/json: {"allowed_redirect_hosts": ["<value 1>"], "authn_challenge_mode": "<value>", "authorization_server_mode": "endpoint", "client_id_metadata_admission_mode": "presets", "created_at": "2025-05-29T23:01:32.237Z", "dynamic_client_registration_admission_mode": "enabled", "id": "97212a9f-79fe-45b4-98c8-19febc817858", "issuer_url_pinned": false, "organization_id": "<id>", "project_id": "6111c8e2-ed9c-4ca7-8b34-30333d4acfad", "session_duration_hours": 80015, "slug": "<value>", "updated_at": "2024-11-04T03:29:29.080Z", "use_authentication_host": true}
@@ -11145,6 +11169,15 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+  listMetaMcpServersForOrg:
+    speakeasy-default-list-meta-mcp-servers-for-org:
+      responses:
+        "200":
+          application/json: {"meta_mcp_servers": []}
+        "400":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+        "500":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
   listModelProviderKeys:
     speakeasy-default-list-model-provider-keys:
       responses:
@@ -14981,7 +15014,7 @@ examples:
   updateOrganizationRemoteSessionClient:
     speakeasy-default-update-organization-remote-session-client:
       requestBody:
-        application/json: {"id": "2b7c2a8b-15ee-4195-8c17-432168bdfb4f"}
+        application/json: {"id": "2b7c2a8b-15ee-4195-8c17-432168bdfb4f", "session_inactivity_timeout_seconds": 604800, "session_maximum_duration_seconds": 2592000}
       responses:
         "200":
           application/json: {"client_id": "<id>", "created_at": "2025-08-29T20:51:31.682Z", "credential_owner": "subject", "forward_client_name": true, "grant_types": ["<value 1>", "<value 2>"], "id": "ffd1a1eb-e2ae-4ca0-949c-d00124dfff9d", "legacy_callback_url": true, "organization_id": "<id>", "project_id": "4c94e197-fb1c-409c-8927-ce3808e77130", "remote_session_issuer_id": "c21431a3-e934-4418-83a6-7b8e33d2351a", "updated_at": "2024-08-22T09:02:47.709Z", "user_session_issuer_ids": []}
@@ -15003,7 +15036,7 @@ examples:
   updateOrganizationUserSessionIssuer:
     speakeasy-default-update-organization-user-session-issuer:
       requestBody:
-        application/json: {"id": "24c28f8b-9ed7-4b19-bbd9-544bb4d7bd80"}
+        application/json: {"id": "24c28f8b-9ed7-4b19-bbd9-544bb4d7bd80", "session_inactivity_timeout_seconds": 604800}
       responses:
         "200":
           application/json: {"allowed_redirect_hosts": [], "authn_challenge_mode": "<value>", "authorization_server_mode": "endpoint", "client_id_metadata_admission_mode": "presets", "created_at": "2024-01-09T04:47:56.336Z", "dynamic_client_registration_admission_mode": "enabled", "id": "cbc54770-9e9d-4aee-a6eb-e67a1ea0d7bb", "issuer_url_pinned": true, "organization_id": "<id>", "project_id": "<id>", "session_duration_hours": 878882, "slug": "<value>", "updated_at": "2026-04-07T12:27:20.446Z", "use_authentication_host": false}
@@ -15096,7 +15129,7 @@ examples:
   updateRemoteSessionClient:
     speakeasy-default-update-remote-session-client:
       requestBody:
-        application/json: {"id": "eb9b6010-ede7-4af2-bb2c-975aff68be3f"}
+        application/json: {"id": "eb9b6010-ede7-4af2-bb2c-975aff68be3f", "session_inactivity_timeout_seconds": 604800, "session_maximum_duration_seconds": 2592000}
       responses:
         "200":
           application/json: {"client_id": "<id>", "created_at": "2024-10-01T21:25:33.628Z", "credential_owner": "self", "forward_client_name": false, "grant_types": ["<value 1>", "<value 2>"], "id": "baddcbfd-0c2d-4b77-ac8e-15b451ea3a7c", "legacy_callback_url": false, "organization_id": "<id>", "project_id": "4e384210-3bf1-4c91-aa5b-dd2d5c285e65", "remote_session_issuer_id": "ad546a1a-8cce-475c-ba08-37529ecf08d5", "updated_at": "2025-12-31T21:42:36.114Z", "user_session_issuer_ids": ["b9b6010e-de7a-4f2b-92c9-75aff68be3fc", "4baddcbf-d0c2-4db7-b7c8-e15b451ea3a7", "a4e38421-03bf-41c9-91a5-bdd2d5c285e6"]}
@@ -15295,7 +15328,7 @@ examples:
   updateUserSessionIssuer:
     speakeasy-default-update-user-session-issuer:
       requestBody:
-        application/json: {"id": "dad21314-e682-4be0-b8cf-097f268dafb1"}
+        application/json: {"id": "dad21314-e682-4be0-b8cf-097f268dafb1", "session_inactivity_timeout_seconds": 604800}
       responses:
         "200":
           application/json: {"allowed_redirect_hosts": ["<value 1>", "<value 2>", "<value 3>"], "authn_challenge_mode": "<value>", "authorization_server_mode": "shared", "client_id_metadata_admission_mode": "open", "created_at": "2024-11-25T09:16:20.983Z", "dynamic_client_registration_admission_mode": "disabled", "id": "ae2557ad-d034-4496-9cc1-323f5e93e0d3", "issuer_url_pinned": false, "organization_id": "<id>", "project_id": "c159fbc4-0e4f-4bee-a37b-46aba130899e", "session_duration_hours": 654564, "slug": "<value>", "updated_at": "2025-06-11T18:23:27.676Z", "use_authentication_host": false}

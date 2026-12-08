@@ -83,9 +83,9 @@ func (f LogFallback) Surface(record *otelv1.InboundLogRecord) (string, string, e
 	return firstLogFallback(f, record, func(d LogDialect, r *otelv1.InboundLogRecord) (string, string, error) { return d.Surface(r) })
 }
 
-func (f LogFallback) Identity(record *otelv1.InboundLogRecord) (string, aivendors.Identity, error) {
+func (f LogFallback) Identity(catalog *aivendors.Snapshot, record *otelv1.InboundLogRecord) (string, aivendors.Identity, error) {
 	return firstLogFallback(f, record, func(d LogDialect, r *otelv1.InboundLogRecord) (string, aivendors.Identity, error) {
-		return d.Identity(r)
+		return d.Identity(catalog, r)
 	})
 }
 

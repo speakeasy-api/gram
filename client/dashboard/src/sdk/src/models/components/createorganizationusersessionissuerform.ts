@@ -31,9 +31,13 @@ export type CreateOrganizationUserSessionIssuerForm = {
    */
   authnChallengeMode: AuthnChallengeMode;
   /**
-   * Maximum issued MCP session lifetime, in hours.
+   * Maximum issued MCP session lifetime, in hours. Values above 336 (14 days) require org:admin.
    */
   sessionDurationHours: number;
+  /**
+   * End an issued user session after this many seconds without a token refresh. At least 3600 (1 hour). Omit or pass 0 for no inactivity timeout. Setting one requires org:admin.
+   */
+  sessionInactivityTimeoutSeconds?: number | undefined;
   /**
    * Issuer slug. Unique for project-owned issuers; organization-owned issuer slugs may repeat.
    */
@@ -58,6 +62,7 @@ export type CreateOrganizationUserSessionIssuerForm$Outbound = {
   allowed_redirect_hosts?: Array<string> | undefined;
   authn_challenge_mode: string;
   session_duration_hours: number;
+  session_inactivity_timeout_seconds?: number | undefined;
   slug: string;
   trusted_remote_session_client_id?: string | undefined;
   trusted_remote_session_issuer_id?: string | undefined;
@@ -73,6 +78,7 @@ export const CreateOrganizationUserSessionIssuerForm$outboundSchema:
       allowedRedirectHosts: z.optional(z.array(z.string())),
       authnChallengeMode: AuthnChallengeMode$outboundSchema,
       sessionDurationHours: z.int(),
+      sessionInactivityTimeoutSeconds: z.optional(z.int()),
       slug: z.string(),
       trustedRemoteSessionClientId: z.optional(z.string()),
       trustedRemoteSessionIssuerId: z.optional(z.string()),
@@ -82,6 +88,7 @@ export const CreateOrganizationUserSessionIssuerForm$outboundSchema:
         allowedRedirectHosts: "allowed_redirect_hosts",
         authnChallengeMode: "authn_challenge_mode",
         sessionDurationHours: "session_duration_hours",
+        sessionInactivityTimeoutSeconds: "session_inactivity_timeout_seconds",
         trustedRemoteSessionClientId: "trusted_remote_session_client_id",
         trustedRemoteSessionIssuerId: "trusted_remote_session_issuer_id",
       });

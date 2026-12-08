@@ -1,0 +1,63 @@
+import { useProject } from "@/contexts/Auth";
+import { useRBAC } from "@/hooks/useRBAC";
+import { getHttpStatusCode } from "@/lib/route-errors";
+import { useProjectSuspectedProblems } from "@/pages/mcp-sessions/connection-health/api";
+import { useConnectionHealthFlag } from "@/pages/mcp-sessions/connection-health/flag";
+import type { ProjectSuspectedProblem } from "@/pages/mcp-sessions/connection-health/types";
+import { useLogsEnabled } from "./home-widget-hooks";
+
+/** Whether this viewer may ask for connection problems: the flag, logs on and `log:read`. */
+function useConnectionProblemsEligibility(): "pending" | "on" | "off" {
+  const flag = useConnectionHealthFlag();
+  const project = useProject();
+  const logs = useLogsEnabled();
+  const { hasScope, isLoading } = useRBAC();
+  // Each gate: true, false, or undefined while unknown. Any known false wins.
+  const gates = [
+    flag === "pending" ? undefined : flag === "on",
+    logs.pending ? undefined : logs.enabled,
+    isLoading ? undefined : !!project.id && hasScope("log:read", project.id),
+  ];
+  if (gates.includes(false)) return "off";
+  return gates.includes(undefined) ? "pending" : "on";
+}
+
+/**
+ * The project's suspected MCP connection problems. `visible` is true once the
+ * viewer is eligible, unless the API answers that they may not see them.
+ */
+export function useConnectionProblems(limit: number): {
+  visible: boolean;
+  problems: ProjectSuspectedProblem[];
+  total: number;
+  /** When the problems were read; links to Connection Logs end there. */
+  asOf: Date;
+  pending: boolean;
+  error: boolean;
+} {
+  const eligibility = useConnectionProblemsEligibility();
+  const on = eligibility === "on";
+  const query = useProjectSuspectedProblems({ limit, enabled: on });
+  // 404: connection health off for this organization; 403: this session may not read it.
+  const status =
+    on && query.isError ? getHttpStatusCode(query.error) : undefined;
+  const off = status === 404 || status === 403;
+  // A failed refetch keeps the last answer; use it only to keep a denial.
+  const answer = on ? query.data : undefined;
+  // Problems name other people: none with logging off or for own-scope readers.
+  const denied =
+    off ||
+    (answer !== undefined &&
+      (!answer.loggingEnabled || answer.viewerScope !== "all"));
+  const error = on && query.isError && !denied;
+  // Never show rows from a failed read.
+  const shown = answer && !denied && !query.isError ? answer : undefined;
+  return {
+    visible: on && !denied,
+    problems: shown?.problems ?? [],
+    total: shown?.problemsTotal ?? 0,
+    asOf: new Date(query.dataUpdatedAt),
+    pending: eligibility === "pending" || (on && query.isPending),
+    error,
+  };
+}

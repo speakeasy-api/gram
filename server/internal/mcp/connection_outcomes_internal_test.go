@@ -452,6 +452,7 @@ func TestFederatedHappened(t *testing.T) {
 	require.Equal(t, mcpconnectionattempts.CodeInternalError, federatedHappened(errors.Join(remotesessions.ErrFederatedUnavailable, remotesessions.ErrFederatedSigning)))
 	require.Equal(t, mcpconnectionattempts.CodeSignInProviderError, federatedHappened(remotesessions.ErrFederatedIdentity))
 	require.Equal(t, mcpconnectionattempts.CodeInternalError, federatedHappened(remotesessions.ErrFederatedSigning))
+	require.Equal(t, mcpconnectionattempts.CodeInternalError, federatedHappened(fmt.Errorf("verify federated id token: %w", fmt.Errorf("issuer key set: %w", remotesessions.ErrIssuerKeySetMisconfigured))), "a key set lookup Speakeasy refused is its own fault, not the customer's setup")
 }
 
 func TestReconnectFailure(t *testing.T) {

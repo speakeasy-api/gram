@@ -348,7 +348,7 @@
           >
             {{range .RemoteSessionCards}}
 
-            <li data-remote-client="{{.ClientID}}" data-remote-display="{{.IssuerDisplay}}" data-connected-as="{{.ConnectedAs}}" class="flex flex-col px-4 py-3 not-first:border-t">
+            <li data-remote-client="{{.ClientID}}" data-remote-display="{{.IssuerDisplay}}" data-connected-as="{{.ConnectedAs}}" data-card-counted="{{.CountsConnected}}" class="flex flex-col px-4 py-3 not-first:border-t">
               <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:has-[details[open]]:items-start" data-card-row>
               <div class="flex min-w-0 items-start gap-3">
 
@@ -384,7 +384,7 @@
                   <span class="text-xs text-default-warning" data-validation="inactive"
                     >{{.ValidationReason}} — reconnect to continue</span
                   >
-                  {{else}}
+                  {{else if .ShowsConnected}}
                   <span class="text-xs text-default-success" data-card-status
                     >Service connected{{if .Pending}}<span class="text-muted-foreground" data-validation="pending"
                       > · Verifying…</span
@@ -591,7 +591,7 @@
                 >
                   Verify
                 </button>
-                {{end}} {{if or (not .Connected) (and .Unavailable (not .UnavailableTunnel)) .IdentityReconnect .AttachmentReconnect .Rejected .Inactive}}
+                {{end}} {{if .OffersConnect}}
                 {{if .Chained}}
                 {{/* Shown by the page script only when the check offers it. */}}
                 <button
@@ -876,7 +876,7 @@
 
         {{if .AutoClose}}
         <p class="text-sm text-muted-foreground px-6 py-6 sm:px-8">
-          Connection complete. This tab will close automatically.
+          Connection complete. You can close this tab.
         </p>
         {{else if and .ApprovalError .Gateway .Gateway.Focus}}
         <div class="px-6 py-6 sm:px-8">
@@ -942,7 +942,7 @@
           </form>
         </div>
         {{if and (not .ConsentEnabled) (not .ApprovalError) (not .SelfApprovalError)}}
-        <p data-agent-self-only class="text-muted-foreground text-xs">
+        <p data-agent-self-only data-connect-hint class="text-muted-foreground text-xs">
           Connect or reconnect a service above to give access.
         </p>
         {{end}}

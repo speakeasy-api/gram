@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -171,7 +172,7 @@ func (s *Snapshot) keepRemoved(docs []removedDocument) {
 	s.removedDocumentsOf = make(map[string]struct{})
 	patterns := make(map[string]struct{})
 	for _, d := range docs {
-		if d.Pattern && validatePattern(d.URL) != nil {
+		if d.Pattern && ValidatePattern(d.URL) != nil {
 			continue
 		}
 		// A URL a later removal already claims never resolves to this product, so it credits nothing.
@@ -485,8 +486,9 @@ type Store struct {
 	// confirmed is when the served snapshot last matched the database, in Unix nanoseconds.
 	confirmed atomic.Int64
 
-	mu       sync.RWMutex
-	snapshot *Snapshot
+	// mu serializes Publish; readers load snapshot without it.
+	mu       sync.Mutex
+	snapshot atomic.Pointer[Snapshot]
 }
 
 // NewStore requires a successfully loaded initial snapshot before serving.
@@ -498,16 +500,15 @@ func NewStore(snapshot *Snapshot) *Store {
 	for _, row := range snapshot.skipped {
 		reported[row] = struct{}{}
 	}
-	s := &Store{refreshMu: sync.Mutex{}, reported: reported, confirmed: atomic.Int64{}, mu: sync.RWMutex{}, snapshot: snapshot}
+	s := &Store{refreshMu: sync.Mutex{}, reported: reported, confirmed: atomic.Int64{}, mu: sync.Mutex{}, snapshot: atomic.Pointer[Snapshot]{}}
+	s.snapshot.Store(snapshot)
 	s.confirmed.Store(time.Now().UnixNano())
 	return s
 }
 
 // Snapshot captures one catalog revision.
 func (s *Store) Snapshot() *Snapshot {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.snapshot
+	return s.snapshot.Load()
 }
 
 type pinnedSnapshotKey struct{ store *Store }
@@ -545,7 +546,31 @@ func (s *Store) Publish(next *Snapshot) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.snapshot.builtIn || s.snapshot.Fingerprint() != next.Fingerprint() {
-		s.snapshot = next
+	if current := s.snapshot.Load(); current.builtIn || current.Fingerprint() != next.Fingerprint() {
+		s.snapshot.Store(next)
 	}
+}
+
+// vendorKeysKey caches a snapshot's product vendor keys.
+type vendorKeysKey struct{}
+
+// VendorKeys maps product ids to vendor keys: this snapshot's live products,
+// then removed products that still have removed documents, then the built-in
+// products. A staff-added product removed with no documents is left out.
+// Vendor keys are fixed when a product is created, so the sources cannot
+// disagree.
+func (s *Snapshot) VendorKeys() map[string]string {
+	return maps.Clone(Derived(s, vendorKeysKey{}, func(s *Snapshot) map[string]string {
+		out := make(map[string]string, len(registry)+len(s.products)+len(s.removedProducts))
+		for _, p := range registry {
+			out[p.ID] = p.VendorKey
+		}
+		for id, p := range s.removedProducts {
+			out[id] = p.VendorKey
+		}
+		for _, p := range s.products {
+			out[p.ID] = p.VendorKey
+		}
+		return out
+	}))
 }

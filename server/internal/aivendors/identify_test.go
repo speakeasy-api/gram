@@ -56,7 +56,7 @@ func TestIdentify(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			identity, ok := aivendors.Identify(tt.raw)
+			identity, ok := aivendors.CompiledSnapshot().Identify(tt.raw)
 			require.Equal(t, tt.product, identity.ProductID, "product")
 			require.Equal(t, tt.client, identity.Client, "client")
 			require.Equal(t, tt.ok, ok, "identified")
@@ -69,13 +69,13 @@ func TestEveryReportedNameIdentifiesItsOwnProduct(t *testing.T) {
 
 	for _, product := range aivendors.Products() {
 		for _, alias := range product.Aliases {
-			identity, ok := aivendors.Identify(alias.Name)
+			identity, ok := aivendors.CompiledSnapshot().Identify(alias.Name)
 			require.True(t, ok, "alias %q of %q", alias.Name, product.ID)
 			require.Equal(t, product.ID, identity.ProductID, "alias %q", alias.Name)
 			require.Equal(t, alias.Client, identity.Client, "alias %q", alias.Name)
 		}
 		for _, name := range product.ClientInfoNames {
-			identity, ok := aivendors.Identify(name)
+			identity, ok := aivendors.CompiledSnapshot().Identify(name)
 			require.True(t, ok, "clientInfo name %q of %q", name, product.ID)
 			require.Equal(t, product.ID, identity.ProductID, "clientInfo name %q", name)
 		}
@@ -111,5 +111,38 @@ func TestNoReportedNameBelongsToTwoProducts(t *testing.T) {
 		for _, name := range product.ClientInfoNames {
 			claim(name, product.ID)
 		}
+	}
+}
+
+func TestIdentifyFollowsTheSnapshotsClientInfoNames(t *testing.T) {
+	t.Parallel()
+
+	snapshot := aivendors.NewSnapshot([]aivendors.Product{
+		{ID: "aider", VendorKey: "aider", DisplayName: "Aider", ClientInfoNames: nil},
+		{ID: "example-agent", VendorKey: "example", DisplayName: "Example Agent", ClientInfoNames: []string{"aider", "example-agent"}},
+	})
+
+	tests := []struct {
+		name    string
+		raw     string
+		product string
+		client  aivendors.Client
+		ok      bool
+	}{
+		{name: "it follows a clientInfo name to the product that now lists it", raw: "aider", product: "example-agent", client: aivendors.ClientUnknown, ok: true},
+		{name: "it identifies a product only the snapshot lists", raw: "example_agent", product: "example-agent", client: aivendors.ClientUnknown, ok: true},
+		{name: "it forgets a clientInfo name the snapshot no longer lists", raw: "Crush", product: "", client: aivendors.ClientUnknown, ok: false},
+		{name: "it keeps the compiled aliases", raw: "claude-code-desktop", product: "claude-code", client: aivendors.ClientDesktop, ok: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			identity, ok := snapshot.Identify(tt.raw)
+			require.Equal(t, tt.product, identity.ProductID, "product")
+			require.Equal(t, tt.client, identity.Client, "client")
+			require.Equal(t, tt.ok, ok, "identified")
+		})
 	}
 }

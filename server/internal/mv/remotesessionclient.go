@@ -8,6 +8,7 @@ import (
 	"github.com/speakeasy-api/gram/server/gen/types"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/sessionlimits"
 )
 
 // BuildRemoteSessionClientView renders a remote_session_client API view. The
@@ -68,6 +69,8 @@ func BuildRemoteSessionClientView(row repo.RemoteSessionClient, userSessionIssue
 		Audience:                        conv.FromPGText[string](row.Audience),
 		LegacyCallbackURL:               row.LegacyCallbackUrl,
 		ForwardClientName:               row.ForwardClientName,
+		SessionInactivityTimeoutSeconds: sessionlimits.View(row.SessionInactivityTimeoutSeconds),
+		SessionMaximumDurationSeconds:   sessionlimits.View(row.SessionMaximumDurationSeconds),
 		CredentialOwner:                 row.CredentialOwner,
 		CreatedAt:                       row.CreatedAt.Time.Format(time.RFC3339),
 		UpdatedAt:                       row.UpdatedAt.Time.Format(time.RFC3339),
@@ -130,6 +133,8 @@ func BuildGlobalRemoteSessionClientView(row repo.RemoteSessionClient) *types.Rem
 		Audience:                        conv.FromPGText[string](row.Audience),
 		LegacyCallbackURL:               row.LegacyCallbackUrl,
 		ForwardClientName:               row.ForwardClientName,
+		SessionInactivityTimeoutSeconds: sessionlimits.View(row.SessionInactivityTimeoutSeconds),
+		SessionMaximumDurationSeconds:   sessionlimits.View(row.SessionMaximumDurationSeconds),
 		CredentialOwner:                 row.CredentialOwner,
 		CreatedAt:                       row.CreatedAt.Time.Format(time.RFC3339),
 		UpdatedAt:                       row.UpdatedAt.Time.Format(time.RFC3339),

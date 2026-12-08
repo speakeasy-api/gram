@@ -3,6 +3,7 @@ package middleware
 import (
 	"context"
 	"net/http"
+	"net/url"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
@@ -11,11 +12,14 @@ import (
 
 type originalIPHeadersKey struct{}
 
-// originalIPHeaders transfers headers through tracing without retaining them in
-// contexts that application handlers may detach for background work.
+// originalIPHeaders transfers headers and the request URL through tracing
+// without retaining them in contexts that application handlers may detach for
+// background work.
 type originalIPHeaders struct {
-	// header is cleared before application handlers can derive a context.
+	// header and url are cleared before application handlers can derive a
+	// context.
 	header http.Header
+	url    *url.URL
 }
 
 // PublicHTTPTracing resolves the edge client IP and instruments a public
@@ -26,7 +30,14 @@ type originalIPHeaders struct {
 func PublicHTTPTracing(serverName string, options ...otelhttp.Option) func(http.Handler) http.Handler {
 	options = append([]otelhttp.Option{
 		otelhttp.WithServerName(serverName),
-		otelhttp.WithPublicEndpointFn(IsOTelPublicEndpoint),
+		// Trust is classified from the request as received, not the redacted
+		// URL otelhttp sees, so it matches DropInboundOTelBaggage.
+		otelhttp.WithPublicEndpointFn(func(r *http.Request) bool {
+			if original, ok := r.Context().Value(originalIPHeadersKey{}).(*originalIPHeaders); ok && original.url != nil {
+				return isOTelPublicPath(original.url.Path)
+			}
+			return IsOTelPublicEndpoint(r)
+		}),
 	}, options...)
 
 	return func(next http.Handler) http.Handler {
@@ -36,15 +47,20 @@ func PublicHTTPTracing(serverName string, options ...otelhttp.Option) func(http.
 			original, _ := r.Context().Value(originalIPHeadersKey{}).(*originalIPHeaders)
 			restored := r.WithContext(r.Context())
 			restored.Header = original.header
+			restored.URL = original.url
 			original.header = nil
+			original.url = nil
 			next.ServeHTTP(w, restored)
 		}), "http", options...)
 
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			result := requestip.Resolve(r)
 			ctx := requestip.WithContext(r.Context(), result)
-			ctx = context.WithValue(ctx, originalIPHeadersKey{}, &originalIPHeaders{header: r.Header})
+			ctx = context.WithValue(ctx, originalIPHeadersKey{}, &originalIPHeaders{header: r.Header, url: r.URL})
 			forTracing := r.WithContext(ctx)
+			// Spans record url.path, so credential path segments are redacted
+			// the same way as in request logs.
+			forTracing.URL, _ = redactCapabilityPath(r.URL)
 			forTracing.Header = r.Header.Clone()
 			if forTracing.Header == nil {
 				forTracing.Header = make(http.Header)

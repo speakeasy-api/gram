@@ -106,3 +106,45 @@ func TestRouteLabelerMiddlewareNoRouteOnUnmatchedRequest(t *testing.T) {
 	_, found := attrs.Value(attr.HTTPRouteKey)
 	require.False(t, found, "http.route should not be present for unmatched routes")
 }
+
+func TestBypassRoutePatterns(t *testing.T) {
+	t.Parallel()
+	proxy := http.NewServeMux()
+	proxy.HandleFunc("GET /hooks/releases/{version}/{asset}", func(http.ResponseWriter, *http.Request) {})
+	resolve := func(r *http.Request) string {
+		if r.Method == http.MethodGet && r.URL.Path == "/healthz" {
+			return "GET /healthz"
+		}
+		return middleware.ServeMuxPattern(proxy, r)
+	}
+	cases := map[string]struct {
+		method, path, pattern string
+	}{
+		"healthz":           {http.MethodGet, "/healthz", "GET /healthz"},
+		"healthz post":      {http.MethodPost, "/healthz", ""},
+		"proxy route":       {http.MethodGet, "/hooks/releases/v1.0.0/hooks-linux-amd64", "GET /hooks/releases/{version}/{asset}"},
+		"proxy prefix miss": {http.MethodGet, "/hooks/releases/v1.0.0", ""},
+		"unrelated route":   {http.MethodGet, "/rpc/toolsets.list", ""},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var got string
+			middleware.BypassRoutePatterns(resolve)(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				got = r.Pattern
+			})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(tc.method, tc.path, nil))
+			require.Equal(t, tc.pattern, got)
+		})
+	}
+
+	t.Run("keeps an existing pattern", func(t *testing.T) {
+		t.Parallel()
+		req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+		req.Pattern = "GET /healthz/{x}"
+		var got string
+		middleware.BypassRoutePatterns(resolve)(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			got = r.Pattern
+		})).ServeHTTP(httptest.NewRecorder(), req)
+		require.Equal(t, "GET /healthz/{x}", got)
+	})
+}

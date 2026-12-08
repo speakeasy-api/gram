@@ -1,3 +1,4 @@
+import { invalidateAllGrants } from "@gram/client/react-query/grants.js";
 import {
   deleteSourceCascade,
   fetchLinkedMcpServers,
@@ -105,6 +106,8 @@ export function useCreateRemoteMcpSource(): UseMutationResult<
       const invalidations = [
         invalidateAllRemoteMcpServers(queryClient, { refetchType: "all" }),
         invalidateAllMcpServers(queryClient, { refetchType: "all" }),
+        // Creating a server gives its creator Manage on it.
+        invalidateAllGrants(queryClient),
         invalidateAllMcpEndpoints(queryClient, { refetchType: "all" }),
         // Creation either links an existing issuer or mints a project issuer,
         // so refresh the effective list in both cases.

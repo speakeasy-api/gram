@@ -181,12 +181,53 @@ func TestRefreshNow_DubClientAuthFailure_KeepsRefreshGrant(t *testing.T) {
 	require.True(t, active.RefreshTokenEncrypted.Valid, "a recoverable failure must not clear the grant")
 }
 
+// vantaExpiredSignInBody is Vanta's refusal of a refresh for a sign-in it ended.
+const vantaExpiredSignInBody = `{"error":"unauthorized_client","error_description":"Unauthorized client"}`
+
+// From Vanta's issuer that refusal is a dead grant.
+func TestRefreshNow_InvalidGrant_VantaUnauthorizedClient_ClearsRefreshGrant(t *testing.T) {
+	t.Parallel()
+
+	active, failure, tokenErr := refreshNowAgainstUpstreamError(
+		t,
+		"refreshnow-vanta-dead-grant",
+		http.StatusForbidden,
+		vantaExpiredSignInBody,
+		func(o *syntheticLoginOptions) { o.tokenResponseIssuer = "https://mcp.vanta.com" },
+	)
+
+	require.Equal(t, remotesessionmetrics.RefreshOutcomeInvalidGrant, failure.Outcome)
+	require.NotErrorIs(t, failure, remotesessions.ErrRemoteSessionMisconfigured)
+	require.NotErrorIs(t, failure, remotesessions.ErrRemoteSessionUnavailable)
+	require.Equal(t, "invalid_grant: the provider ended this sign-in; sign in again", tokenErr.Reason)
+	require.Equal(t, "unauthorized_client", tokenErr.UpstreamCode())
+	require.False(t, active.RefreshTokenEncrypted.Valid)
+	require.False(t, active.RefreshExpiresAt.Valid)
+}
+
+// From any other issuer it stays a client rejection.
+func TestRefreshNow_UnauthorizedClientFromOtherIssuer_KeepsRefreshGrant(t *testing.T) {
+	t.Parallel()
+
+	active, failure, tokenErr := refreshNowAgainstUpstreamError(
+		t,
+		"refreshnow-unauthorized-client",
+		http.StatusForbidden,
+		vantaExpiredSignInBody,
+	)
+
+	require.Equal(t, remotesessionmetrics.RefreshOutcomeRejected, failure.Outcome)
+	require.ErrorIs(t, failure, remotesessions.ErrRemoteSessionMisconfigured)
+	require.Equal(t, "unauthorized_client: Unauthorized client", tokenErr.Reason)
+	require.True(t, active.RefreshTokenEncrypted.Valid, "a client rejection must not clear the grant")
+}
+
 // refreshNowAgainstUpstreamError links a session whose access token has
 // expired, makes the outbound token endpoint answer every refresh with the
 // given status and body, runs RefreshNow once, and returns the session row as
 // persisted afterwards together with the classified refresh failure and the
 // operator-actionable refresh error inside it.
-func refreshNowAgainstUpstreamError(t *testing.T, slugSuffix string, status int, body string) (repo.RemoteSession, *remotesessions.RefreshError, *remotesessions.TokenRefreshError) {
+func refreshNowAgainstUpstreamError(t *testing.T, slugSuffix string, status int, body string, opts ...syntheticLoginOption) (repo.RemoteSession, *remotesessions.RefreshError, *remotesessions.TokenRefreshError) {
 	t.Helper()
 
 	ctx, env := newSyntheticExpiryEnv(t, slugSuffix, func(w http.ResponseWriter, r *http.Request) {
@@ -201,7 +242,7 @@ func refreshNowAgainstUpstreamError(t *testing.T, slugSuffix string, status int,
 		}
 		w.WriteHeader(status)
 		_, _ = w.Write([]byte(body))
-	})
+	}, opts...)
 
 	session, err := env.q.GetActiveRemoteSession(ctx, repo.GetActiveRemoteSessionParams{
 		SubjectUrn:            env.subject,

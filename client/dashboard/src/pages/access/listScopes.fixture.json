@@ -237,6 +237,18 @@
       "temporary_grantable": false
     },
     {
+      "slug": "mcp:create",
+      "label": "Create MCP servers",
+      "description": "Add new MCP servers to a project. The creator can manage each server they add.",
+      "resource_type": "mcp",
+      "category": "mcp",
+      "sensitive": false,
+      "sub_scopes": [],
+      "visibility": "user_visible",
+      "agent_eligible": false,
+      "temporary_grantable": false
+    },
+    {
       "slug": "mcp:connect",
       "label": "Connect to MCP servers",
       "description": "Connect to MCP servers and call their tools.",

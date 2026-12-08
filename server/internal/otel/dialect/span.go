@@ -19,7 +19,8 @@ type SpanDialect interface {
 	// answer is not read from the record.
 	Provider(span *otelv1.InboundSpan) (key string, val string, err error)
 	Surface(span *otelv1.InboundSpan) (key string, val string, err error)
-	Identity(span *otelv1.InboundSpan) (key string, val aivendors.Identity, err error)
+	// Identity resolves the names the span reports against catalog.
+	Identity(catalog *aivendors.Snapshot, span *otelv1.InboundSpan) (key string, val aivendors.Identity, err error)
 
 	// What the record is, in agent vocabulary. Every answer names the
 	// attribute it came from; an empty key means the producer did not say.

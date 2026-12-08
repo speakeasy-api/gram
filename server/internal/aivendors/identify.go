@@ -1,6 +1,7 @@
 package aivendors
 
 import (
+	"maps"
 	"strings"
 	"sync"
 )
@@ -24,48 +25,59 @@ type Identity struct {
 	Client Client
 }
 
-// identities indexes every reported name by its normalized and its unspaced
-// spelling. Aliases win over clientInfo names, which imply no client.
-var identities = sync.OnceValue(func() map[string]Identity {
+// aliasIdentities indexes every compiled alias by its reported-name key.
+var aliasIdentities = sync.OnceValue(func() map[string]Identity {
 	index := map[string]Identity{}
-	add := func(name string, identity Identity) {
-		normalized := normalize(name)
-		for _, key := range []string{normalized, strings.ReplaceAll(normalized, "-", "")} {
-			if _, taken := index[key]; !taken {
-				index[key] = identity
-			}
-		}
-	}
 	for _, product := range registry {
 		for _, alias := range product.Aliases {
-			add(alias.Name, Identity{ProductID: product.ID, Client: alias.Client})
-		}
-	}
-	for _, product := range registry {
-		for _, name := range product.ClientInfoNames {
-			add(name, Identity{ProductID: product.ID, Client: ClientUnknown})
+			addIdentity(index, alias.Name, Identity{ProductID: product.ID, Client: alias.Client})
 		}
 	}
 	return index
 })
 
+// addIdentity indexes name under its key unless an earlier name took it.
+func addIdentity(index map[string]Identity, name string, identity Identity) {
+	key := ReportedNameKey(name)
+	if _, taken := index[key]; key != "" && !taken {
+		index[key] = identity
+	}
+}
+
+// identitiesKey caches a snapshot's reported-name index.
+type identitiesKey struct{}
+
+// identities indexes the compiled aliases, then the snapshot's clientInfo
+// names in product order, which imply no client. The first name to claim a
+// key wins every spelling of it, so aliases win.
+func (s *Snapshot) identities() map[string]Identity {
+	return Derived(s, identitiesKey{}, func(s *Snapshot) map[string]Identity {
+		index := maps.Clone(aliasIdentities())
+		for _, product := range s.products {
+			for _, name := range product.ClientInfoNames {
+				addIdentity(index, name, Identity{ProductID: product.ID, Client: ClientUnknown})
+			}
+		}
+		return index
+	})
+}
+
+// ReportedNameKey is what a reported name is matched under: case-folded, with
+// spaces, tabs, underscores and hyphens removed, after any mcp-remote relay
+// suffix. Two names with the same key are the same name. Empty means the name
+// has no letters or digits to match.
+func ReportedNameKey(name string) string {
+	return strings.ReplaceAll(normalize(withoutMCPRemote(name)), "-", "")
+}
+
 // Identify resolves a name a producer reported (an alias or an MCP clientInfo
-// name) to its product and client. Every product the pipeline records comes
-// from here, and every client except the Claude Code CLI's, which
-// ClientFromTerminal reads from its terminal type.
-func Identify(name string) (Identity, bool) {
-	normalized := normalize(withoutMCPRemote(name))
-	if normalized == "" {
-		return Identity{ProductID: "", Client: ClientUnknown}, false
-	}
-	index := identities()
-	if identity, ok := index[normalized]; ok {
-		return identity, true
-	}
-	if identity, ok := index[strings.ReplaceAll(normalized, "-", "")]; ok {
-		return identity, true
-	}
-	return Identity{ProductID: "", Client: ClientUnknown}, false
+// name) to its product and client. Aliases are compiled and keyed by product
+// id; clientInfo names come from this snapshot. Every product the pipeline
+// records comes from here, and every client except the Claude Code CLI's,
+// which ClientFromTerminal reads from its terminal type.
+func (s *Snapshot) Identify(name string) (Identity, bool) {
+	identity, ok := s.identities()[ReportedNameKey(name)]
+	return identity, ok
 }
 
 // mcpRemoteSuffix is how mcp-remote, the stdio bridge to a remote server,

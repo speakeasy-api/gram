@@ -35,7 +35,7 @@ func TestDatabaseCatalogPreservesShippedAdmissionAndProducts(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, snapshot.BuiltIn(), "the seeded catalog loads from the database")
 	require.Len(t, snapshot.Products(), len(aivendors.Products()))
-	require.Len(t, snapshot.Catalog(), 27)
+	require.Len(t, snapshot.Catalog(), 29)
 	// Frozen expected documents and publishers are independent of the DB reader.
 	for _, entry := range aivendors.CIMDDocuments() {
 		if !entry.Document.Enabled {
@@ -148,7 +148,7 @@ func TestLoadOmitsDisabledPatternsWithoutRealPath(t *testing.T) {
 	}
 	snapshot, err := aivendors.Load(t.Context(), db, testenv.NewLogger(t), aitargets.ValidateCatalog)
 	require.NoError(t, err)
-	require.Len(t, snapshot.Catalog(), 27)
+	require.Len(t, snapshot.Catalog(), 29)
 	for _, pattern := range patterns {
 		_, admitted := snapshot.CatalogPreset(strings.ReplaceAll(pattern, "*", "connector"))
 		require.False(t, admitted)
@@ -607,4 +607,35 @@ func TestLoadFlattensNestedArrays(t *testing.T) {
 	target, ok := aitargets.DefaultByID(loaded, "zed")
 	require.True(t, ok)
 	require.Equal(t, []string{"nested-a", "nested-b"}, target.Signatures.Binaries)
+}
+
+// A database seeded with the built-in catalog attributes every reported name
+// exactly as the built-in catalog does, so telemetry written for an unchanged
+// catalog keeps its values.
+func TestSeededCatalogIdentifiesEveryReportedNameAsTheBuiltInCatalog(t *testing.T) {
+	t.Parallel()
+	db, err := infra.CloneTestDatabase(t, "testdb")
+	require.NoError(t, err)
+	require.NoError(t, catalogseed.EnsureCatalog(t.Context(), db))
+	loaded, err := aivendors.Load(t.Context(), db, testenv.NewLogger(t), aitargets.ValidateCatalog)
+	require.NoError(t, err)
+	require.False(t, loaded.BuiltIn())
+	compiled := aivendors.CompiledSnapshot()
+
+	names := []string{"", " ", "claude", "some-new-agent"}
+	for _, product := range aivendors.Products() {
+		for _, alias := range product.Aliases {
+			names = append(names, alias.Name)
+		}
+		names = append(names, product.ClientInfoNames...)
+	}
+	for _, name := range slices.Clone(names) {
+		names = append(names, strings.ToUpper(name), strings.ReplaceAll(name, "-", " "), strings.ReplaceAll(name, "-", ""), name+" (via mcp-remote 0.1.0)")
+	}
+	for _, name := range names {
+		want, wantOK := compiled.Identify(name)
+		got, gotOK := loaded.Identify(name)
+		require.Equal(t, wantOK, gotOK, name)
+		require.Equal(t, want, got, name)
+	}
 }

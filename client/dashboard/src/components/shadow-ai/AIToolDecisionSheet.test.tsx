@@ -77,6 +77,43 @@ describe("AIToolDecisionSheet", () => {
     ).toBeTruthy();
   });
 
+  it("says a Cursor block covers only sign-ins that set its client ID", () => {
+    renderSheet({
+      targetId: "cursor",
+      access: { state: "blocked", decision: "blocked", enforceable: true },
+    });
+
+    expect(screen.getByText("Blocks only configured sign-ins")).toBeTruthy();
+    expect(
+      screen.getByText(/Neither are sign-ins to Platform MCP/),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        /applies to hosted MCP sign-ins that present Cursor's verified client ID\. Grok connectors that present it are blocked too\. Cursor presents it only when its MCP configuration sets auth\.CLIENT_ID\./,
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/must ask an organization administrator/),
+    ).toBeTruthy();
+    expect(screen.queryByText("Users cannot work around this")).toBeNull();
+  });
+
+  it("says a block on a tool that always presents its client ID is final", () => {
+    renderSheet({
+      targetId: "claude-code",
+      displayName: "Claude Code",
+      access: { state: "blocked", decision: "blocked", enforceable: true },
+    });
+
+    expect(screen.getByText("Users cannot work around this")).toBeTruthy();
+    expect(screen.queryByText("Blocks only configured sign-ins")).toBeNull();
+    // The refusal carries no request-access link (AIToolBlockedError).
+    expect(
+      screen.getByText(/must ask an organization administrator/),
+    ).toBeTruthy();
+    expect(screen.queryByText(/link to request access/)).toBeNull();
+  });
+
   it("adds no note for a tool the catalog lists as usual", () => {
     renderSheet({});
 

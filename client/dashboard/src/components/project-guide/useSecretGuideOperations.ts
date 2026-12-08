@@ -46,7 +46,8 @@ export const SECRET_GUIDE_CLIENTS: Record<
   },
 };
 
-const SECRET_GUIDE_SYNTHETIC_SECRET = "ghp_R2D2C3POLuk3Skywalker1234567890ab";
+const SECRET_GUIDE_SYNTHETIC_SECRET =
+  "ghp_R2D2C3POLuk3Skywalker1234567890abXyZ";
 const SECRET_GUIDE_PROMPT = `Run this exact command in your shell:
 
 echo "GITHUB_TOKEN=${SECRET_GUIDE_SYNTHETIC_SECRET}"`;

@@ -1,9 +1,12 @@
 package mcp
 
 import (
+	"errors"
 	"fmt"
+	"html"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -72,4 +75,34 @@ func TestConsumedConsentAgentFailureRequiresRestartWithoutRestoringChallenge(t *
 	denied := consumedConsentAgentAuthorizationError(fmt.Errorf("authorize: %w", errConsentAgentDenied))
 	require.Equal(t, http.StatusForbidden, denied.HTTPStatus(t.Context()))
 	require.EqualError(t, denied, "selected agent is not eligible")
+}
+
+// A refused agent or code reconnect says the connection isn't allowed without blaming the client; a dependency failure stays an outage.
+func TestAccessRefusalPage(t *testing.T) {
+	t.Parallel()
+	denied := fmt.Errorf("authorize: %w", errConsentAgentDenied)
+	unavailable := errors.New("load selected agent: connection refused")
+	gone := oops.E(oops.CodeForbidden, nil, "The requested server is no longer available. Request a new connection link.")
+	for _, tc := range []struct {
+		name   string
+		err    error
+		status int
+		want   string
+	}{
+		{"agent denied before approval", accessRefusal(denied, consentAgentAuthorizationError(denied, "selected agent is not eligible")), http.StatusForbidden, "because this connection isn't allowed. "},
+		{"agent denied at final approval", accessRefusal(denied, consumedConsentAgentAuthorizationError(denied)), http.StatusForbidden, "because this connection isn't allowed. "},
+		{"code reconnect server gone", accessRefusal(gone, gone), http.StatusForbidden, "because this connection isn't allowed. "},
+		{"agent dependency failure", accessRefusal(unavailable, consumedConsentAgentAuthorizationError(unavailable)), http.StatusServiceUnavailable, "Try connecting again shortly"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			page := httptest.NewRecorder()
+			oops.BrowserErrHandle(testenv.NewLogger(t), func(http.ResponseWriter, *http.Request) error { return tc.err }).ServeHTTP(page, httptest.NewRequest(http.MethodPost, "/connect", nil))
+			text := html.UnescapeString(strings.Join(strings.Fields(page.Body.String()), " "))
+			require.Equal(t, tc.status, page.Code)
+			require.Contains(t, text, tc.want)
+			require.NotContains(t, text, "Try connecting again from")
+			require.NotContains(t, text, "Your MCP client isn't allowed")
+		})
+	}
 }

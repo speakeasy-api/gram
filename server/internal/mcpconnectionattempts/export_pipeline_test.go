@@ -19,6 +19,7 @@ import (
 
 	otelv1 "github.com/speakeasy-api/gram/infra/gen/gram/otel/v1"
 	"github.com/speakeasy-api/gram/infra/pkg/gcp"
+	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/dataexports"
@@ -146,7 +147,7 @@ func TestExportPipeline_RealRecordReachesASensitiveExcludedDestinationUnredacted
 	require.Len(t, inbound(), 1, "otelpub accepted the record")
 
 	normalizedPublisher, normalized := capturePublisher[*otelv1.LogRecord](t)
-	transform := otelsvc.NewLogTransformHandler(testenv.NewLogger(t), testenv.NewMeterProvider(t), normalizedPublisher, db, cache.NoopCache)
+	transform := otelsvc.NewLogTransformHandler(testenv.NewLogger(t), testenv.NewMeterProvider(t), normalizedPublisher, db, cache.NoopCache, aivendorstest.NewStore())
 	require.NoError(t, transform.Handle(ctx, inbound()[0], gcp.MessageMetadata{}))
 	require.Len(t, normalized(), 1)
 

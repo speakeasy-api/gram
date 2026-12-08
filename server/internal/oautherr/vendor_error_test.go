@@ -1,6 +1,7 @@
 package oautherr
 
 import (
+	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -158,4 +159,43 @@ func TestCanonicalTokenErrorCode(t *testing.T) {
 	require.Equal(t, CodeInvalidClient, CanonicalTokenErrorCode(CodeInvalidClient))
 	require.Equal(t, "bad_refresh_token_format", CanonicalTokenErrorCode("bad_refresh_token_format"))
 	require.Empty(t, CanonicalTokenErrorCode(""))
+}
+
+func TestCanonicalRefreshError(t *testing.T) {
+	t.Parallel()
+	vanta := RFC6749Error{Code: CodeUnauthorizedClient, Description: "Unauthorized client", URI: ""}
+	for _, tc := range []struct {
+		name    string
+		issuer  string
+		status  int
+		refusal RFC6749Error
+		want    string
+		dead    bool
+	}{
+		{name: "vanta mcp issuer", issuer: "https://mcp.vanta.com", status: http.StatusForbidden, refusal: vanta, want: CodeInvalidGrant, dead: true},
+		{name: "vanta api issuer", issuer: "https://api.vanta.com/mcp", status: http.StatusForbidden, refusal: vanta, want: CodeInvalidGrant, dead: true},
+		{name: "vanta host case", issuer: "https://MCP.Vanta.com/", status: http.StatusForbidden, refusal: vanta, want: CodeInvalidGrant, dead: true},
+		{name: "description trailing period", issuer: "https://mcp.vanta.com", status: http.StatusForbidden, refusal: RFC6749Error{Code: CodeUnauthorizedClient, Description: "Unauthorized client.", URI: ""}, want: CodeInvalidGrant, dead: true},
+		{name: "description surrounding space", issuer: "https://mcp.vanta.com", status: http.StatusForbidden, refusal: RFC6749Error{Code: CodeUnauthorizedClient, Description: " Unauthorized client ", URI: ""}, want: CodeInvalidGrant, dead: true},
+		{name: "other issuer", issuer: "https://issuer.example.com", status: http.StatusForbidden, refusal: vanta, want: CodeUnauthorizedClient},
+		{name: "lookalike host", issuer: "https://mcp.vanta.com.example.com", status: http.StatusForbidden, refusal: vanta, want: CodeUnauthorizedClient},
+		{name: "vanta host in path", issuer: "https://issuer.example.com/mcp.vanta.com", status: http.StatusForbidden, refusal: vanta, want: CodeUnauthorizedClient},
+		{name: "no issuer", issuer: "", status: http.StatusForbidden, refusal: vanta, want: CodeUnauthorizedClient},
+		{name: "vanta other description", issuer: "https://mcp.vanta.com", status: http.StatusForbidden, refusal: RFC6749Error{Code: CodeUnauthorizedClient, Description: "Client not allowed this grant type", URI: ""}, want: CodeUnauthorizedClient},
+		{name: "vanta description case", issuer: "https://mcp.vanta.com", status: http.StatusForbidden, refusal: RFC6749Error{Code: CodeUnauthorizedClient, Description: "unauthorized client", URI: ""}, want: CodeUnauthorizedClient},
+		{name: "vanta no description", issuer: "https://mcp.vanta.com", status: http.StatusForbidden, refusal: RFC6749Error{Code: CodeUnauthorizedClient, Description: "", URI: ""}, want: CodeUnauthorizedClient},
+		{name: "vanta other code", issuer: "https://mcp.vanta.com", status: http.StatusForbidden, refusal: RFC6749Error{Code: CodeInvalidClient, Description: "Unauthorized client", URI: ""}, want: CodeInvalidClient},
+		{name: "vanta other status", issuer: "https://mcp.vanta.com", status: http.StatusBadRequest, refusal: vanta, want: CodeUnauthorizedClient},
+		{name: "other issuer keeps uri", issuer: "https://issuer.example.com", status: http.StatusBadRequest, refusal: RFC6749Error{Code: CodeInvalidGrant, Description: " Expired. ", URI: "https://issuer.example.com/errors"}, want: CodeInvalidGrant},
+		{name: "vendor code still canonical", issuer: "https://issuer.example.com", status: http.StatusOK, refusal: RFC6749Error{Code: "bad_refresh_token", Description: "", URI: ""}, want: CodeInvalidGrant},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			want := RFC6749Error{Code: tc.want, Description: tc.refusal.Description, URI: tc.refusal.URI}
+			if tc.dead {
+				want.Description = vantaSignInEnded
+			}
+			require.Equal(t, want, CanonicalRefreshError(tc.issuer, tc.status, tc.refusal))
+		})
+	}
 }

@@ -132,6 +132,12 @@ func RefreshStepRecorded(err error) bool {
 	return ok && failure != nil && failure.stepRecorded
 }
 
+// RefreshFoundDeadGrant reports a refresh refused with invalid_grant.
+func RefreshFoundDeadGrant(err error) bool {
+	failure, ok := errors.AsType[*RefreshError](err)
+	return ok && failure != nil && failure.Outcome == remotesessionmetrics.RefreshOutcomeInvalidGrant
+}
+
 // Is matches ErrRemoteSessionUnavailable when retrying the same request is
 // expected to succeed and ErrRemoteSessionMisconfigured when only an
 // administrator can repair the issuer or client. A failure matching neither
@@ -479,6 +485,10 @@ func resourceAmongSiblings(attachments map[uuid.UUID][]string, clientID uuid.UUI
 }
 
 var errRefreshNotApplied = errors.New("remotesessions: refreshed tokens matched no active session")
+
+// errScheduledGrantIneligible marks a scheduled refresh whose grant lost its
+// authority, such as by passing a local lifetime deadline, before its POST.
+var errScheduledGrantIneligible = errors.New("remotesessions: scheduled grant no longer eligible before refresh")
 
 // errRefreshLeaseLost marks a holder whose lease expired before its POST.
 var errRefreshLeaseLost = errors.New("remotesessions: refresh lease lost")
@@ -1113,15 +1123,17 @@ func (s *RefreshService) refresh(
 		return zero, nil, nil, ErrNoValidToken
 	}
 
+	var sendBy time.Time
 	if attribution.scheduledEligibility != nil {
-		resources, err := attribution.scheduledEligibility(ctx, sess)
+		eligibility, err := attribution.scheduledEligibility(ctx, sess)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return RefreshResult{Outcome: remotesessionmetrics.RefreshOutcomeSessionInactive}, nil, nil, nil //nolint:exhaustruct_v5 // no grant was presented
 		}
 		if err != nil {
 			return zero, nil, nil, fmt.Errorf("recheck scheduled outbound session refresh eligibility: %w", err)
 		}
-		callerResource = clientUpstreamResource(resources)
+		callerResource = clientUpstreamResource(eligibility.Resources)
+		sendBy = eligibility.SendBy
 	}
 
 	// The persisted binding wins over the caller-derived fallback: the token
@@ -1190,7 +1202,24 @@ func (s *RefreshService) refresh(
 		}
 	}
 
-	updated, tok, refreshErr := s.refreshSessionTokens(ctx, q, client, sess, resource, postDeadline)
+	// Loading the client and renewing the lease can block past a local
+	// lifetime deadline or a revocation. Recheck the exact grant before
+	// credentials are prepared and sent.
+	if attribution.scheduledEligibility != nil {
+		eligibility, err := attribution.scheduledEligibility(ctx, sess)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return RefreshResult{Outcome: remotesessionmetrics.RefreshOutcomeSessionInactive}, &client, nil, nil //nolint:exhaustruct_v5 // no grant was presented
+		}
+		if err != nil {
+			return zero, &client, nil, fmt.Errorf("recheck scheduled remote session refresh eligibility before sending: %w", err)
+		}
+		sendBy = eligibility.SendBy
+	}
+
+	updated, tok, refreshErr := s.refreshSessionTokens(ctx, q, client, sess, resource, postDeadline, sendBy)
+	if errors.Is(refreshErr, errScheduledGrantIneligible) {
+		return RefreshResult{Outcome: remotesessionmetrics.RefreshOutcomeSessionInactive}, &client, nil, nil //nolint:exhaustruct_v5 // no grant was presented
+	}
 	if refreshErr == nil {
 		accessToken := tok.AccessToken
 		// The issuer authenticated the client, so an earlier rejection was not

@@ -8812,6 +8812,616 @@
     }
   },
   {
+    "client_id": "https://cursor.com/oauth/mcp-client.json",
+    "match_reason": "admitted_catalog_exact",
+    "matched": true,
+    "preset": {
+      "url": "https://cursor.com/oauth/mcp-client.json",
+      "vendor_key": "cursor",
+      "display_name": "Cursor",
+      "enabled": true,
+      "pattern": false
+    },
+    "shadow": {
+      "Outcome": "admitted",
+      "Admit": "admitted_catalog_exact",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "admitted",
+        "Admit": "admitted_catalog_exact",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "admitted",
+        "Admit": "admitted_catalog_exact",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "https://cursor.com/oauth/mcp-client.json/",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "https://cursor.com/oauth/mcp-client.json?x=1",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "https://cursor.com/oauth/mcp-client.json#frag",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "HTTPS://CURSOR.COM/OAUTH/MCP-CLIENT.JSON",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "http://cursor.com/oauth/mcp-client.json",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "https://www.cursor.com/oauth/mcp-client.json",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "https://cursor.com/oauth/mcp-client.jsonx",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "https://cursor.com/oauth/mcp-client.jso",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "https://cursor.com//oauth/mcp-client.json",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "https://cursor.com:443/oauth/mcp-client.json",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "HTTPS://CURSOR.COM/oauth/mcp-client.json",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "https://cursor.com/OAUTH/MCP-CLIENT.JSON",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "https://grok.com/oauth/mcp-client.json",
+    "match_reason": "admitted_catalog_exact",
+    "matched": true,
+    "preset": {
+      "url": "https://grok.com/oauth/mcp-client.json",
+      "vendor_key": "xai",
+      "display_name": "Grok",
+      "enabled": true,
+      "pattern": false
+    },
+    "shadow": {
+      "Outcome": "admitted",
+      "Admit": "admitted_catalog_exact",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "admitted",
+        "Admit": "admitted_catalog_exact",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "admitted",
+        "Admit": "admitted_catalog_exact",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "https://grok.com/oauth/mcp-client.json/",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "https://grok.com/oauth/mcp-client.json?x=1",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "https://grok.com/oauth/mcp-client.json#frag",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "HTTPS://GROK.COM/OAUTH/MCP-CLIENT.JSON",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "http://grok.com/oauth/mcp-client.json",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "https://www.grok.com/oauth/mcp-client.json",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "https://grok.com/oauth/mcp-client.jsonx",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "https://grok.com/oauth/mcp-client.jso",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "https://grok.com//oauth/mcp-client.json",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "https://grok.com:443/oauth/mcp-client.json",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "HTTPS://GROK.COM/oauth/mcp-client.json",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "https://grok.com/OAUTH/MCP-CLIENT.JSON",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
     "client_id": "https://pi.dev/oauth/client.json",
     "match_reason": "admitted_catalog_exact",
     "matched": true,

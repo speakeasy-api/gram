@@ -91,7 +91,7 @@ func expectFirstPartyAutoClose(t *testing.T, fx consentActionFixture) {
 	require.Equal(t, http.StatusOK, code, html)
 	require.Contains(t, html, "1 of 1 connected")
 	require.Contains(t, html, "data-auto-close", "a fully connected first-party page closes itself")
-	require.Contains(t, html, "Connection complete. This tab will close automatically.")
+	require.Contains(t, html, "Connection complete. You can close this tab.")
 	require.NotContains(t, html, consentIdentityCopy)
 	require.NotContains(t, html, "> Reconnect </button>")
 }
@@ -168,15 +168,15 @@ func requireUnavailablePage(t *testing.T, page string) {
 	require.NotContains(t, page, "Connection complete")
 }
 
-// pressRefresh is a person's own Refresh on the connect page; it returns the redirect.
-func pressRefresh(t *testing.T, fx consentActionFixture, clientID uuid.UUID) (string, error) {
+// pressRefresh is a person's own Refresh on the connect page; it returns the redirect and its status.
+func pressRefresh(t *testing.T, fx consentActionFixture, clientID uuid.UUID) (string, int, error) {
 	t.Helper()
 	form := url.Values{"state": {fx.stateID}, "csrf_token": {"csrf-token"}, "action": {"refresh"}, "client_id": {clientID.String()}, "server": {fx.server}}
 	req := httptest.NewRequest(http.MethodPost, "/mcp/"+fx.endpoint.Slug+"/connect/remote-session", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
 	err := fx.ti.service.ServeConsentAction(w, req, fx.endpoint)
-	return w.Header().Get("Location"), err
+	return w.Header().Get("Location"), w.Code, err
 }
 
 func visitConsent(t *testing.T, fx consentActionFixture, target string) string {
@@ -210,7 +210,7 @@ func TestServeConsent_RecordedOutageTellsTheTruthThenReconnectClears(t *testing.
 	t.Parallel()
 	ctx, fx, clientID := outageConsentFixture(t, "outage-fp")
 	refreshableConnection(t, ctx, fx, clientID, time.Now().Add(-time.Minute), serviceUnavailable)
-	_, err := pressRefresh(t, fx, clientID)
+	_, _, err := pressRefresh(t, fx, clientID)
 	require.NoError(t, err)
 	markVerified(t, ctx, fx, clientID)
 
@@ -322,8 +322,11 @@ func TestServeConsent_RefusedRefreshAsksToReconnect(t *testing.T) {
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = w.Write([]byte(`{"error":"invalid_grant"}`))
 	})
-	_, err := pressRefresh(t, fx, clientID)
-	require.Error(t, err)
+	location, status, err := pressRefresh(t, fx, clientID)
+	require.NoError(t, err, "a dead grant is a reconnect prompt, not an error page")
+	require.Equal(t, http.StatusSeeOther, status)
+	require.Contains(t, location, "&consent=required&refresh_reconnect="+clientID.String())
+	require.Contains(t, strings.ReplaceAll(visitConsent(t, fx, location), "&#39;", "'"), "Your saved sign-in can't be used anymore. Reconnect this service to fix it.")
 
 	list := fx
 	list.server = ""
@@ -334,6 +337,65 @@ func TestServeConsent_RefusedRefreshAsksToReconnect(t *testing.T) {
 		require.NotContains(t, page, "Unavailable · try again shortly")
 		require.NotContains(t, page, "data-auto-close")
 	}
+}
+
+// A refused refresh before the access token expires keeps the connection and says it works until then.
+func TestServeConsent_RefusedRefreshKeepsLiveAccessToken(t *testing.T) {
+	t.Parallel()
+	ctx, fx, clientID := outageConsentFixture(t, "refused-live")
+	refreshableConnection(t, ctx, fx, clientID, time.Now().Add(time.Hour), func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"invalid_grant"}`))
+	})
+	repo := remotesessions_repo.New(fx.ti.conn)
+	before, err := repo.GetActiveRemoteSession(ctx, remotesessions_repo.GetActiveRemoteSessionParams{SubjectUrn: fx.subject, RemoteSessionClientID: clientID})
+	require.NoError(t, err)
+
+	location, _, err := pressRefresh(t, fx, clientID)
+	require.NoError(t, err)
+	require.Contains(t, location, "&consent=required&refresh_reconnect="+clientID.String())
+
+	after, err := repo.GetActiveRemoteSession(ctx, remotesessions_repo.GetActiveRemoteSessionParams{SubjectUrn: fx.subject, RemoteSessionClientID: clientID})
+	require.NoError(t, err)
+	require.Equal(t, before.ID, after.ID)
+	require.Equal(t, before.AccessTokenEncrypted, after.AccessTokenEncrypted)
+	require.False(t, after.RefreshTokenEncrypted.Valid)
+
+	page := strings.ReplaceAll(visitConsent(t, fx, location), "&#39;", "'")
+	require.Contains(t, page, "Your saved sign-in can't be renewed. It keeps working until it expires. Then reconnect this service.")
+	require.NotContains(t, page, "Disconnect this service")
+	require.NotContains(t, page, "> Reconnect </button>")
+}
+
+// A refused refresh on a live token whose saved verdict already asks to reconnect points at that button.
+func TestServeConsent_RefusedRefreshOnInactiveVerdictAsksToReconnect(t *testing.T) {
+	t.Parallel()
+	ctx, fx, clientID := outageConsentFixture(t, "refused-inactive")
+	refreshableConnection(t, ctx, fx, clientID, time.Now().Add(time.Hour), func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"invalid_grant"}`))
+	})
+	repo := remotesessions_repo.New(fx.ti.conn)
+	session, err := repo.GetActiveRemoteSession(ctx, remotesessions_repo.GetActiveRemoteSessionParams{SubjectUrn: fx.subject, RemoteSessionClientID: clientID})
+	require.NoError(t, err)
+	rows, err := repo.SetRemoteSessionValidation(ctx, remotesessions_repo.SetRemoteSessionValidationParams{
+		LastValidatedAt:  pgtype.Timestamptz{Time: time.Now().Add(time.Second), Valid: true, InfinityModifier: pgtype.Finite},
+		ValidationStatus: string(remotesessions.ValidationOutcomeInactive), ValidationReason: conv.ToPGText("Inactive at the server"),
+		ID: session.ID, SubjectUrn: fx.subject, RemoteSessionClientID: clientID, ExpectedUpdatedAt: session.UpdatedAt, ProjectID: fx.projectID, OrganizationID: fx.orgID,
+	})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, rows)
+
+	location, _, err := pressRefresh(t, fx, clientID)
+	require.NoError(t, err)
+	require.Contains(t, location, "&consent=required&refresh_reconnect="+clientID.String())
+
+	page := strings.ReplaceAll(visitConsent(t, fx, location), "&#39;", "'")
+	require.Contains(t, page, "> Reconnect </button>")
+	require.Contains(t, page, "Reconnect this service to fix it.")
+	require.NotContains(t, page, "It keeps working until it expires.")
 }
 
 // A person's own Refresh gets the plain message; a later success clears the record,
@@ -352,7 +414,7 @@ func TestServeConsentAction_ManualRefreshDuringOutageThenSuccessClears(t *testin
 		_, _ = w.Write([]byte(`{"access_token":"fresh-access","refresh_token":"fresh-refresh","token_type":"Bearer","expires_in":3600}`))
 	})
 
-	redirect, err := pressRefresh(t, fx, clientID)
+	redirect, _, err := pressRefresh(t, fx, clientID)
 	require.NoError(t, err)
 	during := visitConsent(t, fx, redirect)
 	requireUnavailablePage(t, during)
@@ -360,7 +422,7 @@ func TestServeConsentAction_ManualRefreshDuringOutageThenSuccessClears(t *testin
 	require.NotContains(t, during, "Couldn&#39;t connect")
 
 	down.Store(false)
-	_, err = pressRefresh(t, fx, clientID)
+	_, _, err = pressRefresh(t, fx, clientID)
 	require.NoError(t, err)
 	recovered := visitConsent(t, fx, redirect)
 	require.NotContains(t, recovered, "Unavailable · try again shortly")
@@ -376,7 +438,7 @@ func TestServeConsentAction_RefreshNoticeKeepsTheTabOpen(t *testing.T) {
 	ctx, fx, clientID := outageConsentFixture(t, "outage-notice")
 	refreshableConnection(t, ctx, fx, clientID, time.Now().Add(time.Hour), serviceUnavailable)
 
-	redirect, err := pressRefresh(t, fx, clientID)
+	redirect, _, err := pressRefresh(t, fx, clientID)
 	require.NoError(t, err)
 	page := visitConsent(t, fx, redirect)
 	require.Contains(t, page, "Your last refresh didn&#39;t finish")

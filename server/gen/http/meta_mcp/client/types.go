@@ -151,6 +151,12 @@ type ListMetaMcpServersResponseBody struct {
 	MetaMcpServers []*MetaMcpServerResponseBody `form:"meta_mcp_servers,omitempty" json:"meta_mcp_servers,omitempty" xml:"meta_mcp_servers,omitempty"`
 }
 
+// ListMetaMcpServersForOrgResponseBody is the type of the "metaMcp" service
+// "listMetaMcpServersForOrg" endpoint HTTP response body.
+type ListMetaMcpServersForOrgResponseBody struct {
+	MetaMcpServers []*MetaMcpServerNameResponseBody `form:"meta_mcp_servers,omitempty" json:"meta_mcp_servers,omitempty" xml:"meta_mcp_servers,omitempty"`
+}
+
 // UpdateMetaMcpServerResponseBody is the type of the "metaMcp" service
 // "updateMetaMcpServer" endpoint HTTP response body.
 type UpdateMetaMcpServerResponseBody struct {
@@ -766,6 +772,196 @@ type ListMetaMcpServersUnexpectedResponseBody struct {
 // service "listMetaMcpServers" endpoint HTTP response body for the
 // "gateway_error" error.
 type ListMetaMcpServersGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListMetaMcpServersForOrgUnauthorizedResponseBody is the type of the
+// "metaMcp" service "listMetaMcpServersForOrg" endpoint HTTP response body for
+// the "unauthorized" error.
+type ListMetaMcpServersForOrgUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListMetaMcpServersForOrgForbiddenResponseBody is the type of the "metaMcp"
+// service "listMetaMcpServersForOrg" endpoint HTTP response body for the
+// "forbidden" error.
+type ListMetaMcpServersForOrgForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListMetaMcpServersForOrgBadRequestResponseBody is the type of the "metaMcp"
+// service "listMetaMcpServersForOrg" endpoint HTTP response body for the
+// "bad_request" error.
+type ListMetaMcpServersForOrgBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListMetaMcpServersForOrgNotFoundResponseBody is the type of the "metaMcp"
+// service "listMetaMcpServersForOrg" endpoint HTTP response body for the
+// "not_found" error.
+type ListMetaMcpServersForOrgNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListMetaMcpServersForOrgConflictResponseBody is the type of the "metaMcp"
+// service "listMetaMcpServersForOrg" endpoint HTTP response body for the
+// "conflict" error.
+type ListMetaMcpServersForOrgConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListMetaMcpServersForOrgUnsupportedMediaResponseBody is the type of the
+// "metaMcp" service "listMetaMcpServersForOrg" endpoint HTTP response body for
+// the "unsupported_media" error.
+type ListMetaMcpServersForOrgUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListMetaMcpServersForOrgInvalidResponseBody is the type of the "metaMcp"
+// service "listMetaMcpServersForOrg" endpoint HTTP response body for the
+// "invalid" error.
+type ListMetaMcpServersForOrgInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListMetaMcpServersForOrgInvariantViolationResponseBody is the type of the
+// "metaMcp" service "listMetaMcpServersForOrg" endpoint HTTP response body for
+// the "invariant_violation" error.
+type ListMetaMcpServersForOrgInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListMetaMcpServersForOrgUnexpectedResponseBody is the type of the "metaMcp"
+// service "listMetaMcpServersForOrg" endpoint HTTP response body for the
+// "unexpected" error.
+type ListMetaMcpServersForOrgUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListMetaMcpServersForOrgGatewayErrorResponseBody is the type of the
+// "metaMcp" service "listMetaMcpServersForOrg" endpoint HTTP response body for
+// the "gateway_error" error.
+type ListMetaMcpServersForOrgGatewayErrorResponseBody struct {
 	// Name is the name of this class of errors.
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
 	// ID is a unique identifier for this particular occurrence of the problem.
@@ -1935,6 +2131,17 @@ type MetaMcpServerResponseBody struct {
 	MemberCount *int `form:"member_count,omitempty" json:"member_count,omitempty" xml:"member_count,omitempty"`
 }
 
+// MetaMcpServerNameResponseBody is used to define fields on response body
+// types.
+type MetaMcpServerNameResponseBody struct {
+	// The ID of the gateway
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// The project this gateway belongs to
+	ProjectID *string `form:"project_id,omitempty" json:"project_id,omitempty" xml:"project_id,omitempty"`
+	// The display name of the gateway
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+}
+
 // MetaMcpMemberResponseBody is used to define fields on response body types.
 type MetaMcpMemberResponseBody struct {
 	// The ID of the membership
@@ -2507,6 +2714,172 @@ func NewListMetaMcpServersUnexpected(body *ListMetaMcpServersUnexpectedResponseB
 // NewListMetaMcpServersGatewayError builds a metaMcp service
 // listMetaMcpServers endpoint gateway_error error.
 func NewListMetaMcpServersGatewayError(body *ListMetaMcpServersGatewayErrorResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListMetaMcpServersForOrgResultOK builds a "metaMcp" service
+// "listMetaMcpServersForOrg" endpoint result from a HTTP "OK" response.
+func NewListMetaMcpServersForOrgResultOK(body *ListMetaMcpServersForOrgResponseBody) *metamcp.ListMetaMcpServersForOrgResult {
+	v := &metamcp.ListMetaMcpServersForOrgResult{}
+	v.MetaMcpServers = make([]*types.MetaMcpServerName, len(body.MetaMcpServers))
+	for i, val := range body.MetaMcpServers {
+		if val == nil {
+			v.MetaMcpServers[i] = nil
+			continue
+		}
+		v.MetaMcpServers[i] = unmarshalMetaMcpServerNameResponseBodyToTypesMetaMcpServerName(val)
+	}
+
+	return v
+}
+
+// NewListMetaMcpServersForOrgUnauthorized builds a metaMcp service
+// listMetaMcpServersForOrg endpoint unauthorized error.
+func NewListMetaMcpServersForOrgUnauthorized(body *ListMetaMcpServersForOrgUnauthorizedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListMetaMcpServersForOrgForbidden builds a metaMcp service
+// listMetaMcpServersForOrg endpoint forbidden error.
+func NewListMetaMcpServersForOrgForbidden(body *ListMetaMcpServersForOrgForbiddenResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListMetaMcpServersForOrgBadRequest builds a metaMcp service
+// listMetaMcpServersForOrg endpoint bad_request error.
+func NewListMetaMcpServersForOrgBadRequest(body *ListMetaMcpServersForOrgBadRequestResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListMetaMcpServersForOrgNotFound builds a metaMcp service
+// listMetaMcpServersForOrg endpoint not_found error.
+func NewListMetaMcpServersForOrgNotFound(body *ListMetaMcpServersForOrgNotFoundResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListMetaMcpServersForOrgConflict builds a metaMcp service
+// listMetaMcpServersForOrg endpoint conflict error.
+func NewListMetaMcpServersForOrgConflict(body *ListMetaMcpServersForOrgConflictResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListMetaMcpServersForOrgUnsupportedMedia builds a metaMcp service
+// listMetaMcpServersForOrg endpoint unsupported_media error.
+func NewListMetaMcpServersForOrgUnsupportedMedia(body *ListMetaMcpServersForOrgUnsupportedMediaResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListMetaMcpServersForOrgInvalid builds a metaMcp service
+// listMetaMcpServersForOrg endpoint invalid error.
+func NewListMetaMcpServersForOrgInvalid(body *ListMetaMcpServersForOrgInvalidResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListMetaMcpServersForOrgInvariantViolation builds a metaMcp service
+// listMetaMcpServersForOrg endpoint invariant_violation error.
+func NewListMetaMcpServersForOrgInvariantViolation(body *ListMetaMcpServersForOrgInvariantViolationResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListMetaMcpServersForOrgUnexpected builds a metaMcp service
+// listMetaMcpServersForOrg endpoint unexpected error.
+func NewListMetaMcpServersForOrgUnexpected(body *ListMetaMcpServersForOrgUnexpectedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListMetaMcpServersForOrgGatewayError builds a metaMcp service
+// listMetaMcpServersForOrg endpoint gateway_error error.
+func NewListMetaMcpServersForOrgGatewayError(body *ListMetaMcpServersForOrgGatewayErrorResponseBody) *goa.ServiceError {
 	v := &goa.ServiceError{
 		Name:      *body.Name,
 		ID:        *body.ID,
@@ -3627,6 +4000,22 @@ func ValidateListMetaMcpServersResponseBody(body *ListMetaMcpServersResponseBody
 	return
 }
 
+// ValidateListMetaMcpServersForOrgResponseBody runs the validations defined on
+// ListMetaMcpServersForOrgResponseBody
+func ValidateListMetaMcpServersForOrgResponseBody(body *ListMetaMcpServersForOrgResponseBody) (err error) {
+	if body.MetaMcpServers == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("meta_mcp_servers", "body"))
+	}
+	for _, e := range body.MetaMcpServers {
+		if e != nil {
+			if err2 := ValidateMetaMcpServerNameResponseBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	return
+}
+
 // ValidateUpdateMetaMcpServerResponseBody runs the validations defined on
 // UpdateMetaMcpServerResponseBody
 func ValidateUpdateMetaMcpServerResponseBody(body *UpdateMetaMcpServerResponseBody) (err error) {
@@ -4447,6 +4836,248 @@ func ValidateListMetaMcpServersUnexpectedResponseBody(body *ListMetaMcpServersUn
 // ValidateListMetaMcpServersGatewayErrorResponseBody runs the validations
 // defined on listMetaMcpServers_gateway_error_response_body
 func ValidateListMetaMcpServersGatewayErrorResponseBody(body *ListMetaMcpServersGatewayErrorResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListMetaMcpServersForOrgUnauthorizedResponseBody runs the
+// validations defined on listMetaMcpServersForOrg_unauthorized_response_body
+func ValidateListMetaMcpServersForOrgUnauthorizedResponseBody(body *ListMetaMcpServersForOrgUnauthorizedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListMetaMcpServersForOrgForbiddenResponseBody runs the validations
+// defined on listMetaMcpServersForOrg_forbidden_response_body
+func ValidateListMetaMcpServersForOrgForbiddenResponseBody(body *ListMetaMcpServersForOrgForbiddenResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListMetaMcpServersForOrgBadRequestResponseBody runs the validations
+// defined on listMetaMcpServersForOrg_bad_request_response_body
+func ValidateListMetaMcpServersForOrgBadRequestResponseBody(body *ListMetaMcpServersForOrgBadRequestResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListMetaMcpServersForOrgNotFoundResponseBody runs the validations
+// defined on listMetaMcpServersForOrg_not_found_response_body
+func ValidateListMetaMcpServersForOrgNotFoundResponseBody(body *ListMetaMcpServersForOrgNotFoundResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListMetaMcpServersForOrgConflictResponseBody runs the validations
+// defined on listMetaMcpServersForOrg_conflict_response_body
+func ValidateListMetaMcpServersForOrgConflictResponseBody(body *ListMetaMcpServersForOrgConflictResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListMetaMcpServersForOrgUnsupportedMediaResponseBody runs the
+// validations defined on
+// listMetaMcpServersForOrg_unsupported_media_response_body
+func ValidateListMetaMcpServersForOrgUnsupportedMediaResponseBody(body *ListMetaMcpServersForOrgUnsupportedMediaResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListMetaMcpServersForOrgInvalidResponseBody runs the validations
+// defined on listMetaMcpServersForOrg_invalid_response_body
+func ValidateListMetaMcpServersForOrgInvalidResponseBody(body *ListMetaMcpServersForOrgInvalidResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListMetaMcpServersForOrgInvariantViolationResponseBody runs the
+// validations defined on
+// listMetaMcpServersForOrg_invariant_violation_response_body
+func ValidateListMetaMcpServersForOrgInvariantViolationResponseBody(body *ListMetaMcpServersForOrgInvariantViolationResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListMetaMcpServersForOrgUnexpectedResponseBody runs the validations
+// defined on listMetaMcpServersForOrg_unexpected_response_body
+func ValidateListMetaMcpServersForOrgUnexpectedResponseBody(body *ListMetaMcpServersForOrgUnexpectedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListMetaMcpServersForOrgGatewayErrorResponseBody runs the
+// validations defined on listMetaMcpServersForOrg_gateway_error_response_body
+func ValidateListMetaMcpServersForOrgGatewayErrorResponseBody(body *ListMetaMcpServersForOrgGatewayErrorResponseBody) (err error) {
 	if body.Name == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
 	}
@@ -5967,6 +6598,27 @@ func ValidateMetaMcpServerResponseBody(body *MetaMcpServerResponseBody) (err err
 	}
 	if body.UpdatedAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.updated_at", *body.UpdatedAt, goa.FormatDateTime))
+	}
+	return
+}
+
+// ValidateMetaMcpServerNameResponseBody runs the validations defined on
+// MetaMcpServerNameResponseBody
+func ValidateMetaMcpServerNameResponseBody(body *MetaMcpServerNameResponseBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.ProjectID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("project_id", "body"))
+	}
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", *body.ID, goa.FormatUUID))
+	}
+	if body.ProjectID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.project_id", *body.ProjectID, goa.FormatUUID))
 	}
 	return
 }

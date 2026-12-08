@@ -13,19 +13,33 @@ export const WIDGET_CLASS = "min-h-0 overflow-hidden";
 export const WIDGET_HEADER_CLASS = "py-3";
 export const WIDGET_BODY_CLASS = "min-h-0 flex-1 overflow-y-auto";
 
-/** One row that sends its question to the terminal beside every widget. */
+const ACTION_ROW_CLASS =
+  "group hover:bg-muted/50 flex w-full items-start gap-3 px-6 py-3 text-left";
+
+/**
+ * One row that sends its question to the terminal beside every widget, or,
+ * given an href, opens that page with no hover hint.
+ */
 export function ActionRow({
   children,
-  prompt,
-}: {
-  children: ReactNode;
-  prompt: string;
-}): JSX.Element {
+  ...target
+}: { children: ReactNode } & (
+  | { prompt: string }
+  | { href: string }
+)): JSX.Element {
   const sendPrompt = useAskTerminal();
+  if ("href" in target) {
+    return (
+      <Link to={target.href} className={cn(ACTION_ROW_CLASS, "no-underline")}>
+        {children}
+      </Link>
+    );
+  }
+  const { prompt } = target;
   return (
     <button
       type="button"
-      className="group hover:bg-muted/50 flex w-full items-start gap-3 px-6 py-3 text-left"
+      className={ACTION_ROW_CLASS}
       onClick={() => sendPrompt(prompt)}
     >
       {children}

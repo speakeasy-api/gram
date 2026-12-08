@@ -690,6 +690,12 @@ type CreateGlobalClientResponseBody struct {
 	// legacy callback URL. The authorize leg then sends that URL and a JSON state
 	// instead of the current callback. Cleared when the client is rotated.
 	LegacyCallbackURL bool `form:"legacy_callback_url" json:"legacy_callback_url" xml:"legacy_callback_url"`
+	// Seconds without use after which a remote session obtained through this
+	// client ends. Absent when there is no inactivity limit.
+	SessionInactivityTimeoutSeconds *int `form:"session_inactivity_timeout_seconds,omitempty" json:"session_inactivity_timeout_seconds,omitempty" xml:"session_inactivity_timeout_seconds,omitempty"`
+	// Seconds after authorization at which a remote session obtained through this
+	// client ends. Absent when there is no maximum.
+	SessionMaximumDurationSeconds *int `form:"session_maximum_duration_seconds,omitempty" json:"session_maximum_duration_seconds,omitempty" xml:"session_maximum_duration_seconds,omitempty"`
 	// Who the access credential belongs to. subject means each caller connects
 	// their own account at the Authorization Server; self means the client holds
 	// one credential for itself, obtained with the client_credentials grant, that
@@ -779,6 +785,12 @@ type GetGlobalClientResponseBody struct {
 	// legacy callback URL. The authorize leg then sends that URL and a JSON state
 	// instead of the current callback. Cleared when the client is rotated.
 	LegacyCallbackURL bool `form:"legacy_callback_url" json:"legacy_callback_url" xml:"legacy_callback_url"`
+	// Seconds without use after which a remote session obtained through this
+	// client ends. Absent when there is no inactivity limit.
+	SessionInactivityTimeoutSeconds *int `form:"session_inactivity_timeout_seconds,omitempty" json:"session_inactivity_timeout_seconds,omitempty" xml:"session_inactivity_timeout_seconds,omitempty"`
+	// Seconds after authorization at which a remote session obtained through this
+	// client ends. Absent when there is no maximum.
+	SessionMaximumDurationSeconds *int `form:"session_maximum_duration_seconds,omitempty" json:"session_maximum_duration_seconds,omitempty" xml:"session_maximum_duration_seconds,omitempty"`
 	// Who the access credential belongs to. subject means each caller connects
 	// their own account at the Authorization Server; self means the client holds
 	// one credential for itself, obtained with the client_credentials grant, that
@@ -860,6 +872,12 @@ type UpdateGlobalClientResponseBody struct {
 	// legacy callback URL. The authorize leg then sends that URL and a JSON state
 	// instead of the current callback. Cleared when the client is rotated.
 	LegacyCallbackURL bool `form:"legacy_callback_url" json:"legacy_callback_url" xml:"legacy_callback_url"`
+	// Seconds without use after which a remote session obtained through this
+	// client ends. Absent when there is no inactivity limit.
+	SessionInactivityTimeoutSeconds *int `form:"session_inactivity_timeout_seconds,omitempty" json:"session_inactivity_timeout_seconds,omitempty" xml:"session_inactivity_timeout_seconds,omitempty"`
+	// Seconds after authorization at which a remote session obtained through this
+	// client ends. Absent when there is no maximum.
+	SessionMaximumDurationSeconds *int `form:"session_maximum_duration_seconds,omitempty" json:"session_maximum_duration_seconds,omitempty" xml:"session_maximum_duration_seconds,omitempty"`
 	// Who the access credential belongs to. subject means each caller connects
 	// their own account at the Authorization Server; self means the client holds
 	// one credential for itself, obtained with the client_credentials grant, that
@@ -4239,6 +4257,12 @@ type RemoteSessionClientResponseBody struct {
 	// legacy callback URL. The authorize leg then sends that URL and a JSON state
 	// instead of the current callback. Cleared when the client is rotated.
 	LegacyCallbackURL bool `form:"legacy_callback_url" json:"legacy_callback_url" xml:"legacy_callback_url"`
+	// Seconds without use after which a remote session obtained through this
+	// client ends. Absent when there is no inactivity limit.
+	SessionInactivityTimeoutSeconds *int `form:"session_inactivity_timeout_seconds,omitempty" json:"session_inactivity_timeout_seconds,omitempty" xml:"session_inactivity_timeout_seconds,omitempty"`
+	// Seconds after authorization at which a remote session obtained through this
+	// client ends. Absent when there is no maximum.
+	SessionMaximumDurationSeconds *int `form:"session_maximum_duration_seconds,omitempty" json:"session_maximum_duration_seconds,omitempty" xml:"session_maximum_duration_seconds,omitempty"`
 	// Who the access credential belongs to. subject means each caller connects
 	// their own account at the Authorization Server; self means the client holds
 	// one credential for itself, obtained with the client_credentials grant, that
@@ -4697,6 +4721,8 @@ func NewCreateGlobalClientResponseBody(res *types.RemoteSessionClient) *CreateGl
 		Audience:                        res.Audience,
 		ForwardClientName:               res.ForwardClientName,
 		LegacyCallbackURL:               res.LegacyCallbackURL,
+		SessionInactivityTimeoutSeconds: res.SessionInactivityTimeoutSeconds,
+		SessionMaximumDurationSeconds:   res.SessionMaximumDurationSeconds,
 		CredentialOwner:                 res.CredentialOwner,
 		CallbackURL:                     res.CallbackURL,
 		FederatedCallbackURL:            res.FederatedCallbackURL,
@@ -4769,6 +4795,8 @@ func NewGetGlobalClientResponseBody(res *types.RemoteSessionClient) *GetGlobalCl
 		Audience:                        res.Audience,
 		ForwardClientName:               res.ForwardClientName,
 		LegacyCallbackURL:               res.LegacyCallbackURL,
+		SessionInactivityTimeoutSeconds: res.SessionInactivityTimeoutSeconds,
+		SessionMaximumDurationSeconds:   res.SessionMaximumDurationSeconds,
 		CredentialOwner:                 res.CredentialOwner,
 		CallbackURL:                     res.CallbackURL,
 		FederatedCallbackURL:            res.FederatedCallbackURL,
@@ -4820,6 +4848,8 @@ func NewUpdateGlobalClientResponseBody(res *types.RemoteSessionClient) *UpdateGl
 		Audience:                        res.Audience,
 		ForwardClientName:               res.ForwardClientName,
 		LegacyCallbackURL:               res.LegacyCallbackURL,
+		SessionInactivityTimeoutSeconds: res.SessionInactivityTimeoutSeconds,
+		SessionMaximumDurationSeconds:   res.SessionMaximumDurationSeconds,
 		CredentialOwner:                 res.CredentialOwner,
 		CallbackURL:                     res.CallbackURL,
 		FederatedCallbackURL:            res.FederatedCallbackURL,

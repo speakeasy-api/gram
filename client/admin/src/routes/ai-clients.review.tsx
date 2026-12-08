@@ -7,5 +7,5 @@ import { candidatesSearch } from "@/pages/ai-clients/candidatesSearch";
 export const Route = createFileRoute("/ai-clients/review")({
   component: Outlet,
   validateSearch: candidatesSearch,
-  staticData: { crumb: "Review queue" },
+  staticData: { crumb: "Client review queue" },
 });

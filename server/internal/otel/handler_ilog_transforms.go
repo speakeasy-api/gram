@@ -13,6 +13,7 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/speakeasy-api/gram/server/internal/aivendors"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/database"
@@ -35,6 +36,7 @@ func NewLogTransformHandler(
 	logPublisher gcp.Publisher[*otelv1.LogRecord],
 	replicaDB database.DBTX,
 	cacheImpl cache.Cache,
+	catalog *aivendors.Store,
 ) *LogTransformHandler {
 	logger = logger.With(attr.SlogComponent("log-transform-handler"))
 
@@ -45,7 +47,7 @@ func NewLogTransformHandler(
 		enrich.NewLogTokens(),
 		enrich.NewLogDirectory(logger, replicaDB, cacheImpl),
 	}
-	enrichers = append(enrichers, enrich.LogAgentAttributes()...)
+	enrichers = append(enrichers, enrich.LogAgentAttributes(catalog)...)
 
 	return &LogTransformHandler{
 		logger:       logger,

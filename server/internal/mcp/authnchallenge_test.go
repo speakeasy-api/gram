@@ -23,6 +23,7 @@ import (
 
 	mockidp "github.com/speakeasy-api/gram/dev-idp/pkg/testidp"
 	"github.com/speakeasy-api/gram/server/internal/auth/identity"
+	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
@@ -383,7 +384,9 @@ func TestHandleConsentGet_RendersCSRFToken(t *testing.T) {
 
 	ctx, ti := newTestMCPServiceWithIdentityResolver(t, &mockIdentityResolver{})
 	toolset, _, client := seedPrivateToolsetWithIssuer(t, ctx, ti)
-	subject := urn.NewUserSubject("consent-user-" + uuid.NewString())
+	organizationID := requireProjectAuthContext(t, ctx).ActiveOrganizationID
+	subject := urn.NewUserSubject(seedConsentMember(t, ctx, ti, organizationID))
+	seedPrincipalGrant(t, ctx, ti, organizationID, urn.NewPrincipal(urn.PrincipalTypeUser, subject.ID), authz.ScopeMCPConnect, authz.WildcardResource)
 	stateID := uuid.NewString()
 	csrfToken := "csrf-" + uuid.NewString()
 

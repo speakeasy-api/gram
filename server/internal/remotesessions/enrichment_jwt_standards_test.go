@@ -3,7 +3,6 @@ package remotesessions_test
 import (
 	"testing"
 
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
@@ -13,7 +12,7 @@ func TestJWTAccessTokenRFC9068RequiredClaims(t *testing.T) {
 	t.Parallel()
 	issuer := newIDTokenIssuer(t)
 	enricher := newJWTAccessTokenEnricher(t, issuer)
-	target := remotesessions.JWTAccessTokenTarget{IssuerID: uuid.New(), IssuerURL: issuer.issuerURL, JWKSURI: issuer.jwksURI, ExternalClientID: "oauth-client"}
+	target := remotesessions.JWTAccessTokenTarget{IssuerID: issuer.id, IssuerURL: issuer.issuerURL, JWKSURI: issuer.jwksURI, ExternalClientID: "oauth-client"}
 	// A registered claim of the wrong shape fails claim decoding, so the token as a whole is unverifiable.
 	for _, tc := range []struct {
 		claim  string
@@ -56,7 +55,7 @@ func TestJWTAccessTokenClientBindingPolicy(t *testing.T) {
 	t.Parallel()
 	issuer := newIDTokenIssuer(t)
 	enricher := newJWTAccessTokenEnricher(t, issuer)
-	target := remotesessions.JWTAccessTokenTarget{IssuerID: uuid.New(), IssuerURL: issuer.issuerURL, JWKSURI: issuer.jwksURI, ExternalClientID: "oauth-client"}
+	target := remotesessions.JWTAccessTokenTarget{IssuerID: issuer.id, IssuerURL: issuer.issuerURL, JWKSURI: issuer.jwksURI, ExternalClientID: "oauth-client"}
 	claims := accessTokenClaims(issuer.issuerURL, "oauth-client")
 	claims["client_id"] = "other-client"
 	out := enricher.JWTAccessToken(t.Context(), target, mintAccessToken(t, issuer, new("at+jwt"), claims))
@@ -69,7 +68,7 @@ func TestJWTAccessTokenGenericCompatibilityDoesNotRequireProfileClaims(t *testin
 	issuer := newIDTokenIssuer(t)
 	enricher := newJWTAccessTokenEnricher(t, issuer)
 	const resource = "https://resource.example.com"
-	target := remotesessions.JWTAccessTokenTarget{IssuerID: uuid.New(), IssuerURL: issuer.issuerURL, JWKSURI: issuer.jwksURI, ExternalClientID: "oauth-client", Resource: resource}
+	target := remotesessions.JWTAccessTokenTarget{IssuerID: issuer.id, IssuerURL: issuer.issuerURL, JWKSURI: issuer.jwksURI, ExternalClientID: "oauth-client", Resource: resource}
 	claims := accessTokenClaims(issuer.issuerURL, resource)
 	delete(claims, "client_id")
 	delete(claims, "iat")
@@ -85,7 +84,7 @@ func TestJWTAccessTokenRequiresExactIssuer(t *testing.T) {
 	t.Parallel()
 	issuer := newIDTokenIssuer(t)
 	enricher := newJWTAccessTokenEnricher(t, issuer)
-	target := remotesessions.JWTAccessTokenTarget{IssuerID: uuid.New(), IssuerURL: issuer.issuerURL + "/", JWKSURI: issuer.jwksURI, ExternalClientID: "oauth-client"}
+	target := remotesessions.JWTAccessTokenTarget{IssuerID: issuer.id, IssuerURL: issuer.issuerURL + "/", JWKSURI: issuer.jwksURI, ExternalClientID: "oauth-client"}
 	claims := accessTokenClaims(issuer.issuerURL, "oauth-client")
 	claims["client_id"], claims["jti"] = "oauth-client", "example-token-id"
 	out := enricher.JWTAccessToken(t.Context(), target, mintAccessToken(t, issuer, new("at+jwt"), claims))
@@ -97,7 +96,7 @@ func TestJWTAccessTokenRFC6749ScopeSyntax(t *testing.T) {
 	t.Parallel()
 	issuer := newIDTokenIssuer(t)
 	enricher := newJWTAccessTokenEnricher(t, issuer)
-	target := remotesessions.JWTAccessTokenTarget{IssuerID: uuid.New(), IssuerURL: issuer.issuerURL, JWKSURI: issuer.jwksURI, ExternalClientID: "oauth-client"}
+	target := remotesessions.JWTAccessTokenTarget{IssuerID: issuer.id, IssuerURL: issuer.issuerURL, JWKSURI: issuer.jwksURI, ExternalClientID: "oauth-client"}
 	for _, scope := range []string{"", " read", "read ", "read  write", "read\twrite", "read\nwrite", "read\u00a0write", "réad", "read\"write", "read\\write", "read\x7fwrite"} {
 		t.Run(scope, func(t *testing.T) {
 			t.Parallel()

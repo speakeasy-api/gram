@@ -78,7 +78,7 @@ func (s *Service) HandleIDPCallback(w http.ResponseWriter, r *http.Request) (ret
 	}
 
 	if challengeState.FirstParty {
-		defer func() { retErr = s.firstPartyBrowserError(retErr) }()
+		defer func() { retErr = s.firstPartyBrowserError(retErr, challengeState.connectionPopup()) }()
 	}
 
 	if managedRestartAtConsent(challengeState) {
@@ -250,7 +250,11 @@ func (s *Service) HandleIDPCallback(w http.ResponseWriter, r *http.Request) (ret
 			return err
 		}
 		t.Refuse(ctx, what)
-		return s.finishFederatedFailure(w, r, endpoint, challengeState, mcpmetrics.OAuthFlowStageIDPCallback, code, cause, message, declined)
+		err := s.finishFederatedFailure(w, r, endpoint, challengeState, mcpmetrics.OAuthFlowStageIDPCallback, code, cause, message, declined)
+		if what == mcpconnectionattempts.CodeNotOrgMember && challengeState.FirstParty {
+			return oops.WithBrowserReason(err, oauthui.ReasonNoServerAccess)
+		}
+		return err
 	}
 	failFederationDependency := func(err error, message string) error {
 		code, cause := federatedFailure(err)
@@ -510,7 +514,7 @@ func (s *Service) HandleIDPCallback(w http.ResponseWriter, r *http.Request) (ret
 		bound.Subject = &subject
 		if _, err := s.consentSubjectMembers(ctx, endpoint, bound); err != nil {
 			t.Refuse(ctx, accessHappened(err))
-			return err
+			return accessRefusal(err, err)
 		}
 	}
 	if err := challengeState.WorkloadReconnect.authorize(gramUserID, impersonated, time.Now()); err != nil {

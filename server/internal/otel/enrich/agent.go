@@ -1,5 +1,7 @@
 package enrich
 
+import "github.com/speakeasy-api/gram/server/internal/aivendors"
+
 // The agent attribute enrichers write the canonical speakeasy.agent.*
 // attributes beside a producer's own, for logs and spans alike, so every
 // consumer reads one vocabulary. Design doc: "Populating agent_events,
@@ -13,10 +15,10 @@ const (
 )
 
 // LogAgentAttributes is every enricher that writes an agent attribute for a
-// log record, classification first.
-func LogAgentAttributes() []LogEnricher {
+// log record, classification first. Identity reads catalog's current snapshot.
+func LogAgentAttributes(catalog *aivendors.Store) []LogEnricher {
 	return []LogEnricher{
-		&logClassification{},
+		&logClassification{catalog: catalog},
 		&logIdentity{},
 		&logOperation{},
 		&logUsage{},
@@ -24,9 +26,9 @@ func LogAgentAttributes() []LogEnricher {
 }
 
 // SpanAgentAttributes is LogAgentAttributes for spans.
-func SpanAgentAttributes() []SpanEnricher {
+func SpanAgentAttributes(catalog *aivendors.Store) []SpanEnricher {
 	return []SpanEnricher{
-		&spanClassification{},
+		&spanClassification{catalog: catalog},
 		&spanIdentity{},
 		&spanOperation{},
 		&spanUsage{},

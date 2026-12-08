@@ -375,6 +375,7 @@ func TestLabelsKeepEveryValueTheWriterProduces(t *testing.T) {
 		mcpconnectionattempts.FamilyPerplexity, mcpconnectionattempts.FamilyScript, mcpconnectionattempts.FamilyBrowser,
 		mcpconnectionattempts.FamilyOther, mcpconnectionattempts.FamilyCopilot, mcpconnectionattempts.FamilyZed,
 		mcpconnectionattempts.FamilyKiro, mcpconnectionattempts.FamilyReplit, mcpconnectionattempts.FamilyNotion,
+		mcpconnectionattempts.FamilyGrok,
 	} {
 		require.Equal(t, family, mcpconnectionattempts.ClientFamilyLabel(family))
 	}

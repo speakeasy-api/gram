@@ -112,10 +112,10 @@ Query.
 [use-mutation]: https://tanstack.com/query/v5/docs/framework/react/reference/useMutation
 
 ```tsx
-import { useAdminRunIdleAPIKeyRevocationMutation } from "@gram/admin-client/react-query/adminRunIdleAPIKeyRevocation.js";
+import { useAdminCreateAIProductDocumentMutation } from "@gram/admin-client/react-query/adminCreateAIProductDocument.js";
 
 export function Example() {
-  const { mutate, status } = useAdminRunIdleAPIKeyRevocationMutation();
+  const { mutate, status } = useAdminCreateAIProductDocumentMutation();
 
   return (
     <form
@@ -124,7 +124,13 @@ export function Example() {
 
         // Read form data here...
 
-        mutate();
+        mutate({
+          displayName: "Camren.Dickinson",
+          enabled: false,
+          isPattern: true,
+          productId: "<id>",
+          url: "https://amazing-nectarine.com/",
+        });
       }}
     >
       {/* Form fields go here... */} 
@@ -140,10 +146,10 @@ Since the underlying SDK handles request timeouts and retries, there are a few
 more options provided by the mutation hooks to control these behaviors.
 
 ```tsx
-import { useAdminRunIdleAPIKeyRevocationMutation } from "@gram/admin-client/react-query/adminRunIdleAPIKeyRevocation.js";
+import { useAdminCreateAIProductDocumentMutation } from "@gram/admin-client/react-query/adminCreateAIProductDocument.js";
 
 export function ExampleWithOptions() {
-  const { mutate, status } = useAdminRunIdleAPIKeyRevocationMutation({
+  const { mutate, status } = useAdminCreateAIProductDocumentMutation({
     // TanStack Query options:
     networkMode: "online",
     gcTime: 5 * 60 * 1000, // 5 minutes

@@ -407,6 +407,46 @@ func GetAIProductAdminPath() string {
 	return "/admin/aiProducts.get"
 }
 
+// CreateAIProductAdminPath returns the URL path to the admin service createAIProduct HTTP endpoint.
+func CreateAIProductAdminPath() string {
+	return "/admin/aiProducts.create"
+}
+
+// UpdateAIProductAdminPath returns the URL path to the admin service updateAIProduct HTTP endpoint.
+func UpdateAIProductAdminPath() string {
+	return "/admin/aiProducts.update"
+}
+
+// DeleteAIProductAdminPath returns the URL path to the admin service deleteAIProduct HTTP endpoint.
+func DeleteAIProductAdminPath() string {
+	return "/admin/aiProducts.delete"
+}
+
+// RestoreAIProductAdminPath returns the URL path to the admin service restoreAIProduct HTTP endpoint.
+func RestoreAIProductAdminPath() string {
+	return "/admin/aiProducts.restore"
+}
+
+// CreateAIProductDocumentAdminPath returns the URL path to the admin service createAIProductDocument HTTP endpoint.
+func CreateAIProductDocumentAdminPath() string {
+	return "/admin/aiProductDocuments.create"
+}
+
+// SetAIProductDocumentEnabledAdminPath returns the URL path to the admin service setAIProductDocumentEnabled HTTP endpoint.
+func SetAIProductDocumentEnabledAdminPath() string {
+	return "/admin/aiProductDocuments.setEnabled"
+}
+
+// DeleteAIProductDocumentAdminPath returns the URL path to the admin service deleteAIProductDocument HTTP endpoint.
+func DeleteAIProductDocumentAdminPath() string {
+	return "/admin/aiProductDocuments.delete"
+}
+
+// ReverifyAIProductDocumentAdminPath returns the URL path to the admin service reverifyAIProductDocument HTTP endpoint.
+func ReverifyAIProductDocumentAdminPath() string {
+	return "/admin/aiProductDocuments.reverify"
+}
+
 // ListCIMDClientCandidatesAdminPath returns the URL path to the admin service listCIMDClientCandidates HTTP endpoint.
 func ListCIMDClientCandidatesAdminPath() string {
 	return "/admin/cimdClientCandidates.list"
@@ -420,6 +460,11 @@ func GetCIMDClientCandidateAdminPath() string {
 // DecideCIMDClientCandidateAdminPath returns the URL path to the admin service decideCIMDClientCandidate HTTP endpoint.
 func DecideCIMDClientCandidateAdminPath() string {
 	return "/admin/cimdClientCandidates.decide"
+}
+
+// ApproveCIMDClientCandidateAdminPath returns the URL path to the admin service approveCIMDClientCandidate HTTP endpoint.
+func ApproveCIMDClientCandidateAdminPath() string {
+	return "/admin/cimdClientCandidates.approve"
 }
 
 // ListOnboardingStepsAdminPath returns the URL path to the admin service listOnboardingSteps HTTP endpoint.

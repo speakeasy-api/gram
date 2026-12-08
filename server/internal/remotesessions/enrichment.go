@@ -218,7 +218,8 @@ func (r *interfaceRecord) fail(reason string) {
 
 // interfaceResult is what one enrichment call reports about itself.
 type interfaceResult struct {
-	// ran is false when the issuer advertises no endpoint; the record is then meaningless.
+	// ran is false when nothing can be recorded: the issuer advertises no
+	// endpoint, or Speakeasy could not check the answer on its own side.
 	ran bool
 	interfaceRecord
 }
@@ -483,8 +484,12 @@ func (e *SessionEnricher) jwtAccessToken(ctx context.Context, target enrichmentT
 	}
 	var claims jwt.Claims
 	var all map[string]json.RawMessage
-	header, err := verifyIssuerSignedJWTWithKeyPolicy(ctx, e.keys, target.jwksURI, target.issuerID.String(), transport, accessToken, jwks.AllowedSignatureAlgorithms(), validateJWTVerificationKeyStrength, &claims, &all)
+	header, err := verifyIssuerSignedJWTWithKeyPolicy(ctx, e.keys, issuerKeySet{jwksURI: target.jwksURI, issuerID: target.issuerID, tunneledMcpServerID: target.tunneledMcpServerID, transport: transport}, accessToken, jwks.AllowedSignatureAlgorithms(), validateJWTVerificationKeyStrength, &claims, &all)
 	if err != nil {
+		if errors.Is(err, jwks.ErrKeyResolverFault) {
+			e.logger.ErrorContext(ctx, "jwt access token not verified; key set lookup failed inside Speakeasy", attr.SlogOAuthIssuer(target.issuerURL), attr.SlogError(err))
+			return out
+		}
 		if ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || errors.Is(err, ErrJWTKeySetUnavailable) {
 			return out
 		}
@@ -656,6 +661,12 @@ func (e *SessionEnricher) introspect(ctx context.Context, target enrichmentTarge
 		return out
 	}
 	members, err := e.decodeIntrospection(ctx, target, answer)
+	if errors.Is(err, jwks.ErrKeyResolverFault) {
+		// Speakeasy's own fault: the answer is neither used nor recorded as failed.
+		e.logger.ErrorContext(ctx, "introspection response not verified; key set lookup failed inside Speakeasy", attr.SlogOAuthIssuer(target.issuerURL), attr.SlogError(err))
+		out.ran = false
+		return out
+	}
 	if err != nil {
 		logIdentityFailure(ctx, e.logger, "introspection response rejected", err, attr.SlogOAuthIssuer(target.issuerURL))
 		out.fail("unverifiable response")
@@ -705,7 +716,7 @@ func (e *SessionEnricher) decodeIntrospection(ctx context.Context, target enrich
 	var envelope struct {
 		TokenIntrospection map[string]json.RawMessage `json:"token_introspection"`
 	}
-	header, err := verifyIssuerSignedJWT(ctx, e.keys, target.jwksURI, target.issuerID.String(), transport, strings.TrimSpace(string(answer.body)), jwks.AllowedSignatureAlgorithms(), &claims, &envelope)
+	header, err := verifyIssuerSignedJWT(ctx, e.keys, issuerKeySet{jwksURI: target.jwksURI, issuerID: target.issuerID, tunneledMcpServerID: target.tunneledMcpServerID, transport: transport}, strings.TrimSpace(string(answer.body)), jwks.AllowedSignatureAlgorithms(), &claims, &envelope)
 	if err != nil {
 		return nil, err
 	}
@@ -952,6 +963,9 @@ func (m *ChallengeManager) backfillRefreshDeadline(ctx context.Context, q *remot
 		return nil
 	}
 	refresh := m.enricher.introspect(ctx, target, refreshToken, tokenTypeHintRefresh)
+	if !refresh.ran {
+		return nil
+	}
 	record := refresh.interfaceRecord
 	switch {
 	case !refresh.ok():

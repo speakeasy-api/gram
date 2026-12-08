@@ -21,9 +21,8 @@ import (
 // adopting it as the parent.
 //
 // This is an inverted, safe-by-default allowlist: a newly added route is
-// treated as public unless it is deliberately added here. /healthz and the
-// marketplace /m/ and /p/ routes are short-circuited ahead of the otelhttp
-// middleware and never reach this predicate. Keep this list and its
+// treated as public unless it is deliberately added here, including /healthz
+// and the marketplace and hooks release proxies. Keep this list and its
 // corresponding census test (TestIsOTelPublicEndpointKnownRouteSurface) in sync
 // when adding a top-level route prefix.
 var trustedOTelRoutePrefixes = []string{"/rpc/", "/admin/"}
@@ -40,7 +39,10 @@ var trustedOTelRoutePrefixes = []string{"/rpc/", "/admin/"}
 // 404s before reaching any handler and cannot smuggle a public route into the
 // trusted set.
 func IsOTelPublicEndpoint(r *http.Request) bool {
-	path := r.URL.Path
+	return isOTelPublicPath(r.URL.Path)
+}
+
+func isOTelPublicPath(path string) bool {
 	for _, prefix := range trustedOTelRoutePrefixes {
 		if strings.HasPrefix(path, prefix) {
 			return false

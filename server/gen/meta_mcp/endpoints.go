@@ -16,15 +16,16 @@ import (
 
 // Endpoints wraps the "metaMcp" service endpoints.
 type Endpoints struct {
-	CreateMetaMcpServer goa.Endpoint
-	GetMetaMcpServer    goa.Endpoint
-	ListMetaMcpServers  goa.Endpoint
-	UpdateMetaMcpServer goa.Endpoint
-	DeleteMetaMcpServer goa.Endpoint
-	ListMetaMcpMembers  goa.Endpoint
-	AddMetaMcpMember    goa.Endpoint
-	UpdateMetaMcpMember goa.Endpoint
-	RemoveMetaMcpMember goa.Endpoint
+	CreateMetaMcpServer      goa.Endpoint
+	GetMetaMcpServer         goa.Endpoint
+	ListMetaMcpServers       goa.Endpoint
+	ListMetaMcpServersForOrg goa.Endpoint
+	UpdateMetaMcpServer      goa.Endpoint
+	DeleteMetaMcpServer      goa.Endpoint
+	ListMetaMcpMembers       goa.Endpoint
+	AddMetaMcpMember         goa.Endpoint
+	UpdateMetaMcpMember      goa.Endpoint
+	RemoveMetaMcpMember      goa.Endpoint
 }
 
 // NewEndpoints wraps the methods of the "metaMcp" service with endpoints.
@@ -32,15 +33,16 @@ func NewEndpoints(s Service) *Endpoints {
 	// Casting service to Auther interface
 	a := s.(Auther)
 	return &Endpoints{
-		CreateMetaMcpServer: NewCreateMetaMcpServerEndpoint(s, a.APIKeyAuth),
-		GetMetaMcpServer:    NewGetMetaMcpServerEndpoint(s, a.APIKeyAuth),
-		ListMetaMcpServers:  NewListMetaMcpServersEndpoint(s, a.APIKeyAuth),
-		UpdateMetaMcpServer: NewUpdateMetaMcpServerEndpoint(s, a.APIKeyAuth),
-		DeleteMetaMcpServer: NewDeleteMetaMcpServerEndpoint(s, a.APIKeyAuth),
-		ListMetaMcpMembers:  NewListMetaMcpMembersEndpoint(s, a.APIKeyAuth),
-		AddMetaMcpMember:    NewAddMetaMcpMemberEndpoint(s, a.APIKeyAuth),
-		UpdateMetaMcpMember: NewUpdateMetaMcpMemberEndpoint(s, a.APIKeyAuth),
-		RemoveMetaMcpMember: NewRemoveMetaMcpMemberEndpoint(s, a.APIKeyAuth),
+		CreateMetaMcpServer:      NewCreateMetaMcpServerEndpoint(s, a.APIKeyAuth),
+		GetMetaMcpServer:         NewGetMetaMcpServerEndpoint(s, a.APIKeyAuth),
+		ListMetaMcpServers:       NewListMetaMcpServersEndpoint(s, a.APIKeyAuth),
+		ListMetaMcpServersForOrg: NewListMetaMcpServersForOrgEndpoint(s, a.APIKeyAuth),
+		UpdateMetaMcpServer:      NewUpdateMetaMcpServerEndpoint(s, a.APIKeyAuth),
+		DeleteMetaMcpServer:      NewDeleteMetaMcpServerEndpoint(s, a.APIKeyAuth),
+		ListMetaMcpMembers:       NewListMetaMcpMembersEndpoint(s, a.APIKeyAuth),
+		AddMetaMcpMember:         NewAddMetaMcpMemberEndpoint(s, a.APIKeyAuth),
+		UpdateMetaMcpMember:      NewUpdateMetaMcpMemberEndpoint(s, a.APIKeyAuth),
+		RemoveMetaMcpMember:      NewRemoveMetaMcpMemberEndpoint(s, a.APIKeyAuth),
 	}
 }
 
@@ -49,6 +51,7 @@ func (e *Endpoints) Use(m func(goa.Endpoint) goa.Endpoint) {
 	e.CreateMetaMcpServer = m(e.CreateMetaMcpServer)
 	e.GetMetaMcpServer = m(e.GetMetaMcpServer)
 	e.ListMetaMcpServers = m(e.ListMetaMcpServers)
+	e.ListMetaMcpServersForOrg = m(e.ListMetaMcpServersForOrg)
 	e.UpdateMetaMcpServer = m(e.UpdateMetaMcpServer)
 	e.DeleteMetaMcpServer = m(e.DeleteMetaMcpServer)
 	e.ListMetaMcpMembers = m(e.ListMetaMcpMembers)
@@ -231,6 +234,29 @@ func NewListMetaMcpServersEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFu
 			return nil, err
 		}
 		return s.ListMetaMcpServers(ctx, p)
+	}
+}
+
+// NewListMetaMcpServersForOrgEndpoint returns an endpoint function that calls
+// the method "listMetaMcpServersForOrg" of service "metaMcp".
+func NewListMetaMcpServersForOrgEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*ListMetaMcpServersForOrgPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "session",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.SessionToken != nil {
+			key = *p.SessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.ListMetaMcpServersForOrg(ctx, p)
 	}
 }
 

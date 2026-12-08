@@ -1,4 +1,6 @@
 import { RequireScope } from "@/components/require-scope";
+import * as authz from "@/lib/authz.gen";
+import { useRBAC } from "@/hooks/useRBAC";
 import { Spinner } from "@/components/ui/Spinner";
 import { Text } from "@/components/ui/Text";
 import { useIsSpeakeasyStaff } from "@/contexts/Auth";
@@ -48,10 +50,18 @@ function deleteRowCopy(
   sourceUnavailable: boolean,
   staffOnly: boolean,
   otherServers: McpServer[],
+  serverOnly: boolean,
 ): {
   title: string;
   description: string;
 } {
+  if (serverOnly) {
+    return {
+      title: "Delete MCP server",
+      description:
+        "Permanently remove this server and its endpoints. The source behind it stays: deleting a source needs Manage on every MCP server in the project. This action cannot be undone.",
+    };
+  }
   if (staffOnly) {
     return {
       title: "Delete MCP server and source",
@@ -84,7 +94,7 @@ function deleteRowCopy(
 export function DangerZoneSection({
   mcpServer,
   endpoints,
-  deleteTarget,
+  deleteTarget: loadedDeleteTarget,
   sourceUnavailable = false,
   hostedToolset,
 }: {
@@ -109,9 +119,17 @@ export function DangerZoneSection({
   const navigate = useNavigate();
   const routes = useRoutes();
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const { can } = useRBAC();
 
   const linkedFilter = linkedMcpServersFilter(mcpServer);
-  const isSourceBacked = linkedFilter !== null;
+  // Deleting the source takes every server built on it, so only someone who
+  // manages every server is offered the cascade. Managing this one server
+  // deletes this server alone and leaves the source.
+  const serverOnly =
+    linkedFilter !== null &&
+    !can(authz.mcpServers(mcpServer.projectId).write());
+  const deleteTarget = serverOnly ? undefined : loadedDeleteTarget;
+  const isSourceBacked = linkedFilter !== null && !serverOnly;
   const linkedQuery = useMcpServers(linkedFilter ?? undefined, undefined, {
     enabled: isSourceBacked,
   });
@@ -135,6 +153,7 @@ export function DangerZoneSection({
     sourceUnavailable,
     staffOnly,
     linkedMcpServers.filter((server) => server.id !== mcpServer.id),
+    serverOnly,
   );
   const hostedWrapper = isCanonicalHostedWrapper(mcpServer);
   // A canonical hosted server is deleted with its toolset; without the
@@ -171,8 +190,12 @@ export function DangerZoneSection({
                   description={deleteRow.description}
                 >
                   <RequireScope
-                    scope="mcp:write"
-                    resourceId={mcpServer.projectId}
+                    check={authz
+                      .mcpServer(
+                        mcpServer.toolsetId ?? mcpServer.id,
+                        mcpServer.projectId,
+                      )
+                      .write()}
                     level="component"
                   >
                     <Button

@@ -18,6 +18,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/assets"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/dashboardlinks"
+	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
 
 var ErrRegistrationUnavailable = errors.New("platform mcp catalog registration unavailable")
@@ -40,6 +41,7 @@ type RegistrationPersistence interface {
 	ResolveRegistrationCatalogIdentity(ctx context.Context, principal Principal, project ResolvedProject, registrationID uuid.UUID) (CatalogCandidate, error)
 	ResolveRegistrationDashboardSetup(ctx context.Context, principal Principal, project ResolvedProject, registrationID uuid.UUID) (RegistrationDashboardSetup, error)
 	ResolveRegistrationMCPID(ctx context.Context, principal Principal, project ResolvedProject, registrationID uuid.UUID) (uuid.UUID, error)
+	ServerName(ctx context.Context, organizationID string, mcpID uuid.UUID, fallback string) (string, error)
 	RegistrationIDForMCP(ctx context.Context, principal Principal, projectSlug, mcpID, operation string) (string, error)
 	IssueSetupHandoff(ctx context.Context, principal Principal, binding SetupHandoffBinding, now time.Time) (IssuedSetupHandoff, error)
 	GetProviderReadiness(ctx context.Context, principal Principal, projectID, registrationID uuid.UUID) (Readiness, bool, error)
@@ -235,43 +237,40 @@ func (s *RegistrationService) GetClientAdmission(ctx context.Context, principal 
 	if err != nil {
 		return ClientAdmission{}, err
 	}
-	// The inventory is an additional project-scoped read. Preserve mode-only
-	// reads for existing callers that do not have project read access.
-	allowed, err := clientAdmissionProjectAllowed(ctx, checkProject, authz.Project(authz.ProjectIDOf(project.ID)).Read())
-	if err != nil {
-		return ClientAdmission{}, err
-	}
-	if !allowed && proposedRedirectHosts != nil {
-		return ClientAdmission{}, ErrForbidden
-	}
-	return s.clientAdmission.Get(ctx, principal, project, parsedID, proposedRedirectHosts, allowed)
+	return s.clientAdmission.Get(ctx, principal, project, parsedID, proposedRedirectHosts, issuerAuthorizer(principal, checkProject))
 }
 
 // SetClientAdmission applies a confirmed client admission change. Confirmation is
 // enforced at the tool boundary; this path assumes it and only verifies that
-// the caller may act on the registration.
+// the caller may change the issuer the MCP server signs in through.
 func (s *RegistrationService) SetClientAdmission(ctx context.Context, principal Principal, projectSlug, registrationID string, change ClientAdmissionChange, checkProject clientAdmissionProjectCheck) (ClientAdmission, error) {
 	project, parsedID, err := s.clientAdmissionTarget(ctx, principal, projectSlug, registrationID)
 	if err != nil {
 		return ClientAdmission{}, err
 	}
-	projectRef := authz.Project(authz.ProjectIDOf(project.ID))
-	if change.AllowedRedirectHosts != nil {
-		allowed, err := clientAdmissionProjectAllowed(ctx, checkProject, projectRef.Write())
-		if err != nil {
-			return ClientAdmission{}, err
+	return s.clientAdmission.Set(ctx, principal, project, parsedID, change, issuerAuthorizer(principal, checkProject))
+}
+
+// issuerAuthorizer applies the management API's rules for an issuer: a project
+// issuer is read with project read and changed with project write; an
+// organization-managed issuer is read with organization read and changed with
+// organization administration.
+// The modes stay readable without it, as they were before redirect hosts.
+func issuerAuthorizer(principal Principal, check clientAdmissionProjectCheck) IssuerAuthorizer {
+	return func(ctx context.Context, issuer usersessionsrepo.UserSessionIssuer, write bool) (bool, error) {
+		if !issuer.ProjectID.Valid {
+			organization := authz.Org(authz.OrgIDFrom(principal.OrganizationID))
+			if write {
+				return clientAdmissionProjectAllowed(ctx, check, organization.Admin())
+			}
+			return clientAdmissionProjectAllowed(ctx, check, organization.Read())
 		}
-		if !allowed {
-			return ClientAdmission{}, ErrForbidden
+		project := authz.Project(authz.ProjectIDOf(issuer.ProjectID.UUID))
+		if write {
+			return clientAdmissionProjectAllowed(ctx, check, project.Write())
 		}
+		return clientAdmissionProjectAllowed(ctx, check, project.Read())
 	}
-	// A change of modes only still succeeds without project read, but then does
-	// not report the redirect policy, as the read does not either.
-	canRead, err := clientAdmissionProjectAllowed(ctx, checkProject, projectRef.Read())
-	if err != nil {
-		return ClientAdmission{}, err
-	}
-	return s.clientAdmission.Set(ctx, principal, project, parsedID, change, canRead)
 }
 
 func clientAdmissionProjectAllowed(ctx context.Context, checkProject clientAdmissionProjectCheck, check authz.Check) (bool, error) {
@@ -745,6 +744,14 @@ func (s *RegistrationService) RegisterRemoteMCP(ctx context.Context, principal P
 	if err != nil {
 		return RegisterRemoteMCPResult{}, fmt.Errorf("resolve direct remote registration server: %w", err)
 	}
+	// Reuse leaves an existing server's name unchanged, so report that name
+	// rather than the one this request asked for.
+	if receipt.AlreadyRegistered {
+		displayName, err = s.store.ServerName(ctx, principal.OrganizationID, mcpID, displayName)
+		if err != nil {
+			return RegisterRemoteMCPResult{}, fmt.Errorf("resolve direct remote registration server name: %w", err)
+		}
+	}
 	s.telemetry.Record(ctx, LifecycleEvent{Operation: "direct_remote_registration", Phase: "complete", Outcome: "succeeded", State: ""})
 	return RegisterRemoteMCPResult{Project: project, ServerName: displayName, RemoteURL: inspection.CanonicalURL, Receipt: receipt, Registration: receipt.RegistrationID.UUID.String(), MCPID: mcpID.String(), NextAction: nextAction, DashboardSetupURL: setupURL, AutomaticClientRegistration: automaticClientRegistrationFromInspection(inspection)}, nil
 }
@@ -825,7 +832,10 @@ func (s *RegistrationService) RegisterCatalogMCP(ctx context.Context, principal 
 		return RegisterCatalogMCPResult{}, ErrRegistrationUnavailable
 	}
 	pendingSecretFields := configuration.pendingSecretFields
-	if receipt.Replayed && len(pendingSecretFields) > 0 {
+	// A replay or a server that was already registered, by this caller or
+	// another administrator, may already hold the secrets. Report what is
+	// stored, not what this request's configuration would leave unset.
+	if (receipt.Replayed || receipt.AlreadyRegistered) && len(pendingSecretFields) > 0 {
 		pendingSecretFields, err = s.store.ResolveRegistrationPendingSecretFields(ctx, principal, project, receipt.RegistrationID.UUID, configuration.pendingSecretFields)
 		if err != nil {
 			return RegisterCatalogMCPResult{}, fmt.Errorf("resolve persisted catalog registration secret setup state: %w", err)

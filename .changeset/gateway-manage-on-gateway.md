@@ -1,0 +1,6 @@
+---
+"server": patch
+"dashboard": patch
+---
+
+Managing a gateway now checks Manage on that gateway: renaming it, changing its settings, deleting it, and adding, reordering or removing its servers. Before, each of these asked for Manage on every MCP server in the project, so Manage given on one gateway in its Team access tab did nothing. In the dashboard and the management API, adding a server to a gateway also needs View on that server, and reordering one needs the server to be visible in the gateway's member list; removing one does not. The Platform MCP gateway tools don't apply these View checks yet. People with Manage on all servers, or on every server in the project, keep the access they had. An older grant whose resource is the project id itself no longer manages gateways; give Manage on the gateway, or on every server in the project, instead. The same holds for a block whose resource is the project id: to keep someone from changing a project's gateways, block Manage on every server in the project or on the gateway. A person's own Manage grant on a gateway still outranks a block they get from a role, so remove that grant too. A block on a gateway now refuses these changes to it, and a block on a server refuses adding it to a gateway.

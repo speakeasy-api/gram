@@ -88,67 +88,67 @@ func TestRefreshOutcomeForError(t *testing.T) {
 		},
 		{
 			name: "rate limited",
-			err:  newTokenRefreshErrorFromHTTP(http.StatusTooManyRequests, "429 Too Many Requests", []byte(`{"error":"temporarily_unavailable"}`)),
+			err:  newTokenRefreshErrorFromHTTP("", http.StatusTooManyRequests, "429 Too Many Requests", []byte(`{"error":"temporarily_unavailable"}`)),
 			want: remotesessionmetrics.RefreshOutcomeRateLimited,
 		},
 		{
 			name: "rate limited with no body",
-			err:  newTokenRefreshErrorFromHTTP(http.StatusTooManyRequests, "429 Too Many Requests", nil),
+			err:  newTokenRefreshErrorFromHTTP("", http.StatusTooManyRequests, "429 Too Many Requests", nil),
 			want: remotesessionmetrics.RefreshOutcomeRateLimited,
 		},
 		{
 			name: "5xx with a parsed non-invalid_grant body",
-			err:  newTokenRefreshErrorFromHTTP(http.StatusServiceUnavailable, "503 Service Unavailable", []byte(`{"error":"temporarily_unavailable"}`)),
+			err:  newTokenRefreshErrorFromHTTP("", http.StatusServiceUnavailable, "503 Service Unavailable", []byte(`{"error":"temporarily_unavailable"}`)),
 			want: remotesessionmetrics.RefreshOutcomeUpstreamError,
 		},
 		{
 			name: "5xx with no body",
-			err:  newTokenRefreshErrorFromHTTP(http.StatusBadGateway, "502 Bad Gateway", nil),
+			err:  newTokenRefreshErrorFromHTTP("", http.StatusBadGateway, "502 Bad Gateway", nil),
 			want: remotesessionmetrics.RefreshOutcomeUpstreamError,
 		},
 		{
 			name: "invalid_grant",
-			err:  newTokenRefreshErrorFromHTTP(http.StatusBadRequest, "400 Bad Request", []byte(`{"error":"invalid_grant","error_description":"expired"}`)),
+			err:  newTokenRefreshErrorFromHTTP("", http.StatusBadRequest, "400 Bad Request", []byte(`{"error":"invalid_grant","error_description":"expired"}`)),
 			want: remotesessionmetrics.RefreshOutcomeInvalidGrant,
 		},
 		{
 			name: "vendor-shaped invalid_grant",
-			err:  newTokenRefreshErrorFromHTTP(http.StatusBadRequest, "400 Bad Request", []byte(`{"errors": ["invalid_grant - Invalid or expired refresh token or code verifier."]}`)),
+			err:  newTokenRefreshErrorFromHTTP("", http.StatusBadRequest, "400 Bad Request", []byte(`{"errors": ["invalid_grant - Invalid or expired refresh token or code verifier."]}`)),
 			want: remotesessionmetrics.RefreshOutcomeInvalidGrant,
 		},
 		{
 			name: "invalid_grant on a 429 still cleared the grant",
-			err:  newTokenRefreshErrorFromHTTP(http.StatusTooManyRequests, "429 Too Many Requests", []byte(`{"error":"invalid_grant"}`)),
+			err:  newTokenRefreshErrorFromHTTP("", http.StatusTooManyRequests, "429 Too Many Requests", []byte(`{"error":"invalid_grant"}`)),
 			want: remotesessionmetrics.RefreshOutcomeInvalidGrant,
 		},
 		{
 			name: "invalid_grant on a 5xx still cleared the grant",
-			err:  newTokenRefreshErrorFromHTTP(http.StatusInternalServerError, "500 Internal Server Error", []byte(`{"error":"invalid_grant"}`)),
+			err:  newTokenRefreshErrorFromHTTP("", http.StatusInternalServerError, "500 Internal Server Error", []byte(`{"error":"invalid_grant"}`)),
 			want: remotesessionmetrics.RefreshOutcomeInvalidGrant,
 		},
 		{
 			name: "invalid_client: the issuer no longer recognizes the client",
-			err:  newTokenRefreshErrorFromHTTP(http.StatusUnauthorized, "401 Unauthorized", []byte(`{"error":"invalid_client","error_description":"Client not found"}`)),
+			err:  newTokenRefreshErrorFromHTTP("", http.StatusUnauthorized, "401 Unauthorized", []byte(`{"error":"invalid_client","error_description":"Client not found"}`)),
 			want: remotesessionmetrics.RefreshOutcomeInvalidClient,
 		},
 		{
 			name: "invalid_client on a 429 still marked the client",
-			err:  newTokenRefreshErrorFromHTTP(http.StatusTooManyRequests, "429 Too Many Requests", []byte(`{"error":"invalid_client"}`)),
+			err:  newTokenRefreshErrorFromHTTP("", http.StatusTooManyRequests, "429 Too Many Requests", []byte(`{"error":"invalid_client"}`)),
 			want: remotesessionmetrics.RefreshOutcomeInvalidClient,
 		},
 		{
 			name: "invalid_client on a 5xx still marked the client",
-			err:  newTokenRefreshErrorFromHTTP(http.StatusBadGateway, "502 Bad Gateway", []byte(`{"error":"invalid_client"}`)),
+			err:  newTokenRefreshErrorFromHTTP("", http.StatusBadGateway, "502 Bad Gateway", []byte(`{"error":"invalid_client"}`)),
 			want: remotesessionmetrics.RefreshOutcomeInvalidClient,
 		},
 		{
 			name: "parsed non-invalid_grant code",
-			err:  newTokenRefreshErrorFromHTTP(http.StatusUnauthorized, "401 Unauthorized", []byte(`{"error":"unauthorized_client"}`)),
+			err:  newTokenRefreshErrorFromHTTP("", http.StatusUnauthorized, "401 Unauthorized", []byte(`{"error":"unauthorized_client"}`)),
 			want: remotesessionmetrics.RefreshOutcomeRejected,
 		},
 		{
 			name: "unparsed 4xx body",
-			err:  newTokenRefreshErrorFromHTTP(http.StatusForbidden, "403 Forbidden", []byte(`<html>forbidden</html>`)),
+			err:  newTokenRefreshErrorFromHTTP("", http.StatusForbidden, "403 Forbidden", []byte(`<html>forbidden</html>`)),
 			want: remotesessionmetrics.RefreshOutcomeRejectedUnparsed,
 		},
 		{
@@ -173,7 +173,7 @@ func TestRefreshOutcomeForError(t *testing.T) {
 		},
 		{
 			name: "wrapped in context",
-			err:  fmt.Errorf("resolve access token: %w", newTokenRefreshErrorFromHTTP(http.StatusBadRequest, "400 Bad Request", []byte(`{"error":"invalid_grant"}`))),
+			err:  fmt.Errorf("resolve access token: %w", newTokenRefreshErrorFromHTTP("", http.StatusBadRequest, "400 Bad Request", []byte(`{"error":"invalid_grant"}`))),
 			want: remotesessionmetrics.RefreshOutcomeInvalidGrant,
 		},
 	}
@@ -191,7 +191,7 @@ func TestRefreshOutcomeForError(t *testing.T) {
 // token response whose body carries an OAuth error; the body must parse.
 func mustSuccessBodyError(t *testing.T, statusCode int, status string, body []byte) error {
 	t.Helper()
-	err, ok := newTokenRefreshErrorFromSuccessBody(statusCode, status, body)
+	err, ok := newTokenRefreshErrorFromSuccessBody("", statusCode, status, body)
 	require.True(t, ok, "body carries no recognizable OAuth error")
 	return err
 }

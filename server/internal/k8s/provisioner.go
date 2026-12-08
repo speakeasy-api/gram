@@ -31,9 +31,8 @@ const (
 
 	// Annotations store full ownership identity without the 63-character
 	// Kubernetes label value limit.
-	customDomainAnnotationKey           = "speakeasy.com/custom-domain"
-	customDomainIDAnnotationKey         = "speakeasy.com/custom-domain-id"
-	customDomainIngressUIDAnnotationKey = "speakeasy.com/custom-domain-ingress-uid"
+	customDomainAnnotationKey   = "speakeasy.com/custom-domain"
+	customDomainIDAnnotationKey = "speakeasy.com/custom-domain-id"
 )
 
 // RouteConfig is the desired routing state for one custom domain.
@@ -80,12 +79,16 @@ type SetupResult struct {
 	ResourceName string
 
 	// SecretName is the TLS Secret name referenced by the provisioned resource.
+	// cert-manager writes the Secret and names the Certificate after it; the
+	// provisioner never reads or writes the Secret itself.
 	SecretName string
 }
 
 // CustomDomainProvisioner abstracts Kubernetes custom-domain provisioning.
 // Get probes resource existence only; readiness polling is a follow-up.
-// Delete is idempotent.
+// Delete is idempotent. It removes the routing resources and leaves the TLS
+// Secret to garbage collection through its Certificate; secretName is used
+// only for the log line.
 //
 // Apply accepts the complete desired route state. It is idempotent: a non-empty
 // allowlist restricts inbound traffic, an empty list removes the restriction,

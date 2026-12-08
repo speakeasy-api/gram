@@ -43,7 +43,12 @@ const testState = vi.hoisted(() => ({
   domains: [{ id: "domain-1", domain: "mcp.example.com" }],
   ingressQuery: vi.fn(),
   requireScopeProps: undefined as
-    | { scope: string; resourceId?: string; level: string }
+    | {
+        scope: string;
+        resourceId?: string;
+        projectId?: string;
+        level: string;
+      }
     | undefined,
   mutate: vi.fn(),
   mutateGateway: vi.fn(),
@@ -98,6 +103,7 @@ vi.mock("@/components/require-scope", () => ({
     children: React.ReactNode;
     scope: string;
     resourceId?: string;
+    projectId?: string;
     level: string;
   }) => {
     testState.requireScopeProps = props;
@@ -373,6 +379,35 @@ beforeEach(() => {
 });
 
 afterEach(cleanup);
+
+/** Stands in for the Server URL section the links scroll to. */
+function mountServerUrlSection(): {
+  serverUrlSection: HTMLElement;
+  heading: HTMLElement;
+  scrollIntoView: ReturnType<typeof vi.fn<(arg?: boolean) => void>>;
+} {
+  const serverUrlSection = document.createElement("section");
+  serverUrlSection.id = "server-url";
+  const heading = document.createElement("h4");
+  heading.textContent = "Server URL";
+  serverUrlSection.appendChild(heading);
+  const scrollIntoView = vi.fn<(arg?: boolean) => void>();
+  Object.defineProperty(serverUrlSection, "scrollIntoView", {
+    value: scrollIntoView,
+  });
+  document.body.appendChild(serverUrlSection);
+  return { serverUrlSection, heading, scrollIntoView };
+}
+
+/** Finds the innermost element whose whole text, links included, is `text`. */
+function getByFullText(text: string): HTMLElement {
+  return screen.getByText((_, element) => {
+    if (element?.textContent !== text) return false;
+    return Array.from(element.children).every(
+      (child) => child.textContent !== text,
+    );
+  });
+}
 
 describe("NetworkAccessSection", () => {
   it.each([
@@ -959,6 +994,23 @@ describe("NetworkAccessSection", () => {
     });
   });
 
+  it("checks mcp:write on the gateway itself for a gateway", () => {
+    render(
+      <NetworkAccessSection
+        metaMcpServer={gateway}
+        endpoints={[{ ...endpoints[0], metaMcpServerId: gateway.id }]}
+      />,
+      { wrapper: MemoryRouter },
+    );
+
+    expect(testState.requireScopeProps).toStrictEqual({
+      scope: "mcp:write",
+      resourceId: gateway.id,
+      projectId: gateway.projectId,
+      level: "component",
+    });
+  });
+
   it("shows a stored private mode and allows recovery without entitlement", () => {
     testState.entitled = false;
     render(
@@ -999,7 +1051,7 @@ describe("NetworkAccessSection", () => {
     });
   });
 
-  it("blocks private modes when no endpoint exists in the pinned namespace", () => {
+  it("blocks private modes when no endpoint exists in the pinned namespace", async () => {
     render(
       <NetworkAccessSection
         mcpServer={baseServer}
@@ -1009,10 +1061,13 @@ describe("NetworkAccessSection", () => {
     );
 
     expect(
-      screen.getByText(
+      getByFullText(
         "In Server URL, add a hosted address so clients can reach this server through your private network.",
       ),
     ).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Server URL" }).getAttribute("href"),
+    ).toBe("#server-url");
     fireEvent.click(
       screen.getByRole("combobox", { name: "Network access mode" }),
     );
@@ -1021,7 +1076,144 @@ describe("NetworkAccessSection", () => {
         .getByRole("option", { name: /Private only/ })
         .getAttribute("aria-disabled"),
     ).toBe("true");
+
+    // The greyed-out options come with a way to fix them: an option, so the
+    // keyboard reaches it, that leads to the section where the address is
+    // added.
+    const { serverUrlSection, heading, scrollIntoView } =
+      mountServerUrlSection();
+    try {
+      // The instruction is part of what screen readers announce.
+      const option = screen.getByRole("option", {
+        name: /Private modes require a hosted server URL.*Add one in Server URL/,
+      });
+      option.focus();
+      fireEvent.keyDown(option, { key: "Enter" });
+      expect(screen.queryByRole("option", { name: /Private only/ })).toBeNull();
+      // The picker hands focus over once it has closed.
+      await waitFor(() => expect(document.activeElement).toBe(heading));
+      expect(scrollIntoView).toHaveBeenCalled();
+      // Choosing it is not a mode change.
+      expect(
+        screen.getByRole("combobox", { name: "Network access mode" })
+          .textContent,
+      ).toContain("Public only");
+      expect(
+        (screen.getByRole("button", { name: /Save/ }) as HTMLButtonElement)
+          .disabled,
+      ).toBe(true);
+    } finally {
+      serverUrlSection.remove();
+    }
   });
+
+  it("does not navigate later when typeahead picks the Server URL option on the closed picker", async () => {
+    render(
+      <NetworkAccessSection
+        mcpServer={baseServer}
+        endpoints={endpoints.filter((endpoint) => endpoint.customDomainId)}
+      />,
+      { wrapper: MemoryRouter },
+    );
+    const { serverUrlSection, scrollIntoView } = mountServerUrlSection();
+    try {
+      const picker = screen.getByRole("combobox", {
+        name: "Network access mode",
+      });
+      picker.focus();
+      // Typeahead on the closed trigger: "p" can land on the Server URL
+      // option, the only other enabled one.
+      fireEvent.keyDown(picker, { key: "p" });
+      fireEvent.keyDown(picker, { key: "p" });
+      fireEvent.click(picker);
+      fireEvent.keyDown(screen.getByRole("listbox"), { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+      // Let the picker's close focus handoff run.
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      });
+      expect(scrollIntoView).not.toHaveBeenCalled();
+      expect(document.activeElement).not.toBe(serverUrlSection.firstChild);
+    } finally {
+      serverUrlSection.remove();
+    }
+  });
+
+  it("does not offer private modes from cached addresses after a failed refresh", () => {
+    render(
+      <NetworkAccessSection
+        mcpServer={baseServer}
+        endpoints={endpoints}
+        endpointsStatus="error"
+      />,
+      { wrapper: MemoryRouter },
+    );
+    expect(
+      screen.getByText(
+        "This server's addresses could not be loaded, so private access cannot be checked. Refresh the page to try again.",
+      ),
+    ).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("combobox", { name: "Network access mode" }),
+    );
+    for (const name of [/Public and private/, /Private only/]) {
+      expect(
+        screen.getByRole("option", { name }).getAttribute("aria-disabled"),
+      ).toBe("true");
+    }
+    expect(
+      screen
+        .getByRole("option", { name: /Public only/ })
+        .getAttribute("aria-disabled"),
+    ).not.toBe("true");
+  });
+
+  it("moves focus to Server URL when the footer link is followed", () => {
+    render(
+      <NetworkAccessSection
+        mcpServer={baseServer}
+        endpoints={endpoints.filter((endpoint) => endpoint.customDomainId)}
+      />,
+      { wrapper: MemoryRouter },
+    );
+    const { serverUrlSection, heading, scrollIntoView } =
+      mountServerUrlSection();
+    try {
+      fireEvent.click(screen.getByRole("link", { name: "Server URL" }));
+      expect(scrollIntoView).toHaveBeenCalled();
+      expect(document.activeElement).toBe(heading);
+    } finally {
+      serverUrlSection.remove();
+    }
+  });
+
+  it.each([
+    ["loading", "Checking this server's addresses…"],
+    [
+      "error",
+      "This server's addresses could not be loaded, so private access cannot be checked. Refresh the page to try again.",
+    ],
+  ] as const)(
+    "does not ask for an address while addresses are %s",
+    (endpointsStatus, hint) => {
+      render(
+        <NetworkAccessSection
+          mcpServer={baseServer}
+          endpoints={[]}
+          endpointsStatus={endpointsStatus}
+        />,
+        { wrapper: MemoryRouter },
+      );
+      expect(screen.getByText(hint)).toBeTruthy();
+      expect(screen.queryByRole("link", { name: "Server URL" })).toBeNull();
+      fireEvent.click(
+        screen.getByRole("combobox", { name: "Network access mode" }),
+      );
+      expect(
+        screen.queryByRole("option", { name: /Private modes require/ }),
+      ).toBeNull();
+    },
+  );
 
   it("points to the configured custom domain when it has no matching address", () => {
     testState.endpointNamespaceKind = "custom_domain";
@@ -1032,9 +1224,17 @@ describe("NetworkAccessSection", () => {
     );
 
     expect(
-      screen.getByText(
+      getByFullText(
         "In Server URL, add a custom address on the domain configured for your private network so clients can reach this server through your private network.",
       ),
+    ).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("combobox", { name: "Network access mode" }),
+    );
+    expect(
+      screen.getByRole("option", {
+        name: /Private modes require a custom server URL.*Add one on your private network's domain in Server URL/,
+      }),
     ).toBeTruthy();
   });
 
@@ -1225,7 +1425,7 @@ describe("NetworkAccessSection", () => {
       { wrapper: MemoryRouter },
     );
     expect(
-      screen.getByText(
+      getByFullText(
         "In Gateway URL, add a hosted address so clients can reach this gateway through your private network.",
       ),
     ).toBeTruthy();

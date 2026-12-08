@@ -2,6 +2,8 @@ package oautherr
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/url"
 	"strings"
 )
 
@@ -148,6 +150,39 @@ var vendorDeadGrantErrors = map[vendorCodeMessage]struct{}{
 	{Code: "unauthorized", Message: "Refresh token expired"}:              {},
 	{Code: "unauthorized", Message: "Integration installation not found"}: {},
 	{Code: "unauthorized", Message: "Client ID mismatch"}:                 {},
+}
+
+// issuerRefreshRefusal is one issuer host's refusal of a refresh_token grant.
+type issuerRefreshRefusal struct {
+	Host   string
+	Status int
+	Error  vendorCodeMessage
+}
+
+// issuerDeadRefreshErrors maps refusals only their issuer sends for a dead grant to the description to show instead.
+var issuerDeadRefreshErrors = map[issuerRefreshRefusal]string{
+	// Vanta ends a sign-in after about 30 days and refuses its refresh this way.
+	{Host: "mcp.vanta.com", Status: http.StatusForbidden, Error: vendorCodeMessage{Code: CodeUnauthorizedClient, Message: "Unauthorized client"}}: vantaSignInEnded,
+	{Host: "api.vanta.com", Status: http.StatusForbidden, Error: vendorCodeMessage{Code: CodeUnauthorizedClient, Message: "Unauthorized client"}}: vantaSignInEnded,
+}
+
+// vantaSignInEnded is the description shown for Vanta's dead-grant refusal.
+const vantaSignInEnded = "the provider ended this sign-in; sign in again"
+
+// CanonicalRefreshError is issuer's refusal of a refresh_token grant with its code canonicalized.
+func CanonicalRefreshError(issuer string, status int, refusal RFC6749Error) RFC6749Error {
+	if u, err := url.Parse(issuer); err == nil {
+		key := issuerRefreshRefusal{
+			Host:   strings.ToLower(u.Hostname()),
+			Status: status,
+			Error:  vendorCodeMessage{Code: refusal.Code, Message: refusal.Description}.normalized(),
+		}
+		if description, dead := issuerDeadRefreshErrors[key]; dead {
+			return RFC6749Error{Code: CodeInvalidGrant, Description: description, URI: refusal.URI}
+		}
+	}
+	refusal.Code = CanonicalTokenErrorCode(refusal.Code)
+	return refusal
 }
 
 // parseVendorErrorCodeMessageObject normalizes a vendorErrorCodeMessageObject

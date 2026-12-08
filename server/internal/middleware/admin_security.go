@@ -94,6 +94,7 @@ func AdminOriginCheck(allowedOrigins []string) func(http.Handler) http.Handler {
 			if r.URL.Path == "/admin-mcp/connect" {
 				_ = oauthui.WriteAuthorizationError(r.Context(), w, oauthui.AuthorizationError{
 					Recovery:       nil,
+					Popup:          false,
 					Setup:          false,
 					Status:         http.StatusForbidden,
 					Reason:         oauthui.ReasonSessionChanged,

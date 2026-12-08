@@ -3,6 +3,7 @@
  */
 
 import { adminApplyPluginRepositoryMigrations } from "../funcs/adminApplyPluginRepositoryMigrations.js";
+import { adminApproveCIMDClientCandidate } from "../funcs/adminApproveCIMDClientCandidate.js";
 import { adminAssignOrganizationOnboardingPlaybook } from "../funcs/adminAssignOrganizationOnboardingPlaybook.js";
 import { adminBackfillMcpAuthGrants } from "../funcs/adminBackfillMcpAuthGrants.js";
 import { adminBackfillMcpConnectGrants } from "../funcs/adminBackfillMcpConnectGrants.js";
@@ -13,6 +14,8 @@ import { adminCancelStripeSubscription } from "../funcs/adminCancelStripeSubscri
 import { adminChangeTrialEndDate } from "../funcs/adminChangeTrialEndDate.js";
 import { adminClearOrganizationHooksRollout } from "../funcs/adminClearOrganizationHooksRollout.js";
 import { adminCloneOnboardingPlaybook } from "../funcs/adminCloneOnboardingPlaybook.js";
+import { adminCreateAIProduct } from "../funcs/adminCreateAIProduct.js";
+import { adminCreateAIProductDocument } from "../funcs/adminCreateAIProductDocument.js";
 import { adminCreateGcpIamPlatformCredential } from "../funcs/adminCreateGcpIamPlatformCredential.js";
 import { adminCreateGlobalIssuer } from "../funcs/adminCreateGlobalIssuer.js";
 import { adminCreateOnboardingPlaybook } from "../funcs/adminCreateOnboardingPlaybook.js";
@@ -22,6 +25,8 @@ import { adminCreateRegistryEntry } from "../funcs/adminCreateRegistryEntry.js";
 import { adminCreateSignupOffer } from "../funcs/adminCreateSignupOffer.js";
 import { adminCurateRegistryPromotionCandidate } from "../funcs/adminCurateRegistryPromotionCandidate.js";
 import { adminDecideCIMDClientCandidate } from "../funcs/adminDecideCIMDClientCandidate.js";
+import { adminDeleteAIProduct } from "../funcs/adminDeleteAIProduct.js";
+import { adminDeleteAIProductDocument } from "../funcs/adminDeleteAIProductDocument.js";
 import { adminDeleteGcpIamPlatformCredential } from "../funcs/adminDeleteGcpIamPlatformCredential.js";
 import { adminDeleteGlobalIssuer } from "../funcs/adminDeleteGlobalIssuer.js";
 import { adminDeleteOnboardingPlaybook } from "../funcs/adminDeleteOnboardingPlaybook.js";
@@ -121,8 +126,10 @@ import { adminRepairInferenceKey } from "../funcs/adminRepairInferenceKey.js";
 import { adminRepairOrganizationAssistantAgentNames } from "../funcs/adminRepairOrganizationAssistantAgentNames.js";
 import { adminReprovisionPluginRepository } from "../funcs/adminReprovisionPluginRepository.js";
 import { adminResolveOrganizations } from "../funcs/adminResolveOrganizations.js";
+import { adminRestoreAIProduct } from "../funcs/adminRestoreAIProduct.js";
 import { adminResumeStripeSubscription } from "../funcs/adminResumeStripeSubscription.js";
 import { adminRetryRegistryPromotionDocs } from "../funcs/adminRetryRegistryPromotionDocs.js";
+import { adminReverifyAIProductDocument } from "../funcs/adminReverifyAIProductDocument.js";
 import { adminRevokeAPIKeys } from "../funcs/adminRevokeAPIKeys.js";
 import { adminRollbackOrganizationEncryption } from "../funcs/adminRollbackOrganizationEncryption.js";
 import { adminRunIdleAPIKeyRevocation } from "../funcs/adminRunIdleAPIKeyRevocation.js";
@@ -135,6 +142,7 @@ import { adminSaveRegistryEntry } from "../funcs/adminSaveRegistryEntry.js";
 import { adminSearchAPIKeyRevocationTargets } from "../funcs/adminSearchAPIKeyRevocationTargets.js";
 import { adminServeImage } from "../funcs/adminServeImage.js";
 import { adminSetAdoptionDashboardUrl } from "../funcs/adminSetAdoptionDashboardUrl.js";
+import { adminSetAIProductDocumentEnabled } from "../funcs/adminSetAIProductDocumentEnabled.js";
 import { adminSetHooksRolloutDefault } from "../funcs/adminSetHooksRolloutDefault.js";
 import { adminSetInferenceKeyMonthlyLimit } from "../funcs/adminSetInferenceKeyMonthlyLimit.js";
 import { adminSetMcpServerScopePin } from "../funcs/adminSetMcpServerScopePin.js";
@@ -149,6 +157,7 @@ import { adminSetStripeSubscription } from "../funcs/adminSetStripeSubscription.
 import { adminStartMemoryEvalRun } from "../funcs/adminStartMemoryEvalRun.js";
 import { adminStartTrial } from "../funcs/adminStartTrial.js";
 import { adminTriggerOrganizationChatAnalysis } from "../funcs/adminTriggerOrganizationChatAnalysis.js";
+import { adminUpdateAIProduct } from "../funcs/adminUpdateAIProduct.js";
 import { adminUpdateGcpIamPlatformCredential } from "../funcs/adminUpdateGcpIamPlatformCredential.js";
 import { adminUpdateGlobalIssuer } from "../funcs/adminUpdateGlobalIssuer.js";
 import { adminUpdateOnboardingPlaybook } from "../funcs/adminUpdateOnboardingPlaybook.js";
@@ -160,6 +169,7 @@ import { adminUploadPlatformImage } from "../funcs/adminUploadPlatformImage.js";
 import { adminVerifyGcpIamPlatformCredential } from "../funcs/adminVerifyGcpIamPlatformCredential.js";
 import { ClientSDK, RequestOptions } from "../lib/sdks.js";
 import { AdminAIProduct } from "../models/components/adminaiproduct.js";
+import { AdminAIProductDocumentCheck } from "../models/components/adminaiproductdocumentcheck.js";
 import { AdminAPIKeyRevocationPreview } from "../models/components/adminapikeyrevocationpreview.js";
 import { AdminAPIKeyRevocationResult } from "../models/components/adminapikeyrevocationresult.js";
 import { AdminAPIKeyRevocationTargets } from "../models/components/adminapikeyrevocationtargets.js";
@@ -246,6 +256,7 @@ import { AdminUpstreamOAuthMigrationOrganizations } from "../models/components/a
 import { AdminUpstreamOAuthMigrationRun } from "../models/components/adminupstreamoauthmigrationrun.js";
 import { AdminUpstreamOAuthMigrationStatus } from "../models/components/adminupstreamoauthmigrationstatus.js";
 import { ApplyPluginRepositoryMigrationsRequestBody } from "../models/components/applypluginrepositorymigrationsrequestbody.js";
+import { ApproveCIMDClientCandidateRequestBody } from "../models/components/approvecimdclientcandidaterequestbody.js";
 import { AssignOrganizationOnboardingPlaybookRequestBody } from "../models/components/assignorganizationonboardingplaybookrequestbody.js";
 import { BackfillMcpConnectGrantsRequestBody } from "../models/components/backfillmcpconnectgrantsrequestbody.js";
 import { BackfillOrganizationAssistantBuiltinGrantsRequestBody } from "../models/components/backfillorganizationassistantbuiltingrantsrequestbody.js";
@@ -255,6 +266,8 @@ import { CancelStripeSubscriptionRequestBody } from "../models/components/cancel
 import { ChangeTrialEndDateRequestBody } from "../models/components/changetrialenddaterequestbody.js";
 import { ClearOrganizationHooksRolloutRequestBody } from "../models/components/clearorganizationhooksrolloutrequestbody.js";
 import { CloneOnboardingPlaybookRequestBody } from "../models/components/cloneonboardingplaybookrequestbody.js";
+import { CreateAIProductDocumentRequestBody } from "../models/components/createaiproductdocumentrequestbody.js";
+import { CreateAIProductRequestBody } from "../models/components/createaiproductrequestbody.js";
 import { CreateOnboardingPlaybookRequestBody } from "../models/components/createonboardingplaybookrequestbody.js";
 import { CreateOnboardingUseCaseRequestBody } from "../models/components/createonboardingusecaserequestbody.js";
 import { CreateOrganizationRequestBody } from "../models/components/createorganizationrequestbody.js";
@@ -315,6 +328,7 @@ import { RunTailscaleOAuthMigrationStepRequestBody } from "../models/components/
 import { RunUpstreamOAuthMigrationRequestBody } from "../models/components/runupstreamoauthmigrationrequestbody.js";
 import { SaveRegistryEntryRequestBody } from "../models/components/saveregistryentryrequestbody.js";
 import { SetAdoptionDashboardURLRequestBody } from "../models/components/setadoptiondashboardurlrequestbody.js";
+import { SetAIProductDocumentEnabledRequestBody } from "../models/components/setaiproductdocumentenabledrequestbody.js";
 import { SetHooksRolloutDefaultRequestBody } from "../models/components/sethooksrolloutdefaultrequestbody.js";
 import { SetInferenceKeyMonthlyLimitRequestBody } from "../models/components/setinferencekeymonthlylimitrequestbody.js";
 import { SetMcpServerScopePinRequestBody } from "../models/components/setmcpserverscopepinrequestbody.js";
@@ -331,6 +345,7 @@ import { StartTrialRequestBody } from "../models/components/starttrialrequestbod
 import { SupportCoverageResult } from "../models/components/supportcoverageresult.js";
 import { SupportMatrix } from "../models/components/supportmatrix.js";
 import { TriggerOrganizationChatAnalysisRequestBody } from "../models/components/triggerorganizationchatanalysisrequestbody.js";
+import { UpdateAIProductRequestBody } from "../models/components/updateaiproductrequestbody.js";
 import { UpdateGcpIamPlatformCredentialRequestBody } from "../models/components/updategcpiamplatformcredentialrequestbody.js";
 import { UpdateOnboardingPlaybookRequestBody } from "../models/components/updateonboardingplaybookrequestbody.js";
 import { UpdateOnboardingUseCaseRequestBody } from "../models/components/updateonboardingusecaserequestbody.js";
@@ -419,6 +434,108 @@ import { PageIterator, unwrapResultIterator } from "../types/operations.js";
 
 export class Admin extends ClientSDK {
   /**
+   * createAIProductDocument admin
+   *
+   * @remarks
+   * Staff-only: add a client ID metadata document (CIMD) to a live AI product. Speakeasy stores the CIMD URL without fetching or validating the CIMD.
+   */
+  async createAIProductDocument(
+    request: CreateAIProductDocumentRequestBody,
+    options?: RequestOptions,
+  ): Promise<AdminAIProduct> {
+    return unwrapAsync(adminCreateAIProductDocument(
+      this,
+      request,
+      options,
+    ));
+  }
+
+  /**
+   * deleteAIProductDocument admin
+   *
+   * @remarks
+   * Staff-only: soft-delete a CIMD. Issuers stop admitting MCP clients through it. Organizations' saved blocks are kept; a block stops applying to a client_id that another AI product's CIMD then matches.
+   */
+  async deleteAIProductDocument(
+    request: RiskIDRequestBody,
+    options?: RequestOptions,
+  ): Promise<AdminAIProduct> {
+    return unwrapAsync(adminDeleteAIProductDocument(
+      this,
+      request,
+      options,
+    ));
+  }
+
+  /**
+   * reverifyAIProductDocument admin
+   *
+   * @remarks
+   * Staff-only: fetch an exact-URL CIMD's CIMD URL again, validate the CIMD with the rules MCP sign-in applies, and record when it was checked and why it failed. Never turns the CIMD on or off.
+   */
+  async reverifyAIProductDocument(
+    request: RiskIDRequestBody,
+    options?: RequestOptions,
+  ): Promise<AdminAIProductDocumentCheck> {
+    return unwrapAsync(adminReverifyAIProductDocument(
+      this,
+      request,
+      options,
+    ));
+  }
+
+  /**
+   * setAIProductDocumentEnabled admin
+   *
+   * @remarks
+   * Staff-only: turn a CIMD on or off. Repeating the current state changes nothing.
+   */
+  async setAIProductDocumentEnabled(
+    request: SetAIProductDocumentEnabledRequestBody,
+    options?: RequestOptions,
+  ): Promise<AdminAIProduct> {
+    return unwrapAsync(adminSetAIProductDocumentEnabled(
+      this,
+      request,
+      options,
+    ));
+  }
+
+  /**
+   * createAIProduct admin
+   *
+   * @remarks
+   * Staff-only: add an AI product to the AI client catalog. Device signatures reach every organization's devices on their next check-in.
+   */
+  async createAIProduct(
+    request: CreateAIProductRequestBody,
+    options?: RequestOptions,
+  ): Promise<AdminAIProduct> {
+    return unwrapAsync(adminCreateAIProduct(
+      this,
+      request,
+      options,
+    ));
+  }
+
+  /**
+   * deleteAIProduct admin
+   *
+   * @remarks
+   * Staff-only: soft-delete an AI product. Servers stop recognizing it. Organizations' saved blocks on it are kept; a block stops applying to a client_id that another AI product's CIMD then matches.
+   */
+  async deleteAIProduct(
+    request: DisableOrganizationRequestBody,
+    options?: RequestOptions,
+  ): Promise<AdminAIProduct> {
+    return unwrapAsync(adminDeleteAIProduct(
+      this,
+      request,
+      options,
+    ));
+  }
+
+  /**
    * getAIProduct admin
    *
    * @remarks
@@ -446,6 +563,40 @@ export class Admin extends ClientSDK {
     options?: RequestOptions,
   ): Promise<ListAIProductsResponseBody> {
     return unwrapAsync(adminListAIProducts(
+      this,
+      request,
+      options,
+    ));
+  }
+
+  /**
+   * restoreAIProduct admin
+   *
+   * @remarks
+   * Staff-only: restore a deleted AI product with the CIMDs it had. A CIMD whose host MCP sign-in always rejects comes back turned off.
+   */
+  async restoreAIProduct(
+    request: DisableOrganizationRequestBody,
+    options?: RequestOptions,
+  ): Promise<AdminAIProduct> {
+    return unwrapAsync(adminRestoreAIProduct(
+      this,
+      request,
+      options,
+    ));
+  }
+
+  /**
+   * updateAIProduct admin
+   *
+   * @remarks
+   * Staff-only: replace a live AI product's name, category, device signatures and reported names. Refused when the AI product is deleted, or when it changed since revision and the request would change it. A definition that is already saved returns the current AI product without writing.
+   */
+  async updateAIProduct(
+    request: UpdateAIProductRequestBody,
+    options?: RequestOptions,
+  ): Promise<AdminAIProduct> {
+    return unwrapAsync(adminUpdateAIProduct(
       this,
       request,
       options,
@@ -590,6 +741,23 @@ export class Admin extends ClientSDK {
   ): Promise<void> {
     return unwrapAsync(adminLogout(
       this,
+      options,
+    ));
+  }
+
+  /**
+   * approveCIMDClientCandidate admin
+   *
+   * @remarks
+   * Staff-only: fetch a pending candidate's CIMD URL, validate the CIMD with the rules MCP sign-in applies and, if it passes, approve it onto an AI product. When the AI product has no CIMD with that exact URL, an enabled exact-URL CIMD is added. When it already has one, the approval links to it, records the check, and leaves it on or off as it was. Give product_id and revision for an existing AI product, or new_product to create one in the same step. Refused when the live check fails, when the candidate was decided or returned to review during the check, or when a CIMD with this URL was added or deleted during the check. The same staff member repeating their approval gets it back.
+   */
+  async approveCIMDClientCandidate(
+    request: ApproveCIMDClientCandidateRequestBody,
+    options?: RequestOptions,
+  ): Promise<AdminCIMDClientCandidateDetail> {
+    return unwrapAsync(adminApproveCIMDClientCandidate(
+      this,
+      request,
       options,
     ));
   }

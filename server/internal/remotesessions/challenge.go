@@ -79,6 +79,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/requestorigin"
 	"github.com/speakeasy-api/gram/server/internal/urn"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/jwks"
 )
 
 // TypedAuthorization pins the server, typed client, registration, tenant and
@@ -380,6 +381,11 @@ type ChallengeManager struct {
 	// the ones it is associated with when its resource is derived; nil keeps
 	// its issuer bindings.
 	features feature.Provider
+
+	// beforeResolvedRecheck runs, when set by a test, between resolving a
+	// user's own grant and rechecking it, so the test can change the row in
+	// that window.
+	beforeResolvedRecheck func()
 }
 
 // RemoteGrant is a grant the remote login callback committed, keyed to the
@@ -488,6 +494,39 @@ func TypedAuthorizationHappened(err error) mcpconnectionattempts.Code {
 	return mcpconnectionattempts.CodeInternalError
 }
 
+// TypedAuthorizationReason explains a typed authorization refusal on the error page as TypedAuthorizationHappened records it.
+func TypedAuthorizationReason(err error) oauthui.Reason {
+	if !errors.Is(err, ErrTypedAuthorizationDenied) {
+		return oauthui.ReasonDefault
+	}
+	return refusalReason(TypedAuthorizationHappened(err), "", 0)
+}
+
+// refusalReason explains a recorded sign-in refusal on the error page. oauthCode and status are the provider's answer; status is 0 at the authorize callback or without an answer.
+func refusalReason(code mcpconnectionattempts.Code, oauthCode string, status int) oauthui.Reason {
+	// Only a refusal, not a rate limit or an outage, says the setup needs fixing.
+	setup := status == 0 || (status/100 == 4 && status != http.StatusTooManyRequests)
+	switch oauthCode {
+	case oautherr.CodeInvalidRequest, oautherr.CodeUnsupportedGrantType, oautherr.CodeUnsupportedResponseType:
+		if setup {
+			return oauthui.ReasonSignInSetup
+		}
+	}
+	switch code {
+	case mcpconnectionattempts.CodeNoServerAccess:
+		return oauthui.ReasonNoServerAccess
+	case mcpconnectionattempts.CodeCredentialMisconfigured, mcpconnectionattempts.CodeProviderOAuthInvalidScope:
+		if setup {
+			return oauthui.ReasonSignInSetup
+		}
+		return oauthui.ReasonDefault
+	case mcpconnectionattempts.CodeInternalError:
+		return oauthui.ReasonInternal
+	default:
+		return oauthui.ReasonDefault
+	}
+}
+
 func (m *ChallengeManager) validateTypedAuthorization(ctx context.Context, state RemoteLoginState) error {
 	if state.TypedAuthorization == nil {
 		return nil
@@ -586,7 +625,7 @@ func remoteLoginAuthorizationError(ctx context.Context, logger *slog.Logger, t *
 		return oops.E(oops.CodeUnexpected, err, "load remote login organization").LogError(ctx, logger)
 	}
 	t.Refuse(ctx, TypedAuthorizationHappened(err))
-	return oops.E(oops.CodeUnauthorized, err, "connection authorization is no longer valid").LogWarn(ctx, logger)
+	return fmt.Errorf("complete remote login: %w", oops.WithBrowserReason(oops.E(oops.CodeUnauthorized, err, "connection authorization is no longer valid").LogWarn(ctx, logger), TypedAuthorizationReason(err)))
 }
 
 func (m *ChallengeManager) validateRemoteLoginAuthorization(ctx context.Context, state RemoteLoginState) error {
@@ -804,6 +843,7 @@ func NewChallengeManager(
 		clientCredentials:           unconfiguredClientCredentialSource{},
 		clientCredentialBuilder:     nil,
 		features:                    nil,
+		beforeResolvedRecheck:       nil,
 	}
 	for _, option := range options {
 		option(manager)
@@ -1999,7 +2039,7 @@ func (m *ChallengeManager) HandleRemoteLoginCallback(w http.ResponseWriter, r *h
 // /{route}/{slug}/connect?state={parent_challenge_id}, or the outbound
 // authorize URL again when the login is retried without a resource. It writes
 // nothing itself.
-func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (RemoteLoginResult, error) {
+func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (_ RemoteLoginResult, retErr error) {
 	var none RemoteLoginResult
 	ctx := r.Context()
 	routeMcpSlug := chi.URLParam(r, "mcpSlug")
@@ -2031,6 +2071,13 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (RemoteLoginResu
 			return none, fmt.Errorf("complete remote login: %w", oops.WithBrowserReason(oops.E(oops.CodeUnauthorized, err, "remote login state not found or expired").LogWarn(ctx, logger), oauthui.ReasonExpired))
 		}
 		return none, fmt.Errorf("complete remote login: %w", oops.WithBrowserReason(oops.E(oops.CodeUnavailable, err, "remote login state is temporarily unavailable").LogError(ctx, logger), oauthui.ReasonUnavailable))
+	}
+	if state.ConnectionPopup {
+		defer func() {
+			if retErr != nil {
+				retErr = &connectionPopupError{err: retErr}
+			}
+		}()
 	}
 	// A login with its own destination ends here. One from consent goes back to it, so the person can retry.
 	var t *mcpconnectionattempts.Tracker
@@ -2118,13 +2165,14 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (RemoteLoginResu
 			}
 			return m.retryWithoutResource(r, t, logger, state, cause)
 		}
-		t.Refuse(ctx, providerErrorHappened(errCode), mcpconnectionattempts.Detail(oautherr.RegisteredCodeLabel(errCode)))
+		happened := providerErrorHappened(errCode)
+		t.Refuse(ctx, happened, mcpconnectionattempts.Detail(oautherr.RegisteredCodeLabel(errCode)))
 		m.recordCIMDAuthorizationFailure(ctx, state, errCode, q.Get("error_description"))
 		// RFC 6749 §4.1.2.1: the provider's own codes for an outage at authorize.
 		if errCode == oautherr.CodeTemporarilyUnavailable || errCode == oautherr.CodeServerError {
 			return none, providerOutageError(oops.E(oops.CodeUnavailable, nil, "The sign-in provider returned an error: %s", errCode).LogWarn(ctx, logger, attr.SlogOAuthError(errCode)), m.providerLabel(ctx, state))
 		}
-		return none, denied(ctx, logger, q)
+		return none, fmt.Errorf("complete remote login: %w", oops.WithBrowserReason(denied(ctx, logger, q), refusalReason(happened, errCode, 0)))
 	}
 
 	// Only the default consent bounce is built from the route base; one no
@@ -2133,7 +2181,7 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (RemoteLoginResu
 		_, ok := state.RouteBase.Resolve()
 		if !ok {
 			t.Refuse(ctx, mcpconnectionattempts.CodeExpired)
-			return none, oops.E(oops.CodeUnauthorized, nil, "remote login state not found or expired").LogWarn(ctx, logger)
+			return none, fmt.Errorf("complete remote login: %w", oops.WithBrowserReason(oops.E(oops.CodeUnauthorized, nil, "remote login state not found or expired").LogWarn(ctx, logger), oauthui.ReasonExpired))
 		}
 	}
 
@@ -2143,7 +2191,7 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (RemoteLoginResu
 	// remote_sessions row anyway.
 	if state.Subject == nil || state.Subject.IsZero() {
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
-		return none, oops.E(oops.CodeUnauthorized, nil, "remote login requires a stamped subject on the parent challenge").LogError(ctx, logger)
+		return none, fmt.Errorf("complete remote login: %w", oops.WithBrowserReason(oops.E(oops.CodeUnauthorized, nil, "remote login requires a stamped subject on the parent challenge").LogError(ctx, logger), oauthui.ReasonInternal))
 	}
 	if err := state.Authority.ValidateLive(ctx, m.db); err != nil {
 		code, detail := AuthorityHappened(err)
@@ -2153,7 +2201,7 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (RemoteLoginResu
 	if state.Authority.IsPrivate() {
 		if m.privateAuthorityValidator == nil {
 			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
-			return none, oops.E(oops.CodeUnauthorized, nil, "private MCP endpoint authority validator is unavailable").LogError(ctx, logger)
+			return none, fmt.Errorf("complete remote login: %w", oops.WithBrowserReason(oops.E(oops.CodeUnauthorized, nil, "private MCP endpoint authority validator is unavailable").LogError(ctx, logger), oauthui.ReasonInternal))
 		}
 		if err := m.privateAuthorityValidator(ctx, state); err != nil {
 			code, detail := AuthorityHappened(err)
@@ -2208,7 +2256,7 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (RemoteLoginResu
 	authMethod, err := ResolveTokenEndpointAuthMethod(client.TokenEndpointAuthMethod.String, clientSecret)
 	if err != nil {
 		t.Refuse(ctx, mcpconnectionattempts.CodeCredentialMisconfigured)
-		return none, oops.E(oops.CodeUnauthorized, err, "the Client is misconfigured").LogError(ctx, logger)
+		return none, fmt.Errorf("complete remote login: %w", oops.WithBrowserReason(oops.E(oops.CodeUnauthorized, err, "the Client is misconfigured").LogError(ctx, logger), oauthui.ReasonSignInSetup))
 	}
 
 	// The exchange rides the issuer's binding as it stands now, like every other
@@ -2219,7 +2267,7 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (RemoteLoginResu
 	doer, err := upstreamHTTPDoer(noRedirectClient(m.policy.PooledClient()), m.tunnels, clientRow.TunneledMcpServerID)
 	if err != nil {
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
-		return none, oops.E(oops.CodeUnauthorized, err, "the identity provider's tunnel transport is unavailable").LogError(ctx, logger)
+		return none, fmt.Errorf("complete remote login: %w", oops.WithBrowserReason(oops.E(oops.CodeUnauthorized, err, "the identity provider's tunnel transport is unavailable").LogError(ctx, logger), oauthui.ReasonInternal))
 	}
 	audience := conv.FromPGTextOrEmpty[string](client.Audience)
 	assertionIssuer := state.AssertionIssuer
@@ -2231,7 +2279,7 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (RemoteLoginResu
 	assertionAudience, err := ResolveTokenEndpointAuthAudience(client.TokenEndpointAuthAudienceFormat.String, assertionIssuer, state.TokenEndpoint)
 	if err != nil && authMethod == TokenEndpointAuthMethodPrivateKeyJWT {
 		t.Refuse(ctx, mcpconnectionattempts.CodeCredentialMisconfigured)
-		return none, oops.E(oops.CodeUnauthorized, err, "the Client's assertion audience is misconfigured").LogError(ctx, logger)
+		return none, fmt.Errorf("complete remote login: %w", oops.WithBrowserReason(oops.E(oops.CodeUnauthorized, err, "the Client's assertion audience is misconfigured").LogError(ctx, logger), oauthui.ReasonSignInSetup))
 	}
 	// The pair the exchange returns has to be stored, and the code cannot be
 	// redeemed twice, so the organization's key must be able to seal it first:
@@ -2261,9 +2309,10 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (RemoteLoginResu
 			return m.retryWithoutResource(r, t, logger, state, err)
 		}
 		t.At(mcpconnectionattempts.StepProviderToken)
-		t.Refuse(ctx, exchangeHappened(err, clientRow.TunneledMcpServerID.Valid))
+		happened := exchangeHappened(err, clientRow.TunneledMcpServerID.Valid)
+		t.Refuse(ctx, happened)
 		m.noteExchangeTokenEndpointMissing(ctx, logger, client.ID, err)
-		return none, exchangeFailureAnswer(ctx, logger, err, clientRow.TunneledMcpServerID.Valid, func() string { return m.providerLabel(ctx, state) })
+		return none, exchangeFailureAnswer(ctx, logger, err, happened, clientRow.TunneledMcpServerID.Valid, func() string { return m.providerLabel(ctx, state) })
 	}
 	// The pair is live upstream from this line on, and every path out of here
 	// that does not store it strands it: unreachable through Speakeasy, and outside
@@ -2353,7 +2402,7 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (RemoteLoginResu
 		if err := state.validateHostedGateway(ctx, dbtx, true); err != nil {
 			if errors.Is(err, ErrTypedAuthorizationDenied) {
 				t.Refuse(ctx, TypedAuthorizationHappened(err))
-				return none, oops.E(oops.CodeUnauthorized, err, "hosted gateway is no longer valid").LogWarn(ctx, logger)
+				return none, fmt.Errorf("complete remote login: %w", oops.WithBrowserReason(oops.E(oops.CodeUnauthorized, err, "hosted gateway is no longer valid").LogWarn(ctx, logger), TypedAuthorizationReason(err)))
 			}
 			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 			return none, oops.E(oops.CodeUnexpected, err, "lock hosted gateway").LogError(ctx, logger)
@@ -2426,7 +2475,7 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (RemoteLoginResu
 	if state.HostedPlacement != nil {
 		if err := state.validateHostedPlacement(ctx, dbtx, true); err != nil {
 			t.Refuse(ctx, TypedAuthorizationHappened(err))
-			return none, oops.E(oops.CodeUnauthorized, err, "hosted connection placement is no longer valid").LogWarn(ctx, logger)
+			return none, fmt.Errorf("complete remote login: %w", oops.WithBrowserReason(oops.E(oops.CodeUnauthorized, err, "hosted connection placement is no longer valid").LogWarn(ctx, logger), TypedAuthorizationReason(err)))
 		}
 	} else if state.TypedAuthorization != nil {
 		a := state.TypedAuthorization
@@ -2519,7 +2568,7 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (RemoteLoginResu
 	if err != nil {
 		if errors.Is(err, errRemoteLoginWithoutOrganization) {
 			t.Refuse(ctx, mcpconnectionattempts.CodeExpired)
-			return none, oops.E(oops.CodeUnauthorized, err, "this login expired, start it again").LogWarn(ctx, logger)
+			return none, fmt.Errorf("complete remote login: %w", oops.WithBrowserReason(oops.E(oops.CodeUnauthorized, err, "this login expired, start it again").LogWarn(ctx, logger), oauthui.ReasonExpired))
 		}
 		if orgencryption.IsKeyProblem(err) {
 			t.Refuse(ctx, mcpconnectionattempts.CodeTransientFailure)
@@ -2710,6 +2759,18 @@ func denied(ctx context.Context, logger *slog.Logger, q url.Values) error {
 	)
 }
 
+// connectionPopupError marks a failed callback for a reconnect the dashboard started.
+type connectionPopupError struct{ err error }
+
+func (e *connectionPopupError) Error() string { return e.err.Error() }
+func (e *connectionPopupError) Unwrap() error { return e.err }
+
+// IsConnectionPopupFailure reports a failed callback for a reconnect the dashboard started, not an MCP client.
+func IsConnectionPopupFailure(err error) bool {
+	_, ok := errors.AsType[*connectionPopupError](err)
+	return ok
+}
+
 // ErrProviderOutageExternal marks a provider-caused 5xx at sign-in that shouldn't alert on-call.
 var ErrProviderOutageExternal = errors.New("sign-in provider outage")
 
@@ -2740,7 +2801,7 @@ func (m *ChallengeManager) providerLabel(ctx context.Context, state RemoteLoginS
 }
 
 // exchangeFailureAnswer is what a failed code exchange shows: an address an admin fixes, a provider outage, or the failure.
-func exchangeFailureAnswer(ctx context.Context, logger *slog.Logger, err error, tunneled bool, provider func() string) error {
+func exchangeFailureAnswer(ctx context.Context, logger *slog.Logger, err error, happened mcpconnectionattempts.Code, tunneled bool, provider func() string) error {
 	failure := exchangeFailure(ctx, logger, err, tunneled)
 	_, transport := errors.AsType[*tokenExchangeUnavailableError](err)
 	if address := guardian.AddressFailureOf(err, tunneled); transport && address != guardian.AddressFine {
@@ -2748,6 +2809,16 @@ func exchangeFailureAnswer(ctx context.Context, logger *slog.Logger, err error, 
 		return fmt.Errorf("complete remote login: %w: %w", ErrProviderOutageExternal, oops.WithBrowserAdminDetail(oops.WithBrowserReason(failure, SignInAddressReason(address)), SignInAddressDetail(address)))
 	}
 	if !exchangeFailureIsProviderOutage(failure, err) {
+		if failure.Code == oops.CodeUnauthorized {
+			oauthCode, status := "", 0
+			if endpointErr, ok := errors.AsType[*tokenEndpointError](err); ok {
+				status = endpointErr.statusCode
+				if oauthErr, ok := errors.AsType[oautherr.RFC6749Error](err); ok {
+					oauthCode = tokenEndpointErrorCode(oauthErr.Code)
+				}
+			}
+			return fmt.Errorf("complete remote login: %w", oops.WithBrowserReason(failure, refusalReason(happened, oauthCode, status)))
+		}
 		return failure
 	}
 	return providerOutageError(failure, provider())
@@ -2774,11 +2845,13 @@ func (m *ChallengeManager) retryWithoutResource(r *http.Request, t *mcpconnectio
 	logger = logger.With(attr.SlogOAuthError(oautherr.CodeInvalidTarget))
 	if state.Resource == "" || state.OmitResource || state.ResourceRetried {
 		var attrs []slog.Attr
+		status := 0
 		if endpointErr, ok := errors.AsType[*tokenEndpointError](cause); ok {
+			status = endpointErr.statusCode
 			attrs = append(attrs, attr.SlogHTTPResponseStatusCode(endpointErr.statusCode))
 		}
 		t.Refuse(ctx, mcpconnectionattempts.CodeProviderOAuthInvalidScope, mcpconnectionattempts.Detail(oautherr.CodeInvalidTarget))
-		return none, oops.E(oops.CodeUnauthorized, cause, "the identity provider rejected the requested resource").LogWarn(ctx, logger, attrs...)
+		return none, fmt.Errorf("complete remote login: %w", oops.WithBrowserReason(oops.E(oops.CodeUnauthorized, cause, "the identity provider rejected the requested resource").LogWarn(ctx, logger, attrs...), refusalReason(mcpconnectionattempts.CodeProviderOAuthInvalidScope, oautherr.CodeInvalidTarget, status)))
 	}
 
 	if err := m.validateRemoteLoginAuthorization(ctx, state); err != nil {
@@ -3065,19 +3138,24 @@ func (m *ChallengeManager) identityFromExchange(ctx context.Context, logger *slo
 			return nil, nil, noAccess
 		}
 		identity, err := m.idTokens.Verify(ctx, tok.IDToken, IDTokenExpectation{
-			issuer:      issuer.IssuerUrl,
-			clientID:    externalClientID,
-			jwksURI:     issuer.JwksUri.String,
-			fetchScope:  issuer.RemoteSessionIssuerID.String(),
-			transport:   transport,
-			signingAlgs: issuer.IDTokenSigningAlgValuesSupported,
-			nonce:       nonce,
-			subject:     "",
+			issuer:              issuer.IssuerUrl,
+			clientID:            externalClientID,
+			jwksURI:             issuer.JwksUri.String,
+			issuerID:            issuer.RemoteSessionIssuerID,
+			tunneledMcpServerID: issuer.TunneledMcpServerID,
+			transport:           transport,
+			signingAlgs:         issuer.IDTokenSigningAlgValuesSupported,
+			nonce:               nonce,
+			subject:             "",
 		})
 		switch {
 		case err == nil:
 			selected = &identity
 		case errors.Is(err, errIDTokenVerificationDisabled):
+			return nil, nil, noAccess
+		case errors.Is(err, jwks.ErrKeyResolverFault):
+			// Speakeasy's own fault: store no identity and record no verdict on the token.
+			logger.ErrorContext(ctx, "id token not verified; key set lookup failed inside Speakeasy", attr.SlogOAuthIssuer(issuer.IssuerUrl), attr.SlogRemoteSessionClientID(clientRowID.String()), attr.SlogError(err))
 			return nil, nil, noAccess
 		default:
 			logIdentityFailure(ctx, logger, "outbound ID token rejected; session stored without identity", err, attr.SlogOAuthIssuer(issuer.IssuerUrl), attr.SlogRemoteSessionClientID(clientRowID.String()))

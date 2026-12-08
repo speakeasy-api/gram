@@ -20,6 +20,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
+	"github.com/speakeasy-api/gram/server/internal/mcpservers/serveraccess"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	"github.com/speakeasy-api/gram/server/internal/networkaccess"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -52,6 +53,7 @@ type DashboardRemoteMCPProvisioningInput struct {
 	URL                 string
 	TransportType       string
 	UserSessionIssuerID *string
+	Creator             serveraccess.Creator
 }
 
 type RemoteMCPProvisioningResult struct {
@@ -127,6 +129,9 @@ func (s *RemoteMCPProvisioningService) ProvisionDashboardRemoteMCP(ctx context.C
 			return RemoteMCPProvisioningResult{}, oops.E(oops.CodeNotFound, err, "MCP sign-in not found")
 		}
 		return RemoteMCPProvisioningResult{}, oops.E(oops.CodeUnexpected, err, "materialize remote-backed MCP server")
+	}
+	if err := input.Creator.GrantWrite(ctx, tx, serveraccess.ResourceID(mcpServer.ID, mcpServer.ToolsetID)); err != nil {
+		return RemoteMCPProvisioningResult{}, oops.E(oops.CodeUnexpected, err, "grant creator access")
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return RemoteMCPProvisioningResult{}, oops.E(oops.CodeUnexpected, err, "commit dashboard remote MCP provisioning")

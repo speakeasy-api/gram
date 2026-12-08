@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -119,6 +120,16 @@ func TestAIProductRoutes_RequireStaffSession(t *testing.T) {
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
 		require.Equal(t, http.StatusOK, rec.Code, "%s %s", route, rec.Body.String())
+	}
+
+	// The search travels as query, which the request logger redacts.
+	for query, listed := range map[string]bool{"zz-route": true, "no-such-route-product": false} {
+		req := httptest.NewRequest(http.MethodGet, "/admin/aiProducts.list?query="+query, nil)
+		req.AddCookie(&http.Cookie{Name: constants.AdminSessionCookie, Value: staffSession})
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.Equal(t, listed, strings.Contains(rec.Body.String(), "zz-route-product"), query)
 	}
 }
 
@@ -308,6 +319,35 @@ func TestListAIProducts_Truncated(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, exact.Truncated)
 	require.Len(t, exact.Products, 1)
+}
+
+func TestListAIProducts_ExactIDLeadsBeforeTheLimit(t *testing.T) {
+	t.Parallel()
+	ctx, svc, db := newTestAdminService(t)
+	ctx = asStaff(ctx)
+	svc.aiProductListLimit = 2
+
+	for _, id := range []string{"a1-zz-exact", "a2-zz-exact", "zz-exact"} {
+		seedAIProduct(t, db, id, "Zzexact Same")
+	}
+
+	page, err := svc.ListAIProducts(ctx, &gen.ListAIProductsPayload{Query: new(" ZZ-Exact "), IncludeDeleted: false})
+	require.NoError(t, err)
+	require.True(t, page.Truncated)
+	require.Len(t, page.Products, 2)
+	require.Equal(t, "zz-exact", page.Products[0].ID)
+	require.Equal(t, "a1-zz-exact", page.Products[1].ID)
+
+	// A deleted exact match never displaces a live one.
+	seedAIProduct(t, db, "zz-gone", "Zzgone Same")
+	softDeleteAIProduct(t, db, "zz-gone", "Zzgone Same")
+	seedAIProduct(t, db, "a1-zz-gone", "Zzgone Same")
+	svc.aiProductListLimit = 1
+	withDeleted, err := svc.ListAIProducts(ctx, &gen.ListAIProductsPayload{Query: new("zz-gone"), IncludeDeleted: true})
+	require.NoError(t, err)
+	require.True(t, withDeleted.Truncated)
+	require.Len(t, withDeleted.Products, 1)
+	require.Equal(t, "a1-zz-gone", withDeleted.Products[0].ID)
 }
 
 func TestGetAIProduct_CheckResultsAuthorsAndArrayCleanup(t *testing.T) {

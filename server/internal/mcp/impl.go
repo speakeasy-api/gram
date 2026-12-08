@@ -131,6 +131,9 @@ type Service struct {
 	// when authz is configured, and the connect-equivalent rule
 	// (connectPermitter) otherwise.
 	authClientPermitter authClientPermitter
+	// consentAgentLookup overrides the eligible-agent lookup of the consent
+	// access decision; nil uses eligibleConsentAgents.
+	consentAgentLookup func(context.Context, AuthnChallengeState, *ResolvedMcpEndpoint) ([]consentAgentOption, error)
 	// attachedConnections overrides how an attached agent's connection owner
 	// is read; nil uses remoteChallengeMgr.
 	attachedConnections attachedConnectionLookup
@@ -387,6 +390,11 @@ type oauthTokenInputs struct {
 	// Authorization header, which makes it a per-request value. Every other
 	// token is resolved by the server and is saved configuration.
 	presented bool
+
+	// grant is the resolved remote-session token this input came from, whose
+	// grant dispatch records as used when it sends Token to the tool; zero for
+	// any other token.
+	grant remotesessions.UpstreamToken
 }
 
 // appendRemoteSessionTokenInputs converts a remote_session_issuer_id -> token
@@ -421,9 +429,29 @@ func appendRemoteSessionTokenInputs(dst []oauthTokenInputs, tokens map[uuid.UUID
 			Token:                 entry.Token,
 			shared:                entry.CredentialOwner == remotesessions.CredentialOwnerSelf,
 			presented:             false,
+			grant:                 entry,
 		})
 	}
 	return dst, nil
+}
+
+// noGrant is the grant of a token input that came from no remote-session
+// grant, so sending it records nothing.
+func noGrant() remotesessions.UpstreamToken {
+	var none remotesessions.UpstreamToken
+	return none
+}
+
+// recordGrantUse records that grant's token was attached to an outbound
+// request. Best-effort: a bookkeeping write must not fail a call that has a
+// valid token, so a failure is logged.
+func recordGrantUse(ctx context.Context, logger *slog.Logger, db *pgxpool.Pool, grant remotesessions.UpstreamToken) {
+	if err := grant.RecordUse(ctx, db); err != nil {
+		logger.WarnContext(ctx, "failed to record upstream grant use",
+			attr.SlogRemoteSessionClientID(grant.RemoteSessionClientID.String()),
+			attr.SlogError(err),
+		)
+	}
 }
 
 // effectiveMCPPrivate reports whether per-tool RBAC applies to this request:
@@ -663,6 +691,7 @@ func NewService(aiCatalog *aivendors.Store,
 		federatedLoginConsumer:    nil,
 		identityChainer:           nil,
 		authClientPermitter:       nil,
+		consentAgentLookup:        nil,
 		attachedConnections:       nil,
 		upstreamTokens:            nil,
 		authEnforcement:           authenforcement.NewGate(db),
@@ -1020,6 +1049,9 @@ func (s *Service) HandleRemoteLoginCallback(w http.ResponseWriter, r *http.Reque
 	result, err := s.remoteChallengeMgr.CompleteRemoteLogin(r)
 	if err != nil {
 		remotesessions.TagExternalOutage(w, err)
+		if remotesessions.IsConnectionPopupFailure(err) {
+			return s.firstPartyBrowserError(err, true)
+		}
 		return err //nolint:wrapcheck // the manager's errors already carry the response
 	}
 	if result.Grant != nil {
@@ -1476,6 +1508,7 @@ func (s *Service) serveToolsetResolved(w http.ResponseWriter, r *http.Request, t
 					Token:                 authToken,
 					shared:                false,
 					presented:             true,
+					grant:                 noGrant(),
 				})
 			}
 		case !cfg.isPublic:

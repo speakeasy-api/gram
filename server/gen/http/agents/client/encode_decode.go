@@ -2387,6 +2387,240 @@ func DecodeCheckPolicyGrantsResponse(decoder func(*http.Response) goahttp.Decode
 	}
 }
 
+// BuildCheckServerAccessRequest instantiates a HTTP request object with method
+// and path set to call the "agents" service "checkServerAccess" endpoint
+func (c *Client) BuildCheckServerAccessRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: CheckServerAccessAgentsPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("agents", "checkServerAccess", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeCheckServerAccessRequest returns an encoder for requests sent to the
+// agents checkServerAccess server.
+func EncodeCheckServerAccessRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*agents.CheckServerAccessPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("agents", "checkServerAccess", "*agents.CheckServerAccessPayload", v)
+		}
+		if p.SessionToken != nil {
+			head := *p.SessionToken
+			req.Header.Set("Gram-Session", head)
+		}
+		body := NewCheckServerAccessRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("agents", "checkServerAccess", err)
+		}
+		return nil
+	}
+}
+
+// DecodeCheckServerAccessResponse returns a decoder for responses returned by
+// the agents checkServerAccess endpoint. restoreBody controls whether the
+// response body should be restored after having been read.
+// DecodeCheckServerAccessResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeCheckServerAccessResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body CheckServerAccessResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agents", "checkServerAccess", err)
+			}
+			err = ValidateCheckServerAccessResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agents", "checkServerAccess", err)
+			}
+			res := NewCheckServerAccessCheckAgentServerAccessResultOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body CheckServerAccessUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agents", "checkServerAccess", err)
+			}
+			err = ValidateCheckServerAccessUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agents", "checkServerAccess", err)
+			}
+			return nil, NewCheckServerAccessUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body CheckServerAccessForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agents", "checkServerAccess", err)
+			}
+			err = ValidateCheckServerAccessForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agents", "checkServerAccess", err)
+			}
+			return nil, NewCheckServerAccessForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body CheckServerAccessBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agents", "checkServerAccess", err)
+			}
+			err = ValidateCheckServerAccessBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agents", "checkServerAccess", err)
+			}
+			return nil, NewCheckServerAccessBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body CheckServerAccessNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agents", "checkServerAccess", err)
+			}
+			err = ValidateCheckServerAccessNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agents", "checkServerAccess", err)
+			}
+			return nil, NewCheckServerAccessNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body CheckServerAccessConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agents", "checkServerAccess", err)
+			}
+			err = ValidateCheckServerAccessConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agents", "checkServerAccess", err)
+			}
+			return nil, NewCheckServerAccessConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body CheckServerAccessUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agents", "checkServerAccess", err)
+			}
+			err = ValidateCheckServerAccessUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agents", "checkServerAccess", err)
+			}
+			return nil, NewCheckServerAccessUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body CheckServerAccessInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agents", "checkServerAccess", err)
+			}
+			err = ValidateCheckServerAccessInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agents", "checkServerAccess", err)
+			}
+			return nil, NewCheckServerAccessInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body CheckServerAccessInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("agents", "checkServerAccess", err)
+				}
+				err = ValidateCheckServerAccessInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("agents", "checkServerAccess", err)
+				}
+				return nil, NewCheckServerAccessInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body CheckServerAccessUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("agents", "checkServerAccess", err)
+				}
+				err = ValidateCheckServerAccessUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("agents", "checkServerAccess", err)
+				}
+				return nil, NewCheckServerAccessUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("agents", "checkServerAccess", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body CheckServerAccessGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agents", "checkServerAccess", err)
+			}
+			err = ValidateCheckServerAccessGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agents", "checkServerAccess", err)
+			}
+			return nil, NewCheckServerAccessGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("agents", "checkServerAccess", resp.StatusCode, string(body))
+		}
+	}
+}
+
 // BuildCreatePolicyGrantRequest instantiates a HTTP request object with method
 // and path set to call the "agents" service "createPolicyGrant" endpoint
 func (c *Client) BuildCreatePolicyGrantRequest(ctx context.Context, v any) (*http.Request, error) {
@@ -5365,6 +5599,42 @@ func unmarshalAgentPolicyGrantCheckResponseBodyToAgentsAgentPolicyGrantCheck(v *
 	res := &agents.AgentPolicyGrantCheck{
 		Allowed:   *v.Allowed,
 		LimitedBy: v.LimitedBy,
+	}
+
+	return res
+}
+
+// marshalAgentsAgentServerRefToAgentServerRefRequestBodyRequestBody builds a
+// value of type *AgentServerRefRequestBodyRequestBody from a value of type
+// *agents.AgentServerRef.
+func marshalAgentsAgentServerRefToAgentServerRefRequestBodyRequestBody(v *agents.AgentServerRef) *AgentServerRefRequestBodyRequestBody {
+	res := &AgentServerRefRequestBodyRequestBody{
+		ResourceID: v.ResourceID,
+		ProjectID:  v.ProjectID,
+	}
+
+	return res
+}
+
+// marshalAgentServerRefRequestBodyRequestBodyToAgentsAgentServerRef builds a
+// value of type *agents.AgentServerRef from a value of type
+// *AgentServerRefRequestBodyRequestBody.
+func marshalAgentServerRefRequestBodyRequestBodyToAgentsAgentServerRef(v *AgentServerRefRequestBodyRequestBody) *agents.AgentServerRef {
+	res := &agents.AgentServerRef{
+		ResourceID: v.ResourceID,
+		ProjectID:  v.ProjectID,
+	}
+
+	return res
+}
+
+// unmarshalAgentServerAccessResponseBodyToAgentsAgentServerAccess builds a
+// value of type *agents.AgentServerAccess from a value of type
+// *AgentServerAccessResponseBody.
+func unmarshalAgentServerAccessResponseBodyToAgentsAgentServerAccess(v *AgentServerAccessResponseBody) *agents.AgentServerAccess {
+	res := &agents.AgentServerAccess{
+		AgentAllowed: *v.AgentAllowed,
+		Owner:        *v.Owner,
 	}
 
 	return res

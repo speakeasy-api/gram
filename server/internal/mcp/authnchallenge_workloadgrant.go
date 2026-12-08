@@ -662,28 +662,29 @@ type workloadSessionTarget struct {
 func workloadSessionIssuance(target workloadSessionTarget, subject urn.SessionSubject, credential workloadSessionCredential) sessionIssuance {
 	lifetime := workloadSessionLifetime
 	return sessionIssuance{
-		UserSessionIssuerID:    target.userSessionIssuerID,
-		ProjectID:              target.projectID,
-		OrganizationID:         target.organizationID,
-		Issuer:                 target.issuer,
-		Audience:               target.audience,
-		Resource:               "",
-		Refreshable:            false,
-		StoresRefreshHash:      false,
-		Subject:                subject,
-		AuthorizerUserID:       pgtype.Text{String: "", Valid: false},
-		DelegatedGrants:        credential.DelegatedGrants,
-		DelegatedGrantsVersion: pgtype.Int4{Int32: credential.DelegatedGrantsVersion, Valid: true},
-		ToolSelection:          nil,
-		AuthorizationExpiresAt: nil,
-		DesiredSessionDuration: &lifetime,
-		Replayable:             false,
-		SignInID:               uuid.NullUUID{UUID: uuid.Nil, Valid: false},
-		CredentialID:           uuid.NullUUID{UUID: uuid.Nil, Valid: false},
-		UpstreamClientPicks:    nil,
-		AuthClientPicks:        nil,
-		DeferredServerIDs:      nil,
-		Catalog:                nil,
+		UserSessionIssuerID:             target.userSessionIssuerID,
+		ProjectID:                       target.projectID,
+		OrganizationID:                  target.organizationID,
+		Issuer:                          target.issuer,
+		Audience:                        target.audience,
+		Resource:                        "",
+		Refreshable:                     false,
+		StoresRefreshHash:               false,
+		Subject:                         subject,
+		AuthorizerUserID:                pgtype.Text{String: "", Valid: false},
+		DelegatedGrants:                 credential.DelegatedGrants,
+		DelegatedGrantsVersion:          pgtype.Int4{Int32: credential.DelegatedGrantsVersion, Valid: true},
+		ToolSelection:                   nil,
+		AuthorizationExpiresAt:          nil,
+		SessionInactivityTimeoutSeconds: pgtype.Int4{Int32: 0, Valid: false},
+		DesiredSessionDuration:          &lifetime,
+		Replayable:                      false,
+		SignInID:                        uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+		CredentialID:                    uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+		UpstreamClientPicks:             nil,
+		AuthClientPicks:                 nil,
+		DeferredServerIDs:               nil,
+		Catalog:                         nil,
 	}
 }
 
@@ -955,10 +956,11 @@ func (s *Service) writeWorkloadGrantRefusal(ctx context.Context, w http.Response
 	}
 }
 
-// A stored-gateway workload session must reach at least one member. Project
-// gateways are exempt from the non-empty check so a newly provisioned agent
-// with zero project servers (or only built-in toolsets) can still exchange a
-// workload token and discover servers as grants are added. Gateway entry and
+// A stored-gateway workload session must reach at least one member. A derived
+// gateway's members come from the caller's access, so it is exempt from the
+// non-empty check: a newly provisioned agent with zero project servers (or
+// only built-in toolsets) can still exchange a workload token and discover
+// servers as grants are added. Gateway entry and
 // member authorization remain separate decisions: the endpoint grant admits
 // the gateway, while the normal member snapshot applies visibility and each
 // member's own mcp:connect authorization.
@@ -972,16 +974,11 @@ func (s *Service) requireGatewayWorkloadMember(ctx context.Context, logger *slog
 	}
 
 	ctx = authz.WithoutCredentialCeiling(ctx)
-	var members []metaMember
-	if endpoint.IsProjectGateway() {
-		ctx, members, _, err = s.resolveOrganizationMemberSnapshot(ctx, logger, mandatorySurfaceGatewayMember, endpoint.OrganizationID, false, uuid.Nil, endpoint.ProjectID, false)
-	} else {
-		ctx, members, err = s.resolveEndpointMemberSnapshot(ctx, logger, mandatorySurfaceGatewayMember, endpoint)
-	}
+	ctx, members, _, err := s.resolveGatewayMembers(ctx, logger, mandatorySurfaceGatewayMember, gateway.kind, endpoint.OrganizationID, endpoint.MetaMcpServerID.UUID, endpoint.ProjectID, endpoint.UserSessionIssuerID, false, false, nil)
 	if err != nil {
 		return ctx, nil, workloadGrantStageUnavailable("gateway_member_admission_unavailable", err)
 	}
-	if len(members) == 0 && !endpoint.IsProjectGateway() {
+	if len(members) == 0 && !gateway.kind.derived() {
 		return ctx, nil, refuseWorkloadGrant("gateway_no_reachable_members", errors.New("workload reaches no gateway member"))
 	}
 	servers := make([]consentAuthServer, 0, len(members))

@@ -20,7 +20,9 @@ func recordPluginProjectPublishOutcome(ctx workflow.Context, result plugins.Publ
 	switch {
 	case temporal.IsCanceledError(err):
 		outcome = "canceled"
-	case errors.As(err, &appErr) && (appErr.Type() == activities.ErrTypePluginActorNotMember || appErr.Type() == activities.ErrTypeOrganizationDisabled):
+	case errors.As(err, &appErr) && (appErr.Type() == activities.ErrTypePluginActorNotMember ||
+		appErr.Type() == activities.ErrTypeOrganizationDisabled ||
+		appErr.Type() == activities.ErrTypePluginServerAddressUnresolved):
 		outcome = "rejected"
 	case err != nil:
 		outcome = "failed"

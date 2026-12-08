@@ -78,6 +78,7 @@ func errHandle(logger *slog.Logger, handler func(http.ResponseWriter, *http.Requ
 			reason := oauthui.ReasonDefault
 			clientName := ""
 			providerName, adminDetail := "", ""
+			popup := false
 			var recovery *oauthui.RecoveryLink
 			if presentation, ok := errors.AsType[*browserError](err); ok {
 				reason = presentation.reason
@@ -85,6 +86,7 @@ func errHandle(logger *slog.Logger, handler func(http.ResponseWriter, *http.Requ
 				providerName = presentation.providerName
 				adminDetail = presentation.adminDetail
 				recovery = presentation.recovery
+				popup = presentation.popup
 			}
 			// A fault's message is written for developers; the error ID finds it.
 			description := payload.Message
@@ -96,6 +98,7 @@ func errHandle(logger *slog.Logger, handler func(http.ResponseWriter, *http.Requ
 			}
 			page := oauthui.AuthorizationError{
 				Recovery:       recovery,
+				Popup:          popup,
 				Setup:          false,
 				Status:         code,
 				Reason:         reason,
@@ -145,6 +148,9 @@ type browserError struct {
 
 	// adminDetail says what is wrong for an administrator, on the page's Technical details only.
 	adminDetail string
+
+	// popup marks a page in a window the dashboard opened and watches.
+	popup bool
 }
 
 func (e *browserError) Error() string { return e.cause.Error() }
@@ -203,8 +209,19 @@ func WithBrowserRecovery(err error, recovery *oauthui.RecoveryLink) error {
 	return presentation
 }
 
+// WithBrowserPopup marks a failure shown in a window the dashboard opened, which the person closes to try again.
+func WithBrowserPopup(err error) error {
+	if err == nil {
+		return nil
+	}
+	presentation := browserPresentation(err)
+	presentation.popup = true
+	presentation.recovery = nil
+	return presentation
+}
+
 func browserPresentation(err error) *browserError {
-	presentation := &browserError{cause: err, reason: oauthui.ReasonDefault, clientName: "", recovery: nil, providerName: "", adminDetail: ""}
+	presentation := &browserError{cause: err, reason: oauthui.ReasonDefault, clientName: "", recovery: nil, providerName: "", adminDetail: "", popup: false}
 	if existing, ok := errors.AsType[*browserError](err); ok {
 		*presentation = *existing
 		presentation.cause = err

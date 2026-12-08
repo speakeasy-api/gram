@@ -157,6 +157,11 @@ func (r MCPServerRef) Write() Check {
 	return newRefCheck(ScopeMCPWrite, r.id.String(), r.dimensions())
 }
 
+// Create requests ScopeMCPCreate: Add new MCP servers to a project. The creator can manage each server they add.
+func (r MCPServerRef) Create() Check {
+	return newRefCheck(ScopeMCPCreate, r.id.String(), r.dimensions())
+}
+
 // Connect requests ScopeMCPConnect: Connect to MCP servers and call their tools.
 func (r MCPServerRef) Connect() Check {
 	return newRefCheck(ScopeMCPConnect, r.id.String(), r.dimensions()).asConnection()
@@ -378,6 +383,11 @@ func (c MCPServerCollection) Read() Check {
 // Write requests ScopeMCPWrite on every mcp resource of the project.
 func (c MCPServerCollection) Write() Check {
 	return MCPServer(MCPServerID{id: c.project.id}, c.project).Write()
+}
+
+// Create requests ScopeMCPCreate on every mcp resource of the project.
+func (c MCPServerCollection) Create() Check {
+	return MCPServer(MCPServerID{id: c.project.id}, c.project).Create()
 }
 
 // Connect requests ScopeMCPConnect on every mcp resource of the project.

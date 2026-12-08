@@ -56,6 +56,8 @@ const (
 	ScopeMCPWrite Scope = "mcp:write"
 	// ScopeMCPBlockedWrite stores exceptions for MCP write access. Internal: granted, never checked directly.
 	ScopeMCPBlockedWrite Scope = "mcp:blocked_write"
+	// ScopeMCPCreate is "Create MCP servers": Add new MCP servers to a project. The creator can manage each server they add.
+	ScopeMCPCreate Scope = "mcp:create"
 	// ScopeMCPConnect is "Connect to MCP servers": Connect to MCP servers and call their tools.
 	ScopeMCPConnect Scope = "mcp:connect"
 	// ScopeMCPBlockedConnect stores exceptions for MCP connect access. Internal: granted, never checked directly.

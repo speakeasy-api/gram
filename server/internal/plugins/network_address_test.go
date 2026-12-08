@@ -1,11 +1,13 @@
 package plugins
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 
+	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/plugins/repo"
 )
 
@@ -40,6 +42,17 @@ func TestRemoteServerURL(t *testing.T) {
 			require.Equal(t, tc.want, got)
 		})
 	}
+}
+
+// The publish activity tells a tenant's address problem from an outage
+// through the service's oops wrapping, so the sentinel must survive it.
+func TestUnresolvedAddressMatchesSentinelThroughOops(t *testing.T) {
+	t.Parallel()
+	_, err := packageMCPURL(pgtype.Text{String: "private_only", Valid: true}, "https://public.example", "tools", "", "private")
+	require.Error(t, err)
+	wrapped := oops.E(oops.CodeFailedPrecondition, err, "Plugin packages can't include server %q in plugin %q.", "Server", "Default")
+	require.ErrorIs(t, wrapped, ErrUnresolvedPluginServerAddress)
+	require.NotErrorIs(t, oops.E(oops.CodeUnexpected, errors.New("outage"), "resolve"), ErrUnresolvedPluginServerAddress)
 }
 
 func TestPackageMCPURL(t *testing.T) {

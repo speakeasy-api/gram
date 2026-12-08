@@ -105,6 +105,10 @@ type Service struct {
 	// maxListedCIMDClientCandidates. Tests lower it to reach the truncated path.
 	cimdCandidateListLimit int
 
+	// cimdInspector fetches and validates live client metadata documents for
+	// approvals and re-checks. Nil leaves both unavailable.
+	cimdInspector CIMDInspector
+
 	tracerProvider       trace.TracerProvider
 	tracer               trace.Tracer
 	logger               *slog.Logger
@@ -327,7 +331,7 @@ func NewService(
 		encryptionClient,
 	)
 
-	return &Service{aiProductListLimit: 0, cimdCandidateListLimit: 0, pluginRepositoryGitHub: nil, orgEncryption: nil, applicationEncryption: nil, mcpSourceStorage: nil, catalogPromotion: nil, providerHealth: nil, projectRedeployer: nil, idleKeyRevocation: nil, idleKeyRevocationRunning: sync.Mutex{}, assistantIdentities: nil, remoteSessions: nil, tailscaleOAuthMigration: nil, secretBackfillPlatformKey: nil, assets: nil, gcpIdentity: nil, mcpServerURL: nil, workosEnvironmentID: "", stripeDashboardBase: "", registry: registry,
+	return &Service{aiProductListLimit: 0, cimdCandidateListLimit: 0, cimdInspector: nil, pluginRepositoryGitHub: nil, orgEncryption: nil, applicationEncryption: nil, mcpSourceStorage: nil, catalogPromotion: nil, providerHealth: nil, projectRedeployer: nil, idleKeyRevocation: nil, idleKeyRevocationRunning: sync.Mutex{}, assistantIdentities: nil, remoteSessions: nil, tailscaleOAuthMigration: nil, secretBackfillPlatformKey: nil, assets: nil, gcpIdentity: nil, mcpServerURL: nil, workosEnvironmentID: "", stripeDashboardBase: "", registry: registry,
 		pluginRepositoryGitHubLimit: newPluginRepositoryGitHubLimit(redisClient),
 
 		newOrganizationDefaultHost: pgtype.Text{String: "", Valid: false},
@@ -597,9 +601,20 @@ func Attach(mux goahttp.Muxer, service *Service) {
 	server.CreateRegistryEntry = service.strictAdminJSONLimit(server.CreateRegistryEntry, func() any { return new(adminserver.CreateRegistryEntryRequestBody) }, 16<<20)
 	server.SaveRegistryEntry = service.strictAdminJSONLimit(server.SaveRegistryEntry, func() any { return new(adminserver.SaveRegistryEntryRequestBody) }, 16<<20)
 	server.SetRegistryEntryPublished = service.strictAdminJSON(server.SetRegistryEntryPublished, func() any { return new(adminserver.SetRegistryEntryPublishedRequestBody) })
+	server.ListAIProducts = service.preauthorizeAdmin(server.ListAIProducts)
+	server.GetAIProduct = service.preauthorizeAdmin(server.GetAIProduct)
+	server.CreateAIProduct = service.strictAdminJSON(server.CreateAIProduct, func() any { return new(adminserver.CreateAIProductRequestBody) })
+	server.UpdateAIProduct = service.strictAdminJSON(server.UpdateAIProduct, func() any { return new(adminserver.UpdateAIProductRequestBody) })
+	server.DeleteAIProduct = service.strictAdminJSON(server.DeleteAIProduct, func() any { return new(adminserver.DeleteAIProductRequestBody) })
+	server.RestoreAIProduct = service.strictAdminJSON(server.RestoreAIProduct, func() any { return new(adminserver.RestoreAIProductRequestBody) })
+	server.CreateAIProductDocument = service.strictAdminJSON(server.CreateAIProductDocument, func() any { return new(adminserver.CreateAIProductDocumentRequestBody) })
+	server.SetAIProductDocumentEnabled = service.strictAdminJSON(server.SetAIProductDocumentEnabled, func() any { return new(adminserver.SetAIProductDocumentEnabledRequestBody) })
+	server.DeleteAIProductDocument = service.strictAdminJSON(server.DeleteAIProductDocument, func() any { return new(adminserver.DeleteAIProductDocumentRequestBody) })
+	server.ReverifyAIProductDocument = service.strictAdminJSON(server.ReverifyAIProductDocument, func() any { return new(adminserver.ReverifyAIProductDocumentRequestBody) })
 	server.ListCIMDClientCandidates = service.preauthorizeAdmin(server.ListCIMDClientCandidates)
 	server.GetCIMDClientCandidate = service.preauthorizeAdmin(server.GetCIMDClientCandidate)
 	server.DecideCIMDClientCandidate = service.strictAdminJSON(server.DecideCIMDClientCandidate, func() any { return new(adminserver.DecideCIMDClientCandidateRequestBody) })
+	server.ApproveCIMDClientCandidate = service.strictAdminJSON(server.ApproveCIMDClientCandidate, func() any { return new(adminserver.ApproveCIMDClientCandidateRequestBody) })
 	server.GetSupportMatrix = service.preauthorizeAdmin(server.GetSupportMatrix)
 	server.UpdateSupportMatrix = service.strictAdminJSON(server.UpdateSupportMatrix, func() any { return new(adminserver.UpdateSupportMatrixRequestBody) })
 	server.SetMcpServerScopePin = service.strictAdminJSON(server.SetMcpServerScopePin, func() any { return new(adminserver.SetMcpServerScopePinRequestBody) })

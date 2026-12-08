@@ -846,6 +846,16 @@ var UpdateRemoteSessionClientForm = Type("UpdateRemoteSessionClientForm", func()
 	})
 	Attribute("audience", String, "Replace the OAuth audience sent for this client. Pass an empty string to clear it. Omit to leave unchanged.", UpdateAudienceAttribute)
 	Attribute("forward_client_name", Boolean, "Send the connecting MCP client's self-reported name to this provider as speakeasy_client_name on /authorize. Only sent for anonymous sessions. Omit to leave unchanged.")
+	Attribute("session_inactivity_timeout_seconds", Int, "End a remote session obtained through this client after this many seconds without use. At least 3600 (1 hour). Pass 0 to remove the limit. Changing it requires org:admin. Omit to leave unchanged. Raising or removing a limit does not revive a session it has already ended: that session is revoked and its user reconnects.", func() {
+		Minimum(0)
+		Maximum(2147483647)
+		Example(604800)
+	})
+	Attribute("session_maximum_duration_seconds", Int, "End a remote session obtained through this client this many seconds after it was authorized. At least 3600 (1 hour). Pass 0 to remove the limit. Changing it requires org:admin. Omit to leave unchanged. Raising or removing a limit does not revive a session it has already ended: that session is revoked and its user reconnects.", func() {
+		Minimum(0)
+		Maximum(2147483647)
+		Example(2592000)
+	})
 	Attribute("legacy_callback_url", Boolean, "Platform admins only. Set true to run the client in compatibility mode with the legacy callback URL, or false to migrate it to the current callback URL once that URL is registered with the identity provider. Omit to leave unchanged.")
 
 	Required("id")
@@ -926,6 +936,8 @@ var RemoteSessionClient = Type("RemoteSessionClient", func() {
 	Attribute("audience", String, "OAuth audience sent on the authorize redirect and token exchange. Null omits the audience parameter.")
 	Attribute("forward_client_name", Boolean, "Whether the connecting MCP client's self-reported name is sent to this provider as speakeasy_client_name on /authorize. Only sent for anonymous sessions.")
 	Attribute("legacy_callback_url", Boolean, "Whether the client was registered at the Authorization Server with the legacy callback URL. The authorize leg then sends that URL and a JSON state instead of the current callback. Cleared when the client is rotated.")
+	Attribute("session_inactivity_timeout_seconds", Int, "Seconds without use after which a remote session obtained through this client ends. Absent when there is no inactivity limit.")
+	Attribute("session_maximum_duration_seconds", Int, "Seconds after authorization at which a remote session obtained through this client ends. Absent when there is no maximum.")
 	Attribute("credential_owner", String, "Who the access credential belongs to. subject means each caller connects their own account at the Authorization Server; self means the client holds one credential for itself, obtained with the client_credentials grant, that every caller shares.", credentialOwnerEnum)
 	Attribute("callback_url", String, "The redirect URI this client registers with its Authorization Server. It never changes after the client is created. Absent on global clients and on clients with credential_owner self, which have no callback.", func() {
 		Format(FormatURI)

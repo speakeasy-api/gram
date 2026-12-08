@@ -513,11 +513,43 @@ export function limitMcpUse(
 export function clearMcp(
   grants: Record<string, RoleGrant>,
 ): Record<string, RoleGrant> {
-  let next = grants;
+  let next = withGrant(grants, MCP_CREATE_SCOPE, undefined);
   for (const level of LEVELS) {
     next = withGrant(next, MCP_LEVEL_SCOPE[level], undefined);
   }
   return next;
+}
+
+// ─── Creating servers ───────────────────────────────────────────────────────
+
+const MCP_CREATE_SCOPE = "mcp:create" as Scope;
+
+/**
+ * Whether the role itself lets its holders add servers on this row. A new
+ * server has no id to name, so only All servers and project rows carry it.
+ */
+export function mcpCreateAllows(
+  grants: Record<string, RoleGrant>,
+  row: McpRow,
+): boolean {
+  if (row.kind === "server") return false;
+  const flat = flatten(grants[MCP_CREATE_SCOPE]);
+  if (row.kind === "all" && flat.allowAll) return true;
+  return flat.allow.some((s) => isPlainRowSelector(s, row));
+}
+
+/** Let the role add servers on an All servers or project row, or stop it. */
+export function setMcpCreate(
+  grants: Record<string, RoleGrant>,
+  row: McpRow,
+  on: boolean,
+): Record<string, RoleGrant> {
+  if (row.kind === "server") return grants;
+  return editFlat(grants, MCP_CREATE_SCOPE, (flat) => {
+    const allow = flat.allow.filter((s) => !isPlainRowSelector(s, row));
+    if (row.kind === "all") return { ...flat, allowAll: on, allow };
+    return { ...flat, allow: on ? [...allow, rowSelector(row)] : allow };
+  });
 }
 
 /** A stored MCP row the matrix has no cell for. */

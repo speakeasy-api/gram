@@ -1181,6 +1181,12 @@ func TestGatewayConsentLockdownPreventsCaptureAndApproval(t *testing.T) {
 	var denied *oops.ShareableError
 	require.ErrorAs(t, err, &denied)
 	require.Equal(t, oops.CodeForbidden, denied.Code)
+	status, deniedPage := browserErrorPage(t, err)
+	require.Equal(t, http.StatusForbidden, status)
+	require.Contains(t, deniedPage, "is set up with an address that doesn't match")
+	require.Contains(t, deniedPage, "Check the MCP server URL in your MCP client's settings, or ask your IT administrators for the correct one.")
+	require.NotContains(t, deniedPage, "isn't allowed")
+	require.NotContains(t, deniedPage, "Try connecting again")
 	require.Zero(t, upstream.requests.Load())
 	_, err = mcpendpointsrepo.New(ti.conn).CreateMCPEndpoint(ctx, mcpendpointsrepo.CreateMCPEndpointParams{ProjectID: *auth.ProjectID, CustomDomainID: uuid.NullUUID{UUID: domain.ID, Valid: true}, MetaMcpServerID: uuid.NullUUID{UUID: gateway.ID, Valid: true}, Slug: slug})
 	require.NoError(t, err)

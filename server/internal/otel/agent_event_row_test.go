@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	otelv1 "github.com/speakeasy-api/gram/infra/gen/gram/otel/v1"
+	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
 	"github.com/speakeasy-api/gram/server/internal/otel/chrepo"
 	"github.com/speakeasy-api/gram/server/internal/otel/dialect"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
@@ -83,7 +84,7 @@ func agentEventTestTransformed(t *testing.T, record *otelv1.LogRecord) *otelv1.L
 	inbound, err := inboundLogFromRecord(record)
 	require.NoError(t, err)
 	m := enrich.NewInstruments(testenv.NewLogger(t), testenv.NewMeterProvider(t))
-	enrichments, err := enrich.Log(t.Context(), m, inbound, enrich.LogAgentAttributes())
+	enrichments, err := enrich.Log(t.Context(), m, inbound, enrich.LogAgentAttributes(aivendorstest.NewStore()))
 	require.NoError(t, err)
 	require.NoError(t, applyLogEnrichments(record, enrichments))
 	return record
@@ -773,7 +774,7 @@ func agentEventTestTransformedSpan(t *testing.T, span *otelv1.Span) *otelv1.Span
 	inbound, err := inboundSpanFromSpan(span)
 	require.NoError(t, err)
 	in := enrich.NewInstruments(testenv.NewLogger(t), testenv.NewMeterProvider(t))
-	enrichments, err := enrich.Span(t.Context(), in, inbound, enrich.SpanAgentAttributes())
+	enrichments, err := enrich.Span(t.Context(), in, inbound, enrich.SpanAgentAttributes(aivendorstest.NewStore()))
 	require.NoError(t, err)
 	require.NoError(t, applySpanEnrichments(span, enrichments))
 	return span

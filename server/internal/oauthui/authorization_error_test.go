@@ -282,6 +282,102 @@ func TestAuthorizationErrorPageSignInAddressMissing(t *testing.T) {
 	require.NotContains(t, page, "private or internal")
 }
 
+// The page says who has to act, and says the client isn't allowed only for an explicit OAuth client-refusal code.
+func TestAuthorizationErrorPageNamesWhoActs(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		page    oauthui.AuthorizationError
+		want    []string
+		without []string
+	}{
+		{
+			name:    "no server access",
+			page:    oauthui.AuthorizationError{Status: http.StatusForbidden, Code: "forbidden", Reason: oauthui.ReasonNoServerAccess, ClientName: "Example Client", ServerName: "example-server"},
+			want:    []string{`You don't have access to <span class="text-foreground font-medium">example-server</span>.`, "Ask your IT administrators for access. Share the technical details below with them.", "You can close this tab."},
+			without: []string{"isn't allowed", "start again"},
+		},
+		{
+			name:    "sign-in setup",
+			page:    oauthui.AuthorizationError{Status: http.StatusUnauthorized, Code: "unauthorized", Reason: oauthui.ReasonSignInSetup},
+			want:    []string{"Your MCP client couldn't connect to this MCP server because the server's sign-in setup needs fixing. This isn't something you did.", "Signing in again won't help. Ask your IT administrators to fix this server's sign-in setup. Share the technical details below with them.", "You can close this tab."},
+			without: []string{"isn't allowed", "shortly", "start again"},
+		},
+		{
+			name:    "bare 403",
+			page:    oauthui.AuthorizationError{Status: http.StatusForbidden, Code: "forbidden"},
+			want:    []string{"Your MCP client couldn't connect to this MCP server. The connection could not be completed.", "Try connecting again from your MCP client.", "You can close this tab and start again from your MCP client."},
+			without: []string{"isn't allowed", "problem on our side"},
+		},
+		{
+			name:    "bare 401",
+			page:    oauthui.AuthorizationError{Status: http.StatusUnauthorized, Code: "unauthorized"},
+			want:    []string{"Your MCP client couldn't connect to this MCP server. The connection could not be completed."},
+			without: []string{"isn't allowed", "problem on our side"},
+		},
+		{
+			name:    "connection not allowed",
+			page:    oauthui.AuthorizationError{Status: http.StatusForbidden, Code: "forbidden", Reason: oauthui.ReasonConnectionNotAllowed, ClientName: "Example Client", ServerName: "example-server"},
+			want:    []string{`<span class="text-foreground font-medium">Example Client</span> couldn't connect to <span class="text-foreground font-medium">example-server</span> because this connection isn't allowed.`, "Ask your IT administrators if you need access. Share the technical details below with them.", "You can close this tab."},
+			without: []string{"isn't allowed to connect", "start again", "Try connecting again"},
+		},
+		{
+			name:    "sign-in setup with a dashboard link",
+			page:    oauthui.AuthorizationError{Status: http.StatusUnauthorized, Code: "unauthorized", Reason: oauthui.ReasonSignInSetup, ClientName: "Speakeasy dashboard", Recovery: &oauthui.RecoveryLink{URL: "https://app.example.test/@self", Label: "Return to dashboard"}},
+			want:    []string{"Signing in again won't help.", "You can close this tab.", "Return to dashboard"},
+			without: []string{"try again", "Try connecting again", "start again"},
+		},
+		{
+			name:    "no server access with a dashboard link",
+			page:    oauthui.AuthorizationError{Status: http.StatusForbidden, Code: "forbidden", Reason: oauthui.ReasonNoServerAccess, ClientName: "Speakeasy dashboard", Recovery: &oauthui.RecoveryLink{URL: "https://app.example.test/@self", Label: "Return to dashboard"}},
+			want:    []string{"Ask your IT administrators for access.", "You can close this tab.", "Return to dashboard"},
+			without: []string{"try again", "Try connecting again", "start again"},
+		},
+		{
+			name:    "general page with a dashboard link",
+			page:    oauthui.AuthorizationError{Status: http.StatusUnauthorized, Code: "unauthorized", ClientName: "Speakeasy dashboard", Recovery: &oauthui.RecoveryLink{URL: "https://app.example.test/@self", Label: "Return to dashboard"}},
+			want:    []string{"Use the button below to return to", "and try again.", "Return to dashboard"},
+			without: []string{"Try connecting again", "Close this tab"},
+		},
+		{
+			name:    "dashboard popup",
+			page:    oauthui.AuthorizationError{Status: http.StatusUnauthorized, Code: "unauthorized", ClientName: "Speakeasy dashboard", Popup: true, Recovery: &oauthui.RecoveryLink{URL: "https://app.example.test/@self", Label: "Return to dashboard"}},
+			want:    []string{"Close this tab and try again from the Speakeasy dashboard. If it still fails, share the technical details below with your IT administrators.", "You can close this tab."},
+			without: []string{"Return to dashboard", "Use the button below", "Try connecting again", "start again"},
+		},
+		{
+			name:    "dashboard popup on the sign-in setup page",
+			page:    oauthui.AuthorizationError{Status: http.StatusUnauthorized, Code: "unauthorized", Reason: oauthui.ReasonSignInSetup, ClientName: "Speakeasy dashboard", Popup: true},
+			want:    []string{"Signing in again won't help.", "You can close this tab."},
+			without: []string{"Return to dashboard", "try again", "Try connecting again"},
+		},
+		{
+			name: "explicit access_denied keeps the page",
+			page: oauthui.AuthorizationError{Status: http.StatusForbidden, Code: oautherr.CodeAccessDenied},
+			want: []string{"Your MCP client isn't allowed to connect to this MCP server."},
+		},
+		{
+			name: "explicit unauthorized_client keeps the page",
+			page: oauthui.AuthorizationError{Status: http.StatusUnauthorized, Code: oautherr.CodeUnauthorizedClient},
+			want: []string{"Your MCP client isn't allowed to connect to this MCP server."},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			response := httptest.NewRecorder()
+			require.NoError(t, oauthui.WriteAuthorizationError(t.Context(), response, tc.page))
+			page := pageText(response)
+			require.Equal(t, tc.page.Status, response.Code)
+			for _, want := range tc.want {
+				require.Contains(t, page, want)
+			}
+			for _, without := range tc.without {
+				require.NotContains(t, page, without)
+			}
+		})
+	}
+}
+
 func TestAuthorizationErrorRecoveryLink(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -489,4 +585,47 @@ func TestAuthorizationErrorPage_SignInNotStartedShowsItsSentence(t *testing.T) {
 	require.Contains(t, page, "data-what-happened> This page expired; start connecting again. </p>")
 	require.NotContains(t, page, "close this tab")
 	require.NotContains(t, page, "Couldn't connect")
+}
+
+// An action that fixes the problem sits under the advice, before the technical
+// details; "You can close this tab." ends the page with no button under it.
+func TestAuthorizationErrorPagePutsTheFixWithTheAdvice(t *testing.T) {
+	t.Parallel()
+	response := httptest.NewRecorder()
+	require.NoError(t, oauthui.WriteAuthorizationError(t.Context(), response, oauthui.AuthorizationError{
+		Status: http.StatusForbidden, Code: "forbidden", Reason: oauthui.ReasonNoServerAccess,
+		Recovery: &oauthui.RecoveryLink{URL: "https://app.example.test/example/request-access?resource_id=server", Label: "Request access", Fixes: true},
+	}))
+	page := pageText(response)
+	order := []string{
+		"You don't have access to this MCP server.",
+		"Ask your IT administrators for access, or request it here.",
+		"Request access",
+		"Technical details",
+		"You can close this tab.",
+	}
+	at := -1
+	for _, want := range order {
+		next := strings.Index(page, want)
+		require.Greater(t, next, at, "%q comes after the text before it in %q", want, page)
+		at = next
+	}
+	require.Equal(t, 1, strings.Count(page, "Request access"))
+	_, last, found := strings.Cut(page, "You can close this tab.")
+	require.True(t, found)
+	require.NotContains(t, last, "<a ", "no button under the last line")
+	require.Contains(t, response.Body.String(), `data-recovery-fix`)
+	require.NotContains(t, page, "request it here. Share the technical details", "the technical details row sits right under the advice")
+	require.Contains(t, page, `class="bg-primary text-primary-foreground`, "the one useful action is the primary button")
+}
+
+// Without a request link the advice stays as it was and no button shows.
+func TestAuthorizationErrorPageWithoutAFixKeepsTheAdvice(t *testing.T) {
+	t.Parallel()
+	response := httptest.NewRecorder()
+	require.NoError(t, oauthui.WriteAuthorizationError(t.Context(), response, oauthui.AuthorizationError{Status: http.StatusForbidden, Code: "forbidden", Reason: oauthui.ReasonNoServerAccess}))
+	page := pageText(response)
+	require.Contains(t, page, "Ask your IT administrators for access. Share the technical details below with them.")
+	require.NotContains(t, page, "request it here")
+	require.NotContains(t, response.Body.String(), "data-recovery-fix")
 }

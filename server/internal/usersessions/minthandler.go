@@ -202,7 +202,10 @@ func (s *Service) MintUserSession(ctx context.Context, payload *gen.MintUserSess
 		RefreshTokenHash: conv.ToPGText(fmt.Sprintf("%s:%s", sessiontokens.DashboardMintRefreshTokenHashPrefix, jti)),
 		ExpiresAt:        pgtype.Timestamptz{Time: now.Add(mintAccessTokenLifetime), InfinityModifier: 0, Valid: true},
 		RefreshExpiresAt: pgtype.Timestamptz{Time: now.Add(refreshLifetime), InfinityModifier: 0, Valid: true},
-		ToolSelection:    toolPolicy,
+		// No refresh token, so no inactivity timeout to slide a refresh deadline.
+		SessionInactivityTimeoutSeconds: pgtype.Int4{Int32: 0, Valid: false},
+		SessionAbsoluteExpiresAt:        pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
+		ToolSelection:                   toolPolicy,
 		// Dashboard sessions are issuer-scoped, never bound to one resource.
 		Resource:     pgtype.Text{String: "", Valid: false},
 		SignInID:     signInID,

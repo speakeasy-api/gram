@@ -1,6 +1,21 @@
 import { adminApplyPluginRepositoryMigrations } from "@gram/admin-client/funcs/adminApplyPluginRepositoryMigrations";
 import { adminReprovisionPluginRepository } from "@gram/admin-client/funcs/adminReprovisionPluginRepository";
 import { adminDecideCIMDClientCandidate } from "@gram/admin-client/funcs/adminDecideCIMDClientCandidate";
+import { adminCreateAIProduct } from "@gram/admin-client/funcs/adminCreateAIProduct";
+import { adminUpdateAIProduct } from "@gram/admin-client/funcs/adminUpdateAIProduct";
+import { adminDeleteAIProduct } from "@gram/admin-client/funcs/adminDeleteAIProduct";
+import { adminRestoreAIProduct } from "@gram/admin-client/funcs/adminRestoreAIProduct";
+import { adminCreateAIProductDocument } from "@gram/admin-client/funcs/adminCreateAIProductDocument";
+import { adminSetAIProductDocumentEnabled } from "@gram/admin-client/funcs/adminSetAIProductDocumentEnabled";
+import { adminDeleteAIProductDocument } from "@gram/admin-client/funcs/adminDeleteAIProductDocument";
+import { adminReverifyAIProductDocument } from "@gram/admin-client/funcs/adminReverifyAIProductDocument";
+import { adminApproveCIMDClientCandidate } from "@gram/admin-client/funcs/adminApproveCIMDClientCandidate";
+import type { AdminAIProductDocumentCheck } from "@gram/admin-client/models/components/adminaiproductdocumentcheck";
+import type { ApproveCIMDClientCandidateRequestBody } from "@gram/admin-client/models/components/approvecimdclientcandidaterequestbody";
+import type { AdminAIProduct } from "@gram/admin-client/models/components/adminaiproduct";
+import type { CreateAIProductRequestBody } from "@gram/admin-client/models/components/createaiproductrequestbody";
+import type { UpdateAIProductRequestBody } from "@gram/admin-client/models/components/updateaiproductrequestbody";
+import type { CreateAIProductDocumentRequestBody } from "@gram/admin-client/models/components/createaiproductdocumentrequestbody";
 import type { AdminCIMDClientCandidateDetail } from "@gram/admin-client/models/components/admincimdclientcandidatedetail";
 import type { DecideCIMDClientCandidateRequestBody } from "@gram/admin-client/models/components/decidecimdclientcandidaterequestbody";
 import type { AdminPluginRepositoryMigrationOutcome } from "@gram/admin-client/models/components/adminpluginrepositorymigrationoutcome";
@@ -1531,6 +1546,93 @@ export function decideCIMDClientCandidate(
       adminDecideCIMDClientCandidate(redirectingClient, request, {
         retries: { strategy: "none" },
       }),
+    ),
+  );
+}
+
+// Catalog writes are not retried: a create or delete retried after a lost
+// response meets the conflict the first attempt caused.
+const NO_RETRY = { retries: { strategy: "none" } } as const;
+
+export function createAIProduct(
+  request: CreateAIProductRequestBody,
+): Promise<AdminAIProduct> {
+  return redirecting(
+    unwrapAsync(adminCreateAIProduct(redirectingClient, request, NO_RETRY)),
+  );
+}
+
+export function updateAIProduct(
+  request: UpdateAIProductRequestBody,
+): Promise<AdminAIProduct> {
+  return redirecting(
+    unwrapAsync(adminUpdateAIProduct(redirectingClient, request, NO_RETRY)),
+  );
+}
+
+export function deleteAIProduct(id: string): Promise<AdminAIProduct> {
+  return redirecting(
+    unwrapAsync(adminDeleteAIProduct(redirectingClient, { id }, NO_RETRY)),
+  );
+}
+
+export function restoreAIProduct(id: string): Promise<AdminAIProduct> {
+  return redirecting(
+    unwrapAsync(adminRestoreAIProduct(redirectingClient, { id }, NO_RETRY)),
+  );
+}
+
+export function createAIProductDocument(
+  request: CreateAIProductDocumentRequestBody,
+): Promise<AdminAIProduct> {
+  return redirecting(
+    unwrapAsync(
+      adminCreateAIProductDocument(redirectingClient, request, NO_RETRY),
+    ),
+  );
+}
+
+export function setAIProductDocumentEnabled(
+  id: string,
+  enabled: boolean,
+): Promise<AdminAIProduct> {
+  return redirecting(
+    unwrapAsync(
+      adminSetAIProductDocumentEnabled(
+        redirectingClient,
+        { id, enabled },
+        NO_RETRY,
+      ),
+    ),
+  );
+}
+
+export function deleteAIProductDocument(id: string): Promise<AdminAIProduct> {
+  return redirecting(
+    unwrapAsync(
+      adminDeleteAIProductDocument(redirectingClient, { id }, NO_RETRY),
+    ),
+  );
+}
+
+// The same staff member repeating an approval gets it back, so a lost response
+// is safe to retry by hand; the client does not retry on its own.
+export function approveCIMDClientCandidate(
+  request: ApproveCIMDClientCandidateRequestBody,
+): Promise<AdminCIMDClientCandidateDetail> {
+  return redirecting(
+    unwrapAsync(
+      adminApproveCIMDClientCandidate(redirectingClient, request, NO_RETRY),
+    ),
+  );
+}
+
+export function reverifyAIProductDocument(
+  id: string,
+): Promise<AdminAIProductDocumentCheck> {
+  return redirecting(
+    unwrapAsync(
+      adminReverifyAIProductDocument(redirectingClient, { id }, NO_RETRY),
     ),
   );
 }

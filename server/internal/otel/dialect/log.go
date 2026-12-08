@@ -19,7 +19,8 @@ type LogDialect interface {
 	// answer is not read from the record.
 	Provider(record *otelv1.InboundLogRecord) (key string, val string, err error)
 	Surface(record *otelv1.InboundLogRecord) (key string, val string, err error)
-	Identity(record *otelv1.InboundLogRecord) (key string, val aivendors.Identity, err error)
+	// Identity resolves the names the record reports against catalog.
+	Identity(catalog *aivendors.Snapshot, record *otelv1.InboundLogRecord) (key string, val aivendors.Identity, err error)
 
 	// What the record is, in agent vocabulary. Every answer names the
 	// attribute it came from; an empty key means the producer did not say.

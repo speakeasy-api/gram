@@ -1,12 +1,18 @@
 # AI client catalog bootstrap
 
-`catalog.json` holds 54 products and 27 CIMD documents. It tracks the compiled
-`aivendors` registry until that registry is removed (AIM-450), then becomes
-frozen. `TestCatalogMatchesRegistry` fails when any field differs, including a
-field newly added to the registry. Reported-name aliases and product families
+`catalog.json` holds 55 products and 29 CIMD documents and matches the compiled
+`aivendors` registry, which is served only when the database catalog is empty
+or invalid. `TestCatalogMatchesRegistry` fails when any field differs, including
+a field newly added to the registry. Reported-name aliases and product families
 are not in the file or the database: they change with plugin and telemetry
-code, so they stay in the registry (`Product.Aliases`, `Product.Family`,
-`aivendors.Identify`).
+code, so they stay in the registry (`Product.Aliases`, `Product.Family`).
+
+An entry is frozen once seeded. The seed only inserts, so a changed clientInfo
+name, document or signature of an existing product never reaches a seeded
+database. Make that change in the admin catalog or with a data migration; add
+new products and document URLs here. `TestSeededEntriesAreFrozen` compares the
+file with `testdata/frozen.json` and fails when a pinned entry changes; run it
+with `-args -update` to pin new entries, which never rewrites an existing pin.
 
 Regenerate the file from the registry, then format it:
 

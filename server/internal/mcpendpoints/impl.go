@@ -133,10 +133,14 @@ func (s *Service) CreateMcpEndpoint(ctx context.Context, payload *gen.CreateMcpE
 		return nil, err
 	}
 
-	// Like updates, a hosted endpoint create checks mcp:write on its server instead of the project.
-	authorizedHosted, err := s.requireEndpointCreateWrite(ctx, logger, authCtx, mcpServerID)
+	// Like updates, a hosted endpoint create checks mcp:write on its server instead of the project, and so does one
+	// by a caller who manages only the server or gateway.
+	authorized, err := s.requireEndpointCreateWrite(ctx, logger, authCtx, mcpServerID, metaMcpServerID)
 	if err != nil {
 		return nil, err
+	}
+	if authorized.ServerOnly && customDomainID.Valid {
+		return nil, oops.E(oops.CodeForbidden, nil, "a custom-domain address needs Manage on every MCP server in the project").LogWarn(ctx, logger)
 	}
 
 	slug := string(payload.Slug)
@@ -198,7 +202,7 @@ func (s *Service) CreateMcpEndpoint(ctx context.Context, payload *gen.CreateMcpE
 		return nil, oops.E(oops.CodeInvalid, err, "invalid mcp endpoint").LogError(ctx, logger)
 	}
 	hosted := mcpServerID.Valid && isCanonicalHosted(mcpServer)
-	if hosted != authorizedHosted {
+	if hosted != authorized.Hosted || (authorized.ServerOnly && mcpServerID.Valid && serveraccess.ResourceID(mcpServer.ID, mcpServer.ToolsetID).String() != authorized.Server) {
 		return nil, oops.E(oops.CodeConflict, nil, "mcp server changed while creating its endpoint").LogWarn(ctx, logger)
 	}
 	if hosted {
@@ -253,7 +257,7 @@ func (s *Service) CreateMcpEndpoint(ctx context.Context, payload *gen.CreateMcpE
 	// Meta-MCP-backed endpoints never participate in default-plugin attachment
 	// or marketplace publishing; that flow is exclusive to generic MCP servers.
 	attached, pluginCreated := false, false
-	if mcpServerID.Valid && mcpServer.Visibility != mcpservers.VisibilityDisabled {
+	if mcpServerID.Valid && !authorized.ServerOnly && mcpServer.Visibility != mcpservers.VisibilityDisabled {
 		admissionCtx, err := admission.AdministratorWriteContext(ctx, s.authz, authCtx.ActiveOrganizationID)
 		if err != nil {
 			return nil, oops.E(oops.CodeUnavailable, err, "distribution approval could not be verified safely").LogError(ctx, logger)

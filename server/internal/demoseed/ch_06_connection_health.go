@@ -10,7 +10,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/speakeasy-api/gram/server/internal/aivendors"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -45,7 +44,7 @@ func (g *healthGen) servedRequest(p healthPerson, server, member string, at time
 	if member != "" {
 		memberID = g.s.healthServerID(member).String()
 	}
-	k := servedKey{kind: kind, server: id, member: memberID, subject: urn.NewUserSubject(g.userID(p)).String(), app: healthApp(p.family).String(), family: p.family}
+	k := servedKey{kind: kind, server: id, member: memberID, subject: urn.NewUserSubject(g.userID(p)).String(), app: g.healthApp(p.family).String(), family: p.family}
 	if prev, ok := g.served[k]; ok && !at.After(prev.ServedAt) {
 		return
 	}
@@ -117,9 +116,9 @@ func (a *healthAttempt) row(step mcpconnectionattempts.Step, what mcpconnectiona
 
 // healthApp is how an app family's sign-ins name their app: Claude Code by its catalog
 // metadata document, the others by a dynamic registration.
-func healthApp(family string) mcpconnectionattempts.App {
+func (g *healthGen) healthApp(family string) mcpconnectionattempts.App {
 	if family == mcpconnectionattempts.FamilyClaudeCode {
-		return mcpconnectionattempts.AppOf(aivendors.CompiledSnapshot(), demoConnectionApp, mcpconnectionattempts.ClientIDAdmitted)
+		return mcpconnectionattempts.AppOf(g.s.catalog, demoConnectionApp, mcpconnectionattempts.ClientIDAdmitted)
 	}
 	return mcpconnectionattempts.AppDCR
 }
@@ -173,7 +172,7 @@ const (
 
 // signIn is a full sign-in: the MCP sign-in, the service's for a server that has one, then the token.
 func (g *healthGen) signIn(p healthPerson, server string, t time.Time, end signInEnd) {
-	a := g.begin(t, server, healthApp(p.family))
+	a := g.begin(t, server, g.healthApp(p.family))
 	b := g.browser(p)
 	if end.step == mcpconnectionattempts.StepInboundAuthorize {
 		b.userID = ""
@@ -217,7 +216,7 @@ func (g *healthGen) signIn(p healthPerson, server string, t time.Time, end signI
 func (g *healthGen) renewal(p healthPerson, server string, t time.Time, what mcpconnectionattempts.Happened) {
 	f := g.person(p)
 	f.grant = oauthwire.GrantTypeRefreshToken
-	g.begin(t, server, healthApp(p.family)).row(mcpconnectionattempts.StepInboundToken, what, t.Add(healthRenewalTokenDelay), true, f)
+	g.begin(t, server, g.healthApp(p.family)).row(mcpconnectionattempts.StepInboundToken, what, t.Add(healthRenewalTokenDelay), true, f)
 }
 
 // serviceRenewal is Speakeasy renewing the person's sign-in to the service.
@@ -227,7 +226,7 @@ func (g *healthGen) serviceRenewal(p healthPerson, server, member string, t time
 	if member != "" {
 		f.member = g.s.healthServerID(member)
 	}
-	g.begin(t, server, healthApp(p.family)).row(mcpconnectionattempts.StepProviderRefresh, what, t.Add(2*time.Second), true, f)
+	g.begin(t, server, g.healthApp(p.family)).row(mcpconnectionattempts.StepProviderRefresh, what, t.Add(2*time.Second), true, f)
 }
 
 // request is an MCP request that was refused or failed. A served request has no row.
@@ -237,12 +236,12 @@ func (g *healthGen) request(p healthPerson, server, member string, t time.Time, 
 	if member != "" {
 		f.member = g.s.healthServerID(member)
 	}
-	g.begin(t, server, healthApp(p.family)).row(mcpconnectionattempts.StepMCPRequest, code, t, true, f)
+	g.begin(t, server, g.healthApp(p.family)).row(mcpconnectionattempts.StepMCPRequest, code, t, true, f)
 }
 
 // listing is the gateway listing its members' tools; missing is a member whose service needs a sign-in.
 func (g *healthGen) listing(p healthPerson, t time.Time, missing string) {
-	a := g.begin(t, healthGatewayKey, healthApp(p.family))
+	a := g.begin(t, healthGatewayKey, g.healthApp(p.family))
 	for i, key := range healthGatewayMembers {
 		f := g.person(p)
 		f.member = g.s.healthServerID(key)
@@ -760,7 +759,7 @@ func (g *healthGen) storyConnect() {
 			t := g.clk.now.Add(-3*time.Hour + time.Duration(i)*7*time.Minute + time.Duration(k)*50*time.Minute)
 			f := g.person(p)
 			f.grant, f.detail = oauthwire.GrantTypeJWTBearer, "no_credential_ready"
-			g.begin(t, "support", healthApp(p.family)).row(mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeInvalidRemoteSession, t.Add(time.Second), true, f)
+			g.begin(t, "support", g.healthApp(p.family)).row(mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeInvalidRemoteSession, t.Add(time.Second), true, f)
 		}
 	}
 }

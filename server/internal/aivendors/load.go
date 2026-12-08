@@ -33,10 +33,19 @@ var errRejected = errors.New("AI catalog rejected")
 // blocks on them no longer apply, so it is logged as an error.
 var errRemovedTruncated = errors.New("removed AI catalog documents exceed the cap")
 
+// errSharedReportedName marks a clientInfo name another product already claims;
+// the catalog still loads and attribution picks that product: an alias first,
+// else the product with the lower id.
+var errSharedReportedName = errors.New("AI catalog reported name shared by two products")
+
 // logSkipped reports one skipped row, at error level when blocks stop applying.
 func logSkipped(ctx context.Context, logger *slog.Logger, row error) {
 	if errors.Is(row, errRemovedTruncated) {
 		logger.ErrorContext(ctx, "skip AI catalog row", attr.SlogError(row))
+		return
+	}
+	if errors.Is(row, errSharedReportedName) {
+		logger.WarnContext(ctx, "AI catalog reported name shared by two products", attr.SlogError(row))
 		return
 	}
 	logger.WarnContext(ctx, "skip AI catalog row", attr.SlogError(row))
@@ -82,30 +91,57 @@ func load(ctx context.Context, db *pgxpool.Pool, validate func(*Snapshot) error,
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
 
 	q := repo.New(tx)
+	snapshot, removed, skipped, rejection, err := read(ctx, q, validate, removedCap)
+	if err != nil {
+		return nil, nil, err
+	}
+	truncated := snapshot.removedTruncated
+	if rejection != nil {
+		fallback, err := readFallback(ctx, q, removed)
+		if err != nil {
+			return nil, nil, err
+		}
+		if truncated {
+			if fallback == CompiledSnapshot() {
+				fallback = builtInSnapshot(removals{products: nil, documents: nil})
+			}
+			fallback.markRemovedTruncated()
+		}
+		return fallback, skipped, fmt.Errorf("%w: %w", errRejected, rejection)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, nil, fmt.Errorf("finish AI catalog read: %w", err)
+	}
+	return snapshot, skipped, nil
+}
+
+// read builds the snapshot the catalog rows in q describe; rejection says why a
+// load would refuse it, and err is a failed read.
+func read(ctx context.Context, q *repo.Queries, validate func(*Snapshot) error, removedCap int64) (snapshot *Snapshot, removed []removedDocument, skipped []error, rejection error, err error) {
 	rows, err := q.ListCatalogProducts(ctx)
 	if err != nil {
-		return nil, nil, fmt.Errorf("read AI catalog products: %w", err)
+		return nil, nil, nil, nil, fmt.Errorf("read AI catalog products: %w", err)
 	}
 	docs, err := q.ListCatalogDocuments(ctx)
 	if err != nil {
-		return nil, nil, fmt.Errorf("read AI catalog documents: %w", err)
+		return nil, nil, nil, nil, fmt.Errorf("read AI catalog documents: %w", err)
 	}
 	// One row past the cap tells a full index from a truncated one.
 	removedRows, err := q.ListRemovedCatalogDocuments(ctx, removedCap+1)
 	if err != nil {
-		return nil, nil, fmt.Errorf("read removed AI catalog documents: %w", err)
+		return nil, nil, nil, nil, fmt.Errorf("read removed AI catalog documents: %w", err)
 	}
-	var skipped, malformed []error
+	var malformed []error
 	truncated := int64(len(removedRows)) > removedCap
 	if truncated {
 		removedRows = removedRows[:removedCap]
 		skipped = append(skipped, fmt.Errorf("%w of %d; blocks on older removals no longer apply", errRemovedTruncated, removedCap))
 	}
-	removed := make([]removedDocument, 0, len(removedRows))
+	removed = make([]removedDocument, 0, len(removedRows))
 	for _, r := range removedRows {
 		if r.IsPattern {
 			// It can never match, so it is dropped and reported like a malformed live row.
-			if err := validatePattern(r.Url); err != nil {
+			if err := ValidatePattern(r.Url); err != nil {
 				skipped = append(skipped, fmt.Errorf("removed document %s of %s: %w", r.Url, r.AiProductID, err))
 				continue
 			}
@@ -142,7 +178,7 @@ func load(ctx context.Context, db *pgxpool.Pool, validate func(*Snapshot) error,
 		// ListCatalogDocuments joins live products in the same transaction, so the product is present.
 		i := byID[d.AiProductID]
 		if d.IsPattern {
-			if err := validatePattern(d.Url); err != nil {
+			if err := ValidatePattern(d.Url); err != nil {
 				err = fmt.Errorf("document %s: %w", d.ID, err)
 				// A broken enabled pattern would silently drop a working client, so it rejects the catalog.
 				if d.Enabled {
@@ -155,12 +191,13 @@ func load(ctx context.Context, db *pgxpool.Pool, validate func(*Snapshot) error,
 		}
 		products[i].Documents = append(products[i].Documents, Document{URL: d.Url, DisplayName: d.DisplayName, Enabled: d.Enabled, Pattern: d.IsPattern})
 	}
-	snapshot := NewSnapshot(products)
+	snapshot = NewSnapshot(products)
+	skipped = append(skipped, sharedReportedNames(snapshot)...)
 	snapshot.keepRemoved(removed)
 	if truncated {
 		snapshot.markRemovedTruncated()
 	}
-	rejection := errors.Join(malformed...)
+	rejection = errors.Join(malformed...)
 	if rejection != nil {
 		rejection = fmt.Errorf("%w: %w", errInvalidCatalog, rejection)
 	} else if err := validateCatalog(snapshot); err != nil {
@@ -168,23 +205,15 @@ func load(ctx context.Context, db *pgxpool.Pool, validate func(*Snapshot) error,
 	} else if err := validate(snapshot); err != nil {
 		rejection = err
 	}
-	if rejection != nil {
-		fallback, err := readFallback(ctx, q, removed)
-		if err != nil {
-			return nil, nil, err
-		}
-		if truncated {
-			if fallback == CompiledSnapshot() {
-				fallback = builtInSnapshot(removals{products: nil, documents: nil})
-			}
-			fallback.markRemovedTruncated()
-		}
-		return fallback, skipped, fmt.Errorf("%w: %w", errRejected, rejection)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, nil, fmt.Errorf("finish AI catalog read: %w", err)
-	}
-	return snapshot, skipped, nil
+	return snapshot, removed, skipped, rejection, nil
+}
+
+// Check reads the catalog through tx: the snapshot its rows describe, and why
+// a load would reject it, so a write can refuse a change servers would not
+// serve and compare what it changes.
+func Check(ctx context.Context, tx repo.DBTX, validate func(*Snapshot) error) (snapshot *Snapshot, rejection error, err error) {
+	snapshot, _, _, rejection, err = read(ctx, repo.New(tx), validate, maxRemovedDocuments)
+	return snapshot, rejection, err
 }
 
 // readFallback builds the built-in catalog minus what the database removed,
@@ -247,10 +276,14 @@ func (s *Store) refresh(ctx context.Context, db *pgxpool.Pool, logger *slog.Logg
 		return err
 	}
 	s.confirmed.Store(time.Now().UnixNano())
-	if s.Snapshot().builtIn {
+	current := s.Snapshot()
+	if current.builtIn {
 		logger.InfoContext(ctx, "AI catalog loaded from the database; the built-in catalog is no longer served")
 	}
 	s.Publish(next)
+	if !current.builtIn && s.Snapshot() != current {
+		logger.InfoContext(ctx, "AI catalog changed; serving the new revision", attr.SlogAICatalogProducts(len(next.products)), attr.SlogAICatalogDocuments(len(next.presets)))
+	}
 	return nil
 }
 
@@ -359,4 +392,32 @@ func refreshRecovered(ctx context.Context, refresh func(context.Context) error) 
 		}
 	}()
 	return refresh(ctx)
+}
+
+// sharedReportedNames reports each clientInfo name whose key another product
+// already claims, through an alias or an earlier clientInfo name, naming the
+// product Identify gives it to.
+func sharedReportedNames(s *Snapshot) []error {
+	owners := map[string]string{}
+	for key, identity := range aliasIdentities() {
+		owners[key] = identity.ProductID
+	}
+	var shared []error
+	for _, p := range s.products {
+		for _, name := range p.ClientInfoNames {
+			key := ReportedNameKey(name)
+			if key == "" {
+				continue
+			}
+			owner, taken := owners[key]
+			if !taken {
+				owners[key] = p.ID
+				continue
+			}
+			if owner != p.ID {
+				shared = append(shared, fmt.Errorf("%w: %q of %s matches %s, which attribution picks", errSharedReportedName, name, p.ID, owner))
+			}
+		}
+	}
+	return shared
 }

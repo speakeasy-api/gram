@@ -24,6 +24,10 @@ type Service interface {
 	GetMetaMcpServer(context.Context, *GetMetaMcpServerPayload) (res *types.MetaMcpServer, err error)
 	// List meta MCP servers for a project
 	ListMetaMcpServers(context.Context, *ListMetaMcpServersPayload) (res *ListMetaMcpServersResult, err error)
+	// List the ID, display name and owning project of every gateway (meta MCP
+	// server) in the organization, for choosing gateways in a role. Requires
+	// organization admin.
+	ListMetaMcpServersForOrg(context.Context, *ListMetaMcpServersForOrgPayload) (res *ListMetaMcpServersForOrgResult, err error)
 	// Update a meta MCP server. Omitting user_session_issuer_id preserves the
 	// stored issuer, and a gateway that would end up without one gets a dedicated
 	// issuer minted — an update can never leave a gateway serving anonymously.
@@ -64,7 +68,7 @@ const ServiceName = "metaMcp"
 // MethodNames lists the service method names as defined in the design. These
 // are the same values that are set in the endpoint request contexts under the
 // MethodKey key.
-var MethodNames = [9]string{"createMetaMcpServer", "getMetaMcpServer", "listMetaMcpServers", "updateMetaMcpServer", "deleteMetaMcpServer", "listMetaMcpMembers", "addMetaMcpMember", "updateMetaMcpMember", "removeMetaMcpMember"}
+var MethodNames = [10]string{"createMetaMcpServer", "getMetaMcpServer", "listMetaMcpServers", "listMetaMcpServersForOrg", "updateMetaMcpServer", "deleteMetaMcpServer", "listMetaMcpMembers", "addMetaMcpMember", "updateMetaMcpMember", "removeMetaMcpMember"}
 
 // AddMetaMcpMemberPayload is the payload type of the metaMcp service
 // addMetaMcpMember method.
@@ -131,6 +135,18 @@ type ListMetaMcpMembersPayload struct {
 // listMetaMcpMembers method.
 type ListMetaMcpMembersResult struct {
 	Members []*types.MetaMcpMember
+}
+
+// ListMetaMcpServersForOrgPayload is the payload type of the metaMcp service
+// listMetaMcpServersForOrg method.
+type ListMetaMcpServersForOrgPayload struct {
+	SessionToken *string
+}
+
+// ListMetaMcpServersForOrgResult is the result type of the metaMcp service
+// listMetaMcpServersForOrg method.
+type ListMetaMcpServersForOrgResult struct {
+	MetaMcpServers []*types.MetaMcpServerName
 }
 
 // ListMetaMcpServersPayload is the payload type of the metaMcp service

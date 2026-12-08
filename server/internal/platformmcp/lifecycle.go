@@ -590,8 +590,8 @@ func isSetupMilestone(value string) bool {
 	}
 }
 
-// lifecycleRegistration resolves a registration the caller is entitled to act
-// on. Ownership matches the real user; a caller holding an OAuth connection
+// lifecycleRegistration resolves a registration in the project. The caller has
+// already been authorized by RBAC; a caller holding an OAuth connection
 // additionally has its generation checked live, which a connectionless surface
 // has no equivalent of and is instead authorized on every call upstream.
 func lifecycleRegistration(ctx context.Context, q *platformrepo.Queries, principal Principal, projectID, registrationID uuid.UUID) (platformrepo.PlatformMcpCatalogRegistration, error) {
@@ -605,7 +605,6 @@ func lifecycleRegistration(ctx context.Context, q *platformrepo.Queries, princip
 		ProjectID:            projectID,
 		ConnectionID:         connectionID,
 		ConnectionGeneration: generation,
-		UserID:               conv.ToPGText(principal.UserID),
 		SubjectUrn:           userSubjectURN(principal.UserID),
 	})
 	if err != nil {

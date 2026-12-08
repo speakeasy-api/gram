@@ -50,6 +50,7 @@ function aProduct(overrides: Partial<AdminAIProduct> = {}): AdminAIProduct {
     processNames: [],
     clientInfoNames: ["example-cli"],
     deleted: false,
+    revision: "2026-02-01T00:00:00.123456Z",
     createdAt: new Date("2026-01-15T00:00:00Z"),
     updatedAt: new Date("2026-02-01T00:00:00Z"),
     blockedOrganizationCount: 3,
@@ -160,13 +161,13 @@ describe("AIProductList", () => {
     fireEvent.click(screen.getByRole("switch"));
     expect(await screen.findByText("Old Tool")).toBeTruthy();
     expect(screen.getByText("Deleted")).toBeTruthy();
-    expect(screen.getByText("No category")).toBeTruthy();
+    expect(screen.getByText("None (MCP sign-in only)")).toBeTruthy();
     expect(mocks.list).toHaveBeenLastCalledWith({
       query: undefined,
       includeDeleted: true,
     });
 
-    fireEvent.change(screen.getByLabelText("Search products"), {
+    fireEvent.change(screen.getByLabelText("Search AI products"), {
       target: { value: "exa" },
     });
     await waitFor(() =>
@@ -184,7 +185,7 @@ describe("AIProductList", () => {
       initialPath: "/ai-clients/products",
     });
     await screen.findByText("Example CLI");
-    const box = screen.getByLabelText("Search products") as HTMLInputElement;
+    const box = screen.getByLabelText("Search AI products") as HTMLInputElement;
     const requested = () =>
       mocks.list.mock.calls.map(([request]) => request.query);
 
@@ -222,9 +223,9 @@ describe("AIProductList", () => {
     });
 
     expect(
-      await screen.findByText("No products match your search."),
+      await screen.findByText("No AI products match your search."),
     ).toBeTruthy();
-    const box = screen.getByLabelText("Search products") as HTMLInputElement;
+    const box = screen.getByLabelText("Search AI products") as HTMLInputElement;
     expect(box.value).toBe("zzz");
 
     fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
@@ -241,7 +242,7 @@ describe("AIProductList", () => {
     });
 
     expect(
-      await screen.findByText("No products are saved in the catalog."),
+      await screen.findByText("No AI products are saved in the catalog."),
     ).toBeTruthy();
   });
 
@@ -251,7 +252,7 @@ describe("AIProductList", () => {
 
     expect(
       await screen.findByText(
-        "No active products. Turn on Show deleted products to see removed ones.",
+        "No active AI products. Turn on Show deleted AI products to see removed ones.",
       ),
     ).toBeTruthy();
   });
@@ -262,7 +263,7 @@ describe("AIProductList", () => {
     });
     await screen.findByText("Example CLI");
     const box = () =>
-      screen.getByLabelText("Search products") as HTMLInputElement;
+      screen.getByLabelText("Search AI products") as HTMLInputElement;
 
     fireEvent.change(box(), { target: { value: "exa" } });
     await waitFor(() =>
@@ -286,13 +287,15 @@ describe("AIProductList", () => {
     await renderRouteTree(routeTree, {
       initialPath: "/ai-clients/products?q=zzz",
     });
-    await screen.findByText("No products match your search.");
+    await screen.findByText("No AI products match your search.");
     mocks.list.mockReturnValue(new Promise(() => {}));
 
     fireEvent.click(screen.getByRole("switch"));
 
     await waitFor(() =>
-      expect(screen.queryByText("No products match your search.")).toBeNull(),
+      expect(
+        screen.queryByText("No AI products match your search."),
+      ).toBeNull(),
     );
     expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
   });
@@ -330,7 +333,7 @@ describe("AIProductList", () => {
 
   it("caps typed search text by characters, not UTF-16 units", async () => {
     await renderRouteTree(routeTree, { initialPath: "/ai-clients/products" });
-    const box = screen.getByLabelText("Search products") as HTMLInputElement;
+    const box = screen.getByLabelText("Search AI products") as HTMLInputElement;
     expect(box.maxLength).toBe(-1);
 
     fireEvent.change(box, { target: { value: "\u{1F600}".repeat(300) } });
@@ -360,7 +363,7 @@ describe("AIProductList", () => {
 
     expect(
       await screen.findByText(
-        "Only the first 1 products are shown. Search to find the rest.",
+        "Only the first 1 AI products are shown. Search to find the rest.",
       ),
     ).toBeTruthy();
   });
@@ -370,7 +373,7 @@ describe("AIProductList", () => {
     await renderRouteTree(routeTree, { initialPath: "/ai-clients/products" });
 
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("Couldn't load products.");
+    expect(alert.textContent).toContain("Couldn't load AI products.");
     expect(alert.closest("td")).not.toBeNull();
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   });
@@ -389,14 +392,18 @@ describe("AIProductList", () => {
     await act(() => queryClient.refetchQueries());
 
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("Couldn't refresh products.");
+    expect(alert.textContent).toContain("Couldn't refresh AI products.");
     expect(screen.getByRole("link", { name: "Example CLI" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 
   it.each([
-    ["a first load", "/ai-clients/products?q=zzz", "Couldn't load products."],
-    ["a refresh", "/ai-clients/products", "Couldn't refresh products."],
+    [
+      "a first load",
+      "/ai-clients/products?q=zzz",
+      "Couldn't load AI products.",
+    ],
+    ["a refresh", "/ai-clients/products", "Couldn't refresh AI products."],
   ])(
     "hides the error from %s while an edited search settles",
     async (_, initialPath, message) => {
@@ -418,7 +425,9 @@ describe("AIProductList", () => {
         await act(() => queryClient.refetchQueries());
       }
       expect((await screen.findByRole("alert")).textContent).toContain(message);
-      const box = screen.getByLabelText("Search products") as HTMLInputElement;
+      const box = screen.getByLabelText(
+        "Search AI products",
+      ) as HTMLInputElement;
       const requested = () =>
         mocks.list.mock.calls.map(([request]) => request.query);
       const before = requested();
@@ -466,15 +475,15 @@ describe("AIProductDetail", () => {
     expect(screen.getByText("com.example.cli")).toBeTruthy();
     expect(screen.getByText("~/.example")).toBeTruthy();
     expect(screen.getByText("3")).toBeTruthy();
-    expect(screen.getByText("Pattern")).toBeTruthy();
-    expect(screen.getByText("Exact address")).toBeTruthy();
+    expect(screen.getByText("URL pattern")).toBeTruthy();
+    expect(screen.getByText("Exact URL")).toBeTruthy();
     expect(
-      screen.getByRole("button", { name: "Copy address of Example CLI" }),
+      screen.getByRole("button", { name: "Copy CIMD URL of Example CLI" }),
     ).toBeTruthy();
     expect(screen.getByText("Off")).toBeTruthy();
     expect(screen.getByText("On")).toBeTruthy();
     expect(screen.getByText("Check failed")).toBeTruthy();
-    expect(screen.getByText("Key set is not valid")).toBeTruthy();
+    expect(screen.getByText("jwks is not a valid JWK Set")).toBeTruthy();
     expect(screen.getByText("Error code")).toBeTruthy();
     expect(screen.getByText("jwks_invalid")).toBeTruthy();
     expect(screen.getByText("Organizations with a saved block")).toBeTruthy();
@@ -495,9 +504,9 @@ describe("AIProductDetail", () => {
       screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent),
     ).toEqual([
       "Overview",
-      "Sign-in documents",
+      "Client ID metadata documents (CIMD)",
       "Device signatures",
-      "Reported names",
+      "Reported names (MCP clientInfo.name)",
     ]);
   });
 
@@ -537,6 +546,21 @@ describe("AIProductDetail", () => {
     expect(label.nextElementSibling?.textContent).toBe("0");
   });
 
+  it("calls On the saved setting when the AI product is deleted", async () => {
+    mocks.get.mockResolvedValue(aProduct({ deleted: true }));
+    await renderRouteTree(routeTree, {
+      initialPath: "/ai-clients/products/example-cli",
+    });
+
+    expect(await screen.findByText("On", { exact: true })).toBeTruthy();
+    fireEvent.click(screen.getByText("About status and checks"));
+    expect(
+      screen.getByText(
+        /Status is the saved setting\..*CIMDs on deleted AI products are inactive at MCP sign-in/,
+      ),
+    ).toBeTruthy();
+  });
+
   it("names staff authors and explains blocks on a deleted product", async () => {
     mocks.get.mockResolvedValue(
       aProduct({
@@ -551,12 +575,14 @@ describe("AIProductDetail", () => {
 
     expect(
       await screen.findByText(
-        "This product is marked deleted in the catalog. Servers stop recognizing it on devices and at sign-in after they load a valid catalog update.",
+        "This AI product is deleted. Servers no longer recognize it on devices or at MCP sign-in. Organizations' saved blocks on it are kept. A block stops applying to a client_id that another AI product's CIMD then matches. Its CIMDs keep their saved status but are inactive at MCP sign-in. Restore it to change it again.",
       ),
     ).toBeTruthy();
     expect(screen.getByText("Organizations with a saved block")).toBeTruthy();
     expect(
-      screen.getByText("Deleting this product does not remove saved blocks."),
+      screen.getByText(
+        "Deleting this AI product does not remove saved blocks.",
+      ),
     ).toBeTruthy();
     expect(screen.getByText("Added by Staff ID user:staff-a")).toBeTruthy();
     expect(screen.getByText("Changed by Staff ID user:staff-b")).toBeTruthy();
@@ -587,8 +613,10 @@ describe("AIProductDetail", () => {
       initialPath: "/ai-clients/products/missing",
     });
 
-    expect(await screen.findByText("No product has this ID.")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Back to products" })).toBeTruthy();
+    expect(await screen.findByText("No AI product has this ID.")).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Back to AI products" }),
+    ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
@@ -607,8 +635,10 @@ describe("AIProductDetail", () => {
       initialPath: "/ai-clients/products/missing",
     });
 
-    expect(await screen.findByText(/Could not load this product/)).toBeTruthy();
-    expect(screen.queryByText("No product has this ID.")).toBeNull();
+    expect(
+      await screen.findByText(/Could not load this AI product/),
+    ).toBeTruthy();
+    expect(screen.queryByText("No AI product has this ID.")).toBeNull();
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 });

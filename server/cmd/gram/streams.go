@@ -436,6 +436,11 @@ func newStreamsCommand() *cli.Command {
 			if err := verifyStaffOrganization(ctx, logger, db, staffOrg); err != nil {
 				return err
 			}
+			aiCatalog, stopAICatalog, err := startAICatalog(ctx, db, logger, meterProvider)
+			if err != nil {
+				return err
+			}
+			defer stopAICatalog()
 
 			encryptionClient, err := encryption.New(c.String("encryption-key"))
 			if err != nil {
@@ -956,6 +961,7 @@ func newStreamsCommand() *cli.Command {
 					logPub,
 					replicaDB,
 					cache.NewRedisCacheAdapter(redisClient),
+					aiCatalog,
 				))
 				mustReceive(rg, &otelv1.InboundMetric{}, &otelv1.InboundMetricTransformer{}, otelsvc.NewMetricTransformHandler(
 					logger,
@@ -969,6 +975,7 @@ func newStreamsCommand() *cli.Command {
 					spanPub,
 					replicaDB,
 					cache.NewRedisCacheAdapter(redisClient),
+					aiCatalog,
 				))
 				mustReceiveBatchWithResult(rg, &otelv1.LogRecord{}, &otelv1.LogRelay{}, logRelayHandler, gcp.BatchReceiveSettings{MaxMessages: 10000, MaxBytes: 10 * constants.MiB, MaxLatency: 5 * time.Second, MaxBufferedMessages: 0, MaxBufferedBytes: 0})
 				mustReceiveBatchWithResult(rg, &otelv1.Metric{}, &otelv1.MetricRelay{}, metricRelayHandler, gcp.BatchReceiveSettings{MaxMessages: 10000, MaxBytes: 10 * constants.MiB, MaxLatency: 5 * time.Second, MaxBufferedMessages: 0, MaxBufferedBytes: 0})

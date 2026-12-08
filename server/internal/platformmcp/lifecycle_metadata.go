@@ -251,7 +251,7 @@ func lifecycleMetadataInputHash(projectID, registrationID, mcpID uuid.UUID, name
 
 // lifecycleMetadataVersion is an opaque optimistic-concurrency token over the
 // persisted fields this D1 slice can change. It is not an authorization token;
-// live authorization and registration ownership are always checked separately.
+// live authorization and the caller's connection are always checked separately.
 func lifecycleMetadataVersionKey(keyMaterial string) []byte {
 	digest := sha256.Sum256([]byte("platform-mcp-lifecycle-metadata:" + keyMaterial))
 	return digest[:]

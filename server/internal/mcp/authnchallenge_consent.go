@@ -553,7 +553,7 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 		return consentChallengeCacheError(ctx, logger, err)
 	}
 	if challengeState.FirstParty {
-		defer func() { retErr = s.firstPartyBrowserError(retErr) }()
+		defer func() { retErr = s.firstPartyBrowserError(retErr, challengeState.connectionPopup()) }()
 	}
 	if err := validateChallengeBrowser(r, challengeState, false); err != nil {
 		return s.consentBrowserError(r, endpoint, challengeState, err)
@@ -617,6 +617,15 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 	if challengeState.Subject == nil || challengeState.Subject.IsZero() {
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		return oops.E(oops.CodeBadRequest, nil, "authn challenge subject is not resolved").LogWarn(ctx, logger)
+	}
+	access := s.decideConsentAccess(ctx, logger, endpoint, challengeState)
+	if access.access == consentAccessRefused {
+		if offered, err := s.offerAccountSwitch(w, r, logger, endpoint, challengeState, t, clientName); offered || err != nil {
+			return err
+		}
+	}
+	if refusal := access.refusal(ctx, logger, t, false); refusal != nil {
+		return refusal
 	}
 
 	if endpoint.MetaMcpServerID.Valid {
@@ -685,7 +694,7 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 	if reconnect := r.URL.Query().Get("refresh_reconnect"); reconnect != "" {
 		for i := range cards {
 			if cards[i].ClientID == reconnect {
-				cards[i].ValidationNotice = refreshReconnectNotice(cards[i].Connected)
+				cards[i].ValidationNotice = refreshReconnectNotice(cards[i].OffersConnect())
 			}
 		}
 	}
@@ -760,8 +769,8 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 
 	connectedCardCount := 0
 	for _, c := range cards {
-		// The page's count: a chained service counts once its exchange works. consentCardsApprovable decides approval.
-		if (c.Connected && !c.connectionDown()) || c.ChainCheck == chainCheckConnected {
+		// The page's count. consentCardsApprovable decides approval.
+		if c.CountsConnected() {
 			connectedCardCount++
 		}
 	}
@@ -779,7 +788,7 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 	if !challengeState.FirstParty && challengeState.AuthorizerUserID != "" {
 		if setupURL, serr := s.agentSetupURL(ctx, logger, endpoint.OrganizationID); serr != nil {
 			logger.WarnContext(ctx, "agent selection unavailable", attr.SlogError(serr))
-		} else if options, aerr := s.eligibleConsentAgents(ctx, challengeState, endpoint); aerr != nil {
+		} else if options, aerr := access.eligibleAgents(func() ([]consentAgentOption, error) { return s.eligibleConsentAgents(ctx, challengeState, endpoint) }); aerr != nil {
 			logger.WarnContext(ctx, "eligible agent selection unavailable", attr.SlogError(aerr))
 		} else {
 			agentSelectionEnabled = true
@@ -850,7 +859,9 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 	}
 
 	autoConnect := gateway == nil || (gateway.Focus != nil && challengeState.FirstParty && challengeState.FocusServer == gateway.Focus.Slug)
-	if len(agentOptions) == 0 && autoConnect && !catalogFallback && !catalogReview {
+	// The tools island re-reads this page to update a card in place; that read must not start a sign-in.
+	cardRefresh := r.Header.Get(consentCardRefreshHeader) != ""
+	if len(agentOptions) == 0 && autoConnect && !catalogFallback && !catalogReview && !cardRefresh {
 		if redirected, err := s.maybeAutoConnect(ctx, w, r, logger, endpoint, challengeState, autoConnectCards, focusServer); err != nil {
 			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 			return err
@@ -986,6 +997,12 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 		} else {
 			approvalError = problem
 		}
+	}
+	if approvalError == nil && access.access == consentAccessAgentOnly {
+		// The tool list and approval are the person's own, which they don't have.
+		showToolsIsland = false
+		consentEnabled = false
+		selfApprovalError = access.selfApprovalProblem()
 	}
 	if approvalError != nil {
 		showToolsIsland = false
@@ -1151,7 +1168,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 		return consentChallengeCacheError(ctx, logger, err)
 	}
 	if challengeState.FirstParty {
-		defer func() { retErr = s.firstPartyBrowserError(retErr) }()
+		defer func() { retErr = s.firstPartyBrowserError(retErr, challengeState.connectionPopup()) }()
 	}
 	if err := validateChallengeBrowser(r, challengeState, false); err != nil {
 		return s.consentBrowserError(r, endpoint, challengeState, err)
@@ -1360,7 +1377,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 		}
 		if lockedDown {
 			t.Refuse(ctx, mcpconnectionattempts.CodeCustomDomainRequired)
-			return oops.E(oops.CodeForbidden, nil, "Start authorization from this gateway's custom domain to approve access.")
+			return fmt.Errorf("approve consent: %w", oops.WithBrowserReason(oops.E(oops.CodeForbidden, nil, "Start authorization from this gateway's custom domain to approve access."), oauthui.ReasonWrongServer))
 		}
 	}
 
@@ -1372,7 +1389,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 		}
 		if incomplete {
 			t.Refuse(ctx, mcpconnectionattempts.CodeUpstreamSignInNotSetUp)
-			return oops.E(oops.CodeForbidden, nil, hostedSetupNotice).LogWarn(ctx, logger)
+			return fmt.Errorf("approve consent: %w", oops.WithBrowserReason(oops.E(oops.CodeForbidden, nil, hostedSetupNotice).LogWarn(ctx, logger), oauthui.ReasonSignInSetup))
 		}
 	}
 	if (action == "approve" || action == "approve_agent") && endpoint.MetaMcpServerID.Valid {
@@ -1383,7 +1400,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 		}
 		if view.onlyIncompleteHostedMembers() {
 			t.Refuse(ctx, mcpconnectionattempts.CodeUpstreamSignInNotSetUp)
-			return oops.E(oops.CodeForbidden, nil, hostedSetupNotice).LogWarn(ctx, logger)
+			return fmt.Errorf("approve consent: %w", oops.WithBrowserReason(oops.E(oops.CodeForbidden, nil, hostedSetupNotice).LogWarn(ctx, logger), oauthui.ReasonSignInSetup))
 		}
 	}
 	selectedAgentID := strings.TrimSpace(r.PostForm.Get("agent_id"))
@@ -1394,6 +1411,10 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError, mcpconnectionattempts.Detail("agent_action_mismatch"))
 		return oops.E(oops.CodeBadRequest, nil, "agent approval action and selection do not match").LogError(ctx, logger)
 	}
+	// One decision with the page's: a person without access approves only for an eligible agent.
+	if refusal := s.decideConsentAccess(ctx, logger, endpoint, challengeState).refusal(ctx, logger, t, selectedAgentID == ""); refusal != nil {
+		return refusal
+	}
 	// The credential the grant mints is the selected agent's for an agent
 	// approval, so its outbound client picks are judged by the agent's own
 	// connections.
@@ -1402,7 +1423,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 		selectedAgent, err := s.authorizeConsentAgent(ctx, challengeState, endpoint, selectedAgentID)
 		if err != nil {
 			t.Refuse(ctx, accessHappened(err))
-			return consentAgentAuthorizationError(err, "selected agent is not eligible").LogWarn(ctx, logger)
+			return accessRefusal(err, consentAgentAuthorizationError(err, "selected agent is not eligible").LogWarn(ctx, logger))
 		}
 		// Keep the challenge retryable while the human connects and attaches
 		// required services. Human-owned tokens alone do not authorize an agent.
@@ -1691,7 +1712,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 		if ferr != nil {
 			t.Refuse(ctx, accessHappened(ferr))
 			s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageConsent)
-			return consumedConsentAgentAuthorizationError(ferr).LogWarn(ctx, logger)
+			return accessRefusal(ferr, consumedConsentAgentAuthorizationError(ferr).LogWarn(ctx, logger))
 		}
 		policyEndpoint = finalEndpoint
 	}
@@ -2036,9 +2057,24 @@ func (c remoteSessionCard) connectionDown() bool {
 	return c.Unavailable || c.SignInAddress
 }
 
+// CountsConnected reports a card the page's connected count includes: linked and usable, or chained with a working exchange.
+func (c remoteSessionCard) CountsConnected() bool {
+	return (c.Connected && !c.connectionDown()) || c.ChainCheck == chainCheckConnected
+}
+
+// ShowsConnected reports a card whose status line says the service is connected; the tools island reads that line.
+func (c remoteSessionCard) ShowsConnected() bool {
+	return c.Connected && !c.connectionDown() && !c.Rejected && !c.Inactive
+}
+
 // SignInAddressStatus is the card's status line when its sign-in setup stops it; the reason stays on the connection row.
 func (c remoteSessionCard) SignInAddressStatus() string {
 	return c.signInAddressFailure.CardStatus(guardian.ThisSignInAddress)
+}
+
+// OffersConnect reports whether the card shows its connect or Reconnect button.
+func (c remoteSessionCard) OffersConnect() bool {
+	return !c.Connected || (c.Unavailable && !c.UnavailableTunnel) || c.IdentityReconnect || c.AttachmentReconnect || c.Rejected || c.Inactive
 }
 
 // needsAction reports a card with a reconnect or verification still open.

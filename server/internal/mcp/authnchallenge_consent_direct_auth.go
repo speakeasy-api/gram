@@ -54,6 +54,9 @@ func (s *Service) consentDirectPreviewAuth(ctx context.Context, endpoint *Resolv
 	if err != nil {
 		return nil, err
 	}
+	if res.outcome == authClientNoAccess {
+		return nil, errAuthClientNoAccess
+	}
 	if res.outcome != authClientResolved && res.outcome != authClientLegacy {
 		return nil, errConsentConfigurationChanged
 	}

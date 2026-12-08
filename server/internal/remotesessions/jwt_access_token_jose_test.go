@@ -7,7 +7,6 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
@@ -17,7 +16,7 @@ func TestJWTAccessTokenRejectsUnencodedPayload(t *testing.T) {
 	t.Parallel()
 	issuer := newIDTokenIssuer(t)
 	enricher := newJWTAccessTokenEnricher(t, issuer)
-	target := remotesessions.JWTAccessTokenTarget{IssuerID: uuid.New(), IssuerURL: issuer.issuerURL, JWKSURI: issuer.jwksURI, ExternalClientID: "oauth-client"}
+	target := remotesessions.JWTAccessTokenTarget{IssuerID: issuer.id, IssuerURL: issuer.issuerURL, JWKSURI: issuer.jwksURI, ExternalClientID: "oauth-client"}
 	for _, encoded := range []bool{true, false} {
 		name := "encoded"
 		if !encoded {
@@ -55,7 +54,7 @@ func TestJWTAccessTokenHeaderExtensions(t *testing.T) {
 	t.Parallel()
 	issuer := newIDTokenIssuer(t)
 	enricher := newJWTAccessTokenEnricher(t, issuer)
-	target := remotesessions.JWTAccessTokenTarget{IssuerID: uuid.New(), IssuerURL: issuer.issuerURL, JWKSURI: issuer.jwksURI, ExternalClientID: "oauth-client"}
+	target := remotesessions.JWTAccessTokenTarget{IssuerID: issuer.id, IssuerURL: issuer.issuerURL, JWKSURI: issuer.jwksURI, ExternalClientID: "oauth-client"}
 	mint := func(extra map[jose.HeaderKey]any) string {
 		opts := (&jose.SignerOptions{}).WithType("at+jwt").WithHeader("kid", "synthetic-kid")
 		for k, v := range extra {

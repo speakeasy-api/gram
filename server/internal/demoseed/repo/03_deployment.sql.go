@@ -229,12 +229,13 @@ func (q *Queries) DeployInsertCIMDClient(ctx context.Context, arg DeployInsertCI
 const deployInsertChainingClient = `-- name: DeployInsertChainingClient :exec
 INSERT INTO remote_session_clients
   (id, project_id, organization_id, remote_session_issuer_id, client_id,
-   token_endpoint_auth_method, grant_types, scope, resource_identifier)
+   token_endpoint_auth_method, grant_types, scope, resource_identifier,
+   session_inactivity_timeout_seconds, session_maximum_duration_seconds)
 VALUES
   ($1, $2::uuid, $3::text, $4,
    'demo-resource-client', 'none',
    ARRAY['urn:ietf:params:oauth:grant-type:jwt-bearer'], ARRAY['documents:read'],
-   'https://resource.example.com/mcp')
+   'https://resource.example.com/mcp', 7 * 24 * 60 * 60, 30 * 24 * 60 * 60)
 `
 
 type DeployInsertChainingClientParams struct {
@@ -781,8 +782,8 @@ func (q *Queries) DeployInsertUserSessionClient(ctx context.Context, arg DeployI
 }
 
 const deployInsertUserSessionIssuer = `-- name: DeployInsertUserSessionIssuer :exec
-INSERT INTO user_session_issuers (id, project_id, organization_id, slug, authn_challenge_mode, session_duration)
-VALUES ($1, $2::uuid, $3::text, 'agent-connections', 'interactive', make_interval(secs => 30 * 24 * 60 * 60))
+INSERT INTO user_session_issuers (id, project_id, organization_id, slug, authn_challenge_mode, session_duration, session_inactivity_timeout_seconds)
+VALUES ($1, $2::uuid, $3::text, 'agent-connections', 'interactive', make_interval(secs => 30 * 24 * 60 * 60), 7 * 24 * 60 * 60)
 `
 
 type DeployInsertUserSessionIssuerParams struct {

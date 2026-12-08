@@ -1,7 +1,7 @@
 # AI client catalog snapshots
 
 `Load` reads one database snapshot of the AI client catalog. The API, MCP
-gateway and private ingress processes load it before serving. If the database
+gateway, private ingress and streams processes load it before serving. If the database
 cannot be read, the process does not start. If the catalog is empty or invalid,
 `Load` logs an error and returns the built-in catalog minus what the database
 removed: a soft-deleted product is dropped, a URL whose only live rows are
@@ -180,8 +180,55 @@ Full fingerprints drive refresh detection. The device scan list version is
 derived from the served targets in `agent/aitargets`, not from the snapshot.
 
 Product families and reported-name aliases stay in the compiled registry by
-design: they change with plugin and telemetry code, so the database does not
-store them and snapshots leave them empty.
+design, keyed by product id: they change with plugin and telemetry code, so the
+database does not store them and snapshots leave them empty. `FamilyOf` reads a
+family; a product the registry does not know is its own family.
+`Snapshot.Identify` matches the compiled aliases first, then that snapshot's
+clientInfo names.
+
+Runtime code reads the served snapshot. Telemetry identity in `streams`
+resolves each record with the snapshot current at that moment, so a staff edit
+to reported names reaches new telemetry within a refresh. Analytics reads
+vendors from the snapshot, with the built-in vendor keys as backup for
+products no longer listed; vendor keys are fixed at creation. Only two runtime
+files read the compiled catalog, and a test lists them: the new-product id
+check, since aliases and families are keyed on those ids, and the CIMD
+candidate backfill, which can run before the catalog seed.
+
+A built-in product's catalog data is frozen once seeded: the seed only inserts.
+Change an existing product's clientInfo names, documents or signatures in the
+admin catalog or with a data migration; add new products to the registry.
+Aliases and families stay in code.
+
+What telemetry attribution means:
+
+- Identity is resolved when a record is processed, so a backlog is attributed
+  with the catalog current at processing time.
+- Each process refreshes on its own timer, so for about a minute after an edit
+  processes can attribute the same name differently.
+- Gateway blocks match by sign-in document; telemetry identifies by reported
+  name. A reported name pointed at a different product than the client's
+  document makes the two disagree by design.
+- Stored rows keep the product id they were written with.
+- A reported name is matched case-folded with spaces, tabs, underscores and
+  hyphens removed, so "Open Code" and "opencode" are one name. Each name has
+  one winner for every spelling: a compiled alias first, with its client, then
+  the live product with the lower id. A clientInfo name another product already
+  claims is logged once per change, naming that winner; the catalog still loads.
+- A refresh that serves a changed revision logs its product and document
+  counts.
+- Rolling back after staff moved names leaves rows with ids the old code shows
+  as raw ids.
+
+Known limit: analytics finds the vendor of a removed product only through its
+removed documents or the built-in list, so a staff-added product with no
+documents shows its raw id once soft-deleted, and while the catalog is rejected.
+
+Other tables keyed by product id: `productFamilies` in
+`mcpconnectionattempts/client.go`, `chatGPTProductID` in
+`platformmcp/discovery.go`, `OpenWhisprID` in `agent/aitargets/organization.go`,
+`bySource` in `agentsurface/surface.go`, and the dashboard's
+`components/ai-tools/ai-tool-icon-sources.ts` and `lib/formatPlatform.ts`.
 
 Platform MCP parity: Platform MCP only lists the inventory and library; it has
 no decision tool. Both list a removed product that still has a decision on

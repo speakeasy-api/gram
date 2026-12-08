@@ -190,6 +190,14 @@ func accessHappened(err error) mcpconnectionattempts.Code {
 	return mcpconnectionattempts.CodeInternalError
 }
 
+// accessRefusal explains a refused access check without blaming the MCP client; it may refuse an agent or a server rather than the reader.
+func accessRefusal(cause, failure error) error {
+	if accessHappened(cause) != mcpconnectionattempts.CodeNoServerAccess {
+		return failure
+	}
+	return fmt.Errorf("refuse access: %w", oops.WithBrowserReason(failure, oauthui.ReasonConnectionNotAllowed))
+}
+
 // noReadyServerHappened tells a first connect waiting on sign-ins from a real gateway problem.
 func noReadyServerHappened(gateway *gatewayConsentView) mcpconnectionattempts.Code {
 	waiting, notSetUp := false, false

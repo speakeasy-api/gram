@@ -55,10 +55,52 @@ import { invalidateAllPlugins } from "@gram/client/react-query/plugins.js";
 import { useProductFeatures } from "@gram/client/react-query/productFeatures.js";
 import { useUpdateMcpServerMutation } from "@gram/client/react-query/updateMcpServer.js";
 
+import { scrollWithinPage } from "@/lib/scroll-within-page";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { ArrowRight } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { NetworkTrafficPanel } from "./NetworkTrafficPanel";
+import { MCP_SERVER_URL_SECTION_ID } from "./ServerUrlSection";
+
+/**
+ * Scrolls the settings page to the Server URL (or Gateway URL) section and
+ * moves keyboard focus there, so the next Tab reaches its address controls.
+ */
+function goToServerUrlSection(): void {
+  const section = document.getElementById(MCP_SERVER_URL_SECTION_ID);
+  if (!section) return;
+  // Focus the section's heading, which names where focus landed.
+  const focusTarget =
+    section.querySelector<HTMLElement>("h1, h2, h3, h4, h5, h6") ?? section;
+  if (!focusTarget.hasAttribute("tabindex")) {
+    focusTarget.setAttribute("tabindex", "-1");
+  }
+  focusTarget.focus({ preventScroll: true });
+  scrollWithinPage(section);
+}
+
+/** The access-mode option that leads to Server URL instead of picking a mode. */
+const ADD_SERVER_URL_OPTION = "add-server-url";
+
+function ServerUrlSectionLink({
+  children,
+}: {
+  children: ReactNode;
+}): JSX.Element {
+  return (
+    <a
+      href={`#${MCP_SERVER_URL_SECTION_ID}`}
+      className="underline underline-offset-2"
+      onClick={(event) => {
+        event.preventDefault();
+        goToServerUrlSection();
+      }}
+    >
+      {children}
+    </a>
+  );
+}
 
 const NETWORK_ACCESS_LABELS: Record<
   UpdateMcpServerFormNetworkAccessMode,
@@ -69,23 +111,29 @@ const NETWORK_ACCESS_LABELS: Record<
   private_only: "Private only",
 };
 
+/** Whether the server's addresses have loaded, so a missing one is real. */
+type EndpointsStatus = "loading" | "error" | "ready";
+
 type NetworkAccessProps =
   | {
       mcpServer: McpServer;
       metaMcpServer?: never;
       endpoints: McpEndpoint[];
+      endpointsStatus?: EndpointsStatus;
       toolset?: never;
     }
   | {
       mcpServer?: never;
       metaMcpServer: MetaMcpServer;
       endpoints: McpEndpoint[];
+      endpointsStatus?: EndpointsStatus;
       toolset?: never;
     }
   | {
       mcpServer: McpServer;
       metaMcpServer?: never;
       endpoints: McpEndpoint[];
+      endpointsStatus?: EndpointsStatus;
       toolset: Toolset & {
         networkAccessMode?: McpServerNetworkAccessMode;
       };
@@ -95,6 +143,7 @@ export function NetworkAccessSection({
   mcpServer,
   metaMcpServer,
   endpoints,
+  endpointsStatus = "ready",
   toolset,
 }: NetworkAccessProps): JSX.Element | null {
   const { status: rolloutStatus, canManageIngress } =
@@ -119,6 +168,7 @@ export function NetworkAccessSection({
       metaMcpServer={metaMcpServer}
       toolset={toolset}
       endpoints={endpoints}
+      endpointsStatus={endpointsStatus}
       canReadIngress={canManageIngress}
     />
   );
@@ -140,6 +190,7 @@ function NetworkAccessSectionContent({
   metaMcpServer,
   toolset,
   endpoints,
+  endpointsStatus,
   canReadIngress,
 }: {
   server?: McpServer | MetaMcpServer;
@@ -149,6 +200,7 @@ function NetworkAccessSectionContent({
     networkAccessMode?: McpServerNetworkAccessMode;
   };
   endpoints: McpEndpoint[];
+  endpointsStatus: EndpointsStatus;
   canReadIngress: boolean;
 }): JSX.Element {
   const organization = useOrganization();
@@ -168,6 +220,12 @@ function NetworkAccessSectionContent({
       ));
   const [draft, setDraft] = useState<McpServerNetworkAccessMode>(currentMode);
   const [confirmPrivateOnlyOpen, setConfirmPrivateOnlyOpen] = useState(false);
+  // Set when the Server URL option is chosen, so the picker hands focus to
+  // that section instead of back to its trigger.
+  const goingToServerUrl = useRef(false);
+  // Typeahead on the closed picker can select options too; the Server URL
+  // option only navigates when chosen from the open list.
+  const modeSelectOpen = useRef(false);
   const [loadingLatest, setLoadingLatest] = useState(false);
   const client = useSdkClient();
 
@@ -212,7 +270,10 @@ function NetworkAccessSectionContent({
   // has nothing to offer; the footer names the one next step instead.
   const notEntitled = featureQuerySuccessful && !entitled;
   const ingressQuerySuccessful = canReadIngress && ingressResult.isSuccess;
+  // Private modes need a fresh, successful address lookup: cached addresses
+  // from before a failed refresh may no longer route privately.
   const privateChoicesAvailable =
+    endpointsStatus === "ready" &&
     featureQuerySuccessful &&
     entitled &&
     ingressQuerySuccessful &&
@@ -244,6 +305,26 @@ function NetworkAccessSectionContent({
       ));
   const privateOnlyAvailable =
     privateChoicesAvailable && customDomainUrlsResolved;
+  // Private access is ready except that no address in Server URL routes
+  // through the private ingress: the one fix lives in that section.
+  const needsPrivateAddress =
+    featureQuerySuccessful &&
+    entitled &&
+    ingressQuerySuccessful &&
+    ingressOnline &&
+    endpointsStatus === "ready" &&
+    eligibleEndpoints.length === 0;
+  // Which address private modes need: one on the ingress's custom domain, or
+  // a hosted one.
+  const ingressUsesCustomDomain =
+    ingress?.endpointNamespaceKind === "custom_domain";
+  const requiredUrl = `${ingressUsesCustomDomain ? "custom" : "hosted"} ${
+    metaMcpServer ? "gateway" : "server"
+  } URL`;
+  // A custom URL counts only on the domain the private network uses.
+  const addRequiredUrlHint = `Add one${
+    ingressUsesCustomDomain ? " on your private network's domain" : ""
+  } in ${metaMcpServer ? "Gateway URL" : "Server URL"}`;
 
   const publicEndpointUrls = useMemo(() => {
     return Array.from(
@@ -413,6 +494,7 @@ function NetworkAccessSectionContent({
     entitled,
     ingressOnline,
     hasEligibleEndpoint: eligibleEndpoints.length > 0,
+    endpointsStatus,
     endpointNamespaceKind: ingress?.endpointNamespaceKind,
     isGateway: !!metaMcpServer,
     privateStatusPending,
@@ -443,9 +525,17 @@ function NetworkAccessSectionContent({
             </FieldLabel>
             <Select
               value={draft}
-              onValueChange={(value) =>
-                setDraft(value as UpdateMcpServerFormNetworkAccessMode)
-              }
+              onOpenChange={(open) => {
+                modeSelectOpen.current = open;
+              }}
+              onValueChange={(value) => {
+                if (value === ADD_SERVER_URL_OPTION) {
+                  // Not a mode: leave the draft alone and go add the address.
+                  goingToServerUrl.current = modeSelectOpen.current;
+                  return;
+                }
+                setDraft(value as UpdateMcpServerFormNetworkAccessMode);
+              }}
               disabled={
                 isUpdating ||
                 !supportsEditing ||
@@ -460,7 +550,14 @@ function NetworkAccessSectionContent({
               >
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent
+                onCloseAutoFocus={(event) => {
+                  if (!goingToServerUrl.current) return;
+                  goingToServerUrl.current = false;
+                  event.preventDefault();
+                  goToServerUrlSection();
+                }}
+              >
                 <SelectItem
                   value={McpServerNetworkAccessMode.PublicOnly}
                   description="Serve this MCP server through public routes only"
@@ -481,6 +578,24 @@ function NetworkAccessSectionContent({
                 >
                   {NETWORK_ACCESS_LABELS.private_only}
                 </SelectItem>
+                {needsPrivateAddress && (
+                  <SelectItem
+                    value={ADD_SERVER_URL_OPTION}
+                    className="border-border mt-1 border-t pt-2"
+                  >
+                    {/* The instruction sits in the option's text, not its
+                        description, so screen readers announce it too. */}
+                    <span className="flex flex-col">
+                      <span className="flex items-center gap-1.5">
+                        Private modes require a {requiredUrl}
+                        <ArrowRight className="size-3.5" aria-hidden />
+                      </span>
+                      <span className="text-muted-foreground text-xs leading-tight">
+                        {addRequiredUrlHint}
+                      </span>
+                    </span>
+                  </SelectItem>
+                )}
               </SelectContent>
             </Select>
             {notEntitled ? null : (
@@ -552,7 +667,10 @@ function NetworkAccessSectionContent({
           <SettingsSection.FooterActions>
             <RequireScope
               scope="mcp:write"
-              resourceId={toolset?.projectId ?? server?.projectId}
+              resourceId={
+                metaMcpServer?.id ?? toolset?.projectId ?? server?.projectId
+              }
+              projectId={metaMcpServer?.projectId}
               level="component"
             >
               <FooterSaveButton
@@ -661,6 +779,7 @@ function networkAccessHint({
   entitled,
   ingressOnline,
   hasEligibleEndpoint,
+  endpointsStatus,
   endpointNamespaceKind,
   isGateway,
   privateStatusPending,
@@ -670,6 +789,7 @@ function networkAccessHint({
   entitled: boolean;
   ingressOnline: boolean;
   hasEligibleEndpoint: boolean;
+  endpointsStatus: EndpointsStatus;
   endpointNamespaceKind?: string;
   isGateway: boolean;
   privateStatusPending: boolean;
@@ -677,7 +797,7 @@ function networkAccessHint({
   currentMode:
     | McpServer["networkAccessMode"]
     | MetaMcpServer["networkAccessMode"];
-}): string {
+}): ReactNode {
   if (privateStatusPending) {
     return "Checking private network availability…";
   }
@@ -696,15 +816,35 @@ function networkAccessHint({
       ? "Bring the organization's private ingress online to enable private access."
       : "Private ingress is offline. You can still switch to public only.";
   }
+  if (endpointsStatus === "loading") {
+    return `Checking this ${isGateway ? "gateway" : "server"}'s addresses…`;
+  }
+  if (endpointsStatus === "error") {
+    return `This ${isGateway ? "gateway" : "server"}'s addresses could not be loaded, so private access cannot be checked. Refresh the page to try again.`;
+  }
   if (!hasEligibleEndpoint) {
     const address =
       endpointNamespaceKind === "custom_domain"
         ? "custom address on the domain configured for your private network"
         : "hosted address";
-    const section = isGateway ? "Gateway URL" : "Server URL";
-    return currentMode === McpServerNetworkAccessMode.PublicOnly
-      ? `In ${section}, add a ${address} so clients can reach this ${isGateway ? "gateway" : "server"} through your private network.`
-      : `This ${isGateway ? "gateway" : "server"} no longer has a ${address} in ${section}, so clients cannot reach it through your private network. You can still switch to public only.`;
+    const section = (
+      <ServerUrlSectionLink>
+        {isGateway ? "Gateway URL" : "Server URL"}
+      </ServerUrlSectionLink>
+    );
+    const noun = isGateway ? "gateway" : "server";
+    return currentMode === McpServerNetworkAccessMode.PublicOnly ? (
+      <>
+        In {section}, add a {address} so clients can reach this {noun} through
+        your private network.
+      </>
+    ) : (
+      <>
+        This {noun} no longer has a {address} in {section}, so clients cannot
+        reach it through your private network. You can still switch to public
+        only.
+      </>
+    );
   }
   return "Changes apply to new connections.";
 }

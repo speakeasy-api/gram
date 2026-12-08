@@ -197,6 +197,7 @@ func (m *ChallengeManager) resolveClientCredential(ctx context.Context, req Clie
 		CredentialOwner:                    CredentialOwnerSelf,
 		RemoteSessionClientID:              req.ClientID,
 		RemoteSessionID:                    uuid.Nil,
+		RemoteSessionGrantGeneration:       0,
 		RemoteSessionUpdatedAt:             time.Time{},
 		RemoteSessionResolvedFromUpdatedAt: time.Time{},
 		ClientCredentialErr:                nil,

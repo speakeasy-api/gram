@@ -1,4 +1,4 @@
-import type { JSX, ReactNode } from "react";
+import { useRef, useState, type JSX, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import type { AdminAIProduct } from "@gram/admin-client/models/components/adminaiproduct";
@@ -18,6 +18,12 @@ import { aiProductQuery } from "@/lib/adminQueries";
 import { badgeTone } from "@/lib/badgeTone";
 import { errorMessage } from "@/lib/gramAdminApi";
 
+import {
+  AddDocument,
+  DocumentActions,
+  ProductActions,
+  ReverifyDocument,
+} from "./AIProductEdit";
 import {
   categoryLabel,
   formatTimestamp,
@@ -83,7 +89,7 @@ function Overview({ product }: { product: AdminAIProduct }): JSX.Element {
           <code className="text-xs break-all">{product.id}</code>
         </Field>
         <Field label="Category">{categoryLabel(product.category)}</Field>
-        <Field label="Vendor">
+        <Field label="Vendor key">
           <code className="text-xs break-all">{product.vendorKey}</code>
         </Field>
         <Blocks product={product} />
@@ -113,7 +119,7 @@ function Blocks({ product }: { product: AdminAIProduct }): JSX.Element {
       <span className="tabular-nums">{count}</span>
       {product.deleted && count > 0 && (
         <div className="text-muted-foreground">
-          Deleting this product does not remove saved blocks.
+          Deleting this AI product does not remove saved blocks.
         </div>
       )}
     </Field>
@@ -126,23 +132,24 @@ function Signatures({ product }: { product: AdminAIProduct }): JSX.Element {
       <div>
         <h2 className="text-base font-semibold">Device signatures</h2>
         <p className="text-muted-foreground text-sm">
-          What Shadow AI looks for to find this product on a device.
+          What the device agent matches on a managed machine to detect this AI
+          product.
         </p>
       </div>
       <dl className="divide-y">
-        <Field label="App bundle IDs">
+        <Field label="macOS app bundle IDs">
           <Values values={product.bundleIds} empty="None" />
         </Field>
-        <Field label="Commands">
+        <Field label="Binary names (on PATH)">
           <Values values={product.binaries} empty="None" />
         </Field>
-        <Field label="Config folders">
+        <Field label="Config directories">
           <Values values={product.configDirs} empty="None" />
         </Field>
         <Field label="Process names">
           <Values values={product.processNames} empty="None" />
         </Field>
-        <Field label="Version key">
+        <Field label="Version plist key">
           {product.versionPlistKey ? (
             <code className="text-xs break-all">{product.versionPlistKey}</code>
           ) : (
@@ -160,11 +167,13 @@ function ClientNames({ product }: { product: AdminAIProduct }): JSX.Element {
   return (
     <section className="grid gap-2">
       <div>
-        <h2 className="text-base font-semibold">Reported names</h2>
+        <h2 className="text-base font-semibold">
+          Reported names (MCP clientInfo.name)
+        </h2>
         <p className="text-muted-foreground text-sm">
-          Names the product sends when it connects to an MCP server. Any app can
-          send any name, so these only label traffic. They never allow or block
-          it.
+          Values this AI product sends as clientInfo.name in MCP initialize. Any
+          client can send any name, so these only label traffic. They never
+          allow or block it.
         </p>
       </div>
       <Values values={product.clientInfoNames} empty="None" />
@@ -172,22 +181,46 @@ function ClientNames({ product }: { product: AdminAIProduct }): JSX.Element {
   );
 }
 
-function Documents({ product }: { product: AdminAIProduct }): JSX.Element {
+function Documents({
+  product,
+  onDone,
+}: {
+  product: AdminAIProduct;
+  onDone: (notice: string) => void;
+}): JSX.Element {
+  // A deleted product is read-only until it is restored.
+  const editable = !product.deleted;
+  const onCount = product.documents.filter(
+    (document) => document.enabled && !document.deleted,
+  ).length;
   return (
     <section className="grid gap-2">
       <div className="space-y-1">
-        <h2 className="text-base font-semibold">Sign-in documents</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-semibold">
+            Client ID metadata documents (CIMD)
+          </h2>
+          {editable && <AddDocument product={product} onDone={onDone} />}
+        </div>
         <p className="text-muted-foreground text-sm">
-          Addresses that identify this product at sign-in. In a pattern, each *
-          matches one part of the path.
+          A CIMD URL is the client_id an MCP client presents at OAuth sign-in.
+          Speakeasy uses these CIMDs to identify this AI product. In a URL
+          pattern, each * matches one path segment.
         </p>
         <details className="text-muted-foreground text-sm">
           <summary className="cursor-pointer">About status and checks</summary>
           <p className="mt-2">
-            Off documents are kept but no longer admit the product from the
-            catalog. An issuer that accepts any client, or lists the address
-            itself, can still admit it. Check shows whether Speakeasy fetched
-            the live document.
+            Status is the saved setting. On means Speakeasy uses the CIMD to
+            recognize this AI product at MCP sign-in, and issuers that only
+            admit catalog clients admit it. Off keeps the CIMD but stops both.
+            CIMDs on deleted AI products are inactive at MCP sign-in, whatever
+            their status. An issuer that admits any client, or lists the URL
+            itself, can still admit the client.
+          </p>
+          <p className="mt-2">
+            Check is the result of the last time Speakeasy fetched and validated
+            the live CIMD. Not checked means no check has run. Check again runs
+            it now.
           </p>
         </details>
       </div>
@@ -195,17 +228,22 @@ function Documents({ product }: { product: AdminAIProduct }): JSX.Element {
         <DataTable cellPadding="condensed">
           <TableHeader className="bg-muted">
             <TableRow>
-              <TableHead scope="col">Document</TableHead>
-              <TableHead scope="col">Address</TableHead>
+              <TableHead scope="col">Client name</TableHead>
+              <TableHead scope="col">CIMD URL</TableHead>
               <TableHead scope="col">Status</TableHead>
               <TableHead scope="col">Check</TableHead>
               <TableHead scope="col">Last changed</TableHead>
+              {editable && (
+                <TableHead scope="col">
+                  <span className="sr-only">Actions</span>
+                </TableHead>
+              )}
             </TableRow>
           </TableHeader>
           <DataTable.Body>
             {product.documents.length === 0 ? (
               <DataTable.NoResultsMessage className="text-muted-foreground">
-                This product has no documents.
+                This AI product has no CIMDs.
               </DataTable.NoResultsMessage>
             ) : (
               product.documents.map((document) => {
@@ -216,14 +254,14 @@ function Documents({ product }: { product: AdminAIProduct }): JSX.Element {
                       {document.displayName}
                     </TableCell>
                     <TableCell>
-                      <div className="w-48 max-w-full sm:w-72 lg:w-[26rem]">
+                      <div className="w-48 max-w-full sm:w-64">
                         <CopyValue
-                          label={`address of ${document.displayName}`}
+                          label={`CIMD URL of ${document.displayName}`}
                           value={document.url}
                           className="break-all whitespace-normal!"
                         />
                         <p className="text-muted-foreground text-xs">
-                          {document.isPattern ? "Pattern" : "Exact address"}
+                          {document.isPattern ? "URL pattern" : "Exact URL"}
                         </p>
                       </div>
                     </TableCell>
@@ -246,6 +284,16 @@ function Documents({ product }: { product: AdminAIProduct }): JSX.Element {
                       <Badge variant="outline" className={check.tone}>
                         {check.label}
                       </Badge>
+                      {editable && !document.deleted && !document.isPattern && (
+                        <div>
+                          <ReverifyDocument
+                            key={document.id}
+                            productId={product.id}
+                            document={document}
+                            onDone={onDone}
+                          />
+                        </div>
+                      )}
                       {check.reason && (
                         <p className="text-muted-foreground mt-1 max-w-64 text-xs whitespace-normal">
                           {check.reason}
@@ -265,7 +313,7 @@ function Documents({ product }: { product: AdminAIProduct }): JSX.Element {
                         </details>
                       )}
                     </TableCell>
-                    <TableCell className="text-muted-foreground text-xs">
+                    <TableCell className="text-muted-foreground max-w-44 min-w-32 text-xs whitespace-normal [overflow-wrap:anywhere]">
                       <Timestamp date={document.updatedAt} />
                       <div>
                         {document.updatedBy
@@ -273,6 +321,20 @@ function Documents({ product }: { product: AdminAIProduct }): JSX.Element {
                           : sourceLabel(document.createdBy)}
                       </div>
                     </TableCell>
+                    {editable && (
+                      <TableCell>
+                        {!document.deleted && (
+                          <DocumentActions
+                            // A new document gets a fresh dialog state.
+                            key={document.id}
+                            productId={product.id}
+                            document={document}
+                            lastOn={document.enabled && onCount === 1}
+                            onDone={onDone}
+                          />
+                        )}
+                      </TableCell>
+                    )}
                   </TableRow>
                 );
               })
@@ -287,16 +349,37 @@ function Documents({ product }: { product: AdminAIProduct }): JSX.Element {
 export function AIProductDetail(): JSX.Element {
   const { productId } = useParams({ from: "/ai-clients/products/$productId" });
   const product = useQuery(aiProductQuery(productId));
+  // Outlives the buttons a write removes, such as Delete.
+  // seq remounts the text, so a repeated notice is announced again.
+  const [notice, setNotice] = useState<{
+    id: string;
+    text: string;
+    seq: number;
+  }>();
+  // Where the keyboard lands when a write removes the control it came from.
+  const heading = useRef<HTMLHeadingElement>(null);
 
   if (product.isPending) {
     return (
       <p role="status" className="text-muted-foreground text-sm">
-        Loading product…
+        Loading AI product…
       </p>
     );
   }
 
-  if (product.error) {
+  const retry = (
+    <Button
+      variant="outline"
+      size="sm"
+      disabled={product.isFetching}
+      onClick={() => void product.refetch()}
+    >
+      Try again
+    </Button>
+  );
+
+  // A failed refresh keeps the cached product, so an open edit keeps its draft.
+  if (product.data === undefined) {
     // Only the server's own not-found answer means the ID is unknown; a 404
     // from anything in front of it is an ordinary failure.
     const missing =
@@ -307,23 +390,14 @@ export function AIProductDetail(): JSX.Element {
       <div role="alert" className="space-y-3">
         <p className="text-sm">
           {missing
-            ? "No product has this ID."
-            : `Could not load this product. ${errorMessage(product.error)}`}
+            ? "No AI product has this ID."
+            : `Could not load this AI product. ${errorMessage(product.error)}`}
         </p>
         <div className="flex gap-2">
-          {!missing && (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={product.isFetching}
-              onClick={() => void product.refetch()}
-            >
-              Try again
-            </Button>
-          )}
+          {!missing && retry}
           <Button variant="ghost" size="sm" asChild>
             <Link to="/ai-clients/products" search={(previous) => previous}>
-              Back to products
+              Back to AI products
             </Link>
           </Button>
         </div>
@@ -332,29 +406,75 @@ export function AIProductDetail(): JSX.Element {
   }
 
   const data = product.data;
+  const onDone = (text: string): void => {
+    const doneId = data.id;
+    setNotice((previous) => ({
+      id: doneId,
+      text,
+      seq: (previous?.seq ?? 0) + 1,
+    }));
+    // Staff may have moved to another product while it saved.
+    setTimeout(() => {
+      const target = heading.current;
+      // A dialog that closed returns focus to its button when that remains.
+      const lost =
+        !document.activeElement || document.activeElement === document.body;
+      if (lost && target?.isConnected && target.dataset.productId === doneId) {
+        target.focus();
+      }
+    });
+  };
   return (
     <div className="flex max-w-5xl flex-col gap-8">
-      <div className="space-y-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-xl font-semibold break-words">
-            {data.displayName}
-          </h1>
-          {data.deleted && (
-            <Badge variant="outline" className={badgeTone.neutral}>
-              Deleted
-            </Badge>
-          )}
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <h1
+              ref={heading}
+              tabIndex={-1}
+              data-product-id={data.id}
+              className="text-xl font-semibold break-words outline-none"
+            >
+              {data.displayName}
+            </h1>
+            {data.deleted && (
+              <Badge variant="outline" className={badgeTone.neutral}>
+                Deleted
+              </Badge>
+            )}
+          </div>
+          <ProductActions
+            // Another product gets fresh dialogs, so one open for this product
+            // is never saved to another.
+            key={data.id}
+            product={data}
+            onDone={onDone}
+          />
         </div>
         {data.deleted && (
           <p className="text-muted-foreground text-sm">
-            This product is marked deleted in the catalog. Servers stop
-            recognizing it on devices and at sign-in after they load a valid
-            catalog update.
+            This AI product is deleted. Servers no longer recognize it on
+            devices or at MCP sign-in. Organizations' saved blocks on it are
+            kept. A block stops applying to a client_id that another AI
+            product's CIMD then matches. Its CIMDs keep their saved status but
+            are inactive at MCP sign-in. Restore it to change it again.
           </p>
+        )}
+        <div role="status" className="text-sm">
+          {notice?.id === data.id && <p key={notice.seq}>{notice.text}</p>}
+        </div>
+        {product.error && (
+          <div role="alert" className="flex flex-wrap items-center gap-2">
+            <p className="text-sm">
+              Could not refresh this AI product. It may be out of date.{" "}
+              {errorMessage(product.error)}
+            </p>
+            {retry}
+          </div>
         )}
       </div>
       <Overview product={data} />
-      <Documents product={data} />
+      <Documents key={data.id} product={data} onDone={onDone} />
       <Signatures product={data} />
       <ClientNames product={data} />
     </div>

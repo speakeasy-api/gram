@@ -61,7 +61,7 @@ func TestRefreshLoopPublishesOnNextMinuteAndStops(t *testing.T) {
 					return errors.New("database unavailable")
 				}
 				store.mu.Lock()
-				store.snapshot = next
+				store.snapshot.Store(next)
 				store.mu.Unlock()
 				return nil
 			})
@@ -164,7 +164,7 @@ func TestRefreshMetricsMove(t *testing.T) {
 				}
 				store.confirmed.Store(time.Now().UnixNano())
 				store.mu.Lock()
-				store.snapshot = next
+				store.snapshot.Store(next)
 				store.mu.Unlock()
 				return nil
 			})

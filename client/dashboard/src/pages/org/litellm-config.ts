@@ -81,5 +81,5 @@ export const liteLLMVerificationCommands = {
   blocked: `curl "\${LITELLM_PROXY_URL:-http://localhost:4000}/v1/chat/completions" \\
   --header "Authorization: Bearer $LITELLM_VIRTUAL_KEY" \\
   --header "Content-Type: application/json" \\
-  --data '{"model":"'"$LITELLM_MODEL"'","messages":[{"role":"user","content":"token=ghp_R2D2C3POLuk3Skywalker1234567890ab"}]}'`,
+  --data '{"model":"'"$LITELLM_MODEL"'","messages":[{"role":"user","content":"token=ghp_R2D2C3POLuk3Skywalker1234567890abXyZ"}]}'`,
 } as const;

@@ -424,9 +424,9 @@ func (s *Service) finishFederatedFailure(w http.ResponseWriter, r *http.Request,
 	}
 	if state.FirstParty {
 		if declined {
-			return fmt.Errorf("complete identity login: %w", s.firstPartyBrowserError(oops.WithBrowserReason(failure, oauthui.ReasonCanceled)))
+			return fmt.Errorf("complete identity login: %w", s.firstPartyBrowserError(oops.WithBrowserReason(failure, oauthui.ReasonCanceled), state.connectionPopup()))
 		}
-		return s.firstPartyBrowserError(failure)
+		return s.firstPartyBrowserError(failure, state.connectionPopup())
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")

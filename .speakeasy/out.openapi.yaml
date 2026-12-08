@@ -9458,6 +9458,94 @@ paths:
       x-speakeasy-name-override: checkPolicyGrants
       x-speakeasy-react-hook:
         name: CheckAgentPolicyGrants
+  /rpc/agents.checkServerAccess:
+    post:
+      description: Check whether the agent's runs may connect to each server now, from the agent's own rules and its owner's live access, loaded as a run loads them. Writes nothing. Open to people who can change the agent's policy.
+      operationId: checkAgentServerAccess
+      parameters:
+        - allowEmptyValue: true
+          description: Session header
+          in: header
+          name: Gram-Session
+          schema:
+            description: Session header
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CheckAgentServerAccessForm'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckAgentServerAccessResult'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      security:
+        - session_header_Gram-Session: []
+        - {}
+      summary: checkServerAccess agents
+      tags:
+        - agents
+      x-speakeasy-name-override: checkServerAccess
+      x-speakeasy-react-hook:
+        name: CheckAgentServerAccess
   /rpc/agents.create:
     post:
       operationId: createAgent
@@ -42619,6 +42707,88 @@ paths:
       x-speakeasy-name-override: list
       x-speakeasy-react-hook:
         name: MetaMcpServers
+  /rpc/metaMcp.listForOrg:
+    get:
+      description: List the ID, display name and owning project of every gateway (meta MCP server) in the organization, for choosing gateways in a role. Requires organization admin.
+      operationId: listMetaMcpServersForOrg
+      parameters:
+        - allowEmptyValue: true
+          description: Session header
+          in: header
+          name: Gram-Session
+          schema:
+            description: Session header
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListMetaMcpServersForOrgResult'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      security:
+        - session_header_Gram-Session: []
+        - {}
+      summary: listMetaMcpServersForOrg metaMcp
+      tags:
+        - metaMcp
+      x-speakeasy-name-override: listForOrg
+      x-speakeasy-react-hook:
+        name: ListMetaMcpServersForOrg
   /rpc/metaMcp.listMembers:
     get:
       description: List the members of a meta MCP server, ordered by sort order
@@ -92323,6 +92493,23 @@ components:
       description: The project gateway an agent runtime must call, resolved from the agent's bound project under agent credential-management authorization.
       required:
         - available
+    AgentServerAccess:
+      type: object
+      properties:
+        agent_allowed:
+          type: boolean
+          description: Whether the agent's own rules allow Connect.
+        owner:
+          type: string
+          description: The owner's Connect on the server. An agent can only do what its owner can, so a run is refused unless this is allowed.
+          enum:
+            - allowed
+            - missing
+            - blocked
+      description: Whether a run of the agent may connect to one server now, from the agent's own rules and its owner's.
+      required:
+        - agent_allowed
+        - owner
     AgentServerConnection:
       type: object
       properties:
@@ -92356,6 +92543,21 @@ components:
       required:
         - id
         - state
+    AgentServerRef:
+      type: object
+      properties:
+        project_id:
+          type: string
+          description: The server's project.
+          format: uuid
+        resource_id:
+          type: string
+          description: The id connect grants name.
+          format: uuid
+      description: 'An MCP server as connect grants name it: the toolset id for a hosted server, else the server id.'
+      required:
+        - resource_id
+        - project_id
     AgentSession:
       type: object
       properties:
@@ -96051,6 +96253,33 @@ components:
           description: One answer per requested grant, in request order.
       required:
         - results
+    CheckAgentServerAccessForm:
+      type: object
+      properties:
+        agent_id:
+          type: string
+          description: The agent to check.
+          format: uuid
+        servers:
+          type: array
+          items:
+            $ref: '#/components/schemas/AgentServerRef'
+          description: The servers to check, answered in the same order.
+          minItems: 1
+          maxItems: 100
+      required:
+        - agent_id
+        - servers
+    CheckAgentServerAccessResult:
+      type: object
+      properties:
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/AgentServerAccess'
+          description: One answer per requested server, in request order.
+      required:
+        - results
     CheckDeviceProfilePersonResult:
       type: object
       properties:
@@ -98164,10 +98393,17 @@ components:
             - interactive
         session_duration_hours:
           type: integer
-          description: Maximum issued MCP session lifetime, in hours.
+          description: Maximum issued MCP session lifetime, in hours. Values above 336 (14 days) require org:admin.
           format: int64
           minimum: 1
           maximum: 2.562047e+06
+        session_inactivity_timeout_seconds:
+          type: integer
+          description: End an issued user session after this many seconds without a token refresh. At least 3600 (1 hour). Omit or pass 0 for no inactivity timeout. Setting one requires org:admin.
+          example: 604800
+          format: int64
+          minimum: 0
+          maximum: 2.147483647e+09
         slug:
           type: string
           description: Issuer slug. Unique for project-owned issuers; organization-owned issuer slugs may repeat.
@@ -99281,10 +99517,17 @@ components:
             - shared
         session_duration_hours:
           type: integer
-          description: Maximum issued MCP session lifetime, in hours.
+          description: Maximum issued MCP session lifetime, in hours. Values above 336 (14 days) require org:admin.
           format: int64
           minimum: 1
           maximum: 2.562047e+06
+        session_inactivity_timeout_seconds:
+          type: integer
+          description: End an issued user session after this many seconds without a token refresh. At least 3600 (1 hour). Omit or pass 0 for no inactivity timeout. Setting one requires org:admin.
+          example: 604800
+          format: int64
+          minimum: 0
+          maximum: 2.147483647e+09
         slug:
           type: string
           description: Issuer slug. Unique for project-owned issuers; organization-owned issuer slugs may repeat.
@@ -108515,6 +108758,16 @@ components:
       description: Result type for listing meta MCP members
       required:
         - members
+    ListMetaMcpServersForOrgResult:
+      type: object
+      properties:
+        meta_mcp_servers:
+          type: array
+          items:
+            $ref: '#/components/schemas/MetaMcpServerName'
+      description: Result type for listing every gateway in an organization
+      required:
+        - meta_mcp_servers
     ListMetaMcpServersResult:
       type: object
       properties:
@@ -108987,6 +109240,7 @@ components:
             - mcp:blocked_read
             - mcp:write
             - mcp:blocked_write
+            - mcp:create
             - mcp:connect
             - mcp:blocked_connect
             - mcp:auth
@@ -109051,6 +109305,7 @@ components:
               - mcp:blocked_read
               - mcp:write
               - mcp:blocked_write
+              - mcp:create
               - mcp:connect
               - mcp:blocked_connect
               - mcp:auth
@@ -111403,6 +111658,25 @@ components:
         - discovery_mode
         - created_at
         - updated_at
+    MetaMcpServerName:
+      type: object
+      properties:
+        id:
+          type: string
+          description: The ID of the gateway
+          format: uuid
+        name:
+          type: string
+          description: The display name of the gateway
+        project_id:
+          type: string
+          description: The project this gateway belongs to
+          format: uuid
+      description: A gateway's ID, display name and owning project, without its settings.
+      required:
+        - id
+        - project_id
+        - name
     MeterUsageBreakdown:
       type: object
       properties:
@@ -116150,6 +116424,14 @@ components:
           items:
             type: string
           description: Explicit OAuth scopes the dance requests for this client. Null falls back to the issuer's scopes_supported.
+        session_inactivity_timeout_seconds:
+          type: integer
+          description: Seconds without use after which a remote session obtained through this client ends. Absent when there is no inactivity limit.
+          format: int64
+        session_maximum_duration_seconds:
+          type: integer
+          description: Seconds after authorization at which a remote session obtained through this client ends. Absent when there is no maximum.
+          format: int64
         token_endpoint_auth_audience_format:
           type: string
           description: Identifier used as the aud claim in private_key_jwt assertions. Null resolves to issuer.
@@ -119085,6 +119367,7 @@ components:
             - mcp:blocked_read
             - mcp:write
             - mcp:blocked_write
+            - mcp:create
             - mcp:connect
             - mcp:blocked_connect
             - mcp:auth
@@ -119519,6 +119802,7 @@ components:
             - mcp:blocked_read
             - mcp:write
             - mcp:blocked_write
+            - mcp:create
             - mcp:connect
             - mcp:blocked_connect
             - mcp:auth
@@ -119610,6 +119894,7 @@ components:
               - mcp:blocked_read
               - mcp:write
               - mcp:blocked_write
+              - mcp:create
               - mcp:connect
               - mcp:blocked_connect
               - mcp:auth
@@ -128288,10 +128573,17 @@ components:
           format: uuid
         session_duration_hours:
           type: integer
-          description: Maximum issued MCP session lifetime, in hours.
+          description: Maximum issued MCP session lifetime, in hours. Changing it requires org:admin. Omit to leave unchanged.
           format: int64
           minimum: 1
           maximum: 2.562047e+06
+        session_inactivity_timeout_seconds:
+          type: integer
+          description: 'End an issued user session after this many seconds without a token refresh. At least 3600 (1 hour). Pass 0 to remove the inactivity timeout. Changing it requires org:admin. Omit to leave unchanged. New sign-ins take the new value. A session already signed in keeps the timeout it started with, shortened to a tighter new value from its next refresh: a longer or removed timeout applies only to new sign-ins, and a session that started without a timeout never gains one.'
+          example: 604800
+          format: int64
+          minimum: 0
+          maximum: 2.147483647e+09
         slug:
           type: string
           description: Rename the slug.
@@ -128518,6 +128810,20 @@ components:
             pattern: ^[!#-[\]-~]+$
             maxLength: 128
           description: Replace the explicit OAuth scopes for this client. Omit to leave unchanged.
+        session_inactivity_timeout_seconds:
+          type: integer
+          description: 'End a remote session obtained through this client after this many seconds without use. At least 3600 (1 hour). Pass 0 to remove the limit. Changing it requires org:admin. Omit to leave unchanged. Raising or removing a limit does not revive a session it has already ended: that session is revoked and its user reconnects.'
+          example: 604800
+          format: int64
+          minimum: 0
+          maximum: 2.147483647e+09
+        session_maximum_duration_seconds:
+          type: integer
+          description: 'End a remote session obtained through this client this many seconds after it was authorized. At least 3600 (1 hour). Pass 0 to remove the limit. Changing it requires org:admin. Omit to leave unchanged. Raising or removing a limit does not revive a session it has already ended: that session is revoked and its user reconnects.'
+          example: 2592000
+          format: int64
+          minimum: 0
+          maximum: 2.147483647e+09
         token_endpoint_auth_audience_format:
           type: string
           description: Change the aud claim format used in private_key_jwt assertions. Omit to leave unchanged.
@@ -129311,10 +129617,17 @@ components:
           format: uuid
         session_duration_hours:
           type: integer
-          description: Maximum issued MCP session lifetime, in hours.
+          description: Maximum issued MCP session lifetime, in hours. Changing it requires org:admin. Omit to leave unchanged.
           format: int64
           minimum: 1
           maximum: 2.562047e+06
+        session_inactivity_timeout_seconds:
+          type: integer
+          description: 'End an issued user session after this many seconds without a token refresh. At least 3600 (1 hour). Pass 0 to remove the inactivity timeout. Changing it requires org:admin. Omit to leave unchanged. New sign-ins take the new value. A session already signed in keeps the timeout it started with, shortened to a tighter new value from its next refresh: a longer or removed timeout applies only to new sign-ins, and a session that started without a timeout never gains one.'
+          example: 604800
+          format: int64
+          minimum: 0
+          maximum: 2.147483647e+09
         slug:
           type: string
           description: Rename the slug.
@@ -130082,6 +130395,10 @@ components:
         session_duration_hours:
           type: integer
           description: Maximum issued MCP session lifetime, in hours.
+          format: int64
+        session_inactivity_timeout_seconds:
+          type: integer
+          description: Seconds without a token refresh after which a new MCP session signed in through this issuer ends. Absent when the issuer has no inactivity timeout, so new sessions last for session_duration_hours. A session already signed in keeps the timeout it started with, shortened to this value from its next refresh when this value is tighter.
           format: int64
         slug:
           type: string

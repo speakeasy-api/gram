@@ -53,9 +53,9 @@ func (g GatewayLog) EventType(record *otelv1.InboundLogRecord) (string, string, 
 }
 
 // Identity is the product the MCP client named itself as at initialize.
-func (GatewayLog) Identity(record *otelv1.InboundLogRecord) (string, aivendors.Identity, error) {
+func (GatewayLog) Identity(catalog *aivendors.Snapshot, record *otelv1.InboundLogRecord) (string, aivendors.Identity, error) {
 	key, name := getOneLogAttr(record, gatewayMCPClientNameKey)
-	identity, ok := aivendors.Identify(name)
+	identity, ok := catalog.Identify(name)
 	if !ok {
 		return "", identity, nil
 	}

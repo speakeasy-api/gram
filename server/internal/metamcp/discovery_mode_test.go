@@ -40,10 +40,9 @@ func TestGatewayDiscoverySettingsAudit(t *testing.T) {
 func TestGatewayDiscoverySettingsFollowGatewayWrite(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestService(t)
-	authCtx, _ := contextvalues.GetAuthContext(ctx)
-	gateway, err := ti.service.CreateMetaMcpServer(ctx, &gen.CreateMetaMcpServerPayload{Name: "Project editor gateway"})
+	gateway, err := ti.service.CreateMetaMcpServer(ctx, &gen.CreateMetaMcpServerPayload{Name: "Gateway manager gateway"})
 	require.NoError(t, err)
-	ctx = withExactAuthzGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPRead, authCtx.ProjectID.String()), authz.NewGrant(authz.ScopeMCPWrite, authCtx.ProjectID.String()))
+	ctx = withExactAuthzGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPWrite, gateway.ID))
 	updated, err := ti.service.UpdateMetaMcpServer(ctx, &gen.UpdateMetaMcpServerPayload{ID: gateway.ID, Name: gateway.Name, DiscoveryMode: conv.PtrEmpty("direct")})
 	require.NoError(t, err)
 	require.Equal(t, "direct", updated.DiscoveryMode)

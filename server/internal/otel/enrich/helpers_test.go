@@ -7,6 +7,8 @@ import (
 	otelv1 "github.com/speakeasy-api/gram/infra/gen/gram/otel/v1"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
+
+	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
 )
 
 const (
@@ -138,7 +140,7 @@ func usage(t *testing.T, record *otelv1.InboundLogRecord) map[attribute.Key]attr
 func agentAttributes(t *testing.T, record *otelv1.InboundLogRecord) map[attribute.Key]attribute.Value {
 	t.Helper()
 	out := map[attribute.Key]attribute.Value{}
-	for _, enricher := range LogAgentAttributes() {
+	for _, enricher := range LogAgentAttributes(aivendorstest.NewStore()) {
 		maps.Copy(out, enriched(t, enricher, record))
 	}
 	return out
@@ -147,7 +149,7 @@ func agentAttributes(t *testing.T, record *otelv1.InboundLogRecord) map[attribut
 func spanAgentAttributes(t *testing.T, span *otelv1.InboundSpan) map[attribute.Key]attribute.Value {
 	t.Helper()
 	out := map[attribute.Key]attribute.Value{}
-	for _, enricher := range SpanAgentAttributes() {
+	for _, enricher := range SpanAgentAttributes(aivendorstest.NewStore()) {
 		maps.Copy(out, enrichedSpan(t, enricher, span))
 	}
 	return out

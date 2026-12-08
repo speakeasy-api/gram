@@ -17,6 +17,7 @@ import { Text } from "@/components/ui/Text";
 import { useSdkClient, useSlugs } from "@/contexts/Sdk";
 import { createDefaultGatewayEndpoint } from "@/lib/mcpEndpoints";
 import { useRoutes } from "@/routes";
+import { invalidateAllGrants } from "@gram/client/react-query/grants.js";
 import { invalidateAllMcpEndpoints } from "@gram/client/react-query/mcpEndpoints.js";
 import { invalidateAllMetaMcpServers } from "@gram/client/react-query/metaMcpServers.js";
 import { useQueryClient } from "@tanstack/react-query";
@@ -125,7 +126,10 @@ function GatedAddOptionCard(option: AddOption): JSX.Element {
   if (!option.createsServer) return <AddOptionCard {...option} />;
   return (
     <RequireScope
-      check={authz.mcpServers(project.id).write()}
+      check={[
+        authz.mcpServers(project.id).create(),
+        authz.mcpServers(project.id).write(),
+      ]}
       level="component"
       className="h-full w-full"
     >
@@ -189,9 +193,15 @@ export default function AddMcpServer(): JSX.Element {
       );
     }
 
+    // Only the lists on screen refetch now; the rest refetch when next shown.
+    // Refetching every cached list re-read each project's gateways once the
+    // role editor had loaded them. Grants refetch because creating the gateway
+    // gave its creator Manage on it, which its Settings tab checks; that
+    // refetch is not awaited so a slow grants call never holds the dialog.
+    void invalidateAllGrants(queryClient);
     await Promise.all([
-      invalidateAllMetaMcpServers(queryClient, { refetchType: "all" }),
-      invalidateAllMcpEndpoints(queryClient, { refetchType: "all" }),
+      invalidateAllMetaMcpServers(queryClient),
+      invalidateAllMcpEndpoints(queryClient),
     ]);
     toast.success(`Gateway "${gateway.name}" created`);
     routes.mcp.gateway.overview.goTo(gateway.id);
@@ -289,7 +299,7 @@ export default function AddMcpServer(): JSX.Element {
 
   return (
     <SettingsPage
-      scope="mcp:write"
+      scope={["mcp:create", "mcp:write"]}
       title="Add MCP server"
       description="Bring a server under the gateway so you can put it in front of your people."
     >
@@ -338,12 +348,15 @@ export default function AddMcpServer(): JSX.Element {
         title="Create gateway"
         description="One MCP endpoint fronting a set of MCP servers. Add members after creating it."
         submitButtonText="Create"
+        // The dialog's own onSubmit keeps it open and its button disabled until
+        // the gateway, its address and the refreshed lists are done, so a slow
+        // create can't be submitted twice.
+        onSubmit={handleCreateGateway}
         inputs={{
           label: "Gateway name",
           placeholder: "My Gateway",
           value: gatewayName,
           onChange: setGatewayName,
-          onSubmit: () => void handleCreateGateway(),
           validate: (value) => value.length > 0 && value.length <= 40,
           hint: (value) => (
             <div className="flex w-full justify-between">

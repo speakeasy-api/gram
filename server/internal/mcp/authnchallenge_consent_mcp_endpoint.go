@@ -37,6 +37,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcp/toolfilter"
 	"github.com/speakeasy-api/gram/server/internal/mcp/tunnelrouting"
 	"github.com/speakeasy-api/gram/server/internal/mcpaccess"
+	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/mcpidentity"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers"
 	mcpservers_repo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
@@ -58,7 +59,36 @@ const (
 	consentCSRFHeader       = "Gram-Consent-Csrf"
 	consentAttemptHeader    = "Gram-Consent-Inventory-Attempt"
 	consentAuthClientHeader = "Gram-Consent-Auth-Client"
+
+	// consentConnectionFailedHeader names, on a failed response, the
+	// connection whose card no longer reads as connected, so the page can ask
+	// the person to reload. Only this server sets it.
+	consentConnectionFailedHeader = "Gram-Consent-Connection-Failed"
+
+	// consentAccessDeniedHeader says, on a refused preview, what the person
+	// lacks access to: consentAccessDeniedServer or consentAccessDeniedConnection.
+	// Only this server sets it.
+	consentAccessDeniedHeader = "Gram-Consent-Access-Denied"
+
+	// consentCardRefreshHeader marks the tools island's background read of the
+	// consent page, which updates a failed card in place and must not redirect
+	// to a provider's sign-in.
+	consentCardRefreshHeader = "Gram-Consent-Card-Refresh"
 )
+
+// consentAccessDeniedHeader's values.
+const (
+	// consentAccessDeniedServer: the person lacks access to the server.
+	consentAccessDeniedServer = "server"
+
+	// consentAccessDeniedConnection: the person lacks access to the connection the server uses.
+	consentAccessDeniedConnection = "connection"
+)
+
+// consentFailedConnectionCardsTimeout bounds reading the cards after a
+// credential failure. The read is database and cache only, well under a
+// second, so it stays short beside the upstream budget it may follow.
+const consentFailedConnectionCardsTimeout = 2 * time.Second
 
 // consentMCPBodyLimit bounds inbound consent transport bodies.
 const consentMCPBodyLimit = 64 << 10
@@ -100,8 +130,9 @@ func (s *Service) ServeConsentMCP(w http.ResponseWriter, r *http.Request, endpoi
 
 	// The consent page fetches with credentials, so no response may set or
 	// clear browser state or make the browser prompt for a password.
-	w = &consentBrowserStateWriter{ResponseWriter: w}
-	defer stripConsentResponseHeaders(w.Header())
+	state := &consentBrowserStateWriter{ResponseWriter: w, failedConnection: "", accessDenied: ""}
+	w = state
+	defer state.stripHeaders()
 
 	if r.Method != http.MethodPost && r.Method != http.MethodDelete {
 		return oops.E(oops.CodeMethodNotAllowed, nil, "method not allowed").LogWarn(ctx, logger)
@@ -212,13 +243,38 @@ func (s *Service) ServeConsentMCP(w http.ResponseWriter, r *http.Request, endpoi
 	r.Header.Del(consentAttemptHeader)
 	r.Header.Del("Cookie")
 
-	if endpoint.ToolsetID.Valid {
-		return s.serveConsentToolsetMCP(w, r, endpoint, challengeState, draft)
+	switch {
+	case endpoint.ToolsetID.Valid:
+		err = s.serveConsentToolsetMCP(w, r, endpoint, challengeState, draft)
+	case serverRow != nil:
+		err = s.serveConsentProxiedMCP(state, r, endpoint, challengeState, draft, serverRow, postedAuthClient)
+	default:
+		return oops.E(oops.CodeUnexpected, nil, "mcp endpoint has neither toolset nor mcp server backend").LogError(ctx, logger)
 	}
-	if serverRow != nil {
-		return s.serveConsentProxiedMCP(w, r, endpoint, challengeState, draft, serverRow, postedAuthClient)
+	s.recordConsentPreviewDenied(state, r, logger, endpoint, challengeState, err)
+	return err
+}
+
+// recordConsentPreviewDenied records a tool preview refused because the person
+// lacks access to the server or to the connection it uses, as Verify records
+// both, once per preview: the cleanup DELETE that follows records nothing.
+func (s *Service) recordConsentPreviewDenied(w *consentBrowserStateWriter, r *http.Request, logger *slog.Logger, endpoint *ResolvedMcpEndpoint, challengeState AuthnChallengeState, err error) {
+	if r.Method == http.MethodDelete {
+		return
 	}
-	return oops.E(oops.CodeUnexpected, nil, "mcp endpoint has neither toolset nor mcp server backend").LogError(ctx, logger)
+	ctx := r.Context()
+	switch {
+	case errors.Is(err, errAuthClientNoAccess):
+		w.accessDenied = consentAccessDeniedConnection
+		logger.WarnContext(ctx, "consent tool preview refused: no access to this connection", attr.SlogError(err))
+	case mcpaccess.IsServerPermissionDenied(err):
+		w.accessDenied = consentAccessDeniedServer
+		logger.WarnContext(ctx, "consent tool preview refused: no access to this server", attr.SlogError(err))
+	default:
+		return
+	}
+	w.stripHeaders()
+	s.connections.Step(ctx, challengeState.connectionAttempt(s.aiCatalog.SnapshotFor(ctx), endpoint), mcpconnectionattempts.StepInboundConsent, mcpconnectionattempts.CodeNoServerAccess, mcpconnectionattempts.FromRequest(r), mcpconnectionattempts.Subject(challengeState.Subject))
 }
 
 // serveConsentToolsetMCP answers the consent method surface locally for
@@ -353,7 +409,7 @@ func (s *Service) authorizedToolsetConsentInventory(ctx context.Context, endpoin
 // RBAC-allowed inventory. tools/list pages are captured post-RBAC, before
 // relay.
 func (s *Service) serveConsentProxiedMCP(
-	w http.ResponseWriter,
+	w *consentBrowserStateWriter,
 	r *http.Request,
 	endpoint *ResolvedMcpEndpoint,
 	challengeState AuthnChallengeState,
@@ -361,7 +417,8 @@ func (s *Service) serveConsentProxiedMCP(
 	serverRow *mcpservers_repo.McpServer,
 	postedAuthClient string,
 ) error {
-	ctx, cancel := context.WithTimeout(r.Context(), consentUpstreamTimeout)
+	requestCtx := r.Context()
+	ctx, cancel := context.WithTimeout(requestCtx, consentUpstreamTimeout)
 	defer cancel()
 	r = r.WithContext(ctx)
 	logger := endpoint.LogWith(s.logger)
@@ -386,6 +443,10 @@ func (s *Service) serveConsentProxiedMCP(
 	if err != nil {
 		if errors.Is(err, errConsentNoUsableConnection) {
 			return oops.E(oops.CodeFailedPrecondition, err, "Connect a credential before previewing tools.").LogWarn(ctx, logger)
+		}
+		if errors.Is(err, errAuthClientNoAccess) {
+			// Recorded and logged once per preview by recordConsentPreviewDenied.
+			return oops.E(oops.CodeForbidden, err, "You don't have access to the connection this server uses. Ask your IT administrators for access.")
 		}
 		if errors.Is(err, errConsentConfigurationChanged) {
 			return oops.E(oops.CodeFailedPrecondition, err, "The credential you chose can no longer be used. Reload this page to choose again.").LogWarn(ctx, logger)
@@ -429,6 +490,7 @@ func (s *Service) serveConsentProxiedMCP(
 		err = nil
 	}
 	if err != nil {
+		s.flagFailedConsentConnection(requestCtx, logger, w, endpoint, challengeState, chosenClient)
 		if errors.Is(err, remotesessions.ErrRemoteSessionUnavailable) {
 			return remoteSessionUnavailableError(w, err).LogWarn(ctx, logger)
 		}
@@ -470,6 +532,8 @@ func (s *Service) serveConsentProxiedMCP(
 	switch {
 	case err != nil && chain:
 		// Unauthorized subjects keep the pre-chaining answer and never reach the exchange.
+		s.recordConsentPreviewDenied(w, r, logger, endpoint, challengeState, err)
+		s.flagFailedConsentConnection(requestCtx, logger, w, endpoint, challengeState, chosenClient)
 		return s.consentNoUpstreamTokenError(ctx, logger, endpoint, challengeState, noToken)
 	case err != nil:
 		return fmt.Errorf("authorize consent transport access: %w", err)
@@ -478,6 +542,7 @@ func (s *Service) serveConsentProxiedMCP(
 	if chain {
 		chained := s.consentChainedUpstreamToken(ctx, logger, endpoint, challengeState, chosenClient)
 		if chained == nil {
+			s.flagFailedConsentConnection(requestCtx, logger, w, endpoint, challengeState, chosenClient)
 			return s.consentNoUpstreamTokenError(ctx, logger, endpoint, challengeState, noToken)
 		}
 		upstreamToken = *chained
@@ -740,29 +805,45 @@ func (w *consentSessionCaptureWriter) Flush() {
 	}
 }
 
-// stripConsentResponseHeaders removes headers a credentialed consent fetch
-// must never receive: browser state changes and HTTP authentication
-// challenges, which would make the browser prompt on the consent origin.
-func stripConsentResponseHeaders(h http.Header) {
+// stripHeaders removes headers a credentialed consent fetch must never
+// receive: browser state changes and HTTP authentication challenges, which
+// would make the browser prompt on the consent origin. It also replaces any
+// consentConnectionFailedHeader, which only this server may name.
+func (w *consentBrowserStateWriter) stripHeaders() {
+	h := w.Header()
 	stripBrowserStateHeaders(h)
 	h.Del("WWW-Authenticate")
 	h.Del("Proxy-Authenticate")
+	h.Del(consentConnectionFailedHeader)
+	if w.failedConnection != "" {
+		h.Set(consentConnectionFailedHeader, w.failedConnection)
+	}
+	h.Del(consentAccessDeniedHeader)
+	if w.accessDenied != "" {
+		h.Set(consentAccessDeniedHeader, w.accessDenied)
+	}
 }
 
 // consentBrowserStateWriter drops browser-state and authentication challenge headers before the status line is sent.
 type consentBrowserStateWriter struct {
 	http.ResponseWriter
+
+	// failedConnection is the connection consentConnectionFailedHeader names, empty for none.
+	failedConnection string
+
+	// accessDenied is the consentAccessDeniedHeader value, empty for none.
+	accessDenied string
 }
 
 var _ http.Flusher = (*consentBrowserStateWriter)(nil)
 
 func (w *consentBrowserStateWriter) WriteHeader(status int) {
-	stripConsentResponseHeaders(w.Header())
+	w.stripHeaders()
 	w.ResponseWriter.WriteHeader(status)
 }
 
 func (w *consentBrowserStateWriter) Write(b []byte) (int, error) {
-	stripConsentResponseHeaders(w.Header())
+	w.stripHeaders()
 	n, err := w.ResponseWriter.Write(b)
 	if err != nil {
 		return n, fmt.Errorf("write consent response: %w", err)
@@ -771,7 +852,7 @@ func (w *consentBrowserStateWriter) Write(b []byte) (int, error) {
 }
 
 func (w *consentBrowserStateWriter) Flush() {
-	stripConsentResponseHeaders(w.Header())
+	w.stripHeaders()
 	if flusher, ok := w.ResponseWriter.(http.Flusher); ok {
 		flusher.Flush()
 	}
@@ -968,6 +1049,28 @@ func (s *Service) consentNoUpstreamTokenError(ctx context.Context, logger *slog.
 		return conflict
 	}
 	return conflict.LogWarn(ctx, logger)
+}
+
+// flagFailedConsentConnection sets consentConnectionFailedHeader when the
+// chosen connection's card, read from stored state, no longer says it is connected.
+func (s *Service) flagFailedConsentConnection(ctx context.Context, logger *slog.Logger, w *consentBrowserStateWriter, endpoint *ResolvedMcpEndpoint, challengeState AuthnChallengeState, clientID uuid.UUID) {
+	if clientID == uuid.Nil {
+		return
+	}
+	// A refresh that waited out the upstream budget must not leave the cards unread.
+	ctx, cancel := context.WithTimeout(ctx, consentFailedConnectionCardsTimeout)
+	defer cancel()
+	cards, err := s.buildRemoteSessionCards(ctx, endpoint, challengeState)
+	if err != nil {
+		logger.WarnContext(ctx, "build consent cards for a failed connection", attr.SlogError(err))
+		return
+	}
+	for _, c := range cards {
+		if c.ClientID == clientID.String() && !c.ShowsConnected() {
+			w.failedConnection = c.ClientID
+			w.stripHeaders()
+		}
+	}
 }
 
 // consentDiscoveryContext binds discovery to the challenge's human authorizer.

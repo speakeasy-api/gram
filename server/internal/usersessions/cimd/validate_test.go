@@ -615,6 +615,75 @@ func TestValidateDocument_UnknownExtensionFieldsAccepted(t *testing.T) {
 	require.NoError(t, err)
 }
 
+// TestValidateDocument_CursorPublishedDocumentAccepted pins Cursor's catalog
+// document as fetched on 2026-12-06. Its hosted callbacks leave the client_id
+// origin (www.cursor.com and grok.com) and are reported, not refused; its
+// fixed-port loopback callbacks are exempt; and client_ip_ranges_uri, which
+// Speakeasy does not read, is ignored.
+func TestValidateDocument_CursorPublishedDocumentAccepted(t *testing.T) {
+	t.Parallel()
+
+	const clientID = "https://cursor.com/oauth/mcp-client.json"
+	raw := `{
+		"client_id": "https://cursor.com/oauth/mcp-client.json",
+		"client_name": "Cursor",
+		"client_uri": "https://cursor.com",
+		"logo_uri": "https://ptht05hbb1ssoooe.public.blob.vercel-storage.com/assets/uploads/cursorlogomcpv3.svg",
+		"redirect_uris": [
+			"https://www.cursor.com/agents/mcp/oauth/callback",
+			"https://www.cursor.com/bot/mcp/oauth/callback",
+			"https://grok.com/connectors-oauth-exchange-code/",
+			"http://localhost:8787/callback",
+			"http://127.0.0.1:8787/callback"
+		],
+		"grant_types": ["authorization_code", "refresh_token"],
+		"response_types": ["code"],
+		"token_endpoint_auth_method": "none",
+		"client_ip_ranges_uri": "https://cursor.com/oauth/mcp-client-ip-ranges.json"
+	}`
+	var doc Document
+	require.NoError(t, json.Unmarshal([]byte(raw), &doc))
+
+	parsed, err := ValidateClientIDURL(clientID)
+	require.NoError(t, err)
+	findings, err := validateDocument(&doc, clientID, parsed)
+	require.NoError(t, err)
+	require.Equal(t, []string{"https://www.cursor.com", "https://grok.com"}, findings.crossOriginRedirectOrigins)
+}
+
+// TestValidateDocument_GrokPublishedDocumentAccepted pins xAI's Grok catalog
+// document as fetched on 2026-12-08. Its grok.com callback is same-origin, its
+// xAI console callback is reported as cross-origin rather than refused, and
+// its fixed-port loopback callbacks are exempt.
+func TestValidateDocument_GrokPublishedDocumentAccepted(t *testing.T) {
+	t.Parallel()
+
+	const clientID = "https://grok.com/oauth/mcp-client.json"
+	raw := `{
+		"client_id": "https://grok.com/oauth/mcp-client.json",
+		"client_name": "Grok",
+		"client_uri": "https://grok.com",
+		"logo_uri": "https://grok.com/icon-512x512.png",
+		"redirect_uris": [
+			"https://grok.com/connectors-oauth-exchange-code/",
+			"https://console.x.ai/connectors-oauth-exchange-code/",
+			"http://localhost:8787/callback",
+			"http://127.0.0.1:8787/callback"
+		],
+		"grant_types": ["authorization_code", "refresh_token"],
+		"response_types": ["code"],
+		"token_endpoint_auth_method": "none"
+	}`
+	var doc Document
+	require.NoError(t, json.Unmarshal([]byte(raw), &doc))
+
+	parsed, err := ValidateClientIDURL(clientID)
+	require.NoError(t, err)
+	findings, err := validateDocument(&doc, clientID, parsed)
+	require.NoError(t, err)
+	require.Equal(t, []string{"https://console.x.ai"}, findings.crossOriginRedirectOrigins)
+}
+
 // publicJWKSWithOps is testPublicJWKS with an explicit key_ops on its one key.
 func publicJWKSWithOps(t *testing.T, ops string) json.RawMessage {
 	t.Helper()

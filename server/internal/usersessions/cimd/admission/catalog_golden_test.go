@@ -38,6 +38,8 @@ func TestCatalogMatchesTheCatalogAsShipped(t *testing.T) {
 		{ProductID: "linear", Pattern: false, VendorKey: "linear", URL: "https://linear.app/.well-known/oauth-client-metadata/mcp.json", DisplayName: "Linear", Enabled: true},
 		{ProductID: "lovable", Pattern: false, VendorKey: "lovable", URL: "https://api.lovable.dev/.well-known/oauth-client", DisplayName: "Lovable", Enabled: true},
 		{ProductID: "antigravity", Pattern: false, VendorKey: "google", URL: "https://antigravity.google/oauth/client-metadata.json", DisplayName: "Google Antigravity", Enabled: true},
+		{ProductID: "cursor", Pattern: false, VendorKey: "cursor", URL: "https://cursor.com/oauth/mcp-client.json", DisplayName: "Cursor", Enabled: true},
+		{ProductID: "grok", Pattern: false, VendorKey: "xai", URL: "https://grok.com/oauth/mcp-client.json", DisplayName: "Grok", Enabled: true},
 		{ProductID: "pi", Pattern: false, VendorKey: "pi", URL: "https://pi.dev/oauth/client.json", DisplayName: "Pi", Enabled: true},
 		{ProductID: "pi", Pattern: true, VendorKey: "pi", URL: "https://pi.dev/oauth/*/client.json", DisplayName: "Pi (per-server document)", Enabled: true},
 	}

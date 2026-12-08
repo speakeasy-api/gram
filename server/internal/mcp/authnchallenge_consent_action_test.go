@@ -22,6 +22,9 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/mcp"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcproute"
+	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
+	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/mcpconnectionattemptstest"
+	"github.com/speakeasy-api/gram/server/internal/mcpservers"
 	mcpservers_repo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	authclientfixtures "github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -30,6 +33,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	remotesessions_repo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
+	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	usersessions_repo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
@@ -481,6 +485,98 @@ func TestServeConsentAction_ConnectTwoOffersKeepTheSameTarget(t *testing.T) {
 		loc := postConnectAction(t, fx, id)
 		require.Equal(t, consentUpstreamA+"/", loc.Query().Get("resource"))
 	}
+}
+
+// A refused connect reads as what went wrong and agrees with the log, never that the MCP client isn't allowed.
+func TestServeConsentAction_ConnectRefusalPage(t *testing.T) {
+	t.Parallel()
+
+	const generic = "Your MCP client couldn't connect to this MCP server. The connection could not be completed."
+	for _, tc := range []struct {
+		name     string
+		offer    bool
+		grant    bool
+		disable  bool
+		recorded mcpconnectionattempts.Code
+		want     []string
+	}{
+		{name: "no server access", offer: true, recorded: mcpconnectionattempts.CodeNoServerAccess, want: []string{"You don't have access to this MCP server.", "Ask your IT administrators for access. Share the technical details below with them."}},
+		{name: "connection changed", offer: true, grant: true, disable: true, recorded: mcpconnectionattempts.CodeConnectionChanged, want: []string{generic, "Try connecting again from your MCP client."}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, ti := newTestMCPService(t)
+			rec := mcpconnectionattemptstest.New(t)
+			ti.service.SetConnectionRecorder(rec.Recorder)
+			authCtx, ok := contextvalues.GetAuthContext(ctx)
+			require.True(t, ok)
+			require.NotNil(t, authCtx.ProjectID)
+			projectID := *authCtx.ProjectID
+			orgID := authCtx.ActiveOrganizationID
+
+			slug := "refused-" + uuid.NewString()[:8]
+			issuerID := createUserSessionIssuer(t, ctx, ti.conn, projectID)
+			serverID := attachConsentRemoteMcpServer(t, ctx, ti.conn, projectID, issuerID, slug, consentUpstreamA+"/")
+			endpoint, stateID, subject := mintConsentEndpointState(t, ctx, ti, projectID, orgID, issuerID, slug)
+			endpoint.McpServerID = conv.ToNullUUID(serverID)
+			endpoint.UpstreamResource = consentUpstreamA + "/"
+			clientID := createConsentRemoteClient(t, ctx, ti.conn, projectID, orgID, slug, "")
+			if tc.offer {
+				seedConsentAuthOffer(t, ctx, ti, orgID, projectID, serverID, clientID, "remote_session")
+			}
+			if tc.grant {
+				seedPrincipalMCPConnectGrant(t, ctx, ti, orgID, urn.NewPrincipal(urn.PrincipalTypeUser, subject.ID), serverID)
+			}
+			if tc.disable {
+				require.NoError(t, testrepo.New(ti.conn).SetMCPServerVisibilityFixture(ctx, testrepo.SetMCPServerVisibilityFixtureParams{Visibility: mcpservers.VisibilityDisabled, ID: serverID, ProjectID: projectID}))
+			}
+
+			form := url.Values{"state": {stateID}, "csrf_token": {"csrf-token"}, "action": {"connect"}, "client_id": {clientID.String()}}
+			req := httptest.NewRequest(http.MethodPost, "/mcp/"+endpoint.Slug+"/connect/remote-session", strings.NewReader(form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			w := httptest.NewRecorder()
+			oops.BrowserErrHandle(ti.logger, func(w http.ResponseWriter, r *http.Request) error {
+				return ti.service.ServeConsentAction(w, r, endpoint)
+			}).ServeHTTP(w, req)
+
+			require.Equal(t, http.StatusForbidden, w.Code, "the status is unchanged")
+			require.Empty(t, w.Header().Get("Location"))
+			rec.RequireEnded(mcpconnectionattempts.StepProviderSignIn, tc.recorded)
+			page := strings.ReplaceAll(strings.Join(strings.Fields(w.Body.String()), " "), "&#39;", "'")
+			for _, want := range tc.want {
+				require.Contains(t, page, want)
+			}
+			require.NotContains(t, page, "isn't allowed")
+			require.NotContains(t, page, "problem on our side")
+		})
+	}
+}
+
+// A failed dashboard reauthentication names the dashboard, not an MCP client, as where to try again.
+func TestRemoteLoginCallback_DashboardReauthenticationRefusalPage(t *testing.T) {
+	t.Parallel()
+
+	ctx, fx, _ := seedChainedConsentEndpoint(t, "reauth-refused-"+uuid.NewString()[:6])
+	state, err := fx.ti.authnChallengeCache.Get(ctx, "authnChallenge:"+fx.stateID)
+	require.NoError(t, err)
+	state.FirstParty = true
+	state.ReauthenticateClientID = fx.clientA
+	require.NoError(t, fx.ti.authnChallengeCache.Store(ctx, state))
+	authorization := postConnectAction(t, fx, fx.clientA)
+
+	callback := httptest.NewRequestWithContext(ctx, http.MethodGet, "/mcp/remote_login_callback?error=invalid_client&state="+url.QueryEscape(authorization.Query().Get("state")), nil)
+	w := httptest.NewRecorder()
+	oops.BrowserErrHandle(fx.ti.logger, fx.ti.service.HandleRemoteLoginCallback).ServeHTTP(w, callback)
+
+	require.Equal(t, http.StatusUnauthorized, w.Code, "the status is unchanged")
+	page := strings.ReplaceAll(strings.Join(strings.Fields(w.Body.String()), " "), "&#39;", "'")
+	require.Contains(t, page, "Speakeasy dashboard")
+	require.Contains(t, page, "Close this tab and try again from the Speakeasy dashboard.")
+	require.Contains(t, page, "You can close this tab.")
+	require.NotContains(t, page, "Return to dashboard", "navigating the popup would strand the dashboard's next attempt")
+	require.NotContains(t, page, "Try connecting again from your MCP client")
+	require.NotContains(t, page, "start again from your MCP client")
 }
 
 // A derivation failure must fail the connect closed: error out before any

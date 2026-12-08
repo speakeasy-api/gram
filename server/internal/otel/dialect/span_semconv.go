@@ -124,7 +124,7 @@ func (SemconvSpan) Surface(*otelv1.InboundSpan) (string, string, error) {
 	return "", "", nil
 }
 
-func (SemconvSpan) Identity(*otelv1.InboundSpan) (string, aivendors.Identity, error) {
+func (SemconvSpan) Identity(*aivendors.Snapshot, *otelv1.InboundSpan) (string, aivendors.Identity, error) {
 	return "", aivendors.Identity{ProductID: "", Client: aivendors.ClientUnknown}, nil
 }
 

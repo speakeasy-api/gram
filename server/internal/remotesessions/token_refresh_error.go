@@ -129,13 +129,13 @@ func IsTokenRefreshRateLimited(err error) bool {
 // classifier files it as an upstream rejection, and an invalid_grant code
 // clears the stored refresh grant exactly as a 4xx would. ok is false when the
 // body carries no recognizable error.
-func newTokenRefreshErrorFromSuccessBody(statusCode int, status string, body []byte) (*TokenRefreshError, bool) {
+func newTokenRefreshErrorFromSuccessBody(issuer string, statusCode int, status string, body []byte) (*TokenRefreshError, bool) {
 	parsed, ok := oautherr.ParseTokenError(body)
 	if !ok {
 		return nil, false
 	}
 	upstreamCode := parsed.Code
-	parsed.Code = oautherr.CanonicalTokenErrorCode(parsed.Code)
+	parsed = oautherr.CanonicalRefreshError(issuer, statusCode, parsed)
 	// The body is never embedded: a success-status response may still carry
 	// token material next to the error member.
 	return &TokenRefreshError{
@@ -155,13 +155,13 @@ func newTokenRefreshErrorFromSuccessBody(statusCode int, status string, body []b
 // normalized onto its RFC 6749 §5.2 members ("invalid_grant: ..."), or "HTTP
 // <status>" when the body carried no recognizable error; the raw status and
 // body are kept only as the private cause and never surfaced.
-func newTokenRefreshErrorFromHTTP(statusCode int, status string, body []byte) *TokenRefreshError {
+func newTokenRefreshErrorFromHTTP(issuer string, statusCode int, status string, body []byte) *TokenRefreshError {
 	reason := "HTTP " + status
 	code := ""
 	upstreamCode := ""
 	if parsed, ok := oautherr.ParseTokenError(body); ok {
 		upstreamCode = parsed.Code
-		parsed.Code = oautherr.CanonicalTokenErrorCode(parsed.Code)
+		parsed = oautherr.CanonicalRefreshError(issuer, statusCode, parsed)
 		reason = parsed.Error()
 		code = parsed.Code
 	}

@@ -107,6 +107,21 @@ vi.mock(
     invalidateAllOrganizationRemoteSessionClientSessions: vi.fn(),
   }),
 );
+vi.mock("@/components/sessions/useSessionLengthAccess", () => ({
+  SESSION_LIMITS_ADMIN_ONLY: "Only org admins can change these settings.",
+  useSessionLengthAccess: () => ({
+    canChange: auth.isOrgAdmin,
+    resolved: true,
+  }),
+}));
+vi.mock("./useIdentityChainingCheck", () => ({
+  useIdentityChainingCheck: () => ({
+    pending: false,
+    failed: false,
+    linked: false,
+    retry: vi.fn(),
+  }),
+}));
 vi.mock("./KeySetField", () => ({ KeySetField: () => <div>key set</div> }));
 vi.mock("../../clientDialogs", () => ({
   DeleteClientDialog: () => <div>delete dialog</div>,
@@ -747,6 +762,21 @@ describe("client overview settings", () => {
     fireEvent.click(toggle);
     save();
     expect(lastSaved().legacyCallbackUrl).toBe(false);
+  });
+});
+
+describe("client overview connection limits", () => {
+  it("offers connection limits for a client people connect through", () => {
+    renderTab();
+
+    expect(screen.getByRole("button", { name: "Advanced" })).toBeTruthy();
+  });
+
+  it("leaves connection limits out for a service account", () => {
+    renderTab({ client: client(undefined, { credentialOwner: "self" }) });
+
+    expect(screen.queryByRole("button", { name: "Advanced" })).toBeNull();
+    expect(screen.queryByText("Connection limits")).toBeNull();
   });
 });
 

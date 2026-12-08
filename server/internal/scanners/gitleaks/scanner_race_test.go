@@ -24,7 +24,7 @@ func TestConcurrentScan(t *testing.T) {
 		// The access key id alone only anchors the composite rule (SkipReport).
 		{content: "AWS_ACCESS_KEY_ID=AKIAIOSFODNN7REALKEY", findings: false},
 		{content: "AccessKeyId: " + fakeAccessKeyID + ", SecretAccessKey: " + fakeSecret, findings: true},
-		{content: "export GITHUB_TOKEN=ghp_R2D2C3POLuk3Skywalker1234567890ab", findings: true},
+		{content: "export GITHUB_TOKEN=ghp_R2D2C3POLuk3Skywalker1234567890abXyZ", findings: true},
 		{content: "another clean message", findings: false},
 		// A placeholder value is dropped by a shared allowlist stopword.
 		{content: "api_key = \"your_api_key_here_placeholder\"", findings: false},

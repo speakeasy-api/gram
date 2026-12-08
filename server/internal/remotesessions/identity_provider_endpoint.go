@@ -16,9 +16,12 @@ import (
 type IdentityProviderEndpoint struct {
 	*TokenEndpoint
 
-	keys       *jwks.KeyResolver
-	jwksURI    string
-	fetchScope string
+	keys     *jwks.KeyResolver
+	jwksURI  string
+	issuerID uuid.UUID
+
+	// tunneledMcpServerID is the provider's persisted tunnel binding.
+	tunneledMcpServerID uuid.NullUUID
 }
 
 // LoadIdentityProviderEndpoint resolves an organization's trusted identity
@@ -39,10 +42,11 @@ func (m *ChallengeManager) LoadIdentityProviderEndpoint(ctx context.Context, key
 		return nil, err
 	}
 	return &IdentityProviderEndpoint{
-		TokenEndpoint: &TokenEndpoint{endpoint: p.metadata.TokenEndpoint, issuer: p.issuer.Issuer, issuerID: p.issuer.ID, doer: doer, auth: auth, tunneled: p.issuer.TunneledMcpServerID.Valid},
-		keys:          keys,
-		jwksURI:       p.metadata.JwksURI,
-		fetchScope:    p.issuer.ID.String(),
+		TokenEndpoint:       &TokenEndpoint{endpoint: p.metadata.TokenEndpoint, issuer: p.issuer.Issuer, issuerID: p.issuer.ID, doer: doer, auth: auth, tunneled: p.issuer.TunneledMcpServerID.Valid},
+		keys:                keys,
+		jwksURI:             p.metadata.JwksURI,
+		issuerID:            p.issuer.ID,
+		tunneledMcpServerID: p.issuer.TunneledMcpServerID,
 	}, nil
 }
 
@@ -51,7 +55,7 @@ func (m *ChallengeManager) LoadIdentityProviderEndpoint(ctx context.Context, key
 // It validates no claims; the header comes back for checks the caller owns.
 // ErrJWTKeySetUnavailable marks a key-set failure that says nothing about raw.
 func (e *IdentityProviderEndpoint) VerifyAssertion(ctx context.Context, raw string, dest ...any) (jose.Header, error) {
-	header, err := verifyIssuerSignedJWTWithKeyPolicy(ctx, e.keys, e.jwksURI, e.fetchScope, e.doer, raw, jwks.AllowedSignatureAlgorithms(), validateJWTVerificationKeyStrength, dest...)
+	header, err := verifyIssuerSignedJWTWithKeyPolicy(ctx, e.keys, issuerKeySet{jwksURI: e.jwksURI, issuerID: e.issuerID, tunneledMcpServerID: e.tunneledMcpServerID, transport: e.doer}, raw, jwks.AllowedSignatureAlgorithms(), validateJWTVerificationKeyStrength, dest...)
 	if err != nil {
 		return header, fmt.Errorf("verify identity provider assertion: %w", err)
 	}

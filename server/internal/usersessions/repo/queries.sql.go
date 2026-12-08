@@ -563,7 +563,8 @@ INSERT INTO user_session_issuers (
     client_id_metadata_admission_mode,
     trusted_remote_session_issuer_id,
     trusted_remote_session_client_id,
-    allowed_redirect_hosts
+    allowed_redirect_hosts,
+    session_inactivity_timeout_seconds
 )
 VALUES (
     NULL,
@@ -574,19 +575,21 @@ VALUES (
     'open',
     $5::uuid,
     $6::uuid,
-    COALESCE($7::text[], '{}'::text[])
+    COALESCE($7::text[], '{}'::text[]),
+    $8::integer
 )
 RETURNING id, project_id, organization_id, attachment_scope, slug, authn_challenge_mode, session_duration, session_inactivity_timeout_seconds, classification, client_id_metadata_admission_mode, dynamic_client_registration_admission_mode, trusted_remote_session_issuer_id, trusted_remote_session_client_id, use_authentication_host, authorization_server_mode, pinned_issuer_url, created_at, updated_at, deleted_at, deleted, allowed_redirect_hosts
 `
 
 type CreateOrganizationUserSessionIssuerParams struct {
-	OrganizationID               pgtype.Text
-	Slug                         string
-	AuthnChallengeMode           string
-	SessionDuration              pgtype.Interval
-	TrustedRemoteSessionIssuerID uuid.NullUUID
-	TrustedRemoteSessionClientID uuid.NullUUID
-	AllowedRedirectHosts         []string
+	OrganizationID                  pgtype.Text
+	Slug                            string
+	AuthnChallengeMode              string
+	SessionDuration                 pgtype.Interval
+	TrustedRemoteSessionIssuerID    uuid.NullUUID
+	TrustedRemoteSessionClientID    uuid.NullUUID
+	AllowedRedirectHosts            []string
+	SessionInactivityTimeoutSeconds pgtype.Int4
 }
 
 func (q *Queries) CreateOrganizationUserSessionIssuer(ctx context.Context, arg CreateOrganizationUserSessionIssuerParams) (UserSessionIssuer, error) {
@@ -598,6 +601,7 @@ func (q *Queries) CreateOrganizationUserSessionIssuer(ctx context.Context, arg C
 		arg.TrustedRemoteSessionIssuerID,
 		arg.TrustedRemoteSessionClientID,
 		arg.AllowedRedirectHosts,
+		arg.SessionInactivityTimeoutSeconds,
 	)
 	var i UserSessionIssuer
 	err := row.Scan(
@@ -687,7 +691,7 @@ WITH issuer AS (
     SELECT issuer.id, issuer.project_id, COALESCE(issuer.organization_id, project.organization_id) AS organization_id
     FROM user_session_issuers AS issuer
     LEFT JOIN projects AS project ON project.id = issuer.project_id
-    WHERE issuer.id = $13
+    WHERE issuer.id = $15
       AND issuer.deleted IS FALSE
     FOR KEY SHARE OF issuer
 ),
@@ -713,8 +717,8 @@ sign_in AS (
         ) AS fenced
     FROM sign_ins AS si
     JOIN issuer ON si.organization_id = issuer.organization_id
-    WHERE si.id = $14
-      AND si.user_id = $15
+    WHERE si.id = $16
+      AND si.user_id = $17
     FOR SHARE OF si
 )
 INSERT INTO user_sessions (
@@ -730,6 +734,8 @@ INSERT INTO user_sessions (
     refresh_token_hash,
     refresh_expires_at,
     expires_at,
+    session_inactivity_timeout_seconds,
+    session_absolute_expires_at,
     tool_selection,
     resource,
     sign_in_id,
@@ -750,8 +756,10 @@ SELECT
     $9,
     $10,
     $11,
+    $12,
+    $13,
     (SELECT sign_in.id FROM sign_in),
-    $12
+    $14
 FROM issuer
 WHERE ($1::uuid IS NULL OR EXISTS (SELECT 1 FROM client))
   AND NOT EXISTS (
@@ -764,21 +772,23 @@ RETURNING id, project_id, organization_id, user_session_issuer_id, user_session_
 `
 
 type CreateUserSessionParams struct {
-	UserSessionClientID    uuid.NullUUID
-	SubjectUrn             urn.SessionSubject
-	AuthorizerUserID       pgtype.Text
-	DelegatedGrants        []byte
-	DelegatedGrantsVersion pgtype.Int4
-	Jti                    string
-	RefreshTokenHash       pgtype.Text
-	RefreshExpiresAt       pgtype.Timestamptz
-	ExpiresAt              pgtype.Timestamptz
-	ToolSelection          []byte
-	Resource               pgtype.Text
-	CredentialID           uuid.NullUUID
-	UserSessionIssuerID    uuid.UUID
-	SignInID               uuid.NullUUID
-	SignInUserID           pgtype.Text
+	UserSessionClientID             uuid.NullUUID
+	SubjectUrn                      urn.SessionSubject
+	AuthorizerUserID                pgtype.Text
+	DelegatedGrants                 []byte
+	DelegatedGrantsVersion          pgtype.Int4
+	Jti                             string
+	RefreshTokenHash                pgtype.Text
+	RefreshExpiresAt                pgtype.Timestamptz
+	ExpiresAt                       pgtype.Timestamptz
+	SessionInactivityTimeoutSeconds pgtype.Int4
+	SessionAbsoluteExpiresAt        pgtype.Timestamptz
+	ToolSelection                   []byte
+	Resource                        pgtype.Text
+	CredentialID                    uuid.NullUUID
+	UserSessionIssuerID             uuid.UUID
+	SignInID                        uuid.NullUUID
+	SignInUserID                    pgtype.Text
 }
 
 // user_session_client_id binds the session to the DCR client that minted it.
@@ -814,6 +824,8 @@ func (q *Queries) CreateUserSession(ctx context.Context, arg CreateUserSessionPa
 		arg.RefreshTokenHash,
 		arg.RefreshExpiresAt,
 		arg.ExpiresAt,
+		arg.SessionInactivityTimeoutSeconds,
+		arg.SessionAbsoluteExpiresAt,
 		arg.ToolSelection,
 		arg.Resource,
 		arg.CredentialID,
@@ -1075,7 +1087,8 @@ INSERT INTO user_session_issuers (
     client_id_metadata_admission_mode,
     authorization_server_mode,
     use_authentication_host,
-    allowed_redirect_hosts
+    allowed_redirect_hosts,
+    session_inactivity_timeout_seconds
 )
 VALUES (
     $1::uuid,
@@ -1091,20 +1104,23 @@ VALUES (
     'open',
     COALESCE($6::text, 'endpoint'),
     COALESCE($7::boolean, false),
-    COALESCE($8::text[], '{}'::text[])
+    COALESCE($8::text[], '{}'::text[]),
+    -- NULL keeps sessions on the fixed session_duration.
+    $9::integer
 )
 RETURNING id, project_id, organization_id, attachment_scope, slug, authn_challenge_mode, session_duration, session_inactivity_timeout_seconds, classification, client_id_metadata_admission_mode, dynamic_client_registration_admission_mode, trusted_remote_session_issuer_id, trusted_remote_session_client_id, use_authentication_host, authorization_server_mode, pinned_issuer_url, created_at, updated_at, deleted_at, deleted, allowed_redirect_hosts
 `
 
 type CreateUserSessionIssuerParams struct {
-	ProjectID               uuid.UUID
-	OrganizationID          pgtype.Text
-	Slug                    string
-	AuthnChallengeMode      string
-	SessionDuration         pgtype.Interval
-	AuthorizationServerMode pgtype.Text
-	UseAuthenticationHost   pgtype.Bool
-	AllowedRedirectHosts    []string
+	ProjectID                       uuid.UUID
+	OrganizationID                  pgtype.Text
+	Slug                            string
+	AuthnChallengeMode              string
+	SessionDuration                 pgtype.Interval
+	AuthorizationServerMode         pgtype.Text
+	UseAuthenticationHost           pgtype.Bool
+	AllowedRedirectHosts            []string
+	SessionInactivityTimeoutSeconds pgtype.Int4
 }
 
 func (q *Queries) CreateUserSessionIssuer(ctx context.Context, arg CreateUserSessionIssuerParams) (UserSessionIssuer, error) {
@@ -1117,6 +1133,7 @@ func (q *Queries) CreateUserSessionIssuer(ctx context.Context, arg CreateUserSes
 		arg.AuthorizationServerMode,
 		arg.UseAuthenticationHost,
 		arg.AllowedRedirectHosts,
+		arg.SessionInactivityTimeoutSeconds,
 	)
 	var i UserSessionIssuer
 	err := row.Scan(
@@ -4014,7 +4031,19 @@ SELECT rs.id,
        ri.slug AS issuer_slug,
        rs.access_expires_at,
        rs.refresh_expires_at,
-       rs.authorization_expires_at,
+       -- The registration's session limits end the authorization locally even
+       -- while the provider's deadlines are live, so Connections shows the
+       -- grant as needing reconnection. The maximum duration is absolute and
+       -- always applies; the inactivity deadline moves with use, so it is
+       -- projected only once it has passed.
+       LEAST(
+         rs.authorization_expires_at,
+         COALESCE(rs.authorized_at, rs.created_at) + rc.session_maximum_duration_seconds * interval '1 second',
+         CASE WHEN rc.session_inactivity_timeout_seconds IS NOT NULL
+           AND COALESCE(rs.last_used_at, rs.authorized_at, rs.created_at) + GREATEST(rc.session_inactivity_timeout_seconds, 3600) * interval '1 second' <= now()
+           THEN COALESCE(rs.last_used_at, rs.authorized_at, rs.created_at) + GREATEST(rc.session_inactivity_timeout_seconds, 3600) * interval '1 second'
+         END
+       )::timestamptz AS authorization_expires_at,
        -- Cast so sqlc types this as bool rather than interface{}; the token
        -- itself is never projected, only whether a refresh grant exists.
        ((rs.refresh_token_encrypted IS NOT NULL OR rs.refresh_token_org_encrypted IS NOT NULL))::boolean AS has_refresh_token,
@@ -7753,6 +7782,32 @@ func (q *Queries) SetUserSessionClientCIMDFetchedAt(ctx context.Context, arg Set
 	return i, err
 }
 
+const setUserSessionIssuerLifetimeFixture = `-- name: SetUserSessionIssuerLifetimeFixture :exec
+UPDATE user_session_issuers
+SET session_duration = $1,
+    session_inactivity_timeout_seconds = $2
+WHERE id = $3 AND project_id = $4
+`
+
+type SetUserSessionIssuerLifetimeFixtureParams struct {
+	SessionDuration                 pgtype.Interval
+	SessionInactivityTimeoutSeconds pgtype.Int4
+	ID                              uuid.UUID
+	ProjectID                       uuid.NullUUID
+}
+
+// Test fixture: sets an issuer's session duration and inactivity timeout
+// directly, without the management API's validation and permission checks.
+func (q *Queries) SetUserSessionIssuerLifetimeFixture(ctx context.Context, arg SetUserSessionIssuerLifetimeFixtureParams) error {
+	_, err := q.db.Exec(ctx, setUserSessionIssuerLifetimeFixture,
+		arg.SessionDuration,
+		arg.SessionInactivityTimeoutSeconds,
+		arg.ID,
+		arg.ProjectID,
+	)
+	return err
+}
+
 const setUserSessionIssuerMigrationPreviewLockTimeout = `-- name: SetUserSessionIssuerMigrationPreviewLockTimeout :exec
 SET LOCAL lock_timeout = '5s'
 `
@@ -8190,27 +8245,33 @@ SET
     slug = COALESCE($1::text, slug),
     authn_challenge_mode = COALESCE($2::text, authn_challenge_mode),
     session_duration = COALESCE($3::interval, session_duration),
-    client_id_metadata_admission_mode = COALESCE($4::text, client_id_metadata_admission_mode),
-    allowed_redirect_hosts = COALESCE($5::text[], allowed_redirect_hosts),
+    -- NULL leaves the timeout unchanged and 0 removes it.
+    session_inactivity_timeout_seconds = CASE
+        WHEN $4::integer IS NULL THEN session_inactivity_timeout_seconds
+        WHEN $4::integer = 0 THEN NULL
+        ELSE $4::integer
+    END,
+    client_id_metadata_admission_mode = COALESCE($5::text, client_id_metadata_admission_mode),
+    allowed_redirect_hosts = COALESCE($6::text[], allowed_redirect_hosts),
     -- Omitting it keeps the stored value, NULL included; NULL resolves to
     -- enabled in application code (dcr.ResolveMode). An explicit 'enabled'
     -- cannot be reset to NULL here, so a future change to what NULL resolves
     -- to would not reach rows an operator set to 'enabled'.
-    dynamic_client_registration_admission_mode = COALESCE($6::text, dynamic_client_registration_admission_mode),
+    dynamic_client_registration_admission_mode = COALESCE($7::text, dynamic_client_registration_admission_mode),
     trusted_remote_session_issuer_id = CASE
-        WHEN $7::text IS NULL THEN trusted_remote_session_issuer_id
-        WHEN BTRIM($7::text) = '' THEN NULL
-        ELSE $7::text::uuid
-    END,
-    trusted_remote_session_client_id = CASE
-        WHEN $8::text IS NULL THEN trusted_remote_session_client_id
+        WHEN $8::text IS NULL THEN trusted_remote_session_issuer_id
         WHEN BTRIM($8::text) = '' THEN NULL
         ELSE $8::text::uuid
     END,
+    trusted_remote_session_client_id = CASE
+        WHEN $9::text IS NULL THEN trusted_remote_session_client_id
+        WHEN BTRIM($9::text) = '' THEN NULL
+        ELSE $9::text::uuid
+    END,
     updated_at = clock_timestamp()
-WHERE id = $9
+WHERE id = $10
   AND project_id IS NULL
-  AND organization_id = $10::text
+  AND organization_id = $11::text
   AND deleted IS FALSE
 RETURNING id, project_id, organization_id, attachment_scope, slug, authn_challenge_mode, session_duration, session_inactivity_timeout_seconds, classification, client_id_metadata_admission_mode, dynamic_client_registration_admission_mode, trusted_remote_session_issuer_id, trusted_remote_session_client_id, use_authentication_host, authorization_server_mode, pinned_issuer_url, created_at, updated_at, deleted_at, deleted, allowed_redirect_hosts
 `
@@ -8219,6 +8280,7 @@ type UpdateOrganizationUserSessionIssuerParams struct {
 	Slug                                   pgtype.Text
 	AuthnChallengeMode                     pgtype.Text
 	SessionDuration                        pgtype.Interval
+	SessionInactivityTimeoutSeconds        pgtype.Int4
 	ClientIDMetadataAdmissionMode          pgtype.Text
 	AllowedRedirectHosts                   []string
 	DynamicClientRegistrationAdmissionMode pgtype.Text
@@ -8233,6 +8295,7 @@ func (q *Queries) UpdateOrganizationUserSessionIssuer(ctx context.Context, arg U
 		arg.Slug,
 		arg.AuthnChallengeMode,
 		arg.SessionDuration,
+		arg.SessionInactivityTimeoutSeconds,
 		arg.ClientIDMetadataAdmissionMode,
 		arg.AllowedRedirectHosts,
 		arg.DynamicClientRegistrationAdmissionMode,
@@ -8755,20 +8818,26 @@ SET
     slug = COALESCE($1::text, slug),
     authn_challenge_mode = COALESCE($2::text, authn_challenge_mode),
     session_duration = COALESCE($3::interval, session_duration),
+    -- NULL leaves the timeout unchanged and 0 removes it.
+    session_inactivity_timeout_seconds = CASE
+        WHEN $4::integer IS NULL THEN session_inactivity_timeout_seconds
+        WHEN $4::integer = 0 THEN NULL
+        ELSE $4::integer
+    END,
     -- Omitting the mode keeps the stored value, NULL included. Rows created
     -- before the insert above wrote a mode explicitly stay NULL until a
     -- backfill converges them, and nothing here needs to care: the API
     -- reports the resolved effective mode either way.
-    client_id_metadata_admission_mode = COALESCE($4::text, client_id_metadata_admission_mode),
-    allowed_redirect_hosts = COALESCE($5::text[], allowed_redirect_hosts),
+    client_id_metadata_admission_mode = COALESCE($5::text, client_id_metadata_admission_mode),
+    allowed_redirect_hosts = COALESCE($6::text[], allowed_redirect_hosts),
     -- Omitting it keeps the stored value, NULL included; NULL resolves to
     -- enabled in application code (dcr.ResolveMode). An explicit 'enabled'
     -- cannot be reset to NULL here, so a future change to what NULL resolves
     -- to would not reach rows an operator set to 'enabled'.
-    dynamic_client_registration_admission_mode = COALESCE($6::text, dynamic_client_registration_admission_mode),
+    dynamic_client_registration_admission_mode = COALESCE($7::text, dynamic_client_registration_admission_mode),
     updated_at = clock_timestamp()
-WHERE id = $7
-  AND project_id = $8::uuid
+WHERE id = $8
+  AND project_id = $9::uuid
   AND deleted IS FALSE
 RETURNING id, project_id, organization_id, attachment_scope, slug, authn_challenge_mode, session_duration, session_inactivity_timeout_seconds, classification, client_id_metadata_admission_mode, dynamic_client_registration_admission_mode, trusted_remote_session_issuer_id, trusted_remote_session_client_id, use_authentication_host, authorization_server_mode, pinned_issuer_url, created_at, updated_at, deleted_at, deleted, allowed_redirect_hosts
 `
@@ -8777,6 +8846,7 @@ type UpdateUserSessionIssuerParams struct {
 	Slug                                   pgtype.Text
 	AuthnChallengeMode                     pgtype.Text
 	SessionDuration                        pgtype.Interval
+	SessionInactivityTimeoutSeconds        pgtype.Int4
 	ClientIDMetadataAdmissionMode          pgtype.Text
 	AllowedRedirectHosts                   []string
 	DynamicClientRegistrationAdmissionMode pgtype.Text
@@ -8789,6 +8859,7 @@ func (q *Queries) UpdateUserSessionIssuer(ctx context.Context, arg UpdateUserSes
 		arg.Slug,
 		arg.AuthnChallengeMode,
 		arg.SessionDuration,
+		arg.SessionInactivityTimeoutSeconds,
 		arg.ClientIDMetadataAdmissionMode,
 		arg.AllowedRedirectHosts,
 		arg.DynamicClientRegistrationAdmissionMode,

@@ -90,9 +90,9 @@ func (HookLog) Provider(record *otelv1.InboundLogRecord) (string, string, error)
 }
 
 // Identity is the product the hook source names.
-func (HookLog) Identity(record *otelv1.InboundLogRecord) (string, aivendors.Identity, error) {
+func (HookLog) Identity(catalog *aivendors.Snapshot, record *otelv1.InboundLogRecord) (string, aivendors.Identity, error) {
 	key, source := getOneLogAttr(record, hookSourceKey)
-	identity, ok := aivendors.Identify(source)
+	identity, ok := catalog.Identify(source)
 	if !ok {
 		return "", identity, nil
 	}

@@ -19281,6 +19281,1882 @@ func DecodeGetAIProductResponse(decoder func(*http.Response) goahttp.Decoder, re
 	}
 }
 
+// BuildCreateAIProductRequest instantiates a HTTP request object with method
+// and path set to call the "admin" service "createAIProduct" endpoint
+func (c *Client) BuildCreateAIProductRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: CreateAIProductAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "createAIProduct", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeCreateAIProductRequest returns an encoder for requests sent to the
+// admin createAIProduct server.
+func EncodeCreateAIProductRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.CreateAIProductPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "createAIProduct", "*admin.CreateAIProductPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewCreateAIProductRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "createAIProduct", err)
+		}
+		return nil
+	}
+}
+
+// DecodeCreateAIProductResponse returns a decoder for responses returned by
+// the admin createAIProduct endpoint. restoreBody controls whether the
+// response body should be restored after having been read.
+// DecodeCreateAIProductResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeCreateAIProductResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body CreateAIProductResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createAIProduct", err)
+			}
+			err = ValidateCreateAIProductResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createAIProduct", err)
+			}
+			res := NewCreateAIProductAdminAIProductOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body CreateAIProductUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createAIProduct", err)
+			}
+			err = ValidateCreateAIProductUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createAIProduct", err)
+			}
+			return nil, NewCreateAIProductUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body CreateAIProductForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createAIProduct", err)
+			}
+			err = ValidateCreateAIProductForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createAIProduct", err)
+			}
+			return nil, NewCreateAIProductForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body CreateAIProductBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createAIProduct", err)
+			}
+			err = ValidateCreateAIProductBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createAIProduct", err)
+			}
+			return nil, NewCreateAIProductBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body CreateAIProductNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createAIProduct", err)
+			}
+			err = ValidateCreateAIProductNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createAIProduct", err)
+			}
+			return nil, NewCreateAIProductNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body CreateAIProductConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createAIProduct", err)
+			}
+			err = ValidateCreateAIProductConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createAIProduct", err)
+			}
+			return nil, NewCreateAIProductConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body CreateAIProductUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createAIProduct", err)
+			}
+			err = ValidateCreateAIProductUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createAIProduct", err)
+			}
+			return nil, NewCreateAIProductUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body CreateAIProductInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createAIProduct", err)
+			}
+			err = ValidateCreateAIProductInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createAIProduct", err)
+			}
+			return nil, NewCreateAIProductInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body CreateAIProductInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "createAIProduct", err)
+				}
+				err = ValidateCreateAIProductInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "createAIProduct", err)
+				}
+				return nil, NewCreateAIProductInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body CreateAIProductUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "createAIProduct", err)
+				}
+				err = ValidateCreateAIProductUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "createAIProduct", err)
+				}
+				return nil, NewCreateAIProductUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "createAIProduct", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body CreateAIProductGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createAIProduct", err)
+			}
+			err = ValidateCreateAIProductGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createAIProduct", err)
+			}
+			return nil, NewCreateAIProductGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "createAIProduct", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildUpdateAIProductRequest instantiates a HTTP request object with method
+// and path set to call the "admin" service "updateAIProduct" endpoint
+func (c *Client) BuildUpdateAIProductRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: UpdateAIProductAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "updateAIProduct", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeUpdateAIProductRequest returns an encoder for requests sent to the
+// admin updateAIProduct server.
+func EncodeUpdateAIProductRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.UpdateAIProductPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "updateAIProduct", "*admin.UpdateAIProductPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewUpdateAIProductRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "updateAIProduct", err)
+		}
+		return nil
+	}
+}
+
+// DecodeUpdateAIProductResponse returns a decoder for responses returned by
+// the admin updateAIProduct endpoint. restoreBody controls whether the
+// response body should be restored after having been read.
+// DecodeUpdateAIProductResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeUpdateAIProductResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body UpdateAIProductResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "updateAIProduct", err)
+			}
+			err = ValidateUpdateAIProductResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "updateAIProduct", err)
+			}
+			res := NewUpdateAIProductAdminAIProductOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body UpdateAIProductUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "updateAIProduct", err)
+			}
+			err = ValidateUpdateAIProductUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "updateAIProduct", err)
+			}
+			return nil, NewUpdateAIProductUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body UpdateAIProductForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "updateAIProduct", err)
+			}
+			err = ValidateUpdateAIProductForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "updateAIProduct", err)
+			}
+			return nil, NewUpdateAIProductForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body UpdateAIProductBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "updateAIProduct", err)
+			}
+			err = ValidateUpdateAIProductBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "updateAIProduct", err)
+			}
+			return nil, NewUpdateAIProductBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body UpdateAIProductNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "updateAIProduct", err)
+			}
+			err = ValidateUpdateAIProductNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "updateAIProduct", err)
+			}
+			return nil, NewUpdateAIProductNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body UpdateAIProductConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "updateAIProduct", err)
+			}
+			err = ValidateUpdateAIProductConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "updateAIProduct", err)
+			}
+			return nil, NewUpdateAIProductConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body UpdateAIProductUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "updateAIProduct", err)
+			}
+			err = ValidateUpdateAIProductUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "updateAIProduct", err)
+			}
+			return nil, NewUpdateAIProductUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body UpdateAIProductInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "updateAIProduct", err)
+			}
+			err = ValidateUpdateAIProductInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "updateAIProduct", err)
+			}
+			return nil, NewUpdateAIProductInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body UpdateAIProductInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "updateAIProduct", err)
+				}
+				err = ValidateUpdateAIProductInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "updateAIProduct", err)
+				}
+				return nil, NewUpdateAIProductInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body UpdateAIProductUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "updateAIProduct", err)
+				}
+				err = ValidateUpdateAIProductUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "updateAIProduct", err)
+				}
+				return nil, NewUpdateAIProductUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "updateAIProduct", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body UpdateAIProductGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "updateAIProduct", err)
+			}
+			err = ValidateUpdateAIProductGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "updateAIProduct", err)
+			}
+			return nil, NewUpdateAIProductGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "updateAIProduct", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildDeleteAIProductRequest instantiates a HTTP request object with method
+// and path set to call the "admin" service "deleteAIProduct" endpoint
+func (c *Client) BuildDeleteAIProductRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: DeleteAIProductAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "deleteAIProduct", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeDeleteAIProductRequest returns an encoder for requests sent to the
+// admin deleteAIProduct server.
+func EncodeDeleteAIProductRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.DeleteAIProductPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "deleteAIProduct", "*admin.DeleteAIProductPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewDeleteAIProductRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "deleteAIProduct", err)
+		}
+		return nil
+	}
+}
+
+// DecodeDeleteAIProductResponse returns a decoder for responses returned by
+// the admin deleteAIProduct endpoint. restoreBody controls whether the
+// response body should be restored after having been read.
+// DecodeDeleteAIProductResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeDeleteAIProductResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body DeleteAIProductResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteAIProduct", err)
+			}
+			err = ValidateDeleteAIProductResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteAIProduct", err)
+			}
+			res := NewDeleteAIProductAdminAIProductOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body DeleteAIProductUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteAIProduct", err)
+			}
+			err = ValidateDeleteAIProductUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteAIProduct", err)
+			}
+			return nil, NewDeleteAIProductUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body DeleteAIProductForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteAIProduct", err)
+			}
+			err = ValidateDeleteAIProductForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteAIProduct", err)
+			}
+			return nil, NewDeleteAIProductForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body DeleteAIProductBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteAIProduct", err)
+			}
+			err = ValidateDeleteAIProductBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteAIProduct", err)
+			}
+			return nil, NewDeleteAIProductBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body DeleteAIProductNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteAIProduct", err)
+			}
+			err = ValidateDeleteAIProductNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteAIProduct", err)
+			}
+			return nil, NewDeleteAIProductNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body DeleteAIProductConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteAIProduct", err)
+			}
+			err = ValidateDeleteAIProductConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteAIProduct", err)
+			}
+			return nil, NewDeleteAIProductConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body DeleteAIProductUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteAIProduct", err)
+			}
+			err = ValidateDeleteAIProductUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteAIProduct", err)
+			}
+			return nil, NewDeleteAIProductUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body DeleteAIProductInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteAIProduct", err)
+			}
+			err = ValidateDeleteAIProductInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteAIProduct", err)
+			}
+			return nil, NewDeleteAIProductInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body DeleteAIProductInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "deleteAIProduct", err)
+				}
+				err = ValidateDeleteAIProductInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "deleteAIProduct", err)
+				}
+				return nil, NewDeleteAIProductInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body DeleteAIProductUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "deleteAIProduct", err)
+				}
+				err = ValidateDeleteAIProductUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "deleteAIProduct", err)
+				}
+				return nil, NewDeleteAIProductUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "deleteAIProduct", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body DeleteAIProductGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteAIProduct", err)
+			}
+			err = ValidateDeleteAIProductGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteAIProduct", err)
+			}
+			return nil, NewDeleteAIProductGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "deleteAIProduct", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildRestoreAIProductRequest instantiates a HTTP request object with method
+// and path set to call the "admin" service "restoreAIProduct" endpoint
+func (c *Client) BuildRestoreAIProductRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: RestoreAIProductAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "restoreAIProduct", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeRestoreAIProductRequest returns an encoder for requests sent to the
+// admin restoreAIProduct server.
+func EncodeRestoreAIProductRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.RestoreAIProductPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "restoreAIProduct", "*admin.RestoreAIProductPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewRestoreAIProductRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "restoreAIProduct", err)
+		}
+		return nil
+	}
+}
+
+// DecodeRestoreAIProductResponse returns a decoder for responses returned by
+// the admin restoreAIProduct endpoint. restoreBody controls whether the
+// response body should be restored after having been read.
+// DecodeRestoreAIProductResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeRestoreAIProductResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body RestoreAIProductResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "restoreAIProduct", err)
+			}
+			err = ValidateRestoreAIProductResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "restoreAIProduct", err)
+			}
+			res := NewRestoreAIProductAdminAIProductOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body RestoreAIProductUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "restoreAIProduct", err)
+			}
+			err = ValidateRestoreAIProductUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "restoreAIProduct", err)
+			}
+			return nil, NewRestoreAIProductUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body RestoreAIProductForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "restoreAIProduct", err)
+			}
+			err = ValidateRestoreAIProductForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "restoreAIProduct", err)
+			}
+			return nil, NewRestoreAIProductForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body RestoreAIProductBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "restoreAIProduct", err)
+			}
+			err = ValidateRestoreAIProductBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "restoreAIProduct", err)
+			}
+			return nil, NewRestoreAIProductBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body RestoreAIProductNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "restoreAIProduct", err)
+			}
+			err = ValidateRestoreAIProductNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "restoreAIProduct", err)
+			}
+			return nil, NewRestoreAIProductNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body RestoreAIProductConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "restoreAIProduct", err)
+			}
+			err = ValidateRestoreAIProductConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "restoreAIProduct", err)
+			}
+			return nil, NewRestoreAIProductConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body RestoreAIProductUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "restoreAIProduct", err)
+			}
+			err = ValidateRestoreAIProductUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "restoreAIProduct", err)
+			}
+			return nil, NewRestoreAIProductUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body RestoreAIProductInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "restoreAIProduct", err)
+			}
+			err = ValidateRestoreAIProductInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "restoreAIProduct", err)
+			}
+			return nil, NewRestoreAIProductInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body RestoreAIProductInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "restoreAIProduct", err)
+				}
+				err = ValidateRestoreAIProductInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "restoreAIProduct", err)
+				}
+				return nil, NewRestoreAIProductInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body RestoreAIProductUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "restoreAIProduct", err)
+				}
+				err = ValidateRestoreAIProductUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "restoreAIProduct", err)
+				}
+				return nil, NewRestoreAIProductUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "restoreAIProduct", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body RestoreAIProductGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "restoreAIProduct", err)
+			}
+			err = ValidateRestoreAIProductGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "restoreAIProduct", err)
+			}
+			return nil, NewRestoreAIProductGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "restoreAIProduct", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildCreateAIProductDocumentRequest instantiates a HTTP request object with
+// method and path set to call the "admin" service "createAIProductDocument"
+// endpoint
+func (c *Client) BuildCreateAIProductDocumentRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: CreateAIProductDocumentAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "createAIProductDocument", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeCreateAIProductDocumentRequest returns an encoder for requests sent to
+// the admin createAIProductDocument server.
+func EncodeCreateAIProductDocumentRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.CreateAIProductDocumentPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "createAIProductDocument", "*admin.CreateAIProductDocumentPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewCreateAIProductDocumentRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "createAIProductDocument", err)
+		}
+		return nil
+	}
+}
+
+// DecodeCreateAIProductDocumentResponse returns a decoder for responses
+// returned by the admin createAIProductDocument endpoint. restoreBody controls
+// whether the response body should be restored after having been read.
+// DecodeCreateAIProductDocumentResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeCreateAIProductDocumentResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body CreateAIProductDocumentResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createAIProductDocument", err)
+			}
+			err = ValidateCreateAIProductDocumentResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createAIProductDocument", err)
+			}
+			res := NewCreateAIProductDocumentAdminAIProductOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body CreateAIProductDocumentUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createAIProductDocument", err)
+			}
+			err = ValidateCreateAIProductDocumentUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createAIProductDocument", err)
+			}
+			return nil, NewCreateAIProductDocumentUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body CreateAIProductDocumentForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createAIProductDocument", err)
+			}
+			err = ValidateCreateAIProductDocumentForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createAIProductDocument", err)
+			}
+			return nil, NewCreateAIProductDocumentForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body CreateAIProductDocumentBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createAIProductDocument", err)
+			}
+			err = ValidateCreateAIProductDocumentBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createAIProductDocument", err)
+			}
+			return nil, NewCreateAIProductDocumentBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body CreateAIProductDocumentNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createAIProductDocument", err)
+			}
+			err = ValidateCreateAIProductDocumentNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createAIProductDocument", err)
+			}
+			return nil, NewCreateAIProductDocumentNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body CreateAIProductDocumentConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createAIProductDocument", err)
+			}
+			err = ValidateCreateAIProductDocumentConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createAIProductDocument", err)
+			}
+			return nil, NewCreateAIProductDocumentConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body CreateAIProductDocumentUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createAIProductDocument", err)
+			}
+			err = ValidateCreateAIProductDocumentUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createAIProductDocument", err)
+			}
+			return nil, NewCreateAIProductDocumentUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body CreateAIProductDocumentInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createAIProductDocument", err)
+			}
+			err = ValidateCreateAIProductDocumentInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createAIProductDocument", err)
+			}
+			return nil, NewCreateAIProductDocumentInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body CreateAIProductDocumentInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "createAIProductDocument", err)
+				}
+				err = ValidateCreateAIProductDocumentInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "createAIProductDocument", err)
+				}
+				return nil, NewCreateAIProductDocumentInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body CreateAIProductDocumentUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "createAIProductDocument", err)
+				}
+				err = ValidateCreateAIProductDocumentUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "createAIProductDocument", err)
+				}
+				return nil, NewCreateAIProductDocumentUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "createAIProductDocument", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body CreateAIProductDocumentGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createAIProductDocument", err)
+			}
+			err = ValidateCreateAIProductDocumentGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createAIProductDocument", err)
+			}
+			return nil, NewCreateAIProductDocumentGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "createAIProductDocument", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildSetAIProductDocumentEnabledRequest instantiates a HTTP request object
+// with method and path set to call the "admin" service
+// "setAIProductDocumentEnabled" endpoint
+func (c *Client) BuildSetAIProductDocumentEnabledRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: SetAIProductDocumentEnabledAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "setAIProductDocumentEnabled", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeSetAIProductDocumentEnabledRequest returns an encoder for requests
+// sent to the admin setAIProductDocumentEnabled server.
+func EncodeSetAIProductDocumentEnabledRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.SetAIProductDocumentEnabledPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "setAIProductDocumentEnabled", "*admin.SetAIProductDocumentEnabledPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewSetAIProductDocumentEnabledRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "setAIProductDocumentEnabled", err)
+		}
+		return nil
+	}
+}
+
+// DecodeSetAIProductDocumentEnabledResponse returns a decoder for responses
+// returned by the admin setAIProductDocumentEnabled endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeSetAIProductDocumentEnabledResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeSetAIProductDocumentEnabledResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body SetAIProductDocumentEnabledResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setAIProductDocumentEnabled", err)
+			}
+			err = ValidateSetAIProductDocumentEnabledResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setAIProductDocumentEnabled", err)
+			}
+			res := NewSetAIProductDocumentEnabledAdminAIProductOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body SetAIProductDocumentEnabledUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setAIProductDocumentEnabled", err)
+			}
+			err = ValidateSetAIProductDocumentEnabledUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setAIProductDocumentEnabled", err)
+			}
+			return nil, NewSetAIProductDocumentEnabledUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body SetAIProductDocumentEnabledForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setAIProductDocumentEnabled", err)
+			}
+			err = ValidateSetAIProductDocumentEnabledForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setAIProductDocumentEnabled", err)
+			}
+			return nil, NewSetAIProductDocumentEnabledForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body SetAIProductDocumentEnabledBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setAIProductDocumentEnabled", err)
+			}
+			err = ValidateSetAIProductDocumentEnabledBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setAIProductDocumentEnabled", err)
+			}
+			return nil, NewSetAIProductDocumentEnabledBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body SetAIProductDocumentEnabledNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setAIProductDocumentEnabled", err)
+			}
+			err = ValidateSetAIProductDocumentEnabledNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setAIProductDocumentEnabled", err)
+			}
+			return nil, NewSetAIProductDocumentEnabledNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body SetAIProductDocumentEnabledConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setAIProductDocumentEnabled", err)
+			}
+			err = ValidateSetAIProductDocumentEnabledConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setAIProductDocumentEnabled", err)
+			}
+			return nil, NewSetAIProductDocumentEnabledConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body SetAIProductDocumentEnabledUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setAIProductDocumentEnabled", err)
+			}
+			err = ValidateSetAIProductDocumentEnabledUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setAIProductDocumentEnabled", err)
+			}
+			return nil, NewSetAIProductDocumentEnabledUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body SetAIProductDocumentEnabledInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setAIProductDocumentEnabled", err)
+			}
+			err = ValidateSetAIProductDocumentEnabledInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setAIProductDocumentEnabled", err)
+			}
+			return nil, NewSetAIProductDocumentEnabledInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body SetAIProductDocumentEnabledInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "setAIProductDocumentEnabled", err)
+				}
+				err = ValidateSetAIProductDocumentEnabledInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "setAIProductDocumentEnabled", err)
+				}
+				return nil, NewSetAIProductDocumentEnabledInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body SetAIProductDocumentEnabledUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "setAIProductDocumentEnabled", err)
+				}
+				err = ValidateSetAIProductDocumentEnabledUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "setAIProductDocumentEnabled", err)
+				}
+				return nil, NewSetAIProductDocumentEnabledUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "setAIProductDocumentEnabled", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body SetAIProductDocumentEnabledGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setAIProductDocumentEnabled", err)
+			}
+			err = ValidateSetAIProductDocumentEnabledGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setAIProductDocumentEnabled", err)
+			}
+			return nil, NewSetAIProductDocumentEnabledGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "setAIProductDocumentEnabled", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildDeleteAIProductDocumentRequest instantiates a HTTP request object with
+// method and path set to call the "admin" service "deleteAIProductDocument"
+// endpoint
+func (c *Client) BuildDeleteAIProductDocumentRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: DeleteAIProductDocumentAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "deleteAIProductDocument", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeDeleteAIProductDocumentRequest returns an encoder for requests sent to
+// the admin deleteAIProductDocument server.
+func EncodeDeleteAIProductDocumentRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.DeleteAIProductDocumentPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "deleteAIProductDocument", "*admin.DeleteAIProductDocumentPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewDeleteAIProductDocumentRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "deleteAIProductDocument", err)
+		}
+		return nil
+	}
+}
+
+// DecodeDeleteAIProductDocumentResponse returns a decoder for responses
+// returned by the admin deleteAIProductDocument endpoint. restoreBody controls
+// whether the response body should be restored after having been read.
+// DecodeDeleteAIProductDocumentResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeDeleteAIProductDocumentResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body DeleteAIProductDocumentResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteAIProductDocument", err)
+			}
+			err = ValidateDeleteAIProductDocumentResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteAIProductDocument", err)
+			}
+			res := NewDeleteAIProductDocumentAdminAIProductOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body DeleteAIProductDocumentUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteAIProductDocument", err)
+			}
+			err = ValidateDeleteAIProductDocumentUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteAIProductDocument", err)
+			}
+			return nil, NewDeleteAIProductDocumentUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body DeleteAIProductDocumentForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteAIProductDocument", err)
+			}
+			err = ValidateDeleteAIProductDocumentForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteAIProductDocument", err)
+			}
+			return nil, NewDeleteAIProductDocumentForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body DeleteAIProductDocumentBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteAIProductDocument", err)
+			}
+			err = ValidateDeleteAIProductDocumentBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteAIProductDocument", err)
+			}
+			return nil, NewDeleteAIProductDocumentBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body DeleteAIProductDocumentNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteAIProductDocument", err)
+			}
+			err = ValidateDeleteAIProductDocumentNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteAIProductDocument", err)
+			}
+			return nil, NewDeleteAIProductDocumentNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body DeleteAIProductDocumentConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteAIProductDocument", err)
+			}
+			err = ValidateDeleteAIProductDocumentConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteAIProductDocument", err)
+			}
+			return nil, NewDeleteAIProductDocumentConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body DeleteAIProductDocumentUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteAIProductDocument", err)
+			}
+			err = ValidateDeleteAIProductDocumentUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteAIProductDocument", err)
+			}
+			return nil, NewDeleteAIProductDocumentUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body DeleteAIProductDocumentInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteAIProductDocument", err)
+			}
+			err = ValidateDeleteAIProductDocumentInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteAIProductDocument", err)
+			}
+			return nil, NewDeleteAIProductDocumentInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body DeleteAIProductDocumentInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "deleteAIProductDocument", err)
+				}
+				err = ValidateDeleteAIProductDocumentInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "deleteAIProductDocument", err)
+				}
+				return nil, NewDeleteAIProductDocumentInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body DeleteAIProductDocumentUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "deleteAIProductDocument", err)
+				}
+				err = ValidateDeleteAIProductDocumentUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "deleteAIProductDocument", err)
+				}
+				return nil, NewDeleteAIProductDocumentUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "deleteAIProductDocument", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body DeleteAIProductDocumentGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteAIProductDocument", err)
+			}
+			err = ValidateDeleteAIProductDocumentGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteAIProductDocument", err)
+			}
+			return nil, NewDeleteAIProductDocumentGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "deleteAIProductDocument", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildReverifyAIProductDocumentRequest instantiates a HTTP request object
+// with method and path set to call the "admin" service
+// "reverifyAIProductDocument" endpoint
+func (c *Client) BuildReverifyAIProductDocumentRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: ReverifyAIProductDocumentAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "reverifyAIProductDocument", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeReverifyAIProductDocumentRequest returns an encoder for requests sent
+// to the admin reverifyAIProductDocument server.
+func EncodeReverifyAIProductDocumentRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.ReverifyAIProductDocumentPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "reverifyAIProductDocument", "*admin.ReverifyAIProductDocumentPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewReverifyAIProductDocumentRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "reverifyAIProductDocument", err)
+		}
+		return nil
+	}
+}
+
+// DecodeReverifyAIProductDocumentResponse returns a decoder for responses
+// returned by the admin reverifyAIProductDocument endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeReverifyAIProductDocumentResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeReverifyAIProductDocumentResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body ReverifyAIProductDocumentResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "reverifyAIProductDocument", err)
+			}
+			err = ValidateReverifyAIProductDocumentResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "reverifyAIProductDocument", err)
+			}
+			res := NewReverifyAIProductDocumentAdminAIProductDocumentCheckOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body ReverifyAIProductDocumentUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "reverifyAIProductDocument", err)
+			}
+			err = ValidateReverifyAIProductDocumentUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "reverifyAIProductDocument", err)
+			}
+			return nil, NewReverifyAIProductDocumentUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body ReverifyAIProductDocumentForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "reverifyAIProductDocument", err)
+			}
+			err = ValidateReverifyAIProductDocumentForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "reverifyAIProductDocument", err)
+			}
+			return nil, NewReverifyAIProductDocumentForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body ReverifyAIProductDocumentBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "reverifyAIProductDocument", err)
+			}
+			err = ValidateReverifyAIProductDocumentBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "reverifyAIProductDocument", err)
+			}
+			return nil, NewReverifyAIProductDocumentBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body ReverifyAIProductDocumentNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "reverifyAIProductDocument", err)
+			}
+			err = ValidateReverifyAIProductDocumentNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "reverifyAIProductDocument", err)
+			}
+			return nil, NewReverifyAIProductDocumentNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body ReverifyAIProductDocumentConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "reverifyAIProductDocument", err)
+			}
+			err = ValidateReverifyAIProductDocumentConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "reverifyAIProductDocument", err)
+			}
+			return nil, NewReverifyAIProductDocumentConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body ReverifyAIProductDocumentUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "reverifyAIProductDocument", err)
+			}
+			err = ValidateReverifyAIProductDocumentUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "reverifyAIProductDocument", err)
+			}
+			return nil, NewReverifyAIProductDocumentUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body ReverifyAIProductDocumentInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "reverifyAIProductDocument", err)
+			}
+			err = ValidateReverifyAIProductDocumentInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "reverifyAIProductDocument", err)
+			}
+			return nil, NewReverifyAIProductDocumentInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body ReverifyAIProductDocumentInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "reverifyAIProductDocument", err)
+				}
+				err = ValidateReverifyAIProductDocumentInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "reverifyAIProductDocument", err)
+				}
+				return nil, NewReverifyAIProductDocumentInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body ReverifyAIProductDocumentUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "reverifyAIProductDocument", err)
+				}
+				err = ValidateReverifyAIProductDocumentUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "reverifyAIProductDocument", err)
+				}
+				return nil, NewReverifyAIProductDocumentUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "reverifyAIProductDocument", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body ReverifyAIProductDocumentGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "reverifyAIProductDocument", err)
+			}
+			err = ValidateReverifyAIProductDocumentGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "reverifyAIProductDocument", err)
+			}
+			return nil, NewReverifyAIProductDocumentGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "reverifyAIProductDocument", resp.StatusCode, string(body))
+		}
+	}
+}
+
 // BuildListCIMDClientCandidatesRequest instantiates a HTTP request object with
 // method and path set to call the "admin" service "listCIMDClientCandidates"
 // endpoint
@@ -19985,6 +21861,241 @@ func DecodeDecideCIMDClientCandidateResponse(decoder func(*http.Response) goahtt
 		default:
 			body, _ := io.ReadAll(resp.Body)
 			return nil, goahttp.ErrInvalidResponse("admin", "decideCIMDClientCandidate", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildApproveCIMDClientCandidateRequest instantiates a HTTP request object
+// with method and path set to call the "admin" service
+// "approveCIMDClientCandidate" endpoint
+func (c *Client) BuildApproveCIMDClientCandidateRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: ApproveCIMDClientCandidateAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "approveCIMDClientCandidate", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeApproveCIMDClientCandidateRequest returns an encoder for requests sent
+// to the admin approveCIMDClientCandidate server.
+func EncodeApproveCIMDClientCandidateRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.ApproveCIMDClientCandidatePayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "approveCIMDClientCandidate", "*admin.ApproveCIMDClientCandidatePayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewApproveCIMDClientCandidateRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "approveCIMDClientCandidate", err)
+		}
+		return nil
+	}
+}
+
+// DecodeApproveCIMDClientCandidateResponse returns a decoder for responses
+// returned by the admin approveCIMDClientCandidate endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeApproveCIMDClientCandidateResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeApproveCIMDClientCandidateResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body ApproveCIMDClientCandidateResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "approveCIMDClientCandidate", err)
+			}
+			err = ValidateApproveCIMDClientCandidateResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "approveCIMDClientCandidate", err)
+			}
+			res := NewApproveCIMDClientCandidateAdminCIMDClientCandidateDetailOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body ApproveCIMDClientCandidateUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "approveCIMDClientCandidate", err)
+			}
+			err = ValidateApproveCIMDClientCandidateUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "approveCIMDClientCandidate", err)
+			}
+			return nil, NewApproveCIMDClientCandidateUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body ApproveCIMDClientCandidateForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "approveCIMDClientCandidate", err)
+			}
+			err = ValidateApproveCIMDClientCandidateForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "approveCIMDClientCandidate", err)
+			}
+			return nil, NewApproveCIMDClientCandidateForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body ApproveCIMDClientCandidateBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "approveCIMDClientCandidate", err)
+			}
+			err = ValidateApproveCIMDClientCandidateBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "approveCIMDClientCandidate", err)
+			}
+			return nil, NewApproveCIMDClientCandidateBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body ApproveCIMDClientCandidateNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "approveCIMDClientCandidate", err)
+			}
+			err = ValidateApproveCIMDClientCandidateNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "approveCIMDClientCandidate", err)
+			}
+			return nil, NewApproveCIMDClientCandidateNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body ApproveCIMDClientCandidateConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "approveCIMDClientCandidate", err)
+			}
+			err = ValidateApproveCIMDClientCandidateConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "approveCIMDClientCandidate", err)
+			}
+			return nil, NewApproveCIMDClientCandidateConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body ApproveCIMDClientCandidateUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "approveCIMDClientCandidate", err)
+			}
+			err = ValidateApproveCIMDClientCandidateUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "approveCIMDClientCandidate", err)
+			}
+			return nil, NewApproveCIMDClientCandidateUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body ApproveCIMDClientCandidateInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "approveCIMDClientCandidate", err)
+			}
+			err = ValidateApproveCIMDClientCandidateInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "approveCIMDClientCandidate", err)
+			}
+			return nil, NewApproveCIMDClientCandidateInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body ApproveCIMDClientCandidateInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "approveCIMDClientCandidate", err)
+				}
+				err = ValidateApproveCIMDClientCandidateInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "approveCIMDClientCandidate", err)
+				}
+				return nil, NewApproveCIMDClientCandidateInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body ApproveCIMDClientCandidateUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "approveCIMDClientCandidate", err)
+				}
+				err = ValidateApproveCIMDClientCandidateUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "approveCIMDClientCandidate", err)
+				}
+				return nil, NewApproveCIMDClientCandidateUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "approveCIMDClientCandidate", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body ApproveCIMDClientCandidateGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "approveCIMDClientCandidate", err)
+			}
+			err = ValidateApproveCIMDClientCandidateGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "approveCIMDClientCandidate", err)
+			}
+			return nil, NewApproveCIMDClientCandidateGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "approveCIMDClientCandidate", resp.StatusCode, string(body))
 		}
 	}
 }
@@ -39748,6 +41859,61 @@ func unmarshalAdminAIProductDocumentResponseBodyToAdminAdminAIProductDocument(v 
 	return res
 }
 
+// unmarshalAdminAIProductResponseBodyToAdminAdminAIProduct builds a value of
+// type *admin.AdminAIProduct from a value of type *AdminAIProductResponseBody.
+func unmarshalAdminAIProductResponseBodyToAdminAdminAIProduct(v *AdminAIProductResponseBody) *admin.AdminAIProduct {
+	res := &admin.AdminAIProduct{
+		ID:                       *v.ID,
+		DisplayName:              *v.DisplayName,
+		Category:                 v.Category,
+		VendorKey:                *v.VendorKey,
+		VersionPlistKey:          v.VersionPlistKey,
+		CreatedBy:                v.CreatedBy,
+		UpdatedBy:                v.UpdatedBy,
+		Deleted:                  *v.Deleted,
+		CreatedAt:                *v.CreatedAt,
+		UpdatedAt:                *v.UpdatedAt,
+		Revision:                 v.Revision,
+		BlockedOrganizationCount: *v.BlockedOrganizationCount,
+	}
+	res.BundleIds = make([]string, len(v.BundleIds))
+	for i, val := range v.BundleIds {
+		res.BundleIds[i] = val
+	}
+	res.Binaries = make([]string, len(v.Binaries))
+	for i, val := range v.Binaries {
+		res.Binaries[i] = val
+	}
+	res.ConfigDirs = make([]string, len(v.ConfigDirs))
+	for i, val := range v.ConfigDirs {
+		res.ConfigDirs[i] = val
+	}
+	res.ProcessNames = make([]string, len(v.ProcessNames))
+	for i, val := range v.ProcessNames {
+		res.ProcessNames[i] = val
+	}
+	res.ClientInfoNames = make([]string, len(v.ClientInfoNames))
+	for i, val := range v.ClientInfoNames {
+		res.ClientInfoNames[i] = val
+	}
+	res.Documents = make([]*admin.AdminAIProductDocument, len(v.Documents))
+	for i, val := range v.Documents {
+		if val == nil {
+			res.Documents[i] = nil
+			continue
+		}
+		res.Documents[i] = unmarshalAdminAIProductDocumentResponseBodyToAdminAdminAIProductDocument(val)
+	}
+	if v.DocumentsTurnedOff != nil {
+		res.DocumentsTurnedOff = make([]string, len(v.DocumentsTurnedOff))
+		for i, val := range v.DocumentsTurnedOff {
+			res.DocumentsTurnedOff[i] = val
+		}
+	}
+
+	return res
+}
+
 // unmarshalAdminCIMDClientCandidateResponseBodyToAdminAdminCIMDClientCandidate
 // builds a value of type *admin.AdminCIMDClientCandidate from a value of type
 // *AdminCIMDClientCandidateResponseBody.
@@ -39780,6 +41946,38 @@ func unmarshalAdminCIMDClientCandidateSightingResponseBodyToAdminAdminCIMDClient
 		OrganizationName:    v.OrganizationName,
 		OrganizationSlug:    v.OrganizationSlug,
 		LastSeenAt:          *v.LastSeenAt,
+	}
+
+	return res
+}
+
+// marshalAdminAdminNewAIProductForApprovalToAdminNewAIProductForApprovalRequestBody
+// builds a value of type *AdminNewAIProductForApprovalRequestBody from a value
+// of type *admin.AdminNewAIProductForApproval.
+func marshalAdminAdminNewAIProductForApprovalToAdminNewAIProductForApprovalRequestBody(v *admin.AdminNewAIProductForApproval) *AdminNewAIProductForApprovalRequestBody {
+	if v == nil {
+		return nil
+	}
+	res := &AdminNewAIProductForApprovalRequestBody{
+		ID:          v.ID,
+		VendorKey:   v.VendorKey,
+		DisplayName: v.DisplayName,
+	}
+
+	return res
+}
+
+// marshalAdminNewAIProductForApprovalRequestBodyToAdminAdminNewAIProductForApproval
+// builds a value of type *admin.AdminNewAIProductForApproval from a value of
+// type *AdminNewAIProductForApprovalRequestBody.
+func marshalAdminNewAIProductForApprovalRequestBodyToAdminAdminNewAIProductForApproval(v *AdminNewAIProductForApprovalRequestBody) *admin.AdminNewAIProductForApproval {
+	if v == nil {
+		return nil
+	}
+	res := &admin.AdminNewAIProductForApproval{
+		ID:          v.ID,
+		VendorKey:   v.VendorKey,
+		DisplayName: v.DisplayName,
 	}
 
 	return res

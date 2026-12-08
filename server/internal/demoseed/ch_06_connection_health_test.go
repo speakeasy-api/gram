@@ -6,13 +6,14 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/speakeasy-api/gram/server/internal/aivendors"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
 func TestConnectionHealthRowsTellTheSampleStories(t *testing.T) {
 	t.Parallel()
-	s := &seeder{spec: DefaultSpec(), now: time.Date(2026, 11, 20, 15, 30, 0, 0, time.UTC)}
+	s := &seeder{spec: DefaultSpec(), catalog: aivendors.CompiledSnapshot(), now: time.Date(2026, 11, 20, 15, 30, 0, 0, time.UTC)}
 	rows, served, err := s.connectionHealthRows()
 	require.NoError(t, err)
 
@@ -70,7 +71,7 @@ func TestConnectionHealthRowsTellTheSampleStories(t *testing.T) {
 
 func TestConnectionHealthSessionsCoverEveryState(t *testing.T) {
 	t.Parallel()
-	s := &seeder{spec: DefaultSpec(), now: time.Date(2026, 11, 20, 15, 30, 0, 0, time.UTC)}
+	s := &seeder{spec: DefaultSpec(), catalog: aivendors.CompiledSnapshot(), now: time.Date(2026, 11, 20, 15, 30, 0, 0, time.UTC)}
 	var live, ended, expired, unused int
 	for _, session := range s.healthSessions() {
 		switch {

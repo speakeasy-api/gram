@@ -234,6 +234,10 @@ func (k *KeyResolver) verificationKey(ctx context.Context, source Source, pick f
 		}
 		return pick(result.KeySet)
 	}
+	if err := source.checkTransportScope(); err != nil {
+		k.logger.ErrorContext(ctx, "jwks source refused", attr.SlogURLFull(source.uri), attr.SlogError(err))
+		return nil, err
+	}
 
 	result, err := k.resolveShared(ctx, source)
 	if err != nil {

@@ -17,7 +17,8 @@ import (
 )
 
 // Status is a candidate's review state. Only StatusPending is open; the others
-// are decisions and never return to pending.
+// are decisions recording never changes. An approval returns to pending only
+// when staff remove the catalog document that covered it.
 type Status string
 
 const (

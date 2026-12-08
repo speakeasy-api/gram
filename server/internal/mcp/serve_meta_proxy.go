@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -179,6 +180,10 @@ type memberDial struct {
 
 	// serviceClient is the service client of the person's own sign-in the build sends, uuid.Nil for any other credential.
 	serviceClient uuid.UUID
+
+	// sent is the routed credential the build sends. A member call on the
+	// dial records its grant as used; a listing or probe does not.
+	sent remotesessions.UpstreamToken
 
 	// recoverPersonal mints a one-time user-bound connection recovery link when
 	// an upstream rejects a human-backed principal credential's personal token.
@@ -578,7 +583,7 @@ func (s *Service) routeMetaMember(
 		if member.authClient != nil && member.authClient.outcome != authClientLegacy {
 			authHeaders = member.authClient.headers
 		}
-		return memberDial{anonymous: upstreamToken == "", clientCredential: routed.CredentialOwner == remotesessions.CredentialOwnerSelf, fix: nil, oauthSignIn: agentOAuthSignIn(member, tokens), sessionKey: memberSessionKey([]any{remoteServer.Url, remoteServer.TransportType, headers, authHeaders}, upstreamToken), credential: memberServedCredential(gate, member, routed), tunneled: false, configuredHeaders: memberSendsConfiguredCredential(headers, clientHeaders, clientSelected), provider: remoteServer.Url, serviceClient: ownSignInClient(routed), recoverPersonal: nil, build: func(context.Context) (*proxy.Proxy, error) {
+		return memberDial{anonymous: upstreamToken == "", clientCredential: routed.CredentialOwner == remotesessions.CredentialOwnerSelf, fix: nil, oauthSignIn: agentOAuthSignIn(member, tokens), sessionKey: memberSessionKey([]any{remoteServer.Url, remoteServer.TransportType, headers, authHeaders}, upstreamToken), credential: memberServedCredential(gate, member, routed), tunneled: false, configuredHeaders: memberSendsConfiguredCredential(headers, clientHeaders, clientSelected), provider: remoteServer.Url, serviceClient: ownSignInClient(routed), sent: routed, recoverPersonal: nil, build: func(context.Context) (*proxy.Proxy, error) {
 			// No WWW-Authenticate relay: a member's auth challenge must not
 			// invite the client to re-authenticate against the meta MCP.
 			p := s.remoteProxyManager.Build(logger, &remoteServer, member.serverID.String(), headers, member.visibility, gate.organizationID, member.projectID.String(), upstreamToken, "", nil, options...)
@@ -608,7 +613,7 @@ func (s *Service) routeMetaMember(
 		// Per-member namespace so one caller's handshake, calls, and DELETE
 		// land on one tunnel gateway.
 		affinity := tunnelrouting.HashedClientAffinityKey("meta:"+member.serverID.String(), callerIdentity)
-		return memberDial{anonymous: upstreamToken == "", clientCredential: routed.CredentialOwner == remotesessions.CredentialOwnerSelf, fix: nil, oauthSignIn: agentOAuthSignIn(member, tokens), sessionKey: memberSessionKey([]any{member.tunneledResourceIdentifier, affinity}, upstreamToken), credential: memberServedCredential(gate, member, routed), tunneled: true, configuredHeaders: false, provider: "", serviceClient: ownSignInClient(routed), recoverPersonal: nil, build: func(ctx context.Context) (*proxy.Proxy, error) {
+		return memberDial{anonymous: upstreamToken == "", clientCredential: routed.CredentialOwner == remotesessions.CredentialOwnerSelf, fix: nil, oauthSignIn: agentOAuthSignIn(member, tokens), sessionKey: memberSessionKey([]any{member.tunneledResourceIdentifier, affinity}, upstreamToken), credential: memberServedCredential(gate, member, routed), tunneled: true, configuredHeaders: false, provider: "", serviceClient: ownSignInClient(routed), sent: routed, recoverPersonal: nil, build: func(ctx context.Context) (*proxy.Proxy, error) {
 			p, berr := s.tunnelManager.buildProxy(ctx, logger, buildProxyParams{
 				ClientAffinityKey:  affinity,
 				ProjectID:          member.projectID,
@@ -870,6 +875,9 @@ func (s *Service) callOnMemberSession(ctx context.Context, logger *slog.Logger, 
 	call.result, call.isError, err = callMemberTool(ctx, ms.session, &mcp.CallToolParams{
 		Name: toolName, Arguments: arguments, Meta: nil, InputResponses: nil, RequestState: "",
 	})
+	// The call carried the session's route credential upstream, so its grant
+	// is used whatever the member answered.
+	s.recordMemberGrantUse(ctx, logger, ms.dial.sent)
 	if err != nil {
 		ms.fail(ctx)
 		unsent := ms.unsent()
@@ -885,6 +893,19 @@ func (s *Service) callOnMemberSession(ctx context.Context, logger *slog.Logger, 
 	// The upstream interceptor wrote this call's row.
 	markMetaToolCallProxied(ctx)
 	return call, false, nil
+}
+
+// memberGrantUseBudget bounds the grant-use write after a member request.
+const memberGrantUseBudget = time.Second
+
+// recordMemberGrantUse records a member request's grant use once the request
+// has finished, on its own short budget. It runs outside the member's call
+// deadline, so a slow write never takes time from the request itself, and it
+// still records a request that ran out its own deadline.
+func (s *Service) recordMemberGrantUse(ctx context.Context, logger *slog.Logger, grant remotesessions.UpstreamToken) {
+	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), memberGrantUseBudget)
+	defer cancel()
+	recordGrantUse(writeCtx, logger, s.db, grant)
 }
 
 // maxProxiedListPages bounds cursor-following on a member's tools/list.
@@ -954,6 +975,9 @@ func (s *Service) describeProxiedMember(ctx context.Context, logger *slog.Logger
 	ctx = sessionCtx
 	defer ms.release(ctx, logger)
 	catalog, err := listMemberSessionTools(ctx, logger, ms.session, ms.outcome, ms.dial, member)
+	// Live discovery carried the session's route credential upstream, so its
+	// grant is used, the same as a tool call on the session.
+	s.recordMemberGrantUse(ctx, logger, ms.dial.sent)
 	if err != nil {
 		ms.fail(ctx)
 		return nil, err

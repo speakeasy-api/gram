@@ -192,7 +192,7 @@ func TestScanner_InferenceNoApplicablePoliciesComplete(t *testing.T) {
 
 func TestScanner_InferenceCustomRuleFailurePreservesBuiltinDisposition(t *testing.T) {
 	t.Parallel()
-	for _, text := range []string{"ordinary content", "export GITHUB_TOKEN=ghp_R2D2C3POLuk3Skywalker1234567890ab"} {
+	for _, text := range []string{"ordinary content", "export GITHUB_TOKEN=ghp_R2D2C3POLuk3Skywalker1234567890abXyZ"} {
 		t.Run(text, func(t *testing.T) {
 			t.Parallel()
 			ctx, ti := newTestRiskService(t)

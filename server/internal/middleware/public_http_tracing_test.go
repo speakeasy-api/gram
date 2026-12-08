@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/propagation"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
@@ -82,4 +83,53 @@ func TestPublicHTTPTracingClientIP(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPublicHTTPTracingRedactsCapabilityPath(t *testing.T) {
+	t.Parallel()
+	recorder := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	t.Cleanup(func() { require.NoError(t, provider.Shutdown(context.Background())) })
+	wrap := middleware.PublicHTTPTracing("test", otelhttp.WithTracerProvider(provider))
+
+	const path = "/marketplace/abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ.git/info/refs"
+	req := httptest.NewRequest(http.MethodGet, path+"?service=git-upload-pack", nil)
+	var handled *http.Request
+	wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handled = r
+		w.WriteHeader(http.StatusNoContent)
+	})).ServeHTTP(httptest.NewRecorder(), req)
+
+	require.NotNil(t, handled)
+	require.Equal(t, path, handled.URL.Path, "handlers must see the real path")
+	require.Equal(t, "service=git-upload-pack", handled.URL.RawQuery)
+	spans := recorder.Ended()
+	require.Len(t, spans, 1)
+	set := attribute.NewSet(spans[0].Attributes()...)
+	urlPath, ok := set.Value(attribute.Key("url.path"))
+	require.True(t, ok)
+	require.Equal(t, "/marketplace/REDACTED/info/refs", urlPath.AsString())
+}
+
+func TestPublicHTTPTracingClassifiesTrustFromOriginalPath(t *testing.T) {
+	t.Parallel()
+	recorder := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	t.Cleanup(func() { require.NoError(t, provider.Shutdown(context.Background())) })
+	wrap := middleware.PublicHTTPTracing("test", otelhttp.WithTracerProvider(provider), otelhttp.WithPropagators(propagation.TraceContext{}))
+
+	const parentTraceID = "4bf92f3577b34da6a3ce929d0e0e4736"
+	req := httptest.NewRequest(http.MethodGet, "/rpc/../marketplace/abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ.git/info/refs", nil)
+	req.Header.Set("traceparent", "00-"+parentTraceID+"-00f067aa0ba902b7-01")
+	wrap(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})).ServeHTTP(httptest.NewRecorder(), req)
+
+	spans := recorder.Ended()
+	require.Len(t, spans, 1)
+	require.Equal(t, parentTraceID, spans[0].SpanContext().TraceID().String(), "a path trusted as received keeps the inbound parent")
+	set := attribute.NewSet(spans[0].Attributes()...)
+	urlPath, ok := set.Value(attribute.Key("url.path"))
+	require.True(t, ok)
+	require.Equal(t, "/marketplace/REDACTED", urlPath.AsString())
 }

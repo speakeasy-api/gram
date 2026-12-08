@@ -55,6 +55,8 @@ export function settingsFooterHint(path: EditPath): string {
 export type ProviderSettingsChanges = {
   allowedRedirectHosts?: string[];
   sessionDurationHours?: number;
+  /** Seconds; 0 removes the timeout. */
+  sessionInactivityTimeoutSeconds?: number;
   clientIdMetadataAdmissionMode?: "presets" | "open";
   dynamicClientRegistrationAdmissionMode?: "enabled" | "disabled";
 };
@@ -109,8 +111,10 @@ export function useSaveProviderSettings(
   error: Error | null;
 } {
   const queryClient = useQueryClient();
-  const submittedRevisions =
-    useRef<Map<QueryKey, number | undefined>>(undefined);
+  const submitted = useRef<{
+    fields: (keyof ProviderSettingsChanges)[];
+    revisions: Map<QueryKey, number | undefined>;
+  }>(undefined);
   const issuerDetailEntries = () => [
     ...queryClient.getQueriesData<UserSessionIssuer>({
       queryKey: queryKeyOrganizationUserSessionIssuer({ id: issuer.id }),
@@ -120,10 +124,14 @@ export function useSaveProviderSettings(
     }),
   ];
   const onSuccess = async (result: UserSessionIssuer): Promise<void> => {
-    // Keep a successful save visible after a failed refetch. A tied wire
-    // timestamp is safe to patch only if that cache entry has not changed.
-    const revisions = submittedRevisions.current;
-    if (revisions) {
+    // Keep a successful save visible after a failed refetch: copy the saved
+    // fields into each cached read. A tied wire timestamp is safe to patch
+    // only if that cache entry has not changed.
+    const { fields, revisions } = submitted.current ?? {
+      fields: [],
+      revisions: new Map<QueryKey, number | undefined>(),
+    };
+    if (fields.length > 0) {
       for (const [key, current] of issuerDetailEntries()) {
         if (
           current?.id === result.id &&
@@ -133,13 +141,18 @@ export function useSaveProviderSettings(
               revisions.get(key) ===
                 queryClient.getQueryState(key)?.dataUpdateCount))
         ) {
-          queryClient.setQueryData(key, {
+          const patched: UserSessionIssuer = {
             ...current,
-            allowedRedirectHosts: result.allowedRedirectHosts,
             updatedAt: result.updatedAt,
-          });
+          };
+          for (const field of fields) {
+            Object.assign(patched, { [field]: result[field] });
+          }
+          queryClient.setQueryData(key, patched);
         }
       }
+    }
+    if (fields.includes("allowedRedirectHosts")) {
       const reads = queryClient.getQueryCache().findAll({
         queryKey: queryKeyOrganizationUserSessionIssuer({ id: result.id }),
       });
@@ -172,17 +185,17 @@ export function useSaveProviderSettings(
 
   return {
     save: (changes) => {
-      submittedRevisions.current =
-        changes.allowedRedirectHosts === undefined
-          ? undefined
-          : new Map(
-              issuerDetailEntries()
-                .filter(([, current]) => current?.id === issuer.id)
-                .map(([key]) => [
-                  key,
-                  queryClient.getQueryState(key)?.dataUpdateCount,
-                ]),
-            );
+      submitted.current = {
+        fields: Object.keys(changes) as (keyof ProviderSettingsChanges)[],
+        revisions: new Map(
+          issuerDetailEntries()
+            .filter(([, current]) => current?.id === issuer.id)
+            .map(([key]) => [
+              key,
+              queryClient.getQueryState(key)?.dataUpdateCount,
+            ]),
+        ),
+      };
       const form = { id: issuer.id, ...changes };
       if (path.kind === "organization") {
         organizationUpdate.mutate({

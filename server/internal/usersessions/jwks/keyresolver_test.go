@@ -825,7 +825,7 @@ func newGatedKeyResolver(t *testing.T, limiter *ratelimit.Limiter, doer *gatedDo
 	require.NoError(t, err)
 	source, err := NewRemoteSource("https://keys.example.com/jwks.json")
 	require.NoError(t, err)
-	return kr, cache, source.WithTransport(doer)
+	return kr, cache, source.WithTransport(doer).WithCacheKey("test-route|" + source.uri).WithRefreshNamespace("test-route").WithFetchScope("test-route")
 }
 
 type keyOutcome struct {
@@ -958,7 +958,7 @@ func newHookedKeyResolver(t *testing.T, logger *slog.Logger, limiter *ratelimit.
 	require.NoError(t, err)
 	source, err := NewRemoteSource("https://keys.example.com/jwks.json")
 	require.NoError(t, err)
-	return kr, source.WithTransport(doer)
+	return kr, source.WithTransport(doer).WithCacheKey("test-route|" + source.uri).WithRefreshNamespace("test-route").WithFetchScope("test-route")
 }
 
 // waitUntil returns nil after d, or the context's error if it ends first.

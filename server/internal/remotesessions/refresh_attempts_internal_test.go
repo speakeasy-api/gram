@@ -159,7 +159,7 @@ func TestRefreshHappened_TemporaryOAuthErrorsPreserveResponse(t *testing.T) {
 	t.Parallel()
 	for _, code := range []string{"server_error", "temporarily_unavailable"} {
 		for _, status := range []int{http.StatusOK, http.StatusBadRequest, http.StatusTooManyRequests} {
-			err := newTokenRefreshErrorFromHTTP(status, http.StatusText(status), []byte(`{"error":"`+code+`"}`))
+			err := newTokenRefreshErrorFromHTTP("", status, http.StatusText(status), []byte(`{"error":"`+code+`"}`))
 			outcome := refreshOutcomeForError(context.Background(), err)
 			want := remotesessionmetrics.RefreshOutcomeRejected
 			if status == http.StatusTooManyRequests {

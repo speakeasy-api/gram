@@ -12,10 +12,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 import {
+  CARD_ATTRIBUTE,
+  CARD_STATUS_ATTRIBUTE,
+  CHAINED_ATTRIBUTE,
   CHAIN_REJECTED_EVENT,
   ConsentToolsApp,
   type ConsentToolsAppProps,
 } from "./ConsentToolsApp";
+import {
+  ACCESS_DENIED_HEADER,
+  CONNECTION_FAILED_HEADER,
+} from "./consentInventory";
 import { parsePrefillBootstrap } from "./prefill";
 
 const listTools = vi.fn();
@@ -298,6 +305,53 @@ describe("ConsentToolsApp", () => {
     expect(button.disabled).toBe(true);
   });
 
+  describe("a preview refused for access", () => {
+    const refuse = (denied: string | null) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => {
+          const headers = new Headers({ "Content-Type": "application/json" });
+          if (denied) headers.set(ACCESS_DENIED_HEADER, denied);
+          return new Response("{}", { status: 403, headers });
+        }),
+      );
+      connect.mockImplementation(async () => {
+        const opts = transportCtor.mock.calls.at(-1)?.[1] as {
+          fetch: (input: string, init: RequestInit) => Promise<Response>;
+        };
+        await opts.fetch("/mcp/example/connect/mcp", { method: "POST" });
+        throw new StreamableHTTPError(403, "forbidden");
+      });
+    };
+
+    it.each([
+      [
+        "server",
+        "You don't have access to this MCP server. Ask your IT administrators for access.",
+      ],
+      [
+        "connection",
+        "You don't have access to the connection this server uses. Ask your IT administrators for access.",
+      ],
+    ])("says what the person lacks: %s", async (denied, message) => {
+      refuse(denied);
+      const { button } = renderApp();
+      const alert = await screen.findByText(message);
+      expect(alert.closest('[role="alert"]')).not.toBeNull();
+      for (const name of ["Reload page", "Retry", "Give access to all tools"]) {
+        expect(screen.queryByRole("button", { name })).toBeNull();
+      }
+      expect(button.disabled).toBe(true);
+    });
+
+    it("keeps an unmarked 403 on the general path", async () => {
+      refuse(null);
+      renderApp();
+      await screen.findByText("Couldn't load this server's tools.");
+      expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+    });
+  });
+
   it("falls back to all tools when the inventory cannot be captured", async () => {
     connect.mockRejectedValue(new StreamableHTTPError(422, "too many tools"));
     const { button } = renderApp();
@@ -397,6 +451,284 @@ describe("ConsentToolsApp", () => {
     );
     expect(button.disabled).toBe(true);
     expect(formFieldValues("tool_filtering")).toEqual([]);
+  });
+
+  describe("a connection whose card changed", () => {
+    const reload = vi.fn();
+    let originalLocation: Location;
+
+    beforeEach(() => {
+      originalLocation = window.location;
+      Object.defineProperty(window, "location", {
+        configurable: true,
+        value: {
+          href: originalLocation.href,
+          origin: originalLocation.origin,
+          reload,
+        },
+      });
+    });
+
+    afterEach(() => {
+      Object.defineProperty(window, "location", {
+        configurable: true,
+        value: originalLocation,
+      });
+      vi.unstubAllGlobals();
+    });
+
+    const signInChanged =
+      "This sign-in needs attention. Reload this page to see what changed.";
+    const connectedStatus = `<span ${CARD_STATUS_ATTRIBUTE}>Service connected</span>`;
+    const failedStatus =
+      '<span data-validation="unavailable">Unavailable · try again shortly</span>';
+
+    function showCard(connection: string, status: string): void {
+      const card = document.createElement("li");
+      card.setAttribute(CARD_ATTRIBUTE, connection);
+      card.innerHTML = status;
+      document.body.appendChild(card);
+    }
+
+    /** The transport request fails with status, naming connection when given. */
+    function failWith(connection: string | null, status = 503): void {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => {
+          const headers = new Headers();
+          if (connection) headers.set(CONNECTION_FAILED_HEADER, connection);
+          return new Response("{}", { status, headers });
+        }),
+      );
+      connect.mockImplementation(async () => {
+        const opts = transportCtor.mock.calls.at(-1)?.[1] as {
+          fetch: (input: string, init: RequestInit) => Promise<Response>;
+        };
+        await opts.fetch("/mcp/example/connect/mcp", { method: "POST" });
+        throw new StreamableHTTPError(status, "failed");
+      });
+    }
+
+    it.each([503, 409, 412])(
+      "asks the person to reload when the page still shows it connected (%i)",
+      async (status) => {
+        showCard("client-1", connectedStatus);
+        failWith("client-1", status);
+        const { button } = renderApp();
+        await screen.findByText(signInChanged);
+        expect(
+          screen.queryByRole("button", { name: "Give access to all tools" }),
+        ).toBeNull();
+        expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+        expect(button.disabled).toBe(true);
+        expect(reload).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole("button", { name: "Reload page" }));
+        expect(reload).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it("updates the card in place and points at it, without a reload or a second tools request", async () => {
+      Object.defineProperty(window, "location", {
+        configurable: true,
+        value: {
+          href: originalLocation.href,
+          origin: originalLocation.origin,
+          pathname: "/mcp/example/connect",
+          search: "?state=state-1",
+          reload,
+        },
+      });
+      const shell = (status: string, count: number) => `
+        <input type="radio" name="consent_actor" value="self" checked data-subject-display="you@example.com" />
+        <div data-service-connections>
+          <p data-connected-summary data-connected-count="${count}" data-connected-total="1">${count} of 1 connected</p>
+          <ul><li ${CARD_ATTRIBUTE}="client-1" data-remote-display="Fake Notes" data-card-counted="${count === 1}">${status}</li></ul>
+        </div>
+        <div data-agent-self-only><div id="consent-tools-root" data-state="state-1"></div></div>
+        <div><div><form id="consent-approve-form"><input type="hidden" name="state" value="state-1" /><input type="hidden" name="csrf_token" value="csrf-1" /></form></div></div>`;
+      const page = document.createElement("div");
+      page.innerHTML = shell(connectedStatus, 1);
+      document.body.appendChild(page);
+      const fetchMock = vi.fn(async (_input: unknown, init?: RequestInit) => {
+        if (init?.method === "GET")
+          return new Response(shell(failedStatus, 0), {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+          });
+        return new Response("{}", {
+          status: 503,
+          headers: { [CONNECTION_FAILED_HEADER]: "client-1" },
+        });
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      connect.mockImplementation(async () => {
+        const opts = transportCtor.mock.calls.at(-1)?.[1] as {
+          fetch: (input: string, init: RequestInit) => Promise<Response>;
+        };
+        await opts.fetch("/mcp/example/connect/mcp", { method: "POST" });
+        throw new StreamableHTTPError(503, "failed");
+      });
+      const { button } = renderApp();
+
+      const message = await screen.findByText(
+        "The sign-in for Fake Notes stopped working. Its card above says what to do.",
+      );
+      expect(message.closest('[role="alert"]')).not.toBeNull();
+      expect(document.body.textContent).toContain(
+        "Unavailable · try again shortly",
+      );
+      expect(document.body.textContent).toContain("0 of 1 connected");
+      expect(screen.queryByText(signInChanged)).toBeNull();
+      for (const name of ["Reload page", "Retry", "Give access to all tools"]) {
+        expect(screen.queryByRole("button", { name })).toBeNull();
+      }
+      expect(button.disabled).toBe(true);
+      expect(reload).not.toHaveBeenCalled();
+      expect(connect).toHaveBeenCalledTimes(1);
+      expect(
+        fetchMock.mock.calls.filter(([, init]) => init?.method === "GET"),
+      ).toHaveLength(1);
+    });
+
+    it("asks for a reload when the fresh card only waits on its identity provider check", async () => {
+      Object.defineProperty(window, "location", {
+        configurable: true,
+        value: {
+          href: originalLocation.href,
+          origin: originalLocation.origin,
+          pathname: "/mcp/example/connect",
+          search: "?state=state-1",
+          reload,
+        },
+      });
+      const shell = (status: string, count: number) => `
+        <input type="radio" name="consent_actor" value="self" checked data-subject-display="you@example.com" />
+        <div data-service-connections>
+          <p data-connected-summary data-connected-count="${count}" data-connected-total="1">${count} of 1 connected</p>
+          <ul><li ${CARD_ATTRIBUTE}="client-1" data-remote-display="Fake Notes" data-card-counted="${count === 1}">${status}</li></ul>
+        </div>
+        <div data-agent-self-only><div id="consent-tools-root" data-state="state-1"></div></div>
+        <div><div><form id="consent-approve-form"><input type="hidden" name="state" value="state-1" /><input type="hidden" name="csrf_token" value="csrf-1" /></form></div></div>`;
+      const pendingStatus = `<span ${CARD_STATUS_ATTRIBUTE} ${CHAINED_ATTRIBUTE} data-chain-check="pending">Managed by your identity provider</span>`;
+      const page = document.createElement("div");
+      page.innerHTML = shell(connectedStatus, 1);
+      document.body.appendChild(page);
+      const fetchMock = vi.fn(async (_input: unknown, init?: RequestInit) => {
+        if (init?.method === "GET")
+          return new Response(shell(pendingStatus, 0), {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+          });
+        return new Response("{}", {
+          status: 503,
+          headers: { [CONNECTION_FAILED_HEADER]: "client-1" },
+        });
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      connect.mockImplementation(async () => {
+        const opts = transportCtor.mock.calls.at(-1)?.[1] as {
+          fetch: (input: string, init: RequestInit) => Promise<Response>;
+        };
+        await opts.fetch("/mcp/example/connect/mcp", { method: "POST" });
+        throw new StreamableHTTPError(503, "failed");
+      });
+      const { button } = renderApp();
+
+      // No exchange may have run: the card can't say a fallback failed, so a reload shows what happened.
+      await screen.findByText(signInChanged);
+      expect(screen.getByRole("button", { name: "Reload page" })).toBeTruthy();
+      expect(document.body.textContent).not.toContain("didn't work");
+      expect(document.body.textContent).not.toContain("stopped working");
+      expect(document.body.textContent).toContain("Service connected");
+      expect(document.body.textContent).toContain("1 of 1 connected");
+      expect(button.disabled).toBe(true);
+      expect(connect).toHaveBeenCalledTimes(1);
+      expect(
+        fetchMock.mock.calls.filter(([, init]) => init?.method === "GET"),
+      ).toHaveLength(1);
+    });
+
+    it("keeps the usual answer for an identity-chained card", async () => {
+      showCard(
+        "client-1",
+        `<span ${CARD_STATUS_ATTRIBUTE} ${CHAINED_ATTRIBUTE}>Service connected through your identity provider</span>`,
+      );
+      failWith("client-1");
+      renderApp();
+      await screen.findByText("Couldn't load this server's tools.");
+      expect(screen.queryByText(signInChanged)).toBeNull();
+    });
+
+    it("keeps the usual answer for a connection with no card on the page", async () => {
+      showCard("client-1", connectedStatus);
+      failWith("client-2");
+      renderApp();
+      await screen.findByText("Couldn't load this server's tools.");
+    });
+
+    it("keeps the usual answer when no connection is named", async () => {
+      showCard("client-1", connectedStatus);
+      failWith(null);
+      renderApp();
+      await screen.findByText("Couldn't load this server's tools.");
+      expect(
+        screen.getByRole("button", { name: "Give access to all tools" }),
+      ).toBeTruthy();
+    });
+
+    describe.each([
+      ["the card already shows the failure", "client-1"],
+      ["no connection is named", null],
+    ])("when %s", (_reason, named) => {
+      beforeEach(() => {
+        showCard("client-1", named ? failedStatus : connectedStatus);
+      });
+
+      it("keeps the 409 answer", async () => {
+        failWith(named, 409);
+        renderApp();
+        await screen.findByText(
+          "The resource behind this MCP server is not connected.",
+        );
+        expect(
+          screen.getByText("Connect the service above, then retry."),
+        ).toBeTruthy();
+        expect(
+          screen.queryByRole("button", { name: "Give access to all tools" }),
+        ).toBeNull();
+      });
+
+      it("keeps the deferred 409 answer", async () => {
+        failWith(named, 409);
+        renderApp({ inventoryDeferred: true });
+        await screen.findByText(/Tools load after you give access/);
+      });
+
+      it("keeps the 412 answer", async () => {
+        failWith(named, 412);
+        renderApp();
+        await screen.findByText(
+          "This server’s configuration changed. Reload this page to review access.",
+        );
+      });
+
+      it.each([413, 422])("keeps the %i answer", async (status) => {
+        failWith(named, status);
+        renderApp();
+        await screen.findByText(
+          /This server has too many tools to choose from here\./,
+        );
+      });
+
+      it("keeps the 503 answer", async () => {
+        failWith(named, 503);
+        renderApp();
+        await screen.findByText("Couldn't load this server's tools.");
+        expect(
+          screen.getByRole("button", { name: "Give access to all tools" }),
+        ).toBeTruthy();
+      });
+    });
   });
 
   it("keeps other failures blocking even when the inventory may be deferred", async () => {

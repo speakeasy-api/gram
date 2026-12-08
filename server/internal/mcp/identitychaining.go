@@ -528,6 +528,7 @@ func chainedUpstreamToken(chained identitychaining.Token) remotesessions.Upstrea
 		CredentialOwner:                    remotesessions.CredentialOwnerSubject,
 		RemoteSessionClientID:              uuid.Nil,
 		RemoteSessionID:                    uuid.Nil,
+		RemoteSessionGrantGeneration:       0,
 		RemoteSessionUpdatedAt:             time.Time{},
 		RemoteSessionResolvedFromUpdatedAt: time.Time{},
 		ClientCredentialErr:                nil,

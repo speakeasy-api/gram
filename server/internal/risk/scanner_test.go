@@ -1345,7 +1345,7 @@ func TestScanner_PresidioDeadLetterDoesNotSkipLaterSources(t *testing.T) {
 
 	scanner := newDeadLetterScanner(t, ti, &deadLetterPIIScanner{})
 
-	result, err := scanner.ScanForEnforcement(ctx, realtimeScanRequest(authCtx.ActiveOrganizationID, *authCtx.ProjectID, authCtx.UserID, "export GITHUB_TOKEN=ghp_R2D2C3POLuk3Skywalker1234567890ab", message.User, ""))
+	result, err := scanner.ScanForEnforcement(ctx, realtimeScanRequest(authCtx.ActiveOrganizationID, *authCtx.ProjectID, authCtx.UserID, "export GITHUB_TOKEN=ghp_R2D2C3POLuk3Skywalker1234567890abXyZ", message.User, ""))
 	require.NoError(t, err)
 	require.NotNil(t, result, "gitleaks must still run when presidio dead-letters")
 	require.Equal(t, risk_analysis.SourceGitleaks, result.Source)

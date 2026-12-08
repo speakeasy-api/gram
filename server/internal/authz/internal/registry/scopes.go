@@ -17,6 +17,7 @@ type Action string
 const (
 	ActionRead      Action = "read"
 	ActionWrite     Action = "write"
+	ActionCreate    Action = "create"
 	ActionAdmin     Action = "admin"
 	ActionConnect   Action = "connect"
 	ActionAuth      Action = "auth"
@@ -37,6 +38,7 @@ const (
 var Actions = []Action{
 	ActionRead,
 	ActionWrite,
+	ActionCreate,
 	ActionAdmin,
 	ActionConnect,
 	ActionAuth,

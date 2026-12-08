@@ -127,7 +127,8 @@ func (s *Service) CreateServer(ctx context.Context, payload *gen.CreateServerPay
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
+	servers := authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID))
+	if err := s.authz.Require(ctx, authz.Either(servers.Create(), servers.Write())); err != nil {
 		return nil, err
 	}
 	if payload.UserSessionIssuerID != nil {
@@ -173,7 +174,15 @@ func (s *Service) CreateServerAndMcpServer(ctx context.Context, payload *gen.Cre
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
+	servers := authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID))
+	if err := s.authz.Require(ctx, authz.Either(servers.Create(), servers.Write())); err != nil {
+		return nil, err
+	}
+	creator, err := serveraccess.CreatorOf(ctx, s.authz, *authCtx.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	if err := creator.RequireUnblocked(ctx); err != nil {
 		return nil, err
 	}
 
@@ -183,6 +192,7 @@ func (s *Service) CreateServerAndMcpServer(ctx context.Context, payload *gen.Cre
 		URL:                 payload.URL,
 		TransportType:       payload.TransportType,
 		UserSessionIssuerID: payload.UserSessionIssuerID,
+		Creator:             creator,
 	})
 	if err != nil {
 		if shareableErr, ok := errors.AsType[*oops.ShareableError](err); ok {
@@ -418,7 +428,8 @@ func (s *Service) ProbeURL(ctx context.Context, payload *gen.ProbeURLPayload) (*
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
+	servers := authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID))
+	if err := s.authz.Require(ctx, authz.Either(servers.Create(), servers.Write())); err != nil {
 		return nil, err
 	}
 
@@ -679,15 +690,31 @@ func (s *Service) CreateServerHeader(ctx context.Context, payload *gen.CreateSer
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
-		return nil, err
-	}
-
 	logger := s.logger.With(attr.SlogProjectID(authCtx.ProjectID.String()))
 
 	serverID, err := uuid.Parse(payload.RemoteMcpServerID)
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid server id").LogError(ctx, logger)
+	}
+	// The add flow sets a new server's headers right after creating it, so
+	// whoever manages a server in front of this backend may add headers.
+	project := authz.ProjectIDOf(*authCtx.ProjectID)
+	managesAll, err := s.authz.Decide(authz.WithoutChallenges(ctx), authz.MCPServers(project).Write())
+	if err != nil {
+		return nil, err
+	}
+	if managesAll.AllAllowed {
+		err = s.authz.Require(ctx, authz.MCPServers(project).Write())
+	} else {
+		var checks []authz.Check
+		checks, err = serveraccess.RemoteBackendWriteChecks(ctx, s.db, *authCtx.ProjectID, serverID)
+		if err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "check remote mcp server access").LogError(ctx, logger)
+		}
+		err = s.authz.Require(ctx, checks...)
+	}
+	if err != nil {
+		return nil, err
 	}
 
 	isSecret := conv.PtrValOr(payload.IsSecret, false)

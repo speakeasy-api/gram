@@ -32,6 +32,7 @@ import (
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/sessionlimits"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
@@ -644,6 +645,12 @@ func (s *Service) UpdateClient(ctx context.Context, payload *orgclientsgen.Updat
 		return nil, oops.E(oops.CodeForbidden, nil, "changing a client's legacy callback mode requires a platform admin").LogError(ctx, logger)
 	}
 
+	// Session limits need org:admin, which RequireOrgAdminMutation above
+	// already established.
+	if err := validateClientSessionLimits(ctx, logger, payload.SessionInactivityTimeoutSeconds, payload.SessionMaximumDurationSeconds); err != nil {
+		return nil, err
+	}
+
 	// A rotated client secret replaces the stored one; an absent secret leaves
 	// it untouched.
 	newSecret := payload.ClientSecret != nil
@@ -726,6 +733,14 @@ func (s *Service) UpdateClient(ctx context.Context, payload *orgclientsgen.Updat
 		return nil, err
 	}
 
+	var expiredSessions []RevokedCredentials
+	if clientSessionLimitsChange(existing.RemoteSessionClient, payload.SessionInactivityTimeoutSeconds, payload.SessionMaximumDurationSeconds) {
+		expiredSessions, err = s.retireSessionsExpiredUnderClientLimits(ctx, dbtx, clientID, authCtx, orgProjectID(existing.RemoteSessionClient.ProjectID))
+		if err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "retire remote sessions expired under the old limits").LogError(ctx, logger)
+		}
+	}
+
 	updated, err := txRepo.UpdateOrganizationRemoteSessionClient(ctx, repo.UpdateOrganizationRemoteSessionClientParams{
 		ClientID:                        newClientID,
 		DisplayName:                     updatedDisplayName(payload.DisplayName),
@@ -735,6 +750,8 @@ func (s *Service) UpdateClient(ctx context.Context, payload *orgclientsgen.Updat
 		Audience:                        conv.PtrToPGText(payload.Audience),
 		LegacyCallbackUrl:               conv.PtrToPGBool(payload.LegacyCallbackURL),
 		ForwardClientName:               conv.PtrToPGBool(payload.ForwardClientName),
+		SessionInactivityTimeoutSeconds: sessionlimits.UpdateParam(payload.SessionInactivityTimeoutSeconds),
+		SessionMaximumDurationSeconds:   sessionlimits.UpdateParam(payload.SessionMaximumDurationSeconds),
 		ID:                              clientID,
 		OrganizationID:                  conv.ToPGText(authCtx.ActiveOrganizationID),
 	})
@@ -806,7 +823,7 @@ func (s *Service) UpdateClient(ctx context.Context, payload *orgclientsgen.Updat
 	}
 
 	// Best effort and post-commit, as on delete.
-	s.revoker.RevokeAllIssuedToDetached(ctx, revokedCredentials(revokedSessions), issuingClientAuth(existing.RemoteSessionClient))
+	s.revoker.RevokeAllIssuedToDetached(ctx, append(expiredSessions, revokedCredentials(revokedSessions)...), issuingClientAuth(existing.RemoteSessionClient))
 
 	// Set after the audit snapshot so it matches the snapshot before.
 	afterView.CallbackURL = s.clientCallbackURL(updated)

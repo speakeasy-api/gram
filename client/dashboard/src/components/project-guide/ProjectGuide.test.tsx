@@ -198,7 +198,7 @@ function resetSecretOperations(): void {
     policyPending: false,
     promptCopied: false,
     prompt:
-      'Run this exact command in your shell:\n\necho "GITHUB_TOKEN=ghp_R2D2C3POLuk3Skywalker1234567890ab"',
+      'Run this exact command in your shell:\n\necho "GITHUB_TOKEN=ghp_R2D2C3POLuk3Skywalker1234567890abXyZ"',
     retryPolicy: vi.fn(),
     prepareTelemetryBaseline: vi.fn(() => Promise.resolve(true)),
     riskEventsHref: "/projects/request-project/security/events",

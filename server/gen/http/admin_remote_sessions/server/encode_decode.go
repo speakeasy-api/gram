@@ -3589,6 +3589,8 @@ func marshalTypesRemoteSessionClientToRemoteSessionClientResponseBody(v *types.R
 		Audience:                        v.Audience,
 		ForwardClientName:               v.ForwardClientName,
 		LegacyCallbackURL:               v.LegacyCallbackURL,
+		SessionInactivityTimeoutSeconds: v.SessionInactivityTimeoutSeconds,
+		SessionMaximumDurationSeconds:   v.SessionMaximumDurationSeconds,
 		CredentialOwner:                 v.CredentialOwner,
 		CallbackURL:                     v.CallbackURL,
 		FederatedCallbackURL:            v.FederatedCallbackURL,

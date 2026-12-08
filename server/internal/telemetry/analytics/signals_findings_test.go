@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	gen "github.com/speakeasy-api/gram/server/gen/analytics"
+	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/sigint/chrepo"
 	signalquery "github.com/speakeasy-api/gram/server/internal/telemetry/analytics/signals"
@@ -57,7 +58,7 @@ func TestSignalFindingsSeparateMessageAndSessionCooccurrence(t *testing.T) {
 		}
 	}
 	require.NoError(t, chrepo.New(conn).InsertReadings(t.Context(), rows))
-	engine, err := NewEngine(nil, conn)
+	engine, err := NewEngine(nil, conn, aivendorstest.NewStore())
 	require.NoError(t, err)
 	request := SignalFindingsRequest{Query: signalquery.Request{Selection: signalquery.Selection{SensorID: sensorA.String(), SignalID: signal.String(), Threshold: .5}}, Peer: &signalquery.Selection{SensorID: sensorB.String(), SignalID: signal.String(), Threshold: .5}, ComparePrevious: true, Evidence: true}
 	result, err := engine.SignalFindings(t.Context(), Tenant{OrganizationID: org, ProjectID: project.String()}, Window{FromUnixNano: now.Add(-time.Hour).UnixNano(), ToUnixNano: now.UnixNano()}, request, permittedConversation(conversations[1].String()))

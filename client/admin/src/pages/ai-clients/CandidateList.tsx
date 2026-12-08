@@ -36,7 +36,7 @@ import { candidatesSearch, type CandidatesSearch } from "./candidatesSearch";
 
 const EMPTY_MESSAGES: Record<CandidateStatus, string> = {
   pending:
-    "Nothing to review. Clients show up here when an issuer lets in a client the catalog does not cover.",
+    "Nothing to review. A client shows up here when it presents a client_id (CIMD URL) at MCP sign-in that no catalog CIMD matches, and an issuer that doesn't require catalog clients admits it.",
   customer_specific: "No clients are marked customer-specific.",
   dismissed: "No clients are dismissed.",
   approved: "No clients are approved.",
@@ -44,7 +44,7 @@ const EMPTY_MESSAGES: Record<CandidateStatus, string> = {
 
 const INTROS: Record<CandidateStatus, string> = {
   pending:
-    "These clients connected but aren't in the catalog. Clients seen by the most organizations come first.",
+    "Each client presented a client_id (CIMD URL) at MCP sign-in that no catalog CIMD matches, and an issuer that doesn't require catalog clients admitted it. Clients seen by the most organizations come first.",
   customer_specific:
     "These clients belong to one customer and stay out of the shared catalog. The most recent decisions come first.",
   dismissed:
@@ -181,7 +181,7 @@ export function CandidateList(): JSX.Element {
       {list.error && candidates && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-destructive">
-            Couldn't refresh the review queue.
+            Couldn't refresh the client review queue.
           </span>
           <Button
             variant="outline"
@@ -241,7 +241,8 @@ export function CandidateList(): JSX.Element {
               <DataTable.NoResultsMessage>
                 <div role="alert" className="flex flex-col items-center gap-2">
                   <span className="text-destructive">
-                    Couldn't load the review queue. {errorMessage(list.error)}
+                    Couldn't load the client review queue.{" "}
+                    {errorMessage(list.error)}
                   </span>
                   <Button
                     variant="outline"

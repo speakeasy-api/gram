@@ -5,6 +5,10 @@ import {
 } from "@/components/detail/settings-section";
 import { RequireScope } from "@/components/require-scope";
 import { ClientLockoutWarning } from "@/components/sessions/ClientLockoutWarning";
+import {
+  SESSION_LENGTH_ADMIN_ONLY,
+  useSessionLengthAccess,
+} from "@/components/sessions/useSessionLengthAccess";
 import type { UserSessionIssuer } from "@gram/client/models/components/usersessionissuer.js";
 import {
   UpdateUserSessionIssuerFormClientIdMetadataAdmissionMode as WritableMode,
@@ -62,8 +66,13 @@ export function UserIdentitySessionControls({
   // surface may read it but must not rewrite it.
   const organizationOwned = userSessionIssuer.projectId === "";
 
+  // Session length needs org:admin even here, where project:write saves the
+  // other settings, so a member's save never carries it.
+  const lengthAccess = useSessionLengthAccess();
+  const durationReadOnly = organizationOwned || !lengthAccess.canChange;
+
   const draftHours = duration.number * DURATION_UNIT_HOURS[duration.unit];
-  const durationDirty = !organizationOwned && draftHours !== savedHours;
+  const durationDirty = !durationReadOnly && draftHours !== savedHours;
   const durationValid = draftHours > 0;
   const modeDirty =
     !organizationOwned && draftMode !== null && draftMode !== savedMode;
@@ -122,7 +131,12 @@ export function UserIdentitySessionControls({
         value={duration}
         onChange={setDuration}
         invalid={durationDirty && !durationValid}
-        readOnly={organizationOwned}
+        readOnly={durationReadOnly}
+        readOnlyReason={
+          !organizationOwned && lengthAccess.resolved && !lengthAccess.canChange
+            ? SESSION_LENGTH_ADMIN_ONLY
+            : undefined
+        }
       />
       <CimdAdmissionModeField
         readOnly={organizationOwned}

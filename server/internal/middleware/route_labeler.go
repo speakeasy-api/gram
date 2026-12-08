@@ -28,3 +28,32 @@ func RouteLabelerMiddleware(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
+
+// BypassRoutePatterns sets r.Pattern from resolve for requests the outer mux
+// has no pattern for, such as /healthz and the proxies dispatched ahead of the
+// Goa mux, whose own muxes set it only after telemetry has read it. resolve
+// returns "" when nothing will match. It must run before tracing and logging.
+func BypassRoutePatterns(resolve func(*http.Request) string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Pattern == "" {
+				if pattern := resolve(r); pattern != "" {
+					r = r.WithContext(r.Context())
+					r.Pattern = pattern
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// ServeMuxPattern returns the pattern h would match for r when h is an
+// *http.ServeMux, and "" otherwise or when nothing matches.
+func ServeMuxPattern(h http.Handler, r *http.Request) string {
+	mux, ok := h.(*http.ServeMux)
+	if !ok {
+		return ""
+	}
+	_, pattern := mux.Handler(r)
+	return pattern
+}

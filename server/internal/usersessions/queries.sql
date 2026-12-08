@@ -8,7 +8,8 @@ INSERT INTO user_session_issuers (
     client_id_metadata_admission_mode,
     authorization_server_mode,
     use_authentication_host,
-    allowed_redirect_hosts
+    allowed_redirect_hosts,
+    session_inactivity_timeout_seconds
 )
 VALUES (
     @project_id::uuid,
@@ -24,7 +25,9 @@ VALUES (
     'open',
     COALESCE(sqlc.narg('authorization_server_mode')::text, 'endpoint'),
     COALESCE(sqlc.narg('use_authentication_host')::boolean, false),
-    COALESCE(sqlc.narg('allowed_redirect_hosts')::text[], '{}'::text[])
+    COALESCE(sqlc.narg('allowed_redirect_hosts')::text[], '{}'::text[]),
+    -- NULL keeps sessions on the fixed session_duration.
+    sqlc.narg('session_inactivity_timeout_seconds')::integer
 )
 RETURNING *;
 
@@ -38,7 +41,8 @@ INSERT INTO user_session_issuers (
     client_id_metadata_admission_mode,
     trusted_remote_session_issuer_id,
     trusted_remote_session_client_id,
-    allowed_redirect_hosts
+    allowed_redirect_hosts,
+    session_inactivity_timeout_seconds
 )
 VALUES (
     NULL,
@@ -49,7 +53,8 @@ VALUES (
     'open',
     sqlc.narg('trusted_remote_session_issuer_id')::uuid,
     sqlc.narg('trusted_remote_session_client_id')::uuid,
-    COALESCE(sqlc.narg('allowed_redirect_hosts')::text[], '{}'::text[])
+    COALESCE(sqlc.narg('allowed_redirect_hosts')::text[], '{}'::text[]),
+    sqlc.narg('session_inactivity_timeout_seconds')::integer
 )
 RETURNING *;
 
@@ -183,6 +188,12 @@ SET
     slug = COALESCE(sqlc.narg('slug')::text, slug),
     authn_challenge_mode = COALESCE(sqlc.narg('authn_challenge_mode')::text, authn_challenge_mode),
     session_duration = COALESCE(sqlc.narg('session_duration')::interval, session_duration),
+    -- NULL leaves the timeout unchanged and 0 removes it.
+    session_inactivity_timeout_seconds = CASE
+        WHEN sqlc.narg('session_inactivity_timeout_seconds')::integer IS NULL THEN session_inactivity_timeout_seconds
+        WHEN sqlc.narg('session_inactivity_timeout_seconds')::integer = 0 THEN NULL
+        ELSE sqlc.narg('session_inactivity_timeout_seconds')::integer
+    END,
     -- Omitting the mode keeps the stored value, NULL included. Rows created
     -- before the insert above wrote a mode explicitly stay NULL until a
     -- backfill converges them, and nothing here needs to care: the API
@@ -238,6 +249,12 @@ SET
     slug = COALESCE(sqlc.narg('slug')::text, slug),
     authn_challenge_mode = COALESCE(sqlc.narg('authn_challenge_mode')::text, authn_challenge_mode),
     session_duration = COALESCE(sqlc.narg('session_duration')::interval, session_duration),
+    -- NULL leaves the timeout unchanged and 0 removes it.
+    session_inactivity_timeout_seconds = CASE
+        WHEN sqlc.narg('session_inactivity_timeout_seconds')::integer IS NULL THEN session_inactivity_timeout_seconds
+        WHEN sqlc.narg('session_inactivity_timeout_seconds')::integer = 0 THEN NULL
+        ELSE sqlc.narg('session_inactivity_timeout_seconds')::integer
+    END,
     client_id_metadata_admission_mode = COALESCE(sqlc.narg('client_id_metadata_admission_mode')::text, client_id_metadata_admission_mode),
     allowed_redirect_hosts = COALESCE(sqlc.narg('allowed_redirect_hosts')::text[], allowed_redirect_hosts),
     -- Omitting it keeps the stored value, NULL included; NULL resolves to
@@ -2527,6 +2544,8 @@ INSERT INTO user_sessions (
     refresh_token_hash,
     refresh_expires_at,
     expires_at,
+    session_inactivity_timeout_seconds,
+    session_absolute_expires_at,
     tool_selection,
     resource,
     sign_in_id,
@@ -2545,6 +2564,8 @@ SELECT
     @refresh_token_hash,
     @refresh_expires_at,
     @expires_at,
+    sqlc.narg('session_inactivity_timeout_seconds'),
+    sqlc.narg('session_absolute_expires_at'),
     @tool_selection,
     sqlc.narg('resource'),
     (SELECT sign_in.id FROM sign_in),
@@ -2674,7 +2695,19 @@ SELECT rs.id,
        ri.slug AS issuer_slug,
        rs.access_expires_at,
        rs.refresh_expires_at,
-       rs.authorization_expires_at,
+       -- The registration's session limits end the authorization locally even
+       -- while the provider's deadlines are live, so Connections shows the
+       -- grant as needing reconnection. The maximum duration is absolute and
+       -- always applies; the inactivity deadline moves with use, so it is
+       -- projected only once it has passed.
+       LEAST(
+         rs.authorization_expires_at,
+         COALESCE(rs.authorized_at, rs.created_at) + rc.session_maximum_duration_seconds * interval '1 second',
+         CASE WHEN rc.session_inactivity_timeout_seconds IS NOT NULL
+           AND COALESCE(rs.last_used_at, rs.authorized_at, rs.created_at) + GREATEST(rc.session_inactivity_timeout_seconds, 3600) * interval '1 second' <= now()
+           THEN COALESCE(rs.last_used_at, rs.authorized_at, rs.created_at) + GREATEST(rc.session_inactivity_timeout_seconds, 3600) * interval '1 second'
+         END
+       )::timestamptz AS authorization_expires_at,
        -- Cast so sqlc types this as bool rather than interface{}; the token
        -- itself is never projected, only whether a refresh grant exists.
        ((rs.refresh_token_encrypted IS NOT NULL OR rs.refresh_token_org_encrypted IS NOT NULL))::boolean AS has_refresh_token,
@@ -4267,3 +4300,11 @@ RETURNING id;
 
 -- name: WithdrawWorkloadAdmissionFixture :exec
 UPDATE workload_identity_admissions SET deleted_at = clock_timestamp() WHERE id = @id;
+
+-- name: SetUserSessionIssuerLifetimeFixture :exec
+-- Test fixture: sets an issuer's session duration and inactivity timeout
+-- directly, without the management API's validation and permission checks.
+UPDATE user_session_issuers
+SET session_duration = @session_duration,
+    session_inactivity_timeout_seconds = sqlc.narg('session_inactivity_timeout_seconds')
+WHERE id = @id AND project_id = @project_id;

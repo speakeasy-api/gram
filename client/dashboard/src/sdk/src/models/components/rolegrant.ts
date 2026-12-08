@@ -38,6 +38,7 @@ export const Scope = {
   McpBlockedRead: "mcp:blocked_read",
   McpWrite: "mcp:write",
   McpBlockedWrite: "mcp:blocked_write",
+  McpCreate: "mcp:create",
   McpConnect: "mcp:connect",
   McpBlockedConnect: "mcp:blocked_connect",
   McpAuth: "mcp:auth",

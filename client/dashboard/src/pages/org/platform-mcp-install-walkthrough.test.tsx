@@ -128,6 +128,82 @@ describe("PlatformMCPInstallWalkthrough", () => {
     );
   });
 
+  it("gives Cursor a static client ID so it signs in without registering", () => {
+    render(
+      <PlatformMCPInstallWalkthrough
+        initialClient="cursor"
+        initialMethod="manual"
+        mcpUrl={MCP_URL}
+      />,
+    );
+
+    const text = document.body.textContent!.replace(/\s+/g, " ");
+    expect(text).toContain(
+      '"auth": { "CLIENT_ID": "https://cursor.com/oauth/mcp-client.json" }',
+    );
+    expect(text).toContain(`"url": "${MCP_URL}"`);
+    expect(text).toContain(
+      "needs Cursor 3.26.13 or later (including the Grok Build app) or Cursor CLI 2026.10.22 or later",
+    );
+  });
+
+  it("gives Cursor marketplace users the client ID configuration if plugin sign-in fails", () => {
+    // Onboarding hides the method switch, so the fallback must carry the
+    // configuration itself rather than point at the manual route.
+    render(
+      <PlatformMCPInstallWalkthrough
+        initialClient="cursor"
+        initialMethod="marketplace"
+        allowMethodSelection={false}
+        mcpUrl={MCP_URL}
+      />,
+    );
+
+    expect(
+      screen.getByText(
+        "If sign-in fails, add Platform MCP with Cursor's client ID",
+      ),
+    ).toBeTruthy();
+    const text = document.body.textContent!.replace(/\s+/g, " ");
+    expect(text).toContain(
+      '"auth": { "CLIENT_ID": "https://cursor.com/oauth/mcp-client.json" }',
+    );
+    expect(text).toContain(`"url": "${MCP_URL}"`);
+  });
+
+  it.each(["manual", "marketplace"] as const)(
+    "tells Cursor CLI users which file to edit in the %s route",
+    (method) => {
+      render(
+        <PlatformMCPInstallWalkthrough
+          initialClient="cursor"
+          initialMethod={method}
+          allowMethodSelection={false}
+          mcpUrl={MCP_URL}
+        />,
+      );
+
+      expect(document.body.textContent).toContain(
+        "With Cursor CLI, merge the platform entry into mcpServers in ~/.cursor/mcp.json instead.",
+      );
+    },
+  );
+
+  it.each(["other", "claude_code", "claude_cowork"] as const)(
+    "keeps the Cursor client ID out of the %s configuration",
+    (client) => {
+      render(
+        <PlatformMCPInstallWalkthrough
+          initialClient={client}
+          initialMethod="manual"
+          mcpUrl={MCP_URL}
+        />,
+      );
+
+      expect(document.body.textContent).not.toContain("CLIENT_ID");
+    },
+  );
+
   it("clones the OpenCode package into the directory used by the copy step", () => {
     render(
       <PlatformMCPInstallWalkthrough

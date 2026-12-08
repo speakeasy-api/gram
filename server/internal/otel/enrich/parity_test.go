@@ -6,13 +6,15 @@ import (
 	otelv1 "github.com/speakeasy-api/gram/infra/gen/gram/otel/v1"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
+
+	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
 )
 
 func TestSpanAgentAttributesAreTheLogAgentAttributesInTheSameOrder(t *testing.T) {
 	t.Parallel()
 
-	logs := LogAgentAttributes()
-	spans := SpanAgentAttributes()
+	logs := LogAgentAttributes(aivendorstest.NewStore())
+	spans := SpanAgentAttributes(aivendorstest.NewStore())
 	require.Len(t, spans, len(logs))
 	for i := range logs {
 		require.Equal(t, logs[i].Name(), spans[i].Name())

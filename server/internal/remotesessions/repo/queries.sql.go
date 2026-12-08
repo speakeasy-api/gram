@@ -64,6 +64,10 @@ WHERE (c.project_id = p.id OR (c.project_id IS NULL AND (c.organization_id IS NU
   AND c.deleted IS FALSE AND i.deleted IS FALSE AND usi.deleted IS FALSE AND source.deleted IS FALSE
   AND s.deleted IS FALSE AND s.subject_urn = $2
   AND s.id = $6
+  -- Never attach a grant the runtime would refuse for its registration's
+  -- lifetime limits; existing attachments are left to the runtime checks.
+  AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > clock_timestamp())
+  AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > clock_timestamp())
   AND EXISTS (SELECT 1 FROM agents AS a WHERE a.id = $1 AND a.organization_id = p.organization_id AND a.deleted IS FALSE AND a.revoked_at IS NULL AND a.suspended_at IS NULL AND a.owner_reassignment_required_at IS NULL)
 FOR UPDATE OF s
 ON CONFLICT (project_id, principal_id, user_session_issuer_id, remote_session_client_id) WHERE revoked_at IS NULL
@@ -351,6 +355,8 @@ WITH due AS (
     AND s.refresh_expires_at IS NULL
     AND (s.access_expires_at IS NULL OR s.access_expires_at > $1::timestamptz)
     AND (s.authorization_expires_at IS NULL OR s.authorization_expires_at > $1::timestamptz)
+    AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > $1::timestamptz)
+    AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > $1::timestamptz)
     AND COALESCE(s.last_validated_at, s.created_at) <= $2::timestamptz
     AND (s.last_refresh_attempt_at IS NULL OR s.last_refresh_attempt_at <= $3::timestamptz)
     AND lower(split_part(i.issuer, '/', 3)) <> ALL(COALESCE($4::text[], '{}'::text[]))
@@ -562,6 +568,8 @@ WITH due AS (
     AND (s.refresh_token_encrypted IS NOT NULL OR s.refresh_token_org_encrypted IS NOT NULL)
     AND (s.authorization_expires_at IS NULL OR s.authorization_expires_at > $1::timestamptz)
     AND (s.refresh_expires_at IS NULL OR s.refresh_expires_at > $1::timestamptz)
+    AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > $1::timestamptz)
+    AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > $1::timestamptz)
     AND s.updated_at <= $2::timestamptz
     AND (
       s.last_refresh_attempt_at IS NULL
@@ -3515,11 +3523,14 @@ func (q *Queries) ForceRemoteSessionIssuerRegistrationEndpointFixture(ctx contex
 }
 
 const getActiveRemoteSession = `-- name: GetActiveRemoteSession :one
-SELECT id, grant_generation, subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_encrypted, access_token_org_encrypted, access_expires_at, refresh_token_encrypted, refresh_token_org_encrypted, authorized_at, authorization_expires_at, refresh_expires_at, scopes, resource, auto_refresh, last_refresh_attempt_at, last_used_at, upstream_subject, upstream_email, upstream_display_name, identity_source, enrichment, last_validated_at, validation_status, validation_reason, created_at, updated_at, deleted_at, deleted
-FROM remote_sessions
-WHERE subject_urn = $1
-  AND remote_session_client_id = $2
-  AND deleted IS FALSE
+SELECT s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.created_at, s.updated_at, s.deleted_at, s.deleted
+FROM remote_sessions AS s
+JOIN remote_session_clients AS c ON c.id = s.remote_session_client_id
+WHERE s.subject_urn = $1
+  AND s.remote_session_client_id = $2
+  AND s.deleted IS FALSE
+  AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > clock_timestamp())
+  AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > clock_timestamp())
 `
 
 type GetActiveRemoteSessionParams struct {
@@ -3527,9 +3538,12 @@ type GetActiveRemoteSessionParams struct {
 	RemoteSessionClientID uuid.UUID
 }
 
-// Look up the active remote_session for a (subject, client) binding.
-// Single-row exact lookup; uniqueness enforced by the partial unique
-// index on (subject_urn, remote_session_client_id) WHERE deleted IS FALSE.
+// Look up a remote_session that remains inside the client's independent
+// inactivity and maximum-duration windows. NULL settings do not expire a
+// session. Inactivity timeouts below one hour are enforced as one hour,
+// because activity writes are coalesced and may lag real use by up to five
+// minutes. Single-row exact lookup; uniqueness is enforced by the partial
+// unique index on (subject_urn, remote_session_client_id) WHERE deleted IS FALSE.
 func (q *Queries) GetActiveRemoteSession(ctx context.Context, arg GetActiveRemoteSessionParams) (RemoteSession, error) {
 	row := q.db.QueryRow(ctx, getActiveRemoteSession, arg.SubjectUrn, arg.RemoteSessionClientID)
 	var i RemoteSession
@@ -3580,6 +3594,8 @@ WHERE s.subject_urn = $3 AND s.remote_session_client_id = $4 AND NOT s.deleted
  AND (c.project_id = p.id OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = p.organization_id)))
  AND (i.project_id = p.id OR (i.project_id IS NULL AND (i.organization_id IS NULL OR i.organization_id = p.organization_id)))
  AND (up.organization_id = p.organization_id OR (u.project_id IS NULL AND u.organization_id = p.organization_id))
+ AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > clock_timestamp())
+ AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > clock_timestamp())
 `
 
 type GetActiveRemoteSessionInTenantParams struct {
@@ -3779,6 +3795,8 @@ WHERE s.id = $1
   AND s.refresh_expires_at IS NULL
   AND (s.access_expires_at IS NULL OR s.access_expires_at > $2::timestamptz)
   AND (s.authorization_expires_at IS NULL OR s.authorization_expires_at > $2::timestamptz)
+  AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > $2::timestamptz)
+  AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > $2::timestamptz)
   AND COALESCE(s.last_validated_at, s.created_at) <= $3::timestamptz
   AND EXISTS (
     SELECT 1
@@ -3946,7 +3964,15 @@ func (q *Queries) GetDueRemoteSessionRecheckCandidate(ctx context.Context, arg G
 }
 
 const getDueRemoteSessionRefreshCandidate = `-- name: GetDueRemoteSessionRefreshCandidate :one
-SELECT s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.created_at, s.updated_at, s.deleted_at, s.deleted, c.project_id AS client_project_id, eligible.resources
+SELECT s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.created_at, s.updated_at, s.deleted_at, s.deleted, c.project_id AS client_project_id, eligible.resources,
+  -- The earliest local deadline, past which the grant must not be presented;
+  -- NULL when the registration sets neither limit.
+  LEAST(
+    CASE WHEN c.session_inactivity_timeout_seconds IS NOT NULL
+      THEN COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second'
+    END,
+    COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second'
+  )::timestamptz AS lifetime_deadline
 FROM remote_sessions AS s
 JOIN remote_session_clients AS c ON c.id = s.remote_session_client_id AND c.deleted IS FALSE
 JOIN remote_session_issuers AS i ON i.id = c.remote_session_issuer_id AND i.deleted IS FALSE
@@ -4089,6 +4115,8 @@ WHERE s.id = $3
   AND (s.refresh_token_encrypted IS NOT NULL OR s.refresh_token_org_encrypted IS NOT NULL)
   AND (s.authorization_expires_at IS NULL OR s.authorization_expires_at > $2::timestamptz)
   AND (s.refresh_expires_at IS NULL OR s.refresh_expires_at > $2::timestamptz)
+  AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > $2::timestamptz)
+  AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > $2::timestamptz)
   AND s.updated_at <= $4::timestamptz
 `
 
@@ -4100,14 +4128,16 @@ type GetDueRemoteSessionRefreshCandidateParams struct {
 }
 
 type GetDueRemoteSessionRefreshCandidateRow struct {
-	RemoteSession   RemoteSession
-	ClientProjectID uuid.NullUUID
-	Resources       []string
+	RemoteSession    RemoteSession
+	ClientProjectID  uuid.NullUUID
+	Resources        []string
+	LifetimeDeadline pgtype.Timestamptz
 }
 
 // Authoritative re-check immediately before a scheduled refresh: the row was
 // claimed earlier in the pass and may have been refreshed, revoked, or re-linked
 // since. No row means "no longer due" — the activity records a skip.
+// The worker calls it again after blocking setup, just before the provider POST.
 func (q *Queries) GetDueRemoteSessionRefreshCandidate(ctx context.Context, arg GetDueRemoteSessionRefreshCandidateParams) (GetDueRemoteSessionRefreshCandidateRow, error) {
 	row := q.db.QueryRow(ctx, getDueRemoteSessionRefreshCandidate,
 		arg.OrganizationID,
@@ -4150,6 +4180,7 @@ func (q *Queries) GetDueRemoteSessionRefreshCandidate(ctx context.Context, arg G
 		&i.RemoteSession.Deleted,
 		&i.ClientProjectID,
 		&i.Resources,
+		&i.LifetimeDeadline,
 	)
 	return i, err
 }
@@ -5236,6 +5267,8 @@ WHERE b.project_id = $1::uuid
   AND (provenance.project_id = $1::uuid OR (provenance.project_id IS NULL AND provenance.organization_id = $2::text))
   AND (usi.project_id = $1::uuid OR (usi.project_id IS NULL AND usi.organization_id = $2::text))
   AND (c.project_id = $1::uuid OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = $2::text)))
+  AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > clock_timestamp())
+  AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > clock_timestamp())
 `
 
 type GetPrincipalRemoteSessionBindingParams struct {
@@ -5247,6 +5280,8 @@ type GetPrincipalRemoteSessionBindingParams struct {
 }
 
 // Read current credentials from the attached row, never a replacement after deletion.
+// A grant past its registration's inactivity or maximum-duration limit is not
+// returned, as in GetActiveRemoteSession.
 func (q *Queries) GetPrincipalRemoteSessionBinding(ctx context.Context, arg GetPrincipalRemoteSessionBindingParams) (RemoteSession, error) {
 	row := q.db.QueryRow(ctx, getPrincipalRemoteSessionBinding,
 		arg.ProjectID,
@@ -5505,6 +5540,31 @@ func (q *Queries) GetReachableRemoteSessionClient(ctx context.Context, arg GetRe
 		&i.MetadataNeedsReprojection,
 	)
 	return i, err
+}
+
+const getReachableRemoteSessionClientMaximumDuration = `-- name: GetReachableRemoteSessionClientMaximumDuration :one
+SELECT c.session_maximum_duration_seconds
+FROM remote_session_clients AS c
+JOIN projects AS p ON p.id = $1::uuid AND p.organization_id = $2::text AND p.deleted IS FALSE
+WHERE c.id = $3
+  AND (c.project_id = p.id OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = p.organization_id)))
+  AND c.deleted IS FALSE
+`
+
+type GetReachableRemoteSessionClientMaximumDurationParams struct {
+	ProjectID             uuid.UUID
+	OrganizationID        string
+	RemoteSessionClientID uuid.UUID
+}
+
+// The maximum duration of one live client within the project's or its
+// organization's reach, as GetReachableRemoteSessionClient decides it. A
+// platform-global registration, which has no owner, is within reach.
+func (q *Queries) GetReachableRemoteSessionClientMaximumDuration(ctx context.Context, arg GetReachableRemoteSessionClientMaximumDurationParams) (pgtype.Int4, error) {
+	row := q.db.QueryRow(ctx, getReachableRemoteSessionClientMaximumDuration, arg.ProjectID, arg.OrganizationID, arg.RemoteSessionClientID)
+	var session_maximum_duration_seconds pgtype.Int4
+	err := row.Scan(&session_maximum_duration_seconds)
+	return session_maximum_duration_seconds, err
 }
 
 const getRemoteSessionByID = `-- name: GetRemoteSessionByID :one
@@ -6808,6 +6868,8 @@ WITH bound AS (
     AND s.refresh_expires_at IS NULL
     AND (s.access_expires_at IS NULL OR s.access_expires_at > $5::timestamptz)
     AND (s.authorization_expires_at IS NULL OR s.authorization_expires_at > $5::timestamptz)
+    AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > $5::timestamptz)
+    AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > $5::timestamptz)
     AND c.deleted IS FALSE
     AND (usi.project_id IS NULL OR p.id IS NOT NULL)
     AND COALESCE(p.organization_id, usi.organization_id) = ANY($6::text[])
@@ -7443,6 +7505,8 @@ WHERE s.subject_urn = $3 AND s.remote_session_client_id = $4
  AND (c.project_id = p.id OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = p.organization_id)))
  AND (i.project_id = p.id OR (i.project_id IS NULL AND (i.organization_id IS NULL OR i.organization_id = p.organization_id)))
  AND (u.project_id = p.id OR (u.project_id IS NULL AND u.organization_id = p.organization_id))
+ AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > clock_timestamp())
+ AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > clock_timestamp())
 `
 
 type GetTenantUserRemoteSessionParams struct {
@@ -7514,6 +7578,8 @@ WHERE s.subject_urn = $3 AND s.remote_session_client_id = $4 AND NOT s.deleted
  AND (c.project_id = p.id OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = p.organization_id)))
  AND (i.project_id = p.id OR (i.project_id IS NULL AND (i.organization_id IS NULL OR i.organization_id = p.organization_id)))
  AND (up.organization_id = p.organization_id OR (u.project_id IS NULL AND u.organization_id = p.organization_id))
+ AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > clock_timestamp())
+ AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > clock_timestamp())
 `
 
 type GetTenantUserRemoteSessionForClientParams struct {
@@ -8987,6 +9053,8 @@ WHERE b.project_id = $1::uuid
   AND (provenance.project_id = $1::uuid OR (provenance.project_id IS NULL AND provenance.organization_id = $2::text))
   AND (usi.project_id = $1::uuid OR (usi.project_id IS NULL AND usi.organization_id = $2::text))
   AND (c.project_id = $1::uuid OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = $2::text)))
+  AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > clock_timestamp())
+  AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > clock_timestamp())
 `
 
 type ListEligiblePrincipalRemoteSessionBindingsParams struct {
@@ -8997,6 +9065,8 @@ type ListEligiblePrincipalRemoteSessionBindingsParams struct {
 }
 
 // Read current credentials from the attached row, never a replacement after deletion.
+// A grant past its registration's inactivity or maximum-duration limit is not
+// returned, as in GetActiveRemoteSession.
 func (q *Queries) ListEligiblePrincipalRemoteSessionBindings(ctx context.Context, arg ListEligiblePrincipalRemoteSessionBindingsParams) ([]RemoteSession, error) {
 	rows, err := q.db.Query(ctx, listEligiblePrincipalRemoteSessionBindings,
 		arg.ProjectID,
@@ -10940,6 +11010,10 @@ WHERE (c.project_id = p.id OR (c.project_id IS NULL AND (c.organization_id IS NU
   AND (i.project_id = p.id OR (i.project_id IS NULL AND (i.organization_id = p.organization_id OR i.organization_id IS NULL)))
   AND c.deleted IS FALSE AND i.deleted IS FALSE AND usi.deleted IS FALSE AND source.deleted IS FALSE
   AND s.deleted IS FALSE AND s.subject_urn = $4
+  -- Only a grant the runtime would still resolve is offered: past either
+  -- registration lifetime limit it needs a reconnect, not an attachment.
+  AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > clock_timestamp())
+  AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > clock_timestamp())
   AND ($5::uuid IS NULL OR s.id < $5::uuid)
   AND ($6::uuid IS NULL OR s.remote_session_client_id = $6::uuid)
 ORDER BY s.id DESC
@@ -12268,9 +12342,13 @@ SELECT
   s.refresh_token_org_encrypted,
   ((s.refresh_token_encrypted IS NOT NULL OR s.refresh_token_org_encrypted IS NOT NULL)
     AND (s.authorization_expires_at IS NULL OR s.authorization_expires_at > now())
-    AND (s.refresh_expires_at IS NULL OR s.refresh_expires_at > now()))::boolean AS can_refresh,
+    AND (s.refresh_expires_at IS NULL OR s.refresh_expires_at > now())
+    AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > now())
+    AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > now()))::boolean AS can_refresh,
   (CASE
     WHEN (s.authorization_expires_at IS NULL OR s.authorization_expires_at > now())
+      AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > now())
+      AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > now())
       AND (
         s.access_expires_at IS NULL
         OR s.access_expires_at > now()
@@ -12478,9 +12556,13 @@ SELECT
   s.refresh_token_org_encrypted,
   ((s.refresh_token_encrypted IS NOT NULL OR s.refresh_token_org_encrypted IS NOT NULL)
     AND (s.authorization_expires_at IS NULL OR s.authorization_expires_at > now())
-    AND (s.refresh_expires_at IS NULL OR s.refresh_expires_at > now()))::boolean AS can_refresh,
+    AND (s.refresh_expires_at IS NULL OR s.refresh_expires_at > now())
+    AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > now())
+    AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > now()))::boolean AS can_refresh,
   (CASE
     WHEN (s.authorization_expires_at IS NULL OR s.authorization_expires_at > now())
+      AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > now())
+      AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > now())
       AND (
         s.access_expires_at IS NULL
         OR s.access_expires_at > now()
@@ -13873,6 +13955,8 @@ WHERE s.id = $4 AND s.remote_session_client_id = $5
   AND (target.project_id = p.id OR (target.project_id IS NULL AND target.organization_id = p.organization_id))
   AND (s.authorization_expires_at IS NULL OR s.authorization_expires_at > now())
   AND (s.access_expires_at IS NULL OR s.access_expires_at > now() OR ((s.refresh_token_encrypted IS NOT NULL OR s.refresh_token_org_encrypted IS NOT NULL) AND (s.refresh_expires_at IS NULL OR s.refresh_expires_at > now())))
+  AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > now())
+  AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > now())
 FOR UPDATE OF s
 `
 
@@ -15558,6 +15642,75 @@ func (q *Queries) RetirePrincipalAttachmentsForDeletedRegistration(ctx context.C
 	return err
 }
 
+const retireRemoteSessionsExpiredUnderClientLimits = `-- name: RetireRemoteSessionsExpiredUnderClientLimits :many
+UPDATE remote_sessions AS s
+SET deleted_at = clock_timestamp(),
+    -- Tombstones keep credentials for upstream revocation but no identity.
+    upstream_subject = NULL,
+    upstream_email = NULL,
+    upstream_display_name = NULL,
+    identity_source = NULL,
+    enrichment = NULL,
+    -- The credential is gone, so nothing it was observed doing survives it.
+    last_validated_at = NULL,
+    validation_status = NULL,
+    validation_reason = NULL
+FROM remote_session_clients AS c
+WHERE c.id = $1
+  AND s.remote_session_client_id = c.id
+  AND s.deleted IS FALSE
+  AND (
+    (c.session_inactivity_timeout_seconds IS NOT NULL AND COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' <= clock_timestamp())
+    OR (c.session_maximum_duration_seconds IS NOT NULL AND COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' <= clock_timestamp())
+  )
+RETURNING s.id, s.subject_urn, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.refresh_token_encrypted, s.refresh_token_org_encrypted
+`
+
+type RetireRemoteSessionsExpiredUnderClientLimitsRow struct {
+	ID                       uuid.UUID
+	SubjectUrn               urn.SessionSubject
+	RemoteSessionClientID    uuid.UUID
+	OrganizationID           pgtype.Text
+	AccessTokenEncrypted     pgtype.Text
+	AccessTokenOrgEncrypted  pgtype.Text
+	RefreshTokenEncrypted    pgtype.Text
+	RefreshTokenOrgEncrypted pgtype.Text
+}
+
+// Tombstones the client's grants that the client's current session limits
+// have already expired, using the same predicates the egress lookups apply.
+// Run it before a limit change: expiry is evaluated against the limits in
+// force, so relaxing or removing a limit would otherwise revive a grant that
+// already ended. Returns the stored credentials for upstream revocation.
+func (q *Queries) RetireRemoteSessionsExpiredUnderClientLimits(ctx context.Context, remoteSessionClientID uuid.UUID) ([]RetireRemoteSessionsExpiredUnderClientLimitsRow, error) {
+	rows, err := q.db.Query(ctx, retireRemoteSessionsExpiredUnderClientLimits, remoteSessionClientID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RetireRemoteSessionsExpiredUnderClientLimitsRow
+	for rows.Next() {
+		var i RetireRemoteSessionsExpiredUnderClientLimitsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.SubjectUrn,
+			&i.RemoteSessionClientID,
+			&i.OrganizationID,
+			&i.AccessTokenEncrypted,
+			&i.AccessTokenOrgEncrypted,
+			&i.RefreshTokenEncrypted,
+			&i.RefreshTokenOrgEncrypted,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const retireSpeakeasyConsentEMACredentials = `-- name: RetireSpeakeasyConsentEMACredentials :exec
 UPDATE remote_session_ema_credentials
 SET access_token_encrypted = NULL, access_token_org_encrypted = NULL, deleted_at = clock_timestamp(), updated_at = clock_timestamp()
@@ -16007,6 +16160,78 @@ func (q *Queries) SetDuplicatedCIMDRemoteSessionClientAuthentication(ctx context
 	return i, err
 }
 
+const setDuplicatedRemoteSessionClientSessionLimits = `-- name: SetDuplicatedRemoteSessionClientSessionLimits :one
+UPDATE remote_session_clients
+SET
+    session_inactivity_timeout_seconds = $1::integer,
+    session_maximum_duration_seconds = $2::integer,
+    updated_at = clock_timestamp()
+WHERE id = $3
+  AND organization_id = $4
+  AND deleted IS FALSE
+RETURNING id, project_id, organization_id, attachment_scope, remote_session_issuer_id, client_id, client_secret_encrypted, client_secret_org_encrypted, client_secret_generation, client_id_issued_at, client_secret_expires_at, token_endpoint_auth_method, json_web_key_set_id, scope, grant_types, session_inactivity_timeout_seconds, session_maximum_duration_seconds, audience, token_endpoint_auth_audience_format, client_id_metadata_uri, legacy_callback_url, callback_base_url, resource_identifier, resource_name, resource_documentation, resource_policy_uri, resource_tos_uri, upstream_rejected_at, identity_provider_connection_id, credential_owner, display_name, forward_client_name, created_at, updated_at, deleted_at, deleted
+`
+
+type SetDuplicatedRemoteSessionClientSessionLimitsParams struct {
+	SessionInactivityTimeoutSeconds pgtype.Int4
+	SessionMaximumDurationSeconds   pgtype.Int4
+	ID                              uuid.UUID
+	OrganizationID                  pgtype.Text
+}
+
+// Gives a duplicated client the session inactivity timeout and maximum
+// duration of the client it copies; both create paths leave them unset.
+// Scoped to the caller's organization like the other organization-surface
+// client writes.
+func (q *Queries) SetDuplicatedRemoteSessionClientSessionLimits(ctx context.Context, arg SetDuplicatedRemoteSessionClientSessionLimitsParams) (RemoteSessionClient, error) {
+	row := q.db.QueryRow(ctx, setDuplicatedRemoteSessionClientSessionLimits,
+		arg.SessionInactivityTimeoutSeconds,
+		arg.SessionMaximumDurationSeconds,
+		arg.ID,
+		arg.OrganizationID,
+	)
+	var i RemoteSessionClient
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.OrganizationID,
+		&i.AttachmentScope,
+		&i.RemoteSessionIssuerID,
+		&i.ClientID,
+		&i.ClientSecretEncrypted,
+		&i.ClientSecretOrgEncrypted,
+		&i.ClientSecretGeneration,
+		&i.ClientIDIssuedAt,
+		&i.ClientSecretExpiresAt,
+		&i.TokenEndpointAuthMethod,
+		&i.JsonWebKeySetID,
+		&i.Scope,
+		&i.GrantTypes,
+		&i.SessionInactivityTimeoutSeconds,
+		&i.SessionMaximumDurationSeconds,
+		&i.Audience,
+		&i.TokenEndpointAuthAudienceFormat,
+		&i.ClientIDMetadataUri,
+		&i.LegacyCallbackUrl,
+		&i.CallbackBaseUrl,
+		&i.ResourceIdentifier,
+		&i.ResourceName,
+		&i.ResourceDocumentation,
+		&i.ResourcePolicyUri,
+		&i.ResourceTosUri,
+		&i.UpstreamRejectedAt,
+		&i.IdentityProviderConnectionID,
+		&i.CredentialOwner,
+		&i.DisplayName,
+		&i.ForwardClientName,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.Deleted,
+	)
+	return i, err
+}
+
 const setEMABinding = `-- name: SetEMABinding :one
 UPDATE remote_session_ema_bindings b SET remote_session_client_id = CASE WHEN $1::text = 'unlinked' THEN NULL ELSE $2::uuid END,
  generation = $3, state = $1, grant_source = $4, requested_scopes = $5,
@@ -16150,6 +16375,24 @@ SET LOCAL lock_timeout = '5s'
 // Bounds how long a replace waits on another in the same organization.
 func (q *Queries) SetEMAProvidersLockTimeout(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, setEMAProvidersLockTimeout)
+	return err
+}
+
+const setGlobalRemoteSessionClientLifetimeFixture = `-- name: SetGlobalRemoteSessionClientLifetimeFixture :exec
+UPDATE remote_session_clients
+SET session_inactivity_timeout_seconds = $1,
+    session_maximum_duration_seconds = $2
+WHERE id = $3 AND project_id IS NULL AND organization_id IS NULL
+`
+
+type SetGlobalRemoteSessionClientLifetimeFixtureParams struct {
+	SessionInactivityTimeoutSeconds pgtype.Int4
+	SessionMaximumDurationSeconds   pgtype.Int4
+	ID                              uuid.UUID
+}
+
+func (q *Queries) SetGlobalRemoteSessionClientLifetimeFixture(ctx context.Context, arg SetGlobalRemoteSessionClientLifetimeFixtureParams) error {
+	_, err := q.db.Exec(ctx, setGlobalRemoteSessionClientLifetimeFixture, arg.SessionInactivityTimeoutSeconds, arg.SessionMaximumDurationSeconds, arg.ID)
 	return err
 }
 
@@ -16450,6 +16693,30 @@ func (q *Queries) SetRemoteSessionClientJsonWebKeySet(ctx context.Context, arg S
 	return i, err
 }
 
+const setRemoteSessionClientLifetimeFixture = `-- name: SetRemoteSessionClientLifetimeFixture :exec
+UPDATE remote_session_clients
+SET session_inactivity_timeout_seconds = $1,
+    session_maximum_duration_seconds = $2
+WHERE id = $3 AND project_id = $4
+`
+
+type SetRemoteSessionClientLifetimeFixtureParams struct {
+	SessionInactivityTimeoutSeconds pgtype.Int4
+	SessionMaximumDurationSeconds   pgtype.Int4
+	ID                              uuid.UUID
+	ProjectID                       uuid.NullUUID
+}
+
+func (q *Queries) SetRemoteSessionClientLifetimeFixture(ctx context.Context, arg SetRemoteSessionClientLifetimeFixtureParams) error {
+	_, err := q.db.Exec(ctx, setRemoteSessionClientLifetimeFixture,
+		arg.SessionInactivityTimeoutSeconds,
+		arg.SessionMaximumDurationSeconds,
+		arg.ID,
+		arg.ProjectID,
+	)
+	return err
+}
+
 const setRemoteSessionIssuerMetadataTracking = `-- name: SetRemoteSessionIssuerMetadataTracking :exec
 UPDATE remote_session_issuers
 SET
@@ -16529,6 +16796,33 @@ func (q *Queries) SetRemoteSessionIssuerURLFixture(ctx context.Context, arg SetR
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setRemoteSessionLifetimeFixture = `-- name: SetRemoteSessionLifetimeFixture :exec
+UPDATE remote_sessions AS s
+SET authorized_at = $1,
+    last_used_at = $2
+FROM remote_session_clients AS c
+WHERE s.id = $3
+  AND c.id = s.remote_session_client_id
+  AND c.project_id = $4
+`
+
+type SetRemoteSessionLifetimeFixtureParams struct {
+	AuthorizedAt pgtype.Timestamptz
+	LastUsedAt   pgtype.Timestamptz
+	ID           uuid.UUID
+	ProjectID    uuid.NullUUID
+}
+
+func (q *Queries) SetRemoteSessionLifetimeFixture(ctx context.Context, arg SetRemoteSessionLifetimeFixtureParams) error {
+	_, err := q.db.Exec(ctx, setRemoteSessionLifetimeFixture,
+		arg.AuthorizedAt,
+		arg.LastUsedAt,
+		arg.ID,
+		arg.ProjectID,
+	)
+	return err
 }
 
 const setRemoteSessionRefreshExpiresAtIfUnknown = `-- name: SetRemoteSessionRefreshExpiresAtIfUnknown :execrows
@@ -17195,37 +17489,42 @@ func (q *Queries) TouchEMACredentialLastUsed(ctx context.Context, arg TouchEMACr
 }
 
 const touchRemoteSessionLastUsed = `-- name: TouchRemoteSessionLastUsed :exec
-UPDATE remote_sessions
+UPDATE remote_sessions AS s
 SET last_used_at = $1::timestamptz
-WHERE id = $2
-  AND subject_urn = $3
-  AND remote_session_client_id = $4
-  AND deleted IS FALSE
-  AND (last_used_at IS NULL OR last_used_at <= $5::timestamptz)
+FROM remote_session_clients AS c
+WHERE c.id = s.remote_session_client_id
+  AND s.id = $2
+  AND s.remote_session_client_id = $3
+  AND s.grant_generation = $4
+  AND s.deleted IS FALSE
+  AND (c.session_inactivity_timeout_seconds IS NULL OR COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' > $1::timestamptz)
+  AND (c.session_maximum_duration_seconds IS NULL OR COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' > $1::timestamptz)
+  AND (s.last_used_at IS NULL OR s.last_used_at <= $5::timestamptz)
 `
 
 type TouchRemoteSessionLastUsedParams struct {
 	NowTs                 pgtype.Timestamptz
 	ID                    uuid.UUID
-	SubjectUrn            urn.SessionSubject
 	RemoteSessionClientID uuid.UUID
+	GrantGeneration       int64
 	UsedCutoff            pgtype.Timestamptz
 }
 
-// Records that this upstream token was handed to a proxied call. Distinct from
-// last_refresh_attempt_at, which records keepalive work rather than traffic.
-// Coalesced by the cutoff for the same reason as the user_sessions stamp: this
-// runs whenever a brokered call resolves a token, so most executions must match
-// no rows.
-// Scoped by the exact row and (subject_urn, remote_session_client_id), rather than a
-// project_id, which this table does not carry; that pair is the table's
-// uniqueness key and the client is itself tenant-owned.
+// Records that this grant's upstream token was attached to an outbound
+// request. Distinct from last_refresh_attempt_at, which records keepalive work
+// rather than traffic. Coalesced by the cutoff for the same reason as the
+// user_sessions stamp: most executions must match no rows.
+// Only the exact grant the token came from, while it is still inside its
+// registration's inactivity and maximum-duration windows, is stamped, so a
+// send after either deadline, or after a reconnect replaced the grant, cannot
+// reopen it. Scoped by the exact row and its tenant-owned client; this table
+// carries no project_id.
 func (q *Queries) TouchRemoteSessionLastUsed(ctx context.Context, arg TouchRemoteSessionLastUsedParams) error {
 	_, err := q.db.Exec(ctx, touchRemoteSessionLastUsed,
 		arg.NowTs,
 		arg.ID,
-		arg.SubjectUrn,
 		arg.RemoteSessionClientID,
+		arg.GrantGeneration,
 		arg.UsedCutoff,
 	)
 	return err
@@ -17609,11 +17908,22 @@ SET
     END,
     legacy_callback_url = COALESCE($7, c.legacy_callback_url),
     forward_client_name = COALESCE($8, c.forward_client_name),
+    -- NULL leaves a limit unchanged and 0 removes it.
+    session_inactivity_timeout_seconds = CASE
+        WHEN $9::integer IS NULL THEN c.session_inactivity_timeout_seconds
+        WHEN $9::integer = 0 THEN NULL
+        ELSE $9::integer
+    END,
+    session_maximum_duration_seconds = CASE
+        WHEN $10::integer IS NULL THEN c.session_maximum_duration_seconds
+        WHEN $10::integer = 0 THEN NULL
+        ELSE $10::integer
+    END,
     updated_at = clock_timestamp()
 FROM remote_session_issuers AS i
-WHERE c.id = $9
+WHERE c.id = $11
   AND c.remote_session_issuer_id = i.id
-  AND (i.organization_id = $10 OR c.organization_id = $10)
+  AND (i.organization_id = $12 OR c.organization_id = $12)
   AND c.deleted IS FALSE
   AND i.deleted IS FALSE
 RETURNING c.id, c.project_id, c.organization_id, c.attachment_scope, c.remote_session_issuer_id, c.client_id, c.client_secret_encrypted, c.client_secret_org_encrypted, c.client_secret_generation, c.client_id_issued_at, c.client_secret_expires_at, c.token_endpoint_auth_method, c.json_web_key_set_id, c.scope, c.grant_types, c.session_inactivity_timeout_seconds, c.session_maximum_duration_seconds, c.audience, c.token_endpoint_auth_audience_format, c.client_id_metadata_uri, c.legacy_callback_url, c.callback_base_url, c.resource_identifier, c.resource_name, c.resource_documentation, c.resource_policy_uri, c.resource_tos_uri, c.upstream_rejected_at, c.identity_provider_connection_id, c.credential_owner, c.display_name, c.forward_client_name, c.created_at, c.updated_at, c.deleted_at, c.deleted
@@ -17628,6 +17938,8 @@ type UpdateOrganizationRemoteSessionClientParams struct {
 	Audience                        pgtype.Text
 	LegacyCallbackUrl               pgtype.Bool
 	ForwardClientName               pgtype.Bool
+	SessionInactivityTimeoutSeconds pgtype.Int4
+	SessionMaximumDurationSeconds   pgtype.Int4
 	ID                              uuid.UUID
 	OrganizationID                  pgtype.Text
 }
@@ -17648,6 +17960,8 @@ func (q *Queries) UpdateOrganizationRemoteSessionClient(ctx context.Context, arg
 		arg.Audience,
 		arg.LegacyCallbackUrl,
 		arg.ForwardClientName,
+		arg.SessionInactivityTimeoutSeconds,
+		arg.SessionMaximumDurationSeconds,
 		arg.ID,
 		arg.OrganizationID,
 	)
@@ -18088,8 +18402,19 @@ SET
     END,
     legacy_callback_url = COALESCE($7, legacy_callback_url),
     forward_client_name = COALESCE($8, forward_client_name),
+    -- NULL leaves a limit unchanged and 0 removes it.
+    session_inactivity_timeout_seconds = CASE
+        WHEN $9::integer IS NULL THEN session_inactivity_timeout_seconds
+        WHEN $9::integer = 0 THEN NULL
+        ELSE $9::integer
+    END,
+    session_maximum_duration_seconds = CASE
+        WHEN $10::integer IS NULL THEN session_maximum_duration_seconds
+        WHEN $10::integer = 0 THEN NULL
+        ELSE $10::integer
+    END,
     updated_at = clock_timestamp()
-WHERE id = $9 AND project_id = $10 AND deleted IS FALSE
+WHERE id = $11 AND project_id = $12 AND deleted IS FALSE
 RETURNING id, project_id, organization_id, attachment_scope, remote_session_issuer_id, client_id, client_secret_encrypted, client_secret_org_encrypted, client_secret_generation, client_id_issued_at, client_secret_expires_at, token_endpoint_auth_method, json_web_key_set_id, scope, grant_types, session_inactivity_timeout_seconds, session_maximum_duration_seconds, audience, token_endpoint_auth_audience_format, client_id_metadata_uri, legacy_callback_url, callback_base_url, resource_identifier, resource_name, resource_documentation, resource_policy_uri, resource_tos_uri, upstream_rejected_at, identity_provider_connection_id, credential_owner, display_name, forward_client_name, created_at, updated_at, deleted_at, deleted
 `
 
@@ -18102,6 +18427,8 @@ type UpdateRemoteSessionClientParams struct {
 	Audience                        pgtype.Text
 	LegacyCallbackUrl               pgtype.Bool
 	ForwardClientName               pgtype.Bool
+	SessionInactivityTimeoutSeconds pgtype.Int4
+	SessionMaximumDurationSeconds   pgtype.Int4
 	ID                              uuid.UUID
 	ProjectID                       uuid.NullUUID
 }
@@ -18122,6 +18449,8 @@ func (q *Queries) UpdateRemoteSessionClient(ctx context.Context, arg UpdateRemot
 		arg.Audience,
 		arg.LegacyCallbackUrl,
 		arg.ForwardClientName,
+		arg.SessionInactivityTimeoutSeconds,
+		arg.SessionMaximumDurationSeconds,
 		arg.ID,
 		arg.ProjectID,
 	)
@@ -19260,6 +19589,7 @@ INSERT INTO remote_sessions (
     user_session_issuer_id,
     remote_session_client_id,
     organization_id,
+    authorized_at,
     access_token_encrypted,
     access_expires_at,
     refresh_token_encrypted,
@@ -19285,6 +19615,7 @@ VALUES (
         JOIN organization_metadata AS org ON org.id = COALESCE(project.organization_id, client.organization_id)
         WHERE client.id = $3
     ),
+    clock_timestamp(),
     $4::text,
     $5,
     $6,
@@ -19305,6 +19636,8 @@ DO UPDATE SET
     -- Same client, so the same organization; this fills rows written before
     -- the column existed.
     organization_id = EXCLUDED.organization_id,
+    authorized_at = EXCLUDED.authorized_at,
+    last_used_at = NULL,
     access_token_encrypted = EXCLUDED.access_token_encrypted,
     access_expires_at = EXCLUDED.access_expires_at,
     refresh_token_encrypted = EXCLUDED.refresh_token_encrypted,
@@ -19421,6 +19754,7 @@ INSERT INTO remote_sessions (
     user_session_issuer_id,
     remote_session_client_id,
     organization_id,
+    authorized_at,
     access_expires_at,
     authorization_expires_at,
     refresh_expires_at,
@@ -19444,6 +19778,7 @@ VALUES (
         JOIN organization_metadata AS org ON org.id = COALESCE(project.organization_id, client.organization_id)
         WHERE client.id = $3
     ),
+    clock_timestamp(),
     $4,
     $5,
     $6,
@@ -19463,6 +19798,8 @@ DO UPDATE SET
     -- Same client, so the same organization; this fills rows written before
     -- the column existed.
     organization_id = EXCLUDED.organization_id,
+    authorized_at = EXCLUDED.authorized_at,
+    last_used_at = NULL,
     access_expires_at = EXCLUDED.access_expires_at,
     authorization_expires_at = EXCLUDED.authorization_expires_at,
     refresh_expires_at = EXCLUDED.refresh_expires_at,

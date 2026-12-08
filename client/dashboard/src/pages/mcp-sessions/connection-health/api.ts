@@ -1,6 +1,7 @@
 import { useProject, useSession } from "@/contexts/Auth";
 import { nextScheduleBoundaryDelay } from "@/components/killswitch/killswitch-view-model";
 import { useKillswitchAccess } from "@/hooks/useKillswitchAccess";
+import { useRBACScopeOverride } from "@/hooks/useRBACScopeOverride";
 import { isExpectedAPIError } from "@/lib/errors";
 import { GramError } from "@gram/client/models/errors/gramerror.js";
 import { useGramContext } from "@gram/client/react-query/_context.js";
@@ -10,6 +11,7 @@ import {
   useInfiniteQuery,
   useQuery,
   type InfiniteData,
+  type QueryClient,
   type UseInfiniteQueryResult,
   type UseQueryResult,
 } from "@tanstack/react-query";
@@ -25,6 +27,7 @@ import type {
   GetAttemptResponse,
   GetSuspectedProblemResponse,
   ListAttemptsResponse,
+  ListProjectSuspectedProblemsResponse,
   ListSuspectedProblemsResponse,
   SessionActivityResponse,
   ProblemPart,
@@ -296,6 +299,22 @@ export function useAttemptHere(
 export const problemRetry = (failures: number, error: Error): boolean =>
   retry(failures, error) && !isUnavailable(error);
 
+const PROBLEM_METHODS = new Set([
+  "listSuspectedProblems",
+  "listProjectSuspectedProblems",
+  "getSuspectedProblem",
+]);
+
+/** Drops cached problems, which a logging reset makes wrong despite their stale time. */
+export function resetSuspectedProblems(
+  queryClient: QueryClient,
+): Promise<void> {
+  return queryClient.resetQueries({
+    predicate: ({ queryKey }) =>
+      queryKey[0] === ROOT && PROBLEM_METHODS.has(String(queryKey[2])),
+  });
+}
+
 const PROBLEM_QUERY = {
   staleTime: 60_000,
   refetchOnWindowFocus: false,
@@ -321,6 +340,30 @@ export function useSuspectedProblems(
         part,
       }),
     ...PROBLEM_QUERY,
+  });
+}
+
+export function useProjectSuspectedProblems(options: {
+  limit: number;
+  enabled: boolean;
+}): UseQueryResult<ListProjectSuspectedProblemsResponse> {
+  const { client, gramProject, projectId } = useClient();
+  // Rows link by the caller's access, so a role preview change must not reuse them.
+  const scopeOverride = useRBACScopeOverride();
+  return useQuery({
+    queryKey: [
+      ROOT,
+      projectId,
+      "listProjectSuspectedProblems",
+      options.limit,
+      scopeOverride,
+    ],
+    queryFn: () =>
+      sdk.listProjectSuspectedProblems(client, gramProject, options.limit),
+    enabled: options.enabled,
+    ...PROBLEM_QUERY,
+    // The overview stays open; a stale list must not look current on return.
+    refetchOnWindowFocus: true,
   });
 }
 

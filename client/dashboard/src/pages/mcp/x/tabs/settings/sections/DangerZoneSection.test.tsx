@@ -4,10 +4,14 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DangerZoneSection } from "./DangerZoneSection";
+import type { SourceBackedDeleteTarget } from "./sourceDelete";
 
+const rbac = vi.hoisted(() => ({ managesEveryServer: true }));
 vi.mock("@/hooks/useRBAC", () => ({
   useRBAC: () => ({
     hasScope: () => true,
+    can: (check: { collection: boolean }) =>
+      !check.collection || rbac.managesEveryServer,
     hasAnyScope: () => true,
     hasAllScopes: () => true,
     isLoading: false,
@@ -91,11 +95,18 @@ const base = {
   updatedAt: new Date(0),
 };
 
-function renderSection(mcpServer: McpServer): void {
+function renderSection(
+  mcpServer: McpServer,
+  deleteTarget?: SourceBackedDeleteTarget,
+): void {
   render(
     <MemoryRouter>
       <QueryClientProvider client={new QueryClient()}>
-        <DangerZoneSection mcpServer={mcpServer} endpoints={[]} />
+        <DangerZoneSection
+          mcpServer={mcpServer}
+          endpoints={[]}
+          deleteTarget={deleteTarget}
+        />
       </QueryClientProvider>
     </MemoryRouter>,
   );
@@ -105,6 +116,7 @@ afterEach(() => {
   cleanup();
   deleteServer.mockReset();
   usagePreview.failed = false;
+  rbac.managesEveryServer = true;
 });
 
 describe("DangerZoneSection delete", () => {
@@ -174,6 +186,27 @@ describe("DangerZoneSection usage confirmation", () => {
 
     typeServerName();
     fireEvent.click(confirm);
+    expect(deleteServer).toHaveBeenCalledWith({ request: { id: "server-1" } });
+  });
+});
+
+describe("DangerZoneSection for someone who manages only this server", () => {
+  it("deletes the server alone and leaves its source", () => {
+    rbac.managesEveryServer = false;
+    renderSection(
+      { ...base, id: "server-1", tunneledMcpServerId: "tunnel-1" } as McpServer,
+      {
+        kind: "tunneled",
+        source: { id: "tunnel-1" },
+      } as unknown as SourceBackedDeleteTarget,
+    );
+
+    expect(screen.getByText(/The source behind it stays/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Delete MCP server/ }));
+    fireEvent.change(screen.getByLabelText("Type the server name to confirm"), {
+      target: { value: "Example server" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Delete MCP server" }));
     expect(deleteServer).toHaveBeenCalledWith({ request: { id: "server-1" } });
   });
 });

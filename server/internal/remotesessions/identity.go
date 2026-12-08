@@ -15,6 +15,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"go.opentelemetry.io/otel/metric"
 
@@ -46,6 +47,11 @@ var errIDTokenVerificationDisabled = errors.New("id token verification is disabl
 
 // ErrJWTKeySetUnavailable marks a key-set failure that says nothing about the token: source, cache, fetch, or budget.
 var ErrJWTKeySetUnavailable = errors.New("issuer key set unavailable")
+
+// ErrIssuerKeySetMisconfigured marks a key set lookup Speakeasy refused on its
+// own consistency checks. It is a jwks.ErrKeyResolverFault: Speakeasy's fault,
+// saying nothing about the provider or the token.
+var ErrIssuerKeySetMisconfigured = fmt.Errorf("issuer key set lookup is misconfigured: %w", jwks.ErrKeyResolverFault)
 
 // errUnknownSigningKey marks an ID token whose named kid the key set lacks; a kid-less token against several keys is not this.
 var errUnknownSigningKey = errors.New("id token names a kid the key set lacks")
@@ -167,8 +173,11 @@ type IDTokenExpectation struct {
 	clientID string
 	jwksURI  string
 
-	// fetchScope is the issuer row id, so tenants sharing an issuer URL cannot spend each other's budget.
-	fetchScope string
+	// issuerID is the issuer row the key set belongs to; its cache entry and budgets are scoped to it.
+	issuerID uuid.UUID
+
+	// tunneledMcpServerID is the issuer's persisted tunnel binding; it names the key set's route.
+	tunneledMcpServerID uuid.NullUUID
 
 	// transport reads the key set over the issuer's tunnel binding; nil is direct egress.
 	transport httpDoer
@@ -212,7 +221,7 @@ func (v *jwksIDTokenVerifier) Verify(ctx context.Context, rawIDToken string, exp
 	}
 	var claims jwt.Claims
 	var all map[string]json.RawMessage
-	if _, err := verifyIssuerSignedJWTWithKeyPolicy(ctx, v.keys, expect.jwksURI, conv.Default(expect.fetchScope, expect.issuer), expect.transport, rawIDToken, algorithms, validateJWTVerificationKeyStrength, &claims, &all); err != nil {
+	if _, err := verifyIssuerSignedJWTWithKeyPolicy(ctx, v.keys, issuerKeySet{jwksURI: expect.jwksURI, issuerID: expect.issuerID, tunneledMcpServerID: expect.tunneledMcpServerID, transport: expect.transport}, rawIDToken, algorithms, validateJWTVerificationKeyStrength, &claims, &all); err != nil {
 		return UpstreamIdentity{}, err
 	}
 	if claims.Expiry == nil {
@@ -258,24 +267,79 @@ func (v *jwksIDTokenVerifier) Verify(ctx context.Context, rawIDToken string, exp
 	return identity, nil
 }
 
-// verifyIssuerSignedJWT checks one signature on raw against the issuer's
-// published key set, charging key fetches to fetchScope, and decodes the
-// claims into dest. The header comes back for checks the caller owns.
-func verifyIssuerSignedJWT(ctx context.Context, keys *jwks.KeyResolver, jwksURI, fetchScope string, transport httpDoer, raw string, algorithms []jose.SignatureAlgorithm, dest ...any) (jose.Header, error) {
-	return verifyIssuerSignedJWTWithKeyPolicy(ctx, keys, jwksURI, fetchScope, transport, raw, algorithms, nil, dest...)
+// issuerKeySet is where one issuer row's signing keys are read from.
+type issuerKeySet struct {
+	jwksURI string
+
+	// issuerID is the issuer row the key set belongs to.
+	issuerID uuid.UUID
+
+	// tunneledMcpServerID is the issuer's persisted tunnel binding; it names the route.
+	tunneledMcpServerID uuid.NullUUID
+
+	// transport reads the key set; nil is direct egress.
+	transport httpDoer
 }
 
-// verifyIssuerSignedJWTWithKeyPolicy is verifyIssuerSignedJWT with a per-interface check on the resolved key.
-func verifyIssuerSignedJWTWithKeyPolicy(ctx context.Context, keys *jwks.KeyResolver, jwksURI, fetchScope string, transport httpDoer, raw string, algorithms []jose.SignatureAlgorithm, keyPolicy func(*jose.JSONWebKey) error, dest ...any) (jose.Header, error) {
-	var none jose.Header
-	source, err := jwks.NewRemoteSource(jwksURI)
+// route names the network route the key set is read over, taken from the
+// persisted binding. A transport that does not provably reach that binding's
+// tunnel, or a tunnel transport without a binding, is refused.
+func (k issuerKeySet) route() (string, error) {
+	router, routed := k.transport.(keySetRouter)
+	switch {
+	case k.tunneledMcpServerID.Valid:
+		want := "tunnel:" + k.tunneledMcpServerID.UUID.String()
+		if !routed || router.keySetRoute() != want {
+			return "", fmt.Errorf("%w: key set transport does not reach the issuer's tunnel", ErrIssuerKeySetMisconfigured)
+		}
+		return want, nil
+	case routed:
+		return "", fmt.Errorf("%w: issuer has no tunnel binding but its key set transport is a tunnel", ErrIssuerKeySetMisconfigured)
+	default:
+		return "direct", nil
+	}
+}
+
+// verifyIssuerSignedJWT checks one signature on raw against the issuer's key
+// set and decodes the claims into dest. The header comes back for checks the
+// caller owns.
+func verifyIssuerSignedJWT(ctx context.Context, keys *jwks.KeyResolver, keySet issuerKeySet, raw string, algorithms []jose.SignatureAlgorithm, dest ...any) (jose.Header, error) {
+	return verifyIssuerSignedJWTWithKeyPolicy(ctx, keys, keySet, raw, algorithms, nil, dest...)
+}
+
+// issuerKeySetSource scopes an issuer's key set to its row and to the route it
+// is read over, so two issuers, or two routes to one URL, never share a stored
+// key set, a fetch flight, or a refresh budget.
+func issuerKeySetSource(keySet issuerKeySet) (jwks.Source, error) {
+	if keySet.issuerID == uuid.Nil {
+		return jwks.Source{}, fmt.Errorf("%w: key set has no issuer", ErrIssuerKeySetMisconfigured)
+	}
+	route, err := keySet.route()
 	if err != nil {
-		return none, fmt.Errorf("issuer jwks_uri: %w: %w", ErrJWTKeySetUnavailable, err)
+		return jwks.Source{}, err
+	}
+	source, err := jwks.NewRemoteSource(keySet.jwksURI)
+	if err != nil {
+		return jwks.Source{}, fmt.Errorf("issuer key set source: %w", err)
 	}
 	// A tunnel-bound issuer publishes its key set inside the customer network,
 	// so the key that verifies its tokens is only readable over the tunnel.
-	if transport != nil {
-		source = source.WithTransport(transport)
+	if keySet.transport != nil {
+		source = source.WithTransport(keySet.transport)
+	}
+	scope := "remote_session_issuer:" + keySet.issuerID.String() + "|" + route
+	return source.WithFetchScope(keySet.issuerID.String()).WithRefreshNamespace(scope).WithCacheKey(scope + "|" + keySet.jwksURI), nil
+}
+
+// verifyIssuerSignedJWTWithKeyPolicy is verifyIssuerSignedJWT with a per-interface check on the resolved key.
+func verifyIssuerSignedJWTWithKeyPolicy(ctx context.Context, keys *jwks.KeyResolver, keySet issuerKeySet, raw string, algorithms []jose.SignatureAlgorithm, keyPolicy func(*jose.JSONWebKey) error, dest ...any) (jose.Header, error) {
+	var none jose.Header
+	source, err := issuerKeySetSource(keySet)
+	if errors.Is(err, ErrIssuerKeySetMisconfigured) {
+		return none, fmt.Errorf("issuer key set: %w", err)
+	}
+	if err != nil {
+		return none, fmt.Errorf("issuer jwks_uri: %w: %w", ErrJWTKeySetUnavailable, err)
 	}
 	token, err := jwt.ParseSigned(raw, algorithms)
 	if err != nil {
@@ -285,13 +349,16 @@ func verifyIssuerSignedJWTWithKeyPolicy(ctx context.Context, keys *jwks.KeyResol
 		return none, errors.New("jwt must carry exactly one signature")
 	}
 	header := token.Headers[0]
-	key, err := keys.VerificationKeyForAlgorithm(ctx, source.WithFetchScope(fetchScope), header.KeyID, jose.SignatureAlgorithm(header.Algorithm))
+	key, err := keys.VerificationKeyForAlgorithm(ctx, source, header.KeyID, jose.SignatureAlgorithm(header.Algorithm))
 	if err != nil {
 		if errors.Is(err, jwks.ErrKeyNotFound) || errors.Is(err, jwks.ErrKeyAlgorithmMismatch) {
 			if header.KeyID != "" && errors.Is(err, jwks.ErrKeyNotFound) {
 				err = &unknownSigningKeyError{err: err}
 			}
 			return none, fmt.Errorf("resolve jwt signing key: %w", err)
+		}
+		if errors.Is(err, jwks.ErrTransportSourceUnscoped) {
+			return none, fmt.Errorf("resolve jwt signing key: %w: %w", ErrIssuerKeySetMisconfigured, err)
 		}
 		return none, fmt.Errorf("resolve jwt signing key: %w: %w", ErrJWTKeySetUnavailable, err)
 	}

@@ -102,6 +102,9 @@ vi.mock("@gram/client/react-query/mcpServers.js", () => ({
 vi.mock("@gram/client/react-query/latestDeployment.js", () => ({
   useLatestDeployment: vi.fn(() => ({ data: undefined })),
 }));
+vi.mock("@gram/client/react-query/grants.js", () => ({
+  invalidateAllGrants: vi.fn(() => Promise.resolve()),
+}));
 vi.mock("@gram/client/react-query/mcpEndpoints.js", () => ({
   invalidateAllMcpEndpoints: vi.fn(() => Promise.resolve()),
 }));

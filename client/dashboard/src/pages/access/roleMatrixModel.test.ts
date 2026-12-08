@@ -16,6 +16,7 @@ import {
   type McpRow,
   mcpAllows,
   mcpBlocks,
+  mcpCreateAllows,
   mcpLevelIncludes,
   mcpToolLimit,
   otherMcpRules,
@@ -23,6 +24,7 @@ import {
   platformBlock,
   removeOtherMcpRule,
   setMcpAllow,
+  setMcpCreate,
   setMcpRowBlocked,
   setMcpToolLimit,
   setPlatformAllow,
@@ -378,6 +380,43 @@ describe("MCP cells", () => {
     ]);
     // Until the servers are known nothing can be called missing.
     expect(roleDenies(grants, null, [])).toEqual([]);
+  });
+});
+
+describe("creating servers", () => {
+  it("stores Create on a project row as every server in that project", () => {
+    const grants = setMcpCreate({}, project, true);
+    expect(save(grants)).toEqual([
+      expect.objectContaining({
+        scope: "mcp:create",
+        selectors: [mcp("*", { projectId: "p1" })],
+      }),
+    ]);
+    expect(mcpCreateAllows(grants, project)).toBe(true);
+    expect(mcpCreateAllows(grants, all)).toBe(false);
+  });
+
+  it("has no Create cell on a server row", () => {
+    expect(setMcpCreate({}, github, true)).toEqual({});
+    expect(mcpCreateAllows(load([{ scope: "mcp:create" }]), github)).toBe(
+      false,
+    );
+  });
+
+  it("takes Create back without touching the levels", () => {
+    const before = load([
+      { scope: "mcp:write", selectors: [mcp("gh")] },
+      { scope: "mcp:create", selectors: [mcp("*", { projectId: "p1" })] },
+    ]);
+    const after = setMcpCreate(before, project, false);
+    expect(mcpCreateAllows(after, project)).toBe(false);
+    expect(mcpAllows(after, github, "manage")).toBe(true);
+  });
+
+  it("clears Create with the rest of the table", () => {
+    const grants = load([{ scope: "mcp:create" }]);
+    expect(mcpCreateAllows(grants, all)).toBe(true);
+    expect(mcpCreateAllows(clearMcp(grants), all)).toBe(false);
   });
 });
 

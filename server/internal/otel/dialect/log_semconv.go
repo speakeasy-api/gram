@@ -139,7 +139,7 @@ func (SemconvLog) Surface(*otelv1.InboundLogRecord) (string, string, error) {
 	return "", "", nil
 }
 
-func (SemconvLog) Identity(*otelv1.InboundLogRecord) (string, aivendors.Identity, error) {
+func (SemconvLog) Identity(*aivendors.Snapshot, *otelv1.InboundLogRecord) (string, aivendors.Identity, error) {
 	return "", aivendors.Identity{ProductID: "", Client: aivendors.ClientUnknown}, nil
 }
 

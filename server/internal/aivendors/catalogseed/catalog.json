@@ -489,7 +489,34 @@
       },
       "VersionPlistKey": "",
       "ClientInfoNames": ["Cursor", "cursor", "cursor-vscode"],
-      "Documents": null
+      "Documents": [
+        {
+          "URL": "https://cursor.com/oauth/mcp-client.json",
+          "DisplayName": "Cursor",
+          "Enabled": true
+        }
+      ]
+    },
+    {
+      "ID": "grok",
+      "VendorKey": "xai",
+      "DisplayName": "Grok",
+      "Category": "",
+      "Signatures": {
+        "BundleIDs": null,
+        "Binaries": null,
+        "ConfigDirs": null,
+        "ProcessNames": null
+      },
+      "VersionPlistKey": "",
+      "ClientInfoNames": null,
+      "Documents": [
+        {
+          "URL": "https://grok.com/oauth/mcp-client.json",
+          "DisplayName": "Grok",
+          "Enabled": true
+        }
+      ]
     },
     {
       "ID": "gemini-cli",

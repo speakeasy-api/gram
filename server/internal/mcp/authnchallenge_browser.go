@@ -404,7 +404,7 @@ func (s *Service) validateRemoteLoginBrowser(r *http.Request) (retErr error) {
 			return err
 		}
 		if _, err := s.consentSubjectMembers(r.Context(), endpoint, parent); err != nil {
-			return err
+			return accessRefusal(err, err)
 		}
 	}
 	return nil

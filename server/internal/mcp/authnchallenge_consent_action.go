@@ -24,6 +24,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/hiddenmcpservers"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpmetrics"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcproute"
+	"github.com/speakeasy-api/gram/server/internal/mcpaccess"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/networkingress"
 	"github.com/speakeasy-api/gram/server/internal/oauthui"
@@ -98,7 +99,7 @@ func (s *Service) ServeConsentAction(w http.ResponseWriter, r *http.Request, end
 		return consentChallengeCacheError(ctx, logger, err)
 	}
 	if challengeState.FirstParty {
-		defer func() { retErr = s.firstPartyBrowserError(retErr) }()
+		defer func() { retErr = s.firstPartyBrowserError(retErr, challengeState.connectionPopup()) }()
 	}
 	if err := validateChallengeBrowser(r, challengeState, false); err != nil {
 		return s.consentBrowserError(r, endpoint, challengeState, err)
@@ -279,6 +280,11 @@ func (s *Service) ServeConsentAction(w http.ResponseWriter, r *http.Request, end
 				logger.WarnContext(ctx, "manual refresh found an unreadable stored sign-in", attr.SlogError(refreshErr))
 				http.Redirect(w, r, backURL+"&refresh_reconnect="+url.QueryEscape(client.ID.String()), http.StatusSeeOther)
 				return nil
+			case remotesessions.RefreshFoundDeadGrant(refreshErr):
+				logger.WarnContext(ctx, "manual refresh found a dead sign-in", attr.SlogError(refreshErr))
+				// Saved consent's short page has no cards to show the notice on.
+				http.Redirect(w, r, backURL+"&consent=required&refresh_reconnect="+url.QueryEscape(client.ID.String()), http.StatusSeeOther)
+				return nil
 			case errors.Is(refreshErr, remotesessions.ErrRemoteSessionNotRefreshable):
 				return oops.E(oops.CodeBadRequest, refreshErr, "Reconnect this service before refreshing it.").LogWarn(ctx, logger)
 			default:
@@ -317,6 +323,12 @@ func (s *Service) ServeConsentAction(w http.ResponseWriter, r *http.Request, end
 			http.Redirect(w, r, backURL+"&validate_unfinished="+url.QueryEscape(client.ID.String()), http.StatusSeeOther)
 			return nil
 		case err != nil:
+			switch {
+			case errors.Is(err, errAuthClientNoAccess):
+				logger.WarnContext(ctx, "verify refused: no access to this connection", attr.SlogError(err))
+			case mcpaccess.IsServerPermissionDenied(err):
+				logger.WarnContext(ctx, "verify refused: no access to this server", attr.SlogError(err))
+			}
 			return checkFailureBrowserError(ctx, err)
 		}
 		http.Redirect(w, r, backURL, http.StatusSeeOther)
@@ -423,7 +435,7 @@ func (s *Service) buildRemoteConnectURL(
 	if rerr != nil {
 		if errors.Is(rerr, remotesessions.ErrTypedAuthorizationDenied) {
 			t.Refuse(ctx, remotesessions.TypedAuthorizationHappened(rerr))
-			return "", false, oops.E(oops.CodeForbidden, rerr, "connection is not authorized for this server").LogWarn(ctx, logger)
+			return "", false, fmt.Errorf("start remote login: %w", oops.WithBrowserReason(oops.E(oops.CodeForbidden, rerr, "connection is not authorized for this server").LogWarn(ctx, logger), remotesessions.TypedAuthorizationReason(rerr)))
 		}
 		if errors.Is(rerr, remotesessions.ErrTypedAuthorizationChanged) {
 			t.Refuse(ctx, remotesessions.TypedAuthorizationHappened(rerr))
@@ -461,7 +473,7 @@ func (s *Service) buildRemoteConnectURL(
 	if err != nil {
 		if errors.Is(err, remotesessions.ErrTypedAuthorizationDenied) {
 			t.Refuse(ctx, remotesessions.TypedAuthorizationHappened(err))
-			return "", false, oops.E(oops.CodeForbidden, err, "connection is not authorized").LogWarn(ctx, logger)
+			return "", false, fmt.Errorf("start remote login: %w", oops.WithBrowserReason(oops.E(oops.CodeForbidden, err, "connection is not authorized").LogWarn(ctx, logger), typedLoginReason(err)))
 		}
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		return "", false, oops.E(oops.CodeUnexpected, err, "resolve typed connection authorization").LogError(ctx, logger)
@@ -502,7 +514,7 @@ func (s *Service) buildRemoteConnectURL(
 	parent := remotesessions.ParentChallenge{
 		TypedAuthorization:  typedAuthorization,
 		HostedPlacement:     hostedPlacement,
-		ConnectionPopup:     challengeState.FirstParty && (challengeState.BindingRefreshAttemptID != "" || challengeState.ReauthenticateClientID != uuid.Nil),
+		ConnectionPopup:     challengeState.connectionPopup(),
 		ID:                  challengeState.ID,
 		ProjectID:           loginProjectID,
 		OrganizationID:      endpoint.OrganizationID,
@@ -541,7 +553,7 @@ func (s *Service) buildRemoteConnectURL(
 	}
 	if errors.Is(berr, remotesessions.ErrTypedAuthorizationDenied) {
 		t.Refuse(ctx, remotesessions.TypedAuthorizationHappened(berr))
-		return "", false, oops.E(oops.CodeForbidden, berr, "connection changed; reload the consent page").LogWarn(ctx, logger)
+		return "", false, fmt.Errorf("start remote login: %w", oops.WithBrowserReason(oops.E(oops.CodeForbidden, berr, "connection changed; reload the consent page").LogWarn(ctx, logger), remotesessions.TypedAuthorizationReason(berr)))
 	}
 	if berr != nil {
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
@@ -621,4 +633,12 @@ func (s *Service) forwardedClientName(ctx context.Context, logger *slog.Logger, 
 		return ""
 	}
 	return row.ClientName
+}
+
+// typedLoginReason keeps a connection the server doesn't offer off the no-access page.
+func typedLoginReason(err error) oauthui.Reason {
+	if errors.Is(err, errTypedLoginNotOffered) {
+		return oauthui.ReasonConnectionNotAllowed
+	}
+	return remotesessions.TypedAuthorizationReason(err)
 }

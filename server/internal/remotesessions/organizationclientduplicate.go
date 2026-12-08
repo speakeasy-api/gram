@@ -28,9 +28,10 @@ import (
 // DuplicateClient creates a standalone client with a copy of another client's
 // configuration in the caller's organization. The copy keeps the source's
 // issuer, project, credential owner, authentication settings, key set, scopes,
-// audience, and resource display, and has no user_session_issuer attachments,
-// so no MCP server changes which client it signs in through. A private_key_jwt
-// client holding a provider-issued client_id cannot be copied.
+// audience, resource display, and session limits, and has no
+// user_session_issuer attachments, so no MCP server changes which client it
+// signs in through. A private_key_jwt client holding a provider-issued
+// client_id cannot be copied.
 //
 // How the copy gets its outbound credentials depends on the source and the
 // payload:
@@ -156,6 +157,20 @@ func (s *Service) DuplicateClient(ctx context.Context, payload *orgclientsgen.Du
 	}
 	if err != nil {
 		return nil, err
+	}
+
+	// Neither create path takes the session limits, so a limited source would
+	// otherwise yield an unlimited copy.
+	if source.SessionInactivityTimeoutSeconds.Valid || source.SessionMaximumDurationSeconds.Valid {
+		created, err = txRepo.SetDuplicatedRemoteSessionClientSessionLimits(ctx, repo.SetDuplicatedRemoteSessionClientSessionLimitsParams{
+			SessionInactivityTimeoutSeconds: source.SessionInactivityTimeoutSeconds,
+			SessionMaximumDurationSeconds:   source.SessionMaximumDurationSeconds,
+			ID:                              created.ID,
+			OrganizationID:                  conv.ToPGText(authCtx.ActiveOrganizationID),
+		})
+		if err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "copy remote session client session limits").LogError(ctx, logger)
+		}
 	}
 
 	if source.ResourceIdentifier.Valid {

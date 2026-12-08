@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/speakeasy-api/gram/server/gen/types"
 	"github.com/speakeasy-api/gram/server/internal/attr"
@@ -23,6 +24,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpidentity"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
+	remotesessions_repo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
@@ -49,16 +52,23 @@ type consentMemberOutcome struct {
 	// cause is the listing failure's code; host names the upstream only when it failed.
 	cause mcpconnectionattempts.Code
 	host  string
+
+	// outage is the recorded refresh outage that stopped the source's connection.
+	outage remotesessions.RefreshOutageKind
+
+	// credentialFailed says the listing could not obtain a usable credential; a member refusing one it obtained is not.
+	credentialFailed bool
 }
 
 // listingFailureStatus is a member's status after its listing failed with lost; configured is what its cards say.
-func listingFailureStatus(lost error, configured gatewayServerStatus) gatewayServerStatus {
+// signInCleared says this listing's renewal was refused and cleared the person's own grants for the member.
+func listingFailureStatus(lost error, configured gatewayServer, signInCleared bool) gatewayServerStatus {
 	if refusedSignIn(lost) {
 		// The service's card explains why company sign-in refused this account.
 		return gatewayServerChainPending
 	}
 	if _, credential := errors.AsType[memberCredentialError](lost); credential {
-		switch configured {
+		switch configured.Status {
 		case gatewayServerConnected, gatewayServerReconnect:
 			return gatewayServerReconnect
 		case gatewayServerNoSignIn, gatewayServerNotSetUp:
@@ -67,7 +77,13 @@ func listingFailureStatus(lost error, configured gatewayServerStatus) gatewaySer
 			return gatewayServerNotConnected
 		case gatewayServerChained, gatewayServerChainPending:
 			return gatewayServerChainPending
-		case gatewayServerUnavailable, gatewayServerNoAccess:
+		case gatewayServerUnavailable:
+			// A cleared grant, or a member refusing the credential this listing obtained, is newer than the
+			// stored outage: only a new sign-in restores it.
+			if (signInCleared || memberRefusedCredential(lost)) && !configured.signInAddress {
+				return gatewayServerReconnect
+			}
+		case gatewayServerNoAccess:
 		}
 		return gatewayServerUnavailable
 	}
@@ -274,9 +290,9 @@ func (s *Service) enumerateGatewayConsentInventory(r *http.Request, endpoint *Re
 		return nil, nil, nil, err
 	}
 	configured := view
-	configuredStatus := make(map[string]gatewayServerStatus, len(members))
+	configuredServers := make(map[string]gatewayServer, len(members))
 	for _, server := range configured.Servers {
-		configuredStatus[server.Slug] = server.Status
+		configuredServers[server.Slug] = server
 	}
 	outcomes := make([]consentMemberOutcome, 0, len(members))
 	failures := make(map[string]error, len(unavailableMembers))
@@ -287,21 +303,32 @@ func (s *Service) enumerateGatewayConsentInventory(r *http.Request, endpoint *Re
 		status := gatewayServerUnavailable
 		if captured[member.slug] != nil {
 			status = gatewayServerConnected
-			if configuredStatus[member.slug] == gatewayServerNoSignIn {
+			if configuredServers[member.slug].Status == gatewayServerNoSignIn {
 				status = gatewayServerNoSignIn
 			}
-			if configuredStatus[member.slug] == gatewayServerChained || configuredStatus[member.slug] == gatewayServerChainPending {
+			if configuredServers[member.slug].Status == gatewayServerChained || configuredServers[member.slug].Status == gatewayServerChainPending {
 				status = gatewayServerChained
 			}
 		} else if member.authClient != nil && member.authClient.reason == authClientReasonAmbiguous {
 			status = gatewayServerNotSetUp
 		} else if lost := failures[member.slug]; lost != nil {
-			status = listingFailureStatus(lost, configuredStatus[member.slug])
+			configured := configuredServers[member.slug]
+			cleared := false
+			if _, credential := errors.AsType[memberCredentialError](lost); credential && configured.Status == gatewayServerUnavailable {
+				cleared = s.signInsCleared(ctx, subject, configured.cardIDs)
+			}
+			status = listingFailureStatus(lost, configured, cleared)
 		}
 		address, signInAddress := guardian.AddressFine, false
 		cause, host := mcpconnectionattempts.Code{}, ""
+		outage := remotesessions.RefreshOutageNone
+		_, credentialFailed := errors.AsType[memberCredentialError](failures[member.slug])
+		credentialFailed = credentialFailed && !memberRefusedCredential(failures[member.slug])
 		if lost := failures[member.slug]; status == gatewayServerUnavailable {
 			address, signInAddress = memberAddressCause(lost)
+			if unavailable, ok := errors.AsType[memberUnavailableError](lost); ok && unavailable.session != nil {
+				outage = remotesessions.OutageKindOf(unavailable.session)
+			}
 			listed, recorded := gate.listingFailureHappened(member, lost)
 			if code, rejected := adminCredentialRejected(lost); rejected {
 				listed, recorded = code, true
@@ -312,7 +339,7 @@ func (s *Service) enumerateGatewayConsentInventory(r *http.Request, endpoint *Re
 		}
 		// Stored for later readers, so it names no cause that may have passed.
 		label := (gatewayServer{Slug: member.slug, Name: member.name, Status: status, ConnectClientID: "", ServerID: "", Hidden: false, cardIDs: nil, providerOutage: false, connectionDown: false, address: address, signInAddress: signInAddress, cause: mcpconnectionattempts.Code{}, upstreamHost: "", Auth: nil}).StatusLabel()
-		outcomes = append(outcomes, consentMemberOutcome{Slug: member.slug, ServerID: member.serverID, Name: conv.Default(member.name, member.slug), Status: status, Label: label, address: address, signInAddress: signInAddress, cause: cause, host: host})
+		outcomes = append(outcomes, consentMemberOutcome{Slug: member.slug, ServerID: member.serverID, Name: conv.Default(member.name, member.slug), Status: status, Label: label, address: address, signInAddress: signInAddress, cause: cause, host: host, outage: outage, credentialFailed: credentialFailed})
 	}
 	tools := make([]consentInventoryTool, 0, len(inventory))
 	toolMembers := map[string]connectionCatalogMember{}
@@ -350,6 +377,38 @@ func (s *Service) enumerateGatewayConsentInventory(r *http.Request, endpoint *Re
 		})
 	}
 	return tools, toolMembers, outcomes, nil
+}
+
+// signInsCleared reports whether every one of the person's grants behind cardIDs
+// has lost its refresh token, as a refused renewal leaves it. It reads the rows
+// only, so no stored token is opened.
+func (s *Service) signInsCleared(ctx context.Context, subject urn.SessionSubject, cardIDs []string) bool {
+	if len(cardIDs) == 0 {
+		return false
+	}
+	queries := remotesessions_repo.New(s.db)
+	for _, id := range cardIDs {
+		clientID, err := uuid.Parse(id)
+		if err != nil {
+			return false
+		}
+		sess, err := queries.GetActiveRemoteSession(ctx, remotesessions_repo.GetActiveRemoteSessionParams{SubjectUrn: subject, RemoteSessionClientID: clientID})
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+		case err != nil:
+			s.logger.WarnContext(ctx, "read a gateway member's grant", attr.SlogError(err))
+			return false
+		case upstreamtokens.Has(upstreamtokens.Stored(sess.RefreshTokenEncrypted, sess.RefreshTokenOrgEncrypted)):
+			return false
+		}
+	}
+	return true
+}
+
+// memberRefusedCredential reports a listing that obtained a credential the member then refused.
+func memberRefusedCredential(err error) bool {
+	_, refused := errors.AsType[memberRefusedCredentialError](err)
+	return refused
 }
 
 // refusedSignIn reports a member whose company sign-in Speakeasy refused to vouch for.

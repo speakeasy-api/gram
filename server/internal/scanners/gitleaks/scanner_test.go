@@ -1,12 +1,14 @@
 package gitleaks_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/speakeasy-api/gram/server/internal/scanners"
 	"github.com/speakeasy-api/gram/server/internal/scanners/gitleaks"
 )
 
@@ -52,7 +54,7 @@ func TestScan_DetectsAWSKey(t *testing.T) {
 
 func TestScan_DetectsGitHubToken(t *testing.T) {
 	t.Parallel()
-	content := `export GITHUB_TOKEN=ghp_R2D2C3POLuk3Skywalker1234567890ab`
+	content := `export GITHUB_TOKEN=ghp_R2D2C3POLuk3Skywalker1234567890abXyZ`
 	result, err := gitleaks.NewScanner().Scan(t.Context(), content)
 	require.NoError(t, err)
 	assert.NotEmpty(t, result.Findings, "expected at least one finding for GitHub token")
@@ -67,6 +69,11 @@ func TestScan_EmptyContent(t *testing.T) {
 	require.Zero(t, result.STokens)
 }
 
+type expectedFinding struct {
+	rule  string
+	value string
+}
+
 // TestScan_BytePositions verifies the line/column-to-byte-offset conversion
 // lines up with actual gitleaks output: the reported StartPos:EndPos slice of
 // the content must equal the finding's Match. Byte-position conversion is also
@@ -74,24 +81,24 @@ func TestScan_EmptyContent(t *testing.T) {
 func TestScan_BytePositions(t *testing.T) {
 	t.Parallel()
 	testCases := []struct {
-		name            string
-		content         string
-		expectedMatches []string
+		name     string
+		content  string
+		expected []expectedFinding
 	}{
 		{
-			name:            "AWS credentials",
-			content:         "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
-			expectedMatches: []string{"wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"},
+			// The AWS pair rule needs an access key id near the secret.
+			name:     "AWS credentials",
+			content:  "AWS_ACCESS_KEY_ID=ASIAZ2XY3WNBQR5TUVWX\nAWS_SECRET_ACCESS_KEY=wJalrXUtnFEMIbKp7MDoRZfiCYqTvHgNsQ8xLcWd",
+			expected: []expectedFinding{{rule: "secret.aws_secret_access_key", value: "wJalrXUtnFEMIbKp7MDoRZfiCYqTvHgNsQ8xLcWd"}},
 		},
 		{
+			// Disjoint values, so one finding cannot satisfy both.
 			name: "Multiple secrets",
-			content: `export API_KEY=sk-proj-abc123def456
-database_url="postgresql://admin:SuperSecret123!@db.example.com/prod"
-GITHUB_TOKEN=ghp_1234567890abcdefghijklmnopqrstuvwxyz`,
-			expectedMatches: []string{
-				"sk-proj-abc123def456",
-				"SuperSecret123!",
-				"ghp_1234567890abcdefghijklmnopqrstuvwxyz",
+			content: `export API_KEY=Kc1Hd9Fs3Gw5Jy0PaQeRtYuIoZq8Lr2Vx
+GITHUB_TOKEN=ghp_R2D2C3POLuk3Skywalker1234567890abXyZ`,
+			expected: []expectedFinding{
+				{rule: "secret.generic_api_key", value: "Kc1Hd9Fs3Gw5Jy0PaQeRtYuIoZq8Lr2Vx"},
+				{rule: "secret.github_pat", value: "ghp_R2D2C3POLuk3Skywalker1234567890abXyZ"},
 			},
 		},
 		{
@@ -99,9 +106,9 @@ GITHUB_TOKEN=ghp_1234567890abcdefghijklmnopqrstuvwxyz`,
 			// accounting. Before lineColToBytePos matched gitleaks' "first byte
 			// after a newline is column 2" rule, the extracted span dropped the
 			// leading byte of the token (and the Equal assertion below failed).
-			name:            "secret after newline",
-			content:         "clean first line here\nexport GITHUB_TOKEN=ghp_R2D2C3POLuk3Skywalker1234567890ab",
-			expectedMatches: []string{"ghp_R2D2C3POLuk3Skywalker1234567890ab"},
+			name:     "secret after newline",
+			content:  "clean first line here\nexport GITHUB_TOKEN=ghp_R2D2C3POLuk3Skywalker1234567890abXyZ",
+			expected: []expectedFinding{{rule: "secret.github_pat", value: "ghp_R2D2C3POLuk3Skywalker1234567890abXyZ"}},
 		},
 	}
 
@@ -131,15 +138,22 @@ GITHUB_TOKEN=ghp_1234567890abcdefghijklmnopqrstuvwxyz`,
 				// substring of an expected secret: that reverse direction would
 				// let a partial hit like "KEY" pass against "EXAMPLEKEY" and mask
 				// a false positive.
-				found := false
-				for _, expected := range tc.expectedMatches {
-					if strings.Contains(extracted, expected) {
-						found = true
-						break
-					}
-				}
+				found := slices.ContainsFunc(tc.expected, func(e expectedFinding) bool {
+					return strings.Contains(extracted, e.value)
+				})
 				assert.True(t, found,
 					"Extracted match '%s' should be in expected matches", extracted)
+			}
+
+			// Every expected secret must be reported by its rule at its exact
+			// source range, so a fixture that no rule catches cannot pass
+			// without checking any offsets.
+			for _, e := range tc.expected {
+				start := strings.Index(tc.content, e.value)
+				require.Equal(t, start, strings.LastIndex(tc.content, e.value), "fixture value %q must occur once", e.value)
+				assert.True(t, slices.ContainsFunc(result.Findings, func(f scanners.Finding) bool {
+					return f.RuleID == e.rule && f.StartPos == start && f.EndPos == start+len(e.value)
+				}), "expected %s at [%d,%d) for %q", e.rule, start, start+len(e.value), e.value)
 			}
 		})
 	}

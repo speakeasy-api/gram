@@ -110,7 +110,13 @@ func TestResolveAuthorization_AgentAttachment(t *testing.T) {
 	require.Error(t, err)
 	_, err = q.GetPrincipalRemoteSessionBinding(ctx, repo.GetPrincipalRemoteSessionBindingParams{ProjectID: projectID, OrganizationID: organizationID, PrincipalID: principalID, UserSessionIssuerID: otherIssuer, RemoteSessionClientID: clientID})
 	require.Error(t, err)
-	var used bool
+	// Resolving a token is not using it: only the token sent upstream counts.
+	used, err := testrepo.New(ti.conn).AttachmentSourceWasUsedFixture(ctx, source.ID)
+	require.NoError(t, err)
+	require.False(t, used, "resolution alone must not stamp upstream usage")
+	sent, err := manager.ResolveAccessTokens(sessionCtx, remotesessions.RefreshAttribution{}, projectID, organizationID, requestingIssuer, caller)
+	require.NoError(t, err)
+	require.NoError(t, sent[remoteIssuerID].RecordUse(sessionCtx, ti.conn))
 	used, err = testrepo.New(ti.conn).AttachmentSourceWasUsedFixture(ctx, source.ID)
 	require.NoError(t, err)
 	require.True(t, used)

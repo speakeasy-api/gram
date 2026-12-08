@@ -15,11 +15,12 @@ import { MemoryRouter } from "react-router";
 import { unrecognized } from "@gram/client/types/unrecognized.js";
 import type { MetaMcpServer } from "@gram/client/models/components/metamcpserver.js";
 import { NetworkAccessSection } from "@/pages/mcp/x/tabs/settings/sections/NetworkAccessSection";
+import { ServerUrlSection } from "@/pages/mcp/x/tabs/settings/sections/ServerUrlSection";
 import directInstructions from "./builtin-gateway-direct-instructions.txt?raw";
 import builtInInstructions from "./builtin-gateway-instructions.txt?raw";
 
 const state = vi.hoisted(() => ({
-  canWriteProjectMCPServers: vi.fn(),
+  canWriteMCPServer: vi.fn(),
   requireScope: vi.fn(),
   mutate: vi.fn(),
   isPending: false,
@@ -39,7 +40,7 @@ vi.mock("@/hooks/useToolsetUrl", async (importOriginal) => ({
 
 vi.mock("@/hooks/useRBAC", () => ({
   useRBAC: () => ({
-    canWriteProjectMCPServers: state.canWriteProjectMCPServers,
+    canWriteMCPServer: state.canWriteMCPServer,
   }),
 }));
 vi.mock("@/components/require-scope", () => ({
@@ -115,7 +116,7 @@ const save = () =>
 afterEach(cleanup);
 beforeEach(() => {
   vi.clearAllMocks();
-  state.canWriteProjectMCPServers.mockReturnValue(true);
+  state.canWriteMCPServer.mockReturnValue(true);
   state.isPending = false;
 });
 
@@ -134,7 +135,28 @@ describe("Gateway network access", () => {
     expect(vi.mocked(NetworkAccessSection).mock.calls[0]?.[0]).toEqual({
       metaMcpServer: server,
       endpoints: [],
+      endpointsStatus: "ready",
     });
+  });
+
+  it("tells the shared control when the endpoints failed to load", () => {
+    render(
+      <MemoryRouter>
+        <GatewaySettingsTab
+          metaMcpServer={server}
+          endpoints={[]}
+          isLoadingEndpoints={false}
+          endpointsFailed
+        />
+      </MemoryRouter>,
+    );
+    expect(
+      vi.mocked(NetworkAccessSection).mock.calls[0]?.[0].endpointsStatus,
+    ).toBe("error");
+    // Gateway URL says so too, instead of showing an empty address list.
+    expect(vi.mocked(ServerUrlSection).mock.calls[0]?.[0].endpointsFailed).toBe(
+      true,
+    );
   });
 
   it("does not offer private access while endpoints are loading", () => {
@@ -147,21 +169,26 @@ describe("Gateway network access", () => {
         />
       </MemoryRouter>,
     );
-    expect(NetworkAccessSection).not.toHaveBeenCalled();
+    // Still rendered, so Public only stays available, but told the
+    // addresses are loading so it offers no private mode.
+    expect(
+      vi.mocked(NetworkAccessSection).mock.calls[0]?.[0].endpointsStatus,
+    ).toBe("loading");
   });
 });
 
 describe("Gateway instructions", () => {
-  it("checks both edit and save permissions against the gateway project", () => {
-    state.canWriteProjectMCPServers.mockReturnValue(false);
+  it("checks both edit and save permissions against the gateway", () => {
+    state.canWriteMCPServer.mockReturnValue(false);
     renderSection();
-    expect(state.canWriteProjectMCPServers).toHaveBeenCalledWith(
-      server.projectId,
-    );
+    expect(state.canWriteMCPServer).toHaveBeenCalledWith({
+      serverId: server.id,
+      projectId: server.projectId,
+    });
     expect(state.requireScope).toHaveBeenCalledWith(
       expect.objectContaining({
         scope: "mcp:write",
-        resourceId: server.projectId,
+        resourceId: server.id,
         projectId: server.projectId,
       }),
     );

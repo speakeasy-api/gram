@@ -47,7 +47,7 @@ func TestConsentTemplateCompletedFirstPartyConnectionAutoCloses(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Contains(t, normalizeWhitespace(page.String()), "<body class=\"bg-background text-foreground min-h-screen\" data-auto-close >")
-	require.Contains(t, page.String(), "Connection complete. This tab will close automatically.")
+	require.Contains(t, page.String(), "Connection complete. You can close this tab.")
 	require.NotContains(t, page.String(), "When you've connected the services above")
 }
 
@@ -525,7 +525,7 @@ func TestConsentScriptClosesOnlyMarkedPages(t *testing.T) {
 	require.Contains(t, script, `document.body.hasAttribute("data-auto-close")`)
 	require.Contains(t, script, "window.close();")
 	require.Contains(t, script, "}, 3000);")
-	require.Contains(t, script, `guardActionButtons("button[data-refresh-link]", "Refreshing…")`)
+	require.Contains(t, script, `guardActionButtons("button[data-refresh-link]", "Refreshing…", root)`)
 	require.Contains(t, script, `document.querySelectorAll("input[data-agent-select]")`)
 	require.Contains(t, script, `data-consent-self-ready`)
 	require.Contains(t, script, `button.value = authorizingAgent ? "approve_agent" : "approve"`)

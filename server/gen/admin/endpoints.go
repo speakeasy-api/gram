@@ -97,9 +97,18 @@ type Endpoints struct {
 	SetRegistryEntryPublished                  goa.Endpoint
 	ListAIProducts                             goa.Endpoint
 	GetAIProduct                               goa.Endpoint
+	CreateAIProduct                            goa.Endpoint
+	UpdateAIProduct                            goa.Endpoint
+	DeleteAIProduct                            goa.Endpoint
+	RestoreAIProduct                           goa.Endpoint
+	CreateAIProductDocument                    goa.Endpoint
+	SetAIProductDocumentEnabled                goa.Endpoint
+	DeleteAIProductDocument                    goa.Endpoint
+	ReverifyAIProductDocument                  goa.Endpoint
 	ListCIMDClientCandidates                   goa.Endpoint
 	GetCIMDClientCandidate                     goa.Endpoint
 	DecideCIMDClientCandidate                  goa.Endpoint
+	ApproveCIMDClientCandidate                 goa.Endpoint
 	ListOnboardingSteps                        goa.Endpoint
 	GetOnboardingStackOptions                  goa.Endpoint
 	GetOrganizationOnboardingStack             goa.Endpoint
@@ -281,9 +290,18 @@ func NewEndpoints(s Service) *Endpoints {
 		SetRegistryEntryPublished:                  NewSetRegistryEntryPublishedEndpoint(s, a.APIKeyAuth),
 		ListAIProducts:                             NewListAIProductsEndpoint(s, a.APIKeyAuth),
 		GetAIProduct:                               NewGetAIProductEndpoint(s, a.APIKeyAuth),
+		CreateAIProduct:                            NewCreateAIProductEndpoint(s, a.APIKeyAuth),
+		UpdateAIProduct:                            NewUpdateAIProductEndpoint(s, a.APIKeyAuth),
+		DeleteAIProduct:                            NewDeleteAIProductEndpoint(s, a.APIKeyAuth),
+		RestoreAIProduct:                           NewRestoreAIProductEndpoint(s, a.APIKeyAuth),
+		CreateAIProductDocument:                    NewCreateAIProductDocumentEndpoint(s, a.APIKeyAuth),
+		SetAIProductDocumentEnabled:                NewSetAIProductDocumentEnabledEndpoint(s, a.APIKeyAuth),
+		DeleteAIProductDocument:                    NewDeleteAIProductDocumentEndpoint(s, a.APIKeyAuth),
+		ReverifyAIProductDocument:                  NewReverifyAIProductDocumentEndpoint(s, a.APIKeyAuth),
 		ListCIMDClientCandidates:                   NewListCIMDClientCandidatesEndpoint(s, a.APIKeyAuth),
 		GetCIMDClientCandidate:                     NewGetCIMDClientCandidateEndpoint(s, a.APIKeyAuth),
 		DecideCIMDClientCandidate:                  NewDecideCIMDClientCandidateEndpoint(s, a.APIKeyAuth),
+		ApproveCIMDClientCandidate:                 NewApproveCIMDClientCandidateEndpoint(s, a.APIKeyAuth),
 		ListOnboardingSteps:                        NewListOnboardingStepsEndpoint(s, a.APIKeyAuth),
 		GetOnboardingStackOptions:                  NewGetOnboardingStackOptionsEndpoint(s, a.APIKeyAuth),
 		GetOrganizationOnboardingStack:             NewGetOrganizationOnboardingStackEndpoint(s, a.APIKeyAuth),
@@ -445,9 +463,18 @@ func (e *Endpoints) Use(m func(goa.Endpoint) goa.Endpoint) {
 	e.SetRegistryEntryPublished = m(e.SetRegistryEntryPublished)
 	e.ListAIProducts = m(e.ListAIProducts)
 	e.GetAIProduct = m(e.GetAIProduct)
+	e.CreateAIProduct = m(e.CreateAIProduct)
+	e.UpdateAIProduct = m(e.UpdateAIProduct)
+	e.DeleteAIProduct = m(e.DeleteAIProduct)
+	e.RestoreAIProduct = m(e.RestoreAIProduct)
+	e.CreateAIProductDocument = m(e.CreateAIProductDocument)
+	e.SetAIProductDocumentEnabled = m(e.SetAIProductDocumentEnabled)
+	e.DeleteAIProductDocument = m(e.DeleteAIProductDocument)
+	e.ReverifyAIProductDocument = m(e.ReverifyAIProductDocument)
 	e.ListCIMDClientCandidates = m(e.ListCIMDClientCandidates)
 	e.GetCIMDClientCandidate = m(e.GetCIMDClientCandidate)
 	e.DecideCIMDClientCandidate = m(e.DecideCIMDClientCandidate)
+	e.ApproveCIMDClientCandidate = m(e.ApproveCIMDClientCandidate)
 	e.ListOnboardingSteps = m(e.ListOnboardingSteps)
 	e.GetOnboardingStackOptions = m(e.GetOnboardingStackOptions)
 	e.GetOrganizationOnboardingStack = m(e.GetOrganizationOnboardingStack)
@@ -2327,6 +2354,190 @@ func NewGetAIProductEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) go
 	}
 }
 
+// NewCreateAIProductEndpoint returns an endpoint function that calls the
+// method "createAIProduct" of service "admin".
+func NewCreateAIProductEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*CreateAIProductPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.CreateAIProduct(ctx, p)
+	}
+}
+
+// NewUpdateAIProductEndpoint returns an endpoint function that calls the
+// method "updateAIProduct" of service "admin".
+func NewUpdateAIProductEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*UpdateAIProductPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.UpdateAIProduct(ctx, p)
+	}
+}
+
+// NewDeleteAIProductEndpoint returns an endpoint function that calls the
+// method "deleteAIProduct" of service "admin".
+func NewDeleteAIProductEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*DeleteAIProductPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.DeleteAIProduct(ctx, p)
+	}
+}
+
+// NewRestoreAIProductEndpoint returns an endpoint function that calls the
+// method "restoreAIProduct" of service "admin".
+func NewRestoreAIProductEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*RestoreAIProductPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.RestoreAIProduct(ctx, p)
+	}
+}
+
+// NewCreateAIProductDocumentEndpoint returns an endpoint function that calls
+// the method "createAIProductDocument" of service "admin".
+func NewCreateAIProductDocumentEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*CreateAIProductDocumentPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.CreateAIProductDocument(ctx, p)
+	}
+}
+
+// NewSetAIProductDocumentEnabledEndpoint returns an endpoint function that
+// calls the method "setAIProductDocumentEnabled" of service "admin".
+func NewSetAIProductDocumentEnabledEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*SetAIProductDocumentEnabledPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.SetAIProductDocumentEnabled(ctx, p)
+	}
+}
+
+// NewDeleteAIProductDocumentEndpoint returns an endpoint function that calls
+// the method "deleteAIProductDocument" of service "admin".
+func NewDeleteAIProductDocumentEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*DeleteAIProductDocumentPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.DeleteAIProductDocument(ctx, p)
+	}
+}
+
+// NewReverifyAIProductDocumentEndpoint returns an endpoint function that calls
+// the method "reverifyAIProductDocument" of service "admin".
+func NewReverifyAIProductDocumentEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*ReverifyAIProductDocumentPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.ReverifyAIProductDocument(ctx, p)
+	}
+}
+
 // NewListCIMDClientCandidatesEndpoint returns an endpoint function that calls
 // the method "listCIMDClientCandidates" of service "admin".
 func NewListCIMDClientCandidatesEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
@@ -2393,6 +2604,29 @@ func NewDecideCIMDClientCandidateEndpoint(s Service, authAPIKeyFn security.AuthA
 			return nil, err
 		}
 		return s.DecideCIMDClientCandidate(ctx, p)
+	}
+}
+
+// NewApproveCIMDClientCandidateEndpoint returns an endpoint function that
+// calls the method "approveCIMDClientCandidate" of service "admin".
+func NewApproveCIMDClientCandidateEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*ApproveCIMDClientCandidatePayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.ApproveCIMDClientCandidate(ctx, p)
 	}
 }
 

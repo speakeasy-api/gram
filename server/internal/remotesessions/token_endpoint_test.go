@@ -246,7 +246,7 @@ func TestClientTokenEndpoint_RequiresUsableRegistration(t *testing.T) {
 func TestIdentityProviderEndpointVerifyAssertion(t *testing.T) {
 	t.Parallel()
 	key, keys, _ := newRSAKeyPolicyFixture(t, 2048)
-	endpoint := &IdentityProviderEndpoint{TokenEndpoint: &TokenEndpoint{}, keys: keys, jwksURI: rsaKeyPolicyJWKSURI, fetchScope: "example-issuer"}
+	endpoint := &IdentityProviderEndpoint{TokenEndpoint: &TokenEndpoint{}, keys: keys, jwksURI: rsaKeyPolicyJWKSURI, issuerID: rsaKeyPolicyIssuerID}
 
 	var claims jwt.Claims
 	header, err := endpoint.VerifyAssertion(t.Context(), mintRSAAccessToken(t, key, jose.RS256, "oauth-id-jag+jwt"), &claims)

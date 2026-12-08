@@ -58,6 +58,7 @@ func TestClassifyUserAgent(t *testing.T) {
 		{"Replit-Agent-MCP-Client/1.0", FamilyReplit, "1.0"},
 		{"Replit/2.0", FamilyReplit, "2.0"},
 		{"notion-mcp-client/1.4.0", FamilyNotion, "1.4.0"},
+		{"Grok/1.0", FamilyGrok, "1.0"},
 		{"openai-connectors-oauth/1.0", FamilyOpenAIConnector, ""},
 		{"Bun/1.4.4", FamilyOther, ""},
 
@@ -100,7 +101,7 @@ func TestClassifyUserAgent(t *testing.T) {
 // frozenFamilies is append-only like the codes: stored rows and the rollup key use these names.
 var frozenFamilies = []string{
 	"codex_cli", "claude_code", "claude_ai", "openai_connector", "cursor", "vscode", "perplexity", "script", "browser", "other",
-	"copilot", "zed", "kiro", "replit", "notion",
+	"copilot", "zed", "kiro", "replit", "notion", "grok",
 }
 
 func knownFamilies() []string {

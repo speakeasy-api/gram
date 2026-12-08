@@ -2,8 +2,8 @@ import type { JSX } from "react";
 import { Link, Outlet, useMatchRoute } from "@tanstack/react-router";
 
 const VIEWS = [
-  { to: "/ai-clients/products", label: "Products" },
-  { to: "/ai-clients/review", label: "Review queue" },
+  { to: "/ai-clients/products", label: "AI products" },
+  { to: "/ai-clients/review", label: "Client review queue" },
 ] as const;
 
 // The section's two lists share a title and a row of route-backed tabs, so

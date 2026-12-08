@@ -3,6 +3,7 @@ package mcp_test
 import (
 	"context"
 	"fmt"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -431,6 +432,22 @@ func TestConsentAgentApprovalRechecksLiveAgentPolicy(t *testing.T) {
 	require.ErrorAs(t, err, &shareable)
 	require.Equal(t, oops.CodeForbidden, shareable.Code)
 	require.Empty(t, w.Header().Get("Location"))
+	status, page := browserErrorPage(t, err)
+	require.Equal(t, http.StatusForbidden, status)
+	require.Contains(t, page, "Your MCP client couldn't connect to this MCP server because this connection isn't allowed.")
+	require.Contains(t, page, "Ask your IT administrators if you need access. Share the technical details below with them.")
+	require.Contains(t, page, "You can close this tab.")
+	require.NotContains(t, page, "Your MCP client isn't allowed", "the client can connect with an eligible agent")
+	require.NotContains(t, page, "Try connecting again")
+	require.NotContains(t, page, "You don't have access", "the agent lost access, not the person")
+}
+
+// browserErrorPage renders err as a browser route does.
+func browserErrorPage(t *testing.T, err error) (int, string) {
+	t.Helper()
+	page := httptest.NewRecorder()
+	oops.BrowserErrHandle(testenv.NewLogger(t), func(http.ResponseWriter, *http.Request) error { return err }).ServeHTTP(page, httptest.NewRequest(http.MethodPost, "/connect", nil))
+	return page.Code, html.UnescapeString(strings.Join(strings.Fields(page.Body.String()), " "))
 }
 
 func TestConsentAgentSelectionRejectsImpersonatedAuthorizer(t *testing.T) {

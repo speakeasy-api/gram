@@ -322,6 +322,24 @@ var Definitions = Registry{
 					Agent:         SafeSince(1),
 				},
 				{
+					// Adding a server names no server yet, so it is checked on the
+					// project. Handlers also accept write on every server there.
+					// The creator is granted write on each server they add.
+					Action:        ActionCreate,
+					LegacyScope:   "",
+					Implies:       nil,
+					Exclusions:    nil,
+					Dimensions:    nil,
+					Source:        GrantSourceRoles,
+					Open:          nil,
+					DimensionSets: nil,
+					Category:      "",
+					Label:         "Create MCP servers",
+					Description:   "Add new MCP servers to a project. The creator can manage each server they add.",
+					Sensitivity:   SensitivityNone,
+					Agent:         AgentUnsafe(),
+				},
+				{
 					// Standalone: viewing or managing a server is not
 					// permission to call its tools.
 					Action:      ActionConnect,
@@ -743,6 +761,7 @@ var Definitions = Registry{
 			"project:write",
 			"mcp:read",
 			"mcp:write",
+			"mcp:create",
 			"mcp:connect",
 			"mcp:auth",
 			"environment:read",
@@ -787,7 +806,7 @@ var Definitions = Registry{
 		// arguments and prompts.
 		APIKeyPresetProducer: {
 			"org:read", "project:read", "project:write",
-			"mcp:read", "mcp:write", "mcp:connect", "mcp:auth",
+			"mcp:read", "mcp:write", "mcp:create", "mcp:connect", "mcp:auth",
 			"environment:read", "skill:read", "skill:write", "assistant:read",
 		},
 		// Hooks keys are treated as public, so they get hook ingestion and

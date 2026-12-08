@@ -22,6 +22,15 @@ const testState = vi.hoisted(() => ({
 
 // Mirrors the real RequireScope contract: it disables (rather than hides)
 // component-level children and supports the render-function form.
+const sessionLengthAccess = vi.hoisted(() => ({
+  canChange: true,
+  resolved: true,
+}));
+vi.mock("@/components/sessions/useSessionLengthAccess", () => ({
+  SESSION_LENGTH_ADMIN_ONLY: "Only org admins can change session length.",
+  useSessionLengthAccess: () => sessionLengthAccess,
+}));
+
 vi.mock("@/components/require-scope", () => ({
   RequireScope: ({
     children,

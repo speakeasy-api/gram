@@ -22,6 +22,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/jwks"
 )
 
 const (
@@ -334,6 +335,13 @@ func TestValidateGrant_ClassifiesVerificationFailures(t *testing.T) {
 	unavailable := c.validateGrant(t.Context(), testenv.NewLogger(t), claimsVerifier{typ: "", claims: nil, err: remotesessions.ErrJWTKeySetUnavailable}, testIdPIssuer, "raw", testUpstreamSubject, sel)
 	require.Equal(t, ReasonTransientFailure, unavailable.Reason, "an unreadable key set says nothing about the grant")
 	require.True(t, unavailable.Retryable)
+
+	for _, fault := range []error{jwks.ErrKeyResolverFault, remotesessions.ErrIssuerKeySetMisconfigured} {
+		local := c.validateGrant(t.Context(), testenv.NewLogger(t), claimsVerifier{typ: "", claims: nil, err: fault}, testIdPIssuer, "raw", testUpstreamSubject, sel)
+		require.Equal(t, ReasonTransientFailure, local.Reason, "a fault inside Speakeasy says nothing about the grant")
+		require.True(t, local.Retryable)
+		require.True(t, local.Submitted, "the provider already issued this grant; it is not replayed")
+	}
 }
 
 func TestGrantScopes_DropsOIDCReservedScopes(t *testing.T) {

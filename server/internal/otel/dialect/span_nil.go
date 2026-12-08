@@ -38,7 +38,7 @@ func (e NilSpan) ResponseID(span *otelv1.InboundSpan) (key string, val string, e
 
 func (NilSpan) Provider(*otelv1.InboundSpan) (string, string, error) { return "", "", nil }
 func (NilSpan) Surface(*otelv1.InboundSpan) (string, string, error)  { return "", "", nil }
-func (NilSpan) Identity(*otelv1.InboundSpan) (string, aivendors.Identity, error) {
+func (NilSpan) Identity(*aivendors.Snapshot, *otelv1.InboundSpan) (string, aivendors.Identity, error) {
 	return "", aivendors.Identity{ProductID: "", Client: aivendors.ClientUnknown}, nil
 }
 func (NilSpan) EventName(*otelv1.InboundSpan) (string, string, error)       { return "", "", nil }

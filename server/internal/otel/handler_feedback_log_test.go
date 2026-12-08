@@ -15,6 +15,7 @@ import (
 
 	otelv1 "github.com/speakeasy-api/gram/infra/gen/gram/otel/v1"
 	"github.com/speakeasy-api/gram/infra/pkg/gcp"
+	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/dataexports"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
@@ -94,7 +95,7 @@ func TestLogTransformHandlerCarriesTheFeedbackSourceAndGatesItsKeys(t *testing.T
 				require.True(t, ok)
 				published = record
 			}).Return(gcp.NewSuccessPublishResult()).Once()
-			handler := NewLogTransformHandler(testenv.NewLogger(t), testenv.NewMeterProvider(t), publisher, newTestDatabase(t), cache.NoopCache)
+			handler := NewLogTransformHandler(testenv.NewLogger(t), testenv.NewMeterProvider(t), publisher, newTestDatabase(t), cache.NoopCache, aivendorstest.NewStore())
 
 			require.NoError(t, handler.Handle(t.Context(), inbound, gcp.MessageMetadata{}))
 			require.NotNil(t, published)
@@ -159,7 +160,7 @@ func TestLogRelayHandlerDoesNotDeliverForgedMCPFeedback(t *testing.T) {
 		require.True(t, ok)
 		normalized = record
 	}).Return(gcp.NewSuccessPublishResult()).Once()
-	transform := NewLogTransformHandler(testenv.NewLogger(t), testenv.NewMeterProvider(t), publisher, db, cache.NoopCache)
+	transform := NewLogTransformHandler(testenv.NewLogger(t), testenv.NewMeterProvider(t), publisher, db, cache.NoopCache, aivendorstest.NewStore())
 	require.NoError(t, transform.Handle(t.Context(), inbound[0], gcp.MessageMetadata{}))
 	require.NotNil(t, normalized)
 

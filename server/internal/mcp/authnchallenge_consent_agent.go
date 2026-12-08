@@ -53,7 +53,7 @@ func agentAuthorizationTarget(endpoint *ResolvedMcpEndpoint) (*AgentAuthorizatio
 	// Meta-MCP runtime authorization is evaluated against each member MCP
 	// resource, not the gateway ID. Keep agent selection disabled until the
 	// target can represent and revalidate that member set.
-	if endpoint.MetaMcpServerID.Valid {
+	if endpoint.isGateway() {
 		return nil, false
 	}
 

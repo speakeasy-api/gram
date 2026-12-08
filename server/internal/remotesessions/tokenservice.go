@@ -61,6 +61,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/urls"
 	"github.com/speakeasy-api/gram/server/internal/urn"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/jwks"
 )
 
 // TokenEndpointClientAuth is the client authentication for one token endpoint
@@ -273,10 +274,32 @@ func (m *ChallengeManager) resolveUpstreamToken(
 	}
 
 	resolved, err := m.resolveCredentialToken(ctx, attribution, sess, resource)
-	if err == nil && resolved.Token != "" {
-		m.touchResolvedCredential(ctx, sess)
+	if err != nil || resolved.Token == "" {
+		return resolved, err
 	}
-	return resolved, err
+	if m.beforeResolvedRecheck != nil {
+		m.beforeResolvedRecheck()
+	}
+	// Refresh can block on an upstream request past either lifetime deadline.
+	// Recheck the row the token came from before releasing it; this read
+	// enforces both limits. This path adopts a concurrent winner's token on
+	// that same row, and the token's generation is the one it was read from.
+	// A reconnect since then keeps the row but replaces the grant, so a token
+	// from the previous generation is not released.
+	current, err := remotesessions_repo.New(m.db).GetActiveRemoteSession(ctx, remotesessions_repo.GetActiveRemoteSessionParams{
+		SubjectUrn:            subject,
+		RemoteSessionClientID: clientID,
+	})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return zero, nil
+	case err != nil:
+		return zero, fmt.Errorf("recheck active remote_session: %w", err)
+	}
+	if current.ID != resolved.RemoteSessionID || current.GrantGeneration != resolved.RemoteSessionGrantGeneration {
+		return zero, nil
+	}
+	return resolved, nil
 }
 
 // resolveCredentialToken operates only on the selected credential source.
@@ -348,6 +371,7 @@ func (m *ChallengeManager) resolveCredentialToken(ctx context.Context, attributi
 		CredentialOwner:                    CredentialOwnerSubject,
 		RemoteSessionClientID:              clientID,
 		RemoteSessionID:                    sess.ID,
+		RemoteSessionGrantGeneration:       sess.GrantGeneration,
 		RemoteSessionUpdatedAt:             sess.UpdatedAt.Time,
 		RemoteSessionResolvedFromUpdatedAt: resolvedFromUpdatedAt,
 		ClientCredentialErr:                nil,
@@ -467,6 +491,11 @@ type UpstreamToken struct {
 	// persisting outcomes from work performed with this credential.
 	RemoteSessionID        uuid.UUID
 	RemoteSessionUpdatedAt time.Time
+
+	// RemoteSessionGrantGeneration is the grant generation of the row the
+	// token was read from. A reconnect keeps the row but replaces its grant,
+	// so RecordUse stamps nothing once the generation has moved on.
+	RemoteSessionGrantGeneration int64
 
 	// RemoteSessionResolvedFromUpdatedAt identifies the grant snapshot loaded
 	// before token resolution refreshed it.
@@ -1003,6 +1032,7 @@ func unavailableClientCredential(clientID uuid.UUID, resource string, err error)
 		CredentialOwner:                    CredentialOwnerSelf,
 		RemoteSessionClientID:              clientID,
 		RemoteSessionID:                    uuid.Nil,
+		RemoteSessionGrantGeneration:       0,
 		RemoteSessionUpdatedAt:             time.Time{},
 		RemoteSessionResolvedFromUpdatedAt: time.Time{},
 		ClientCredentialErr:                err,
@@ -1020,6 +1050,7 @@ func failedSessionCredential(sessionID, clientID uuid.UUID, resource string, fai
 		CredentialOwner:                    CredentialOwnerSubject,
 		RemoteSessionClientID:              clientID,
 		RemoteSessionID:                    sessionID,
+		RemoteSessionGrantGeneration:       0,
 		RemoteSessionUpdatedAt:             time.Time{},
 		RemoteSessionResolvedFromUpdatedAt: time.Time{},
 		ClientCredentialErr:                failure,
@@ -1408,6 +1439,7 @@ func (s *RefreshService) refreshSessionTokens(
 	sess remotesessions_repo.RemoteSession,
 	resource string,
 	postDeadline time.Time,
+	sendBy time.Time,
 ) (remotesessions_repo.RemoteSession, tokenResponse, error) {
 	var zero remotesessions_repo.RemoteSession
 	var noToken tokenResponse
@@ -1485,6 +1517,12 @@ func (s *RefreshService) refreshSessionTokens(
 		ClientSecret:          clientSecret,
 		AssertionAudience:     assertionAudience,
 		AssertionSigner:       s.assertions,
+	}
+	// Opening secrets and keys can block. A grant past its local lifetime is
+	// never presented; once the POST starts, its answer is kept as usual so a
+	// rotated refresh token is not lost.
+	if !sendBy.IsZero() && !time.Now().Before(sendBy) {
+		return zero, noToken, errScheduledGrantIneligible
 	}
 	tok, err := s.postRefreshGrant(postCtx, client, form, clientAuth)
 	if refreshErr, ok := errors.AsType[*TokenRefreshError](err); ok && sendResource && refreshErr.invalidTarget() {
@@ -1638,18 +1676,22 @@ func (s *RefreshService) restateIdentity(
 	}
 	if tok.IDToken != "" && client.JwksUri.Valid && client.JwksUri.String != "" && transportErr == nil {
 		verified, err := s.idTokens.Verify(ctx, tok.IDToken, IDTokenExpectation{
-			issuer:      client.IssuerUrl,
-			clientID:    client.ExternalClientID,
-			jwksURI:     client.JwksUri.String,
-			fetchScope:  client.RemoteSessionIssuerID.String(),
-			transport:   idTokenTransport,
-			signingAlgs: client.IDTokenSigningAlgValuesSupported,
-			nonce:       "",
-			subject:     previousSubject,
+			issuer:              client.IssuerUrl,
+			clientID:            client.ExternalClientID,
+			jwksURI:             client.JwksUri.String,
+			issuerID:            client.RemoteSessionIssuerID,
+			tunneledMcpServerID: client.TunneledMcpServerID,
+			transport:           idTokenTransport,
+			signingAlgs:         client.IDTokenSigningAlgValuesSupported,
+			nonce:               "",
+			subject:             previousSubject,
 		})
 		switch {
 		case errors.Is(err, errIDTokenVerificationDisabled):
 			// Silence, not a rejection: the JWT step below may still run.
+		case errors.Is(err, jwks.ErrKeyResolverFault):
+			// Speakeasy's own fault, not a verdict on the token: nothing is marked rejected.
+			s.logger.LogAttrs(ctx, slog.LevelError, "refresh id token not verified; key set lookup failed inside Speakeasy", append([]slog.Attr{attr.SlogError(err)}, attrs...)...)
 		case err != nil:
 			idTokenRejected = true
 			logIdentityFailure(ctx, s.logger, "refresh id token rejected; stored identity kept", err, attrs...)
@@ -1754,7 +1796,7 @@ func (s *RefreshService) postRefreshGrant(
 		return zero, fmt.Errorf("read refresh response: %w: %w: %w", errRefreshUpstreamUnreachable, errRefreshUnusableAnswer, err)
 	}
 	if resp.StatusCode/100 != 2 {
-		refreshErr := newTokenRefreshErrorFromHTTP(resp.StatusCode, resp.Status, body)
+		refreshErr := newTokenRefreshErrorFromHTTP(client.IssuerUrl, resp.StatusCode, resp.Status, body)
 		refreshErr.tunnelError = resp.Header.Get(tunnelrouting.ErrorHeader)
 		refreshErr.retryAfter = parseRetryAfter(resp.Header.Get("Retry-After"), time.Now())
 		return zero, refreshErr
@@ -1765,7 +1807,7 @@ func (s *RefreshService) postRefreshGrant(
 	}
 	tok.raw = body
 	if tok.AccessToken == "" {
-		if refreshErr, ok := newTokenRefreshErrorFromSuccessBody(resp.StatusCode, resp.Status, body); ok {
+		if refreshErr, ok := newTokenRefreshErrorFromSuccessBody(client.IssuerUrl, resp.StatusCode, resp.Status, body); ok {
 			return zero, refreshErr
 		}
 		return zero, newTokenRefreshError("the identity provider returned no access token", errRefreshUnusableAnswer, refreshRemedyAdministrator)
@@ -1776,25 +1818,26 @@ func (s *RefreshService) postRefreshGrant(
 // resolvedUpstreamToken carries the same grant snapshot through caller resolution.
 type resolvedUpstreamToken = UpstreamToken
 
-func (m *ChallengeManager) touchResolvedCredential(ctx context.Context, sess remotesessions_repo.RemoteSession) {
-	if ctx.Value(availabilityCheckKey{}) == true {
-		return
+// RecordUse records that this token's grant was sent upstream: call it where
+// the token is attached to an outbound request, whatever the request's
+// outcome, never where it only resolved. Writes are coalesced to one per
+// remoteSessionLastUsedCutoff. The write matches only the exact grant the
+// token came from while it is inside both of its registration's lifetime
+// limits, so a stamp cannot revive an expired or replaced grant. A token with
+// no grant row, such as a client's own credential, records nothing.
+func (t UpstreamToken) RecordUse(ctx context.Context, db remotesessions_repo.DBTX) error {
+	if t.Token == "" || t.RemoteSessionID == uuid.Nil {
+		return nil
 	}
-	clientID := sess.RemoteSessionClientID
-	// Stamped only on the success path: a resolved token is one that is about
-	// to be spent on a proxied call, which is precisely what "used" means here.
-	// Best-effort — bookkeeping must not fail a call that has a valid token.
 	now := time.Now()
-	if err := remotesessions_repo.New(m.db).TouchRemoteSessionLastUsed(ctx, remotesessions_repo.TouchRemoteSessionLastUsedParams{
-		ID:                    sess.ID,
+	if err := remotesessions_repo.New(db).TouchRemoteSessionLastUsed(ctx, remotesessions_repo.TouchRemoteSessionLastUsedParams{
+		ID:                    t.RemoteSessionID,
+		RemoteSessionClientID: t.RemoteSessionClientID,
+		GrantGeneration:       t.RemoteSessionGrantGeneration,
 		NowTs:                 pgtype.Timestamptz{Time: now, Valid: true, InfinityModifier: pgtype.Finite},
-		SubjectUrn:            sess.SubjectUrn,
-		RemoteSessionClientID: clientID,
 		UsedCutoff:            pgtype.Timestamptz{Time: now.Add(-remoteSessionLastUsedCutoff), Valid: true, InfinityModifier: pgtype.Finite},
 	}); err != nil {
-		m.logger.WarnContext(ctx, "failed to stamp outbound session last_used_at",
-			attr.SlogRemoteSessionClientID(clientID.String()),
-			attr.SlogError(err),
-		)
+		return fmt.Errorf("record remote session use: %w", err)
 	}
+	return nil
 }

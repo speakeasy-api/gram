@@ -7,12 +7,14 @@ import { metaMcpCreate } from "../funcs/metaMcpCreate.js";
 import { metaMcpDelete } from "../funcs/metaMcpDelete.js";
 import { metaMcpGet } from "../funcs/metaMcpGet.js";
 import { metaMcpList } from "../funcs/metaMcpList.js";
+import { metaMcpListForOrg } from "../funcs/metaMcpListForOrg.js";
 import { metaMcpListMembers } from "../funcs/metaMcpListMembers.js";
 import { metaMcpRemoveMember } from "../funcs/metaMcpRemoveMember.js";
 import { metaMcpUpdate } from "../funcs/metaMcpUpdate.js";
 import { metaMcpUpdateMember } from "../funcs/metaMcpUpdateMember.js";
 import { ClientSDK, RequestOptions } from "../lib/sdks.js";
 import { ListMetaMcpMembersResult } from "../models/components/listmetamcpmembersresult.js";
+import { ListMetaMcpServersForOrgResult } from "../models/components/listmetamcpserversfororgresult.js";
 import { ListMetaMcpServersResult } from "../models/components/listmetamcpserversresult.js";
 import { MetaMcpMember } from "../models/components/metamcpmember.js";
 import { MetaMcpServer } from "../models/components/metamcpserver.js";
@@ -40,6 +42,10 @@ import {
   ListMetaMcpServersRequest,
   ListMetaMcpServersSecurity,
 } from "../models/operations/listmetamcpservers.js";
+import {
+  ListMetaMcpServersForOrgRequest,
+  ListMetaMcpServersForOrgSecurity,
+} from "../models/operations/listmetamcpserversfororg.js";
 import {
   RemoveMetaMcpMemberRequest,
   RemoveMetaMcpMemberSecurity,
@@ -143,6 +149,25 @@ export class MetaMcp extends ClientSDK {
     options?: RequestOptions,
   ): Promise<ListMetaMcpServersResult> {
     return unwrapAsync(metaMcpList(
+      this,
+      request,
+      security,
+      options,
+    ));
+  }
+
+  /**
+   * listMetaMcpServersForOrg metaMcp
+   *
+   * @remarks
+   * List the ID, display name and owning project of every gateway (meta MCP server) in the organization, for choosing gateways in a role. Requires organization admin.
+   */
+  async listForOrg(
+    request?: ListMetaMcpServersForOrgRequest | undefined,
+    security?: ListMetaMcpServersForOrgSecurity | undefined,
+    options?: RequestOptions,
+  ): Promise<ListMetaMcpServersForOrgResult> {
+    return unwrapAsync(metaMcpListForOrg(
       this,
       request,
       security,

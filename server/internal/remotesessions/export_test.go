@@ -12,6 +12,15 @@ import (
 	"github.com/google/uuid"
 )
 
+// IssuerKeySetCacheKey is the key resolver cache key for an issuer's key set read over direct egress.
+func IssuerKeySetCacheKey(jwksURI string, issuerID uuid.UUID) (string, error) {
+	source, err := issuerKeySetSource(issuerKeySet{jwksURI: jwksURI, issuerID: issuerID, tunneledMcpServerID: uuid.NullUUID{}, transport: nil})
+	if err != nil {
+		return "", err
+	}
+	return source.CacheKey(), nil
+}
+
 // WaitIdentityRestatements blocks until every detached refresh and identity restatement has finished.
 func (s *RefreshService) WaitIdentityRestatements() {
 	s.refreshes.Wait()
@@ -127,3 +136,6 @@ func ClientRotationLeaseKey(clientID uuid.UUID) string { return clientRotationLe
 func StoreRemoteSessionGrant(ctx context.Context, dbtx repo.DBTX, tokens *upstreamtokens.Tokens, organizationID string, params repo.UpsertRemoteSessionGrantParams, issued upstreamtokens.RemoteSessionTokens) (repo.RemoteSession, error) {
 	return storeRemoteSessionGrant(ctx, dbtx, tokens, organizationID, params, issued)
 }
+
+// SetBeforeResolvedRecheck runs f after a user's own grant is resolved and before it is rechecked.
+func (m *ChallengeManager) SetBeforeResolvedRecheck(f func()) { m.beforeResolvedRecheck = f }

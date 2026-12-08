@@ -2,13 +2,10 @@ package k8s
 
 import (
 	"context"
-	"crypto/x509"
-	"encoding/pem"
-	"errors"
 	"fmt"
+	"strings"
 	"time"
 
-	corev1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -119,36 +116,6 @@ func (k *KubernetesClients) CheckCustomDomainInfrastructure(ctx context.Context,
 		return health, nil
 	}
 
-	secret, err := k.Clientset.CoreV1().Secrets(k.namespace).Get(ctx, check.CertSecretName, metav1.GetOptions{})
-	if err != nil {
-		if k8serrors.IsNotFound(err) {
-			health.Issue = CustomDomainInfrastructureIssueCertificateMissing
-			return health, nil
-		}
-		return health, fmt.Errorf("get custom domain certificate secret: %w", err)
-	}
-
-	certificate, err := parseTLSCertificate(secret)
-	if err != nil {
-		health.Issue = CustomDomainInfrastructureIssueCertificateInvalid
-		return health, nil
-	}
-	expiresAt := certificate.NotAfter.UTC()
-	health.CertificateExpiresAt = &expiresAt
-	now := time.Now()
-	if now.Before(certificate.NotBefore) {
-		health.Issue = CustomDomainInfrastructureIssueCertificateInvalid
-		return health, nil
-	}
-	if now.After(expiresAt) {
-		health.Issue = CustomDomainInfrastructureIssueCertificateExpired
-		return health, nil
-	}
-	if err := certificate.VerifyHostname(check.Domain); err != nil {
-		health.Issue = CustomDomainInfrastructureIssueCertificateInvalid
-		return health, nil
-	}
-
 	resource, err := k.DynamicClient.Resource(certificateGVR).Namespace(k.namespace).Get(ctx, check.CertSecretName, metav1.GetOptions{})
 	if err != nil {
 		if k8serrors.IsNotFound(err) {
@@ -157,38 +124,135 @@ func (k *KubernetesClients) CheckCustomDomainInfrastructure(ctx context.Context,
 		}
 		return health, fmt.Errorf("get cert-manager certificate: %w", err)
 	}
-
-	conditions, found, err := unstructured.NestedSlice(resource.Object, "status", "conditions")
+	status, err := readCertificateStatus(resource)
 	if err != nil {
-		return health, fmt.Errorf("read cert-manager certificate conditions: %w", err)
+		return health, err
 	}
-	if !found {
+	if status.secretName != check.CertSecretName {
+		health.Issue = CustomDomainInfrastructureIssueCertificateInvalid
+		return health, nil
+	}
+	// cert-manager clears notAfter when the Secret is missing, empty or cannot
+	// be decoded, so its absence means no usable certificate is stored.
+	if status.notAfter == nil {
+		health.Issue = CustomDomainInfrastructureIssueCertificateMissing
+		return health, nil
+	}
+	expiresAt := status.notAfter.UTC()
+	health.CertificateExpiresAt = &expiresAt
+	// Compare against the worker's clock so an expired certificate is reported
+	// even when cert-manager is down and its Ready condition is stale.
+	now := time.Now()
+	if status.notBefore != nil && now.Before(*status.notBefore) {
+		health.Issue = CustomDomainInfrastructureIssueCertificateInvalid
+		return health, nil
+	}
+	if now.After(expiresAt) {
+		health.Issue = CustomDomainInfrastructureIssueCertificateExpired
+		return health, nil
+	}
+	if !certificateCoversHost(status.dnsNames, check.Domain) {
+		health.Issue = CustomDomainInfrastructureIssueCertificateInvalid
+		return health, nil
+	}
+	if !status.ready {
 		health.Issue = CustomDomainInfrastructureIssueCertificateNotReady
 		return health, nil
 	}
-	for _, condition := range conditions {
-		conditionMap, ok := condition.(map[string]any)
-		if !ok {
-			continue
-		}
-		if conditionMap["type"] == "Ready" && conditionMap["status"] == "True" {
-			return health, nil
-		}
-	}
-
-	health.Issue = CustomDomainInfrastructureIssueCertificateNotReady
 	return health, nil
 }
 
-func parseTLSCertificate(secret *corev1.Secret) (*x509.Certificate, error) {
-	data := secret.Data[corev1.TLSCertKey]
-	block, _ := pem.Decode(data)
-	if block == nil {
-		return nil, errors.New("decode TLS certificate PEM")
+// certificateStatus holds the cert-manager Certificate fields the health check
+// reads. cert-manager fills notBefore and notAfter from the issued certificate.
+type certificateStatus struct {
+	secretName string
+	dnsNames   []string
+	notBefore  *time.Time
+	notAfter   *time.Time
+	ready      bool
+}
+
+func readCertificateStatus(certificate *unstructured.Unstructured) (certificateStatus, error) {
+	status := certificateStatus{secretName: "", dnsNames: nil, notBefore: nil, notAfter: nil, ready: false}
+	var err error
+	if status.secretName, _, err = unstructured.NestedString(certificate.Object, "spec", "secretName"); err != nil {
+		return status, fmt.Errorf("read cert-manager certificate secret name: %w", err)
 	}
-	certificate, err := x509.ParseCertificate(block.Bytes)
+	if status.dnsNames, _, err = unstructured.NestedStringSlice(certificate.Object, "spec", "dnsNames"); err != nil {
+		return status, fmt.Errorf("read cert-manager certificate hostnames: %w", err)
+	}
+	if status.notBefore, err = readCertificateTime(certificate, "notBefore"); err != nil {
+		return status, err
+	}
+	if status.notAfter, err = readCertificateTime(certificate, "notAfter"); err != nil {
+		return status, err
+	}
+	conditions, _, err := unstructured.NestedSlice(certificate.Object, "status", "conditions")
 	if err != nil {
-		return nil, fmt.Errorf("parse TLS certificate: %w", err)
+		return status, fmt.Errorf("read cert-manager certificate conditions: %w", err)
 	}
-	return certificate, nil
+	generation := certificate.GetGeneration()
+	for _, condition := range conditions {
+		conditionMap, ok := condition.(map[string]any)
+		if !ok || conditionMap["type"] != "Ready" || conditionMap["status"] != "True" {
+			continue
+		}
+		// Ready observed for an older generation, or with no generation once the
+		// spec has changed, does not prove a certificate for the current dnsNames.
+		observed, ok := conditionObservedGeneration(conditionMap)
+		if (ok && observed < generation) || (!ok && generation > 1) {
+			continue
+		}
+		status.ready = true
+	}
+	return status, nil
+}
+
+func conditionObservedGeneration(condition map[string]any) (int64, bool) {
+	switch value := condition["observedGeneration"].(type) {
+	case int64:
+		return value, true
+	case int:
+		return int64(value), true
+	case float64:
+		return int64(value), true
+	default:
+		return 0, false
+	}
+}
+
+func readCertificateTime(certificate *unstructured.Unstructured, field string) (*time.Time, error) {
+	value, found, err := unstructured.NestedString(certificate.Object, "status", field)
+	if err != nil {
+		return nil, fmt.Errorf("read cert-manager certificate %s: %w", field, err)
+	}
+	if !found || value == "" {
+		return nil, nil
+	}
+	parsed, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		return nil, fmt.Errorf("parse cert-manager certificate %s: %w", field, err)
+	}
+	return &parsed, nil
+}
+
+// certificateCoversHost matches host against the requested names, with a
+// leading wildcard label matching exactly one label as in TLS.
+func certificateCoversHost(dnsNames []string, host string) bool {
+	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	if host == "" {
+		return false
+	}
+	for _, name := range dnsNames {
+		name = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(name), "."))
+		if name == host {
+			return true
+		}
+		if suffix, ok := strings.CutPrefix(name, "*."); ok {
+			if _, parent, found := strings.Cut(host, "."); found && parent == suffix {
+				return true
+			}
+		}
+	}
+	return false
 }

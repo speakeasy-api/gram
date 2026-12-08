@@ -34,6 +34,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/identitychaining"
 	"github.com/speakeasy-api/gram/server/internal/signins"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
+	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
 const (
@@ -644,7 +645,17 @@ func TestConsentSwitchAccount_FreshSignInIsCheckedAgain(t *testing.T) {
 	fx := seedSwitchConsent(t, "aim852-again", nil)
 	rec := recordConnections(t, fx.ti)
 	before := fx.state(t)
-	require.Equal(t, "switch_account", checkCard(t, fx)["action"])
+	// Only the company account may connect. The personal one is offered the
+	// switch and nothing else.
+	code, page, _ := render(t, fx.consentActionFixture, fx.browser)
+	require.Equal(t, http.StatusForbidden, code)
+	require.Contains(t, page, "Your personal account doesn't have access to this MCP server.")
+	require.Contains(t, page, `name="client_id" value="`+fx.clientA.String()+`"`)
+	require.Contains(t, page, `value="switch_account"`)
+	require.NotContains(t, page, "data-validate-link")
+	require.NotContains(t, page, "data-connect-fallback")
+	require.NotContains(t, page, "consent-tools-root")
+	require.NotContains(t, page, `value="approve"`)
 
 	// Picks another personal account.
 	restarted := switchAccount(t, fx)
@@ -664,6 +675,7 @@ func TestConsentSwitchAccount_FreshSignInIsCheckedAgain(t *testing.T) {
 	restarted = switchAccount(t, fx)
 	require.Equal(t, 2, restarted.AccountSwitches)
 	company := createTestUser(t, fx.ctx, fx.ti, "aim852-company-"+uuid.NewString())
+	grantSwitchConnect(t, fx, company.ID)
 	consent = signInTo(t, fx, restarted.ID, company.ID, "session_"+uuid.NewString(), signins.MethodSSO, identity.SignInEvidence{HostedDomain: "", HostedDomainChecked: false, TenantID: "", VerifiedEmail: company.ID + "@" + switchWorkDomain, AuthenticatedAt: time.Now()})
 	require.Equal(t, company, *consent.Subject)
 	fx.managed[*consent.SignInID] = true
@@ -717,6 +729,8 @@ func TestConsentSwitchAccount_BoundedPerAttempt(t *testing.T) {
 		restarted := switchAccount(t, fx)
 		require.Equal(t, i, restarted.AccountSwitches)
 		next := createTestUser(t, fx.ctx, fx.ti, "aim852-bound-"+uuid.NewString())
+		// A personal account that may connect keeps the own-account sign-in.
+		grantSwitchConnect(t, fx, next.ID)
 		signInTo(t, fx, restarted.ID, next.ID, "session_"+uuid.NewString(), signins.MethodGoogleOAuth, personalEvidence(next.ID))
 	}
 	body := checkCard(t, fx)
@@ -825,6 +839,7 @@ func TestConsentSwitchAccount_PageCarriesHiddenAction(t *testing.T) {
 	t.Parallel()
 
 	fx := seedSwitchConsent(t, "aim852-page", nil)
+	seedPrincipalMCPConnectGrant(t, fx.ctx, fx.ti, fx.orgID, urn.NewPrincipal(urn.PrincipalTypeUser, fx.subject.ID), fx.endpoint.McpServerID.UUID)
 	code, page, _ := render(t, fx.consentActionFixture, fx.browser)
 	require.Equal(t, http.StatusOK, code)
 	require.Contains(t, page, `value="switch_account"`)
@@ -853,4 +868,12 @@ func TestSessionForSignIn_ScopedToPersonAndOrganization(t *testing.T) {
 	elsewhere, err := signins.SessionForSignIn(fx.ctx, fx.ti.conn, otherOrg, fx.subject.ID, signInID)
 	require.NoError(t, err)
 	require.Equal(t, none, elsewhere, "another organization")
+}
+
+// grantSwitchConnect makes userID a member of the organization who may connect to the fixture's server.
+func grantSwitchConnect(t *testing.T, fx *switchFixture, userID string) {
+	t.Helper()
+	_, err := orgrepo.New(fx.ti.conn).UpsertOrganizationUserRelationship(fx.ctx, orgrepo.UpsertOrganizationUserRelationshipParams{OrganizationID: fx.orgID, UserID: conv.ToPGText(userID)})
+	require.NoError(t, err)
+	seedPrincipalMCPConnectGrant(t, fx.ctx, fx.ti, fx.orgID, urn.NewPrincipal(urn.PrincipalTypeUser, userID), fx.endpoint.McpServerID.UUID)
 }

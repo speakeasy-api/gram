@@ -336,6 +336,38 @@ type Client struct {
 	// getAIProduct endpoint.
 	GetAIProductDoer goahttp.Doer
 
+	// CreateAIProduct Doer is the HTTP client used to make requests to the
+	// createAIProduct endpoint.
+	CreateAIProductDoer goahttp.Doer
+
+	// UpdateAIProduct Doer is the HTTP client used to make requests to the
+	// updateAIProduct endpoint.
+	UpdateAIProductDoer goahttp.Doer
+
+	// DeleteAIProduct Doer is the HTTP client used to make requests to the
+	// deleteAIProduct endpoint.
+	DeleteAIProductDoer goahttp.Doer
+
+	// RestoreAIProduct Doer is the HTTP client used to make requests to the
+	// restoreAIProduct endpoint.
+	RestoreAIProductDoer goahttp.Doer
+
+	// CreateAIProductDocument Doer is the HTTP client used to make requests to the
+	// createAIProductDocument endpoint.
+	CreateAIProductDocumentDoer goahttp.Doer
+
+	// SetAIProductDocumentEnabled Doer is the HTTP client used to make requests to
+	// the setAIProductDocumentEnabled endpoint.
+	SetAIProductDocumentEnabledDoer goahttp.Doer
+
+	// DeleteAIProductDocument Doer is the HTTP client used to make requests to the
+	// deleteAIProductDocument endpoint.
+	DeleteAIProductDocumentDoer goahttp.Doer
+
+	// ReverifyAIProductDocument Doer is the HTTP client used to make requests to
+	// the reverifyAIProductDocument endpoint.
+	ReverifyAIProductDocumentDoer goahttp.Doer
+
 	// ListCIMDClientCandidates Doer is the HTTP client used to make requests to
 	// the listCIMDClientCandidates endpoint.
 	ListCIMDClientCandidatesDoer goahttp.Doer
@@ -347,6 +379,10 @@ type Client struct {
 	// DecideCIMDClientCandidate Doer is the HTTP client used to make requests to
 	// the decideCIMDClientCandidate endpoint.
 	DecideCIMDClientCandidateDoer goahttp.Doer
+
+	// ApproveCIMDClientCandidate Doer is the HTTP client used to make requests to
+	// the approveCIMDClientCandidate endpoint.
+	ApproveCIMDClientCandidateDoer goahttp.Doer
 
 	// ListOnboardingSteps Doer is the HTTP client used to make requests to the
 	// listOnboardingSteps endpoint.
@@ -752,9 +788,18 @@ func NewClient(
 		SetRegistryEntryPublishedDoer:                  doer,
 		ListAIProductsDoer:                             doer,
 		GetAIProductDoer:                               doer,
+		CreateAIProductDoer:                            doer,
+		UpdateAIProductDoer:                            doer,
+		DeleteAIProductDoer:                            doer,
+		RestoreAIProductDoer:                           doer,
+		CreateAIProductDocumentDoer:                    doer,
+		SetAIProductDocumentEnabledDoer:                doer,
+		DeleteAIProductDocumentDoer:                    doer,
+		ReverifyAIProductDocumentDoer:                  doer,
 		ListCIMDClientCandidatesDoer:                   doer,
 		GetCIMDClientCandidateDoer:                     doer,
 		DecideCIMDClientCandidateDoer:                  doer,
+		ApproveCIMDClientCandidateDoer:                 doer,
 		ListOnboardingStepsDoer:                        doer,
 		GetOnboardingStackOptionsDoer:                  doer,
 		GetOrganizationOnboardingStackDoer:             doer,
@@ -2764,6 +2809,198 @@ func (c *Client) GetAIProduct() goa.Endpoint {
 	}
 }
 
+// CreateAIProduct returns an endpoint that makes HTTP requests to the admin
+// service createAIProduct server.
+func (c *Client) CreateAIProduct() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeCreateAIProductRequest(c.encoder)
+		decodeResponse = DecodeCreateAIProductResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildCreateAIProductRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.CreateAIProductDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "createAIProduct", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// UpdateAIProduct returns an endpoint that makes HTTP requests to the admin
+// service updateAIProduct server.
+func (c *Client) UpdateAIProduct() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeUpdateAIProductRequest(c.encoder)
+		decodeResponse = DecodeUpdateAIProductResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildUpdateAIProductRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.UpdateAIProductDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "updateAIProduct", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// DeleteAIProduct returns an endpoint that makes HTTP requests to the admin
+// service deleteAIProduct server.
+func (c *Client) DeleteAIProduct() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeDeleteAIProductRequest(c.encoder)
+		decodeResponse = DecodeDeleteAIProductResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildDeleteAIProductRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.DeleteAIProductDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "deleteAIProduct", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// RestoreAIProduct returns an endpoint that makes HTTP requests to the admin
+// service restoreAIProduct server.
+func (c *Client) RestoreAIProduct() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeRestoreAIProductRequest(c.encoder)
+		decodeResponse = DecodeRestoreAIProductResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildRestoreAIProductRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.RestoreAIProductDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "restoreAIProduct", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// CreateAIProductDocument returns an endpoint that makes HTTP requests to the
+// admin service createAIProductDocument server.
+func (c *Client) CreateAIProductDocument() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeCreateAIProductDocumentRequest(c.encoder)
+		decodeResponse = DecodeCreateAIProductDocumentResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildCreateAIProductDocumentRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.CreateAIProductDocumentDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "createAIProductDocument", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// SetAIProductDocumentEnabled returns an endpoint that makes HTTP requests to
+// the admin service setAIProductDocumentEnabled server.
+func (c *Client) SetAIProductDocumentEnabled() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeSetAIProductDocumentEnabledRequest(c.encoder)
+		decodeResponse = DecodeSetAIProductDocumentEnabledResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildSetAIProductDocumentEnabledRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.SetAIProductDocumentEnabledDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "setAIProductDocumentEnabled", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// DeleteAIProductDocument returns an endpoint that makes HTTP requests to the
+// admin service deleteAIProductDocument server.
+func (c *Client) DeleteAIProductDocument() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeDeleteAIProductDocumentRequest(c.encoder)
+		decodeResponse = DecodeDeleteAIProductDocumentResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildDeleteAIProductDocumentRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.DeleteAIProductDocumentDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "deleteAIProductDocument", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// ReverifyAIProductDocument returns an endpoint that makes HTTP requests to
+// the admin service reverifyAIProductDocument server.
+func (c *Client) ReverifyAIProductDocument() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeReverifyAIProductDocumentRequest(c.encoder)
+		decodeResponse = DecodeReverifyAIProductDocumentResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildReverifyAIProductDocumentRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ReverifyAIProductDocumentDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "reverifyAIProductDocument", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
 // ListCIMDClientCandidates returns an endpoint that makes HTTP requests to the
 // admin service listCIMDClientCandidates server.
 func (c *Client) ListCIMDClientCandidates() goa.Endpoint {
@@ -2831,6 +3068,30 @@ func (c *Client) DecideCIMDClientCandidate() goa.Endpoint {
 		resp, err := c.DecideCIMDClientCandidateDoer.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("admin", "decideCIMDClientCandidate", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// ApproveCIMDClientCandidate returns an endpoint that makes HTTP requests to
+// the admin service approveCIMDClientCandidate server.
+func (c *Client) ApproveCIMDClientCandidate() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeApproveCIMDClientCandidateRequest(c.encoder)
+		decodeResponse = DecodeApproveCIMDClientCandidateResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildApproveCIMDClientCandidateRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ApproveCIMDClientCandidateDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "approveCIMDClientCandidate", err)
 		}
 		return decodeResponse(resp)
 	}

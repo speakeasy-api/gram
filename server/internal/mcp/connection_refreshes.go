@@ -119,7 +119,8 @@ func inboundRefreshHappened(reason string) (mcpconnectionattempts.Code, bool) {
 		return mcpconnectionattempts.CodeRefreshTokenUnknownOrAlreadyUsed, true
 	case "refresh_token_client_mismatch":
 		return mcpconnectionattempts.CodeRefreshTokenUsedByOtherApp, true
-	case "refresh_token_expired":
+	case "refresh_token_expired", refreshSessionInactivityExpired:
+		// The detail keeps which limit ended the sign-in.
 		return mcpconnectionattempts.CodeRefreshTokenExpired, true
 	case "sign_in_revoked":
 		return mcpconnectionattempts.CodeSignInRevoked, true

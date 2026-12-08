@@ -13,6 +13,7 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/speakeasy-api/gram/server/internal/aivendors"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/database"
@@ -35,6 +36,7 @@ func NewSpanTransformHandler(
 	spanPublisher gcp.Publisher[*otelv1.Span],
 	replicaDB database.DBTX,
 	cacheImpl cache.Cache,
+	catalog *aivendors.Store,
 ) *SpanTransformHandler {
 	logger = logger.With(attr.SlogComponent("span-transform-handler"))
 	in := enrich.NewInstruments(logger, meterProvider)
@@ -44,7 +46,7 @@ func NewSpanTransformHandler(
 		enrich.NewSpanTokens(),
 		enrich.NewSpanDirectory(logger, replicaDB, cacheImpl),
 	}
-	enrichers = append(enrichers, enrich.SpanAgentAttributes()...)
+	enrichers = append(enrichers, enrich.SpanAgentAttributes(catalog)...)
 
 	return &SpanTransformHandler{
 		logger:        logger,

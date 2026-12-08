@@ -23,8 +23,16 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock("@/hooks/useRBAC", () => ({
   useRBAC: () => ({
-    canWriteProjectMCPServers: (projectId: string) =>
-      projectId === "project-test" && state.canWrite,
+    canWriteMCPServer: ({
+      serverId,
+      projectId,
+    }: {
+      serverId: string;
+      projectId: string;
+    }) =>
+      serverId === "gateway-test" &&
+      projectId === "project-test" &&
+      state.canWrite,
   }),
 }));
 vi.mock("@/components/require-scope", () => ({
@@ -117,7 +125,7 @@ describe("Gateway discovery settings", () => {
     expect(state.invalidate).toHaveBeenCalledWith("get");
     expect(state.invalidate).toHaveBeenCalledWith("list");
   });
-  it("disables controls for a reader and supplies project scope feedback", () => {
+  it("disables controls for a reader and checks write on the gateway", () => {
     state.canWrite = false;
     show();
     for (const radio of screen.getAllByRole("radio")) {
@@ -130,7 +138,7 @@ describe("Gateway discovery settings", () => {
     expect(state.scope).toHaveBeenCalledWith(
       expect.objectContaining({
         scope: "mcp:write",
-        resourceId: gateway.projectId,
+        resourceId: gateway.id,
         projectId: gateway.projectId,
       }),
     );

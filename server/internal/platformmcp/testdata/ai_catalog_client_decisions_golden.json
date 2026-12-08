@@ -2576,6 +2576,188 @@
     "readiness_app": "other_metadata_url"
   },
   {
+    "client_id": "https://cursor.com/oauth/mcp-client.json",
+    "harness": "cursor",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "cursor.com"
+  },
+  {
+    "client_id": "https://cursor.com/oauth/mcp-client.json/",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "other_metadata_url"
+  },
+  {
+    "client_id": "https://cursor.com/oauth/mcp-client.json?x=1",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "other_metadata_url"
+  },
+  {
+    "client_id": "https://cursor.com/oauth/mcp-client.json#frag",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "other_metadata_url"
+  },
+  {
+    "client_id": "HTTPS://CURSOR.COM/OAUTH/MCP-CLIENT.JSON",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "dcr"
+  },
+  {
+    "client_id": "http://cursor.com/oauth/mcp-client.json",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "dcr"
+  },
+  {
+    "client_id": "https://www.cursor.com/oauth/mcp-client.json",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "other_metadata_url"
+  },
+  {
+    "client_id": "https://cursor.com/oauth/mcp-client.jsonx",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "other_metadata_url"
+  },
+  {
+    "client_id": "https://cursor.com/oauth/mcp-client.jso",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "other_metadata_url"
+  },
+  {
+    "client_id": "https://cursor.com//oauth/mcp-client.json",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "other_metadata_url"
+  },
+  {
+    "client_id": "https://cursor.com:443/oauth/mcp-client.json",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "other_metadata_url"
+  },
+  {
+    "client_id": "HTTPS://CURSOR.COM/oauth/mcp-client.json",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "dcr"
+  },
+  {
+    "client_id": "https://cursor.com/OAUTH/MCP-CLIENT.JSON",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "other_metadata_url"
+  },
+  {
+    "client_id": "https://grok.com/oauth/mcp-client.json",
+    "harness": "grok",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "grok.com"
+  },
+  {
+    "client_id": "https://grok.com/oauth/mcp-client.json/",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "other_metadata_url"
+  },
+  {
+    "client_id": "https://grok.com/oauth/mcp-client.json?x=1",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "other_metadata_url"
+  },
+  {
+    "client_id": "https://grok.com/oauth/mcp-client.json#frag",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "other_metadata_url"
+  },
+  {
+    "client_id": "HTTPS://GROK.COM/OAUTH/MCP-CLIENT.JSON",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "dcr"
+  },
+  {
+    "client_id": "http://grok.com/oauth/mcp-client.json",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "dcr"
+  },
+  {
+    "client_id": "https://www.grok.com/oauth/mcp-client.json",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "other_metadata_url"
+  },
+  {
+    "client_id": "https://grok.com/oauth/mcp-client.jsonx",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "other_metadata_url"
+  },
+  {
+    "client_id": "https://grok.com/oauth/mcp-client.jso",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "other_metadata_url"
+  },
+  {
+    "client_id": "https://grok.com//oauth/mcp-client.json",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "other_metadata_url"
+  },
+  {
+    "client_id": "https://grok.com:443/oauth/mcp-client.json",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "other_metadata_url"
+  },
+  {
+    "client_id": "HTTPS://GROK.COM/oauth/mcp-client.json",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "dcr"
+  },
+  {
+    "client_id": "https://grok.com/OAUTH/MCP-CLIENT.JSON",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "other_metadata_url"
+  },
+  {
     "client_id": "https://pi.dev/oauth/client.json",
     "harness": "pi",
     "progressive": "progressive",

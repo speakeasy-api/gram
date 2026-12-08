@@ -10,7 +10,6 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -21,13 +20,13 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/sync/semaphore"
-	"gopkg.in/yaml.v3"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/risk/presidiofp"
 	"github.com/speakeasy-api/gram/server/internal/scanners"
+	"github.com/speakeasy-api/gram/server/internal/scanners/jsonyaml"
 	"github.com/speakeasy-api/gram/server/internal/stokens"
 )
 
@@ -799,122 +798,27 @@ func computeRetryBackoff(base time.Duration, attempt int) time.Duration {
 // escape), the ordinal is ambiguous and the finding gets an empty span rather
 // than offsets into the wrong text.
 func remapPresidioOffsets(source, scanned string, findings []scanners.Finding) {
+	remap := jsonyaml.NewRemapper(source, scanned)
 	for i := range findings {
 		f := &findings[i]
 		if f.Match == "" || f.StartPos < 0 || f.StartPos > len(scanned) {
 			continue
 		}
-		if strings.Count(source, f.Match) != strings.Count(scanned, f.Match) {
+		start, end, ok := remap.Span(f.Match, f.StartPos)
+		if !ok {
 			f.StartPos, f.EndPos = 0, 0
 			continue
 		}
-		nth := strings.Count(scanned[:f.StartPos], f.Match)
-		pos := 0
-		for from, k := 0, 0; k <= nth; k++ {
-			pos = from + strings.Index(source[from:], f.Match)
-			from = pos + len(f.Match)
-		}
-		f.StartPos, f.EndPos = pos, pos+len(f.Match)
+		f.StartPos, f.EndPos = start, end
 	}
 }
 
-// reformatJSONAsYAML tries to parse text as a JSON value and re-emit it as
-// YAML where any string containing a newline is written as a literal block
-// scalar (`|`). The resulting text carries the same semantic content but
-// drops the JSON `\n` / `\uXXXX` escapes that lead Presidio's regex- and
-// pattern-based recognizers (US_DRIVER_LICENSE in particular) to fabricate
-// matches inside multiline string bodies.
-//
-// Returns text unchanged whenever it does not parse as a JSON value or
-// whenever YAML encoding fails, so non-JSON payloads continue to flow
-// through to Presidio as-is. Any bytes after the first JSON value (mixed
-// prefix-JSON-then-prose inputs) are appended verbatim so Presidio still
-// scans them.
+// reformatJSONAsYAML re-emits a JSON payload as YAML so JSON escapes inside
+// multi-line string bodies no longer lead Presidio's regex- and pattern-based
+// recognizers (US_DRIVER_LICENSE in particular) to fabricate matches. Non-JSON
+// text is returned unchanged. See jsonyaml.Reformat.
 func reformatJSONAsYAML(text string) string {
-	if text == "" {
-		return text
-	}
-	dec := json.NewDecoder(strings.NewReader(text))
-	dec.UseNumber()
-	node, err := decodeJSONAsYAMLNode(dec, 0)
-	if err != nil {
-		return text
-	}
-
-	var buf bytes.Buffer
-	enc := yaml.NewEncoder(&buf)
-	enc.SetIndent(2)
-	if err := enc.Encode(node); err != nil {
-		return text
-	}
-	if err := enc.Close(); err != nil {
-		return text
-	}
-	return buf.String() + text[dec.InputOffset():]
-}
-
-// maxJSONNestingDepth bounds recursion on hostile input, matching the limit
-// encoding/json enforces when decoding into a value.
-const maxJSONNestingDepth = 10000
-
-// decodeJSONAsYAMLNode reads one JSON value from the token stream, keeping
-// object keys in source order so values appear in the order of the source.
-func decodeJSONAsYAMLNode(dec *json.Decoder, depth int) (*yaml.Node, error) {
-	if depth > maxJSONNestingDepth {
-		return nil, errors.New("json nesting too deep")
-	}
-	tok, err := dec.Token()
-	if err != nil {
-		return nil, fmt.Errorf("read json token: %w", err)
-	}
-	switch x := tok.(type) {
-	case nil:
-		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!null", Value: "null"}, nil
-	case bool:
-		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: strconv.FormatBool(x)}, nil
-	case json.Number:
-		return &yaml.Node{Kind: yaml.ScalarNode, Value: x.String()}, nil
-	case string:
-		return jsonStringToYAMLNode(x), nil
-	case json.Delim:
-		// Token rejects stray closers, so x opens an object or an array.
-		isObject := x == '{'
-		n := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
-		if isObject {
-			n.Kind, n.Tag = yaml.MappingNode, "!!map"
-		}
-		for dec.More() {
-			if isObject {
-				keyTok, err := dec.Token()
-				if err != nil {
-					return nil, fmt.Errorf("read json key: %w", err)
-				}
-				key, ok := keyTok.(string)
-				if !ok {
-					return nil, fmt.Errorf("unexpected json key %T", keyTok)
-				}
-				n.Content = append(n.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key})
-			}
-			child, err := decodeJSONAsYAMLNode(dec, depth+1)
-			if err != nil {
-				return nil, err
-			}
-			n.Content = append(n.Content, child)
-		}
-		if _, err := dec.Token(); err != nil {
-			return nil, fmt.Errorf("read json closer: %w", err)
-		}
-		return n, nil
-	}
-	return nil, fmt.Errorf("unexpected json token %T", tok)
-}
-
-func jsonStringToYAMLNode(s string) *yaml.Node {
-	n := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: s}
-	if strings.Contains(s, "\n") {
-		n.Style = yaml.LiteralStyle
-	}
-	return n
+	return jsonyaml.Reformat(text)
 }
 
 // sleepCtx pauses for d, returning false if ctx is cancelled before the

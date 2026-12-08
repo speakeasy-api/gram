@@ -27,6 +27,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/orggateway"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/sessionlimits"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/assertion/idjag"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/cimd/admission"
@@ -164,6 +165,9 @@ func (s *Service) CreateIssuer(ctx context.Context, payload *orggen.CreateIssuer
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid session_duration_hours: %v", err).LogError(ctx, logger)
 	}
+	if err := sessionlimits.Validate("session_inactivity_timeout_seconds", payload.SessionInactivityTimeoutSeconds); err != nil {
+		return nil, oops.E(oops.CodeBadRequest, err, "invalid session_inactivity_timeout_seconds: %v", err).LogWarn(ctx, logger)
+	}
 	allowedRedirectHosts, err := oauthwire.NormalizeRedirectHosts(payload.AllowedRedirectHosts)
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid allowed_redirect_hosts: %v", err).LogError(ctx, logger)
@@ -217,13 +221,14 @@ func (s *Service) CreateIssuer(ctx context.Context, payload *orggen.CreateIssuer
 	}
 
 	row, err := repo.New(dbtx).CreateOrganizationUserSessionIssuer(ctx, repo.CreateOrganizationUserSessionIssuerParams{
-		OrganizationID:               conv.ToPGText(authCtx.ActiveOrganizationID),
-		Slug:                         payload.Slug,
-		AuthnChallengeMode:           payload.AuthnChallengeMode,
-		SessionDuration:              pgtype.Interval{Microseconds: dur.Microseconds(), Days: 0, Months: 0, Valid: true},
-		AllowedRedirectHosts:         allowedRedirectHosts,
-		TrustedRemoteSessionIssuerID: trustedIssuerID,
-		TrustedRemoteSessionClientID: trustedClientID,
+		OrganizationID:                  conv.ToPGText(authCtx.ActiveOrganizationID),
+		Slug:                            payload.Slug,
+		AuthnChallengeMode:              payload.AuthnChallengeMode,
+		SessionDuration:                 pgtype.Interval{Microseconds: dur.Microseconds(), Days: 0, Months: 0, Valid: true},
+		SessionInactivityTimeoutSeconds: sessionlimits.CreateParam(payload.SessionInactivityTimeoutSeconds),
+		AllowedRedirectHosts:            allowedRedirectHosts,
+		TrustedRemoteSessionIssuerID:    trustedIssuerID,
+		TrustedRemoteSessionClientID:    trustedClientID,
 	})
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "create organization MCP sign-in").LogError(ctx, logger)
@@ -438,6 +443,9 @@ func (s *Service) updateIssuer(ctx context.Context, payload *orggen.UpdateIssuer
 		}
 		durPtr = &parsed
 	}
+	if err := sessionlimits.Validate("session_inactivity_timeout_seconds", payload.SessionInactivityTimeoutSeconds); err != nil {
+		return nil, oops.E(oops.CodeBadRequest, err, "invalid session_inactivity_timeout_seconds: %v", err).LogWarn(ctx, logger)
+	}
 	if payload.ClientIDMetadataAdmissionMode != nil && !admission.IsValidMode(*payload.ClientIDMetadataAdmissionMode) {
 		return nil, oops.E(oops.CodeBadRequest, nil, "client_id_metadata_admission_mode must be one of %v", admission.Modes()).LogError(ctx, logger)
 	}
@@ -550,6 +558,7 @@ func (s *Service) updateIssuer(ctx context.Context, payload *orggen.UpdateIssuer
 		Slug:                                   conv.PtrToPGText(payload.Slug),
 		AuthnChallengeMode:                     conv.PtrToPGText(payload.AuthnChallengeMode),
 		SessionDuration:                        conv.PtrToPGInterval(durPtr),
+		SessionInactivityTimeoutSeconds:        sessionlimits.UpdateParam(payload.SessionInactivityTimeoutSeconds),
 		AllowedRedirectHosts:                   allowedRedirectHosts,
 		ClientIDMetadataAdmissionMode:          conv.PtrToPGText(payload.ClientIDMetadataAdmissionMode),
 		DynamicClientRegistrationAdmissionMode: conv.PtrToPGText(payload.DynamicClientRegistrationAdmissionMode),

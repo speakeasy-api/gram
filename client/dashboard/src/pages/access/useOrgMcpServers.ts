@@ -1,12 +1,13 @@
 import { useOrganization } from "@/contexts/Auth";
-import { useSdkClient } from "@/contexts/Sdk";
 import { getServerURL } from "@/lib/utils";
+import { queryKeyListMcpServersForOrg } from "@gram/client/react-query/listMcpServersForOrg.core.js";
 import { useListMcpServersForOrg } from "@gram/client/react-query/listMcpServersForOrg.js";
+import { queryKeyListMetaMcpServersForOrg } from "@gram/client/react-query/listMetaMcpServersForOrg.core.js";
+import { useListMetaMcpServersForOrg } from "@gram/client/react-query/listMetaMcpServersForOrg.js";
+import { queryKeyListToolsetsForOrg } from "@gram/client/react-query/listToolsetsForOrg.core.js";
 import { useListToolsetsForOrg } from "@gram/client/react-query/listToolsetsForOrg.js";
-import { buildMetaMcpServersQuery } from "@gram/client/react-query/metaMcpServers.js";
-import type { ListMetaMcpServersResult } from "@gram/client/models/components/listmetamcpserversresult.js";
-import { useQueries, type UseQueryResult } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useQueryClient, type QueryKey } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   mergeGatewaysIntoGroups,
@@ -42,32 +43,20 @@ export interface OrgMcpServers {
 
 const NO_GATEWAYS: GatewayRow[] = [];
 
-function combineGatewayLists(
-  results: UseQueryResult<ListMetaMcpServersResult>[],
-) {
-  return {
-    rows: results.flatMap((result) => result.data?.metaMcpServers ?? []),
-    succeeded: results.every((result) => result.isSuccess),
-    failed: results.some((result) => result.isError),
-    refetch: () => {
-      for (const result of results) void result.refetch();
-    },
-  };
-}
-
 /**
  * The org's MCP servers as the grant pickers see them: toolset entries keyed
  * by the id a `mcp` selector must carry, with mcp_servers rows folded in.
  * Shared by the role grant picker and the agent credential grant editor.
- * `includeGateways` adds each project's gateways, for the role editor: a
+ * `includeGateways` adds every gateway in the org, for the role editor: a
  * gateway is read through a grant on its own id, which nothing else lists.
+ * The gateway list is the org-wide one, not the editor's own readable list,
+ * because narrowing a wide grant keeps only the gateways it knows about.
  */
 export function useOrgMcpServers(
   enabled: boolean,
   { includeGateways = false }: { includeGateways?: boolean } = {},
 ): OrgMcpServers {
   const organization = useOrganization();
-  const sdk = useSdkClient();
   // A failed inventory read is a safe empty inventory for both pickers, which
   // report it through `settled`; it must not escalate to the page error
   // boundary via the shared query error policy.
@@ -79,25 +68,72 @@ export function useOrgMcpServers(
     enabled,
     throwOnError: false,
   });
-  // There is no org-wide gateway list, so each project is read on its own.
-  const gateways = useQueries({
-    queries: organization.projects.map((project) => {
-      const query = buildMetaMcpServersQuery(sdk, {
-        gramProject: project.slug,
-      });
-      return {
-        ...query,
-        // A slug can be reused after a project is deleted; the id cannot.
-        queryKey: [...query.queryKey, organization.id, project.id],
-        enabled: enabled && includeGateways,
-        throwOnError: false,
-      };
-    }),
-    combine: combineGatewayLists,
+  const gatewaysWanted = enabled && includeGateways;
+  const gateways = useListMetaMcpServersForOrg(undefined, undefined, {
+    enabled: gatewaysWanted,
+    throwOnError: false,
   });
-  const gatewayRows = includeGateways ? gateways.rows : NO_GATEWAYS;
-  const gatewaysSucceeded = !includeGateways || gateways.succeeded;
-  const gatewaysFailed = includeGateways && gateways.failed;
+  // Creating or deleting a server or gateway does not refresh these lists, so
+  // a cached copy can miss a new one, and narrowing a wide grant from it would
+  // silently drop it. Each opening cancels any read already in flight, since
+  // it may have started before the opening, then reads every list again; the
+  // inventory settles only once those reads succeed. A dialog that stays
+  // mounted between openings counts each one.
+  const queryClient = useQueryClient();
+  const [freshOpening, setFreshOpening] = useState(false);
+  // A background refetch can clear a query's error without settling the
+  // opening, so the failed opening has to keep offering Retry on its own.
+  const [openingFailed, setOpeningFailed] = useState(false);
+  const openingRef = useRef(0);
+  const refetchToolsets = toolsets.refetch;
+  const refetchMcpServers = mcpServers.refetch;
+  const refetchGateways = gateways.refetch;
+  const readAll = useCallback(() => {
+    // Each read, Retry included, is its own opening, so a superseded read can
+    // neither settle the inventory nor report a failure over a newer one.
+    const opening = ++openingRef.current;
+    setFreshOpening(false);
+    setOpeningFailed(false);
+    const reread = async (
+      queryKey: QueryKey,
+      refetch: () => Promise<{ isSuccess: boolean }>,
+    ) => {
+      await queryClient.cancelQueries({ queryKey });
+      return (await refetch()).isSuccess;
+    };
+    void Promise.all([
+      reread(queryKeyListToolsetsForOrg({}), refetchToolsets),
+      reread(queryKeyListMcpServersForOrg({}), refetchMcpServers),
+      gatewaysWanted
+        ? reread(queryKeyListMetaMcpServersForOrg({}), refetchGateways)
+        : true,
+    ]).then((succeeded) => {
+      if (opening !== openingRef.current) return;
+      const allSucceeded = succeeded.every(Boolean);
+      setFreshOpening(allSucceeded);
+      setOpeningFailed(!allSucceeded);
+    });
+  }, [
+    gatewaysWanted,
+    queryClient,
+    refetchToolsets,
+    refetchMcpServers,
+    refetchGateways,
+  ]);
+  useEffect(() => {
+    if (enabled) {
+      readAll();
+      return;
+    }
+    openingRef.current += 1;
+    setFreshOpening(false);
+    setOpeningFailed(false);
+  }, [enabled, readAll]);
+  const gatewayRows = includeGateways
+    ? (gateways.data?.metaMcpServers ?? NO_GATEWAYS)
+    : NO_GATEWAYS;
+  const gatewaysSucceeded = !includeGateways || gateways.isSuccess;
+  const gatewaysFailed = includeGateways && gateways.isError;
   const data = toolsets.data;
   const mcpServersData = mcpServers.data;
 
@@ -168,11 +204,11 @@ export function useOrgMcpServers(
     );
   }, [data, mcpServersData, gatewayRows, organization.projects]);
 
-  // A refetch that has not landed yet keeps the last complete inventory: it may
-  // be stale, but every id in it was real, so the worst case is a narrower
-  // grant than intended — and issuance revalidates. A refetch that FAILS flips
-  // isError and withdraws the inventory immediately.
+  // A background refetch after the opening read keeps that inventory, which
+  // already has everything created before the editor opened. A refetch that
+  // FAILS flips isError and withdraws the inventory immediately.
   const settled =
+    freshOpening &&
     toolsets.isSuccess &&
     mcpServers.isSuccess &&
     gatewaysSucceeded &&
@@ -186,11 +222,11 @@ export function useOrgMcpServers(
     // otherwise still be reported to a caller that is not asking for the
     // inventory at all — e.g. a project-scoped grant drawer.
     isError:
-      enabled && (toolsets.isError || mcpServers.isError || gatewaysFailed),
-    refetch: () => {
-      void toolsets.refetch();
-      void mcpServers.refetch();
-      if (includeGateways) gateways.refetch();
-    },
+      enabled &&
+      (openingFailed ||
+        toolsets.isError ||
+        mcpServers.isError ||
+        gatewaysFailed),
+    refetch: readAll,
   };
 }

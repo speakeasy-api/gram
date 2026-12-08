@@ -79,7 +79,7 @@ func TestRefs_CoverEveryPermission(t *testing.T) {
 		project.Read(), project.Write(), project.PluginWrite(), project.LogRead(),
 		project.MemoryRead(), project.MemoryWrite(),
 		project.ChannelsConnect(), project.ChannelsAdmin(), project.ChannelsReadAll(),
-		MCPServer(MCPServerIDFrom("m"), ProjectIDFrom("p")).Read(), MCPServer(MCPServerIDFrom("m"), ProjectIDFrom("p")).Write(), MCPServer(MCPServerIDFrom("m"), ProjectIDFrom("p")).Connect(),
+		MCPServer(MCPServerIDFrom("m"), ProjectIDFrom("p")).Read(), MCPServer(MCPServerIDFrom("m"), ProjectIDFrom("p")).Write(), MCPServer(MCPServerIDFrom("m"), ProjectIDFrom("p")).Create(), MCPServer(MCPServerIDFrom("m"), ProjectIDFrom("p")).Connect(),
 		Environment(EnvironmentIDFrom("e"), ProjectIDFrom("p")).Read(), Environment(EnvironmentIDFrom("e"), ProjectIDFrom("p")).Write(),
 		Skill(SkillIDFrom("s")).Read(), Skill(SkillIDFrom("s")).Write(),
 		Assistant(AssistantIDFrom("a"), ProjectIDFrom("p")).Read(), Assistant(AssistantIDFrom("a"), ProjectIDFrom("p")).Write(),

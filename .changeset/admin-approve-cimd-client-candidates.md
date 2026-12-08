@@ -1,0 +1,6 @@
+---
+"server": minor
+"admin": minor
+---
+
+Staff can now approve a client from the AI client review queue. Approving fetches the client's live sign-in document and refuses with the reason when it fails. When it passes, the client's exact address is added to an existing product, or to a new product created in the same step, as an enabled document marked as checked. When the product already lists that address, the approval links to that document and records the check on it, leaving it on or off as it was; this also lets staff approve a client again after restoring a deleted product. The document is named after the client as the queue recorded it. The client is then recognized at sign-in within about a minute. A repeated approval by the same staff member returns the first one. An approval is refused when someone decided the client first or decided it, or returned it to review, while the live check ran, when the product changed since staff chose it, or when the same catalog rules as other edits refuse it. Staff can also check an exact document again from the product page. The check records when it ran and why it failed, and never turns the document on or off. When staff delete a document, or its product, that an approved client depended on and nothing else covers the address, the client returns to the review queue. Deploy the server before the admin app.

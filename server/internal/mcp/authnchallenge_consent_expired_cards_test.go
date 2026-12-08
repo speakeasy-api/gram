@@ -70,6 +70,7 @@ func TestConsentPost_RefusesWhenNoConnectionCanServe(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			ctx, fx := seedTwoClientConsentEndpoint(t, "no-serving-"+uuid.NewString()[:8])
+			seedPrincipalMCPConnectGrant(t, ctx, fx.ti, fx.orgID, urn.NewPrincipal(urn.PrincipalTypeUser, fx.subject.ID), fx.endpoint.McpServerID.UUID)
 			for _, id := range []uuid.UUID{fx.clientA, fx.clientB} {
 				seedConsentAuthOffer(t, ctx, fx.ti, fx.orgID, fx.projectID, fx.endpoint.McpServerID.UUID, id, "remote_session")
 			}
@@ -616,7 +617,7 @@ func TestServeConsentAction_RefreshUnreadableSignInPointsToTheCard(t *testing.T)
 		require.Contains(t, page, "Your saved sign-in can't be used anymore. Reconnect this service to fix it.")
 		require.NotContains(t, page, "re-link")
 	})
-	t.Run("connected card offers Disconnect", func(t *testing.T) {
+	t.Run("connected card keeps working until it expires", func(t *testing.T) {
 		t.Parallel()
 		ctx, fx := seedMetaValidationFixture(t, "refresh-unreadable-live-"+uuid.NewString()[:8])
 		access, err := fx.ti.enc.Encrypt([]byte("live-token"))
@@ -630,7 +631,7 @@ func TestServeConsentAction_RefreshUnreadableSignInPointsToTheCard(t *testing.T)
 
 		location := postRefresh(t, fx, fx.clientID)
 		require.Contains(t, location, "refresh_reconnect="+fx.clientID.String())
-		require.Contains(t, strings.ReplaceAll(renderConsentAt(t, fx, location), "&#39;", "'"), "Your saved sign-in can't be renewed. Disconnect this service, then connect it again.")
+		require.Contains(t, strings.ReplaceAll(renderConsentAt(t, fx, location), "&#39;", "'"), "Your saved sign-in can't be renewed. It keeps working until it expires. Then reconnect this service.")
 	})
 }
 

@@ -45,11 +45,19 @@ export type AdminAIProduct = {
    * Every document, deleted ones included.
    */
   documents: Array<AdminAIProductDocument>;
+  /**
+   * Set by a restore: the ids of the CIMDs it turned off because MCP sign-in always rejects their host.
+   */
+  documentsTurnedOff?: Array<string> | undefined;
   id: string;
   /**
    * Process names checked for the running signal.
    */
   processNames: Array<string>;
+  /**
+   * Opaque version of the product's own fields. Pass it back when editing, so an edit made from an outdated page can't overwrite newer changes. Always sent by servers that accept edits.
+   */
+  revision?: string | undefined;
   updatedAt: Date;
   updatedBy?: string | undefined;
   vendorKey: string;
@@ -79,8 +87,10 @@ export const AdminAIProduct$inboundSchema: z.ZodMiniType<
     deleted: z.boolean(),
     display_name: z.string(),
     documents: z.array(AdminAIProductDocument$inboundSchema),
+    documents_turned_off: z.optional(z.array(z.string())),
     id: z.string(),
     process_names: z.array(z.string()),
+    revision: z.optional(z.string()),
     updated_at: z.pipe(
       z.iso.datetime({ offset: true }),
       z.transform(v => new Date(v)),
@@ -98,6 +108,7 @@ export const AdminAIProduct$inboundSchema: z.ZodMiniType<
       "created_at": "createdAt",
       "created_by": "createdBy",
       "display_name": "displayName",
+      "documents_turned_off": "documentsTurnedOff",
       "process_names": "processNames",
       "updated_at": "updatedAt",
       "updated_by": "updatedBy",

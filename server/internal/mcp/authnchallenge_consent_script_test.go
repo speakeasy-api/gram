@@ -29,7 +29,7 @@ for (const skew of [-60000, 0, 60000]) {
     vm.runInNewContext(source, {
       Date: { now: () => serverNow + skew },
       document: {
-        body: { hasAttribute: () => false },
+        body: { hasAttribute: () => false }, addEventListener() {},
         querySelector(selector) {
           if (selector === '[data-verify-deadline-ms]' && hasDeadline) {
             return { getAttribute: () => String(serverNow + 12000) };
@@ -119,7 +119,7 @@ vm.runInNewContext(source, {
     return Promise.resolve({ ok: true, json: () => Promise.resolve(result) });
   },
   document: {
-    body: { hasAttribute: () => false },
+    body: { hasAttribute: () => false }, addEventListener() {},
     documentElement: root,
     dispatchEvent(event) { dispatched.push(event.type); },
     createElement: () => element(),
@@ -251,7 +251,7 @@ vm.runInNewContext(source, {
     return Promise.resolve({ ok: true, json: () => Promise.resolve(result) });
   },
   document: {
-    body: { hasAttribute: () => false },
+    body: { hasAttribute: () => false }, addEventListener() {},
     documentElement: element(),
     dispatchEvent() {},
     createElement: () => element(),
@@ -326,7 +326,7 @@ function render(state) {
   const form = { elements: { state: { value: state } }, querySelector: () => null, addEventListener() {} };
   vm.runInNewContext(source, {
     sessionStorage: { getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value) },
-    document: { body: { hasAttribute: () => false }, querySelectorAll: () => [], querySelector: selector => {
+    document: { body: { hasAttribute: () => false }, addEventListener() {}, querySelectorAll: () => [], querySelector: selector => {
       if (selector === 'form[data-approve-form]') return form;
       if (selector === 'select[name="discovery_mode"]') return select;
       return null;

@@ -522,6 +522,104 @@ type SetRegistryEntryPublishedRequestBody struct {
 	Published *bool   `form:"published,omitempty" json:"published,omitempty" xml:"published,omitempty"`
 }
 
+// CreateAIProductRequestBody is the type of the "admin" service
+// "createAIProduct" endpoint HTTP request body.
+type CreateAIProductRequestBody struct {
+	// Stable AI product ID. Can't be changed later.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Vendor key shared by all of one company's AI products. Can't be changed
+	// later.
+	VendorKey   *string `form:"vendor_key,omitempty" json:"vendor_key,omitempty" xml:"vendor_key,omitempty"`
+	DisplayName *string `form:"display_name,omitempty" json:"display_name,omitempty" xml:"display_name,omitempty"`
+	// harness, assistant or local_model. Required when any device signature is
+	// set. Absent for an AI product known only by its client ID metadata documents
+	// (CIMDs).
+	Category *string `form:"category,omitempty" json:"category,omitempty" xml:"category,omitempty"`
+	// macOS bundle identifiers.
+	BundleIds []string `form:"bundle_ids,omitempty" json:"bundle_ids,omitempty" xml:"bundle_ids,omitempty"`
+	// Command names resolved on the device PATH.
+	Binaries []string `form:"binaries,omitempty" json:"binaries,omitempty" xml:"binaries,omitempty"`
+	// Directories whose existence marks the AI product installed.
+	ConfigDirs []string `form:"config_dirs,omitempty" json:"config_dirs,omitempty" xml:"config_dirs,omitempty"`
+	// Process names checked for the running signal.
+	ProcessNames []string `form:"process_names,omitempty" json:"process_names,omitempty" xml:"process_names,omitempty"`
+	// Info.plist key read for the version. Absent means CFBundleShortVersionString.
+	VersionPlistKey *string `form:"version_plist_key,omitempty" json:"version_plist_key,omitempty" xml:"version_plist_key,omitempty"`
+	// Values the AI product sends as clientInfo.name at MCP initialize.
+	ClientInfoNames []string `form:"client_info_names,omitempty" json:"client_info_names,omitempty" xml:"client_info_names,omitempty"`
+}
+
+// UpdateAIProductRequestBody is the type of the "admin" service
+// "updateAIProduct" endpoint HTTP request body.
+type UpdateAIProductRequestBody struct {
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// The revision the edit was made from.
+	Revision    *string `form:"revision,omitempty" json:"revision,omitempty" xml:"revision,omitempty"`
+	DisplayName *string `form:"display_name,omitempty" json:"display_name,omitempty" xml:"display_name,omitempty"`
+	// harness, assistant or local_model. Required when any device signature is
+	// set. Absent for an AI product known only by its client ID metadata documents
+	// (CIMDs).
+	Category *string `form:"category,omitempty" json:"category,omitempty" xml:"category,omitempty"`
+	// macOS bundle identifiers.
+	BundleIds []string `form:"bundle_ids,omitempty" json:"bundle_ids,omitempty" xml:"bundle_ids,omitempty"`
+	// Command names resolved on the device PATH.
+	Binaries []string `form:"binaries,omitempty" json:"binaries,omitempty" xml:"binaries,omitempty"`
+	// Directories whose existence marks the AI product installed.
+	ConfigDirs []string `form:"config_dirs,omitempty" json:"config_dirs,omitempty" xml:"config_dirs,omitempty"`
+	// Process names checked for the running signal.
+	ProcessNames []string `form:"process_names,omitempty" json:"process_names,omitempty" xml:"process_names,omitempty"`
+	// Info.plist key read for the version. Absent means CFBundleShortVersionString.
+	VersionPlistKey *string `form:"version_plist_key,omitempty" json:"version_plist_key,omitempty" xml:"version_plist_key,omitempty"`
+	// Values the AI product sends as clientInfo.name at MCP initialize.
+	ClientInfoNames []string `form:"client_info_names,omitempty" json:"client_info_names,omitempty" xml:"client_info_names,omitempty"`
+}
+
+// DeleteAIProductRequestBody is the type of the "admin" service
+// "deleteAIProduct" endpoint HTTP request body.
+type DeleteAIProductRequestBody struct {
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+}
+
+// RestoreAIProductRequestBody is the type of the "admin" service
+// "restoreAIProduct" endpoint HTTP request body.
+type RestoreAIProductRequestBody struct {
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+}
+
+// CreateAIProductDocumentRequestBody is the type of the "admin" service
+// "createAIProductDocument" endpoint HTTP request body.
+type CreateAIProductDocumentRequestBody struct {
+	ProductID *string `form:"product_id,omitempty" json:"product_id,omitempty" xml:"product_id,omitempty"`
+	// The CIMD URL. An exact https client_id, or a URL pattern where each *
+	// matches one path segment.
+	URL         *string `form:"url,omitempty" json:"url,omitempty" xml:"url,omitempty"`
+	IsPattern   *bool   `form:"is_pattern,omitempty" json:"is_pattern,omitempty" xml:"is_pattern,omitempty"`
+	DisplayName *string `form:"display_name,omitempty" json:"display_name,omitempty" xml:"display_name,omitempty"`
+	// Whether the CIMD is on when created. Issuers that only admit catalog clients
+	// start admitting MCP clients through it after the catalog refreshes, within
+	// about a minute.
+	Enabled *bool `form:"enabled,omitempty" json:"enabled,omitempty" xml:"enabled,omitempty"`
+}
+
+// SetAIProductDocumentEnabledRequestBody is the type of the "admin" service
+// "setAIProductDocumentEnabled" endpoint HTTP request body.
+type SetAIProductDocumentEnabledRequestBody struct {
+	ID      *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	Enabled *bool   `form:"enabled,omitempty" json:"enabled,omitempty" xml:"enabled,omitempty"`
+}
+
+// DeleteAIProductDocumentRequestBody is the type of the "admin" service
+// "deleteAIProductDocument" endpoint HTTP request body.
+type DeleteAIProductDocumentRequestBody struct {
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+}
+
+// ReverifyAIProductDocumentRequestBody is the type of the "admin" service
+// "reverifyAIProductDocument" endpoint HTTP request body.
+type ReverifyAIProductDocumentRequestBody struct {
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+}
+
 // DecideCIMDClientCandidateRequestBody is the type of the "admin" service
 // "decideCIMDClientCandidate" endpoint HTTP request body.
 type DecideCIMDClientCandidateRequestBody struct {
@@ -529,6 +627,18 @@ type DecideCIMDClientCandidateRequestBody struct {
 	Decision *string `form:"decision,omitempty" json:"decision,omitempty" xml:"decision,omitempty"`
 	// Why. Required to dismiss.
 	Reason *string `form:"reason,omitempty" json:"reason,omitempty" xml:"reason,omitempty"`
+}
+
+// ApproveCIMDClientCandidateRequestBody is the type of the "admin" service
+// "approveCIMDClientCandidate" endpoint HTTP request body.
+type ApproveCIMDClientCandidateRequestBody struct {
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// An existing live AI product.
+	ProductID *string `form:"product_id,omitempty" json:"product_id,omitempty" xml:"product_id,omitempty"`
+	// The AI product revision the choice was made from. Required with product_id.
+	Revision *string `form:"revision,omitempty" json:"revision,omitempty" xml:"revision,omitempty"`
+	// An AI product to create for this client.
+	NewProduct *AdminNewAIProductForApprovalRequestBody `form:"new_product,omitempty" json:"new_product,omitempty" xml:"new_product,omitempty"`
 }
 
 // SetOrganizationOnboardingStackRequestBody is the type of the "admin" service
@@ -2975,7 +3085,7 @@ type SetRegistryEntryPublishedResponseBody struct {
 // ListAIProductsResponseBody is the type of the "admin" service
 // "listAIProducts" endpoint HTTP response body.
 type ListAIProductsResponseBody struct {
-	// Live products first, then by name.
+	// Live products first, then an exact ID match, then by name.
 	Products []*AdminAIProductSummaryResponseBody `form:"products" json:"products" xml:"products"`
 	// Whether more products matched than the list returns.
 	Truncated bool `form:"truncated" json:"truncated" xml:"truncated"`
@@ -3005,10 +3115,287 @@ type GetAIProductResponseBody struct {
 	Deleted         bool     `form:"deleted" json:"deleted" xml:"deleted"`
 	CreatedAt       string   `form:"created_at" json:"created_at" xml:"created_at"`
 	UpdatedAt       string   `form:"updated_at" json:"updated_at" xml:"updated_at"`
+	// Opaque version of the product's own fields. Pass it back when editing, so an
+	// edit made from an outdated page can't overwrite newer changes. Always sent
+	// by servers that accept edits.
+	Revision *string `form:"revision,omitempty" json:"revision,omitempty" xml:"revision,omitempty"`
 	// How many organizations block the product. A count only, never which ones.
 	BlockedOrganizationCount int `form:"blocked_organization_count" json:"blocked_organization_count" xml:"blocked_organization_count"`
 	// Every document, deleted ones included.
 	Documents []*AdminAIProductDocumentResponseBody `form:"documents" json:"documents" xml:"documents"`
+	// Set by a restore: the ids of the CIMDs it turned off because MCP sign-in
+	// always rejects their host.
+	DocumentsTurnedOff []string `form:"documents_turned_off,omitempty" json:"documents_turned_off,omitempty" xml:"documents_turned_off,omitempty"`
+}
+
+// CreateAIProductResponseBody is the type of the "admin" service
+// "createAIProduct" endpoint HTTP response body.
+type CreateAIProductResponseBody struct {
+	ID          string  `form:"id" json:"id" xml:"id"`
+	DisplayName string  `form:"display_name" json:"display_name" xml:"display_name"`
+	Category    *string `form:"category,omitempty" json:"category,omitempty" xml:"category,omitempty"`
+	VendorKey   string  `form:"vendor_key" json:"vendor_key" xml:"vendor_key"`
+	// macOS bundle identifiers.
+	BundleIds []string `form:"bundle_ids" json:"bundle_ids" xml:"bundle_ids"`
+	// Command names resolved on the device PATH.
+	Binaries []string `form:"binaries" json:"binaries" xml:"binaries"`
+	// Directories whose existence marks the product installed.
+	ConfigDirs []string `form:"config_dirs" json:"config_dirs" xml:"config_dirs"`
+	// Process names checked for the running signal.
+	ProcessNames []string `form:"process_names" json:"process_names" xml:"process_names"`
+	// Info.plist key read for the version. Absent means CFBundleShortVersionString.
+	VersionPlistKey *string `form:"version_plist_key,omitempty" json:"version_plist_key,omitempty" xml:"version_plist_key,omitempty"`
+	// Names the product reports at MCP initialize. Self-reported, attribution only.
+	ClientInfoNames []string `form:"client_info_names" json:"client_info_names" xml:"client_info_names"`
+	CreatedBy       *string  `form:"created_by,omitempty" json:"created_by,omitempty" xml:"created_by,omitempty"`
+	UpdatedBy       *string  `form:"updated_by,omitempty" json:"updated_by,omitempty" xml:"updated_by,omitempty"`
+	Deleted         bool     `form:"deleted" json:"deleted" xml:"deleted"`
+	CreatedAt       string   `form:"created_at" json:"created_at" xml:"created_at"`
+	UpdatedAt       string   `form:"updated_at" json:"updated_at" xml:"updated_at"`
+	// Opaque version of the product's own fields. Pass it back when editing, so an
+	// edit made from an outdated page can't overwrite newer changes. Always sent
+	// by servers that accept edits.
+	Revision *string `form:"revision,omitempty" json:"revision,omitempty" xml:"revision,omitempty"`
+	// How many organizations block the product. A count only, never which ones.
+	BlockedOrganizationCount int `form:"blocked_organization_count" json:"blocked_organization_count" xml:"blocked_organization_count"`
+	// Every document, deleted ones included.
+	Documents []*AdminAIProductDocumentResponseBody `form:"documents" json:"documents" xml:"documents"`
+	// Set by a restore: the ids of the CIMDs it turned off because MCP sign-in
+	// always rejects their host.
+	DocumentsTurnedOff []string `form:"documents_turned_off,omitempty" json:"documents_turned_off,omitempty" xml:"documents_turned_off,omitempty"`
+}
+
+// UpdateAIProductResponseBody is the type of the "admin" service
+// "updateAIProduct" endpoint HTTP response body.
+type UpdateAIProductResponseBody struct {
+	ID          string  `form:"id" json:"id" xml:"id"`
+	DisplayName string  `form:"display_name" json:"display_name" xml:"display_name"`
+	Category    *string `form:"category,omitempty" json:"category,omitempty" xml:"category,omitempty"`
+	VendorKey   string  `form:"vendor_key" json:"vendor_key" xml:"vendor_key"`
+	// macOS bundle identifiers.
+	BundleIds []string `form:"bundle_ids" json:"bundle_ids" xml:"bundle_ids"`
+	// Command names resolved on the device PATH.
+	Binaries []string `form:"binaries" json:"binaries" xml:"binaries"`
+	// Directories whose existence marks the product installed.
+	ConfigDirs []string `form:"config_dirs" json:"config_dirs" xml:"config_dirs"`
+	// Process names checked for the running signal.
+	ProcessNames []string `form:"process_names" json:"process_names" xml:"process_names"`
+	// Info.plist key read for the version. Absent means CFBundleShortVersionString.
+	VersionPlistKey *string `form:"version_plist_key,omitempty" json:"version_plist_key,omitempty" xml:"version_plist_key,omitempty"`
+	// Names the product reports at MCP initialize. Self-reported, attribution only.
+	ClientInfoNames []string `form:"client_info_names" json:"client_info_names" xml:"client_info_names"`
+	CreatedBy       *string  `form:"created_by,omitempty" json:"created_by,omitempty" xml:"created_by,omitempty"`
+	UpdatedBy       *string  `form:"updated_by,omitempty" json:"updated_by,omitempty" xml:"updated_by,omitempty"`
+	Deleted         bool     `form:"deleted" json:"deleted" xml:"deleted"`
+	CreatedAt       string   `form:"created_at" json:"created_at" xml:"created_at"`
+	UpdatedAt       string   `form:"updated_at" json:"updated_at" xml:"updated_at"`
+	// Opaque version of the product's own fields. Pass it back when editing, so an
+	// edit made from an outdated page can't overwrite newer changes. Always sent
+	// by servers that accept edits.
+	Revision *string `form:"revision,omitempty" json:"revision,omitempty" xml:"revision,omitempty"`
+	// How many organizations block the product. A count only, never which ones.
+	BlockedOrganizationCount int `form:"blocked_organization_count" json:"blocked_organization_count" xml:"blocked_organization_count"`
+	// Every document, deleted ones included.
+	Documents []*AdminAIProductDocumentResponseBody `form:"documents" json:"documents" xml:"documents"`
+	// Set by a restore: the ids of the CIMDs it turned off because MCP sign-in
+	// always rejects their host.
+	DocumentsTurnedOff []string `form:"documents_turned_off,omitempty" json:"documents_turned_off,omitempty" xml:"documents_turned_off,omitempty"`
+}
+
+// DeleteAIProductResponseBody is the type of the "admin" service
+// "deleteAIProduct" endpoint HTTP response body.
+type DeleteAIProductResponseBody struct {
+	ID          string  `form:"id" json:"id" xml:"id"`
+	DisplayName string  `form:"display_name" json:"display_name" xml:"display_name"`
+	Category    *string `form:"category,omitempty" json:"category,omitempty" xml:"category,omitempty"`
+	VendorKey   string  `form:"vendor_key" json:"vendor_key" xml:"vendor_key"`
+	// macOS bundle identifiers.
+	BundleIds []string `form:"bundle_ids" json:"bundle_ids" xml:"bundle_ids"`
+	// Command names resolved on the device PATH.
+	Binaries []string `form:"binaries" json:"binaries" xml:"binaries"`
+	// Directories whose existence marks the product installed.
+	ConfigDirs []string `form:"config_dirs" json:"config_dirs" xml:"config_dirs"`
+	// Process names checked for the running signal.
+	ProcessNames []string `form:"process_names" json:"process_names" xml:"process_names"`
+	// Info.plist key read for the version. Absent means CFBundleShortVersionString.
+	VersionPlistKey *string `form:"version_plist_key,omitempty" json:"version_plist_key,omitempty" xml:"version_plist_key,omitempty"`
+	// Names the product reports at MCP initialize. Self-reported, attribution only.
+	ClientInfoNames []string `form:"client_info_names" json:"client_info_names" xml:"client_info_names"`
+	CreatedBy       *string  `form:"created_by,omitempty" json:"created_by,omitempty" xml:"created_by,omitempty"`
+	UpdatedBy       *string  `form:"updated_by,omitempty" json:"updated_by,omitempty" xml:"updated_by,omitempty"`
+	Deleted         bool     `form:"deleted" json:"deleted" xml:"deleted"`
+	CreatedAt       string   `form:"created_at" json:"created_at" xml:"created_at"`
+	UpdatedAt       string   `form:"updated_at" json:"updated_at" xml:"updated_at"`
+	// Opaque version of the product's own fields. Pass it back when editing, so an
+	// edit made from an outdated page can't overwrite newer changes. Always sent
+	// by servers that accept edits.
+	Revision *string `form:"revision,omitempty" json:"revision,omitempty" xml:"revision,omitempty"`
+	// How many organizations block the product. A count only, never which ones.
+	BlockedOrganizationCount int `form:"blocked_organization_count" json:"blocked_organization_count" xml:"blocked_organization_count"`
+	// Every document, deleted ones included.
+	Documents []*AdminAIProductDocumentResponseBody `form:"documents" json:"documents" xml:"documents"`
+	// Set by a restore: the ids of the CIMDs it turned off because MCP sign-in
+	// always rejects their host.
+	DocumentsTurnedOff []string `form:"documents_turned_off,omitempty" json:"documents_turned_off,omitempty" xml:"documents_turned_off,omitempty"`
+}
+
+// RestoreAIProductResponseBody is the type of the "admin" service
+// "restoreAIProduct" endpoint HTTP response body.
+type RestoreAIProductResponseBody struct {
+	ID          string  `form:"id" json:"id" xml:"id"`
+	DisplayName string  `form:"display_name" json:"display_name" xml:"display_name"`
+	Category    *string `form:"category,omitempty" json:"category,omitempty" xml:"category,omitempty"`
+	VendorKey   string  `form:"vendor_key" json:"vendor_key" xml:"vendor_key"`
+	// macOS bundle identifiers.
+	BundleIds []string `form:"bundle_ids" json:"bundle_ids" xml:"bundle_ids"`
+	// Command names resolved on the device PATH.
+	Binaries []string `form:"binaries" json:"binaries" xml:"binaries"`
+	// Directories whose existence marks the product installed.
+	ConfigDirs []string `form:"config_dirs" json:"config_dirs" xml:"config_dirs"`
+	// Process names checked for the running signal.
+	ProcessNames []string `form:"process_names" json:"process_names" xml:"process_names"`
+	// Info.plist key read for the version. Absent means CFBundleShortVersionString.
+	VersionPlistKey *string `form:"version_plist_key,omitempty" json:"version_plist_key,omitempty" xml:"version_plist_key,omitempty"`
+	// Names the product reports at MCP initialize. Self-reported, attribution only.
+	ClientInfoNames []string `form:"client_info_names" json:"client_info_names" xml:"client_info_names"`
+	CreatedBy       *string  `form:"created_by,omitempty" json:"created_by,omitempty" xml:"created_by,omitempty"`
+	UpdatedBy       *string  `form:"updated_by,omitempty" json:"updated_by,omitempty" xml:"updated_by,omitempty"`
+	Deleted         bool     `form:"deleted" json:"deleted" xml:"deleted"`
+	CreatedAt       string   `form:"created_at" json:"created_at" xml:"created_at"`
+	UpdatedAt       string   `form:"updated_at" json:"updated_at" xml:"updated_at"`
+	// Opaque version of the product's own fields. Pass it back when editing, so an
+	// edit made from an outdated page can't overwrite newer changes. Always sent
+	// by servers that accept edits.
+	Revision *string `form:"revision,omitempty" json:"revision,omitempty" xml:"revision,omitempty"`
+	// How many organizations block the product. A count only, never which ones.
+	BlockedOrganizationCount int `form:"blocked_organization_count" json:"blocked_organization_count" xml:"blocked_organization_count"`
+	// Every document, deleted ones included.
+	Documents []*AdminAIProductDocumentResponseBody `form:"documents" json:"documents" xml:"documents"`
+	// Set by a restore: the ids of the CIMDs it turned off because MCP sign-in
+	// always rejects their host.
+	DocumentsTurnedOff []string `form:"documents_turned_off,omitempty" json:"documents_turned_off,omitempty" xml:"documents_turned_off,omitempty"`
+}
+
+// CreateAIProductDocumentResponseBody is the type of the "admin" service
+// "createAIProductDocument" endpoint HTTP response body.
+type CreateAIProductDocumentResponseBody struct {
+	ID          string  `form:"id" json:"id" xml:"id"`
+	DisplayName string  `form:"display_name" json:"display_name" xml:"display_name"`
+	Category    *string `form:"category,omitempty" json:"category,omitempty" xml:"category,omitempty"`
+	VendorKey   string  `form:"vendor_key" json:"vendor_key" xml:"vendor_key"`
+	// macOS bundle identifiers.
+	BundleIds []string `form:"bundle_ids" json:"bundle_ids" xml:"bundle_ids"`
+	// Command names resolved on the device PATH.
+	Binaries []string `form:"binaries" json:"binaries" xml:"binaries"`
+	// Directories whose existence marks the product installed.
+	ConfigDirs []string `form:"config_dirs" json:"config_dirs" xml:"config_dirs"`
+	// Process names checked for the running signal.
+	ProcessNames []string `form:"process_names" json:"process_names" xml:"process_names"`
+	// Info.plist key read for the version. Absent means CFBundleShortVersionString.
+	VersionPlistKey *string `form:"version_plist_key,omitempty" json:"version_plist_key,omitempty" xml:"version_plist_key,omitempty"`
+	// Names the product reports at MCP initialize. Self-reported, attribution only.
+	ClientInfoNames []string `form:"client_info_names" json:"client_info_names" xml:"client_info_names"`
+	CreatedBy       *string  `form:"created_by,omitempty" json:"created_by,omitempty" xml:"created_by,omitempty"`
+	UpdatedBy       *string  `form:"updated_by,omitempty" json:"updated_by,omitempty" xml:"updated_by,omitempty"`
+	Deleted         bool     `form:"deleted" json:"deleted" xml:"deleted"`
+	CreatedAt       string   `form:"created_at" json:"created_at" xml:"created_at"`
+	UpdatedAt       string   `form:"updated_at" json:"updated_at" xml:"updated_at"`
+	// Opaque version of the product's own fields. Pass it back when editing, so an
+	// edit made from an outdated page can't overwrite newer changes. Always sent
+	// by servers that accept edits.
+	Revision *string `form:"revision,omitempty" json:"revision,omitempty" xml:"revision,omitempty"`
+	// How many organizations block the product. A count only, never which ones.
+	BlockedOrganizationCount int `form:"blocked_organization_count" json:"blocked_organization_count" xml:"blocked_organization_count"`
+	// Every document, deleted ones included.
+	Documents []*AdminAIProductDocumentResponseBody `form:"documents" json:"documents" xml:"documents"`
+	// Set by a restore: the ids of the CIMDs it turned off because MCP sign-in
+	// always rejects their host.
+	DocumentsTurnedOff []string `form:"documents_turned_off,omitempty" json:"documents_turned_off,omitempty" xml:"documents_turned_off,omitempty"`
+}
+
+// SetAIProductDocumentEnabledResponseBody is the type of the "admin" service
+// "setAIProductDocumentEnabled" endpoint HTTP response body.
+type SetAIProductDocumentEnabledResponseBody struct {
+	ID          string  `form:"id" json:"id" xml:"id"`
+	DisplayName string  `form:"display_name" json:"display_name" xml:"display_name"`
+	Category    *string `form:"category,omitempty" json:"category,omitempty" xml:"category,omitempty"`
+	VendorKey   string  `form:"vendor_key" json:"vendor_key" xml:"vendor_key"`
+	// macOS bundle identifiers.
+	BundleIds []string `form:"bundle_ids" json:"bundle_ids" xml:"bundle_ids"`
+	// Command names resolved on the device PATH.
+	Binaries []string `form:"binaries" json:"binaries" xml:"binaries"`
+	// Directories whose existence marks the product installed.
+	ConfigDirs []string `form:"config_dirs" json:"config_dirs" xml:"config_dirs"`
+	// Process names checked for the running signal.
+	ProcessNames []string `form:"process_names" json:"process_names" xml:"process_names"`
+	// Info.plist key read for the version. Absent means CFBundleShortVersionString.
+	VersionPlistKey *string `form:"version_plist_key,omitempty" json:"version_plist_key,omitempty" xml:"version_plist_key,omitempty"`
+	// Names the product reports at MCP initialize. Self-reported, attribution only.
+	ClientInfoNames []string `form:"client_info_names" json:"client_info_names" xml:"client_info_names"`
+	CreatedBy       *string  `form:"created_by,omitempty" json:"created_by,omitempty" xml:"created_by,omitempty"`
+	UpdatedBy       *string  `form:"updated_by,omitempty" json:"updated_by,omitempty" xml:"updated_by,omitempty"`
+	Deleted         bool     `form:"deleted" json:"deleted" xml:"deleted"`
+	CreatedAt       string   `form:"created_at" json:"created_at" xml:"created_at"`
+	UpdatedAt       string   `form:"updated_at" json:"updated_at" xml:"updated_at"`
+	// Opaque version of the product's own fields. Pass it back when editing, so an
+	// edit made from an outdated page can't overwrite newer changes. Always sent
+	// by servers that accept edits.
+	Revision *string `form:"revision,omitempty" json:"revision,omitempty" xml:"revision,omitempty"`
+	// How many organizations block the product. A count only, never which ones.
+	BlockedOrganizationCount int `form:"blocked_organization_count" json:"blocked_organization_count" xml:"blocked_organization_count"`
+	// Every document, deleted ones included.
+	Documents []*AdminAIProductDocumentResponseBody `form:"documents" json:"documents" xml:"documents"`
+	// Set by a restore: the ids of the CIMDs it turned off because MCP sign-in
+	// always rejects their host.
+	DocumentsTurnedOff []string `form:"documents_turned_off,omitempty" json:"documents_turned_off,omitempty" xml:"documents_turned_off,omitempty"`
+}
+
+// DeleteAIProductDocumentResponseBody is the type of the "admin" service
+// "deleteAIProductDocument" endpoint HTTP response body.
+type DeleteAIProductDocumentResponseBody struct {
+	ID          string  `form:"id" json:"id" xml:"id"`
+	DisplayName string  `form:"display_name" json:"display_name" xml:"display_name"`
+	Category    *string `form:"category,omitempty" json:"category,omitempty" xml:"category,omitempty"`
+	VendorKey   string  `form:"vendor_key" json:"vendor_key" xml:"vendor_key"`
+	// macOS bundle identifiers.
+	BundleIds []string `form:"bundle_ids" json:"bundle_ids" xml:"bundle_ids"`
+	// Command names resolved on the device PATH.
+	Binaries []string `form:"binaries" json:"binaries" xml:"binaries"`
+	// Directories whose existence marks the product installed.
+	ConfigDirs []string `form:"config_dirs" json:"config_dirs" xml:"config_dirs"`
+	// Process names checked for the running signal.
+	ProcessNames []string `form:"process_names" json:"process_names" xml:"process_names"`
+	// Info.plist key read for the version. Absent means CFBundleShortVersionString.
+	VersionPlistKey *string `form:"version_plist_key,omitempty" json:"version_plist_key,omitempty" xml:"version_plist_key,omitempty"`
+	// Names the product reports at MCP initialize. Self-reported, attribution only.
+	ClientInfoNames []string `form:"client_info_names" json:"client_info_names" xml:"client_info_names"`
+	CreatedBy       *string  `form:"created_by,omitempty" json:"created_by,omitempty" xml:"created_by,omitempty"`
+	UpdatedBy       *string  `form:"updated_by,omitempty" json:"updated_by,omitempty" xml:"updated_by,omitempty"`
+	Deleted         bool     `form:"deleted" json:"deleted" xml:"deleted"`
+	CreatedAt       string   `form:"created_at" json:"created_at" xml:"created_at"`
+	UpdatedAt       string   `form:"updated_at" json:"updated_at" xml:"updated_at"`
+	// Opaque version of the product's own fields. Pass it back when editing, so an
+	// edit made from an outdated page can't overwrite newer changes. Always sent
+	// by servers that accept edits.
+	Revision *string `form:"revision,omitempty" json:"revision,omitempty" xml:"revision,omitempty"`
+	// How many organizations block the product. A count only, never which ones.
+	BlockedOrganizationCount int `form:"blocked_organization_count" json:"blocked_organization_count" xml:"blocked_organization_count"`
+	// Every document, deleted ones included.
+	Documents []*AdminAIProductDocumentResponseBody `form:"documents" json:"documents" xml:"documents"`
+	// Set by a restore: the ids of the CIMDs it turned off because MCP sign-in
+	// always rejects their host.
+	DocumentsTurnedOff []string `form:"documents_turned_off,omitempty" json:"documents_turned_off,omitempty" xml:"documents_turned_off,omitempty"`
+}
+
+// ReverifyAIProductDocumentResponseBody is the type of the "admin" service
+// "reverifyAIProductDocument" endpoint HTTP response body.
+type ReverifyAIProductDocumentResponseBody struct {
+	// The AI product with the CIMD as the check left it.
+	Product *AdminAIProductResponseBody `form:"product" json:"product" xml:"product"`
+	// Whether the live CIMD passed validation.
+	Passed bool `form:"passed" json:"passed" xml:"passed"`
+	// Plain explanation of the result, safe to show staff.
+	Detail string `form:"detail" json:"detail" xml:"detail"`
 }
 
 // ListCIMDClientCandidatesResponseBody is the type of the "admin" service
@@ -3029,6 +3416,10 @@ type GetCIMDClientCandidateResponseBody struct {
 	ReviewedBy *string `form:"reviewed_by,omitempty" json:"reviewed_by,omitempty" xml:"reviewed_by,omitempty"`
 	// Catalog document created on approval.
 	DocumentID *string `form:"document_id,omitempty" json:"document_id,omitempty" xml:"document_id,omitempty"`
+	// AI product the approval added the CIMD to.
+	ProductID *string `form:"product_id,omitempty" json:"product_id,omitempty" xml:"product_id,omitempty"`
+	// Display name of that AI product.
+	ProductName *string `form:"product_name,omitempty" json:"product_name,omitempty" xml:"product_name,omitempty"`
 	// Most recent first.
 	Sightings []*AdminCIMDClientCandidateSightingResponseBody `form:"sightings" json:"sightings" xml:"sightings"`
 	// Whether more issuers saw the client than the list returns.
@@ -3045,6 +3436,30 @@ type DecideCIMDClientCandidateResponseBody struct {
 	ReviewedBy *string `form:"reviewed_by,omitempty" json:"reviewed_by,omitempty" xml:"reviewed_by,omitempty"`
 	// Catalog document created on approval.
 	DocumentID *string `form:"document_id,omitempty" json:"document_id,omitempty" xml:"document_id,omitempty"`
+	// AI product the approval added the CIMD to.
+	ProductID *string `form:"product_id,omitempty" json:"product_id,omitempty" xml:"product_id,omitempty"`
+	// Display name of that AI product.
+	ProductName *string `form:"product_name,omitempty" json:"product_name,omitempty" xml:"product_name,omitempty"`
+	// Most recent first.
+	Sightings []*AdminCIMDClientCandidateSightingResponseBody `form:"sightings" json:"sightings" xml:"sightings"`
+	// Whether more issuers saw the client than the list returns.
+	SightingsTruncated bool `form:"sightings_truncated" json:"sightings_truncated" xml:"sightings_truncated"`
+}
+
+// ApproveCIMDClientCandidateResponseBody is the type of the "admin" service
+// "approveCIMDClientCandidate" endpoint HTTP response body.
+type ApproveCIMDClientCandidateResponseBody struct {
+	Candidate *AdminCIMDClientCandidateResponseBody `form:"candidate" json:"candidate" xml:"candidate"`
+	// Staff note recorded with the decision.
+	Reason *string `form:"reason,omitempty" json:"reason,omitempty" xml:"reason,omitempty"`
+	// Staff subject who decided. Absent while pending.
+	ReviewedBy *string `form:"reviewed_by,omitempty" json:"reviewed_by,omitempty" xml:"reviewed_by,omitempty"`
+	// Catalog document created on approval.
+	DocumentID *string `form:"document_id,omitempty" json:"document_id,omitempty" xml:"document_id,omitempty"`
+	// AI product the approval added the CIMD to.
+	ProductID *string `form:"product_id,omitempty" json:"product_id,omitempty" xml:"product_id,omitempty"`
+	// Display name of that AI product.
+	ProductName *string `form:"product_name,omitempty" json:"product_name,omitempty" xml:"product_name,omitempty"`
 	// Most recent first.
 	Sightings []*AdminCIMDClientCandidateSightingResponseBody `form:"sightings" json:"sightings" xml:"sightings"`
 	// Whether more issuers saw the client than the list returns.
@@ -19623,6 +20038,1494 @@ type GetAIProductGatewayErrorResponseBody struct {
 	Fault bool `form:"fault" json:"fault" xml:"fault"`
 }
 
+// CreateAIProductUnauthorizedResponseBody is the type of the "admin" service
+// "createAIProduct" endpoint HTTP response body for the "unauthorized" error.
+type CreateAIProductUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateAIProductForbiddenResponseBody is the type of the "admin" service
+// "createAIProduct" endpoint HTTP response body for the "forbidden" error.
+type CreateAIProductForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateAIProductBadRequestResponseBody is the type of the "admin" service
+// "createAIProduct" endpoint HTTP response body for the "bad_request" error.
+type CreateAIProductBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateAIProductNotFoundResponseBody is the type of the "admin" service
+// "createAIProduct" endpoint HTTP response body for the "not_found" error.
+type CreateAIProductNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateAIProductConflictResponseBody is the type of the "admin" service
+// "createAIProduct" endpoint HTTP response body for the "conflict" error.
+type CreateAIProductConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateAIProductUnsupportedMediaResponseBody is the type of the "admin"
+// service "createAIProduct" endpoint HTTP response body for the
+// "unsupported_media" error.
+type CreateAIProductUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateAIProductInvalidResponseBody is the type of the "admin" service
+// "createAIProduct" endpoint HTTP response body for the "invalid" error.
+type CreateAIProductInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateAIProductInvariantViolationResponseBody is the type of the "admin"
+// service "createAIProduct" endpoint HTTP response body for the
+// "invariant_violation" error.
+type CreateAIProductInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateAIProductUnexpectedResponseBody is the type of the "admin" service
+// "createAIProduct" endpoint HTTP response body for the "unexpected" error.
+type CreateAIProductUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateAIProductGatewayErrorResponseBody is the type of the "admin" service
+// "createAIProduct" endpoint HTTP response body for the "gateway_error" error.
+type CreateAIProductGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// UpdateAIProductUnauthorizedResponseBody is the type of the "admin" service
+// "updateAIProduct" endpoint HTTP response body for the "unauthorized" error.
+type UpdateAIProductUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// UpdateAIProductForbiddenResponseBody is the type of the "admin" service
+// "updateAIProduct" endpoint HTTP response body for the "forbidden" error.
+type UpdateAIProductForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// UpdateAIProductBadRequestResponseBody is the type of the "admin" service
+// "updateAIProduct" endpoint HTTP response body for the "bad_request" error.
+type UpdateAIProductBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// UpdateAIProductNotFoundResponseBody is the type of the "admin" service
+// "updateAIProduct" endpoint HTTP response body for the "not_found" error.
+type UpdateAIProductNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// UpdateAIProductConflictResponseBody is the type of the "admin" service
+// "updateAIProduct" endpoint HTTP response body for the "conflict" error.
+type UpdateAIProductConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// UpdateAIProductUnsupportedMediaResponseBody is the type of the "admin"
+// service "updateAIProduct" endpoint HTTP response body for the
+// "unsupported_media" error.
+type UpdateAIProductUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// UpdateAIProductInvalidResponseBody is the type of the "admin" service
+// "updateAIProduct" endpoint HTTP response body for the "invalid" error.
+type UpdateAIProductInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// UpdateAIProductInvariantViolationResponseBody is the type of the "admin"
+// service "updateAIProduct" endpoint HTTP response body for the
+// "invariant_violation" error.
+type UpdateAIProductInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// UpdateAIProductUnexpectedResponseBody is the type of the "admin" service
+// "updateAIProduct" endpoint HTTP response body for the "unexpected" error.
+type UpdateAIProductUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// UpdateAIProductGatewayErrorResponseBody is the type of the "admin" service
+// "updateAIProduct" endpoint HTTP response body for the "gateway_error" error.
+type UpdateAIProductGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DeleteAIProductUnauthorizedResponseBody is the type of the "admin" service
+// "deleteAIProduct" endpoint HTTP response body for the "unauthorized" error.
+type DeleteAIProductUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DeleteAIProductForbiddenResponseBody is the type of the "admin" service
+// "deleteAIProduct" endpoint HTTP response body for the "forbidden" error.
+type DeleteAIProductForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DeleteAIProductBadRequestResponseBody is the type of the "admin" service
+// "deleteAIProduct" endpoint HTTP response body for the "bad_request" error.
+type DeleteAIProductBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DeleteAIProductNotFoundResponseBody is the type of the "admin" service
+// "deleteAIProduct" endpoint HTTP response body for the "not_found" error.
+type DeleteAIProductNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DeleteAIProductConflictResponseBody is the type of the "admin" service
+// "deleteAIProduct" endpoint HTTP response body for the "conflict" error.
+type DeleteAIProductConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DeleteAIProductUnsupportedMediaResponseBody is the type of the "admin"
+// service "deleteAIProduct" endpoint HTTP response body for the
+// "unsupported_media" error.
+type DeleteAIProductUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DeleteAIProductInvalidResponseBody is the type of the "admin" service
+// "deleteAIProduct" endpoint HTTP response body for the "invalid" error.
+type DeleteAIProductInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DeleteAIProductInvariantViolationResponseBody is the type of the "admin"
+// service "deleteAIProduct" endpoint HTTP response body for the
+// "invariant_violation" error.
+type DeleteAIProductInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DeleteAIProductUnexpectedResponseBody is the type of the "admin" service
+// "deleteAIProduct" endpoint HTTP response body for the "unexpected" error.
+type DeleteAIProductUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DeleteAIProductGatewayErrorResponseBody is the type of the "admin" service
+// "deleteAIProduct" endpoint HTTP response body for the "gateway_error" error.
+type DeleteAIProductGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RestoreAIProductUnauthorizedResponseBody is the type of the "admin" service
+// "restoreAIProduct" endpoint HTTP response body for the "unauthorized" error.
+type RestoreAIProductUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RestoreAIProductForbiddenResponseBody is the type of the "admin" service
+// "restoreAIProduct" endpoint HTTP response body for the "forbidden" error.
+type RestoreAIProductForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RestoreAIProductBadRequestResponseBody is the type of the "admin" service
+// "restoreAIProduct" endpoint HTTP response body for the "bad_request" error.
+type RestoreAIProductBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RestoreAIProductNotFoundResponseBody is the type of the "admin" service
+// "restoreAIProduct" endpoint HTTP response body for the "not_found" error.
+type RestoreAIProductNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RestoreAIProductConflictResponseBody is the type of the "admin" service
+// "restoreAIProduct" endpoint HTTP response body for the "conflict" error.
+type RestoreAIProductConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RestoreAIProductUnsupportedMediaResponseBody is the type of the "admin"
+// service "restoreAIProduct" endpoint HTTP response body for the
+// "unsupported_media" error.
+type RestoreAIProductUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RestoreAIProductInvalidResponseBody is the type of the "admin" service
+// "restoreAIProduct" endpoint HTTP response body for the "invalid" error.
+type RestoreAIProductInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RestoreAIProductInvariantViolationResponseBody is the type of the "admin"
+// service "restoreAIProduct" endpoint HTTP response body for the
+// "invariant_violation" error.
+type RestoreAIProductInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RestoreAIProductUnexpectedResponseBody is the type of the "admin" service
+// "restoreAIProduct" endpoint HTTP response body for the "unexpected" error.
+type RestoreAIProductUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RestoreAIProductGatewayErrorResponseBody is the type of the "admin" service
+// "restoreAIProduct" endpoint HTTP response body for the "gateway_error" error.
+type RestoreAIProductGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateAIProductDocumentUnauthorizedResponseBody is the type of the "admin"
+// service "createAIProductDocument" endpoint HTTP response body for the
+// "unauthorized" error.
+type CreateAIProductDocumentUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateAIProductDocumentForbiddenResponseBody is the type of the "admin"
+// service "createAIProductDocument" endpoint HTTP response body for the
+// "forbidden" error.
+type CreateAIProductDocumentForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateAIProductDocumentBadRequestResponseBody is the type of the "admin"
+// service "createAIProductDocument" endpoint HTTP response body for the
+// "bad_request" error.
+type CreateAIProductDocumentBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateAIProductDocumentNotFoundResponseBody is the type of the "admin"
+// service "createAIProductDocument" endpoint HTTP response body for the
+// "not_found" error.
+type CreateAIProductDocumentNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateAIProductDocumentConflictResponseBody is the type of the "admin"
+// service "createAIProductDocument" endpoint HTTP response body for the
+// "conflict" error.
+type CreateAIProductDocumentConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateAIProductDocumentUnsupportedMediaResponseBody is the type of the
+// "admin" service "createAIProductDocument" endpoint HTTP response body for
+// the "unsupported_media" error.
+type CreateAIProductDocumentUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateAIProductDocumentInvalidResponseBody is the type of the "admin"
+// service "createAIProductDocument" endpoint HTTP response body for the
+// "invalid" error.
+type CreateAIProductDocumentInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateAIProductDocumentInvariantViolationResponseBody is the type of the
+// "admin" service "createAIProductDocument" endpoint HTTP response body for
+// the "invariant_violation" error.
+type CreateAIProductDocumentInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateAIProductDocumentUnexpectedResponseBody is the type of the "admin"
+// service "createAIProductDocument" endpoint HTTP response body for the
+// "unexpected" error.
+type CreateAIProductDocumentUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateAIProductDocumentGatewayErrorResponseBody is the type of the "admin"
+// service "createAIProductDocument" endpoint HTTP response body for the
+// "gateway_error" error.
+type CreateAIProductDocumentGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetAIProductDocumentEnabledUnauthorizedResponseBody is the type of the
+// "admin" service "setAIProductDocumentEnabled" endpoint HTTP response body
+// for the "unauthorized" error.
+type SetAIProductDocumentEnabledUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetAIProductDocumentEnabledForbiddenResponseBody is the type of the "admin"
+// service "setAIProductDocumentEnabled" endpoint HTTP response body for the
+// "forbidden" error.
+type SetAIProductDocumentEnabledForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetAIProductDocumentEnabledBadRequestResponseBody is the type of the "admin"
+// service "setAIProductDocumentEnabled" endpoint HTTP response body for the
+// "bad_request" error.
+type SetAIProductDocumentEnabledBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetAIProductDocumentEnabledNotFoundResponseBody is the type of the "admin"
+// service "setAIProductDocumentEnabled" endpoint HTTP response body for the
+// "not_found" error.
+type SetAIProductDocumentEnabledNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetAIProductDocumentEnabledConflictResponseBody is the type of the "admin"
+// service "setAIProductDocumentEnabled" endpoint HTTP response body for the
+// "conflict" error.
+type SetAIProductDocumentEnabledConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetAIProductDocumentEnabledUnsupportedMediaResponseBody is the type of the
+// "admin" service "setAIProductDocumentEnabled" endpoint HTTP response body
+// for the "unsupported_media" error.
+type SetAIProductDocumentEnabledUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetAIProductDocumentEnabledInvalidResponseBody is the type of the "admin"
+// service "setAIProductDocumentEnabled" endpoint HTTP response body for the
+// "invalid" error.
+type SetAIProductDocumentEnabledInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetAIProductDocumentEnabledInvariantViolationResponseBody is the type of the
+// "admin" service "setAIProductDocumentEnabled" endpoint HTTP response body
+// for the "invariant_violation" error.
+type SetAIProductDocumentEnabledInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetAIProductDocumentEnabledUnexpectedResponseBody is the type of the "admin"
+// service "setAIProductDocumentEnabled" endpoint HTTP response body for the
+// "unexpected" error.
+type SetAIProductDocumentEnabledUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetAIProductDocumentEnabledGatewayErrorResponseBody is the type of the
+// "admin" service "setAIProductDocumentEnabled" endpoint HTTP response body
+// for the "gateway_error" error.
+type SetAIProductDocumentEnabledGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DeleteAIProductDocumentUnauthorizedResponseBody is the type of the "admin"
+// service "deleteAIProductDocument" endpoint HTTP response body for the
+// "unauthorized" error.
+type DeleteAIProductDocumentUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DeleteAIProductDocumentForbiddenResponseBody is the type of the "admin"
+// service "deleteAIProductDocument" endpoint HTTP response body for the
+// "forbidden" error.
+type DeleteAIProductDocumentForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DeleteAIProductDocumentBadRequestResponseBody is the type of the "admin"
+// service "deleteAIProductDocument" endpoint HTTP response body for the
+// "bad_request" error.
+type DeleteAIProductDocumentBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DeleteAIProductDocumentNotFoundResponseBody is the type of the "admin"
+// service "deleteAIProductDocument" endpoint HTTP response body for the
+// "not_found" error.
+type DeleteAIProductDocumentNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DeleteAIProductDocumentConflictResponseBody is the type of the "admin"
+// service "deleteAIProductDocument" endpoint HTTP response body for the
+// "conflict" error.
+type DeleteAIProductDocumentConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DeleteAIProductDocumentUnsupportedMediaResponseBody is the type of the
+// "admin" service "deleteAIProductDocument" endpoint HTTP response body for
+// the "unsupported_media" error.
+type DeleteAIProductDocumentUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DeleteAIProductDocumentInvalidResponseBody is the type of the "admin"
+// service "deleteAIProductDocument" endpoint HTTP response body for the
+// "invalid" error.
+type DeleteAIProductDocumentInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DeleteAIProductDocumentInvariantViolationResponseBody is the type of the
+// "admin" service "deleteAIProductDocument" endpoint HTTP response body for
+// the "invariant_violation" error.
+type DeleteAIProductDocumentInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DeleteAIProductDocumentUnexpectedResponseBody is the type of the "admin"
+// service "deleteAIProductDocument" endpoint HTTP response body for the
+// "unexpected" error.
+type DeleteAIProductDocumentUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// DeleteAIProductDocumentGatewayErrorResponseBody is the type of the "admin"
+// service "deleteAIProductDocument" endpoint HTTP response body for the
+// "gateway_error" error.
+type DeleteAIProductDocumentGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ReverifyAIProductDocumentUnauthorizedResponseBody is the type of the "admin"
+// service "reverifyAIProductDocument" endpoint HTTP response body for the
+// "unauthorized" error.
+type ReverifyAIProductDocumentUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ReverifyAIProductDocumentForbiddenResponseBody is the type of the "admin"
+// service "reverifyAIProductDocument" endpoint HTTP response body for the
+// "forbidden" error.
+type ReverifyAIProductDocumentForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ReverifyAIProductDocumentBadRequestResponseBody is the type of the "admin"
+// service "reverifyAIProductDocument" endpoint HTTP response body for the
+// "bad_request" error.
+type ReverifyAIProductDocumentBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ReverifyAIProductDocumentNotFoundResponseBody is the type of the "admin"
+// service "reverifyAIProductDocument" endpoint HTTP response body for the
+// "not_found" error.
+type ReverifyAIProductDocumentNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ReverifyAIProductDocumentConflictResponseBody is the type of the "admin"
+// service "reverifyAIProductDocument" endpoint HTTP response body for the
+// "conflict" error.
+type ReverifyAIProductDocumentConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ReverifyAIProductDocumentUnsupportedMediaResponseBody is the type of the
+// "admin" service "reverifyAIProductDocument" endpoint HTTP response body for
+// the "unsupported_media" error.
+type ReverifyAIProductDocumentUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ReverifyAIProductDocumentInvalidResponseBody is the type of the "admin"
+// service "reverifyAIProductDocument" endpoint HTTP response body for the
+// "invalid" error.
+type ReverifyAIProductDocumentInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ReverifyAIProductDocumentInvariantViolationResponseBody is the type of the
+// "admin" service "reverifyAIProductDocument" endpoint HTTP response body for
+// the "invariant_violation" error.
+type ReverifyAIProductDocumentInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ReverifyAIProductDocumentUnexpectedResponseBody is the type of the "admin"
+// service "reverifyAIProductDocument" endpoint HTTP response body for the
+// "unexpected" error.
+type ReverifyAIProductDocumentUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ReverifyAIProductDocumentGatewayErrorResponseBody is the type of the "admin"
+// service "reverifyAIProductDocument" endpoint HTTP response body for the
+// "gateway_error" error.
+type ReverifyAIProductDocumentGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
 // ListCIMDClientCandidatesUnauthorizedResponseBody is the type of the "admin"
 // service "listCIMDClientCandidates" endpoint HTTP response body for the
 // "unauthorized" error.
@@ -20177,6 +22080,196 @@ type DecideCIMDClientCandidateUnexpectedResponseBody struct {
 // service "decideCIMDClientCandidate" endpoint HTTP response body for the
 // "gateway_error" error.
 type DecideCIMDClientCandidateGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ApproveCIMDClientCandidateUnauthorizedResponseBody is the type of the
+// "admin" service "approveCIMDClientCandidate" endpoint HTTP response body for
+// the "unauthorized" error.
+type ApproveCIMDClientCandidateUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ApproveCIMDClientCandidateForbiddenResponseBody is the type of the "admin"
+// service "approveCIMDClientCandidate" endpoint HTTP response body for the
+// "forbidden" error.
+type ApproveCIMDClientCandidateForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ApproveCIMDClientCandidateBadRequestResponseBody is the type of the "admin"
+// service "approveCIMDClientCandidate" endpoint HTTP response body for the
+// "bad_request" error.
+type ApproveCIMDClientCandidateBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ApproveCIMDClientCandidateNotFoundResponseBody is the type of the "admin"
+// service "approveCIMDClientCandidate" endpoint HTTP response body for the
+// "not_found" error.
+type ApproveCIMDClientCandidateNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ApproveCIMDClientCandidateConflictResponseBody is the type of the "admin"
+// service "approveCIMDClientCandidate" endpoint HTTP response body for the
+// "conflict" error.
+type ApproveCIMDClientCandidateConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ApproveCIMDClientCandidateUnsupportedMediaResponseBody is the type of the
+// "admin" service "approveCIMDClientCandidate" endpoint HTTP response body for
+// the "unsupported_media" error.
+type ApproveCIMDClientCandidateUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ApproveCIMDClientCandidateInvalidResponseBody is the type of the "admin"
+// service "approveCIMDClientCandidate" endpoint HTTP response body for the
+// "invalid" error.
+type ApproveCIMDClientCandidateInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ApproveCIMDClientCandidateInvariantViolationResponseBody is the type of the
+// "admin" service "approveCIMDClientCandidate" endpoint HTTP response body for
+// the "invariant_violation" error.
+type ApproveCIMDClientCandidateInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ApproveCIMDClientCandidateUnexpectedResponseBody is the type of the "admin"
+// service "approveCIMDClientCandidate" endpoint HTTP response body for the
+// "unexpected" error.
+type ApproveCIMDClientCandidateUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ApproveCIMDClientCandidateGatewayErrorResponseBody is the type of the
+// "admin" service "approveCIMDClientCandidate" endpoint HTTP response body for
+// the "gateway_error" error.
+type ApproveCIMDClientCandidateGatewayErrorResponseBody struct {
 	// Name is the name of this class of errors.
 	Name string `form:"name" json:"name" xml:"name"`
 	// ID is a unique identifier for this particular occurrence of the problem.
@@ -36234,6 +38327,42 @@ type AdminAIProductDocumentResponseBody struct {
 	UpdatedAt string  `form:"updated_at" json:"updated_at" xml:"updated_at"`
 }
 
+// AdminAIProductResponseBody is used to define fields on response body types.
+type AdminAIProductResponseBody struct {
+	ID          string  `form:"id" json:"id" xml:"id"`
+	DisplayName string  `form:"display_name" json:"display_name" xml:"display_name"`
+	Category    *string `form:"category,omitempty" json:"category,omitempty" xml:"category,omitempty"`
+	VendorKey   string  `form:"vendor_key" json:"vendor_key" xml:"vendor_key"`
+	// macOS bundle identifiers.
+	BundleIds []string `form:"bundle_ids" json:"bundle_ids" xml:"bundle_ids"`
+	// Command names resolved on the device PATH.
+	Binaries []string `form:"binaries" json:"binaries" xml:"binaries"`
+	// Directories whose existence marks the product installed.
+	ConfigDirs []string `form:"config_dirs" json:"config_dirs" xml:"config_dirs"`
+	// Process names checked for the running signal.
+	ProcessNames []string `form:"process_names" json:"process_names" xml:"process_names"`
+	// Info.plist key read for the version. Absent means CFBundleShortVersionString.
+	VersionPlistKey *string `form:"version_plist_key,omitempty" json:"version_plist_key,omitempty" xml:"version_plist_key,omitempty"`
+	// Names the product reports at MCP initialize. Self-reported, attribution only.
+	ClientInfoNames []string `form:"client_info_names" json:"client_info_names" xml:"client_info_names"`
+	CreatedBy       *string  `form:"created_by,omitempty" json:"created_by,omitempty" xml:"created_by,omitempty"`
+	UpdatedBy       *string  `form:"updated_by,omitempty" json:"updated_by,omitempty" xml:"updated_by,omitempty"`
+	Deleted         bool     `form:"deleted" json:"deleted" xml:"deleted"`
+	CreatedAt       string   `form:"created_at" json:"created_at" xml:"created_at"`
+	UpdatedAt       string   `form:"updated_at" json:"updated_at" xml:"updated_at"`
+	// Opaque version of the product's own fields. Pass it back when editing, so an
+	// edit made from an outdated page can't overwrite newer changes. Always sent
+	// by servers that accept edits.
+	Revision *string `form:"revision,omitempty" json:"revision,omitempty" xml:"revision,omitempty"`
+	// How many organizations block the product. A count only, never which ones.
+	BlockedOrganizationCount int `form:"blocked_organization_count" json:"blocked_organization_count" xml:"blocked_organization_count"`
+	// Every document, deleted ones included.
+	Documents []*AdminAIProductDocumentResponseBody `form:"documents" json:"documents" xml:"documents"`
+	// Set by a restore: the ids of the CIMDs it turned off because MCP sign-in
+	// always rejects their host.
+	DocumentsTurnedOff []string `form:"documents_turned_off,omitempty" json:"documents_turned_off,omitempty" xml:"documents_turned_off,omitempty"`
+}
+
 // AdminCIMDClientCandidateResponseBody is used to define fields on response
 // body types.
 type AdminCIMDClientCandidateResponseBody struct {
@@ -37427,6 +39556,17 @@ type SupportFactRequestBody struct {
 	Status *string `json:"status"`
 	Note   *string `json:"note"`
 	Verify *bool   `json:"verify"`
+}
+
+// AdminNewAIProductForApprovalRequestBody is used to define fields on request
+// body types.
+type AdminNewAIProductForApprovalRequestBody struct {
+	// Stable AI product ID. Can't be changed later.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Vendor key shared by all of one company's AI products. Can't be changed
+	// later.
+	VendorKey   *string `form:"vendor_key,omitempty" json:"vendor_key,omitempty" xml:"vendor_key,omitempty"`
+	DisplayName *string `form:"display_name,omitempty" json:"display_name,omitempty" xml:"display_name,omitempty"`
 }
 
 // AdminOnboardingStackVendorRequestBody is used to define fields on request
@@ -39801,6 +41941,7 @@ func NewGetAIProductResponseBody(res *admin.AdminAIProduct) *GetAIProductRespons
 		Deleted:                  res.Deleted,
 		CreatedAt:                res.CreatedAt,
 		UpdatedAt:                res.UpdatedAt,
+		Revision:                 res.Revision,
 		BlockedOrganizationCount: res.BlockedOrganizationCount,
 	}
 	if res.BundleIds != nil {
@@ -39855,6 +41996,573 @@ func NewGetAIProductResponseBody(res *admin.AdminAIProduct) *GetAIProductRespons
 	} else {
 		body.Documents = []*AdminAIProductDocumentResponseBody{}
 	}
+	if res.DocumentsTurnedOff != nil {
+		body.DocumentsTurnedOff = make([]string, len(res.DocumentsTurnedOff))
+		for i, val := range res.DocumentsTurnedOff {
+			body.DocumentsTurnedOff[i] = val
+		}
+	}
+	return body
+}
+
+// NewCreateAIProductResponseBody builds the HTTP response body from the result
+// of the "createAIProduct" endpoint of the "admin" service.
+func NewCreateAIProductResponseBody(res *admin.AdminAIProduct) *CreateAIProductResponseBody {
+	body := &CreateAIProductResponseBody{
+		ID:                       res.ID,
+		DisplayName:              res.DisplayName,
+		Category:                 res.Category,
+		VendorKey:                res.VendorKey,
+		VersionPlistKey:          res.VersionPlistKey,
+		CreatedBy:                res.CreatedBy,
+		UpdatedBy:                res.UpdatedBy,
+		Deleted:                  res.Deleted,
+		CreatedAt:                res.CreatedAt,
+		UpdatedAt:                res.UpdatedAt,
+		Revision:                 res.Revision,
+		BlockedOrganizationCount: res.BlockedOrganizationCount,
+	}
+	if res.BundleIds != nil {
+		body.BundleIds = make([]string, len(res.BundleIds))
+		for i, val := range res.BundleIds {
+			body.BundleIds[i] = val
+		}
+	} else {
+		body.BundleIds = []string{}
+	}
+	if res.Binaries != nil {
+		body.Binaries = make([]string, len(res.Binaries))
+		for i, val := range res.Binaries {
+			body.Binaries[i] = val
+		}
+	} else {
+		body.Binaries = []string{}
+	}
+	if res.ConfigDirs != nil {
+		body.ConfigDirs = make([]string, len(res.ConfigDirs))
+		for i, val := range res.ConfigDirs {
+			body.ConfigDirs[i] = val
+		}
+	} else {
+		body.ConfigDirs = []string{}
+	}
+	if res.ProcessNames != nil {
+		body.ProcessNames = make([]string, len(res.ProcessNames))
+		for i, val := range res.ProcessNames {
+			body.ProcessNames[i] = val
+		}
+	} else {
+		body.ProcessNames = []string{}
+	}
+	if res.ClientInfoNames != nil {
+		body.ClientInfoNames = make([]string, len(res.ClientInfoNames))
+		for i, val := range res.ClientInfoNames {
+			body.ClientInfoNames[i] = val
+		}
+	} else {
+		body.ClientInfoNames = []string{}
+	}
+	if res.Documents != nil {
+		body.Documents = make([]*AdminAIProductDocumentResponseBody, len(res.Documents))
+		for i, val := range res.Documents {
+			if val == nil {
+				body.Documents[i] = nil
+				continue
+			}
+			body.Documents[i] = marshalAdminAdminAIProductDocumentToAdminAIProductDocumentResponseBody(val)
+		}
+	} else {
+		body.Documents = []*AdminAIProductDocumentResponseBody{}
+	}
+	if res.DocumentsTurnedOff != nil {
+		body.DocumentsTurnedOff = make([]string, len(res.DocumentsTurnedOff))
+		for i, val := range res.DocumentsTurnedOff {
+			body.DocumentsTurnedOff[i] = val
+		}
+	}
+	return body
+}
+
+// NewUpdateAIProductResponseBody builds the HTTP response body from the result
+// of the "updateAIProduct" endpoint of the "admin" service.
+func NewUpdateAIProductResponseBody(res *admin.AdminAIProduct) *UpdateAIProductResponseBody {
+	body := &UpdateAIProductResponseBody{
+		ID:                       res.ID,
+		DisplayName:              res.DisplayName,
+		Category:                 res.Category,
+		VendorKey:                res.VendorKey,
+		VersionPlistKey:          res.VersionPlistKey,
+		CreatedBy:                res.CreatedBy,
+		UpdatedBy:                res.UpdatedBy,
+		Deleted:                  res.Deleted,
+		CreatedAt:                res.CreatedAt,
+		UpdatedAt:                res.UpdatedAt,
+		Revision:                 res.Revision,
+		BlockedOrganizationCount: res.BlockedOrganizationCount,
+	}
+	if res.BundleIds != nil {
+		body.BundleIds = make([]string, len(res.BundleIds))
+		for i, val := range res.BundleIds {
+			body.BundleIds[i] = val
+		}
+	} else {
+		body.BundleIds = []string{}
+	}
+	if res.Binaries != nil {
+		body.Binaries = make([]string, len(res.Binaries))
+		for i, val := range res.Binaries {
+			body.Binaries[i] = val
+		}
+	} else {
+		body.Binaries = []string{}
+	}
+	if res.ConfigDirs != nil {
+		body.ConfigDirs = make([]string, len(res.ConfigDirs))
+		for i, val := range res.ConfigDirs {
+			body.ConfigDirs[i] = val
+		}
+	} else {
+		body.ConfigDirs = []string{}
+	}
+	if res.ProcessNames != nil {
+		body.ProcessNames = make([]string, len(res.ProcessNames))
+		for i, val := range res.ProcessNames {
+			body.ProcessNames[i] = val
+		}
+	} else {
+		body.ProcessNames = []string{}
+	}
+	if res.ClientInfoNames != nil {
+		body.ClientInfoNames = make([]string, len(res.ClientInfoNames))
+		for i, val := range res.ClientInfoNames {
+			body.ClientInfoNames[i] = val
+		}
+	} else {
+		body.ClientInfoNames = []string{}
+	}
+	if res.Documents != nil {
+		body.Documents = make([]*AdminAIProductDocumentResponseBody, len(res.Documents))
+		for i, val := range res.Documents {
+			if val == nil {
+				body.Documents[i] = nil
+				continue
+			}
+			body.Documents[i] = marshalAdminAdminAIProductDocumentToAdminAIProductDocumentResponseBody(val)
+		}
+	} else {
+		body.Documents = []*AdminAIProductDocumentResponseBody{}
+	}
+	if res.DocumentsTurnedOff != nil {
+		body.DocumentsTurnedOff = make([]string, len(res.DocumentsTurnedOff))
+		for i, val := range res.DocumentsTurnedOff {
+			body.DocumentsTurnedOff[i] = val
+		}
+	}
+	return body
+}
+
+// NewDeleteAIProductResponseBody builds the HTTP response body from the result
+// of the "deleteAIProduct" endpoint of the "admin" service.
+func NewDeleteAIProductResponseBody(res *admin.AdminAIProduct) *DeleteAIProductResponseBody {
+	body := &DeleteAIProductResponseBody{
+		ID:                       res.ID,
+		DisplayName:              res.DisplayName,
+		Category:                 res.Category,
+		VendorKey:                res.VendorKey,
+		VersionPlistKey:          res.VersionPlistKey,
+		CreatedBy:                res.CreatedBy,
+		UpdatedBy:                res.UpdatedBy,
+		Deleted:                  res.Deleted,
+		CreatedAt:                res.CreatedAt,
+		UpdatedAt:                res.UpdatedAt,
+		Revision:                 res.Revision,
+		BlockedOrganizationCount: res.BlockedOrganizationCount,
+	}
+	if res.BundleIds != nil {
+		body.BundleIds = make([]string, len(res.BundleIds))
+		for i, val := range res.BundleIds {
+			body.BundleIds[i] = val
+		}
+	} else {
+		body.BundleIds = []string{}
+	}
+	if res.Binaries != nil {
+		body.Binaries = make([]string, len(res.Binaries))
+		for i, val := range res.Binaries {
+			body.Binaries[i] = val
+		}
+	} else {
+		body.Binaries = []string{}
+	}
+	if res.ConfigDirs != nil {
+		body.ConfigDirs = make([]string, len(res.ConfigDirs))
+		for i, val := range res.ConfigDirs {
+			body.ConfigDirs[i] = val
+		}
+	} else {
+		body.ConfigDirs = []string{}
+	}
+	if res.ProcessNames != nil {
+		body.ProcessNames = make([]string, len(res.ProcessNames))
+		for i, val := range res.ProcessNames {
+			body.ProcessNames[i] = val
+		}
+	} else {
+		body.ProcessNames = []string{}
+	}
+	if res.ClientInfoNames != nil {
+		body.ClientInfoNames = make([]string, len(res.ClientInfoNames))
+		for i, val := range res.ClientInfoNames {
+			body.ClientInfoNames[i] = val
+		}
+	} else {
+		body.ClientInfoNames = []string{}
+	}
+	if res.Documents != nil {
+		body.Documents = make([]*AdminAIProductDocumentResponseBody, len(res.Documents))
+		for i, val := range res.Documents {
+			if val == nil {
+				body.Documents[i] = nil
+				continue
+			}
+			body.Documents[i] = marshalAdminAdminAIProductDocumentToAdminAIProductDocumentResponseBody(val)
+		}
+	} else {
+		body.Documents = []*AdminAIProductDocumentResponseBody{}
+	}
+	if res.DocumentsTurnedOff != nil {
+		body.DocumentsTurnedOff = make([]string, len(res.DocumentsTurnedOff))
+		for i, val := range res.DocumentsTurnedOff {
+			body.DocumentsTurnedOff[i] = val
+		}
+	}
+	return body
+}
+
+// NewRestoreAIProductResponseBody builds the HTTP response body from the
+// result of the "restoreAIProduct" endpoint of the "admin" service.
+func NewRestoreAIProductResponseBody(res *admin.AdminAIProduct) *RestoreAIProductResponseBody {
+	body := &RestoreAIProductResponseBody{
+		ID:                       res.ID,
+		DisplayName:              res.DisplayName,
+		Category:                 res.Category,
+		VendorKey:                res.VendorKey,
+		VersionPlistKey:          res.VersionPlistKey,
+		CreatedBy:                res.CreatedBy,
+		UpdatedBy:                res.UpdatedBy,
+		Deleted:                  res.Deleted,
+		CreatedAt:                res.CreatedAt,
+		UpdatedAt:                res.UpdatedAt,
+		Revision:                 res.Revision,
+		BlockedOrganizationCount: res.BlockedOrganizationCount,
+	}
+	if res.BundleIds != nil {
+		body.BundleIds = make([]string, len(res.BundleIds))
+		for i, val := range res.BundleIds {
+			body.BundleIds[i] = val
+		}
+	} else {
+		body.BundleIds = []string{}
+	}
+	if res.Binaries != nil {
+		body.Binaries = make([]string, len(res.Binaries))
+		for i, val := range res.Binaries {
+			body.Binaries[i] = val
+		}
+	} else {
+		body.Binaries = []string{}
+	}
+	if res.ConfigDirs != nil {
+		body.ConfigDirs = make([]string, len(res.ConfigDirs))
+		for i, val := range res.ConfigDirs {
+			body.ConfigDirs[i] = val
+		}
+	} else {
+		body.ConfigDirs = []string{}
+	}
+	if res.ProcessNames != nil {
+		body.ProcessNames = make([]string, len(res.ProcessNames))
+		for i, val := range res.ProcessNames {
+			body.ProcessNames[i] = val
+		}
+	} else {
+		body.ProcessNames = []string{}
+	}
+	if res.ClientInfoNames != nil {
+		body.ClientInfoNames = make([]string, len(res.ClientInfoNames))
+		for i, val := range res.ClientInfoNames {
+			body.ClientInfoNames[i] = val
+		}
+	} else {
+		body.ClientInfoNames = []string{}
+	}
+	if res.Documents != nil {
+		body.Documents = make([]*AdminAIProductDocumentResponseBody, len(res.Documents))
+		for i, val := range res.Documents {
+			if val == nil {
+				body.Documents[i] = nil
+				continue
+			}
+			body.Documents[i] = marshalAdminAdminAIProductDocumentToAdminAIProductDocumentResponseBody(val)
+		}
+	} else {
+		body.Documents = []*AdminAIProductDocumentResponseBody{}
+	}
+	if res.DocumentsTurnedOff != nil {
+		body.DocumentsTurnedOff = make([]string, len(res.DocumentsTurnedOff))
+		for i, val := range res.DocumentsTurnedOff {
+			body.DocumentsTurnedOff[i] = val
+		}
+	}
+	return body
+}
+
+// NewCreateAIProductDocumentResponseBody builds the HTTP response body from
+// the result of the "createAIProductDocument" endpoint of the "admin" service.
+func NewCreateAIProductDocumentResponseBody(res *admin.AdminAIProduct) *CreateAIProductDocumentResponseBody {
+	body := &CreateAIProductDocumentResponseBody{
+		ID:                       res.ID,
+		DisplayName:              res.DisplayName,
+		Category:                 res.Category,
+		VendorKey:                res.VendorKey,
+		VersionPlistKey:          res.VersionPlistKey,
+		CreatedBy:                res.CreatedBy,
+		UpdatedBy:                res.UpdatedBy,
+		Deleted:                  res.Deleted,
+		CreatedAt:                res.CreatedAt,
+		UpdatedAt:                res.UpdatedAt,
+		Revision:                 res.Revision,
+		BlockedOrganizationCount: res.BlockedOrganizationCount,
+	}
+	if res.BundleIds != nil {
+		body.BundleIds = make([]string, len(res.BundleIds))
+		for i, val := range res.BundleIds {
+			body.BundleIds[i] = val
+		}
+	} else {
+		body.BundleIds = []string{}
+	}
+	if res.Binaries != nil {
+		body.Binaries = make([]string, len(res.Binaries))
+		for i, val := range res.Binaries {
+			body.Binaries[i] = val
+		}
+	} else {
+		body.Binaries = []string{}
+	}
+	if res.ConfigDirs != nil {
+		body.ConfigDirs = make([]string, len(res.ConfigDirs))
+		for i, val := range res.ConfigDirs {
+			body.ConfigDirs[i] = val
+		}
+	} else {
+		body.ConfigDirs = []string{}
+	}
+	if res.ProcessNames != nil {
+		body.ProcessNames = make([]string, len(res.ProcessNames))
+		for i, val := range res.ProcessNames {
+			body.ProcessNames[i] = val
+		}
+	} else {
+		body.ProcessNames = []string{}
+	}
+	if res.ClientInfoNames != nil {
+		body.ClientInfoNames = make([]string, len(res.ClientInfoNames))
+		for i, val := range res.ClientInfoNames {
+			body.ClientInfoNames[i] = val
+		}
+	} else {
+		body.ClientInfoNames = []string{}
+	}
+	if res.Documents != nil {
+		body.Documents = make([]*AdminAIProductDocumentResponseBody, len(res.Documents))
+		for i, val := range res.Documents {
+			if val == nil {
+				body.Documents[i] = nil
+				continue
+			}
+			body.Documents[i] = marshalAdminAdminAIProductDocumentToAdminAIProductDocumentResponseBody(val)
+		}
+	} else {
+		body.Documents = []*AdminAIProductDocumentResponseBody{}
+	}
+	if res.DocumentsTurnedOff != nil {
+		body.DocumentsTurnedOff = make([]string, len(res.DocumentsTurnedOff))
+		for i, val := range res.DocumentsTurnedOff {
+			body.DocumentsTurnedOff[i] = val
+		}
+	}
+	return body
+}
+
+// NewSetAIProductDocumentEnabledResponseBody builds the HTTP response body
+// from the result of the "setAIProductDocumentEnabled" endpoint of the "admin"
+// service.
+func NewSetAIProductDocumentEnabledResponseBody(res *admin.AdminAIProduct) *SetAIProductDocumentEnabledResponseBody {
+	body := &SetAIProductDocumentEnabledResponseBody{
+		ID:                       res.ID,
+		DisplayName:              res.DisplayName,
+		Category:                 res.Category,
+		VendorKey:                res.VendorKey,
+		VersionPlistKey:          res.VersionPlistKey,
+		CreatedBy:                res.CreatedBy,
+		UpdatedBy:                res.UpdatedBy,
+		Deleted:                  res.Deleted,
+		CreatedAt:                res.CreatedAt,
+		UpdatedAt:                res.UpdatedAt,
+		Revision:                 res.Revision,
+		BlockedOrganizationCount: res.BlockedOrganizationCount,
+	}
+	if res.BundleIds != nil {
+		body.BundleIds = make([]string, len(res.BundleIds))
+		for i, val := range res.BundleIds {
+			body.BundleIds[i] = val
+		}
+	} else {
+		body.BundleIds = []string{}
+	}
+	if res.Binaries != nil {
+		body.Binaries = make([]string, len(res.Binaries))
+		for i, val := range res.Binaries {
+			body.Binaries[i] = val
+		}
+	} else {
+		body.Binaries = []string{}
+	}
+	if res.ConfigDirs != nil {
+		body.ConfigDirs = make([]string, len(res.ConfigDirs))
+		for i, val := range res.ConfigDirs {
+			body.ConfigDirs[i] = val
+		}
+	} else {
+		body.ConfigDirs = []string{}
+	}
+	if res.ProcessNames != nil {
+		body.ProcessNames = make([]string, len(res.ProcessNames))
+		for i, val := range res.ProcessNames {
+			body.ProcessNames[i] = val
+		}
+	} else {
+		body.ProcessNames = []string{}
+	}
+	if res.ClientInfoNames != nil {
+		body.ClientInfoNames = make([]string, len(res.ClientInfoNames))
+		for i, val := range res.ClientInfoNames {
+			body.ClientInfoNames[i] = val
+		}
+	} else {
+		body.ClientInfoNames = []string{}
+	}
+	if res.Documents != nil {
+		body.Documents = make([]*AdminAIProductDocumentResponseBody, len(res.Documents))
+		for i, val := range res.Documents {
+			if val == nil {
+				body.Documents[i] = nil
+				continue
+			}
+			body.Documents[i] = marshalAdminAdminAIProductDocumentToAdminAIProductDocumentResponseBody(val)
+		}
+	} else {
+		body.Documents = []*AdminAIProductDocumentResponseBody{}
+	}
+	if res.DocumentsTurnedOff != nil {
+		body.DocumentsTurnedOff = make([]string, len(res.DocumentsTurnedOff))
+		for i, val := range res.DocumentsTurnedOff {
+			body.DocumentsTurnedOff[i] = val
+		}
+	}
+	return body
+}
+
+// NewDeleteAIProductDocumentResponseBody builds the HTTP response body from
+// the result of the "deleteAIProductDocument" endpoint of the "admin" service.
+func NewDeleteAIProductDocumentResponseBody(res *admin.AdminAIProduct) *DeleteAIProductDocumentResponseBody {
+	body := &DeleteAIProductDocumentResponseBody{
+		ID:                       res.ID,
+		DisplayName:              res.DisplayName,
+		Category:                 res.Category,
+		VendorKey:                res.VendorKey,
+		VersionPlistKey:          res.VersionPlistKey,
+		CreatedBy:                res.CreatedBy,
+		UpdatedBy:                res.UpdatedBy,
+		Deleted:                  res.Deleted,
+		CreatedAt:                res.CreatedAt,
+		UpdatedAt:                res.UpdatedAt,
+		Revision:                 res.Revision,
+		BlockedOrganizationCount: res.BlockedOrganizationCount,
+	}
+	if res.BundleIds != nil {
+		body.BundleIds = make([]string, len(res.BundleIds))
+		for i, val := range res.BundleIds {
+			body.BundleIds[i] = val
+		}
+	} else {
+		body.BundleIds = []string{}
+	}
+	if res.Binaries != nil {
+		body.Binaries = make([]string, len(res.Binaries))
+		for i, val := range res.Binaries {
+			body.Binaries[i] = val
+		}
+	} else {
+		body.Binaries = []string{}
+	}
+	if res.ConfigDirs != nil {
+		body.ConfigDirs = make([]string, len(res.ConfigDirs))
+		for i, val := range res.ConfigDirs {
+			body.ConfigDirs[i] = val
+		}
+	} else {
+		body.ConfigDirs = []string{}
+	}
+	if res.ProcessNames != nil {
+		body.ProcessNames = make([]string, len(res.ProcessNames))
+		for i, val := range res.ProcessNames {
+			body.ProcessNames[i] = val
+		}
+	} else {
+		body.ProcessNames = []string{}
+	}
+	if res.ClientInfoNames != nil {
+		body.ClientInfoNames = make([]string, len(res.ClientInfoNames))
+		for i, val := range res.ClientInfoNames {
+			body.ClientInfoNames[i] = val
+		}
+	} else {
+		body.ClientInfoNames = []string{}
+	}
+	if res.Documents != nil {
+		body.Documents = make([]*AdminAIProductDocumentResponseBody, len(res.Documents))
+		for i, val := range res.Documents {
+			if val == nil {
+				body.Documents[i] = nil
+				continue
+			}
+			body.Documents[i] = marshalAdminAdminAIProductDocumentToAdminAIProductDocumentResponseBody(val)
+		}
+	} else {
+		body.Documents = []*AdminAIProductDocumentResponseBody{}
+	}
+	if res.DocumentsTurnedOff != nil {
+		body.DocumentsTurnedOff = make([]string, len(res.DocumentsTurnedOff))
+		for i, val := range res.DocumentsTurnedOff {
+			body.DocumentsTurnedOff[i] = val
+		}
+	}
+	return body
+}
+
+// NewReverifyAIProductDocumentResponseBody builds the HTTP response body from
+// the result of the "reverifyAIProductDocument" endpoint of the "admin"
+// service.
+func NewReverifyAIProductDocumentResponseBody(res *admin.AdminAIProductDocumentCheck) *ReverifyAIProductDocumentResponseBody {
+	body := &ReverifyAIProductDocumentResponseBody{
+		Passed: res.Passed,
+		Detail: res.Detail,
+	}
+	if res.Product != nil {
+		body.Product = marshalAdminAdminAIProductToAdminAIProductResponseBody(res.Product)
+	}
 	return body
 }
 
@@ -39886,6 +42594,8 @@ func NewGetCIMDClientCandidateResponseBody(res *admin.AdminCIMDClientCandidateDe
 		Reason:             res.Reason,
 		ReviewedBy:         res.ReviewedBy,
 		DocumentID:         res.DocumentID,
+		ProductID:          res.ProductID,
+		ProductName:        res.ProductName,
 		SightingsTruncated: res.SightingsTruncated,
 	}
 	if res.Candidate != nil {
@@ -39914,6 +42624,38 @@ func NewDecideCIMDClientCandidateResponseBody(res *admin.AdminCIMDClientCandidat
 		Reason:             res.Reason,
 		ReviewedBy:         res.ReviewedBy,
 		DocumentID:         res.DocumentID,
+		ProductID:          res.ProductID,
+		ProductName:        res.ProductName,
+		SightingsTruncated: res.SightingsTruncated,
+	}
+	if res.Candidate != nil {
+		body.Candidate = marshalAdminAdminCIMDClientCandidateToAdminCIMDClientCandidateResponseBody(res.Candidate)
+	}
+	if res.Sightings != nil {
+		body.Sightings = make([]*AdminCIMDClientCandidateSightingResponseBody, len(res.Sightings))
+		for i, val := range res.Sightings {
+			if val == nil {
+				body.Sightings[i] = nil
+				continue
+			}
+			body.Sightings[i] = marshalAdminAdminCIMDClientCandidateSightingToAdminCIMDClientCandidateSightingResponseBody(val)
+		}
+	} else {
+		body.Sightings = []*AdminCIMDClientCandidateSightingResponseBody{}
+	}
+	return body
+}
+
+// NewApproveCIMDClientCandidateResponseBody builds the HTTP response body from
+// the result of the "approveCIMDClientCandidate" endpoint of the "admin"
+// service.
+func NewApproveCIMDClientCandidateResponseBody(res *admin.AdminCIMDClientCandidateDetail) *ApproveCIMDClientCandidateResponseBody {
+	body := &ApproveCIMDClientCandidateResponseBody{
+		Reason:             res.Reason,
+		ReviewedBy:         res.ReviewedBy,
+		DocumentID:         res.DocumentID,
+		ProductID:          res.ProductID,
+		ProductName:        res.ProductName,
 		SightingsTruncated: res.SightingsTruncated,
 	}
 	if res.Candidate != nil {
@@ -53594,6 +56336,1171 @@ func NewGetAIProductGatewayErrorResponseBody(res *goa.ServiceError) *GetAIProduc
 	return body
 }
 
+// NewCreateAIProductUnauthorizedResponseBody builds the HTTP response body
+// from the result of the "createAIProduct" endpoint of the "admin" service.
+func NewCreateAIProductUnauthorizedResponseBody(res *goa.ServiceError) *CreateAIProductUnauthorizedResponseBody {
+	body := &CreateAIProductUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateAIProductForbiddenResponseBody builds the HTTP response body from
+// the result of the "createAIProduct" endpoint of the "admin" service.
+func NewCreateAIProductForbiddenResponseBody(res *goa.ServiceError) *CreateAIProductForbiddenResponseBody {
+	body := &CreateAIProductForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateAIProductBadRequestResponseBody builds the HTTP response body from
+// the result of the "createAIProduct" endpoint of the "admin" service.
+func NewCreateAIProductBadRequestResponseBody(res *goa.ServiceError) *CreateAIProductBadRequestResponseBody {
+	body := &CreateAIProductBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateAIProductNotFoundResponseBody builds the HTTP response body from
+// the result of the "createAIProduct" endpoint of the "admin" service.
+func NewCreateAIProductNotFoundResponseBody(res *goa.ServiceError) *CreateAIProductNotFoundResponseBody {
+	body := &CreateAIProductNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateAIProductConflictResponseBody builds the HTTP response body from
+// the result of the "createAIProduct" endpoint of the "admin" service.
+func NewCreateAIProductConflictResponseBody(res *goa.ServiceError) *CreateAIProductConflictResponseBody {
+	body := &CreateAIProductConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateAIProductUnsupportedMediaResponseBody builds the HTTP response body
+// from the result of the "createAIProduct" endpoint of the "admin" service.
+func NewCreateAIProductUnsupportedMediaResponseBody(res *goa.ServiceError) *CreateAIProductUnsupportedMediaResponseBody {
+	body := &CreateAIProductUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateAIProductInvalidResponseBody builds the HTTP response body from the
+// result of the "createAIProduct" endpoint of the "admin" service.
+func NewCreateAIProductInvalidResponseBody(res *goa.ServiceError) *CreateAIProductInvalidResponseBody {
+	body := &CreateAIProductInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateAIProductInvariantViolationResponseBody builds the HTTP response
+// body from the result of the "createAIProduct" endpoint of the "admin"
+// service.
+func NewCreateAIProductInvariantViolationResponseBody(res *goa.ServiceError) *CreateAIProductInvariantViolationResponseBody {
+	body := &CreateAIProductInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateAIProductUnexpectedResponseBody builds the HTTP response body from
+// the result of the "createAIProduct" endpoint of the "admin" service.
+func NewCreateAIProductUnexpectedResponseBody(res *goa.ServiceError) *CreateAIProductUnexpectedResponseBody {
+	body := &CreateAIProductUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateAIProductGatewayErrorResponseBody builds the HTTP response body
+// from the result of the "createAIProduct" endpoint of the "admin" service.
+func NewCreateAIProductGatewayErrorResponseBody(res *goa.ServiceError) *CreateAIProductGatewayErrorResponseBody {
+	body := &CreateAIProductGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewUpdateAIProductUnauthorizedResponseBody builds the HTTP response body
+// from the result of the "updateAIProduct" endpoint of the "admin" service.
+func NewUpdateAIProductUnauthorizedResponseBody(res *goa.ServiceError) *UpdateAIProductUnauthorizedResponseBody {
+	body := &UpdateAIProductUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewUpdateAIProductForbiddenResponseBody builds the HTTP response body from
+// the result of the "updateAIProduct" endpoint of the "admin" service.
+func NewUpdateAIProductForbiddenResponseBody(res *goa.ServiceError) *UpdateAIProductForbiddenResponseBody {
+	body := &UpdateAIProductForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewUpdateAIProductBadRequestResponseBody builds the HTTP response body from
+// the result of the "updateAIProduct" endpoint of the "admin" service.
+func NewUpdateAIProductBadRequestResponseBody(res *goa.ServiceError) *UpdateAIProductBadRequestResponseBody {
+	body := &UpdateAIProductBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewUpdateAIProductNotFoundResponseBody builds the HTTP response body from
+// the result of the "updateAIProduct" endpoint of the "admin" service.
+func NewUpdateAIProductNotFoundResponseBody(res *goa.ServiceError) *UpdateAIProductNotFoundResponseBody {
+	body := &UpdateAIProductNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewUpdateAIProductConflictResponseBody builds the HTTP response body from
+// the result of the "updateAIProduct" endpoint of the "admin" service.
+func NewUpdateAIProductConflictResponseBody(res *goa.ServiceError) *UpdateAIProductConflictResponseBody {
+	body := &UpdateAIProductConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewUpdateAIProductUnsupportedMediaResponseBody builds the HTTP response body
+// from the result of the "updateAIProduct" endpoint of the "admin" service.
+func NewUpdateAIProductUnsupportedMediaResponseBody(res *goa.ServiceError) *UpdateAIProductUnsupportedMediaResponseBody {
+	body := &UpdateAIProductUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewUpdateAIProductInvalidResponseBody builds the HTTP response body from the
+// result of the "updateAIProduct" endpoint of the "admin" service.
+func NewUpdateAIProductInvalidResponseBody(res *goa.ServiceError) *UpdateAIProductInvalidResponseBody {
+	body := &UpdateAIProductInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewUpdateAIProductInvariantViolationResponseBody builds the HTTP response
+// body from the result of the "updateAIProduct" endpoint of the "admin"
+// service.
+func NewUpdateAIProductInvariantViolationResponseBody(res *goa.ServiceError) *UpdateAIProductInvariantViolationResponseBody {
+	body := &UpdateAIProductInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewUpdateAIProductUnexpectedResponseBody builds the HTTP response body from
+// the result of the "updateAIProduct" endpoint of the "admin" service.
+func NewUpdateAIProductUnexpectedResponseBody(res *goa.ServiceError) *UpdateAIProductUnexpectedResponseBody {
+	body := &UpdateAIProductUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewUpdateAIProductGatewayErrorResponseBody builds the HTTP response body
+// from the result of the "updateAIProduct" endpoint of the "admin" service.
+func NewUpdateAIProductGatewayErrorResponseBody(res *goa.ServiceError) *UpdateAIProductGatewayErrorResponseBody {
+	body := &UpdateAIProductGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDeleteAIProductUnauthorizedResponseBody builds the HTTP response body
+// from the result of the "deleteAIProduct" endpoint of the "admin" service.
+func NewDeleteAIProductUnauthorizedResponseBody(res *goa.ServiceError) *DeleteAIProductUnauthorizedResponseBody {
+	body := &DeleteAIProductUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDeleteAIProductForbiddenResponseBody builds the HTTP response body from
+// the result of the "deleteAIProduct" endpoint of the "admin" service.
+func NewDeleteAIProductForbiddenResponseBody(res *goa.ServiceError) *DeleteAIProductForbiddenResponseBody {
+	body := &DeleteAIProductForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDeleteAIProductBadRequestResponseBody builds the HTTP response body from
+// the result of the "deleteAIProduct" endpoint of the "admin" service.
+func NewDeleteAIProductBadRequestResponseBody(res *goa.ServiceError) *DeleteAIProductBadRequestResponseBody {
+	body := &DeleteAIProductBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDeleteAIProductNotFoundResponseBody builds the HTTP response body from
+// the result of the "deleteAIProduct" endpoint of the "admin" service.
+func NewDeleteAIProductNotFoundResponseBody(res *goa.ServiceError) *DeleteAIProductNotFoundResponseBody {
+	body := &DeleteAIProductNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDeleteAIProductConflictResponseBody builds the HTTP response body from
+// the result of the "deleteAIProduct" endpoint of the "admin" service.
+func NewDeleteAIProductConflictResponseBody(res *goa.ServiceError) *DeleteAIProductConflictResponseBody {
+	body := &DeleteAIProductConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDeleteAIProductUnsupportedMediaResponseBody builds the HTTP response body
+// from the result of the "deleteAIProduct" endpoint of the "admin" service.
+func NewDeleteAIProductUnsupportedMediaResponseBody(res *goa.ServiceError) *DeleteAIProductUnsupportedMediaResponseBody {
+	body := &DeleteAIProductUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDeleteAIProductInvalidResponseBody builds the HTTP response body from the
+// result of the "deleteAIProduct" endpoint of the "admin" service.
+func NewDeleteAIProductInvalidResponseBody(res *goa.ServiceError) *DeleteAIProductInvalidResponseBody {
+	body := &DeleteAIProductInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDeleteAIProductInvariantViolationResponseBody builds the HTTP response
+// body from the result of the "deleteAIProduct" endpoint of the "admin"
+// service.
+func NewDeleteAIProductInvariantViolationResponseBody(res *goa.ServiceError) *DeleteAIProductInvariantViolationResponseBody {
+	body := &DeleteAIProductInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDeleteAIProductUnexpectedResponseBody builds the HTTP response body from
+// the result of the "deleteAIProduct" endpoint of the "admin" service.
+func NewDeleteAIProductUnexpectedResponseBody(res *goa.ServiceError) *DeleteAIProductUnexpectedResponseBody {
+	body := &DeleteAIProductUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDeleteAIProductGatewayErrorResponseBody builds the HTTP response body
+// from the result of the "deleteAIProduct" endpoint of the "admin" service.
+func NewDeleteAIProductGatewayErrorResponseBody(res *goa.ServiceError) *DeleteAIProductGatewayErrorResponseBody {
+	body := &DeleteAIProductGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRestoreAIProductUnauthorizedResponseBody builds the HTTP response body
+// from the result of the "restoreAIProduct" endpoint of the "admin" service.
+func NewRestoreAIProductUnauthorizedResponseBody(res *goa.ServiceError) *RestoreAIProductUnauthorizedResponseBody {
+	body := &RestoreAIProductUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRestoreAIProductForbiddenResponseBody builds the HTTP response body from
+// the result of the "restoreAIProduct" endpoint of the "admin" service.
+func NewRestoreAIProductForbiddenResponseBody(res *goa.ServiceError) *RestoreAIProductForbiddenResponseBody {
+	body := &RestoreAIProductForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRestoreAIProductBadRequestResponseBody builds the HTTP response body from
+// the result of the "restoreAIProduct" endpoint of the "admin" service.
+func NewRestoreAIProductBadRequestResponseBody(res *goa.ServiceError) *RestoreAIProductBadRequestResponseBody {
+	body := &RestoreAIProductBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRestoreAIProductNotFoundResponseBody builds the HTTP response body from
+// the result of the "restoreAIProduct" endpoint of the "admin" service.
+func NewRestoreAIProductNotFoundResponseBody(res *goa.ServiceError) *RestoreAIProductNotFoundResponseBody {
+	body := &RestoreAIProductNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRestoreAIProductConflictResponseBody builds the HTTP response body from
+// the result of the "restoreAIProduct" endpoint of the "admin" service.
+func NewRestoreAIProductConflictResponseBody(res *goa.ServiceError) *RestoreAIProductConflictResponseBody {
+	body := &RestoreAIProductConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRestoreAIProductUnsupportedMediaResponseBody builds the HTTP response
+// body from the result of the "restoreAIProduct" endpoint of the "admin"
+// service.
+func NewRestoreAIProductUnsupportedMediaResponseBody(res *goa.ServiceError) *RestoreAIProductUnsupportedMediaResponseBody {
+	body := &RestoreAIProductUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRestoreAIProductInvalidResponseBody builds the HTTP response body from
+// the result of the "restoreAIProduct" endpoint of the "admin" service.
+func NewRestoreAIProductInvalidResponseBody(res *goa.ServiceError) *RestoreAIProductInvalidResponseBody {
+	body := &RestoreAIProductInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRestoreAIProductInvariantViolationResponseBody builds the HTTP response
+// body from the result of the "restoreAIProduct" endpoint of the "admin"
+// service.
+func NewRestoreAIProductInvariantViolationResponseBody(res *goa.ServiceError) *RestoreAIProductInvariantViolationResponseBody {
+	body := &RestoreAIProductInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRestoreAIProductUnexpectedResponseBody builds the HTTP response body from
+// the result of the "restoreAIProduct" endpoint of the "admin" service.
+func NewRestoreAIProductUnexpectedResponseBody(res *goa.ServiceError) *RestoreAIProductUnexpectedResponseBody {
+	body := &RestoreAIProductUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRestoreAIProductGatewayErrorResponseBody builds the HTTP response body
+// from the result of the "restoreAIProduct" endpoint of the "admin" service.
+func NewRestoreAIProductGatewayErrorResponseBody(res *goa.ServiceError) *RestoreAIProductGatewayErrorResponseBody {
+	body := &RestoreAIProductGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateAIProductDocumentUnauthorizedResponseBody builds the HTTP response
+// body from the result of the "createAIProductDocument" endpoint of the
+// "admin" service.
+func NewCreateAIProductDocumentUnauthorizedResponseBody(res *goa.ServiceError) *CreateAIProductDocumentUnauthorizedResponseBody {
+	body := &CreateAIProductDocumentUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateAIProductDocumentForbiddenResponseBody builds the HTTP response
+// body from the result of the "createAIProductDocument" endpoint of the
+// "admin" service.
+func NewCreateAIProductDocumentForbiddenResponseBody(res *goa.ServiceError) *CreateAIProductDocumentForbiddenResponseBody {
+	body := &CreateAIProductDocumentForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateAIProductDocumentBadRequestResponseBody builds the HTTP response
+// body from the result of the "createAIProductDocument" endpoint of the
+// "admin" service.
+func NewCreateAIProductDocumentBadRequestResponseBody(res *goa.ServiceError) *CreateAIProductDocumentBadRequestResponseBody {
+	body := &CreateAIProductDocumentBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateAIProductDocumentNotFoundResponseBody builds the HTTP response body
+// from the result of the "createAIProductDocument" endpoint of the "admin"
+// service.
+func NewCreateAIProductDocumentNotFoundResponseBody(res *goa.ServiceError) *CreateAIProductDocumentNotFoundResponseBody {
+	body := &CreateAIProductDocumentNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateAIProductDocumentConflictResponseBody builds the HTTP response body
+// from the result of the "createAIProductDocument" endpoint of the "admin"
+// service.
+func NewCreateAIProductDocumentConflictResponseBody(res *goa.ServiceError) *CreateAIProductDocumentConflictResponseBody {
+	body := &CreateAIProductDocumentConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateAIProductDocumentUnsupportedMediaResponseBody builds the HTTP
+// response body from the result of the "createAIProductDocument" endpoint of
+// the "admin" service.
+func NewCreateAIProductDocumentUnsupportedMediaResponseBody(res *goa.ServiceError) *CreateAIProductDocumentUnsupportedMediaResponseBody {
+	body := &CreateAIProductDocumentUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateAIProductDocumentInvalidResponseBody builds the HTTP response body
+// from the result of the "createAIProductDocument" endpoint of the "admin"
+// service.
+func NewCreateAIProductDocumentInvalidResponseBody(res *goa.ServiceError) *CreateAIProductDocumentInvalidResponseBody {
+	body := &CreateAIProductDocumentInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateAIProductDocumentInvariantViolationResponseBody builds the HTTP
+// response body from the result of the "createAIProductDocument" endpoint of
+// the "admin" service.
+func NewCreateAIProductDocumentInvariantViolationResponseBody(res *goa.ServiceError) *CreateAIProductDocumentInvariantViolationResponseBody {
+	body := &CreateAIProductDocumentInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateAIProductDocumentUnexpectedResponseBody builds the HTTP response
+// body from the result of the "createAIProductDocument" endpoint of the
+// "admin" service.
+func NewCreateAIProductDocumentUnexpectedResponseBody(res *goa.ServiceError) *CreateAIProductDocumentUnexpectedResponseBody {
+	body := &CreateAIProductDocumentUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateAIProductDocumentGatewayErrorResponseBody builds the HTTP response
+// body from the result of the "createAIProductDocument" endpoint of the
+// "admin" service.
+func NewCreateAIProductDocumentGatewayErrorResponseBody(res *goa.ServiceError) *CreateAIProductDocumentGatewayErrorResponseBody {
+	body := &CreateAIProductDocumentGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetAIProductDocumentEnabledUnauthorizedResponseBody builds the HTTP
+// response body from the result of the "setAIProductDocumentEnabled" endpoint
+// of the "admin" service.
+func NewSetAIProductDocumentEnabledUnauthorizedResponseBody(res *goa.ServiceError) *SetAIProductDocumentEnabledUnauthorizedResponseBody {
+	body := &SetAIProductDocumentEnabledUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetAIProductDocumentEnabledForbiddenResponseBody builds the HTTP response
+// body from the result of the "setAIProductDocumentEnabled" endpoint of the
+// "admin" service.
+func NewSetAIProductDocumentEnabledForbiddenResponseBody(res *goa.ServiceError) *SetAIProductDocumentEnabledForbiddenResponseBody {
+	body := &SetAIProductDocumentEnabledForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetAIProductDocumentEnabledBadRequestResponseBody builds the HTTP
+// response body from the result of the "setAIProductDocumentEnabled" endpoint
+// of the "admin" service.
+func NewSetAIProductDocumentEnabledBadRequestResponseBody(res *goa.ServiceError) *SetAIProductDocumentEnabledBadRequestResponseBody {
+	body := &SetAIProductDocumentEnabledBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetAIProductDocumentEnabledNotFoundResponseBody builds the HTTP response
+// body from the result of the "setAIProductDocumentEnabled" endpoint of the
+// "admin" service.
+func NewSetAIProductDocumentEnabledNotFoundResponseBody(res *goa.ServiceError) *SetAIProductDocumentEnabledNotFoundResponseBody {
+	body := &SetAIProductDocumentEnabledNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetAIProductDocumentEnabledConflictResponseBody builds the HTTP response
+// body from the result of the "setAIProductDocumentEnabled" endpoint of the
+// "admin" service.
+func NewSetAIProductDocumentEnabledConflictResponseBody(res *goa.ServiceError) *SetAIProductDocumentEnabledConflictResponseBody {
+	body := &SetAIProductDocumentEnabledConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetAIProductDocumentEnabledUnsupportedMediaResponseBody builds the HTTP
+// response body from the result of the "setAIProductDocumentEnabled" endpoint
+// of the "admin" service.
+func NewSetAIProductDocumentEnabledUnsupportedMediaResponseBody(res *goa.ServiceError) *SetAIProductDocumentEnabledUnsupportedMediaResponseBody {
+	body := &SetAIProductDocumentEnabledUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetAIProductDocumentEnabledInvalidResponseBody builds the HTTP response
+// body from the result of the "setAIProductDocumentEnabled" endpoint of the
+// "admin" service.
+func NewSetAIProductDocumentEnabledInvalidResponseBody(res *goa.ServiceError) *SetAIProductDocumentEnabledInvalidResponseBody {
+	body := &SetAIProductDocumentEnabledInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetAIProductDocumentEnabledInvariantViolationResponseBody builds the HTTP
+// response body from the result of the "setAIProductDocumentEnabled" endpoint
+// of the "admin" service.
+func NewSetAIProductDocumentEnabledInvariantViolationResponseBody(res *goa.ServiceError) *SetAIProductDocumentEnabledInvariantViolationResponseBody {
+	body := &SetAIProductDocumentEnabledInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetAIProductDocumentEnabledUnexpectedResponseBody builds the HTTP
+// response body from the result of the "setAIProductDocumentEnabled" endpoint
+// of the "admin" service.
+func NewSetAIProductDocumentEnabledUnexpectedResponseBody(res *goa.ServiceError) *SetAIProductDocumentEnabledUnexpectedResponseBody {
+	body := &SetAIProductDocumentEnabledUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetAIProductDocumentEnabledGatewayErrorResponseBody builds the HTTP
+// response body from the result of the "setAIProductDocumentEnabled" endpoint
+// of the "admin" service.
+func NewSetAIProductDocumentEnabledGatewayErrorResponseBody(res *goa.ServiceError) *SetAIProductDocumentEnabledGatewayErrorResponseBody {
+	body := &SetAIProductDocumentEnabledGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDeleteAIProductDocumentUnauthorizedResponseBody builds the HTTP response
+// body from the result of the "deleteAIProductDocument" endpoint of the
+// "admin" service.
+func NewDeleteAIProductDocumentUnauthorizedResponseBody(res *goa.ServiceError) *DeleteAIProductDocumentUnauthorizedResponseBody {
+	body := &DeleteAIProductDocumentUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDeleteAIProductDocumentForbiddenResponseBody builds the HTTP response
+// body from the result of the "deleteAIProductDocument" endpoint of the
+// "admin" service.
+func NewDeleteAIProductDocumentForbiddenResponseBody(res *goa.ServiceError) *DeleteAIProductDocumentForbiddenResponseBody {
+	body := &DeleteAIProductDocumentForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDeleteAIProductDocumentBadRequestResponseBody builds the HTTP response
+// body from the result of the "deleteAIProductDocument" endpoint of the
+// "admin" service.
+func NewDeleteAIProductDocumentBadRequestResponseBody(res *goa.ServiceError) *DeleteAIProductDocumentBadRequestResponseBody {
+	body := &DeleteAIProductDocumentBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDeleteAIProductDocumentNotFoundResponseBody builds the HTTP response body
+// from the result of the "deleteAIProductDocument" endpoint of the "admin"
+// service.
+func NewDeleteAIProductDocumentNotFoundResponseBody(res *goa.ServiceError) *DeleteAIProductDocumentNotFoundResponseBody {
+	body := &DeleteAIProductDocumentNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDeleteAIProductDocumentConflictResponseBody builds the HTTP response body
+// from the result of the "deleteAIProductDocument" endpoint of the "admin"
+// service.
+func NewDeleteAIProductDocumentConflictResponseBody(res *goa.ServiceError) *DeleteAIProductDocumentConflictResponseBody {
+	body := &DeleteAIProductDocumentConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDeleteAIProductDocumentUnsupportedMediaResponseBody builds the HTTP
+// response body from the result of the "deleteAIProductDocument" endpoint of
+// the "admin" service.
+func NewDeleteAIProductDocumentUnsupportedMediaResponseBody(res *goa.ServiceError) *DeleteAIProductDocumentUnsupportedMediaResponseBody {
+	body := &DeleteAIProductDocumentUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDeleteAIProductDocumentInvalidResponseBody builds the HTTP response body
+// from the result of the "deleteAIProductDocument" endpoint of the "admin"
+// service.
+func NewDeleteAIProductDocumentInvalidResponseBody(res *goa.ServiceError) *DeleteAIProductDocumentInvalidResponseBody {
+	body := &DeleteAIProductDocumentInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDeleteAIProductDocumentInvariantViolationResponseBody builds the HTTP
+// response body from the result of the "deleteAIProductDocument" endpoint of
+// the "admin" service.
+func NewDeleteAIProductDocumentInvariantViolationResponseBody(res *goa.ServiceError) *DeleteAIProductDocumentInvariantViolationResponseBody {
+	body := &DeleteAIProductDocumentInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDeleteAIProductDocumentUnexpectedResponseBody builds the HTTP response
+// body from the result of the "deleteAIProductDocument" endpoint of the
+// "admin" service.
+func NewDeleteAIProductDocumentUnexpectedResponseBody(res *goa.ServiceError) *DeleteAIProductDocumentUnexpectedResponseBody {
+	body := &DeleteAIProductDocumentUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewDeleteAIProductDocumentGatewayErrorResponseBody builds the HTTP response
+// body from the result of the "deleteAIProductDocument" endpoint of the
+// "admin" service.
+func NewDeleteAIProductDocumentGatewayErrorResponseBody(res *goa.ServiceError) *DeleteAIProductDocumentGatewayErrorResponseBody {
+	body := &DeleteAIProductDocumentGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewReverifyAIProductDocumentUnauthorizedResponseBody builds the HTTP
+// response body from the result of the "reverifyAIProductDocument" endpoint of
+// the "admin" service.
+func NewReverifyAIProductDocumentUnauthorizedResponseBody(res *goa.ServiceError) *ReverifyAIProductDocumentUnauthorizedResponseBody {
+	body := &ReverifyAIProductDocumentUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewReverifyAIProductDocumentForbiddenResponseBody builds the HTTP response
+// body from the result of the "reverifyAIProductDocument" endpoint of the
+// "admin" service.
+func NewReverifyAIProductDocumentForbiddenResponseBody(res *goa.ServiceError) *ReverifyAIProductDocumentForbiddenResponseBody {
+	body := &ReverifyAIProductDocumentForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewReverifyAIProductDocumentBadRequestResponseBody builds the HTTP response
+// body from the result of the "reverifyAIProductDocument" endpoint of the
+// "admin" service.
+func NewReverifyAIProductDocumentBadRequestResponseBody(res *goa.ServiceError) *ReverifyAIProductDocumentBadRequestResponseBody {
+	body := &ReverifyAIProductDocumentBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewReverifyAIProductDocumentNotFoundResponseBody builds the HTTP response
+// body from the result of the "reverifyAIProductDocument" endpoint of the
+// "admin" service.
+func NewReverifyAIProductDocumentNotFoundResponseBody(res *goa.ServiceError) *ReverifyAIProductDocumentNotFoundResponseBody {
+	body := &ReverifyAIProductDocumentNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewReverifyAIProductDocumentConflictResponseBody builds the HTTP response
+// body from the result of the "reverifyAIProductDocument" endpoint of the
+// "admin" service.
+func NewReverifyAIProductDocumentConflictResponseBody(res *goa.ServiceError) *ReverifyAIProductDocumentConflictResponseBody {
+	body := &ReverifyAIProductDocumentConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewReverifyAIProductDocumentUnsupportedMediaResponseBody builds the HTTP
+// response body from the result of the "reverifyAIProductDocument" endpoint of
+// the "admin" service.
+func NewReverifyAIProductDocumentUnsupportedMediaResponseBody(res *goa.ServiceError) *ReverifyAIProductDocumentUnsupportedMediaResponseBody {
+	body := &ReverifyAIProductDocumentUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewReverifyAIProductDocumentInvalidResponseBody builds the HTTP response
+// body from the result of the "reverifyAIProductDocument" endpoint of the
+// "admin" service.
+func NewReverifyAIProductDocumentInvalidResponseBody(res *goa.ServiceError) *ReverifyAIProductDocumentInvalidResponseBody {
+	body := &ReverifyAIProductDocumentInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewReverifyAIProductDocumentInvariantViolationResponseBody builds the HTTP
+// response body from the result of the "reverifyAIProductDocument" endpoint of
+// the "admin" service.
+func NewReverifyAIProductDocumentInvariantViolationResponseBody(res *goa.ServiceError) *ReverifyAIProductDocumentInvariantViolationResponseBody {
+	body := &ReverifyAIProductDocumentInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewReverifyAIProductDocumentUnexpectedResponseBody builds the HTTP response
+// body from the result of the "reverifyAIProductDocument" endpoint of the
+// "admin" service.
+func NewReverifyAIProductDocumentUnexpectedResponseBody(res *goa.ServiceError) *ReverifyAIProductDocumentUnexpectedResponseBody {
+	body := &ReverifyAIProductDocumentUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewReverifyAIProductDocumentGatewayErrorResponseBody builds the HTTP
+// response body from the result of the "reverifyAIProductDocument" endpoint of
+// the "admin" service.
+func NewReverifyAIProductDocumentGatewayErrorResponseBody(res *goa.ServiceError) *ReverifyAIProductDocumentGatewayErrorResponseBody {
+	body := &ReverifyAIProductDocumentGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
 // NewListCIMDClientCandidatesUnauthorizedResponseBody builds the HTTP response
 // body from the result of the "listCIMDClientCandidates" endpoint of the
 // "admin" service.
@@ -54034,6 +57941,156 @@ func NewDecideCIMDClientCandidateUnexpectedResponseBody(res *goa.ServiceError) *
 // the "admin" service.
 func NewDecideCIMDClientCandidateGatewayErrorResponseBody(res *goa.ServiceError) *DecideCIMDClientCandidateGatewayErrorResponseBody {
 	body := &DecideCIMDClientCandidateGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewApproveCIMDClientCandidateUnauthorizedResponseBody builds the HTTP
+// response body from the result of the "approveCIMDClientCandidate" endpoint
+// of the "admin" service.
+func NewApproveCIMDClientCandidateUnauthorizedResponseBody(res *goa.ServiceError) *ApproveCIMDClientCandidateUnauthorizedResponseBody {
+	body := &ApproveCIMDClientCandidateUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewApproveCIMDClientCandidateForbiddenResponseBody builds the HTTP response
+// body from the result of the "approveCIMDClientCandidate" endpoint of the
+// "admin" service.
+func NewApproveCIMDClientCandidateForbiddenResponseBody(res *goa.ServiceError) *ApproveCIMDClientCandidateForbiddenResponseBody {
+	body := &ApproveCIMDClientCandidateForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewApproveCIMDClientCandidateBadRequestResponseBody builds the HTTP response
+// body from the result of the "approveCIMDClientCandidate" endpoint of the
+// "admin" service.
+func NewApproveCIMDClientCandidateBadRequestResponseBody(res *goa.ServiceError) *ApproveCIMDClientCandidateBadRequestResponseBody {
+	body := &ApproveCIMDClientCandidateBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewApproveCIMDClientCandidateNotFoundResponseBody builds the HTTP response
+// body from the result of the "approveCIMDClientCandidate" endpoint of the
+// "admin" service.
+func NewApproveCIMDClientCandidateNotFoundResponseBody(res *goa.ServiceError) *ApproveCIMDClientCandidateNotFoundResponseBody {
+	body := &ApproveCIMDClientCandidateNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewApproveCIMDClientCandidateConflictResponseBody builds the HTTP response
+// body from the result of the "approveCIMDClientCandidate" endpoint of the
+// "admin" service.
+func NewApproveCIMDClientCandidateConflictResponseBody(res *goa.ServiceError) *ApproveCIMDClientCandidateConflictResponseBody {
+	body := &ApproveCIMDClientCandidateConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewApproveCIMDClientCandidateUnsupportedMediaResponseBody builds the HTTP
+// response body from the result of the "approveCIMDClientCandidate" endpoint
+// of the "admin" service.
+func NewApproveCIMDClientCandidateUnsupportedMediaResponseBody(res *goa.ServiceError) *ApproveCIMDClientCandidateUnsupportedMediaResponseBody {
+	body := &ApproveCIMDClientCandidateUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewApproveCIMDClientCandidateInvalidResponseBody builds the HTTP response
+// body from the result of the "approveCIMDClientCandidate" endpoint of the
+// "admin" service.
+func NewApproveCIMDClientCandidateInvalidResponseBody(res *goa.ServiceError) *ApproveCIMDClientCandidateInvalidResponseBody {
+	body := &ApproveCIMDClientCandidateInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewApproveCIMDClientCandidateInvariantViolationResponseBody builds the HTTP
+// response body from the result of the "approveCIMDClientCandidate" endpoint
+// of the "admin" service.
+func NewApproveCIMDClientCandidateInvariantViolationResponseBody(res *goa.ServiceError) *ApproveCIMDClientCandidateInvariantViolationResponseBody {
+	body := &ApproveCIMDClientCandidateInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewApproveCIMDClientCandidateUnexpectedResponseBody builds the HTTP response
+// body from the result of the "approveCIMDClientCandidate" endpoint of the
+// "admin" service.
+func NewApproveCIMDClientCandidateUnexpectedResponseBody(res *goa.ServiceError) *ApproveCIMDClientCandidateUnexpectedResponseBody {
+	body := &ApproveCIMDClientCandidateUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewApproveCIMDClientCandidateGatewayErrorResponseBody builds the HTTP
+// response body from the result of the "approveCIMDClientCandidate" endpoint
+// of the "admin" service.
+func NewApproveCIMDClientCandidateGatewayErrorResponseBody(res *goa.ServiceError) *ApproveCIMDClientCandidateGatewayErrorResponseBody {
+	body := &ApproveCIMDClientCandidateGatewayErrorResponseBody{
 		Name:      res.Name,
 		ID:        res.ID,
 		Message:   res.Message,
@@ -66845,6 +70902,147 @@ func NewGetAIProductPayload(id string, adminSessionToken *string) *admin.GetAIPr
 	return v
 }
 
+// NewCreateAIProductPayload builds a admin service createAIProduct endpoint
+// payload.
+func NewCreateAIProductPayload(body *CreateAIProductRequestBody, adminSessionToken *string) *admin.CreateAIProductPayload {
+	v := &admin.CreateAIProductPayload{
+		ID:              *body.ID,
+		VendorKey:       *body.VendorKey,
+		DisplayName:     *body.DisplayName,
+		Category:        body.Category,
+		VersionPlistKey: body.VersionPlistKey,
+	}
+	v.BundleIds = make([]string, len(body.BundleIds))
+	for i, val := range body.BundleIds {
+		v.BundleIds[i] = val
+	}
+	v.Binaries = make([]string, len(body.Binaries))
+	for i, val := range body.Binaries {
+		v.Binaries[i] = val
+	}
+	v.ConfigDirs = make([]string, len(body.ConfigDirs))
+	for i, val := range body.ConfigDirs {
+		v.ConfigDirs[i] = val
+	}
+	v.ProcessNames = make([]string, len(body.ProcessNames))
+	for i, val := range body.ProcessNames {
+		v.ProcessNames[i] = val
+	}
+	v.ClientInfoNames = make([]string, len(body.ClientInfoNames))
+	for i, val := range body.ClientInfoNames {
+		v.ClientInfoNames[i] = val
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
+// NewUpdateAIProductPayload builds a admin service updateAIProduct endpoint
+// payload.
+func NewUpdateAIProductPayload(body *UpdateAIProductRequestBody, adminSessionToken *string) *admin.UpdateAIProductPayload {
+	v := &admin.UpdateAIProductPayload{
+		ID:              *body.ID,
+		Revision:        *body.Revision,
+		DisplayName:     *body.DisplayName,
+		Category:        body.Category,
+		VersionPlistKey: body.VersionPlistKey,
+	}
+	v.BundleIds = make([]string, len(body.BundleIds))
+	for i, val := range body.BundleIds {
+		v.BundleIds[i] = val
+	}
+	v.Binaries = make([]string, len(body.Binaries))
+	for i, val := range body.Binaries {
+		v.Binaries[i] = val
+	}
+	v.ConfigDirs = make([]string, len(body.ConfigDirs))
+	for i, val := range body.ConfigDirs {
+		v.ConfigDirs[i] = val
+	}
+	v.ProcessNames = make([]string, len(body.ProcessNames))
+	for i, val := range body.ProcessNames {
+		v.ProcessNames[i] = val
+	}
+	v.ClientInfoNames = make([]string, len(body.ClientInfoNames))
+	for i, val := range body.ClientInfoNames {
+		v.ClientInfoNames[i] = val
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
+// NewDeleteAIProductPayload builds a admin service deleteAIProduct endpoint
+// payload.
+func NewDeleteAIProductPayload(body *DeleteAIProductRequestBody, adminSessionToken *string) *admin.DeleteAIProductPayload {
+	v := &admin.DeleteAIProductPayload{
+		ID: *body.ID,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
+// NewRestoreAIProductPayload builds a admin service restoreAIProduct endpoint
+// payload.
+func NewRestoreAIProductPayload(body *RestoreAIProductRequestBody, adminSessionToken *string) *admin.RestoreAIProductPayload {
+	v := &admin.RestoreAIProductPayload{
+		ID: *body.ID,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
+// NewCreateAIProductDocumentPayload builds a admin service
+// createAIProductDocument endpoint payload.
+func NewCreateAIProductDocumentPayload(body *CreateAIProductDocumentRequestBody, adminSessionToken *string) *admin.CreateAIProductDocumentPayload {
+	v := &admin.CreateAIProductDocumentPayload{
+		ProductID:   *body.ProductID,
+		URL:         *body.URL,
+		IsPattern:   *body.IsPattern,
+		DisplayName: *body.DisplayName,
+		Enabled:     *body.Enabled,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
+// NewSetAIProductDocumentEnabledPayload builds a admin service
+// setAIProductDocumentEnabled endpoint payload.
+func NewSetAIProductDocumentEnabledPayload(body *SetAIProductDocumentEnabledRequestBody, adminSessionToken *string) *admin.SetAIProductDocumentEnabledPayload {
+	v := &admin.SetAIProductDocumentEnabledPayload{
+		ID:      *body.ID,
+		Enabled: *body.Enabled,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
+// NewDeleteAIProductDocumentPayload builds a admin service
+// deleteAIProductDocument endpoint payload.
+func NewDeleteAIProductDocumentPayload(body *DeleteAIProductDocumentRequestBody, adminSessionToken *string) *admin.DeleteAIProductDocumentPayload {
+	v := &admin.DeleteAIProductDocumentPayload{
+		ID: *body.ID,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
+// NewReverifyAIProductDocumentPayload builds a admin service
+// reverifyAIProductDocument endpoint payload.
+func NewReverifyAIProductDocumentPayload(body *ReverifyAIProductDocumentRequestBody, adminSessionToken *string) *admin.ReverifyAIProductDocumentPayload {
+	v := &admin.ReverifyAIProductDocumentPayload{
+		ID: *body.ID,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
 // NewListCIMDClientCandidatesPayload builds a admin service
 // listCIMDClientCandidates endpoint payload.
 func NewListCIMDClientCandidatesPayload(status *string, query *string, adminSessionToken *string) *admin.ListCIMDClientCandidatesPayload {
@@ -66876,6 +71074,22 @@ func NewDecideCIMDClientCandidatePayload(body *DecideCIMDClientCandidateRequestB
 		ID:       *body.ID,
 		Decision: admin.AdminCIMDClientCandidateDecision(*body.Decision),
 		Reason:   body.Reason,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
+// NewApproveCIMDClientCandidatePayload builds a admin service
+// approveCIMDClientCandidate endpoint payload.
+func NewApproveCIMDClientCandidatePayload(body *ApproveCIMDClientCandidateRequestBody, adminSessionToken *string) *admin.ApproveCIMDClientCandidatePayload {
+	v := &admin.ApproveCIMDClientCandidatePayload{
+		ID:        *body.ID,
+		ProductID: body.ProductID,
+		Revision:  body.Revision,
+	}
+	if body.NewProduct != nil {
+		v.NewProduct = unmarshalAdminNewAIProductForApprovalRequestBodyToAdminAdminNewAIProductForApproval(body.NewProduct)
 	}
 	v.AdminSessionToken = adminSessionToken
 
@@ -68538,6 +72752,249 @@ func ValidateSetRegistryEntryPublishedRequestBody(body *SetRegistryEntryPublishe
 	return
 }
 
+// ValidateCreateAIProductRequestBody runs the validations defined on
+// CreateAIProductRequestBody
+func ValidateCreateAIProductRequestBody(body *CreateAIProductRequestBody) (err error) {
+	if body.DisplayName == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("display_name", "body"))
+	}
+	if body.BundleIds == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("bundle_ids", "body"))
+	}
+	if body.Binaries == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("binaries", "body"))
+	}
+	if body.ConfigDirs == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("config_dirs", "body"))
+	}
+	if body.ProcessNames == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("process_names", "body"))
+	}
+	if body.ClientInfoNames == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("client_info_names", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.VendorKey == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("vendor_key", "body"))
+	}
+	if body.ID != nil {
+		if utf8.RuneCountInString(*body.ID) > 64 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.id", *body.ID, utf8.RuneCountInString(*body.ID), 64, false))
+		}
+	}
+	if body.VendorKey != nil {
+		if utf8.RuneCountInString(*body.VendorKey) > 64 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.vendor_key", *body.VendorKey, utf8.RuneCountInString(*body.VendorKey), 64, false))
+		}
+	}
+	if body.DisplayName != nil {
+		if utf8.RuneCountInString(*body.DisplayName) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.display_name", *body.DisplayName, utf8.RuneCountInString(*body.DisplayName), 1, true))
+		}
+	}
+	if body.DisplayName != nil {
+		if utf8.RuneCountInString(*body.DisplayName) > 128 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.display_name", *body.DisplayName, utf8.RuneCountInString(*body.DisplayName), 128, false))
+		}
+	}
+	if len(body.BundleIds) > 16 {
+		err = goa.MergeErrors(err, goa.InvalidLengthError("body.bundle_ids", body.BundleIds, len(body.BundleIds), 16, false))
+	}
+	if len(body.Binaries) > 16 {
+		err = goa.MergeErrors(err, goa.InvalidLengthError("body.binaries", body.Binaries, len(body.Binaries), 16, false))
+	}
+	if len(body.ConfigDirs) > 16 {
+		err = goa.MergeErrors(err, goa.InvalidLengthError("body.config_dirs", body.ConfigDirs, len(body.ConfigDirs), 16, false))
+	}
+	if len(body.ProcessNames) > 16 {
+		err = goa.MergeErrors(err, goa.InvalidLengthError("body.process_names", body.ProcessNames, len(body.ProcessNames), 16, false))
+	}
+	if body.VersionPlistKey != nil {
+		if utf8.RuneCountInString(*body.VersionPlistKey) > 64 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.version_plist_key", *body.VersionPlistKey, utf8.RuneCountInString(*body.VersionPlistKey), 64, false))
+		}
+	}
+	if len(body.ClientInfoNames) > 16 {
+		err = goa.MergeErrors(err, goa.InvalidLengthError("body.client_info_names", body.ClientInfoNames, len(body.ClientInfoNames), 16, false))
+	}
+	return
+}
+
+// ValidateUpdateAIProductRequestBody runs the validations defined on
+// UpdateAIProductRequestBody
+func ValidateUpdateAIProductRequestBody(body *UpdateAIProductRequestBody) (err error) {
+	if body.DisplayName == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("display_name", "body"))
+	}
+	if body.BundleIds == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("bundle_ids", "body"))
+	}
+	if body.Binaries == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("binaries", "body"))
+	}
+	if body.ConfigDirs == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("config_dirs", "body"))
+	}
+	if body.ProcessNames == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("process_names", "body"))
+	}
+	if body.ClientInfoNames == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("client_info_names", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Revision == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("revision", "body"))
+	}
+	if body.ID != nil {
+		if utf8.RuneCountInString(*body.ID) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.id", *body.ID, utf8.RuneCountInString(*body.ID), 1, true))
+		}
+	}
+	if body.DisplayName != nil {
+		if utf8.RuneCountInString(*body.DisplayName) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.display_name", *body.DisplayName, utf8.RuneCountInString(*body.DisplayName), 1, true))
+		}
+	}
+	if body.DisplayName != nil {
+		if utf8.RuneCountInString(*body.DisplayName) > 128 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.display_name", *body.DisplayName, utf8.RuneCountInString(*body.DisplayName), 128, false))
+		}
+	}
+	if len(body.BundleIds) > 16 {
+		err = goa.MergeErrors(err, goa.InvalidLengthError("body.bundle_ids", body.BundleIds, len(body.BundleIds), 16, false))
+	}
+	if len(body.Binaries) > 16 {
+		err = goa.MergeErrors(err, goa.InvalidLengthError("body.binaries", body.Binaries, len(body.Binaries), 16, false))
+	}
+	if len(body.ConfigDirs) > 16 {
+		err = goa.MergeErrors(err, goa.InvalidLengthError("body.config_dirs", body.ConfigDirs, len(body.ConfigDirs), 16, false))
+	}
+	if len(body.ProcessNames) > 16 {
+		err = goa.MergeErrors(err, goa.InvalidLengthError("body.process_names", body.ProcessNames, len(body.ProcessNames), 16, false))
+	}
+	if body.VersionPlistKey != nil {
+		if utf8.RuneCountInString(*body.VersionPlistKey) > 64 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.version_plist_key", *body.VersionPlistKey, utf8.RuneCountInString(*body.VersionPlistKey), 64, false))
+		}
+	}
+	if len(body.ClientInfoNames) > 16 {
+		err = goa.MergeErrors(err, goa.InvalidLengthError("body.client_info_names", body.ClientInfoNames, len(body.ClientInfoNames), 16, false))
+	}
+	return
+}
+
+// ValidateDeleteAIProductRequestBody runs the validations defined on
+// DeleteAIProductRequestBody
+func ValidateDeleteAIProductRequestBody(body *DeleteAIProductRequestBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.ID != nil {
+		if utf8.RuneCountInString(*body.ID) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.id", *body.ID, utf8.RuneCountInString(*body.ID), 1, true))
+		}
+	}
+	return
+}
+
+// ValidateRestoreAIProductRequestBody runs the validations defined on
+// RestoreAIProductRequestBody
+func ValidateRestoreAIProductRequestBody(body *RestoreAIProductRequestBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.ID != nil {
+		if utf8.RuneCountInString(*body.ID) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.id", *body.ID, utf8.RuneCountInString(*body.ID), 1, true))
+		}
+	}
+	return
+}
+
+// ValidateCreateAIProductDocumentRequestBody runs the validations defined on
+// CreateAIProductDocumentRequestBody
+func ValidateCreateAIProductDocumentRequestBody(body *CreateAIProductDocumentRequestBody) (err error) {
+	if body.ProductID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("product_id", "body"))
+	}
+	if body.URL == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("url", "body"))
+	}
+	if body.IsPattern == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("is_pattern", "body"))
+	}
+	if body.DisplayName == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("display_name", "body"))
+	}
+	if body.Enabled == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("enabled", "body"))
+	}
+	if body.ProductID != nil {
+		if utf8.RuneCountInString(*body.ProductID) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.product_id", *body.ProductID, utf8.RuneCountInString(*body.ProductID), 1, true))
+		}
+	}
+	if body.URL != nil {
+		if utf8.RuneCountInString(*body.URL) > 512 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.url", *body.URL, utf8.RuneCountInString(*body.URL), 512, false))
+		}
+	}
+	if body.DisplayName != nil {
+		if utf8.RuneCountInString(*body.DisplayName) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.display_name", *body.DisplayName, utf8.RuneCountInString(*body.DisplayName), 1, true))
+		}
+	}
+	if body.DisplayName != nil {
+		if utf8.RuneCountInString(*body.DisplayName) > 128 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.display_name", *body.DisplayName, utf8.RuneCountInString(*body.DisplayName), 128, false))
+		}
+	}
+	return
+}
+
+// ValidateSetAIProductDocumentEnabledRequestBody runs the validations defined
+// on SetAIProductDocumentEnabledRequestBody
+func ValidateSetAIProductDocumentEnabledRequestBody(body *SetAIProductDocumentEnabledRequestBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Enabled == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("enabled", "body"))
+	}
+	if body.ID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", *body.ID, goa.FormatUUID))
+	}
+	return
+}
+
+// ValidateDeleteAIProductDocumentRequestBody runs the validations defined on
+// DeleteAIProductDocumentRequestBody
+func ValidateDeleteAIProductDocumentRequestBody(body *DeleteAIProductDocumentRequestBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.ID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", *body.ID, goa.FormatUUID))
+	}
+	return
+}
+
+// ValidateReverifyAIProductDocumentRequestBody runs the validations defined on
+// ReverifyAIProductDocumentRequestBody
+func ValidateReverifyAIProductDocumentRequestBody(body *ReverifyAIProductDocumentRequestBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.ID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", *body.ID, goa.FormatUUID))
+	}
+	return
+}
+
 // ValidateDecideCIMDClientCandidateRequestBody runs the validations defined on
 // DecideCIMDClientCandidateRequestBody
 func ValidateDecideCIMDClientCandidateRequestBody(body *DecideCIMDClientCandidateRequestBody) (err error) {
@@ -68558,6 +73015,28 @@ func ValidateDecideCIMDClientCandidateRequestBody(body *DecideCIMDClientCandidat
 	if body.Reason != nil {
 		if utf8.RuneCountInString(*body.Reason) > 1000 {
 			err = goa.MergeErrors(err, goa.InvalidLengthError("body.reason", *body.Reason, utf8.RuneCountInString(*body.Reason), 1000, false))
+		}
+	}
+	return
+}
+
+// ValidateApproveCIMDClientCandidateRequestBody runs the validations defined
+// on ApproveCIMDClientCandidateRequestBody
+func ValidateApproveCIMDClientCandidateRequestBody(body *ApproveCIMDClientCandidateRequestBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.ID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", *body.ID, goa.FormatUUID))
+	}
+	if body.ProductID != nil {
+		if utf8.RuneCountInString(*body.ProductID) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.product_id", *body.ProductID, utf8.RuneCountInString(*body.ProductID), 1, true))
+		}
+	}
+	if body.NewProduct != nil {
+		if err2 := ValidateAdminNewAIProductForApprovalRequestBody(body.NewProduct); err2 != nil {
+			err = goa.MergeErrors(err, err2)
 		}
 	}
 	return
@@ -69309,6 +73788,41 @@ func ValidateSupportFactRequestBody(body *SupportFactRequestBody) (err error) {
 	if body.Note != nil {
 		if utf8.RuneCountInString(*body.Note) > 10000 {
 			err = goa.MergeErrors(err, goa.InvalidLengthError("body.note", *body.Note, utf8.RuneCountInString(*body.Note), 10000, false))
+		}
+	}
+	return
+}
+
+// ValidateAdminNewAIProductForApprovalRequestBody runs the validations defined
+// on AdminNewAIProductForApprovalRequestBody
+func ValidateAdminNewAIProductForApprovalRequestBody(body *AdminNewAIProductForApprovalRequestBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.VendorKey == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("vendor_key", "body"))
+	}
+	if body.DisplayName == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("display_name", "body"))
+	}
+	if body.ID != nil {
+		if utf8.RuneCountInString(*body.ID) > 64 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.id", *body.ID, utf8.RuneCountInString(*body.ID), 64, false))
+		}
+	}
+	if body.VendorKey != nil {
+		if utf8.RuneCountInString(*body.VendorKey) > 64 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.vendor_key", *body.VendorKey, utf8.RuneCountInString(*body.VendorKey), 64, false))
+		}
+	}
+	if body.DisplayName != nil {
+		if utf8.RuneCountInString(*body.DisplayName) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.display_name", *body.DisplayName, utf8.RuneCountInString(*body.DisplayName), 1, true))
+		}
+	}
+	if body.DisplayName != nil {
+		if utf8.RuneCountInString(*body.DisplayName) > 128 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.display_name", *body.DisplayName, utf8.RuneCountInString(*body.DisplayName), 128, false))
 		}
 	}
 	return

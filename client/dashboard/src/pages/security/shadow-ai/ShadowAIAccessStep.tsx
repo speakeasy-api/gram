@@ -2,6 +2,11 @@ import type { StoredDecision } from "./access-rows";
 import { formatShortDate } from "@/components/access/shadow-mcp-utils";
 import { AIToolIcon } from "@/components/ai-tools/AIToolIcon";
 import { CollapsibleSectionHeader } from "@/components/collapsible-section-header";
+import {
+  CONFIGURED_CLIENT_ID_TARGETS,
+  CONFIGURED_CLIENT_ID_TITLE,
+  configuredClientIDNote,
+} from "@/components/shadow-ai/access";
 import { nextAIToolDecision } from "@/components/shadow-ai/ai-tool-decision";
 import { Alert, AlertDescription } from "@/components/ui/Alert";
 import { Badge } from "@/components/ui/Badge";
@@ -12,7 +17,7 @@ import { type Column, Table } from "@/components/ui/Table";
 import { Text } from "@/components/ui/Text";
 import { SimpleTooltip } from "@/components/ui/Tooltip";
 import { TARGET_CATEGORIES } from "@/pages/device-agent/ai-scan-target-draft";
-import { CircleDashed } from "lucide-react";
+import { CircleDashed, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { SectionHeader } from "../policy-editor-shell";
 import type { ShadowMCPDisposition } from "../policy-shadow-mcp-setup";
@@ -82,28 +87,46 @@ function DecisionControl({
       </SimpleTooltip>
     );
   }
+  const configuredOnly =
+    decision === "blocked" && CONFIGURED_CLIENT_ID_TARGETS.has(row.target.id);
   return (
-    <div className="flex items-center gap-3">
-      <SegmentedControl
-        ariaLabel={`Access decision for ${row.target.displayName}`}
-        className="h-7"
-        disabled={disabled}
-        value={decision === "unreviewed" ? null : decision}
-        onChange={(clicked) =>
-          onDecide(row.target.id, nextAIToolDecision(decision, clicked))
-        }
-        options={DECISION_OPTIONS}
-      />
-      {decision === "unreviewed" ? (
-        <SimpleTooltip tooltip="No decision. The tool connects until you deny it.">
+    <div className="flex max-w-full min-w-0 flex-col gap-1">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <SegmentedControl
+          ariaLabel={`Access decision for ${row.target.displayName}`}
+          className="h-7"
+          disabled={disabled}
+          value={decision === "unreviewed" ? null : decision}
+          onChange={(clicked) =>
+            onDecide(row.target.id, nextAIToolDecision(decision, clicked))
+          }
+          options={DECISION_OPTIONS}
+        />
+        {decision === "unreviewed" ? (
+          <SimpleTooltip tooltip="No decision. The tool connects until you deny it.">
+            <span className="text-muted-foreground inline-flex items-center gap-1 text-xs">
+              <CircleDashed
+                className="text-default-warning h-3.5 w-3.5"
+                aria-hidden="true"
+              />
+              Unreviewed
+            </span>
+          </SimpleTooltip>
+        ) : configuredOnly ? (
           <span className="text-muted-foreground inline-flex items-center gap-1 text-xs">
-            <CircleDashed
+            <TriangleAlert
               className="text-default-warning h-3.5 w-3.5"
               aria-hidden="true"
             />
-            Unreviewed
+            {CONFIGURED_CLIENT_ID_TITLE}
           </span>
-        </SimpleTooltip>
+        ) : null}
+      </div>
+      {/* Inline, not a tooltip, so keyboard users can read it. */}
+      {configuredOnly ? (
+        <Text small muted>
+          {configuredClientIDNote(row.target.id, row.target.displayName)}
+        </Text>
       ) : null}
     </div>
   );

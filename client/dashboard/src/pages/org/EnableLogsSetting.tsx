@@ -5,6 +5,7 @@ import { Stack } from "@/components/ui/Stack";
 import { useOrganization } from "@/contexts/Auth";
 import { useIsCurrentOrganization } from "@/hooks/useIsCurrentOrganization";
 import { handleAPIError } from "@/lib/errors";
+import { resetSuspectedProblems } from "@/pages/mcp-sessions/connection-health/api";
 import { FeatureName } from "@gram/client/models/components/setproductfeaturerequestbody.js";
 import { useFeaturesSetMutation } from "@gram/client/react-query/featuresSet.js";
 import {
@@ -79,7 +80,12 @@ function EnableLogsSettingInner({
       } else if (featureName === FeatureName.ToolIoLogs) {
         setToolIoLogsEnabled(enabled);
       }
-      await invalidateAllProductFeatures(queryClient);
+      await Promise.all([
+        featureName === FeatureName.Logs
+          ? resetSuspectedProblems(queryClient)
+          : undefined,
+        invalidateAllProductFeatures(queryClient),
+      ]);
     },
     onError: (error) => {
       if (!isCurrentOrganization()) return;

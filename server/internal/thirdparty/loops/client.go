@@ -169,8 +169,7 @@ type transactionalRequest struct {
 }
 
 type transactionalResponse struct {
-	Success bool   `json:"success"`
-	Message string `json:"message,omitempty"`
+	Success bool `json:"success"`
 }
 
 func (c *httpClient) SendTransactional(ctx context.Context, input SendTransactionalInput) error {
@@ -201,11 +200,6 @@ func (c *httpClient) SendTransactional(ctx context.Context, input SendTransactio
 	}
 	defer o11y.NoLogDefer(func() error { return resp.Body.Close() })
 
-	respBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return fmt.Errorf("read transactional response: %w", err)
-	}
-
 	// A 409 for an idempotent send means Loops already accepted it.
 	if resp.StatusCode == http.StatusConflict && input.IdempotencyKey != "" {
 		c.logger.DebugContext(ctx, "loops suppressed duplicate transactional email", attr.SlogName(input.TransactionalID))
@@ -213,7 +207,12 @@ func (c *httpClient) SendTransactional(ctx context.Context, input SendTransactio
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("loops API returned HTTP %d: %s", resp.StatusCode, string(respBody))
+		return fmt.Errorf("loops API returned HTTP %d: transactional request failed", resp.StatusCode)
+	}
+
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return fmt.Errorf("read transactional response: %w", err)
 	}
 
 	var result transactionalResponse
@@ -222,7 +221,7 @@ func (c *httpClient) SendTransactional(ctx context.Context, input SendTransactio
 	}
 
 	if !result.Success {
-		return fmt.Errorf("loops API rejected transactional email: %s", result.Message)
+		return fmt.Errorf("loops API returned HTTP %d: transactional email rejected", resp.StatusCode)
 	}
 
 	return nil
@@ -335,6 +334,9 @@ func (c *httpClient) doWorkflowRequestWithRequest(req *http.Request) ([]byte, er
 		return nil, fmt.Errorf("execute workflow request: %w", err)
 	}
 	defer o11y.NoLogDefer(func() error { return resp.Body.Close() })
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		return nil, &workflowResponseError{statusCode: resp.StatusCode}
+	}
 	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxWorkflowResponseBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("read workflow response: %w", err)
@@ -342,19 +344,15 @@ func (c *httpClient) doWorkflowRequestWithRequest(req *http.Request) ([]byte, er
 	if len(respBody) > maxWorkflowResponseBytes {
 		return nil, fmt.Errorf("workflow response body exceeded %d bytes", maxWorkflowResponseBytes)
 	}
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return nil, &workflowResponseError{statusCode: resp.StatusCode, body: string(respBody)}
-	}
 	return respBody, nil
 }
 
 type workflowResponseError struct {
 	statusCode int
-	body       string
 }
 
 func (e *workflowResponseError) Error() string {
-	return fmt.Sprintf("loops API returned HTTP %d: %s", e.statusCode, e.body)
+	return fmt.Sprintf("loops API returned HTTP %d: workflow request failed", e.statusCode)
 }
 
 type noopClient struct {

@@ -9,6 +9,7 @@ import (
 
 	gen "github.com/speakeasy-api/gram/server/gen/mcp_endpoints"
 	"github.com/speakeasy-api/gram/server/gen/types"
+	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/mcpendpoints"
@@ -348,4 +349,41 @@ func TestBySlugAndCustomDomain_HidesDisabledMeta(t *testing.T) {
 
 	_, _, _, err = mcpendpoints.BySlugAndCustomDomain(ctx, ti.conn, testenv.NewLogger(t), slug)
 	requireOopsCode(t, err, oops.CodeNotFound)
+}
+
+func TestCreateMcpEndpoint_ManageOnTheGatewayAloneIsEnough(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+
+	gatewayID := seedMetaMcpServer(t, ctx, ti, *authCtx.ProjectID)
+	otherGatewayID := seedMetaMcpServer(t, ctx, ti, *authCtx.ProjectID)
+	manageOne := withExactAuthzGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPWrite, gatewayID.String()))
+
+	created, err := ti.service.CreateMcpEndpoint(manageOne, &gen.CreateMcpEndpointPayload{
+		SessionToken:     nil,
+		ApikeyToken:      nil,
+		ProjectSlugInput: nil,
+		CustomDomainID:   nil,
+		McpServerID:      nil,
+		MetaMcpServerID:  conv.PtrEmpty(gatewayID.String()),
+		Slug:             types.McpEndpointSlug(authCtx.OrganizationSlug + "-my-gateway"),
+	})
+	require.NoError(t, err)
+	require.NotNil(t, created.MetaMcpServerID)
+	require.Equal(t, gatewayID.String(), *created.MetaMcpServerID)
+
+	_, err = ti.service.CreateMcpEndpoint(manageOne, &gen.CreateMcpEndpointPayload{
+		SessionToken:     nil,
+		ApikeyToken:      nil,
+		ProjectSlugInput: nil,
+		CustomDomainID:   nil,
+		McpServerID:      nil,
+		MetaMcpServerID:  conv.PtrEmpty(otherGatewayID.String()),
+		Slug:             types.McpEndpointSlug(authCtx.OrganizationSlug + "-their-gateway"),
+	})
+	requireOopsCode(t, err, oops.CodeForbidden)
 }

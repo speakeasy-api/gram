@@ -27,6 +27,10 @@ const (
 // AWS access key id rule. Our composite secret rule requires it as an anchor.
 const awsAccessTokenRuleID = "aws-access-token"
 
+// awsSecretAccessKeyRawRuleID is the pre-canonical id of our composite AWS
+// secret rule. It depends on line distance, so it runs only on source text.
+const awsSecretAccessKeyRawRuleID = "aws-secret-access-key" //nolint:gosec // G101: a rule identifier, not a credential
+
 // awsRules returns the custom rules layered onto gitleaks' default config to
 // close its AWS coverage gap. The stock config detects only the access key id
 // (AKIA/ASIA...), which is an identifier; it ships no rule for the two actual
@@ -55,7 +59,7 @@ func awsRules() []config.Rule {
 	return []config.Rule{
 		//nolint:exhaustruct_v5 // third-party gitleaks rule; only the set fields are relevant
 		{
-			RuleID:      "aws-secret-access-key",
+			RuleID:      awsSecretAccessKeyRawRuleID,
 			Description: "Identified a probable AWS secret access key co-located with an AWS access key id.",
 			Regex:       regexp.MustCompile(`\b([A-Za-z0-9/+]{40})\b`),
 			SecretGroup: 1,

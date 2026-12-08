@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import type { Chart } from "chart.js";
-import type { ZoomPluginOptions } from "chartjs-plugin-zoom/types/options";
+import type { ZoomPluginOptions } from "chartjs-plugin-zoom";
 import { describe, expect, it, vi } from "vitest";
 import { useChartZoom } from "./useChartZoom";
 

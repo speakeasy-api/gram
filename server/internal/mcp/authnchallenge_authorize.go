@@ -523,6 +523,7 @@ func writePreAuthenticationAuthorizeError(ctx context.Context, w http.ResponseWr
 func authorizationErrorPage(client *usersessions_repo.UserSessionClient, clientID, serverName string) oauthui.AuthorizationError {
 	page := oauthui.AuthorizationError{
 		Recovery:       nil,
+		Popup:          false,
 		Setup:          false,
 		Status:         http.StatusBadRequest,
 		Reason:         oauthui.ReasonDefault,

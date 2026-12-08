@@ -5,6 +5,7 @@ import (
 
 	otelv1 "github.com/speakeasy-api/gram/infra/gen/gram/otel/v1"
 	"github.com/speakeasy-api/gram/server/internal/aivendors"
+	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
 	"github.com/speakeasy-api/gram/server/internal/otel/dialect"
 	"github.com/stretchr/testify/require"
 )
@@ -12,7 +13,7 @@ import (
 func TestLogClassificationNamesWhatARecordIs(t *testing.T) {
 	t.Parallel()
 
-	enricher := &logClassification{}
+	enricher := &logClassification{catalog: aivendorstest.NewStore()}
 	require.Equal(t, "enrich-classification", enricher.Name())
 
 	t.Run("a Claude Code api_request", func(t *testing.T) {
@@ -123,7 +124,7 @@ func TestLogClassificationNamesWhatARecordIs(t *testing.T) {
 func TestLogClassificationPlacesTheProductAndClient(t *testing.T) {
 	t.Parallel()
 
-	enricher := &logClassification{}
+	enricher := &logClassification{catalog: aivendorstest.NewStore()}
 
 	tests := []struct {
 		name    string
@@ -259,7 +260,7 @@ func TestClassifyWritesTheIdentityTheDialectStates(t *testing.T) {
 func TestLogClassificationLeavesLifecycleHookRowsUntyped(t *testing.T) {
 	t.Parallel()
 
-	enricher := &logClassification{}
+	enricher := &logClassification{catalog: aivendorstest.NewStore()}
 
 	attrs := enriched(t, enricher, inboundTestLog(dialect.HooksLogScope, "claude-code", "SessionStart", logStringAttribute("gram.hook.source", "claude-code")))
 	require.NotContains(t, attrs, AgentEventTypeKey)
@@ -277,7 +278,7 @@ func TestLogClassificationLeavesLifecycleHookRowsUntyped(t *testing.T) {
 func TestSpanClassificationNamesWhatASpanIs(t *testing.T) {
 	t.Parallel()
 
-	enricher := &spanClassification{}
+	enricher := &spanClassification{catalog: aivendorstest.NewStore()}
 	require.Equal(t, "enrich-classification", enricher.Name())
 
 	t.Run("a semconv chat span is an api_request named by the span, from its provider, with no surface", func(t *testing.T) {
@@ -357,4 +358,49 @@ func TestInboundLogSourceIsTheEventFeedSlugOrUnknown(t *testing.T) {
 	require.Equal(t, "claude-code", inboundLogSource(inboundTestLog(claudeCodeScopeName, "ClaudeCode", "api_request")))
 	require.Equal(t, "my-agent", inboundLogSource(inboundTestLog("com.example.app", "My Agent", "")))
 	require.Equal(t, SourceUnknown, inboundLogSource(inboundTestLog("com.example.app", "", "")))
+}
+
+func TestLogClassificationFollowsTheServedCatalog(t *testing.T) {
+	t.Parallel()
+
+	builtIn := aivendors.CompiledSnapshot()
+	products := builtIn.Products()
+	for i := range products {
+		if products[i].ID == "aider" {
+			products[i].ClientInfoNames = nil
+		}
+	}
+	products = append(products, aivendors.Product{ID: "example-agent", VendorKey: "example", DisplayName: "Example Agent", ClientInfoNames: []string{"aider"}})
+	store := aivendors.NewStore(builtIn)
+	enricher := &logClassification{catalog: store}
+	gateway := inboundTestLog(dialect.GatewayLogScope, "gram", "execute_tool", logStringAttribute("gen_ai.operation.name", "execute_tool"), logStringAttribute("gram.mcp.client.name", "aider"))
+	hook := inboundTestLog(dialect.HooksLogScope, "aider", "PostToolUse", logStringAttribute("gram.hook.source", "aider"))
+
+	require.Equal(t, "aider", enriched(t, enricher, gateway)[AgentProductKey].AsString())
+	require.Equal(t, "aider", enriched(t, enricher, hook)[AgentProductKey].AsString())
+
+	store.Publish(aivendors.NewSnapshot(products))
+	require.Equal(t, "example-agent", enriched(t, enricher, gateway)[AgentProductKey].AsString(), "the MCP client name follows the moved name")
+	require.Equal(t, "example-agent", enriched(t, enricher, hook)[AgentProductKey].AsString(), "the hook source follows the moved name")
+	require.Equal(t, "claude-code", enriched(t, enricher, inboundTestLog(dialect.HooksLogScope, "claude-code-desktop", "PostToolUse", logStringAttribute("gram.hook.source", "claude-code-desktop")))[AgentProductKey].AsString(), "compiled aliases keep resolving")
+}
+
+func TestSpanClassificationFollowsTheServedCatalog(t *testing.T) {
+	t.Parallel()
+
+	builtIn := aivendors.CompiledSnapshot()
+	products := builtIn.Products()
+	for i := range products {
+		if products[i].ID == "cowork" {
+			products[i].ClientInfoNames = append(products[i].ClientInfoNames, "Example Cowork Build")
+		}
+	}
+	store := aivendors.NewStore(builtIn)
+	enricher := &spanClassification{catalog: store}
+	span := inboundTestSpan("com.anthropic.claude_code.tracing", "Example Cowork Build", "chat claude-sonnet-4", otelv1.InboundSpan_STATUS_CODE_OK)
+
+	require.Equal(t, "claude-code", enrichedSpan(t, enricher, span)[AgentProductKey].AsString(), "an unknown service.name is Claude Code")
+
+	store.Publish(aivendors.NewSnapshot(products))
+	require.Equal(t, "cowork", enrichedSpan(t, enricher, span)[AgentProductKey].AsString(), "a reported name staff added follows the catalog")
 }

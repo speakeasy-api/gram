@@ -4220,7 +4220,7 @@ func TestGeneratePlatformMCPSkillsNameServersByMCPID(t *testing.T) {
 	}
 	migrate := string(files["speakeasy/skills/migrate-mcp-between-projects/SKILL.md"])
 	for _, required := range []string{
-		"An `added_by_another_member` refusal (another administrator added it) or a `not_added_through_setup` refusal on the source",
+		"work for any administrator, whoever added it. A `not_added_through_setup` refusal on the source",
 		"report that attribute as unreadable and hand off to the AICP dashboard",
 		"Continue only when it returns `model: platform_managed`, `operations` that include `update_mcp_metadata`",
 		"select only the entry whose `id` equals the `mcp_id` registration returned",

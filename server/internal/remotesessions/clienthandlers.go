@@ -25,6 +25,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
+	"github.com/speakeasy-api/gram/server/internal/sessionlimits"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
@@ -625,6 +627,10 @@ func (s *Service) UpdateRemoteSessionClient(ctx context.Context, payload *gen.Up
 		return nil, oops.E(oops.CodeForbidden, nil, "changing a client's legacy callback mode requires a platform admin").LogError(ctx, logger)
 	}
 
+	if err := validateClientSessionLimits(ctx, logger, payload.SessionInactivityTimeoutSeconds, payload.SessionMaximumDurationSeconds); err != nil {
+		return nil, err
+	}
+
 	dbtx, err := s.db.Begin(ctx)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "begin transaction").LogError(ctx, logger)
@@ -659,6 +665,14 @@ func (s *Service) UpdateRemoteSessionClient(ctx context.Context, payload *gen.Up
 		return nil, oops.E(oops.CodeUnexpected, err, "get Client").LogError(ctx, logger)
 	}
 
+	// Other fields keep project:write; a change to how long sessions last
+	// needs org:admin. Resending the stored value is not a change.
+	if clientSessionLimitsChange(existing.RemoteSessionClient, payload.SessionInactivityTimeoutSeconds, payload.SessionMaximumDurationSeconds) {
+		if err := s.authz.RequireOrgAdminMutation(ctx, authCtx.ActiveOrganizationID); err != nil {
+			return nil, err
+		}
+	}
+
 	// An update never changes issuer attachments; the same set frames both
 	// the before and after views.
 	beforeView, err := mv.BuildRemoteSessionClientView(existing.RemoteSessionClient, existing.UserSessionIssuerIds)
@@ -689,6 +703,14 @@ func (s *Service) UpdateRemoteSessionClient(ctx context.Context, payload *gen.Up
 		return nil, err
 	}
 
+	var expiredSessions []RevokedCredentials
+	if clientSessionLimitsChange(existing.RemoteSessionClient, payload.SessionInactivityTimeoutSeconds, payload.SessionMaximumDurationSeconds) {
+		expiredSessions, err = s.retireSessionsExpiredUnderClientLimits(ctx, dbtx, clientID, authCtx, *authCtx.ProjectID)
+		if err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "retire remote sessions expired under the old limits").LogError(ctx, logger)
+		}
+	}
+
 	updated, err := txRepo.UpdateRemoteSessionClient(ctx, repo.UpdateRemoteSessionClientParams{
 		ClientID:                        newClientID,
 		DisplayName:                     updatedDisplayName(payload.DisplayName),
@@ -698,6 +720,8 @@ func (s *Service) UpdateRemoteSessionClient(ctx context.Context, payload *gen.Up
 		Audience:                        conv.PtrToPGText(payload.Audience),
 		LegacyCallbackUrl:               conv.PtrToPGBool(payload.LegacyCallbackURL),
 		ForwardClientName:               conv.PtrToPGBool(payload.ForwardClientName),
+		SessionInactivityTimeoutSeconds: sessionlimits.UpdateParam(payload.SessionInactivityTimeoutSeconds),
+		SessionMaximumDurationSeconds:   sessionlimits.UpdateParam(payload.SessionMaximumDurationSeconds),
 		ID:                              clientID,
 		ProjectID:                       conv.ToNullUUID(*authCtx.ProjectID),
 	})
@@ -751,12 +775,66 @@ func (s *Service) UpdateRemoteSessionClient(ctx context.Context, payload *gen.Up
 	}
 
 	// Best effort and post-commit, as on delete.
-	s.revoker.RevokeAllIssuedToDetached(ctx, revokedCredentials(revokedSessions), issuingClientAuth(existing.RemoteSessionClient))
+	s.revoker.RevokeAllIssuedToDetached(ctx, append(expiredSessions, revokedCredentials(revokedSessions)...), issuingClientAuth(existing.RemoteSessionClient))
 
 	// Set after the audit snapshot so it matches the snapshot before.
 	afterView.CallbackURL = s.clientCallbackURL(updated)
 	afterView.FederatedCallbackURL = s.origins.ClientFederatedCallbackURL(updated)
 	return afterView, nil
+}
+
+// validateClientSessionLimits refuses a session limit the client cannot store.
+func validateClientSessionLimits(ctx context.Context, logger *slog.Logger, inactivitySeconds, maximumSeconds *int) error {
+	if err := sessionlimits.Validate("session_inactivity_timeout_seconds", inactivitySeconds); err != nil {
+		return oops.E(oops.CodeBadRequest, err, "invalid session_inactivity_timeout_seconds: %v", err).LogWarn(ctx, logger)
+	}
+	if err := sessionlimits.Validate("session_maximum_duration_seconds", maximumSeconds); err != nil {
+		return oops.E(oops.CodeBadRequest, err, "invalid session_maximum_duration_seconds: %v", err).LogWarn(ctx, logger)
+	}
+	return nil
+}
+
+// retireSessionsExpiredUnderClientLimits tombstones, ahead of a change to a
+// client's session limits, the client's grants those limits have already
+// expired. Expiry is evaluated against the limits in force, so relaxing or
+// removing one would otherwise make a grant that already ended usable again
+// without a new authorization. Each retired grant is audited as a revocation
+// by the caller, and its credentials are returned for upstream revocation
+// after the commit.
+func (s *Service) retireSessionsExpiredUnderClientLimits(ctx context.Context, dbtx repo.DBTX, clientID uuid.UUID, authCtx *contextvalues.AuthContext, projectID uuid.UUID) ([]RevokedCredentials, error) {
+	rows, err := repo.New(dbtx).RetireRemoteSessionsExpiredUnderClientLimits(ctx, clientID)
+	if err != nil {
+		return nil, fmt.Errorf("retire expired remote sessions: %w", err)
+	}
+
+	creds := make([]RevokedCredentials, 0, len(rows))
+	for _, row := range rows {
+		if err := s.auditLogger.LogRemoteSessionDelete(ctx, dbtx, audit.LogRemoteSessionDeleteEvent{
+			OrganizationID:   authCtx.ActiveOrganizationID,
+			ProjectID:        projectID,
+			Actor:            urn.NewPrincipal(urn.PrincipalTypeUser, authCtx.UserID),
+			ActorDisplayName: authCtx.Email,
+			ActorSlug:        nil,
+			RemoteSessionURN: urn.NewRemoteSession(row.ID),
+			SubjectURN:       row.SubjectUrn,
+		}); err != nil {
+			return nil, fmt.Errorf("log remote session revoke: %w", err)
+		}
+		creds = append(creds, RevokedCredentials{
+			RemoteSessionClientID: row.RemoteSessionClientID,
+			OrganizationID:        row.OrganizationID,
+			AccessToken:           upstreamtokens.Stored(row.AccessTokenEncrypted, row.AccessTokenOrgEncrypted),
+			RefreshToken:          upstreamtokens.Stored(row.RefreshTokenEncrypted, row.RefreshTokenOrgEncrypted),
+		})
+	}
+	return creds, nil
+}
+
+// clientSessionLimitsChange reports whether an update changes a client's
+// session inactivity timeout or maximum duration.
+func clientSessionLimitsChange(existing repo.RemoteSessionClient, inactivitySeconds, maximumSeconds *int) bool {
+	return sessionlimits.Changes(existing.SessionInactivityTimeoutSeconds, inactivitySeconds) ||
+		sessionlimits.Changes(existing.SessionMaximumDurationSeconds, maximumSeconds)
 }
 
 func (s *Service) ListRemoteSessionClients(ctx context.Context, payload *gen.ListRemoteSessionClientsPayload) (*gen.ListRemoteSessionClientsResult, error) {

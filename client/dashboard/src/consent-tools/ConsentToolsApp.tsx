@@ -10,8 +10,12 @@ import {
 import { cn } from "@/lib/utils";
 
 import type { ConsentSelection } from "./prefill";
+import { cardShowsConnected, replaceFailedCard } from "./consentCards";
 import {
+  ConsentAccessDeniedError,
+  ConsentConnectionFailedError,
   fetchConsentInventory,
+  type ConsentAccessDenied,
   type ConsentInventory,
   type ConsentTool,
   type RoleHiddenTools,
@@ -100,6 +104,10 @@ type ConsentPhase =
       message: string;
       reload?: boolean;
       permanent?: boolean;
+      /** The card above was updated in place and says what to do; no actions here. */
+      cardUpdated?: boolean;
+      /** The person lacks access; only an administrator can fix it, so no actions here. */
+      noAccess?: boolean;
     }
   | { name: "deferred" }
   | { name: "unrestricted"; message: string }
@@ -156,11 +164,53 @@ const SHORT_GROUP_LABELS: Record<ToolAnnotation, string> = {
   open_world: "Open world",
 };
 
+export {
+  CARD_ATTRIBUTE,
+  CARD_STATUS_ATTRIBUTE,
+  CHAINED_ATTRIBUTE,
+} from "./consentCards";
+
+const SIGN_IN_CHANGED_MESSAGE =
+  "This sign-in needs attention. Reload this page to see what changed.";
+
+/** Points at the card the island just updated in place. */
+function cardUpdatedMessage(service: string): string {
+  const who = service ? `The sign-in for ${service}` : "This sign-in";
+  return `${who} stopped working. Its card above says what to do.`;
+}
+
+const NO_ACCESS_MESSAGES: Record<ConsentAccessDenied, string> = {
+  server:
+    "You don't have access to this MCP server. Ask your IT administrators for access.",
+  connection:
+    "You don't have access to the connection this server uses. Ask your IT administrators for access.",
+};
+
 function errorPhase(
   err: unknown,
   canDefer: boolean,
   hasPrefill: boolean,
 ): ConsentPhase {
+  if (err instanceof ConsentAccessDeniedError) {
+    return {
+      name: "error",
+      conflict: false,
+      message: NO_ACCESS_MESSAGES[err.denied],
+      noAccess: true,
+    };
+  }
+  if (err instanceof ConsentConnectionFailedError) {
+    // The card still says connected, but the server's own card for it no longer does.
+    if (cardShowsConnected(err.connection)) {
+      return {
+        name: "error",
+        conflict: false,
+        message: SIGN_IN_CHANGED_MESSAGE,
+        reload: true,
+      };
+    }
+    err = err.cause;
+  }
   const status = err instanceof StreamableHTTPError ? err.code : undefined;
   if (status === 412) {
     return {
@@ -339,17 +389,36 @@ function ConsentToolsSelection({
       }
       setPhase({ name: "ready", inventory });
     };
-    load().catch((err: unknown) => {
-      // A stored narrower selection must never be replaced by all tools.
-      if (!cancelled) {
-        setPhase(
-          errorPhase(
-            err,
-            !gateway && inventoryDeferred && prefill === null,
-            prefill !== null,
-          ),
+    load().catch(async (err: unknown) => {
+      if (cancelled) return;
+      // The server named a connection the page still shows as connected: update its card once, in place.
+      if (
+        err instanceof ConsentConnectionFailedError &&
+        cardShowsConnected(err.connection)
+      ) {
+        const updated = await replaceFailedCard(
+          err.connection,
+          controller.signal,
         );
+        if (cancelled) return;
+        if (updated) {
+          setPhase({
+            name: "error",
+            conflict: false,
+            message: cardUpdatedMessage(updated.service),
+            cardUpdated: true,
+          });
+          return;
+        }
       }
+      // A stored narrower selection must never be replaced by all tools.
+      setPhase(
+        errorPhase(
+          err,
+          !gateway && inventoryDeferred && prefill === null,
+          prefill !== null,
+        ),
+      );
     });
     return () => {
       cancelled = true;
@@ -503,7 +572,7 @@ function ConsentToolsSelection({
           </p>
         )}
         <div className="flex flex-wrap gap-x-3">
-          {!phase.permanent && (
+          {!phase.permanent && !phase.cardUpdated && !phase.noAccess && (
             <button
               type="button"
               onClick={() => {
@@ -518,17 +587,21 @@ function ConsentToolsSelection({
           {/* Tool selection is optional: an inventory that will not load
               must not stop the user from giving access with all tools. A
               changed configuration needs a reload before any approval. */}
-          {!gateway && !phase.conflict && !phase.reload && (
-            <button
-              type="button"
-              onClick={() =>
-                setPhase({ name: "unrestricted", message: phase.message })
-              }
-              className="text-primary hover:underline"
-            >
-              Give access to all tools
-            </button>
-          )}
+          {!gateway &&
+            !phase.conflict &&
+            !phase.reload &&
+            !phase.cardUpdated &&
+            !phase.noAccess && (
+              <button
+                type="button"
+                onClick={() =>
+                  setPhase({ name: "unrestricted", message: phase.message })
+                }
+                className="text-primary hover:underline"
+              >
+                Give access to all tools
+              </button>
+            )}
         </div>
       </div>
     );

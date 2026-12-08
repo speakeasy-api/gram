@@ -211,12 +211,6 @@ func TestCompiledSnapshotIsTheRegistryInDatabaseOrder(t *testing.T) {
 		return cmp.Or(strings.Compare(a.ProductID, b.ProductID), strings.Compare(a.URL, b.URL))
 	})
 	require.Equal(t, documents, snapshot.Catalog())
-	for _, p := range Products() {
-		want, got := GatewayMatchersFor(p), snapshot.GatewayMatchersFor(p)
-		require.Equal(t, want.VendorKeys, got.VendorKeys, p.ID)
-		require.Equal(t, want.ClientIDs, got.ClientIDs, p.ID, "matchers follow the given product's document order")
-		require.Equal(t, BlockableVendorKey(p.VendorKey), snapshot.BlockableVendorKey(p.VendorKey), p.ID)
-	}
 }
 
 func TestSnapshotOwnsAllMutableData(t *testing.T) {
@@ -380,4 +374,53 @@ func TestPinBelongsToItsStore(t *testing.T) {
 	ctx := first.Pin(t.Context())
 	require.Same(t, first.Snapshot(), first.SnapshotFor(ctx))
 	require.Same(t, second.Snapshot(), second.SnapshotFor(ctx))
+}
+
+func TestVendorKeysPreferTheSnapshotAndKeepBuiltInProducts(t *testing.T) {
+	t.Parallel()
+	vendors := NewSnapshot([]Product{{ID: "example-agent", VendorKey: "example"}}).VendorKeys()
+	require.Equal(t, "example", vendors["example-agent"], "a product only the database lists")
+	require.Equal(t, "anthropic", vendors["claude-code"], "a built-in product the snapshot no longer lists keeps its vendor")
+}
+
+func BenchmarkIdentify(b *testing.B) {
+	store := NewStore(CompiledSnapshot())
+	b.Run("served store", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			store.Snapshot().Identify("claude-code-desktop")
+		}
+	})
+	b.Run("compiled snapshot", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			CompiledSnapshot().Identify("claude-code-desktop")
+		}
+	})
+}
+
+func TestVendorKeysKeepARemovedProductOnlyThroughItsRemovedDocuments(t *testing.T) {
+	t.Parallel()
+	snapshot := NewSnapshot([]Product{{ID: "claude-code", VendorKey: "anthropic"}})
+	snapshot.keepRemoved([]removedDocument{{LastKnownProduct: LastKnownProduct{ProductID: "with-documents", VendorKey: "example", URL: "https://example.test/client.json"}}})
+	vendors := snapshot.VendorKeys()
+	require.Equal(t, "example", vendors["with-documents"], "a removed product with removed documents keeps its vendor")
+	require.NotContains(t, vendors, "without-documents", "a removed staff-added product with no documents is not known")
+	require.Equal(t, "openai", vendors["codex"], "a built-in product the snapshot does not list keeps its vendor")
+}
+
+func TestSharedReportedNamesNamesTheProductAttributionPicks(t *testing.T) {
+	t.Parallel()
+	snapshot := NewSnapshot([]Product{
+		{ID: "a-agent", VendorKey: "a", ClientInfoNames: []string{"Shared Agent"}},
+		{ID: "b-agent", VendorKey: "b", ClientInfoNames: []string{"shared_agent", "b-agent"}},
+	})
+	shared := sharedReportedNames(snapshot)
+	require.Len(t, shared, 1)
+	require.ErrorIs(t, shared[0], errSharedReportedName)
+	require.ErrorContains(t, shared[0], `"shared_agent" of b-agent matches a-agent`)
+	identity, ok := snapshot.Identify("shared agent")
+	require.True(t, ok)
+	require.Equal(t, "a-agent", identity.ProductID)
+	require.Empty(t, sharedReportedNames(CompiledSnapshot()))
 }

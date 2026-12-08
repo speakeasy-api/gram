@@ -15,6 +15,7 @@ import (
 	"github.com/speakeasy-api/gram/server/gen/types"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/audit/audittest"
+	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	customdomainsrepo "github.com/speakeasy-api/gram/server/internal/customdomains/repo"
@@ -147,6 +148,40 @@ func TestCreateMcpEndpoint_RBACForbidden(t *testing.T) {
 		CustomDomainID:   nil,
 		McpServerID:      conv.PtrEmpty(mcpServerID),
 		Slug:             types.McpEndpointSlug(authCtx.OrganizationSlug + "-example"),
+	})
+	requireOopsCode(t, err, oops.CodeForbidden)
+}
+
+func TestCreateMcpEndpoint_ManageOnTheServerAloneIsEnough(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+
+	mcpServerID := seedMcpServer(t, ctx, ti.conn, *authCtx.ProjectID).String()
+	otherServerID := seedMcpServer(t, ctx, ti.conn, *authCtx.ProjectID).String()
+	manageOne := withExactAuthzGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPWrite, mcpServerID))
+
+	created, err := ti.service.CreateMcpEndpoint(manageOne, &gen.CreateMcpEndpointPayload{
+		SessionToken:     nil,
+		ApikeyToken:      nil,
+		ProjectSlugInput: nil,
+		CustomDomainID:   nil,
+		McpServerID:      conv.PtrEmpty(mcpServerID),
+		Slug:             types.McpEndpointSlug(authCtx.OrganizationSlug + "-mine"),
+	})
+	require.NoError(t, err)
+	require.NotNil(t, created)
+
+	_, err = ti.service.CreateMcpEndpoint(manageOne, &gen.CreateMcpEndpointPayload{
+		SessionToken:     nil,
+		ApikeyToken:      nil,
+		ProjectSlugInput: nil,
+		CustomDomainID:   nil,
+		McpServerID:      conv.PtrEmpty(otherServerID),
+		Slug:             types.McpEndpointSlug(authCtx.OrganizationSlug + "-theirs"),
 	})
 	requireOopsCode(t, err, oops.CodeForbidden)
 }

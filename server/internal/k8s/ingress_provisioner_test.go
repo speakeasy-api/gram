@@ -1,13 +1,17 @@
 package k8s
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
@@ -16,8 +20,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/runtime/schema"
-	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 )
@@ -26,10 +28,10 @@ const ingressTestNamespace = "gram-test"
 
 func newIngressProvisioner(t *testing.T) (CustomDomainProvisioner, *fake.Clientset) {
 	t.Helper()
-	cs := fake.NewSimpleClientset()
+	cs := newGuardedClientset(t)
 	clients := &KubernetesClients{
 		Clientset:            cs,
-		DynamicClient:        dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{certificateGVR: "CertificateList"}),
+		DynamicClient:        newGuardedCertificateClient(t),
 		namespace:            ingressTestNamespace,
 		mcpBackendService:    "custom-domain-mcp",
 		serverBackendService: "custom-domain-server",
@@ -323,13 +325,7 @@ func TestIngressProvisioner_Delete(t *testing.T) {
 	result, err := p.Apply(ctx, RouteConfig{Domain: domain, IPAllowlist: nil, RootTarget: &target})
 	require.NoError(t, err)
 
-	_, err = cs.CoreV1().Secrets(ingressTestNamespace).Create(ctx, &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      result.SecretName,
-			Namespace: ingressTestNamespace,
-		},
-	}, metav1.CreateOptions{})
-	require.NoError(t, err)
+	seedSecret(t, cs, result.SecretName, nil)
 
 	owner := ResourceOwner{Domain: domain}
 	require.NoError(t, p.Delete(ctx, result.ResourceName, result.SecretName, owner))
@@ -346,8 +342,7 @@ func TestIngressProvisioner_Delete(t *testing.T) {
 	_, err = cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, wellKnownRootName, metav1.GetOptions{})
 	require.True(t, k8serrors.IsNotFound(err))
 
-	_, err = cs.CoreV1().Secrets(ingressTestNamespace).Get(ctx, result.SecretName, metav1.GetOptions{})
-	require.True(t, k8serrors.IsNotFound(err))
+	requireSecretKept(t, cs, result.SecretName)
 }
 func TestIngressProvisioner_Delete_MissingResourcesIsNoop(t *testing.T) {
 	t.Parallel()
@@ -386,14 +381,8 @@ func TestIngressProvisioner_DistinctHostnamesAreIsolated(t *testing.T) {
 	require.NotEqual(t, first.ResourceName, second.ResourceName)
 	require.NotEqual(t, first.SecretName, second.SecretName)
 
-	_, err = cs.CoreV1().Secrets(ingressTestNamespace).Create(ctx, &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: first.SecretName, Namespace: ingressTestNamespace},
-	}, metav1.CreateOptions{})
-	require.NoError(t, err)
-	_, err = cs.CoreV1().Secrets(ingressTestNamespace).Create(ctx, &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: second.SecretName, Namespace: ingressTestNamespace},
-	}, metav1.CreateOptions{})
-	require.NoError(t, err)
+	seedSecret(t, cs, first.SecretName, nil)
+	seedSecret(t, cs, second.SecretName, nil)
 
 	require.NoError(t, p.Delete(ctx, second.ResourceName, second.SecretName, ResourceOwner{
 		CustomDomainID: secondID,
@@ -404,13 +393,11 @@ func TestIngressProvisioner_DistinctHostnamesAreIsolated(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "a.b.example", firstIngress.Spec.Rules[0].Host)
 	require.Equal(t, firstID.String(), firstIngress.Annotations[customDomainIDAnnotationKey])
-	_, err = cs.CoreV1().Secrets(ingressTestNamespace).Get(ctx, first.SecretName, metav1.GetOptions{})
-	require.NoError(t, err)
 
 	_, err = cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, second.ResourceName, metav1.GetOptions{})
 	require.True(t, k8serrors.IsNotFound(err))
-	_, err = cs.CoreV1().Secrets(ingressTestNamespace).Get(ctx, second.SecretName, metav1.GetOptions{})
-	require.True(t, k8serrors.IsNotFound(err))
+	requireSecretKept(t, cs, first.SecretName)
+	requireSecretKept(t, cs, second.SecretName)
 }
 
 func TestIngressProvisioner_OwnershipChecksPreventCrossDomainOverwriteAndDelete(t *testing.T) {
@@ -429,12 +416,7 @@ func TestIngressProvisioner_OwnershipChecksPreventCrossDomainOverwriteAndDelete(
 	})
 	require.NoError(t, err)
 
-	certPEM := newCertificatePEM(t, "a.b.example", time.Now().UTC().Add(-time.Hour), time.Now().UTC().Add(24*time.Hour))
-	_, err = cs.CoreV1().Secrets(ingressTestNamespace).Create(ctx, &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: result.SecretName, Namespace: ingressTestNamespace},
-		Data:       map[string][]byte{corev1.TLSCertKey: certPEM},
-	}, metav1.CreateOptions{})
-	require.NoError(t, err)
+	seedSecret(t, cs, result.SecretName, nil)
 
 	// Different domain targeting the same resource name must be rejected on Apply.
 	_, err = p.Apply(ctx, RouteConfig{
@@ -467,20 +449,18 @@ func TestIngressProvisioner_OwnershipChecksPreventCrossDomainOverwriteAndDelete(
 	})
 	require.ErrorIs(t, err, ErrResourceOwnershipConflict)
 
-	// Even when targeting only the TLS secret with a non-existent ingress name,
-	// ownership checks refuse to delete a secret belonging to another domain.
-	err = p.Delete(ctx, "missing-ingress", result.SecretName, ResourceOwner{
+	// A Delete naming only the TLS Secret has no Ingress to remove and never
+	// touches the Secret.
+	require.NoError(t, p.Delete(ctx, "missing-ingress", result.SecretName, ResourceOwner{
 		CustomDomainID: otherID,
 		Domain:         "a-b.example",
-	})
-	require.ErrorIs(t, err, ErrResourceOwnershipConflict)
+	}))
 
 	// Original ingress and secret remain intact.
 	ingress, err := cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, result.ResourceName, metav1.GetOptions{})
 	require.NoError(t, err)
 	require.Equal(t, "a.b.example", ingress.Spec.Rules[0].Host)
-	_, err = cs.CoreV1().Secrets(ingressTestNamespace).Get(ctx, result.SecretName, metav1.GetOptions{})
-	require.NoError(t, err)
+	requireSecretKept(t, cs, result.SecretName)
 }
 
 func TestIngressProvisioner_ApplyRefusesUnmanagedIngress(t *testing.T) {
@@ -562,7 +542,7 @@ func TestIngressProvisioner_PreservesPersistedNamesAndIsolatesNewHashedNames(t *
 	require.Len(t, ingresses.Items, 2)
 }
 
-func TestIngressProvisioner_DeletesUnannotatedExistingIngressesAndSecret(t *testing.T) {
+func TestIngressProvisioner_DeletesUnannotatedExistingIngressesAndKeepsSecret(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
@@ -597,18 +577,13 @@ func TestIngressProvisioner_DeletesUnannotatedExistingIngressesAndSecret(t *test
 		require.NoError(t, err)
 	}
 
-	certPEM := newCertificatePEM(t, "a.b.example", time.Now().UTC().Add(-time.Hour), time.Now().UTC().Add(24*time.Hour))
-	_, err := cs.CoreV1().Secrets(ingressTestNamespace).Create(ctx, &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: "a-b-example-tls", Namespace: ingressTestNamespace},
-		Data:       map[string][]byte{corev1.TLSCertKey: certPEM},
-	}, metav1.CreateOptions{})
-	require.NoError(t, err)
+	seedSecret(t, cs, "a-b-example-tls", nil)
 
 	owner := ResourceOwner{CustomDomainID: uuid.New(), Domain: "a.b.example"}
 
 	// First Apply with RootTarget == nil adopts and stamps the primary Ingress
 	// and deletes the unannotated secondary Ingresses.
-	_, err = p.Apply(ctx, RouteConfig{
+	_, err := p.Apply(ctx, RouteConfig{
 		CustomDomainID: owner.CustomDomainID,
 		Domain:         owner.Domain,
 		ResourceName:   "a-b-example",
@@ -645,8 +620,7 @@ func TestIngressProvisioner_DeletesUnannotatedExistingIngressesAndSecret(t *test
 
 	_, err = cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, "a-b-example", metav1.GetOptions{})
 	require.True(t, k8serrors.IsNotFound(err))
-	_, err = cs.CoreV1().Secrets(ingressTestNamespace).Get(ctx, "a-b-example-tls", metav1.GetOptions{})
-	require.True(t, k8serrors.IsNotFound(err))
+	requireSecretKept(t, cs, "a-b-example-tls")
 }
 
 func TestIngressProvisioner_RefusesAmbiguousPreAnnotationObjects(t *testing.T) {
@@ -746,28 +720,6 @@ func TestIngressProvisioner_RefusesAmbiguousPreAnnotationObjects(t *testing.T) {
 		})
 		require.ErrorIs(t, err, ErrResourceOwnershipConflict)
 	})
-
-	t.Run("delete refuses unreferenced secret without verifiable ownership", func(t *testing.T) {
-		t.Parallel()
-		p, cs := newIngressProvisioner(t)
-
-		_, err := cs.CoreV1().Secrets(ingressTestNamespace).Create(ctx, &corev1.Secret{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      "ambiguous-secret-tls",
-				Namespace: ingressTestNamespace,
-			},
-		}, metav1.CreateOptions{})
-		require.NoError(t, err)
-
-		err = p.Delete(ctx, "missing-ingress", "ambiguous-secret-tls", ResourceOwner{
-			CustomDomainID: uuid.New(),
-			Domain:         "ambiguous.example.com",
-		})
-		require.ErrorIs(t, err, ErrResourceOwnershipConflict)
-
-		_, err = cs.CoreV1().Secrets(ingressTestNamespace).Get(ctx, "ambiguous-secret-tls", metav1.GetOptions{})
-		require.NoError(t, err)
-	})
 }
 
 func TestIngressProvisioner_ApplyRejectsConflictingTLSSecretTarget(t *testing.T) {
@@ -778,14 +730,16 @@ func TestIngressProvisioner_ApplyRejectsConflictingTLSSecretTarget(t *testing.T)
 	t.Run("secret claimed by another ingress", func(t *testing.T) {
 		t.Parallel()
 		p, cs := newIngressProvisioner(t)
+		derivedSecret, err := TLSSecretNameForDomain("mine.example.com")
+		require.NoError(t, err)
 
-		_, err := cs.NetworkingV1().Ingresses(ingressTestNamespace).Create(ctx, &networkingv1.Ingress{
+		_, err = cs.NetworkingV1().Ingresses(ingressTestNamespace).Create(ctx, &networkingv1.Ingress{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:      "other-ingress",
 				Namespace: ingressTestNamespace,
 			},
 			Spec: networkingv1.IngressSpec{
-				TLS: []networkingv1.IngressTLS{{Hosts: []string{"other.example.com"}, SecretName: "shared-tls"}},
+				TLS: []networkingv1.IngressTLS{{Hosts: []string{"other.example.com"}, SecretName: derivedSecret}},
 			},
 		}, metav1.CreateOptions{})
 		require.NoError(t, err)
@@ -793,7 +747,6 @@ func TestIngressProvisioner_ApplyRejectsConflictingTLSSecretTarget(t *testing.T)
 		_, err = p.Apply(ctx, RouteConfig{
 			CustomDomainID: uuid.New(),
 			Domain:         "mine.example.com",
-			SecretName:     "shared-tls",
 		})
 		require.ErrorIs(t, err, ErrResourceOwnershipConflict)
 
@@ -803,330 +756,43 @@ func TestIngressProvisioner_ApplyRejectsConflictingTLSSecretTarget(t *testing.T)
 		require.True(t, k8serrors.IsNotFound(err), "conflicting secret target must abort before writing the ingress")
 	})
 
-	t.Run("secret holds certificate for another domain", func(t *testing.T) {
+	t.Run("stored secret name not derived for the binding", func(t *testing.T) {
 		t.Parallel()
 		p, cs := newIngressProvisioner(t)
+		seedSecret(t, cs, "other-cert-tls", nil)
 
-		certPEM := newCertificatePEM(t, "other.example.com", time.Now().UTC().Add(-time.Hour), time.Now().UTC().Add(24*time.Hour))
-		_, err := cs.CoreV1().Secrets(ingressTestNamespace).Create(ctx, &corev1.Secret{
-			ObjectMeta: metav1.ObjectMeta{Name: "other-cert-tls", Namespace: ingressTestNamespace},
-			Data:       map[string][]byte{corev1.TLSCertKey: certPEM},
-		}, metav1.CreateOptions{})
-		require.NoError(t, err)
-
-		_, err = p.Apply(ctx, RouteConfig{
+		_, err := p.Apply(ctx, RouteConfig{
 			CustomDomainID: uuid.New(),
 			Domain:         "mine.example.com",
 			SecretName:     "other-cert-tls",
 		})
 		require.ErrorIs(t, err, ErrResourceOwnershipConflict)
+
+		ingresses, err := cs.NetworkingV1().Ingresses(ingressTestNamespace).List(ctx, metav1.ListOptions{})
+		require.NoError(t, err)
+		require.Empty(t, ingresses.Items, "an unexpected secret name must abort before writing the ingress")
+		requireSecretKept(t, cs, "other-cert-tls")
 	})
-}
 
-func TestIngressProvisioner_DeletePreservesSecretUsedByUnmanagedIngressOrOtherCert(t *testing.T) {
-	t.Parallel()
-
-	ctx := t.Context()
-
-	t.Run("secret still referenced by unmanaged ingress", func(t *testing.T) {
+	// Apply never reads the Secret. A Secret orphaned by a delete before
+	// Certificates owned their Secrets carries the derived name, so the same hostname added again reuses it and
+	// cert-manager checks it against the new Certificate.
+	t.Run("orphan secret for the same domain is reused", func(t *testing.T) {
 		t.Parallel()
 		p, cs := newIngressProvisioner(t)
-		ownerID := uuid.New()
+		derivedSecret, err := TLSSecretNameForDomain("mine.example.com")
+		require.NoError(t, err)
+		certPEM := newCertificatePEM(t, "mine.example.com", time.Now().UTC().Add(-time.Hour), time.Now().UTC().Add(24*time.Hour))
+		seedSecret(t, cs, derivedSecret, map[string][]byte{corev1.TLSCertKey: certPEM})
 
 		result, err := p.Apply(ctx, RouteConfig{
-			CustomDomainID: ownerID,
-			Domain:         "owned.example.com",
+			CustomDomainID: uuid.New(),
+			Domain:         "mine.example.com",
 		})
 		require.NoError(t, err)
-
-		_, err = cs.CoreV1().Secrets(ingressTestNamespace).Create(ctx, &corev1.Secret{
-			ObjectMeta: metav1.ObjectMeta{Name: result.SecretName, Namespace: ingressTestNamespace},
-		}, metav1.CreateOptions{})
-		require.NoError(t, err)
-
-		_, err = cs.NetworkingV1().Ingresses(ingressTestNamespace).Create(ctx, &networkingv1.Ingress{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      "unmanaged-consumer",
-				Namespace: ingressTestNamespace,
-			},
-			Spec: networkingv1.IngressSpec{
-				TLS: []networkingv1.IngressTLS{{Hosts: []string{"other.example.com"}, SecretName: result.SecretName}},
-			},
-		}, metav1.CreateOptions{})
-		require.NoError(t, err)
-
-		err = p.Delete(ctx, result.ResourceName, result.SecretName, ResourceOwner{
-			CustomDomainID: ownerID,
-			Domain:         "owned.example.com",
-		})
-		require.ErrorIs(t, err, ErrResourceOwnershipConflict)
-
-		_, err = cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, result.ResourceName, metav1.GetOptions{})
-		require.True(t, k8serrors.IsNotFound(err), "verified primary ingress must still be removed when secret is preserved")
-		_, err = cs.CoreV1().Secrets(ingressTestNamespace).Get(ctx, result.SecretName, metav1.GetOptions{})
-		require.NoError(t, err)
+		require.Equal(t, derivedSecret, result.SecretName)
+		requireSecretKept(t, cs, derivedSecret)
 	})
-
-	t.Run("primary reference does not override contradicting certificate hostname", func(t *testing.T) {
-		t.Parallel()
-		p, cs := newIngressProvisioner(t)
-		ownerID := uuid.New()
-
-		result, err := p.Apply(ctx, RouteConfig{
-			CustomDomainID: ownerID,
-			Domain:         "owned.example.com",
-		})
-		require.NoError(t, err)
-
-		otherCertPEM := newCertificatePEM(t, "other.example.com", time.Now().UTC().Add(-time.Hour), time.Now().UTC().Add(24*time.Hour))
-		_, err = cs.CoreV1().Secrets(ingressTestNamespace).Create(ctx, &corev1.Secret{
-			ObjectMeta: metav1.ObjectMeta{Name: result.SecretName, Namespace: ingressTestNamespace},
-			Data:       map[string][]byte{corev1.TLSCertKey: otherCertPEM},
-		}, metav1.CreateOptions{})
-		require.NoError(t, err)
-
-		err = p.Delete(ctx, result.ResourceName, result.SecretName, ResourceOwner{
-			CustomDomainID: ownerID,
-			Domain:         "owned.example.com",
-		})
-		require.ErrorIs(t, err, ErrResourceOwnershipConflict)
-
-		_, err = cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, result.ResourceName, metav1.GetOptions{})
-		require.True(t, k8serrors.IsNotFound(err), "verified primary ingress must still be removed when secret is preserved")
-		_, err = cs.CoreV1().Secrets(ingressTestNamespace).Get(ctx, result.SecretName, metav1.GetOptions{})
-		require.NoError(t, err)
-	})
-}
-
-func TestIngressProvisioner_DeleteRetrySucceedsAfterTransientSecretDeleteError(t *testing.T) {
-	t.Parallel()
-
-	ctx := t.Context()
-	p, cs := newIngressProvisioner(t)
-	ownerID := uuid.New()
-
-	// Seed a pre-existing unannotated Ingress and Secret whose only initial
-	// ownership evidence is the primary Ingress's TLS reference.
-	_, err := cs.NetworkingV1().Ingresses(ingressTestNamespace).Create(ctx, &networkingv1.Ingress{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "retry-example-com",
-			Namespace: ingressTestNamespace,
-			Labels: map[string]string{
-				managedByLabelKey:    managedByLabelValue,
-				customDomainLabelKey: "retry.example.com",
-				customDomainRoleKey:  customDomainRoleMain,
-			},
-		},
-		Spec: networkingv1.IngressSpec{
-			Rules: []networkingv1.IngressRule{{Host: "retry.example.com"}},
-			TLS:   []networkingv1.IngressTLS{{Hosts: []string{"retry.example.com"}, SecretName: "retry-example-com-tls"}},
-		},
-	}, metav1.CreateOptions{})
-	require.NoError(t, err)
-
-	_, err = cs.CoreV1().Secrets(ingressTestNamespace).Create(ctx, &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: "retry-example-com-tls", Namespace: ingressTestNamespace},
-	}, metav1.CreateOptions{})
-	require.NoError(t, err)
-
-	failedOnce := false
-	cs.PrependReactor("delete", "secrets", func(_ k8stesting.Action) (bool, runtime.Object, error) {
-		if !failedOnce {
-			failedOnce = true
-			return true, nil, errors.New("transient secret delete error")
-		}
-		return false, nil, nil
-	})
-
-	owner := ResourceOwner{CustomDomainID: ownerID, Domain: "retry.example.com"}
-	require.Error(t, p.Delete(ctx, "retry-example-com", "retry-example-com-tls", owner))
-
-	// Primary Ingress is already gone, and the Secret retains the stamped
-	// ownership provenance so the retry cleans it up.
-	_, err = cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, "retry-example-com", metav1.GetOptions{})
-	require.True(t, k8serrors.IsNotFound(err))
-	require.NoError(t, p.Delete(ctx, "retry-example-com", "retry-example-com-tls", owner))
-
-	_, err = cs.CoreV1().Secrets(ingressTestNamespace).Get(ctx, "retry-example-com-tls", metav1.GetOptions{})
-	require.True(t, k8serrors.IsNotFound(err))
-}
-
-// refuseSecretVerb makes the fake API server answer verb on Secrets with
-// refusal, the way the real one does when it rejects a call for good.
-func refuseSecretVerb(cs *fake.Clientset, verb string, refusal error) {
-	cs.PrependReactor(verb, "secrets", func(_ k8stesting.Action) (bool, runtime.Object, error) {
-		return true, nil, refusal
-	})
-}
-
-// forbidSecretVerb makes the fake API server refuse verb on Secrets the way
-// RBAC does for a role that does not grant it.
-func forbidSecretVerb(cs *fake.Clientset, verb string) {
-	refuseSecretVerb(cs, verb, k8serrors.NewForbidden(corev1.Resource("secrets"), "", fmt.Errorf("role does not grant %s on secrets", verb)))
-}
-
-func TestIngressProvisioner_DeleteRemovesRouteAndSecretWhenStampIsRefused(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct {
-		name string
-
-		// refusal is the API server's answer to the ownership annotation write.
-		refusal error
-	}{
-		{
-			name:    "role does not grant update",
-			refusal: k8serrors.NewForbidden(corev1.Resource("secrets"), "", errors.New("role does not grant update on secrets")),
-		},
-		{
-			name:    "stamped secret fails validation",
-			refusal: k8serrors.NewInvalid(corev1.SchemeGroupVersion.WithKind("Secret").GroupKind(), "", nil),
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			ctx := t.Context()
-			p, cs := newIngressProvisioner(t)
-			owner := ResourceOwner{CustomDomainID: uuid.New(), Domain: "owned.example.com"}
-			target := "/mcp/target"
-			route, err := p.Apply(ctx, RouteConfig{CustomDomainID: owner.CustomDomainID, Domain: owner.Domain, RootTarget: &target})
-			require.NoError(t, err)
-
-			primary, err := cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, route.ResourceName, metav1.GetOptions{})
-			require.NoError(t, err)
-			primary.UID = "verified-primary"
-			_, err = cs.NetworkingV1().Ingresses(ingressTestNamespace).Update(ctx, primary, metav1.UpdateOptions{})
-			require.NoError(t, err)
-
-			// cert-manager created the Secret, so it carries no ownership
-			// annotations, and its Certificate outlives the Ingress until
-			// garbage collection runs. The only ownership evidence is what
-			// Delete verifies before it removes the primary Ingress.
-			_, err = cs.CoreV1().Secrets(ingressTestNamespace).Create(ctx, &corev1.Secret{
-				ObjectMeta: metav1.ObjectMeta{Name: route.SecretName, Namespace: ingressTestNamespace, UID: "issued-secret"},
-			}, metav1.CreateOptions{})
-			require.NoError(t, err)
-
-			certificate := &unstructured.Unstructured{Object: map[string]any{
-				"apiVersion": "cert-manager.io/v1", "kind": "Certificate",
-				"metadata": map[string]any{"name": route.SecretName, "namespace": ingressTestNamespace},
-				"spec":     map[string]any{"secretName": route.SecretName, "dnsNames": []any{owner.Domain}},
-			}}
-			certificate.SetOwnerReferences([]metav1.OwnerReference{{APIVersion: networkingv1.SchemeGroupVersion.String(), Kind: "Ingress", Name: route.ResourceName, UID: primary.UID}})
-			provisioner, ok := p.(*IngressProvisioner)
-			require.True(t, ok)
-			provisioner.dynamicClient = dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{certificateGVR: "CertificateList"}, certificate)
-
-			refuseSecretVerb(cs, "update", tc.refusal)
-
-			require.NoError(t, p.Delete(ctx, route.ResourceName, route.SecretName, owner))
-
-			remaining, err := cs.NetworkingV1().Ingresses(ingressTestNamespace).List(ctx, metav1.ListOptions{})
-			require.NoError(t, err)
-			require.Empty(t, remaining.Items)
-			_, err = cs.CoreV1().Secrets(ingressTestNamespace).Get(ctx, route.SecretName, metav1.GetOptions{})
-			require.True(t, k8serrors.IsNotFound(err))
-		})
-	}
-}
-
-func TestIngressProvisioner_DeleteRetryAfterForbiddenStampVerifiesSecretContents(t *testing.T) {
-	t.Parallel()
-
-	domain := "owned.example.com"
-	for _, tc := range []struct {
-		name string
-		data map[string][]byte
-
-		// wantConflict is true when the retry must leave the Secret in place.
-		wantConflict bool
-	}{
-		{
-			name: "certificate for the domain",
-			data: map[string][]byte{corev1.TLSCertKey: newCertificatePEM(t, domain, time.Now().Add(-time.Hour), time.Now().Add(time.Hour))},
-		},
-		{
-			name:         "no ownership evidence",
-			data:         nil,
-			wantConflict: true,
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			ctx := t.Context()
-			p, cs := newIngressProvisioner(t)
-			owner := ResourceOwner{CustomDomainID: uuid.New(), Domain: domain}
-			route, err := p.Apply(ctx, RouteConfig{CustomDomainID: owner.CustomDomainID, Domain: owner.Domain})
-			require.NoError(t, err)
-
-			_, err = cs.CoreV1().Secrets(ingressTestNamespace).Create(ctx, &corev1.Secret{
-				ObjectMeta: metav1.ObjectMeta{Name: route.SecretName, Namespace: ingressTestNamespace},
-				Data:       tc.data,
-			}, metav1.CreateOptions{})
-			require.NoError(t, err)
-
-			forbidSecretVerb(cs, "update")
-			failedOnce := false
-			cs.PrependReactor("delete", "secrets", func(_ k8stesting.Action) (bool, runtime.Object, error) {
-				if !failedOnce {
-					failedOnce = true
-					return true, nil, errors.New("transient secret delete error")
-				}
-				return false, nil, nil
-			})
-
-			require.Error(t, p.Delete(ctx, route.ResourceName, route.SecretName, owner))
-
-			// The primary Ingress is gone and nothing was recorded on the Secret,
-			// so the retry can only trust what the Secret itself proves.
-			_, err = cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, route.ResourceName, metav1.GetOptions{})
-			require.True(t, k8serrors.IsNotFound(err))
-			unstamped, err := cs.CoreV1().Secrets(ingressTestNamespace).Get(ctx, route.SecretName, metav1.GetOptions{})
-			require.NoError(t, err)
-			require.Empty(t, unstamped.Annotations)
-
-			err = p.Delete(ctx, route.ResourceName, route.SecretName, owner)
-			_, getErr := cs.CoreV1().Secrets(ingressTestNamespace).Get(ctx, route.SecretName, metav1.GetOptions{})
-			if tc.wantConflict {
-				require.ErrorIs(t, err, ErrResourceOwnershipConflict)
-				require.NoError(t, getErr)
-				return
-			}
-			require.NoError(t, err)
-			require.True(t, k8serrors.IsNotFound(getErr))
-		})
-	}
-}
-
-func TestIngressProvisioner_DeleteRemovesRouteWhenSecretReadIsForbidden(t *testing.T) {
-	t.Parallel()
-
-	ctx := t.Context()
-	p, cs := newIngressProvisioner(t)
-	owner := ResourceOwner{CustomDomainID: uuid.New(), Domain: "owned.example.com"}
-	target := "/mcp/target"
-	route, err := p.Apply(ctx, RouteConfig{CustomDomainID: owner.CustomDomainID, Domain: owner.Domain, RootTarget: &target})
-	require.NoError(t, err)
-
-	_, err = cs.CoreV1().Secrets(ingressTestNamespace).Create(ctx, &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: route.SecretName, Namespace: ingressTestNamespace},
-	}, metav1.CreateOptions{})
-	require.NoError(t, err)
-
-	forbidSecretVerb(cs, "get")
-
-	err = p.Delete(ctx, route.ResourceName, route.SecretName, owner)
-	require.True(t, k8serrors.IsForbidden(err), "the refused Secret read must still be reported: %v", err)
-
-	remaining, err := cs.NetworkingV1().Ingresses(ingressTestNamespace).List(ctx, metav1.ListOptions{})
-	require.NoError(t, err)
-	require.Empty(t, remaining.Items)
-
-	// The reactor refuses reads through the client, so look in the tracker.
-	_, err = cs.Tracker().Get(corev1.SchemeGroupVersion.WithResource("secrets"), ingressTestNamespace, route.SecretName)
-	require.NoError(t, err)
 }
 
 func TestIngressProvisioner_LongDomainOmitsOverlongLabelAndUsesAnnotation(t *testing.T) {
@@ -1171,18 +837,20 @@ func TestIngressProvisioner_ApplyChecksPendingCertificateClaims(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
 			p, cs := newIngressProvisioner(t)
+			derivedSecret, err := TLSSecretNameForDomain("mine.example.com")
+			require.NoError(t, err)
 			certificate := &unstructured.Unstructured{Object: map[string]any{
 				"apiVersion": "cert-manager.io/v1", "kind": "Certificate",
 				"metadata": map[string]any{"name": "pending-certificate", "namespace": ingressTestNamespace},
-				"spec":     map[string]any{"secretName": "shared-tls", "dnsNames": []any{tc.domain}},
+				"spec":     map[string]any{"secretName": derivedSecret, "dnsNames": []any{tc.domain}},
 			}}
 			if tc.ownerID != "" {
 				certificate.SetAnnotations(map[string]string{customDomainIDAnnotationKey: tc.ownerID})
 			}
 			provisioner, ok := p.(*IngressProvisioner)
 			require.True(t, ok)
-			provisioner.dynamicClient = dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{certificateGVR: "CertificateList"}, certificate)
-			_, err := p.Apply(ctx, RouteConfig{CustomDomainID: uuid.New(), Domain: "mine.example.com", SecretName: "shared-tls"})
+			provisioner.dynamicClient = newGuardedCertificateClient(t, certificate)
+			_, err = p.Apply(ctx, RouteConfig{CustomDomainID: uuid.New(), Domain: "mine.example.com", SecretName: derivedSecret})
 			if tc.wantConflict {
 				require.ErrorIs(t, err, ErrResourceOwnershipConflict)
 			} else {
@@ -1194,118 +862,6 @@ func TestIngressProvisioner_ApplyChecksPendingCertificateClaims(t *testing.T) {
 				require.Empty(t, ingresses.Items)
 			} else {
 				require.Len(t, ingresses.Items, 1)
-			}
-		})
-	}
-}
-
-func TestIngressProvisioner_DeleteDoesNotDeleteReplacedSecret(t *testing.T) {
-	t.Parallel()
-	for _, stampForbidden := range []bool{false, true} {
-		t.Run(fmt.Sprintf("stamp_forbidden_%t", stampForbidden), func(t *testing.T) {
-			t.Parallel()
-			ctx := t.Context()
-			p, cs := newIngressProvisioner(t)
-			owner := ResourceOwner{CustomDomainID: uuid.New(), Domain: "owned.example.com"}
-			result, err := p.Apply(ctx, RouteConfig{CustomDomainID: owner.CustomDomainID, Domain: owner.Domain})
-			require.NoError(t, err)
-			_, err = cs.CoreV1().Secrets(ingressTestNamespace).Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: result.SecretName, Namespace: ingressTestNamespace, UID: "original-secret"}}, metav1.CreateOptions{})
-			require.NoError(t, err)
-			if stampForbidden {
-				forbidSecretVerb(cs, "update")
-			}
-			cs.PrependReactor("delete", "ingresses", func(action k8stesting.Action) (bool, runtime.Object, error) {
-				deleteAction, ok := action.(k8stesting.DeleteAction)
-				if !ok || deleteAction.GetName() != result.ResourceName {
-					return false, nil, nil
-				}
-				gvr := corev1.SchemeGroupVersion.WithResource("secrets")
-				if err := cs.Tracker().Delete(gvr, ingressTestNamespace, result.SecretName); err != nil {
-					return true, nil, fmt.Errorf("remove original test secret: %w", err)
-				}
-				replacement := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: result.SecretName, Namespace: ingressTestNamespace, UID: "replacement-secret"}}
-				if err := cs.Tracker().Create(gvr, replacement, ingressTestNamespace); err != nil {
-					return true, nil, fmt.Errorf("create replacement test secret: %w", err)
-				}
-				return false, nil, nil
-			})
-			require.ErrorIs(t, p.Delete(ctx, result.ResourceName, result.SecretName, owner), ErrResourceOwnershipConflict)
-			secret, err := cs.CoreV1().Secrets(ingressTestNamespace).Get(ctx, result.SecretName, metav1.GetOptions{})
-			require.NoError(t, err)
-			require.Equal(t, "replacement-secret", string(secret.UID))
-		})
-	}
-}
-
-func TestIngressProvisioner_DeleteRetriesMalformedCertificateWithStampedOwner(t *testing.T) {
-	t.Parallel()
-	ctx := t.Context()
-	p, cs := newIngressProvisioner(t)
-	owner := ResourceOwner{CustomDomainID: uuid.New(), Domain: "owned.example.com"}
-	result, err := p.Apply(ctx, RouteConfig{CustomDomainID: owner.CustomDomainID, Domain: owner.Domain})
-	require.NoError(t, err)
-	_, err = cs.CoreV1().Secrets(ingressTestNamespace).Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: result.SecretName, Namespace: ingressTestNamespace}, Data: map[string][]byte{corev1.TLSCertKey: []byte("not a certificate")}}, metav1.CreateOptions{})
-	require.NoError(t, err)
-	failedOnce := false
-	cs.PrependReactor("delete", "secrets", func(_ k8stesting.Action) (bool, runtime.Object, error) {
-		if !failedOnce {
-			failedOnce = true
-			return true, nil, errors.New("transient secret delete error")
-		}
-		return false, nil, nil
-	})
-	require.Error(t, p.Delete(ctx, result.ResourceName, result.SecretName, owner))
-	require.NoError(t, p.Delete(ctx, result.ResourceName, result.SecretName, owner))
-	_, err = cs.CoreV1().Secrets(ingressTestNamespace).Get(ctx, result.SecretName, metav1.GetOptions{})
-	require.True(t, k8serrors.IsNotFound(err))
-}
-
-func TestIngressProvisioner_DeletePreservesIndependentCertificateSecret(t *testing.T) {
-	t.Parallel()
-	for _, lateClaim := range []bool{false, true} {
-		t.Run(fmt.Sprintf("claim_after_primary_delete_%t", lateClaim), func(t *testing.T) {
-			t.Parallel()
-			ctx := t.Context()
-			p, cs := newIngressProvisioner(t)
-			owner := ResourceOwner{CustomDomainID: uuid.New(), Domain: "owned.example.com"}
-			route, err := p.Apply(ctx, RouteConfig{CustomDomainID: owner.CustomDomainID, Domain: owner.Domain})
-			require.NoError(t, err)
-			secret, err := cs.CoreV1().Secrets(ingressTestNamespace).Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: route.SecretName, Namespace: ingressTestNamespace, UID: "owned-secret"}, Data: map[string][]byte{corev1.TLSCertKey: newCertificatePEM(t, owner.Domain, time.Now().Add(-time.Hour), time.Now().Add(time.Hour))}}, metav1.CreateOptions{})
-			require.NoError(t, err)
-			certificate := &unstructured.Unstructured{Object: map[string]any{
-				"apiVersion": "cert-manager.io/v1", "kind": "Certificate",
-				"metadata": map[string]any{"name": "independent-certificate", "namespace": ingressTestNamespace},
-				"spec":     map[string]any{"secretName": route.SecretName, "dnsNames": []any{"other.example.com"}},
-			}}
-			provisioner, ok := p.(*IngressProvisioner)
-			require.True(t, ok)
-			certificates := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{certificateGVR: "CertificateList"})
-			provisioner.dynamicClient = certificates
-			if lateClaim {
-				cs.PrependReactor("delete", "ingresses", func(action k8stesting.Action) (bool, runtime.Object, error) {
-					deletion, ok := action.(k8stesting.DeleteAction)
-					if !ok || deletion.GetName() != route.ResourceName {
-						return false, nil, nil
-					}
-					_, err := certificates.Resource(certificateGVR).Namespace(ingressTestNamespace).Create(ctx, certificate, metav1.CreateOptions{})
-					if err != nil {
-						return true, nil, fmt.Errorf("add late certificate claim: %w", err)
-					}
-					return false, nil, nil
-				})
-			} else {
-				_, err = certificates.Resource(certificateGVR).Namespace(ingressTestNamespace).Create(ctx, certificate, metav1.CreateOptions{})
-				require.NoError(t, err)
-			}
-			require.ErrorIs(t, p.Delete(ctx, route.ResourceName, route.SecretName, owner), ErrResourceOwnershipConflict)
-			_, err = cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, route.ResourceName, metav1.GetOptions{})
-			require.True(t, k8serrors.IsNotFound(err))
-			preserved, err := cs.CoreV1().Secrets(ingressTestNamespace).Get(ctx, route.SecretName, metav1.GetOptions{})
-			require.NoError(t, err)
-			require.Equal(t, secret.UID, preserved.UID)
-			require.Equal(t, secret.Data, preserved.Data)
-			if !lateClaim {
-				require.Equal(t, secret.Annotations, preserved.Annotations)
 			}
 		})
 	}
@@ -1348,59 +904,7 @@ func TestIngressProvisioner_DeleteContinuesPastForeignAuxiliaryIngress(t *testin
 	}
 }
 
-func TestIngressProvisioner_DeleteCertificateOwnershipAndRetry(t *testing.T) {
-	t.Parallel()
-	for _, owned := range []bool{false, true} {
-		t.Run(fmt.Sprintf("owned_shim_%t", owned), func(t *testing.T) {
-			t.Parallel()
-			ctx := t.Context()
-			p, cs := newIngressProvisioner(t)
-			owner := ResourceOwner{CustomDomainID: uuid.New(), Domain: "owned.example.com"}
-			route, err := p.Apply(ctx, RouteConfig{CustomDomainID: owner.CustomDomainID, Domain: owner.Domain})
-			require.NoError(t, err)
-			primary, err := cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, route.ResourceName, metav1.GetOptions{})
-			require.NoError(t, err)
-			primary.UID = "verified-primary"
-			_, err = cs.NetworkingV1().Ingresses(ingressTestNamespace).Update(ctx, primary, metav1.UpdateOptions{})
-			require.NoError(t, err)
-			_, err = cs.CoreV1().Secrets(ingressTestNamespace).Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: route.SecretName, Namespace: ingressTestNamespace, UID: "verified-secret"}}, metav1.CreateOptions{})
-			require.NoError(t, err)
-			certificate := &unstructured.Unstructured{Object: map[string]any{
-				"apiVersion": "cert-manager.io/v1", "kind": "Certificate",
-				"metadata": map[string]any{"name": "same-host-certificate", "namespace": ingressTestNamespace},
-				"spec":     map[string]any{"secretName": route.SecretName, "dnsNames": []any{owner.Domain}},
-			}}
-			if owned {
-				certificate.SetOwnerReferences([]metav1.OwnerReference{{APIVersion: networkingv1.SchemeGroupVersion.String(), Kind: "Ingress", Name: route.ResourceName, UID: primary.UID}})
-			}
-			provisioner, ok := p.(*IngressProvisioner)
-			require.True(t, ok)
-			provisioner.dynamicClient = dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{certificateGVR: "CertificateList"}, certificate)
-			failedOnce := false
-			cs.PrependReactor("delete", "secrets", func(_ k8stesting.Action) (bool, runtime.Object, error) {
-				if !failedOnce {
-					failedOnce = true
-					return true, nil, errors.New("transient deletion error")
-				}
-				return false, nil, nil
-			})
-			require.Error(t, p.Delete(ctx, route.ResourceName, route.SecretName, owner))
-			_, err = cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, route.ResourceName, metav1.GetOptions{})
-			require.True(t, k8serrors.IsNotFound(err))
-			secret, err := cs.CoreV1().Secrets(ingressTestNamespace).Get(ctx, route.SecretName, metav1.GetOptions{})
-			require.NoError(t, err)
-			if owned {
-				require.Equal(t, string(primary.UID), secret.Annotations[customDomainIngressUIDAnnotationKey])
-				require.NoError(t, p.Delete(ctx, route.ResourceName, route.SecretName, owner))
-			} else {
-				require.Empty(t, secret.Annotations)
-				require.ErrorIs(t, p.Delete(ctx, route.ResourceName, route.SecretName, owner), ErrResourceOwnershipConflict)
-			}
-		})
-	}
-}
-
-func TestIngressProvisioner_DeletePreservesSecretForUnannotatedAuxiliary(t *testing.T) {
+func TestIngressProvisioner_DeleteKeepsUnannotatedAuxiliaryAndSecret(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name     string
@@ -1424,17 +928,14 @@ func TestIngressProvisioner_DeletePreservesSecretForUnannotatedAuxiliary(t *test
 			delete(auxiliary.Annotations, customDomainIDAnnotationKey)
 			auxiliary, err = cs.NetworkingV1().Ingresses(ingressTestNamespace).Update(ctx, auxiliary, metav1.UpdateOptions{})
 			require.NoError(t, err)
-			secret, err := cs.CoreV1().Secrets(ingressTestNamespace).Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: route.SecretName, Namespace: ingressTestNamespace}}, metav1.CreateOptions{})
-			require.NoError(t, err)
+			seedSecret(t, cs, route.SecretName, nil)
 			require.ErrorIs(t, p.Delete(ctx, route.ResourceName, route.SecretName, owner), ErrResourceOwnershipConflict)
 			_, err = cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, route.ResourceName, metav1.GetOptions{})
 			require.True(t, k8serrors.IsNotFound(err))
 			preservedAuxiliary, err := cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, name, metav1.GetOptions{})
 			require.NoError(t, err)
 			require.Equal(t, auxiliary, preservedAuxiliary)
-			preservedSecret, err := cs.CoreV1().Secrets(ingressTestNamespace).Get(ctx, route.SecretName, metav1.GetOptions{})
-			require.NoError(t, err)
-			require.Equal(t, secret, preservedSecret)
+			requireSecretKept(t, cs, route.SecretName)
 		})
 	}
 }
@@ -1469,40 +970,6 @@ func TestIngressProvisioner_ClearRootRemovesOwnedDiscoveryPastForeignRoot(t *tes
 	require.True(t, k8serrors.IsNotFound(err))
 }
 
-func TestIngressProvisioner_StampDoesNotExemptChangedPrimary(t *testing.T) {
-	t.Parallel()
-	for _, replacement := range []bool{false, true} {
-		t.Run(fmt.Sprintf("replacement_%t", replacement), func(t *testing.T) {
-			t.Parallel()
-			ctx := t.Context()
-			p, cs := newIngressProvisioner(t)
-			owner := ResourceOwner{CustomDomainID: uuid.New(), Domain: "owned.example.com"}
-			route, err := p.Apply(ctx, RouteConfig{CustomDomainID: owner.CustomDomainID, Domain: owner.Domain})
-			require.NoError(t, err)
-			verified, err := cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, route.ResourceName, metav1.GetOptions{})
-			require.NoError(t, err)
-			verified.UID = "verified-primary"
-			verified.ResourceVersion = "1"
-			current := verified.DeepCopy()
-			current.ResourceVersion = "2"
-			if replacement {
-				current.UID = "replacement-primary"
-			}
-			_, err = cs.NetworkingV1().Ingresses(ingressTestNamespace).Update(ctx, current, metav1.UpdateOptions{})
-			require.NoError(t, err)
-			secret, err := cs.CoreV1().Secrets(ingressTestNamespace).Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: route.SecretName, Namespace: ingressTestNamespace}}, metav1.CreateOptions{})
-			require.NoError(t, err)
-			provisioner, ok := p.(*IngressProvisioner)
-			require.True(t, ok)
-			_, err = provisioner.stampVerifiedSecretOwnership(ctx, route.SecretName, owner, verified)
-			require.ErrorIs(t, err, ErrResourceOwnershipConflict)
-			preserved, err := cs.CoreV1().Secrets(ingressTestNamespace).Get(ctx, route.SecretName, metav1.GetOptions{})
-			require.NoError(t, err)
-			require.Equal(t, secret, preserved)
-		})
-	}
-}
-
 func TestIngressProvisioner_PartialLegacyBindingRetainsTLSSecret(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -1524,23 +991,16 @@ func TestIngressProvisioner_PartialLegacyBindingRetainsTLSSecret(t *testing.T) {
 		},
 	}, metav1.CreateOptions{})
 	require.NoError(t, err)
-	secret, err := cs.CoreV1().Secrets(ingressTestNamespace).Create(ctx, &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: secretName, Namespace: ingressTestNamespace},
-		Data:       map[string][]byte{corev1.TLSCertKey: newCertificatePEM(t, domain, time.Now().Add(-time.Hour), time.Now().Add(time.Hour))},
-	}, metav1.CreateOptions{})
-	require.NoError(t, err)
+	seedSecret(t, cs, secretName, map[string][]byte{corev1.TLSCertKey: newCertificatePEM(t, domain, time.Now().Add(-time.Hour), time.Now().Add(time.Hour))})
 	result, err := p.Apply(ctx, RouteConfig{CustomDomainID: owner.CustomDomainID, Domain: domain, ResourceName: resourceName})
 	require.NoError(t, err)
 	require.Equal(t, secretName, result.SecretName)
 	ingress, err := cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, resourceName, metav1.GetOptions{})
 	require.NoError(t, err)
 	require.Equal(t, secretName, ingress.Spec.TLS[0].SecretName)
-	preserved, err := cs.CoreV1().Secrets(ingressTestNamespace).Get(ctx, secretName, metav1.GetOptions{})
-	require.NoError(t, err)
-	require.Equal(t, secret, preserved)
 	require.NoError(t, p.Delete(ctx, result.ResourceName, result.SecretName, owner))
-	_, err = cs.CoreV1().Secrets(ingressTestNamespace).Get(ctx, secretName, metav1.GetOptions{})
-	require.True(t, k8serrors.IsNotFound(err))
+	requireIngressGone(t, cs, resourceName)
+	requireSecretKept(t, cs, secretName)
 }
 
 func TestIngressProvisioner_PersistedASCIIHyphenBinding(t *testing.T) {
@@ -1566,8 +1026,7 @@ func TestIngressProvisioner_PersistedASCIIHyphenBinding(t *testing.T) {
 				},
 			}, metav1.CreateOptions{})
 			require.NoError(t, err)
-			_, err = cs.CoreV1().Secrets(ingressTestNamespace).Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: secretName, Namespace: ingressTestNamespace}}, metav1.CreateOptions{})
-			require.NoError(t, err)
+			seedSecret(t, cs, secretName, nil)
 			if action == "Apply" {
 				result, err := p.Apply(ctx, RouteConfig{CustomDomainID: owner.CustomDomainID, Domain: " AB--CD.Example.COM. ", ResourceName: resourceName, SecretName: secretName})
 				require.NoError(t, err)
@@ -1584,8 +1043,369 @@ func TestIngressProvisioner_PersistedASCIIHyphenBinding(t *testing.T) {
 			require.ErrorIs(t, wrongOwnerErr, ErrResourceOwnershipConflict)
 			_, err = cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, resourceName, metav1.GetOptions{})
 			require.True(t, k8serrors.IsNotFound(err))
-			_, err = cs.CoreV1().Secrets(ingressTestNamespace).Get(ctx, secretName, metav1.GetOptions{})
-			require.True(t, k8serrors.IsNotFound(err))
+			requireSecretKept(t, cs, secretName)
 		})
 	}
+}
+
+func TestIngressProvisioner_DeleteRetryAfterPartialSuccessIsClean(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	p, cs := newIngressProvisioner(t)
+	owner := ResourceOwner{CustomDomainID: uuid.New(), Domain: "retry.example.com"}
+	target := "/mcp/target"
+	route, err := p.Apply(ctx, RouteConfig{CustomDomainID: owner.CustomDomainID, Domain: owner.Domain, RootTarget: &target})
+	require.NoError(t, err)
+	seedSecret(t, cs, route.SecretName, nil)
+
+	failedOnce := false
+	cs.PrependReactor("delete", "ingresses", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		deletion, ok := action.(k8stesting.DeleteAction)
+		if ok && deletion.GetName() == route.ResourceName && !failedOnce {
+			failedOnce = true
+			return true, nil, errors.New("transient ingress delete error")
+		}
+		return false, nil, nil
+	})
+
+	// The secondary Ingresses go first; the primary delete fails once.
+	require.Error(t, p.Delete(ctx, route.ResourceName, route.SecretName, owner))
+	remaining, err := cs.NetworkingV1().Ingresses(ingressTestNamespace).List(ctx, metav1.ListOptions{})
+	require.NoError(t, err)
+	require.Len(t, remaining.Items, 1)
+	require.Equal(t, route.ResourceName, remaining.Items[0].Name)
+
+	require.NoError(t, p.Delete(ctx, route.ResourceName, route.SecretName, owner))
+	require.NoError(t, p.Delete(ctx, route.ResourceName, route.SecretName, owner))
+	remaining, err = cs.NetworkingV1().Ingresses(ingressTestNamespace).List(ctx, metav1.ListOptions{})
+	require.NoError(t, err)
+	require.Empty(t, remaining.Items)
+	requireSecretKept(t, cs, route.SecretName)
+}
+
+func TestIngressProvisioner_DeleteLogsSecretLeftInPlace(t *testing.T) {
+	t.Parallel()
+	for _, primaryPresent := range []bool{true, false} {
+		t.Run(fmt.Sprintf("primary_present_%t", primaryPresent), func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			var logs bytes.Buffer
+			cs := newGuardedClientset(t)
+			clients := &KubernetesClients{
+				Clientset:            cs,
+				DynamicClient:        newGuardedCertificateClient(t),
+				namespace:            ingressTestNamespace,
+				mcpBackendService:    "custom-domain-mcp",
+				serverBackendService: "custom-domain-server",
+				logger:               slog.New(slog.NewJSONHandler(&logs, nil)),
+				enabled:              true,
+			}
+			p := clients.Provisioner(ProvisionerKindIngress)
+			owner := ResourceOwner{CustomDomainID: uuid.New(), Domain: "orphan.example.com"}
+			route, err := p.Apply(ctx, RouteConfig{CustomDomainID: owner.CustomDomainID, Domain: owner.Domain})
+			require.NoError(t, err)
+			if !primaryPresent {
+				// The primary Ingress was removed out of band before Delete ran.
+				require.NoError(t, cs.NetworkingV1().Ingresses(ingressTestNamespace).Delete(ctx, route.ResourceName, metav1.DeleteOptions{}))
+			}
+			logs.Reset()
+
+			require.NoError(t, p.Delete(ctx, route.ResourceName, route.SecretName, owner))
+
+			var found bool
+			for line := range strings.SplitSeq(strings.TrimSpace(logs.String()), "\n") {
+				var record map[string]any
+				require.NoError(t, json.Unmarshal([]byte(line), &record))
+				wantMessage := "custom domain tls secret left to garbage collection"
+				if !primaryPresent {
+					wantMessage = "custom domain tls secret not touched; primary ingress already absent"
+				}
+				if record["msg"] != wantMessage {
+					continue
+				}
+				found = true
+				require.Equal(t, route.SecretName, record[string(attr.SecretNameKey)])
+				require.Equal(t, route.ResourceName, record[string(attr.IngressNameKey)])
+				require.Equal(t, primaryPresent, record[string(attr.IngressPresentKey)])
+			}
+			require.True(t, found, "delete must log the secret it leaves behind")
+		})
+	}
+}
+
+func TestIngressProvisioner_DeleteKeepsCleanupPendingWhileAnIngressTerminates(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		nameFunc func(string) (string, error)
+	}{
+		{name: "primary", nameFunc: func(resourceName string) (string, error) { return resourceName, nil }},
+		{name: "root", nameFunc: RootIngressName},
+		{name: "well-known", nameFunc: WellKnownRootIngressName},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			p, cs := newIngressProvisioner(t)
+			owner := ResourceOwner{CustomDomainID: uuid.New(), Domain: "held.example.com"}
+			rootTarget := "/mcp/default"
+			route, err := p.Apply(ctx, RouteConfig{CustomDomainID: owner.CustomDomainID, Domain: owner.Domain, RootTarget: &rootTarget})
+			require.NoError(t, err)
+			heldName, err := tt.nameFunc(route.ResourceName)
+			require.NoError(t, err)
+			ingressGVR := networkingv1.SchemeGroupVersion.WithResource("ingresses")
+
+			// A finalizer holds one Ingress: the delete is accepted, but the
+			// object stays with a deletion timestamp.
+			held := true
+			cs.PrependReactor("delete", "ingresses", func(action k8stesting.Action) (bool, runtime.Object, error) {
+				deletion, ok := action.(k8stesting.DeleteAction)
+				if !ok || deletion.GetName() != heldName || !held {
+					return false, nil, nil
+				}
+				object, err := cs.Tracker().Get(ingressGVR, ingressTestNamespace, heldName)
+				if err != nil {
+					return true, nil, fmt.Errorf("get held ingress: %w", err)
+				}
+				ingress, ok := object.(*networkingv1.Ingress)
+				if !ok {
+					return true, nil, errors.New("held object is not an ingress")
+				}
+				terminating := ingress.DeepCopy()
+				deletedAt := metav1.Now()
+				terminating.DeletionTimestamp = &deletedAt
+				terminating.Finalizers = []string{"example.com/hold"}
+				if err := cs.Tracker().Update(ingressGVR, terminating, ingressTestNamespace); err != nil {
+					return true, nil, fmt.Errorf("hold ingress: %w", err)
+				}
+				return true, nil, nil
+			})
+
+			require.ErrorContains(t, p.Delete(ctx, route.ResourceName, route.SecretName, owner), "cleanup is pending")
+
+			// The finalizer completes; the retry succeeds.
+			held = false
+			require.NoError(t, cs.Tracker().Delete(ingressGVR, ingressTestNamespace, heldName))
+			require.NoError(t, p.Delete(ctx, route.ResourceName, route.SecretName, owner))
+			for _, name := range []string{route.ResourceName, heldName} {
+				requireIngressGone(t, cs, name)
+			}
+		})
+	}
+}
+
+func TestIngressProvisioner_DeleteWarnsAboutForeignSecretConsumer(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	var logs bytes.Buffer
+	cs := newGuardedClientset(t)
+	clients := &KubernetesClients{
+		Clientset:            cs,
+		DynamicClient:        newGuardedCertificateClient(t),
+		namespace:            ingressTestNamespace,
+		mcpBackendService:    "custom-domain-mcp",
+		serverBackendService: "custom-domain-server",
+		logger:               slog.New(slog.NewJSONHandler(&logs, nil)),
+		enabled:              true,
+	}
+	p := clients.Provisioner(ProvisionerKindIngress)
+	owner := ResourceOwner{CustomDomainID: uuid.New(), Domain: "shared.example.com"}
+	route, err := p.Apply(ctx, RouteConfig{CustomDomainID: owner.CustomDomainID, Domain: owner.Domain})
+	require.NoError(t, err)
+
+	// An Ingress added by hand after Apply serves the same Secret.
+	_, err = cs.NetworkingV1().Ingresses(ingressTestNamespace).Create(ctx, &networkingv1.Ingress{
+		ObjectMeta: metav1.ObjectMeta{Name: "hand-made", Namespace: ingressTestNamespace},
+		Spec: networkingv1.IngressSpec{
+			TLS: []networkingv1.IngressTLS{{Hosts: []string{"other.example.com"}, SecretName: route.SecretName}},
+		},
+	}, metav1.CreateOptions{})
+	require.NoError(t, err)
+	logs.Reset()
+
+	// Delete still removes the domain's routes.
+	require.NoError(t, p.Delete(ctx, route.ResourceName, route.SecretName, owner))
+	requireIngressGone(t, cs, route.ResourceName)
+
+	var warned bool
+	for line := range strings.SplitSeq(strings.TrimSpace(logs.String()), "\n") {
+		var record map[string]any
+		require.NoError(t, json.Unmarshal([]byte(line), &record))
+		if record["msg"] != "another ingress uses the custom domain tls secret that delete leaves to garbage collection" {
+			continue
+		}
+		warned = true
+		require.Equal(t, "WARN", record["level"])
+		require.Equal(t, "hand-made", record[string(attr.IngressNameKey)])
+		require.Equal(t, route.SecretName, record[string(attr.SecretNameKey)])
+	}
+	require.True(t, warned, "delete must warn about the other ingress")
+}
+
+func newLoggedIngressProvisioner(t *testing.T) (CustomDomainProvisioner, *fake.Clientset, *bytes.Buffer) {
+	t.Helper()
+	var logs bytes.Buffer
+	cs := newGuardedClientset(t)
+	clients := &KubernetesClients{
+		Clientset:            cs,
+		DynamicClient:        newGuardedCertificateClient(t),
+		namespace:            ingressTestNamespace,
+		mcpBackendService:    "custom-domain-mcp",
+		serverBackendService: "custom-domain-server",
+		logger:               slog.New(slog.NewJSONHandler(&logs, nil)),
+		enabled:              true,
+	}
+	return clients.Provisioner(ProvisionerKindIngress), cs, &logs
+}
+
+// loggedMessages returns the log records whose message is msg.
+func loggedMessages(t *testing.T, logs *bytes.Buffer, msg string) []map[string]any {
+	t.Helper()
+	var records []map[string]any
+	for line := range strings.SplitSeq(strings.TrimSpace(logs.String()), "\n") {
+		if line == "" {
+			continue
+		}
+		var record map[string]any
+		require.NoError(t, json.Unmarshal([]byte(line), &record))
+		if record["msg"] == msg {
+			records = append(records, record)
+		}
+	}
+	return records
+}
+
+func warnedSecretConsumers(t *testing.T, logs *bytes.Buffer, secretName string) []string {
+	t.Helper()
+	var names []string
+	for _, record := range loggedMessages(t, logs, "another ingress uses the custom domain tls secret that delete leaves to garbage collection") {
+		if record[string(attr.SecretNameKey)] == secretName {
+			names = append(names, fmt.Sprint(record[string(attr.IngressNameKey)]))
+		}
+	}
+	return names
+}
+
+func TestIngressProvisioner_DeleteWarnsAboutOwnedCopyOfPrimary(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	p, cs, logs := newLoggedIngressProvisioner(t)
+	owner := ResourceOwner{CustomDomainID: uuid.New(), Domain: "copy.example.com"}
+	route, err := p.Apply(ctx, RouteConfig{CustomDomainID: owner.CustomDomainID, Domain: owner.Domain})
+	require.NoError(t, err)
+
+	// A copy under another name carries the same host, TLS target and
+	// ownership metadata. Delete does not remove it, so it must be named.
+	primary, err := cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, route.ResourceName, metav1.GetOptions{})
+	require.NoError(t, err)
+	survivor := primary.DeepCopy()
+	survivor.Name = "survivor"
+	survivor.UID = ""
+	survivor.ResourceVersion = ""
+	_, err = cs.NetworkingV1().Ingresses(ingressTestNamespace).Create(ctx, survivor, metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	require.NoError(t, p.Delete(ctx, route.ResourceName, route.SecretName, owner))
+	_, err = cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, "survivor", metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Equal(t, []string{"survivor"}, warnedSecretConsumers(t, logs, route.SecretName))
+}
+
+func TestIngressProvisioner_LegacyCleanupWarnsAboutLegacySecretConsumer(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	p, cs, logs := newLoggedIngressProvisioner(t)
+	seedLegacyResources(t, p, cs, nil)
+	_, err := cs.NetworkingV1().Ingresses(ingressTestNamespace).Create(ctx, &networkingv1.Ingress{
+		ObjectMeta: metav1.ObjectMeta{Name: "survivor", Namespace: ingressTestNamespace},
+		Spec: networkingv1.IngressSpec{
+			TLS: []networkingv1.IngressTLS{{Hosts: []string{"other.example.com"}, SecretName: legacyTestSecret}},
+		},
+	}, metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	_, err = p.Apply(ctx, RouteConfig{CustomDomainID: uuid.New(), Domain: legacyTestDomain})
+	require.NoError(t, err)
+	requireIngressGone(t, cs, legacyTestPrimary)
+	require.Equal(t, []string{"survivor"}, warnedSecretConsumers(t, logs, legacyTestSecret))
+}
+
+func TestIngressProvisioner_DeleteLogsPrimaryRemovalBeforePendingCleanup(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	p, cs, logs := newLoggedIngressProvisioner(t)
+	owner := ResourceOwner{CustomDomainID: uuid.New(), Domain: "pending.example.com"}
+	rootTarget := "/mcp/default"
+	route, err := p.Apply(ctx, RouteConfig{CustomDomainID: owner.CustomDomainID, Domain: owner.Domain, RootTarget: &rootTarget})
+	require.NoError(t, err)
+	rootName, err := RootIngressName(route.ResourceName)
+	require.NoError(t, err)
+
+	// A finalizer holds the root Ingress: the delete is accepted, but the
+	// object stays.
+	cs.PrependReactor("delete", "ingresses", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		deletion, ok := action.(k8stesting.DeleteAction)
+		return ok && deletion.GetName() == rootName, nil, nil
+	})
+	logs.Reset()
+
+	require.ErrorContains(t, p.Delete(ctx, route.ResourceName, route.SecretName, owner), "cleanup is pending")
+	records := loggedMessages(t, logs, "custom domain tls secret left to garbage collection")
+	require.Len(t, records, 1)
+	require.Equal(t, route.SecretName, records[0][string(attr.SecretNameKey)])
+	require.Equal(t, true, records[0][string(attr.IngressPresentKey)])
+}
+
+func TestIngressProvisioner_DeleteWarnsAboutAuxiliaryIngressItKeeps(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	p, cs, logs := newLoggedIngressProvisioner(t)
+	owner := ResourceOwner{CustomDomainID: uuid.New(), Domain: "kept-root.example.com"}
+	rootTarget := "/mcp/default"
+	route, err := p.Apply(ctx, RouteConfig{CustomDomainID: owner.CustomDomainID, Domain: owner.Domain, RootTarget: &rootTarget})
+	require.NoError(t, err)
+	rootName, err := RootIngressName(route.ResourceName)
+	require.NoError(t, err)
+
+	// The root Ingress now belongs to another custom domain, so Delete keeps
+	// it, but it still serves the Secret the primary's removal collects.
+	root, err := cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, rootName, metav1.GetOptions{})
+	require.NoError(t, err)
+	root.Annotations[customDomainIDAnnotationKey] = uuid.New().String()
+	_, err = cs.NetworkingV1().Ingresses(ingressTestNamespace).Update(ctx, root, metav1.UpdateOptions{})
+	require.NoError(t, err)
+
+	require.ErrorIs(t, p.Delete(ctx, route.ResourceName, route.SecretName, owner), ErrResourceOwnershipConflict)
+	requireIngressGone(t, cs, route.ResourceName)
+	_, err = cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, rootName, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Equal(t, []string{rootName}, warnedSecretConsumers(t, logs, route.SecretName))
+}
+
+func TestIngressProvisioner_LegacyCleanupWarnsAboutSecretOfOwnedCertificate(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	p, cs, logs := newLoggedIngressProvisioner(t)
+	seedLegacyResources(t, p, cs, nil)
+
+	// The primary's TLS entries were cleared, but the Certificate it owns
+	// still names the Secret, so garbage collection still takes it.
+	primary, err := cs.NetworkingV1().Ingresses(ingressTestNamespace).Get(ctx, legacyTestPrimary, metav1.GetOptions{})
+	require.NoError(t, err)
+	primary.Spec.TLS = nil
+	_, err = cs.NetworkingV1().Ingresses(ingressTestNamespace).Update(ctx, primary, metav1.UpdateOptions{})
+	require.NoError(t, err)
+	_, err = cs.NetworkingV1().Ingresses(ingressTestNamespace).Create(ctx, &networkingv1.Ingress{
+		ObjectMeta: metav1.ObjectMeta{Name: "survivor", Namespace: ingressTestNamespace},
+		Spec: networkingv1.IngressSpec{
+			TLS: []networkingv1.IngressTLS{{Hosts: []string{"other.example.com"}, SecretName: legacyTestSecret}},
+		},
+	}, metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	_, err = p.Apply(ctx, RouteConfig{CustomDomainID: uuid.New(), Domain: legacyTestDomain})
+	require.NoError(t, err)
+	requireIngressGone(t, cs, legacyTestPrimary)
+	require.Equal(t, []string{"survivor"}, warnedSecretConsumers(t, logs, legacyTestSecret))
 }

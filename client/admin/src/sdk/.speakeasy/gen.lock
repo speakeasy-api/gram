@@ -33,6 +33,7 @@ trackedFiles:
   REACT_QUERY.md: {}
   src/core.ts: {}
   src/funcs/adminApplyPluginRepositoryMigrations.ts: {}
+  src/funcs/adminApproveCIMDClientCandidate.ts: {}
   src/funcs/adminAssignOrganizationOnboardingPlaybook.ts: {}
   src/funcs/adminBackfillMcpAuthGrants.ts: {}
   src/funcs/adminBackfillMcpConnectGrants.ts: {}
@@ -43,6 +44,8 @@ trackedFiles:
   src/funcs/adminChangeTrialEndDate.ts: {}
   src/funcs/adminClearOrganizationHooksRollout.ts: {}
   src/funcs/adminCloneOnboardingPlaybook.ts: {}
+  src/funcs/adminCreateAIProduct.ts: {}
+  src/funcs/adminCreateAIProductDocument.ts: {}
   src/funcs/adminCreateGcpIamPlatformCredential.ts: {}
   src/funcs/adminCreateGlobalIssuer.ts: {}
   src/funcs/adminCreateOnboardingPlaybook.ts: {}
@@ -52,6 +55,8 @@ trackedFiles:
   src/funcs/adminCreateSignupOffer.ts: {}
   src/funcs/adminCurateRegistryPromotionCandidate.ts: {}
   src/funcs/adminDecideCIMDClientCandidate.ts: {}
+  src/funcs/adminDeleteAIProduct.ts: {}
+  src/funcs/adminDeleteAIProductDocument.ts: {}
   src/funcs/adminDeleteGcpIamPlatformCredential.ts: {}
   src/funcs/adminDeleteGlobalIssuer.ts: {}
   src/funcs/adminDeleteOnboardingPlaybook.ts: {}
@@ -151,8 +156,10 @@ trackedFiles:
   src/funcs/adminRepairOrganizationAssistantAgentNames.ts: {}
   src/funcs/adminReprovisionPluginRepository.ts: {}
   src/funcs/adminResolveOrganizations.ts: {}
+  src/funcs/adminRestoreAIProduct.ts: {}
   src/funcs/adminResumeStripeSubscription.ts: {}
   src/funcs/adminRetryRegistryPromotionDocs.ts: {}
+  src/funcs/adminReverifyAIProductDocument.ts: {}
   src/funcs/adminRevokeAPIKeys.ts: {}
   src/funcs/adminRollbackOrganizationEncryption.ts: {}
   src/funcs/adminRunIdleAPIKeyRevocation.ts: {}
@@ -164,6 +171,7 @@ trackedFiles:
   src/funcs/adminSaveRegistryEntry.ts: {}
   src/funcs/adminSearchAPIKeyRevocationTargets.ts: {}
   src/funcs/adminServeImage.ts: {}
+  src/funcs/adminSetAIProductDocumentEnabled.ts: {}
   src/funcs/adminSetAdoptionDashboardUrl.ts: {}
   src/funcs/adminSetHooksRolloutDefault.ts: {}
   src/funcs/adminSetInferenceKeyMonthlyLimit.ts: {}
@@ -179,6 +187,7 @@ trackedFiles:
   src/funcs/adminStartMemoryEvalRun.ts: {}
   src/funcs/adminStartTrial.ts: {}
   src/funcs/adminTriggerOrganizationChatAnalysis.ts: {}
+  src/funcs/adminUpdateAIProduct.ts: {}
   src/funcs/adminUpdateGcpIamPlatformCredential.ts: {}
   src/funcs/adminUpdateGlobalIssuer.ts: {}
   src/funcs/adminUpdateOnboardingPlaybook.ts: {}
@@ -207,6 +216,7 @@ trackedFiles:
   src/lib/url.ts: {}
   src/models/components/adminaiproduct.ts: {}
   src/models/components/adminaiproductdocument.ts: {}
+  src/models/components/adminaiproductdocumentcheck.ts: {}
   src/models/components/adminaiproductsummary.ts: {}
   src/models/components/adminapikeyrevocationpreview.ts: {}
   src/models/components/adminapikeyrevocationresult.ts: {}
@@ -300,6 +310,7 @@ trackedFiles:
   src/models/components/adminmemoryevalrunconfig.ts: {}
   src/models/components/adminmeterusagebucket.ts: {}
   src/models/components/adminmeterusageresponse.ts: {}
+  src/models/components/adminnewaiproductforapproval.ts: {}
   src/models/components/adminonboardingplan.ts: {}
   src/models/components/adminonboardingplatform.ts: {}
   src/models/components/adminonboardingplaybook.ts: {}
@@ -387,6 +398,7 @@ trackedFiles:
   src/models/components/adminuser.ts: {}
   src/models/components/adminuserorganization.ts: {}
   src/models/components/applypluginrepositorymigrationsrequestbody.ts: {}
+  src/models/components/approvecimdclientcandidaterequestbody.ts: {}
   src/models/components/asset.ts: {}
   src/models/components/assignorganizationonboardingplaybookrequestbody.ts: {}
   src/models/components/backfillmcpconnectgrantsrequestbody.ts: {}
@@ -397,6 +409,8 @@ trackedFiles:
   src/models/components/changetrialenddaterequestbody.ts: {}
   src/models/components/clearorganizationhooksrolloutrequestbody.ts: {}
   src/models/components/cloneonboardingplaybookrequestbody.ts: {}
+  src/models/components/createaiproductdocumentrequestbody.ts: {}
+  src/models/components/createaiproductrequestbody.ts: {}
   src/models/components/createonboardingplaybookrequestbody.ts: {}
   src/models/components/createonboardingusecaserequestbody.ts: {}
   src/models/components/createorganizationrequestbody.ts: {}
@@ -467,6 +481,7 @@ trackedFiles:
   src/models/components/runupstreamoauthmigrationrequestbody.ts: {}
   src/models/components/saveregistryentryrequestbody.ts: {}
   src/models/components/setadoptiondashboardurlrequestbody.ts: {}
+  src/models/components/setaiproductdocumentenabledrequestbody.ts: {}
   src/models/components/sethooksrolloutdefaultrequestbody.ts: {}
   src/models/components/setinferencekeymonthlylimitrequestbody.ts: {}
   src/models/components/setmcpserverscopepinrequestbody.ts: {}
@@ -493,6 +508,7 @@ trackedFiles:
   src/models/components/supportmethod.ts: {}
   src/models/components/supportplatform.ts: {}
   src/models/components/triggerorganizationchatanalysisrequestbody.ts: {}
+  src/models/components/updateaiproductrequestbody.ts: {}
   src/models/components/updategcpiamplatformcredentialrequestbody.ts: {}
   src/models/components/updateonboardingplaybookrequestbody.ts: {}
   src/models/components/updateonboardingusecaserequestbody.ts: {}
@@ -567,6 +583,7 @@ trackedFiles:
   src/react-query/_context.tsx: {}
   src/react-query/_types.ts: {}
   src/react-query/adminApplyPluginRepositoryMigrations.ts: {}
+  src/react-query/adminApproveCIMDClientCandidate.ts: {}
   src/react-query/adminBackfillMcpAuthGrants.ts: {}
   src/react-query/adminBackfillMcpConnectGrants.ts: {}
   src/react-query/adminBackfillOrganizationAssistantBuiltinGrants.ts: {}
@@ -575,6 +592,8 @@ trackedFiles:
   src/react-query/adminCancelStripeSubscription.ts: {}
   src/react-query/adminChangeTrialEndDate.ts: {}
   src/react-query/adminClearOrganizationHooksRollout.ts: {}
+  src/react-query/adminCreateAIProduct.ts: {}
+  src/react-query/adminCreateAIProductDocument.ts: {}
   src/react-query/adminCreateGcpIamPlatformCredential.ts: {}
   src/react-query/adminCreateGlobalIssuer.ts: {}
   src/react-query/adminCreateOrganization.ts: {}
@@ -582,6 +601,8 @@ trackedFiles:
   src/react-query/adminCreateSignupOffer.ts: {}
   src/react-query/adminCurateRegistryPromotionCandidate.ts: {}
   src/react-query/adminDecideCIMDClientCandidate.ts: {}
+  src/react-query/adminDeleteAIProduct.ts: {}
+  src/react-query/adminDeleteAIProductDocument.ts: {}
   src/react-query/adminDeleteGcpIamPlatformCredential.ts: {}
   src/react-query/adminDeleteGlobalIssuer.ts: {}
   src/react-query/adminDescribeMcpServerHealth.core.ts: {}
@@ -750,8 +771,10 @@ trackedFiles:
   src/react-query/adminRepairOrganizationAssistantAgentNames.ts: {}
   src/react-query/adminReprovisionPluginRepository.ts: {}
   src/react-query/adminResolveOrganizations.ts: {}
+  src/react-query/adminRestoreAIProduct.ts: {}
   src/react-query/adminResumeStripeSubscription.ts: {}
   src/react-query/adminRetryRegistryPromotionDocs.ts: {}
+  src/react-query/adminReverifyAIProductDocument.ts: {}
   src/react-query/adminRevokeAPIKeys.ts: {}
   src/react-query/adminRollbackOrganizationEncryption.ts: {}
   src/react-query/adminRunIdleAPIKeyRevocation.ts: {}
@@ -765,6 +788,7 @@ trackedFiles:
   src/react-query/adminSearchAPIKeyRevocationTargets.ts: {}
   src/react-query/adminServeImage.core.ts: {}
   src/react-query/adminServeImage.ts: {}
+  src/react-query/adminSetAIProductDocumentEnabled.ts: {}
   src/react-query/adminSetAdoptionDashboardUrl.ts: {}
   src/react-query/adminSetHooksRolloutDefault.ts: {}
   src/react-query/adminSetInferenceKeyMonthlyLimit.ts: {}
@@ -778,6 +802,7 @@ trackedFiles:
   src/react-query/adminStartMemoryEvalRun.ts: {}
   src/react-query/adminStartTrial.ts: {}
   src/react-query/adminTriggerOrganizationChatAnalysis.ts: {}
+  src/react-query/adminUpdateAIProduct.ts: {}
   src/react-query/adminUpdateGcpIamPlatformCredential.ts: {}
   src/react-query/adminUpdateGlobalIssuer.ts: {}
   src/react-query/adminUpdateOrganization.ts: {}
@@ -839,6 +864,17 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+  adminApproveCIMDClientCandidate:
+    speakeasy-default-admin-approve-CIMD-client-candidate:
+      requestBody:
+        application/json: {"id": "742de648-50a3-4f0a-a26a-f6863d50e488"}
+      responses:
+        "200":
+          application/json: {"candidate": {"first_seen_at": "2026-07-13T11:33:44.293Z", "id": "48bbbf22-00aa-49f9-8300-eb5571bb9309", "issuer_count": 749891, "last_seen_at": "2024-11-17T17:44:43.067Z", "organization_count": 229609, "platform_wide": false, "status": "dismissed", "url": "https://fair-siege.net/"}, "sightings": [{"issuer_deleted": true, "issuer_slug": "<value>", "last_seen_at": "2025-08-08T05:04:21.630Z", "user_session_issuer_id": "74bc2e7d-7eac-424b-a2c7-c72a8e7a0047"}], "sightings_truncated": true}
+        "400":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+        "500":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
   adminAssignOrganizationOnboardingPlaybook:
     speakeasy-default-admin-assign-organization-onboarding-playbook:
       requestBody:
@@ -947,6 +983,28 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+  adminCreateAIProduct:
+    speakeasy-default-admin-create-AI-product:
+      requestBody:
+        application/json: {"binaries": ["<value 1>", "<value 2>", "<value 3>"], "bundle_ids": ["<value 1>", "<value 2>", "<value 3>"], "client_info_names": ["<value 1>"], "config_dirs": [], "display_name": "Jovany.Hoppe", "id": "<id>", "process_names": ["<value 1>"], "vendor_key": "<value>"}
+      responses:
+        "200":
+          application/json: {"binaries": [], "blocked_organization_count": 268587, "bundle_ids": ["<value 1>", "<value 2>", "<value 3>"], "client_info_names": ["<value 1>", "<value 2>", "<value 3>"], "config_dirs": ["<value 1>", "<value 2>", "<value 3>"], "created_at": "2026-10-19T17:07:37.420Z", "deleted": true, "display_name": "Dayana39", "documents": [{"created_at": "2024-06-18T18:08:11.881Z", "deleted": false, "display_name": "Jimmie.Dooley84", "enabled": true, "id": "b0c37580-8fed-4d0b-9a23-322657b8e158", "is_pattern": true, "updated_at": "2026-07-27T04:34:51.956Z", "url": "https://insistent-bug.org/"}], "id": "<id>", "process_names": ["<value 1>"], "updated_at": "2026-03-15T23:46:57.916Z", "vendor_key": "<value>"}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
+  adminCreateAIProductDocument:
+    speakeasy-default-admin-create-AI-product-document:
+      requestBody:
+        application/json: {"display_name": "Camren.Dickinson", "enabled": false, "is_pattern": true, "product_id": "<id>", "url": "https://amazing-nectarine.com/"}
+      responses:
+        "200":
+          application/json: {"binaries": [], "blocked_organization_count": 898012, "bundle_ids": ["<value 1>", "<value 2>"], "client_info_names": ["<value 1>", "<value 2>"], "config_dirs": ["<value 1>"], "created_at": "2026-07-30T19:26:05.957Z", "deleted": false, "display_name": "Cody58", "documents": [{"created_at": "2026-06-27T08:47:19.785Z", "deleted": false, "display_name": "Amy43", "enabled": true, "id": "c3b8afa6-8375-4c8e-bc7b-c4ec16c356c7", "is_pattern": false, "updated_at": "2024-01-24T01:11:49.409Z", "url": "https://entire-coil.biz"}], "id": "<id>", "process_names": [], "updated_at": "2024-03-28T22:47:11.322Z", "vendor_key": "<value>"}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
   adminCreateGcpIamPlatformCredential:
     speakeasy-default-admin-create-gcp-iam-platform-credential:
       requestBody:
@@ -1057,6 +1115,28 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+  adminDeleteAIProduct:
+    speakeasy-default-admin-delete-AI-product:
+      requestBody:
+        application/json: {"id": "<id>"}
+      responses:
+        "200":
+          application/json: {"binaries": ["<value 1>", "<value 2>", "<value 3>"], "blocked_organization_count": 675039, "bundle_ids": [], "client_info_names": ["<value 1>", "<value 2>", "<value 3>"], "config_dirs": ["<value 1>", "<value 2>", "<value 3>"], "created_at": "2025-05-01T20:02:25.561Z", "deleted": false, "display_name": "Aniyah_Jast", "documents": [], "id": "<id>", "process_names": ["<value 1>"], "updated_at": "2025-05-15T20:02:24.742Z", "vendor_key": "<value>"}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+  adminDeleteAIProductDocument:
+    speakeasy-default-admin-delete-AI-product-document:
+      requestBody:
+        application/json: {"id": "470433c5-405c-48b5-af25-3ac078c7cc86"}
+      responses:
+        "200":
+          application/json: {"binaries": ["<value 1>", "<value 2>", "<value 3>"], "blocked_organization_count": 624549, "bundle_ids": ["<value 1>", "<value 2>"], "client_info_names": ["<value 1>"], "config_dirs": ["<value 1>", "<value 2>", "<value 3>"], "created_at": "2025-08-24T11:29:03.668Z", "deleted": true, "display_name": "Marlon_Botsford3", "documents": [], "id": "<id>", "process_names": ["<value 1>"], "updated_at": "2026-07-12T12:14:02.649Z", "vendor_key": "<value>"}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
   adminDeleteGcpIamPlatformCredential:
     speakeasy-default-admin-delete-gcp-iam-platform-credential:
       requestBody:
@@ -2292,6 +2372,17 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+  adminRestoreAIProduct:
+    speakeasy-default-admin-restore-AI-product:
+      requestBody:
+        application/json: {"id": "<id>"}
+      responses:
+        "200":
+          application/json: {"binaries": ["<value 1>", "<value 2>", "<value 3>"], "blocked_organization_count": 904902, "bundle_ids": [], "client_info_names": ["<value 1>", "<value 2>"], "config_dirs": ["<value 1>"], "created_at": "2024-06-01T05:16:24.549Z", "deleted": true, "display_name": "Cyril.Graham38", "documents": [], "id": "<id>", "process_names": ["<value 1>", "<value 2>", "<value 3>"], "updated_at": "2025-10-17T18:51:49.138Z", "vendor_key": "<value>"}
+        "400":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+        "500":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
   adminResumeStripeSubscription:
     speakeasy-default-admin-resume-stripe-subscription:
       requestBody:
@@ -2314,6 +2405,17 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+  adminReverifyAIProductDocument:
+    speakeasy-default-admin-reverify-AI-product-document:
+      requestBody:
+        application/json: {"id": "d07a5606-34ab-49da-baa4-2900fa346e1f"}
+      responses:
+        "200":
+          application/json: {"detail": "<value>", "passed": true, "product": {"binaries": [], "blocked_organization_count": 645022, "bundle_ids": ["<value 1>"], "client_info_names": ["<value 1>", "<value 2>"], "config_dirs": ["<value 1>", "<value 2>"], "created_at": "2024-07-08T08:53:24.276Z", "deleted": true, "display_name": "Brady82", "documents": [], "id": "<id>", "process_names": ["<value 1>", "<value 2>"], "updated_at": "2026-12-09T02:03:48.753Z", "vendor_key": "<value>"}}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
   adminRevokeAPIKeys:
     speakeasy-default-admin-revoke-API-keys:
       requestBody:
@@ -2436,6 +2538,17 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+  adminSetAIProductDocumentEnabled:
+    speakeasy-default-admin-set-AI-product-document-enabled:
+      requestBody:
+        application/json: {"enabled": true, "id": "78c4672e-051b-4ade-bbe8-cb15a0c9e876"}
+      responses:
+        "200":
+          application/json: {"binaries": ["<value 1>"], "blocked_organization_count": 113536, "bundle_ids": ["<value 1>"], "client_info_names": ["<value 1>", "<value 2>", "<value 3>"], "config_dirs": ["<value 1>"], "created_at": "2025-11-07T08:40:41.234Z", "deleted": true, "display_name": "Dedrick21", "documents": [], "id": "<id>", "process_names": ["<value 1>", "<value 2>"], "updated_at": "2026-06-04T21:04:07.574Z", "vendor_key": "<value>"}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
   adminSetAdoptionDashboardUrl:
     speakeasy-default-admin-set-adoption-dashboard-url:
       requestBody:
@@ -2608,6 +2721,17 @@ examples:
       responses:
         "200":
           application/json: {"projects_signaled": 93343}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+  adminUpdateAIProduct:
+    speakeasy-default-admin-update-AI-product:
+      requestBody:
+        application/json: {"binaries": [], "bundle_ids": ["<value 1>", "<value 2>"], "client_info_names": ["<value 1>", "<value 2>"], "config_dirs": [], "display_name": "Alex_Kris94", "id": "<id>", "process_names": ["<value 1>"], "revision": "<value>"}
+      responses:
+        "200":
+          application/json: {"binaries": ["<value 1>", "<value 2>"], "blocked_organization_count": 496842, "bundle_ids": ["<value 1>", "<value 2>"], "client_info_names": [], "config_dirs": ["<value 1>"], "created_at": "2024-09-11T13:28:38.535Z", "deleted": false, "display_name": "Ines0", "documents": [], "id": "<id>", "process_names": ["<value 1>"], "updated_at": "2025-04-29T20:11:41.770Z", "vendor_key": "<value>"}
         "400":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
         "500":

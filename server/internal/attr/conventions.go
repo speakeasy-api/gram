@@ -155,11 +155,15 @@ const (
 	AICatalogProductsInsertedKey      = attribute.Key("gram.ai_catalog.products_inserted")
 	AICatalogDocumentsInsertedKey     = attribute.Key("gram.ai_catalog.documents_inserted")
 	AICatalogDecisionsLinkedKey       = attribute.Key("gram.ai_catalog.decisions_linked")
+	AICatalogProductsKey              = attribute.Key("gram.ai_catalog.products")
+	AICatalogDocumentsKey             = attribute.Key("gram.ai_catalog.documents")
 	CIMDCandidateRowsScannedKey       = attribute.Key("gram.cimd.candidate_rows_scanned")
 	CIMDCandidateSightingsRecordedKey = attribute.Key("gram.cimd.candidate_sightings_recorded")
 	CIMDCandidateRowsSkippedKey       = attribute.Key("gram.cimd.candidate_rows_skipped")
 	CIMDCandidateRowsHeldKey          = attribute.Key("gram.cimd.candidate_rows_held")
 	CIMDClientCandidateIDKey          = attribute.Key("gram.cimd.candidate.id")
+	AIProductIDKey                    = attribute.Key("gram.ai_catalog.product.id")
+	AIProductDocumentIDKey            = attribute.Key("gram.ai_catalog.document.id")
 	AdminOIDCSubjectKey               = attribute.Key("gram.admin.oidc_subject")
 	AuthSourceKey                     = attribute.Key("gram.auth.source")
 	AuthorizationOrganizationIDKey    = attribute.Key("gram.authorization.organization_id")
@@ -524,6 +528,7 @@ const (
 	HTTPStatusCodePatternKey            = attribute.Key("gram.http.status_code_pattern")
 	HTTPStreamEndReasonKey              = attribute.Key("gram.http.stream.end_reason") // closed set of httpstream.EndReason values
 	IngressNameKey                      = attribute.Key("gram.ingress.name")
+	IngressPresentKey                   = attribute.Key("gram.ingress.present")
 	CustomDomainProvisionerKindKey      = attribute.Key("gram.custom_domain.provisioner.kind")
 	NetworkSurfaceKey                   = attribute.Key("gram.network.surface")
 	NetworkIngressIDKey                 = attribute.Key("gram.network_ingress.id")
@@ -2686,6 +2691,9 @@ func SlogHTTPParamValue(v any) slog.Attr      { return slog.Any(string(HTTPParam
 
 func IngressName(v string) attribute.KeyValue { return IngressNameKey.String(v) }
 func SlogIngressName(v string) slog.Attr      { return slog.String(string(IngressNameKey), v) }
+
+func IngressPresent(v bool) attribute.KeyValue { return IngressPresentKey.Bool(v) }
+func SlogIngressPresent(v bool) slog.Attr      { return slog.Bool(string(IngressPresentKey), v) }
 
 func NetworkIngressID(v string) attribute.KeyValue { return NetworkIngressIDKey.String(v) }
 func SlogNetworkIngressID(v string) slog.Attr      { return slog.String(string(NetworkIngressIDKey), v) }
@@ -4993,8 +5001,20 @@ func SlogAICatalogDocumentsInserted(v int64) slog.Attr {
 func SlogAICatalogDecisionsLinked(v int64) slog.Attr {
 	return slog.Int64(string(AICatalogDecisionsLinkedKey), v)
 }
+func SlogAICatalogProducts(v int) slog.Attr {
+	return slog.Int(string(AICatalogProductsKey), v)
+}
+func SlogAICatalogDocuments(v int) slog.Attr {
+	return slog.Int(string(AICatalogDocumentsKey), v)
+}
 func SlogCIMDClientCandidateID(v string) slog.Attr {
 	return slog.String(string(CIMDClientCandidateIDKey), v)
+}
+func SlogAIProductID(v string) slog.Attr {
+	return slog.String(string(AIProductIDKey), v)
+}
+func SlogAIProductDocumentID(v string) slog.Attr {
+	return slog.String(string(AIProductDocumentIDKey), v)
 }
 func SlogCIMDCandidateRowsScanned(v int64) slog.Attr {
 	return slog.Int64(string(CIMDCandidateRowsScannedKey), v)

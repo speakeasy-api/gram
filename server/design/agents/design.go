@@ -117,6 +117,36 @@ var CheckPolicyGrantsResult = Type("CheckAgentPolicyGrantsResult", func() {
 	Attribute("results", ArrayOf(PolicyGrantCheck), "One answer per requested grant, in request order.")
 })
 
+var ServerRef = Type("AgentServerRef", func() {
+	Description("An MCP server as connect grants name it: the toolset id for a hosted server, else the server id.")
+	Attribute("resource_id", String, "The id connect grants name.", func() { Format(FormatUUID) })
+	Attribute("project_id", String, "The server's project.", func() { Format(FormatUUID) })
+	Required("resource_id", "project_id")
+})
+
+var CheckServerAccessForm = Type("CheckAgentServerAccessForm", func() {
+	Attribute("agent_id", String, "The agent to check.", func() { Format(FormatUUID) })
+	Attribute("servers", ArrayOf(ServerRef), "The servers to check, answered in the same order.", func() {
+		MinLength(1)
+		MaxLength(100)
+	})
+	Required("agent_id", "servers")
+})
+
+var ServerAccess = Type("AgentServerAccess", func() {
+	Description("Whether a run of the agent may connect to one server now, from the agent's own rules and its owner's.")
+	Required("agent_allowed", "owner")
+	Attribute("agent_allowed", Boolean, "Whether the agent's own rules allow Connect.")
+	Attribute("owner", String, "The owner's Connect on the server. An agent can only do what its owner can, so a run is refused unless this is allowed.", func() {
+		Enum("allowed", "missing", "blocked")
+	})
+})
+
+var CheckServerAccessResult = Type("CheckAgentServerAccessResult", func() {
+	Required("results")
+	Attribute("results", ArrayOf(ServerAccess), "One answer per requested server, in request order.")
+})
+
 var PolicyGrantIDForm = Type("AgentPolicyGrantIDForm", func() {
 	Extend(AgentIDForm)
 	Attribute("grant_id", String, "Direct policy grant identifier", func() { Format(FormatUUID) })
@@ -384,6 +414,24 @@ var _ = Service("agents", func() {
 			POST("/rpc/agents.checkPolicyGrants")
 			security.SessionHeader()
 			Body(CheckPolicyGrantsForm)
+			Response(StatusOK)
+		})
+	})
+
+	Method("checkServerAccess", func() {
+		Description("Check whether the agent's runs may connect to each server now, from the agent's own rules and its owner's live access, loaded as a run loads them. Writes nothing. Open to people who can change the agent's policy.")
+		Meta("openapi:operationId", "checkAgentServerAccess")
+		Meta("openapi:extension:x-speakeasy-name-override", "checkServerAccess")
+		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "CheckAgentServerAccess"}`)
+		Payload(func() {
+			security.SessionPayload()
+			Extend(CheckServerAccessForm)
+		})
+		Result(CheckServerAccessResult)
+		HTTP(func() {
+			POST("/rpc/agents.checkServerAccess")
+			security.SessionHeader()
+			Body(CheckServerAccessForm)
 			Response(StatusOK)
 		})
 	})

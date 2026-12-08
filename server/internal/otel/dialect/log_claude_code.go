@@ -118,10 +118,10 @@ func (ClaudeCodeLog) Surface(*otelv1.InboundLogRecord) (string, string, error) {
 	return scopeNameKey, claudeCodeSurface, nil
 }
 
-func (ClaudeCodeLog) Identity(record *otelv1.InboundLogRecord) (string, aivendors.Identity, error) {
+func (ClaudeCodeLog) Identity(catalog *aivendors.Snapshot, record *otelv1.InboundLogRecord) (string, aivendors.Identity, error) {
 	serviceKey, serviceName := getLogResourceAttr(record, serviceNameKey)
 	terminalKey, terminal := getOneLogAttr(record, claudeCodeTerminalTypeKey)
-	key, identity := claudeCodeIdentity(serviceKey, serviceName, terminalKey, terminal)
+	key, identity := claudeCodeIdentity(catalog, serviceKey, serviceName, terminalKey, terminal)
 	return key, identity, nil
 }
 
@@ -132,10 +132,10 @@ var claudeCodeProducts = []string{"claude-code", "cowork"}
 // claudeCodeIdentity reads the product from service.name, which tells the CLI,
 // the desktop app and Cowork apart, and the client from the same name or else
 // from terminal.type. Without a usable service.name it is Claude Code.
-func claudeCodeIdentity(serviceKey, serviceName, terminalKey, terminal string) (string, aivendors.Identity) {
+func claudeCodeIdentity(catalog *aivendors.Snapshot, serviceKey, serviceName, terminalKey, terminal string) (string, aivendors.Identity) {
 	key := scopeNameKey
-	identity, _ := aivendors.Identify(claudeCodeSurface)
-	if byService, ok := aivendors.Identify(serviceName); ok && slices.Contains(claudeCodeProducts, byService.ProductID) {
+	identity, _ := catalog.Identify(claudeCodeSurface)
+	if byService, ok := catalog.Identify(serviceName); ok && slices.Contains(claudeCodeProducts, byService.ProductID) {
 		key, identity = serviceKey, byService
 	}
 	if identity.Client != aivendors.ClientUnknown {

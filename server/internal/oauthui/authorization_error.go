@@ -62,6 +62,11 @@ type RecoveryLink struct {
 
 	// Label names the action the destination supports.
 	Label string
+
+	// Fixes marks an action that resolves the problem, such as requesting
+	// access. It sits with the advice; a link back to an application page sits
+	// at the end of the page.
+	Fixes bool
 }
 
 // AuthorizationError describes a refused browser authorization or approval
@@ -69,6 +74,9 @@ type RecoveryLink struct {
 type AuthorizationError struct {
 	// Recovery optionally links to a trusted application page.
 	Recovery *RecoveryLink
+
+	// Popup marks a page in a window the dashboard opened; the person closes it and tries again there.
+	Popup bool
 
 	// Setup selects organization setup recovery instructions.
 	Setup bool
@@ -163,6 +171,14 @@ const (
 	ReasonSignInAddress Reason = "sign-in-address"
 	// ReasonSignInAddressMissing identifies a sign-in address that doesn't exist; an administrator fixes it.
 	ReasonSignInAddressMissing Reason = "sign-in-address-missing"
+	// ReasonNoServerAccess identifies a person who doesn't have access to the server; an administrator grants it.
+	ReasonNoServerAccess Reason = "no-server-access"
+	// ReasonSignInSetup identifies a server sign-in setup the provider refused; an administrator fixes it and signing in again won't help.
+	ReasonSignInSetup Reason = "sign-in-setup"
+	// ReasonConnectionNotAllowed identifies a policy refusal of this connection, not of the MCP client; an administrator decides.
+	ReasonConnectionNotAllowed Reason = "connection-not-allowed"
+	// ReasonWrongServer identifies a client using an address this server doesn't accept.
+	ReasonWrongServer Reason = Reason(errorKindWrongServer)
 )
 
 // check reports a failed server connection check, rather than a failed connection.
@@ -170,7 +186,7 @@ func (r Reason) check() bool {
 	switch r {
 	case ReasonCheckFailed, ReasonCheckUnavailable, ReasonCheckNeedsAdmin, ReasonCheckNotAllowed:
 		return true
-	case ReasonDefault, ReasonCanceled, ReasonOrganizationBlocked, ReasonExpired, ReasonSessionChanged, ReasonInvalidClient, ReasonInvalidLink, ReasonUnavailable, ReasonInternal, ReasonProviderUnavailable, ReasonSignInRequired, ReasonSignInUnavailable, ReasonSignInFailed, ReasonSignInRestarted, ReasonSignInNotStarted, ReasonSignInAddress, ReasonSignInAddressMissing:
+	case ReasonDefault, ReasonCanceled, ReasonOrganizationBlocked, ReasonExpired, ReasonSessionChanged, ReasonInvalidClient, ReasonInvalidLink, ReasonUnavailable, ReasonInternal, ReasonProviderUnavailable, ReasonSignInRequired, ReasonSignInUnavailable, ReasonSignInFailed, ReasonSignInRestarted, ReasonSignInNotStarted, ReasonSignInAddress, ReasonSignInAddressMissing, ReasonNoServerAccess, ReasonSignInSetup, ReasonConnectionNotAllowed, ReasonWrongServer:
 		return false
 	default:
 		return false
@@ -188,8 +204,8 @@ const (
 	// errorKindWrongServer: the client asked for a different resource than
 	// this server, usually a misconfigured server URL.
 	errorKindWrongServer errorKind = "wrong-server"
-	// errorKindNotAllowed: the client or person is refused by policy, which
-	// the organization's administrators control.
+	// errorKindNotAllowed: the client is refused by policy, which the
+	// organization's administrators control.
 	errorKindNotAllowed errorKind = "not-allowed"
 	// errorKindUnavailable: a Speakeasy-side outage that retrying may clear.
 	errorKindUnavailable errorKind = "unavailable"
@@ -211,9 +227,6 @@ func classifyError(page AuthorizationError) errorKind {
 	if page.Status >= http.StatusInternalServerError {
 		return errorKindInternal
 	}
-	if page.Status == http.StatusForbidden || page.Status == http.StatusUnauthorized {
-		return errorKindNotAllowed
-	}
 	code := page.Code
 	switch code {
 	case oautherr.CodeInvalidRequest, oautherr.CodeUnsupportedResponseType, oautherr.CodeInvalidScope:
@@ -232,6 +245,9 @@ func classifyError(page AuthorizationError) errorKind {
 type authorizationErrorView struct {
 	// Recovery is the validated application link, separate from OAuth callbacks.
 	Recovery *RecoveryLink
+
+	// Popup mirrors AuthorizationError.
+	Popup bool
 
 	// Setup selects organization setup copy.
 	Setup bool
@@ -346,6 +362,10 @@ func WriteAuthorizationError(ctx context.Context, w http.ResponseWriter, page Au
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("render authorization error: %w", err)
 	}
+	// A dashboard popup is closed, not navigated, so the dashboard can start a new attempt.
+	if page.Popup {
+		page.Recovery = nil
+	}
 	if page.Recovery != nil {
 		target, err := url.Parse(page.Recovery.URL)
 		if err != nil {
@@ -383,6 +403,7 @@ func WriteAuthorizationError(ctx context.Context, w http.ResponseWriter, page Au
 	}
 	view := authorizationErrorView{
 		Recovery:       page.Recovery,
+		Popup:          page.Popup,
 		Styles:         consentpage.Styles,
 		Setup:          page.Setup,
 		Check:          page.Reason.check(),

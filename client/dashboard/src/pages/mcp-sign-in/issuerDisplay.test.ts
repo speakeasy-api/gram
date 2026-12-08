@@ -64,6 +64,27 @@ describe("describeMismatch", () => {
     ).toEqual({ label: "Session length", from: "14 days", to: "36 hours" });
   });
 
+  it("words an inactivity timeout, and an unset one as none", () => {
+    expect(
+      describeMismatch({
+        field: "session_inactivity_timeout_seconds",
+        sourceValue: "3600",
+        targetValue: "",
+      }),
+    ).toEqual({ label: "Inactivity timeout", from: "1 hour", to: "None" });
+    expect(
+      describeMismatch({
+        field: "session_inactivity_timeout_seconds",
+        sourceValue: "172800",
+        targetValue: "5400",
+      }),
+    ).toEqual({
+      label: "Inactivity timeout",
+      from: "2 days",
+      to: "90 minutes",
+    });
+  });
+
   it("says two different identity providers differ", () => {
     expect(
       describeMismatch({

@@ -45,6 +45,7 @@ func TestHostedConsentSetupPresentation(t *testing.T) {
 			hosted := setToolsetIssuer(t, ctx, ti.conn, project, toolset, issuer)
 			endpoint, stateID, subject := mintConsentEndpointState(t, ctx, ti, project, org, issuer, hosted.McpSlug.String)
 			endpoint.McpServerID, endpoint.ToolsetID = conv.ToNullUUID(toolset.ID), conv.ToNullUUID(toolset.ID)
+			endpoint.IsPublic = true
 			fx := consentActionFixture{ti: ti, endpoint: endpoint, stateID: stateID, projectID: project, orgID: org, shared: issuer, subject: subject}
 			registerPageClient(t, ctx, fx)
 			q := authclientbackfill.New(ti.conn)
@@ -81,6 +82,7 @@ func TestHostedConsentSetupPresentation(t *testing.T) {
 				w, err := postApproveResult(t, ctx, fx)
 				require.ErrorContains(t, err, "An administrator must finish Authorization Server setup")
 				require.Empty(t, w.Header().Get("Location"))
+				requireSignInSetupPage(t, err)
 			} else if tc.placements == 1 {
 				require.NotContains(t, page, "An administrator must finish Authorization Server setup")
 				if code == http.StatusSeeOther {
@@ -115,6 +117,7 @@ func TestGatewayHostedSetupNoticeDoesNotAdmitMissingPlacement(t *testing.T) {
 	approval, err := postApproveResult(t, ctx, fx)
 	require.ErrorContains(t, err, "An administrator must finish Authorization Server setup")
 	require.Empty(t, approval.Header().Get("Location"))
+	requireSignInSetupPage(t, err)
 
 	form := url.Values{"state": {fx.stateID}, "csrf_token": {"csrf-token"}, "action": {"approve_agent"}, "agent_id": {uuid.NewString()}, "tool_filtering": {"off"}}
 	req = httptest.NewRequest(http.MethodPost, "/mcp/"+fx.endpoint.Slug+"/connect", strings.NewReader(form.Encode()))
@@ -123,4 +126,13 @@ func TestGatewayHostedSetupNoticeDoesNotAdmitMissingPlacement(t *testing.T) {
 	err = fx.ti.service.ServeConsent(w, req.WithContext(ctx), fx.endpoint)
 	require.ErrorContains(t, err, "An administrator must finish Authorization Server setup")
 	require.Empty(t, w.Header().Get("Location"))
+}
+
+// requireSignInSetupPage asserts the refusal asks an administrator to finish the setup, not to retry.
+func requireSignInSetupPage(t *testing.T, err error) {
+	t.Helper()
+	status, page := browserErrorPage(t, err)
+	require.Equal(t, http.StatusForbidden, status)
+	require.Contains(t, page, "Ask your IT administrators to fix this server's sign-in setup.")
+	require.NotContains(t, page, "Try connecting again")
 }

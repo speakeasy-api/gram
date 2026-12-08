@@ -29,6 +29,10 @@ type Client struct {
 	// listMetaMcpServers endpoint.
 	ListMetaMcpServersDoer goahttp.Doer
 
+	// ListMetaMcpServersForOrg Doer is the HTTP client used to make requests to
+	// the listMetaMcpServersForOrg endpoint.
+	ListMetaMcpServersForOrgDoer goahttp.Doer
+
 	// UpdateMetaMcpServer Doer is the HTTP client used to make requests to the
 	// updateMetaMcpServer endpoint.
 	UpdateMetaMcpServerDoer goahttp.Doer
@@ -73,20 +77,21 @@ func NewClient(
 	restoreBody bool,
 ) *Client {
 	return &Client{
-		CreateMetaMcpServerDoer: doer,
-		GetMetaMcpServerDoer:    doer,
-		ListMetaMcpServersDoer:  doer,
-		UpdateMetaMcpServerDoer: doer,
-		DeleteMetaMcpServerDoer: doer,
-		ListMetaMcpMembersDoer:  doer,
-		AddMetaMcpMemberDoer:    doer,
-		UpdateMetaMcpMemberDoer: doer,
-		RemoveMetaMcpMemberDoer: doer,
-		RestoreResponseBody:     restoreBody,
-		scheme:                  scheme,
-		host:                    host,
-		decoder:                 dec,
-		encoder:                 enc,
+		CreateMetaMcpServerDoer:      doer,
+		GetMetaMcpServerDoer:         doer,
+		ListMetaMcpServersDoer:       doer,
+		ListMetaMcpServersForOrgDoer: doer,
+		UpdateMetaMcpServerDoer:      doer,
+		DeleteMetaMcpServerDoer:      doer,
+		ListMetaMcpMembersDoer:       doer,
+		AddMetaMcpMemberDoer:         doer,
+		UpdateMetaMcpMemberDoer:      doer,
+		RemoveMetaMcpMemberDoer:      doer,
+		RestoreResponseBody:          restoreBody,
+		scheme:                       scheme,
+		host:                         host,
+		decoder:                      dec,
+		encoder:                      enc,
 	}
 }
 
@@ -157,6 +162,30 @@ func (c *Client) ListMetaMcpServers() goa.Endpoint {
 		resp, err := c.ListMetaMcpServersDoer.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("metaMcp", "listMetaMcpServers", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// ListMetaMcpServersForOrg returns an endpoint that makes HTTP requests to the
+// metaMcp service listMetaMcpServersForOrg server.
+func (c *Client) ListMetaMcpServersForOrg() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeListMetaMcpServersForOrgRequest(c.encoder)
+		decodeResponse = DecodeListMetaMcpServersForOrgResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildListMetaMcpServersForOrgRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ListMetaMcpServersForOrgDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("metaMcp", "listMetaMcpServersForOrg", err)
 		}
 		return decodeResponse(resp)
 	}

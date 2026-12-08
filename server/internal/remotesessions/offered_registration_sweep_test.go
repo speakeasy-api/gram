@@ -20,6 +20,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
+	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	mcpendpointsrepo "github.com/speakeasy-api/gram/server/internal/mcpendpoints/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
@@ -625,4 +626,77 @@ func TestRefreshSweep_ProjectClientWithOrganizationSignIn(t *testing.T) {
 			}
 		})
 	}
+}
+
+// dueOfferedGrantWithLifetime is a scheduled refresh candidate whose
+// registration sets a one-hour inactivity timeout. crossDeadline puts the
+// grant past it.
+func dueOfferedGrantWithLifetime(t *testing.T, slug string, upstreamURL string) (context.Context, offeredRegistration, repo.RemoteSession, func()) {
+	t.Helper()
+	ctx, o := seedOfferedRegistration(t, slug, upstreamURL)
+	subject := seedRefreshableSharedSession(t, ctx, o.ti, o.signIn, o.registration, slug)
+	q := repo.New(o.ti.conn)
+	require.NoError(t, q.SetRemoteSessionClientLifetimeFixture(ctx, repo.SetRemoteSessionClientLifetimeFixtureParams{
+		SessionInactivityTimeoutSeconds: pgtype.Int4{Int32: int32(time.Hour / time.Second), Valid: true},
+		SessionMaximumDurationSeconds:   pgtype.Int4{},
+		ID:                              o.registration,
+		ProjectID:                       conv.ToNullUUID(o.projectID),
+	}))
+	session, err := q.GetActiveRemoteSession(ctx, repo.GetActiveRemoteSessionParams{SubjectUrn: subject, RemoteSessionClientID: o.registration})
+	require.NoError(t, err)
+	require.NoError(t, q.SetRemoteSessionUpdatedAt(ctx, repo.SetRemoteSessionUpdatedAtParams{
+		ID:        session.ID,
+		ProjectID: conv.ToNullUUID(o.projectID),
+		UpdatedAt: conv.ToPGTimestamptz(time.Now().Add(-25 * time.Hour)),
+	}))
+	session, err = q.GetActiveRemoteSession(ctx, repo.GetActiveRemoteSessionParams{SubjectUrn: subject, RemoteSessionClientID: o.registration})
+	require.NoError(t, err)
+	seedGramSession(t, ctx, o.ti, subject, o.signIn, slug, 24*time.Hour)
+	crossDeadline := func() {
+		require.NoError(t, q.SetRemoteSessionLifetimeFixture(ctx, repo.SetRemoteSessionLifetimeFixtureParams{
+			AuthorizedAt: pgtype.Timestamptz{Time: time.Now().Add(-2 * time.Hour), Valid: true},
+			LastUsedAt:   pgtype.Timestamptz{Time: time.Now().Add(-61 * time.Minute), Valid: true},
+			ID:           session.ID,
+			ProjectID:    conv.ToNullUUID(o.projectID),
+		}))
+	}
+	return ctx, o, session, crossDeadline
+}
+
+func TestRemoteSessionRefreshActivity_RechecksLifetimeAfterSetup(t *testing.T) {
+	t.Parallel()
+	var posted atomic.Pointer[url.Values]
+	upstream := newFormCapturingTokenUpstream(t, &posted)
+	ctx, o, session, crossDeadline := dueOfferedGrantWithLifetime(t, "activity-lifetime", upstream.URL)
+
+	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), []string{})
+	require.NoError(t, err)
+	// Renewing the lease is blocking setup after the first eligibility check;
+	// the grant crosses its inactivity deadline meanwhile.
+	leases := &leaseSpyCache{Cache: cache.NoopCache, onRenew: crossDeadline}
+	refresher := remotesessions.NewRefreshService(testenv.NewLogger(t), testenv.NewMeterProvider(t), o.ti.conn, testenv.NewEncryptionClient(t), policy, nil, leases)
+	res, err := activities.NewRemoteSessionRefresh(testenv.NewLogger(t), o.ti.conn, refresher).Do(ctx, activities.RefreshRemoteSessionInput{SessionID: session.ID, OrganizationID: o.organization})
+	require.NoError(t, err)
+	require.False(t, res.RateLimited)
+	require.Nil(t, posted.Load(), "an expired grant must not be sent to the provider")
+}
+
+func TestScheduledRefreshDoesNotSendPastLifetimeDeadline(t *testing.T) {
+	t.Parallel()
+	var posted atomic.Pointer[url.Values]
+	upstream := newFormCapturingTokenUpstream(t, &posted)
+	ctx, o, session, _ := dueOfferedGrantWithLifetime(t, "scheduled-send-by", upstream.URL)
+
+	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), []string{})
+	require.NoError(t, err)
+	refresher := remotesessions.NewRefreshService(testenv.NewLogger(t), testenv.NewMeterProvider(t), o.ti.conn, testenv.NewEncryptionClient(t), policy, nil, cache.NoopCache)
+	attribution := remotesessions.RefreshIn(mcpconnectionattempts.ProviderSessionScope(o.organization, o.projectID, mcpconnectionattempts.AppBackground)).
+		WithScheduledEligibility(func(context.Context, repo.RemoteSession) (remotesessions.ScheduledEligibility, error) {
+			// The deadline passes while credentials are prepared for the POST.
+			return remotesessions.ScheduledEligibility{Resources: []string{o.upstream}, SendBy: time.Now()}, nil
+		})
+	result, err := refresher.RefreshNow(ctx, session, "", remotesessionmetrics.RefreshTriggerScheduled, attribution)
+	require.NoError(t, err)
+	require.Equal(t, remotesessionmetrics.RefreshOutcomeSessionInactive, result.Outcome)
+	require.Nil(t, posted.Load(), "a grant past its local deadline must not be sent to the provider")
 }

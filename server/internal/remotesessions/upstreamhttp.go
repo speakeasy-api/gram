@@ -34,6 +34,15 @@ func (d tunnelDoer) Do(req *http.Request) (*http.Response, error) {
 	return resp, nil
 }
 
+func (d tunnelDoer) keySetRoute() string {
+	return "tunnel:" + d.tunnelID
+}
+
+// keySetRouter is a transport that names the tunnel it reads key sets over.
+type keySetRouter interface {
+	keySetRoute() string
+}
+
 // upstreamHTTPDoer picks the transport from the issuer's persisted binding.
 func upstreamHTTPDoer(direct httpDoer, tunnels *tunnelrouting.HTTPClient, tunneledMcpServerID uuid.NullUUID) (httpDoer, error) {
 	tunnel, err := issuerTunnelTransport(tunnels, tunneledMcpServerID)

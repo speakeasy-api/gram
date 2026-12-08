@@ -19,6 +19,28 @@ export function accessOf(detection: AIDetection): AIToolAccessSummary {
   );
 }
 
+// Tools that present their verified client ID only when the user's MCP
+// configuration names it. Their other sign-ins register a new client, which
+// matches no tool, so a block reaches only the configured sign-ins
+// (server/internal/aivendors/registry.go).
+export const CONFIGURED_CLIENT_ID_TARGETS: ReadonlySet<string> = new Set([
+  "cursor",
+]);
+
+export const CONFIGURED_CLIENT_ID_TITLE = "Blocks only configured sign-ins";
+
+export function configuredClientIDNote(
+  targetId: string,
+  displayName: string,
+): string {
+  // Cursor's document lists a grok.com callback, so a Grok connector can present its ID.
+  const alsoGrok =
+    targetId === "cursor"
+      ? " Grok connectors that present it are blocked too."
+      : "";
+  return `A block applies to hosted MCP sign-ins that present ${displayName}'s verified client ID.${alsoGrok} ${displayName} presents it only when its MCP configuration sets auth.CLIENT_ID. Sign-ins that register a new client are not blocked. Neither are sign-ins to Platform MCP. Blocked users must ask an organization administrator for access.`;
+}
+
 /** A decision is enforced when the tool identifies itself to the MCP gateway,
  *  through a CIMD vendor key or an OAuth client id: the server's rule, kept
  *  here only for the fallback below. */

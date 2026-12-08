@@ -402,6 +402,7 @@ func (s *Service) mcpAuthRecovery(ctx context.Context, projectID, assistantID, t
 	recovery := &oauthui.RecoveryLink{
 		URL:   dashboardlinks.Assistants(dashboardlinks.SelfOrganization, dashboardlinks.DefaultProject).URL(s.core.siteURL),
 		Label: "Open assistants",
+		Fixes: false,
 	}
 	if projectID == uuid.Nil || assistantID == uuid.Nil || threadID == uuid.Nil {
 		return recovery

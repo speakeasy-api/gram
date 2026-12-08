@@ -6,7 +6,6 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/internal/testenv"
@@ -40,7 +39,7 @@ func TestSignedTokensRequireExactIssuer(t *testing.T) {
 				require.NoError(t, err)
 				if typ == "JWT" {
 					identity, err := verifier.Verify(t.Context(), raw, IDTokenExpectation{
-						issuer: expected, clientID: rsaKeyPolicyClientID, jwksURI: rsaKeyPolicyJWKSURI,
+						issuer: expected, clientID: rsaKeyPolicyClientID, jwksURI: rsaKeyPolicyJWKSURI, issuerID: rsaKeyPolicyIssuerID,
 						signingAlgs: []string{"RS256"},
 					})
 					if expected == advertised {
@@ -52,7 +51,7 @@ func TestSignedTokensRequireExactIssuer(t *testing.T) {
 					}
 				} else {
 					members, err := enricher.decodeIntrospection(t.Context(), enrichmentTarget{
-						issuerID: uuid.New(), issuerURL: expected, jwksURI: rsaKeyPolicyJWKSURI, externalClientID: rsaKeyPolicyClientID,
+						issuerID: rsaKeyPolicyIssuerID, issuerURL: expected, jwksURI: rsaKeyPolicyJWKSURI, externalClientID: rsaKeyPolicyClientID,
 					}, interfaceAnswer{mediaType: introspectionJWTMediaType, body: []byte(raw)})
 					if expected == advertised {
 						require.NoError(t, err)

@@ -1644,7 +1644,7 @@ GROUP BY 1
 ORDER BY 1;
 
 -- The AI client catalog is global reference data, not tenant-owned, so these
--- reads have no organization or project scope. Read-only.
+-- queries have no organization or project scope.
 
 -- name: AdminListAIProducts :many
 SELECT
@@ -1666,7 +1666,13 @@ WHERE (@include_deleted::boolean OR p.deleted IS FALSE)
     OR strpos(lower(p.id), lower(sqlc.narg('query')::text)) > 0
     OR strpos(lower(p.display_name), lower(sqlc.narg('query')::text)) > 0
   )
-ORDER BY p.deleted, lower(p.display_name), p.id COLLATE "C"
+-- Live products lead; within each group an exact ID match leads, so the
+-- limit never hides a live one.
+ORDER BY
+  p.deleted,
+  (sqlc.narg('query')::text IS NOT NULL AND p.id = lower(sqlc.narg('query')::text)) DESC,
+  lower(p.display_name),
+  p.id COLLATE "C"
 LIMIT @row_limit;
 
 -- NULL array elements are dropped and nested arrays flattened so one bad row
@@ -1727,6 +1733,161 @@ SELECT
 FROM ai_product_cimd_documents
 WHERE ai_product_id = @ai_product_id
 ORDER BY deleted, url COLLATE "C", id;
+
+-- Catalog writes are staff edits to global reference data. Every write takes
+-- this lock first, so the whole-catalog check a write runs before commit sees
+-- no other write in flight.
+-- name: AdminLockAICatalog :exec
+SELECT pg_advisory_xact_lock(hashtextextended('ai_products:staff-write', 0));
+
+-- name: AdminGetAIProductState :one
+SELECT id, vendor_key, deleted, updated_at FROM ai_products WHERE id = @id;
+
+-- name: AdminCountOtherLiveAIProductsWithVendorKey :one
+SELECT count(*)::bigint FROM ai_products
+WHERE vendor_key = @vendor_key AND id <> @id AND deleted IS FALSE;
+
+-- Staff catalog checks read organizations' scan targets across every
+-- organization and return counts only. A product joining a vendor key an
+-- organization's own target names would widen that target's matcher.
+-- No index serves either filter; the table is small and the writes are rare.
+-- name: AdminCountOrganizationsNamingVendorKey :one
+SELECT count(DISTINCT organization_id)::bigint FROM ai_scan_targets
+WHERE @vendor_key::text = ANY(cimd_vendor_keys);
+
+-- Organizations' own targets already claiming a client id or vendor key a
+-- write would newly give a catalog default.
+-- name: AdminCountOrganizationsClaiming :one
+SELECT count(DISTINCT organization_id)::bigint FROM ai_scan_targets
+WHERE btrim(COALESCE(display_name, '')) <> ''
+  AND (oauth_client_ids && @client_ids::text[] OR cimd_vendor_keys && @vendor_keys::text[]);
+
+-- Organizations whose own targets fit beside the catalog defaults before a
+-- write but would exceed the device list cap after it.
+-- name: AdminCountOrganizationsOverTargetCap :one
+SELECT count(*)::bigint FROM (
+  SELECT organization_id FROM ai_scan_targets
+  WHERE btrim(COALESCE(display_name, '')) <> '' AND NOT (id = ANY(@default_ids::text[]))
+  GROUP BY organization_id
+  HAVING count(*) + @default_count::bigint > @max_targets::bigint
+    AND count(*) + @before_count::bigint <= @max_targets::bigint
+) over_cap;
+
+-- Organizations with their own target under any of the ids.
+-- name: AdminCountOrganizationTargetsWithIDs :one
+SELECT count(DISTINCT organization_id)::bigint FROM ai_scan_targets
+WHERE id = ANY(@ids::text[]) AND btrim(COALESCE(display_name, '')) <> '';
+
+
+-- name: AdminCreateAIProduct :execrows
+INSERT INTO ai_products (
+  id, vendor_key, display_name, category, bundle_ids, binaries, config_dirs,
+  process_names, version_plist_key, client_info_names, created_by, updated_by
+) VALUES (
+  @id, @vendor_key, @display_name, sqlc.narg('category'), @bundle_ids::text[],
+  @binaries::text[], @config_dirs::text[], @process_names::text[],
+  sqlc.narg('version_plist_key'), @client_info_names::text[], @actor::text, @actor::text
+)
+ON CONFLICT (id) DO NOTHING;
+
+-- Applies only to a live product still at the revision the edit was made from.
+-- name: AdminUpdateAIProduct :execrows
+UPDATE ai_products
+SET display_name = @display_name,
+  category = sqlc.narg('category'),
+  bundle_ids = @bundle_ids::text[],
+  binaries = @binaries::text[],
+  config_dirs = @config_dirs::text[],
+  process_names = @process_names::text[],
+  version_plist_key = sqlc.narg('version_plist_key'),
+  client_info_names = @client_info_names::text[],
+  updated_by = @actor::text,
+  updated_at = clock_timestamp()
+WHERE id = @id AND deleted IS FALSE AND updated_at = @revision::timestamptz;
+
+-- Documents are left as they are, so a restore brings them back with it.
+-- name: AdminSetAIProductDeleted :execrows
+UPDATE ai_products
+SET deleted_at = CASE WHEN @deleted::boolean THEN clock_timestamp() ELSE NULL END,
+  updated_by = @actor::text,
+  updated_at = clock_timestamp()
+WHERE id = @id AND deleted <> @deleted::boolean;
+
+-- name: AdminGetAIProductDocumentState :one
+SELECT d.ai_product_id, d.url, d.is_pattern, d.enabled, d.deleted, p.deleted AS product_deleted
+FROM ai_product_cimd_documents d
+JOIN ai_products p ON p.id = d.ai_product_id
+WHERE d.id = @id;
+
+-- A live URL belongs to one document; this names its owner for the conflict.
+-- name: AdminFindLiveAIProductDocumentByURL :one
+SELECT d.id, d.ai_product_id, d.is_pattern, p.display_name AS product_display_name, p.deleted AS product_deleted
+FROM ai_product_cimd_documents d
+JOIN ai_products p ON p.id = d.ai_product_id
+WHERE d.url = @url AND d.deleted IS FALSE;
+
+-- verified records that the live document passed a check just now.
+-- name: AdminCreateAIProductDocument :one
+INSERT INTO ai_product_cimd_documents (
+  ai_product_id, url, display_name, enabled, is_pattern, verified_at, created_by, updated_by
+)
+SELECT p.id, @url, @display_name, @enabled, @is_pattern,
+  CASE WHEN @verified::boolean THEN clock_timestamp() END,
+  @actor::text, @actor::text
+FROM ai_products p
+WHERE p.id = @ai_product_id AND p.deleted IS FALSE
+RETURNING id;
+
+-- name: AdminSetAIProductDocumentEnabled :execrows
+UPDATE ai_product_cimd_documents d
+SET enabled = @enabled, updated_by = @actor::text, updated_at = clock_timestamp()
+FROM ai_products p
+WHERE d.id = @id AND p.id = d.ai_product_id
+  AND d.deleted IS FALSE AND p.deleted IS FALSE AND d.enabled <> @enabled;
+
+-- name: AdminDeleteAIProductDocument :execrows
+UPDATE ai_product_cimd_documents d
+SET deleted_at = clock_timestamp(), updated_by = @actor::text, updated_at = clock_timestamp()
+FROM ai_products p
+WHERE d.id = @id AND p.id = d.ai_product_id
+  AND d.deleted IS FALSE AND p.deleted IS FALSE;
+
+-- A check is not an edit, so the document's change stamp stays. A NULL
+-- verification_error records a pass.
+-- name: AdminSetAIProductDocumentVerification :execrows
+UPDATE ai_product_cimd_documents d
+SET verified_at = clock_timestamp(), verification_error = sqlc.narg('verification_error')::text
+FROM ai_products p
+WHERE d.id = @id AND p.id = d.ai_product_id
+  AND d.deleted IS FALSE AND p.deleted IS FALSE;
+
+-- Approved candidates whose document, or its product, is deleted. Locks them
+-- so a removal and a concurrent decision serialize.
+-- name: AdminListApprovedCIMDClientCandidatesOnRemovedDocuments :many
+SELECT c.id, c.url
+FROM cimd_client_candidates AS c
+JOIN ai_product_cimd_documents AS d ON d.id = c.document_id
+JOIN ai_products AS p ON p.id = d.ai_product_id
+WHERE c.status = 'approved'
+  AND (d.deleted OR p.deleted)
+ORDER BY c.id
+FOR UPDATE OF c;
+
+-- Returns approved candidates to review, clearing the approval. reviewed_at
+-- takes the reopen time, so an approval that started before this can tell
+-- the review moved on; recording sightings never writes it.
+-- name: AdminReopenCIMDClientCandidates :many
+UPDATE cimd_client_candidates
+SET
+  status = 'pending',
+  reason = NULL,
+  reviewed_by = NULL,
+  reviewed_at = clock_timestamp(),
+  document_id = NULL,
+  updated_at = clock_timestamp()
+WHERE id = ANY(@ids::uuid[])
+  AND status = 'approved'
+RETURNING id;
 
 -- CIMD client candidates are global staff review data. Sightings carry an
 -- issuer's organization; a NULL organization is a platform-wide issuer.
@@ -1829,32 +1990,40 @@ SELECT
   c.reviewed_by,
   c.reviewed_at,
   c.document_id,
+  d.ai_product_id AS product_id,
+  p.display_name AS product_name,
+  -- Whether the approval's document and its product are both still live.
+  COALESCE(d.deleted IS FALSE AND p.deleted IS FALSE, false)::boolean AS document_live,
   c.first_seen_at,
-  c.last_seen_at,
-  reach.issuer_count,
-  reach.organization_count,
-  reach.platform_wide
+  c.last_seen_at
 FROM cimd_client_candidates AS c
-CROSS JOIN LATERAL (
-  -- Live issuers only: a soft-deleted issuer, or one whose project is
-  -- soft-deleted, no longer reaches anyone.
-  SELECT
-    count(*)::bigint AS issuer_count,
-    count(DISTINCT s.organization_id)::bigint AS organization_count,
-    COALESCE(bool_or(s.organization_id IS NULL), false)::boolean AS platform_wide
-  FROM cimd_client_candidate_sightings AS s
-  JOIN user_session_issuers AS iss ON iss.id = s.user_session_issuer_id
-  LEFT JOIN projects AS project ON project.id = iss.project_id
-  WHERE s.candidate_id = c.id
-    AND iss.deleted IS FALSE
-    AND (iss.project_id IS NULL OR project.deleted IS FALSE)
-) AS reach
+LEFT JOIN ai_product_cimd_documents AS d ON d.id = c.document_id
+LEFT JOIN ai_products AS p ON p.id = d.ai_product_id
 WHERE c.id = @id;
 
 -- Most recent first, soft-deleted issuers included. Filtered by
 -- cimd_client_candidate_sightings_candidate_issuer_key; the sort is in memory.
+-- Each row carries the candidate's reach, so the two come from one statement
+-- and agree; no rows means no sightings and so no reach.
 -- name: AdminListCIMDClientCandidateSightings :many
+WITH reach AS (
+  -- Live issuers only: a soft-deleted issuer, or one whose project is
+  -- soft-deleted, no longer reaches anyone.
+  SELECT
+    count(*)::bigint AS issuer_count,
+    count(DISTINCT rs.organization_id)::bigint AS organization_count,
+    COALESCE(bool_or(rs.organization_id IS NULL), false)::boolean AS platform_wide
+  FROM cimd_client_candidate_sightings AS rs
+  JOIN user_session_issuers AS riss ON riss.id = rs.user_session_issuer_id
+  LEFT JOIN projects AS rproject ON rproject.id = riss.project_id
+  WHERE rs.candidate_id = @candidate_id
+    AND riss.deleted IS FALSE
+    AND (riss.project_id IS NULL OR rproject.deleted IS FALSE)
+)
 SELECT
+  reach.issuer_count,
+  reach.organization_count,
+  reach.platform_wide,
   s.user_session_issuer_id,
   iss.slug AS issuer_slug,
   -- Same liveness rule as reach: a deleted project takes its issuers with it.
@@ -1867,6 +2036,7 @@ FROM cimd_client_candidate_sightings AS s
 JOIN user_session_issuers AS iss ON iss.id = s.user_session_issuer_id
 LEFT JOIN projects AS project ON project.id = iss.project_id
 LEFT JOIN organization_metadata AS om ON om.id = s.organization_id
+CROSS JOIN reach
 WHERE s.candidate_id = @candidate_id
 ORDER BY s.last_seen_at DESC, s.user_session_issuer_id
 LIMIT @row_limit;
@@ -1884,6 +2054,36 @@ SET
 WHERE id = @id
   AND status = 'pending'
 RETURNING id, url;
+
+-- Locks one candidate for an approval, with the product its document belongs
+-- to, so a concurrent decision waits for the approval to commit or roll back.
+-- name: AdminLockCIMDClientCandidateForApproval :one
+SELECT
+  c.status,
+  c.url,
+  c.reviewed_by,
+  d.ai_product_id AS product_id,
+  COALESCE(d.deleted IS FALSE AND p.deleted IS FALSE, false)::boolean AS document_live,
+  c.reviewed_at,
+  c.document_id
+FROM cimd_client_candidates AS c
+LEFT JOIN ai_product_cimd_documents AS d ON d.id = c.document_id
+LEFT JOIN ai_products AS p ON p.id = d.ai_product_id
+WHERE c.id = @id
+FOR UPDATE OF c;
+
+-- Approves only a pending candidate, as AdminDecideCIMDClientCandidate decides.
+-- name: AdminApproveCIMDClientCandidate :execrows
+UPDATE cimd_client_candidates
+SET
+  status = 'approved',
+  reason = NULL,
+  reviewed_by = @reviewed_by::text,
+  reviewed_at = clock_timestamp(),
+  document_id = @document_id::uuid,
+  updated_at = clock_timestamp()
+WHERE id = @id
+  AND status = 'pending';
 
 -- name: AdminTryLockSecretBackfill :one
 -- Takes the transaction-level lock that keeps two runs of one secret backfill

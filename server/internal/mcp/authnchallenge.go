@@ -537,7 +537,8 @@ const userSessionLastUsedCutoff = 5 * time.Minute
 // where a bookkeeping write must never turn a good credential into a failed
 // call, so a failure is logged and swallowed.
 func (s *Service) touchUserSessionLastUsed(ctx context.Context, endpoint *ResolvedMcpEndpoint, jti string) {
-	if jti == "" {
+	// A consent page's id names no stored session, so there is nothing to stamp.
+	if jti == "" || strings.HasPrefix(jti, consentSessionIDPrefix) {
 		return
 	}
 
@@ -851,6 +852,10 @@ func (s *Service) sessionAuthContext(ctx context.Context, organizationID string,
 	}
 	return authCtx, nil
 }
+
+// consentSessionIDPrefix starts the session id consent-time checks pass to
+// contextForSessionSubject; no stored session has one.
+const consentSessionIDPrefix = "consent:"
 
 // contextForSessionSubject stamps the request context for a resolved session
 // subject: the OAuth client id when known, and — for non-anonymous subjects —

@@ -2998,6 +2998,435 @@ func BuildGetAIProductPayload(adminGetAIProductID string, adminGetAIProductAdmin
 	return v, nil
 }
 
+// BuildCreateAIProductPayload builds the payload for the admin createAIProduct
+// endpoint from CLI flags.
+func BuildCreateAIProductPayload(adminCreateAIProductBody string, adminCreateAIProductAdminSessionToken string) (*admin.CreateAIProductPayload, error) {
+	var err error
+	var body CreateAIProductRequestBody
+	{
+		err = json.Unmarshal([]byte(adminCreateAIProductBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"binaries\": [\n         \"abc123\",\n         \"abc123\",\n         \"abc123\"\n      ],\n      \"bundle_ids\": [\n         \"abc123\",\n         \"abc123\",\n         \"abc123\"\n      ],\n      \"category\": \"abc123\",\n      \"client_info_names\": [\n         \"abc123\",\n         \"abc123\",\n         \"abc123\"\n      ],\n      \"config_dirs\": [\n         \"abc123\",\n         \"abc123\",\n         \"abc123\"\n      ],\n      \"display_name\": \"aa\",\n      \"id\": \"aaa\",\n      \"process_names\": [\n         \"abc123\",\n         \"abc123\",\n         \"abc123\"\n      ],\n      \"vendor_key\": \"aaa\",\n      \"version_plist_key\": \"aaa\"\n   }'")
+		}
+		if body.BundleIds == nil {
+			err = goa.MergeErrors(err, goa.MissingFieldError("bundle_ids", "body"))
+		}
+		if body.Binaries == nil {
+			err = goa.MergeErrors(err, goa.MissingFieldError("binaries", "body"))
+		}
+		if body.ConfigDirs == nil {
+			err = goa.MergeErrors(err, goa.MissingFieldError("config_dirs", "body"))
+		}
+		if body.ProcessNames == nil {
+			err = goa.MergeErrors(err, goa.MissingFieldError("process_names", "body"))
+		}
+		if body.ClientInfoNames == nil {
+			err = goa.MergeErrors(err, goa.MissingFieldError("client_info_names", "body"))
+		}
+		if utf8.RuneCountInString(body.ID) > 64 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.id", body.ID, utf8.RuneCountInString(body.ID), 64, false))
+		}
+		if utf8.RuneCountInString(body.VendorKey) > 64 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.vendor_key", body.VendorKey, utf8.RuneCountInString(body.VendorKey), 64, false))
+		}
+		if utf8.RuneCountInString(body.DisplayName) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.display_name", body.DisplayName, utf8.RuneCountInString(body.DisplayName), 1, true))
+		}
+		if utf8.RuneCountInString(body.DisplayName) > 128 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.display_name", body.DisplayName, utf8.RuneCountInString(body.DisplayName), 128, false))
+		}
+		if len(body.BundleIds) > 16 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.bundle_ids", body.BundleIds, len(body.BundleIds), 16, false))
+		}
+		if len(body.Binaries) > 16 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.binaries", body.Binaries, len(body.Binaries), 16, false))
+		}
+		if len(body.ConfigDirs) > 16 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.config_dirs", body.ConfigDirs, len(body.ConfigDirs), 16, false))
+		}
+		if len(body.ProcessNames) > 16 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.process_names", body.ProcessNames, len(body.ProcessNames), 16, false))
+		}
+		if body.VersionPlistKey != nil {
+			if utf8.RuneCountInString(*body.VersionPlistKey) > 64 {
+				err = goa.MergeErrors(err, goa.InvalidLengthError("body.version_plist_key", *body.VersionPlistKey, utf8.RuneCountInString(*body.VersionPlistKey), 64, false))
+			}
+		}
+		if len(body.ClientInfoNames) > 16 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.client_info_names", body.ClientInfoNames, len(body.ClientInfoNames), 16, false))
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminCreateAIProductAdminSessionToken != "" {
+			adminSessionToken = &adminCreateAIProductAdminSessionToken
+		}
+	}
+	v := &admin.CreateAIProductPayload{
+		ID:              body.ID,
+		VendorKey:       body.VendorKey,
+		DisplayName:     body.DisplayName,
+		Category:        body.Category,
+		VersionPlistKey: body.VersionPlistKey,
+	}
+	if body.BundleIds != nil {
+		v.BundleIds = make([]string, len(body.BundleIds))
+		for i, val := range body.BundleIds {
+			v.BundleIds[i] = val
+		}
+	} else {
+		v.BundleIds = []string{}
+	}
+	if body.Binaries != nil {
+		v.Binaries = make([]string, len(body.Binaries))
+		for i, val := range body.Binaries {
+			v.Binaries[i] = val
+		}
+	} else {
+		v.Binaries = []string{}
+	}
+	if body.ConfigDirs != nil {
+		v.ConfigDirs = make([]string, len(body.ConfigDirs))
+		for i, val := range body.ConfigDirs {
+			v.ConfigDirs[i] = val
+		}
+	} else {
+		v.ConfigDirs = []string{}
+	}
+	if body.ProcessNames != nil {
+		v.ProcessNames = make([]string, len(body.ProcessNames))
+		for i, val := range body.ProcessNames {
+			v.ProcessNames[i] = val
+		}
+	} else {
+		v.ProcessNames = []string{}
+	}
+	if body.ClientInfoNames != nil {
+		v.ClientInfoNames = make([]string, len(body.ClientInfoNames))
+		for i, val := range body.ClientInfoNames {
+			v.ClientInfoNames[i] = val
+		}
+	} else {
+		v.ClientInfoNames = []string{}
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildUpdateAIProductPayload builds the payload for the admin updateAIProduct
+// endpoint from CLI flags.
+func BuildUpdateAIProductPayload(adminUpdateAIProductBody string, adminUpdateAIProductAdminSessionToken string) (*admin.UpdateAIProductPayload, error) {
+	var err error
+	var body UpdateAIProductRequestBody
+	{
+		err = json.Unmarshal([]byte(adminUpdateAIProductBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"binaries\": [\n         \"abc123\",\n         \"abc123\",\n         \"abc123\"\n      ],\n      \"bundle_ids\": [\n         \"abc123\",\n         \"abc123\",\n         \"abc123\"\n      ],\n      \"category\": \"abc123\",\n      \"client_info_names\": [\n         \"abc123\",\n         \"abc123\",\n         \"abc123\"\n      ],\n      \"config_dirs\": [\n         \"abc123\",\n         \"abc123\",\n         \"abc123\"\n      ],\n      \"display_name\": \"aa\",\n      \"id\": \"aa\",\n      \"process_names\": [\n         \"abc123\",\n         \"abc123\",\n         \"abc123\"\n      ],\n      \"revision\": \"abc123\",\n      \"version_plist_key\": \"aaa\"\n   }'")
+		}
+		if body.BundleIds == nil {
+			err = goa.MergeErrors(err, goa.MissingFieldError("bundle_ids", "body"))
+		}
+		if body.Binaries == nil {
+			err = goa.MergeErrors(err, goa.MissingFieldError("binaries", "body"))
+		}
+		if body.ConfigDirs == nil {
+			err = goa.MergeErrors(err, goa.MissingFieldError("config_dirs", "body"))
+		}
+		if body.ProcessNames == nil {
+			err = goa.MergeErrors(err, goa.MissingFieldError("process_names", "body"))
+		}
+		if body.ClientInfoNames == nil {
+			err = goa.MergeErrors(err, goa.MissingFieldError("client_info_names", "body"))
+		}
+		if utf8.RuneCountInString(body.ID) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.id", body.ID, utf8.RuneCountInString(body.ID), 1, true))
+		}
+		if utf8.RuneCountInString(body.DisplayName) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.display_name", body.DisplayName, utf8.RuneCountInString(body.DisplayName), 1, true))
+		}
+		if utf8.RuneCountInString(body.DisplayName) > 128 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.display_name", body.DisplayName, utf8.RuneCountInString(body.DisplayName), 128, false))
+		}
+		if len(body.BundleIds) > 16 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.bundle_ids", body.BundleIds, len(body.BundleIds), 16, false))
+		}
+		if len(body.Binaries) > 16 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.binaries", body.Binaries, len(body.Binaries), 16, false))
+		}
+		if len(body.ConfigDirs) > 16 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.config_dirs", body.ConfigDirs, len(body.ConfigDirs), 16, false))
+		}
+		if len(body.ProcessNames) > 16 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.process_names", body.ProcessNames, len(body.ProcessNames), 16, false))
+		}
+		if body.VersionPlistKey != nil {
+			if utf8.RuneCountInString(*body.VersionPlistKey) > 64 {
+				err = goa.MergeErrors(err, goa.InvalidLengthError("body.version_plist_key", *body.VersionPlistKey, utf8.RuneCountInString(*body.VersionPlistKey), 64, false))
+			}
+		}
+		if len(body.ClientInfoNames) > 16 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.client_info_names", body.ClientInfoNames, len(body.ClientInfoNames), 16, false))
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminUpdateAIProductAdminSessionToken != "" {
+			adminSessionToken = &adminUpdateAIProductAdminSessionToken
+		}
+	}
+	v := &admin.UpdateAIProductPayload{
+		ID:              body.ID,
+		Revision:        body.Revision,
+		DisplayName:     body.DisplayName,
+		Category:        body.Category,
+		VersionPlistKey: body.VersionPlistKey,
+	}
+	if body.BundleIds != nil {
+		v.BundleIds = make([]string, len(body.BundleIds))
+		for i, val := range body.BundleIds {
+			v.BundleIds[i] = val
+		}
+	} else {
+		v.BundleIds = []string{}
+	}
+	if body.Binaries != nil {
+		v.Binaries = make([]string, len(body.Binaries))
+		for i, val := range body.Binaries {
+			v.Binaries[i] = val
+		}
+	} else {
+		v.Binaries = []string{}
+	}
+	if body.ConfigDirs != nil {
+		v.ConfigDirs = make([]string, len(body.ConfigDirs))
+		for i, val := range body.ConfigDirs {
+			v.ConfigDirs[i] = val
+		}
+	} else {
+		v.ConfigDirs = []string{}
+	}
+	if body.ProcessNames != nil {
+		v.ProcessNames = make([]string, len(body.ProcessNames))
+		for i, val := range body.ProcessNames {
+			v.ProcessNames[i] = val
+		}
+	} else {
+		v.ProcessNames = []string{}
+	}
+	if body.ClientInfoNames != nil {
+		v.ClientInfoNames = make([]string, len(body.ClientInfoNames))
+		for i, val := range body.ClientInfoNames {
+			v.ClientInfoNames[i] = val
+		}
+	} else {
+		v.ClientInfoNames = []string{}
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildDeleteAIProductPayload builds the payload for the admin deleteAIProduct
+// endpoint from CLI flags.
+func BuildDeleteAIProductPayload(adminDeleteAIProductBody string, adminDeleteAIProductAdminSessionToken string) (*admin.DeleteAIProductPayload, error) {
+	var err error
+	var body DeleteAIProductRequestBody
+	{
+		err = json.Unmarshal([]byte(adminDeleteAIProductBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"id\": \"aa\"\n   }'")
+		}
+		if utf8.RuneCountInString(body.ID) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.id", body.ID, utf8.RuneCountInString(body.ID), 1, true))
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminDeleteAIProductAdminSessionToken != "" {
+			adminSessionToken = &adminDeleteAIProductAdminSessionToken
+		}
+	}
+	v := &admin.DeleteAIProductPayload{
+		ID: body.ID,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildRestoreAIProductPayload builds the payload for the admin
+// restoreAIProduct endpoint from CLI flags.
+func BuildRestoreAIProductPayload(adminRestoreAIProductBody string, adminRestoreAIProductAdminSessionToken string) (*admin.RestoreAIProductPayload, error) {
+	var err error
+	var body RestoreAIProductRequestBody
+	{
+		err = json.Unmarshal([]byte(adminRestoreAIProductBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"id\": \"aa\"\n   }'")
+		}
+		if utf8.RuneCountInString(body.ID) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.id", body.ID, utf8.RuneCountInString(body.ID), 1, true))
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminRestoreAIProductAdminSessionToken != "" {
+			adminSessionToken = &adminRestoreAIProductAdminSessionToken
+		}
+	}
+	v := &admin.RestoreAIProductPayload{
+		ID: body.ID,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildCreateAIProductDocumentPayload builds the payload for the admin
+// createAIProductDocument endpoint from CLI flags.
+func BuildCreateAIProductDocumentPayload(adminCreateAIProductDocumentBody string, adminCreateAIProductDocumentAdminSessionToken string) (*admin.CreateAIProductDocumentPayload, error) {
+	var err error
+	var body CreateAIProductDocumentRequestBody
+	{
+		err = json.Unmarshal([]byte(adminCreateAIProductDocumentBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"display_name\": \"aa\",\n      \"enabled\": false,\n      \"is_pattern\": false,\n      \"product_id\": \"aa\",\n      \"url\": \"aaa\"\n   }'")
+		}
+		if utf8.RuneCountInString(body.ProductID) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.product_id", body.ProductID, utf8.RuneCountInString(body.ProductID), 1, true))
+		}
+		if utf8.RuneCountInString(body.URL) > 512 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.url", body.URL, utf8.RuneCountInString(body.URL), 512, false))
+		}
+		if utf8.RuneCountInString(body.DisplayName) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.display_name", body.DisplayName, utf8.RuneCountInString(body.DisplayName), 1, true))
+		}
+		if utf8.RuneCountInString(body.DisplayName) > 128 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.display_name", body.DisplayName, utf8.RuneCountInString(body.DisplayName), 128, false))
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminCreateAIProductDocumentAdminSessionToken != "" {
+			adminSessionToken = &adminCreateAIProductDocumentAdminSessionToken
+		}
+	}
+	v := &admin.CreateAIProductDocumentPayload{
+		ProductID:   body.ProductID,
+		URL:         body.URL,
+		IsPattern:   body.IsPattern,
+		DisplayName: body.DisplayName,
+		Enabled:     body.Enabled,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildSetAIProductDocumentEnabledPayload builds the payload for the admin
+// setAIProductDocumentEnabled endpoint from CLI flags.
+func BuildSetAIProductDocumentEnabledPayload(adminSetAIProductDocumentEnabledBody string, adminSetAIProductDocumentEnabledAdminSessionToken string) (*admin.SetAIProductDocumentEnabledPayload, error) {
+	var err error
+	var body SetAIProductDocumentEnabledRequestBody
+	{
+		err = json.Unmarshal([]byte(adminSetAIProductDocumentEnabledBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"enabled\": false,\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\"\n   }'")
+		}
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", body.ID, goa.FormatUUID))
+		if err != nil {
+			return nil, err
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminSetAIProductDocumentEnabledAdminSessionToken != "" {
+			adminSessionToken = &adminSetAIProductDocumentEnabledAdminSessionToken
+		}
+	}
+	v := &admin.SetAIProductDocumentEnabledPayload{
+		ID:      body.ID,
+		Enabled: body.Enabled,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildDeleteAIProductDocumentPayload builds the payload for the admin
+// deleteAIProductDocument endpoint from CLI flags.
+func BuildDeleteAIProductDocumentPayload(adminDeleteAIProductDocumentBody string, adminDeleteAIProductDocumentAdminSessionToken string) (*admin.DeleteAIProductDocumentPayload, error) {
+	var err error
+	var body DeleteAIProductDocumentRequestBody
+	{
+		err = json.Unmarshal([]byte(adminDeleteAIProductDocumentBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\"\n   }'")
+		}
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", body.ID, goa.FormatUUID))
+		if err != nil {
+			return nil, err
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminDeleteAIProductDocumentAdminSessionToken != "" {
+			adminSessionToken = &adminDeleteAIProductDocumentAdminSessionToken
+		}
+	}
+	v := &admin.DeleteAIProductDocumentPayload{
+		ID: body.ID,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildReverifyAIProductDocumentPayload builds the payload for the admin
+// reverifyAIProductDocument endpoint from CLI flags.
+func BuildReverifyAIProductDocumentPayload(adminReverifyAIProductDocumentBody string, adminReverifyAIProductDocumentAdminSessionToken string) (*admin.ReverifyAIProductDocumentPayload, error) {
+	var err error
+	var body ReverifyAIProductDocumentRequestBody
+	{
+		err = json.Unmarshal([]byte(adminReverifyAIProductDocumentBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\"\n   }'")
+		}
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", body.ID, goa.FormatUUID))
+		if err != nil {
+			return nil, err
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminReverifyAIProductDocumentAdminSessionToken != "" {
+			adminSessionToken = &adminReverifyAIProductDocumentAdminSessionToken
+		}
+	}
+	v := &admin.ReverifyAIProductDocumentPayload{
+		ID: body.ID,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
 // BuildListCIMDClientCandidatesPayload builds the payload for the admin
 // listCIMDClientCandidates endpoint from CLI flags.
 func BuildListCIMDClientCandidatesPayload(adminListCIMDClientCandidatesStatus string, adminListCIMDClientCandidatesQuery string, adminListCIMDClientCandidatesAdminSessionToken string) (*admin.ListCIMDClientCandidatesPayload, error) {
@@ -3101,6 +3530,50 @@ func BuildDecideCIMDClientCandidatePayload(adminDecideCIMDClientCandidateBody st
 		ID:       body.ID,
 		Decision: admin.AdminCIMDClientCandidateDecision(body.Decision),
 		Reason:   body.Reason,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildApproveCIMDClientCandidatePayload builds the payload for the admin
+// approveCIMDClientCandidate endpoint from CLI flags.
+func BuildApproveCIMDClientCandidatePayload(adminApproveCIMDClientCandidateBody string, adminApproveCIMDClientCandidateAdminSessionToken string) (*admin.ApproveCIMDClientCandidatePayload, error) {
+	var err error
+	var body ApproveCIMDClientCandidateRequestBody
+	{
+		err = json.Unmarshal([]byte(adminApproveCIMDClientCandidateBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"new_product\": {\n         \"display_name\": \"aa\",\n         \"id\": \"aaa\",\n         \"vendor_key\": \"aaa\"\n      },\n      \"product_id\": \"aa\",\n      \"revision\": \"abc123\"\n   }'")
+		}
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", body.ID, goa.FormatUUID))
+		if body.ProductID != nil {
+			if utf8.RuneCountInString(*body.ProductID) < 1 {
+				err = goa.MergeErrors(err, goa.InvalidLengthError("body.product_id", *body.ProductID, utf8.RuneCountInString(*body.ProductID), 1, true))
+			}
+		}
+		if body.NewProduct != nil {
+			if err2 := ValidateAdminNewAIProductForApprovalRequestBody(body.NewProduct); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminApproveCIMDClientCandidateAdminSessionToken != "" {
+			adminSessionToken = &adminApproveCIMDClientCandidateAdminSessionToken
+		}
+	}
+	v := &admin.ApproveCIMDClientCandidatePayload{
+		ID:        body.ID,
+		ProductID: body.ProductID,
+		Revision:  body.Revision,
+	}
+	if body.NewProduct != nil {
+		v.NewProduct = marshalAdminNewAIProductForApprovalRequestBodyToAdminAdminNewAIProductForApproval(body.NewProduct)
 	}
 	v.AdminSessionToken = adminSessionToken
 

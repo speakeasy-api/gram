@@ -89,8 +89,10 @@ func (f Fallback) Surface(span *otelv1.InboundSpan) (string, string, error) {
 	return firstFallback(f, span, func(d SpanDialect, r *otelv1.InboundSpan) (string, string, error) { return d.Surface(r) })
 }
 
-func (f Fallback) Identity(span *otelv1.InboundSpan) (string, aivendors.Identity, error) {
-	return firstFallback(f, span, func(d SpanDialect, r *otelv1.InboundSpan) (string, aivendors.Identity, error) { return d.Identity(r) })
+func (f Fallback) Identity(catalog *aivendors.Snapshot, span *otelv1.InboundSpan) (string, aivendors.Identity, error) {
+	return firstFallback(f, span, func(d SpanDialect, r *otelv1.InboundSpan) (string, aivendors.Identity, error) {
+		return d.Identity(catalog, r)
+	})
 }
 
 func (f Fallback) EventName(span *otelv1.InboundSpan) (string, string, error) {

@@ -24,6 +24,7 @@ func TestFederatedRefreshVerification(t *testing.T) {
 	key, keys, _ := newRSAKeyPolicyFixture(t, 2048)
 	p := federatedFixture(t)
 	p.metadata.JwksURI = rsaKeyPolicyJWKSURI
+	p.issuer.ID = rsaKeyPolicyIssuerID
 	m := &ChallengeManager{idTokens: NewIDTokenVerifier(keys)}
 	for _, tc := range []struct {
 		name, claim, value string

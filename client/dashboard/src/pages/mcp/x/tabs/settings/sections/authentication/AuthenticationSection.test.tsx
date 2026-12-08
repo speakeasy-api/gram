@@ -27,6 +27,15 @@ const {
   useEffectiveUserSessionIssuers: vi.fn(),
 }));
 
+const sessionLengthAccess = vi.hoisted(() => ({
+  canChange: true,
+  resolved: true,
+}));
+vi.mock("@/components/sessions/useSessionLengthAccess", () => ({
+  SESSION_LENGTH_ADMIN_ONLY: "Only org admins can change session length.",
+  useSessionLengthAccess: () => sessionLengthAccess,
+}));
+
 vi.mock("@/pages/mcp/gateway/GatewayMemberSignInField", () => ({
   GatewayAuthorizationServersField: () => null,
 }));

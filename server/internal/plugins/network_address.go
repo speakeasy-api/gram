@@ -50,6 +50,11 @@ type UnresolvedPluginServer struct {
 	Issue AddressIssue
 }
 
+// ErrUnresolvedPluginServerAddress matches, via errors.Is, a publish that
+// failed because a plugin server has no usable address under its own network
+// settings. Only the tenant's configuration can fix it, so a retry fails too.
+var ErrUnresolvedPluginServerAddress = errors.New("plugin server has no usable address")
+
 // unresolvedAddressError is an address failure caused by the server's own
 // configuration rather than by an outage.
 type unresolvedAddressError struct {
@@ -59,6 +64,9 @@ type unresolvedAddressError struct {
 
 func (e *unresolvedAddressError) Error() string { return e.err.Error() }
 func (e *unresolvedAddressError) Unwrap() error { return e.err }
+func (e *unresolvedAddressError) Is(target error) bool {
+	return target == ErrUnresolvedPluginServerAddress
+}
 
 func unresolvedAddress(issue AddressIssue, err error) error {
 	return &unresolvedAddressError{issue: issue, err: err}

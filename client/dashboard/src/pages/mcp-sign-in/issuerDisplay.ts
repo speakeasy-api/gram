@@ -56,6 +56,15 @@ const sessionDuration = (hours: string): string => {
   return `${value} ${value === 1 ? "hour" : "hours"}`;
 };
 
+const inactivityTimeout = (seconds: string): string => {
+  if (seconds === "") return "None";
+  const value = Number(seconds);
+  if (!Number.isFinite(value)) return seconds;
+  if (value % 3600 === 0) return sessionDuration(String(value / 3600));
+  const minutes = Math.round(value / 60);
+  return `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+};
+
 const configured = (value: string): string =>
   value === "" ? "None" : "Configured";
 
@@ -69,6 +78,10 @@ const MISMATCH_FIELDS: Record<
   { label: string; value: (raw: string) => string }
 > = {
   session_duration_hours: { label: "Session length", value: sessionDuration },
+  session_inactivity_timeout_seconds: {
+    label: "Inactivity timeout",
+    value: inactivityTimeout,
+  },
   client_id_metadata_admission_mode: {
     label: "Client admission",
     value: (raw) =>
