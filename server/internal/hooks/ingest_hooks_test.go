@@ -24,11 +24,13 @@ import (
 	riskv1 "github.com/speakeasy-api/gram/infra/gen/gram/risk/v1"
 	gen "github.com/speakeasy-api/gram/server/gen/hooks"
 	"github.com/speakeasy-api/gram/server/internal/attr"
+	"github.com/speakeasy-api/gram/server/internal/auth"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	chatRepo "github.com/speakeasy-api/gram/server/internal/chat/repo"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/hooks/repo"
+	keysrepo "github.com/speakeasy-api/gram/server/internal/keys/repo"
 	"github.com/speakeasy-api/gram/server/internal/message"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -249,6 +251,58 @@ func TestIngest_RejectedCredentialsUnauthorized(t *testing.T) {
 	require.Error(t, err)
 	require.Nil(t, result)
 	require.Contains(t, strings.ToLower(err.Error()), "unauthorized")
+}
+
+// A revoked key gets a 401 that says it was revoked, not a bare
+// "unauthorized", so the sender knows to replace it.
+func TestIngest_RevokedKeySaysRevoked(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestHooksService(t)
+	ti.service.productFeatures = alwaysEnabledFeatures{}
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	agentKey := newHooksAgentKey(t, ctx, ti, projectHooksGrant(authCtx.ActiveOrganizationID, *authCtx.ProjectID))
+	hash, err := auth.GetAPIKeyHash(agentKey.key)
+	require.NoError(t, err)
+	row, err := keysrepo.New(ti.conn).GetAPIKeyByKeyHash(ctx, hash)
+	require.NoError(t, err)
+	_, err = keysrepo.New(ti.conn).StaffRevokeAPIKeys(ctx, []uuid.UUID{row.ID})
+	require.NoError(t, err)
+
+	result, err := ti.service.Ingest(t.Context(), installCheckPayload(agentKey.key, *authCtx.ProjectSlug))
+	require.Nil(t, result)
+	var shareable *oops.ShareableError
+	require.ErrorAs(t, err, &shareable)
+	require.Equal(t, oops.CodeUnauthorized, shareable.Code)
+	require.Equal(t, "unauthorized: api key has been revoked; create a new key in the dashboard", shareable.Error())
+}
+
+// The Agent Hooks Protocol endpoint authenticates before ingest, and says why
+// a revoked key stopped working too.
+func TestAHP_RevokedKeySaysRevoked(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestHooksService(t)
+	ti.service.productFeatures = alwaysEnabledFeatures{}
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	agentKey := newHooksAgentKey(t, ctx, ti, projectHooksGrant(authCtx.ActiveOrganizationID, *authCtx.ProjectID))
+	hash, err := auth.GetAPIKeyHash(agentKey.key)
+	require.NoError(t, err)
+	row, err := keysrepo.New(ti.conn).GetAPIKeyByKeyHash(ctx, hash)
+	require.NoError(t, err)
+	_, err = keysrepo.New(ti.conn).StaffRevokeAPIKeys(ctx, []uuid.UUID{row.ID})
+	require.NoError(t, err)
+
+	h, err := ti.service.ahpHandler()
+	require.NoError(t, err)
+	w := ahpRequest(t, h, "hooks/intercept", ahpToolEvent("tool.before"), []string{"deny"}, map[string]string{
+		"Authorization": "Bearer " + agentKey.key,
+		"Gram-Project":  *authCtx.ProjectSlug,
+	})
+	require.Equal(t, http.StatusUnauthorized, w.Code)
+	require.Contains(t, w.Body.String(), "api key has been revoked; create a new key in the dashboard")
 }
 
 func TestIngestAuthenticated_UsesSuppliedIdentity(t *testing.T) {

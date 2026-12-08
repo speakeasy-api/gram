@@ -17,6 +17,7 @@ import (
 	goahttp "goa.design/goa/v3/http"
 
 	gen "github.com/speakeasy-api/gram/server/gen/hooks"
+	"github.com/speakeasy-api/gram/server/internal/auth"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/message"
@@ -318,6 +319,11 @@ func (s *Service) ahpAuthenticate(h http.Handler) http.Handler {
 			status := http.StatusUnauthorized
 			if errors.Is(err, errAgentHooksDenied) {
 				status = http.StatusForbidden
+			}
+			// A revoked or expired key says why, as on canonical ingest.
+			if message, ok := auth.InactiveAPIKeyMessage(err); ok && status == http.StatusUnauthorized {
+				http.Error(w, message, status)
+				return
 			}
 			http.Error(w, http.StatusText(status), status)
 			return

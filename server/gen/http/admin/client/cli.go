@@ -4059,6 +4059,226 @@ func BuildRedeployProjectPayload(adminRedeployProjectBody string, adminRedeployP
 	return v, nil
 }
 
+// BuildSearchAPIKeyRevocationTargetsPayload builds the payload for the admin
+// searchAPIKeyRevocationTargets endpoint from CLI flags.
+func BuildSearchAPIKeyRevocationTargetsPayload(adminSearchAPIKeyRevocationTargetsScope string, adminSearchAPIKeyRevocationTargetsQ string, adminSearchAPIKeyRevocationTargetsLimit string, adminSearchAPIKeyRevocationTargetsAdminSessionToken string) (*admin.SearchAPIKeyRevocationTargetsPayload, error) {
+	var err error
+	var scope string
+	{
+		scope = adminSearchAPIKeyRevocationTargetsScope
+		if !(scope == "project" || scope == "organization") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("scope", scope, []any{"project", "organization"}))
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var q *string
+	{
+		if adminSearchAPIKeyRevocationTargetsQ != "" {
+			q = &adminSearchAPIKeyRevocationTargetsQ
+			if utf8.RuneCountInString(*q) > 200 {
+				err = goa.MergeErrors(err, goa.InvalidLengthError("q", *q, utf8.RuneCountInString(*q), 200, false))
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	var limit int
+	{
+		if adminSearchAPIKeyRevocationTargetsLimit != "" {
+			var v int64
+			v, err = strconv.ParseInt(adminSearchAPIKeyRevocationTargetsLimit, 10, strconv.IntSize)
+			limit = int(v)
+			if err != nil {
+				return nil, fmt.Errorf("invalid value for limit, must be INT")
+			}
+			if limit < 1 {
+				err = goa.MergeErrors(err, goa.InvalidRangeError("limit", limit, 1, true))
+			}
+			if limit > 50 {
+				err = goa.MergeErrors(err, goa.InvalidRangeError("limit", limit, 50, false))
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminSearchAPIKeyRevocationTargetsAdminSessionToken != "" {
+			adminSessionToken = &adminSearchAPIKeyRevocationTargetsAdminSessionToken
+		}
+	}
+	v := &admin.SearchAPIKeyRevocationTargetsPayload{}
+	v.Scope = scope
+	v.Q = q
+	v.Limit = limit
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildPreviewAPIKeyRevocationPayload builds the payload for the admin
+// previewAPIKeyRevocation endpoint from CLI flags.
+func BuildPreviewAPIKeyRevocationPayload(adminPreviewAPIKeyRevocationBody string, adminPreviewAPIKeyRevocationAdminSessionToken string) (*admin.PreviewAPIKeyRevocationPayload, error) {
+	var err error
+	var body PreviewAPIKeyRevocationRequestBody
+	{
+		err = json.Unmarshal([]byte(adminPreviewAPIKeyRevocationBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"scope\": \"project\",\n      \"values\": [\n         \"aa\",\n         \"aa\"\n      ]\n   }'")
+		}
+		if body.Values == nil {
+			err = goa.MergeErrors(err, goa.MissingFieldError("values", "body"))
+		}
+		if !(body.Scope == "key" || body.Scope == "project" || body.Scope == "organization") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.scope", body.Scope, []any{"key", "project", "organization"}))
+		}
+		if len(body.Values) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.values", body.Values, len(body.Values), 1, true))
+		}
+		if len(body.Values) > 100 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.values", body.Values, len(body.Values), 100, false))
+		}
+		for _, e := range body.Values {
+			if utf8.RuneCountInString(e) < 1 {
+				err = goa.MergeErrors(err, goa.InvalidLengthError("body.values[*]", e, utf8.RuneCountInString(e), 1, true))
+			}
+			if utf8.RuneCountInString(e) > 512 {
+				err = goa.MergeErrors(err, goa.InvalidLengthError("body.values[*]", e, utf8.RuneCountInString(e), 512, false))
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminPreviewAPIKeyRevocationAdminSessionToken != "" {
+			adminSessionToken = &adminPreviewAPIKeyRevocationAdminSessionToken
+		}
+	}
+	v := &admin.PreviewAPIKeyRevocationPayload{
+		Scope: body.Scope,
+	}
+	if body.Values != nil {
+		v.Values = make([]string, len(body.Values))
+		for i, val := range body.Values {
+			v.Values[i] = val
+		}
+	} else {
+		v.Values = []string{}
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildRevokeAPIKeysPayload builds the payload for the admin revokeAPIKeys
+// endpoint from CLI flags.
+func BuildRevokeAPIKeysPayload(adminRevokeAPIKeysBody string, adminRevokeAPIKeysAdminSessionToken string) (*admin.RevokeAPIKeysPayload, error) {
+	var err error
+	var body RevokeAPIKeysRequestBody
+	{
+		err = json.Unmarshal([]byte(adminRevokeAPIKeysBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"key_ids\": [\n         \"abc123\",\n         \"abc123\"\n      ],\n      \"scope\": \"project\",\n      \"values\": [\n         \"aa\",\n         \"aa\"\n      ]\n   }'")
+		}
+		if body.KeyIds == nil {
+			err = goa.MergeErrors(err, goa.MissingFieldError("key_ids", "body"))
+		}
+		if body.Values == nil {
+			err = goa.MergeErrors(err, goa.MissingFieldError("values", "body"))
+		}
+		if len(body.KeyIds) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.key_ids", body.KeyIds, len(body.KeyIds), 1, true))
+		}
+		if len(body.KeyIds) > 5000 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.key_ids", body.KeyIds, len(body.KeyIds), 5000, false))
+		}
+		if !(body.Scope == "key" || body.Scope == "project" || body.Scope == "organization") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.scope", body.Scope, []any{"key", "project", "organization"}))
+		}
+		if len(body.Values) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.values", body.Values, len(body.Values), 1, true))
+		}
+		if len(body.Values) > 100 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.values", body.Values, len(body.Values), 100, false))
+		}
+		for _, e := range body.Values {
+			if utf8.RuneCountInString(e) < 1 {
+				err = goa.MergeErrors(err, goa.InvalidLengthError("body.values[*]", e, utf8.RuneCountInString(e), 1, true))
+			}
+			if utf8.RuneCountInString(e) > 512 {
+				err = goa.MergeErrors(err, goa.InvalidLengthError("body.values[*]", e, utf8.RuneCountInString(e), 512, false))
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminRevokeAPIKeysAdminSessionToken != "" {
+			adminSessionToken = &adminRevokeAPIKeysAdminSessionToken
+		}
+	}
+	v := &admin.RevokeAPIKeysPayload{
+		Scope: body.Scope,
+	}
+	if body.KeyIds != nil {
+		v.KeyIds = make([]string, len(body.KeyIds))
+		for i, val := range body.KeyIds {
+			v.KeyIds[i] = val
+		}
+	} else {
+		v.KeyIds = []string{}
+	}
+	if body.Values != nil {
+		v.Values = make([]string, len(body.Values))
+		for i, val := range body.Values {
+			v.Values[i] = val
+		}
+	} else {
+		v.Values = []string{}
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildPreviewIdleAPIKeyRevocationPayload builds the payload for the admin
+// previewIdleAPIKeyRevocation endpoint from CLI flags.
+func BuildPreviewIdleAPIKeyRevocationPayload(adminPreviewIdleAPIKeyRevocationAdminSessionToken string) (*admin.PreviewIdleAPIKeyRevocationPayload, error) {
+	var adminSessionToken *string
+	{
+		if adminPreviewIdleAPIKeyRevocationAdminSessionToken != "" {
+			adminSessionToken = &adminPreviewIdleAPIKeyRevocationAdminSessionToken
+		}
+	}
+	v := &admin.PreviewIdleAPIKeyRevocationPayload{}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildRunIdleAPIKeyRevocationPayload builds the payload for the admin
+// runIdleAPIKeyRevocation endpoint from CLI flags.
+func BuildRunIdleAPIKeyRevocationPayload(adminRunIdleAPIKeyRevocationAdminSessionToken string) (*admin.RunIdleAPIKeyRevocationPayload, error) {
+	var adminSessionToken *string
+	{
+		if adminRunIdleAPIKeyRevocationAdminSessionToken != "" {
+			adminSessionToken = &adminRunIdleAPIKeyRevocationAdminSessionToken
+		}
+	}
+	v := &admin.RunIdleAPIKeyRevocationPayload{}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
 // BuildListCustomDomainsPayload builds the payload for the admin
 // listCustomDomains endpoint from CLI flags.
 func BuildListCustomDomainsPayload(adminListCustomDomainsOrganizationID string, adminListCustomDomainsDNSRoutingMethod string, adminListCustomDomainsAdminSessionToken string) (*admin.ListCustomDomainsPayload, error) {

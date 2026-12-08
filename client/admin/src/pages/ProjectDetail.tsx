@@ -136,6 +136,15 @@ export function ProjectDetail({
                 <CountTile label="API keys" value={data.api_key_count} />
                 <CountTile label="Assistants" value={data.assistant_count} />
               </div>
+              {data.api_key_count > 0 && (
+                <Link
+                  to="/api-keys"
+                  search={{ scope: "project", value: data.id }}
+                  className="text-destructive mt-2 inline-block text-sm hover:underline"
+                >
+                  Review and revoke this project's API keys
+                </Link>
+              )}
             </div>
           </>
         )}

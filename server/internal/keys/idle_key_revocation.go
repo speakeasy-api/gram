@@ -18,13 +18,10 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/auth"
 	"github.com/speakeasy-api/gram/server/internal/authz"
-	"github.com/speakeasy-api/gram/server/internal/billing"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/keys/repo"
-	"github.com/speakeasy-api/gram/server/internal/mv/orgaccount"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
-	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	"github.com/speakeasy-api/gram/server/internal/staff"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
@@ -69,12 +66,6 @@ type IdleAPIKeyRevocation struct {
 	// window. The zero value matches no organization.
 	InternalOrganization staff.Organization
 
-	// Billing resolves an organization's current plan before its keys are
-	// revoked. A free organization's used keys are revoked only when billing
-	// answers; when the lookup fails, or Billing is nil, they wait for a later
-	// run and only its never-used keys are revoked.
-	Billing billing.Repository
-
 	// PageSize bounds the keys one query lists and one transaction revokes.
 	// A run works through every idle key, one page at a time.
 	PageSize int32
@@ -93,6 +84,10 @@ type IdleAPIKeyRevocation struct {
 	// Now reads the clock the time budget is measured on. Nil means
 	// time.Now.
 	Now func() time.Time
+
+	// ListRevokedKeys makes the report list every key the run revoked. The
+	// scheduled run leaves it off so its workflow result stays small.
+	ListRevokedKeys bool
 }
 
 func (r IdleAPIKeyRevocation) now() time.Time {
@@ -114,6 +109,25 @@ type IdleAPIKeyRevocationReport struct {
 	// OutOfTime reports that the run stopped at TimeBudget, so idle keys
 	// may remain for the next run.
 	OutOfTime bool
+
+	// RevokedKeys lists the keys revoked, in the order they were revoked,
+	// when ListRevokedKeys is set.
+	RevokedKeys []RevokedIdleAPIKey
+}
+
+// RevokedIdleAPIKey describes one key a run revoked. It never holds the key
+// itself.
+type RevokedIdleAPIKey struct {
+	OrganizationID   string
+	OrganizationSlug string
+	OrganizationName string
+	ID               uuid.UUID
+	Name             string
+	KeyPrefix        string
+	ProjectID        uuid.NullUUID
+	CreatedAt        time.Time
+	LastUsedAt       *time.Time
+	ExpiresAt        *time.Time
 }
 
 // Run counts idle keys per organization and handles one organization at a
@@ -138,6 +152,7 @@ func (r IdleAPIKeyRevocation) Run(ctx context.Context) (IdleAPIKeyRevocationRepo
 		IdleDays:               IdleAPIKeyWindowDays,
 		InternalOrganizationID: r.InternalOrganization.ID(),
 		OrganizationID:         pgtype.Text{String: "", Valid: false},
+		AsOf:                   pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
 	})
 	if err != nil {
 		return report, fmt.Errorf("count idle api keys: %w", err)
@@ -166,8 +181,14 @@ func (r IdleAPIKeyRevocation) Run(ctx context.Context) (IdleAPIKeyRevocationRepo
 			r.countDryRun(ctx, &report, organization.OrganizationID, int(organization.IdleKeys))
 			continue
 		}
-		revoked, stop, err := r.revokeOrganization(writeCtx, queries, organization, deadline)
-		report.Revoked += revoked
+		// Each committed page is counted, and listed when asked, as it
+		// commits, so a run holds at most one page of rows at a time.
+		stop, err := r.revokeOrganization(writeCtx, queries, organization, deadline, func(batch []repo.ApiKey) {
+			report.Revoked += len(batch)
+			if r.ListRevokedKeys {
+				report.RevokedKeys = append(report.RevokedKeys, revokedIdleAPIKeys(organization, batch)...)
+			}
+		})
 		if err != nil {
 			return report, err
 		}
@@ -200,6 +221,7 @@ func (r IdleAPIKeyRevocation) Run(ctx context.Context) (IdleAPIKeyRevocationRepo
 			IdleDays:               IdleAPIKeyWindowDays,
 			InternalOrganizationID: r.InternalOrganization.ID(),
 			OrganizationID:         pgtype.Text{String: organizationID, Valid: true},
+			AsOf:                   pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
 		})
 		if err != nil {
 			r.Logger.WarnContext(ctx, "count idle api keys left after switching to a dry run", attr.SlogOrganizationID(organizationID), attr.SlogError(err))
@@ -249,35 +271,6 @@ func (r IdleAPIKeyRevocation) countDryRun(ctx context.Context, report *IdleAPIKe
 	)
 }
 
-// tierLookup records whether billing answered the plan lookup that plan
-// reconciliation makes, which otherwise swallows a failure.
-type tierLookup struct {
-	billing.Repository
-
-	// answered reports that the last plan lookup succeeded.
-	answered bool
-}
-
-func (l *tierLookup) GetCustomerTier(ctx context.Context, organizationID string) (*billing.Tier, bool, error) {
-	tier, active, err := l.Repository.GetCustomerTier(ctx, organizationID)
-	l.answered = err == nil
-	if err != nil {
-		return nil, false, fmt.Errorf("get customer tier: %w", err)
-	}
-	return tier, active, nil
-}
-
-// usedKeysEligible reports whether an organization's used keys may be listed
-// for revocation. Describe keeps the stored plan when billing fails, and a
-// stored free plan can trail a purchase, so used keys go only when billing
-// answered and the plan it confirmed is free. The internal organization's go
-// on any plan. Any other plan leaves them out of the listing as well, so a
-// plan that turns free after reconciling never makes them eligible without
-// billing's answer.
-func usedKeysEligible(internal, billingAnswered bool, plan string) bool {
-	return internal || (billingAnswered && plan == string(billing.TierBase))
-}
-
 // organizationStop says why revokeOrganization stopped.
 type organizationStop int
 
@@ -285,87 +278,46 @@ const (
 	stopDone organizationStop = iota
 	stopNotEnforced
 	stopOutOfTime
-	// stopDeferred means the organization's plan could not be confirmed, so
-	// it waits for the next run.
-	stopDeferred
 )
 
 // revokeOrganization revokes every idle key of an enforcing organization,
-// eligible under the plan reconciled with billing, oldest first, one page of
-// PageSize keys per transaction. Before each page it checks the kill switch
-// again and then the deadline, and stops, revoking nothing more, when either
-// fails.
-func (r IdleAPIKeyRevocation) revokeOrganization(ctx context.Context, queries *repo.Queries, organization repo.CountIdleAPIKeysByOrganizationRow, deadline time.Time) (int, organizationStop, error) {
-	// The stored plan can trail the billing provider until something
-	// reconciles it. Reconcile it now, as key authentication does, so a newly
-	// paying organization's used keys are kept.
-	// If billing reports a paid plan the stored row does not show yet, the
-	// organization waits for the next run rather than trust the stored plan.
-	var lookup *tierLookup
-	var billingRepo billing.Repository
-	if r.Billing != nil {
-		lookup = &tierLookup{Repository: r.Billing, answered: false}
-		billingRepo = lookup
-	}
-	description, err := orgaccount.Describe(ctx, r.Logger, orgrepo.New(r.DB), billingRepo, organization.OrganizationID)
-	if ctx.Err() != nil {
-		return 0, stopOutOfTime, nil
-	}
-	if err != nil {
-		r.Logger.WarnContext(ctx, "reconcile plan before idle api key revocation; the organization waits for the next run", attr.SlogOrganizationID(organization.OrganizationID), attr.SlogError(err))
-		return 0, stopDeferred, nil
-	}
-	stored, err := orgrepo.New(r.DB).GetOrganizationMetadata(ctx, organization.OrganizationID)
-	if ctx.Err() != nil {
-		return 0, stopOutOfTime, nil
-	}
-	if err != nil {
-		r.Logger.WarnContext(ctx, "read plan before idle api key revocation; the organization waits for the next run", attr.SlogOrganizationID(organization.OrganizationID), attr.SlogError(err))
-		return 0, stopDeferred, nil
-	}
-	if description.GramAccountType != stored.GramAccountType {
-		r.Logger.WarnContext(ctx, "plan not reconciled before idle api key revocation; the organization waits for the next run", attr.SlogOrganizationID(organization.OrganizationID))
-		return 0, stopDeferred, nil
-	}
-	internal := r.InternalOrganization.Is(organization.OrganizationID)
-	billingAnswered := lookup != nil && lookup.answered
-	includeUsedKeys := usedKeysEligible(internal, billingAnswered, description.GramAccountType)
-	if !includeUsedKeys && description.GramAccountType == string(billing.TierBase) {
-		r.Logger.WarnContext(ctx, "billing did not confirm the free plan; revoking only never-used idle api keys", attr.SlogOrganizationID(organization.OrganizationID))
-	}
-	revoked := 0
+// oldest first, one page of PageSize keys per transaction, and passes the keys
+// of each committed page to committed. Before each page it checks the kill
+// switch again and then the deadline, and stops, revoking nothing more, when
+// either fails.
+func (r IdleAPIKeyRevocation) revokeOrganization(ctx context.Context, queries *repo.Queries, organization repo.CountIdleAPIKeysByOrganizationRow, deadline time.Time, committed func([]repo.ApiKey)) (organizationStop, error) {
 	var after repo.ListIdleAPIKeysRow
 	for {
 		if !r.now().Before(deadline) {
-			return revoked, stopOutOfTime, nil
+			return stopOutOfTime, nil
 		}
 		page, err := queries.ListIdleAPIKeys(ctx, repo.ListIdleAPIKeysParams{
 			OrganizationIds:        []string{organization.OrganizationID},
 			IdleDays:               IdleAPIKeyWindowDays,
-			IncludeUsedKeys:        includeUsedKeys,
 			InternalOrganizationID: r.InternalOrganization.ID(),
 			AfterCreatedAt:         after.CreatedAt,
 			AfterID:                uuid.NullUUID{UUID: after.ID, Valid: after.CreatedAt.Valid},
 			MaxKeys:                r.PageSize,
+			AsOf:                   pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
 		})
 		if ctx.Err() != nil {
-			return revoked, stopOutOfTime, nil
+			return stopOutOfTime, nil
 		}
 		if err != nil {
-			return revoked, stopDone, fmt.Errorf("list idle api keys: %w", err)
+			return stopDone, fmt.Errorf("list idle api keys: %w", err)
 		}
 		if len(page) == 0 {
-			return revoked, stopDone, nil
+			return stopDone, nil
 		}
 		// The flag and the deadline are checked after the page is read, right
 		// before its transaction: a dry-run switch or the deadline passing
 		// during the read stops the page from being revoked.
 		if !r.enforced(ctx, organization.OrganizationID, organization.OrganizationSlug.String) {
 			r.Logger.WarnContext(ctx, "idle api key revocation no longer enforced; counting the rest as a dry run", attr.SlogOrganizationID(organization.OrganizationID))
-			return revoked, stopNotEnforced, nil
+			return stopNotEnforced, nil
 		}
 		if !r.now().Before(deadline) {
-			return revoked, stopOutOfTime, nil
+			return stopOutOfTime, nil
 		}
 		// A key the revoke query skips, because it was used meanwhile, stays
 		// behind the cursor, so every page moves forward.
@@ -374,13 +326,13 @@ func (r IdleAPIKeyRevocation) revokeOrganization(ctx context.Context, queries *r
 		for _, key := range page {
 			ids = append(ids, key.ID)
 		}
-		n, err := r.revoke(ctx, ids)
-		revoked += n
+		batch, err := r.revoke(ctx, ids)
 		if err != nil {
-			return revoked, stopDone, err
+			return stopDone, err
 		}
+		committed(batch)
 		if len(page) < int(r.PageSize) {
-			return revoked, stopDone, nil
+			return stopDone, nil
 		}
 	}
 }
@@ -397,11 +349,11 @@ func (r IdleAPIKeyRevocation) logDryRun(ctx context.Context, queries *repo.Queri
 		page, err := queries.ListIdleAPIKeys(ctx, repo.ListIdleAPIKeysParams{
 			OrganizationIds:        organizationIDs,
 			IdleDays:               IdleAPIKeyWindowDays,
-			IncludeUsedKeys:        true,
 			InternalOrganizationID: r.InternalOrganization.ID(),
 			AfterCreatedAt:         after.CreatedAt,
 			AfterID:                uuid.NullUUID{UUID: after.ID, Valid: after.CreatedAt.Valid},
 			MaxKeys:                r.PageSize,
+			AsOf:                   pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
 		})
 		if err != nil {
 			r.Logger.WarnContext(ctx, "list dry-run idle api keys", attr.SlogError(err))
@@ -473,43 +425,43 @@ func (r IdleAPIKeyRevocation) enforced(ctx context.Context, organizationID, orga
 
 // revoke soft-deletes the keys that are still idle in one transaction,
 // removes each key's policy grants and audits each revocation the way a
-// manual revoke does, with a system actor. It returns how many it revoked.
-func (r IdleAPIKeyRevocation) revoke(ctx context.Context, ids []uuid.UUID) (int, error) {
+// manual revoke does, with a system actor. It returns the keys it revoked.
+func (r IdleAPIKeyRevocation) revoke(ctx context.Context, ids []uuid.UUID) ([]repo.ApiKey, error) {
 	if len(ids) == 0 {
-		return 0, nil
+		return nil, nil
 	}
 	ctx = contextvalues.SetActingSurface(ctx, string(audit.SurfaceSystem))
 
 	tx, err := r.DB.Begin(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("begin transaction: %w", err)
+		return nil, fmt.Errorf("begin transaction: %w", err)
 	}
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
 
 	revoked, err := repo.New(tx).RevokeIdleAPIKeys(ctx, repo.RevokeIdleAPIKeysParams{Ids: ids, IdleDays: IdleAPIKeyWindowDays, InternalOrganizationID: r.InternalOrganization.ID()})
 	if err != nil {
-		return 0, fmt.Errorf("revoke idle api keys: %w", err)
+		return nil, fmt.Errorf("revoke idle api keys: %w", err)
 	}
 
 	access := accessrepo.New(tx)
 	for _, key := range revoked {
 		event, err := r.revokeEvent(ctx, tx, key)
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
 		if _, err := access.DeletePrincipalGrantsByPrincipal(ctx, accessrepo.DeletePrincipalGrantsByPrincipalParams{
 			OrganizationID: key.OrganizationID,
 			PrincipalUrn:   urn.NewAPIKeyPrincipal(key.ID),
 		}); err != nil {
-			return 0, fmt.Errorf("remove api key %s policy: %w", key.ID, err)
+			return nil, fmt.Errorf("remove api key %s policy: %w", key.ID, err)
 		}
 		if err := r.Audit.LogKeyRevoke(ctx, tx, event); err != nil {
-			return 0, fmt.Errorf("audit api key %s revocation: %w", key.ID, err)
+			return nil, fmt.Errorf("audit api key %s revocation: %w", key.ID, err)
 		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		return 0, fmt.Errorf("commit idle api key revocation: %w", err)
+		return nil, fmt.Errorf("commit idle api key revocation: %w", err)
 	}
 	// The audit entries hold each key's details; these lines are for
 	// operators, so they stop once the run is out of time and the count of
@@ -525,7 +477,7 @@ func (r IdleAPIKeyRevocation) revoke(ctx context.Context, ids []uuid.UUID) (int,
 			attr.SlogAPIKeyLastAccessedAt(key.LastAccessedAt.Time),
 		)
 	}
-	return len(revoked), nil
+	return revoked, nil
 }
 
 // revokeEvent describes one revoked key for the audit log. A legacy key's
@@ -580,4 +532,25 @@ func idleKeyAttrs(key repo.ListIdleAPIKeysRow) []any {
 		attrs = append(attrs, attr.SlogProjectID(key.ProjectID.UUID.String()))
 	}
 	return attrs
+}
+
+// revokedIdleAPIKeys describes keys revoked from one organization for the
+// report.
+func revokedIdleAPIKeys(organization repo.CountIdleAPIKeysByOrganizationRow, revoked []repo.ApiKey) []RevokedIdleAPIKey {
+	described := make([]RevokedIdleAPIKey, 0, len(revoked))
+	for _, key := range revoked {
+		described = append(described, RevokedIdleAPIKey{
+			OrganizationID:   key.OrganizationID,
+			OrganizationSlug: organization.OrganizationSlug.String,
+			OrganizationName: organization.OrganizationName.String,
+			ID:               key.ID,
+			Name:             key.Name,
+			KeyPrefix:        key.KeyPrefix,
+			ProjectID:        key.ProjectID,
+			CreatedAt:        key.CreatedAt.Time,
+			LastUsedAt:       timePtr(key.LastAccessedAt),
+			ExpiresAt:        timePtr(key.ExpiresAt),
+		})
+	}
+	return described
 }

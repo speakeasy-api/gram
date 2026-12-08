@@ -216,6 +216,7 @@ describe("AppSidebar", () => {
           { label: "Organizations", href: "/organizations" },
           { label: "Users", href: "/users" },
           { label: "Projects", href: "/projects" },
+          { label: "Revoke API keys", href: "/api-keys" },
           { label: "S-token Calculator", href: "/stoken-calculator" },
         ],
       },

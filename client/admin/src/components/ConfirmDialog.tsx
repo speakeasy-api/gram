@@ -19,7 +19,10 @@ type ConfirmOptions = {
 
 type ConfirmFn = (opts: ConfirmOptions) => Promise<boolean>;
 
-export function useConfirmDialog(): [ConfirmFn, React.ReactNode] {
+// The third item cancels an open confirmation, as the Cancel button does. Use
+// it when the view that asked is hidden, so a hidden page cannot keep a
+// confirmation open.
+export function useConfirmDialog(): [ConfirmFn, React.ReactNode, () => void] {
   const [open, setOpen] = useState(false);
   const [opts, setOpts] = useState<ConfirmOptions>({
     title: "",
@@ -38,11 +41,13 @@ export function useConfirmDialog(): [ConfirmFn, React.ReactNode] {
     });
   }, []);
 
-  const handleClose = (confirmed: boolean) => {
+  const handleClose = useCallback((confirmed: boolean) => {
     setOpen(false);
     resolveRef.current?.(confirmed);
     resolveRef.current = null;
-  };
+  }, []);
+
+  const cancel = useCallback(() => handleClose(false), [handleClose]);
 
   const dialog = (
     <Dialog
@@ -77,5 +82,5 @@ export function useConfirmDialog(): [ConfirmFn, React.ReactNode] {
     </Dialog>
   );
 
-  return [confirm, dialog];
+  return [confirm, dialog, cancel];
 }

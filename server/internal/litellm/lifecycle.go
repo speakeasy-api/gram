@@ -190,7 +190,7 @@ func (s *Service) RotateInstanceKey(ctx context.Context, payload *gen.RotateInst
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "rotate LiteLLM instance key").LogError(ctx, s.logger)
 	}
-	oldKey, err := keyQueries.DeleteAPIKeyByProject(ctx, keysrepo.DeleteAPIKeyByProjectParams{ID: oldAPIKeyID, OrganizationID: authCtx.ActiveOrganizationID, ProjectID: uuid.NullUUID{UUID: projectID, Valid: true}})
+	oldKey, oldKeyAlreadyRevoked, err := retireInstanceKey(ctx, keyQueries, oldAPIKeyID, authCtx.ActiveOrganizationID, projectID)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "revoke previous LiteLLM API key").LogError(ctx, s.logger)
 	}
@@ -199,8 +199,10 @@ func (s *Service) RotateInstanceKey(ctx context.Context, payload *gen.RotateInst
 	if err := s.audit.LogKeyCreate(ctx, dbtx, audit.LogKeyCreateEvent{OrganizationID: authCtx.ActiveOrganizationID, ProjectID: projectUUID, Actor: actor, ActorDisplayName: authCtx.Email, ActorSlug: nil, KeyURN: urn.NewAPIKey(newKey.ID), KeyName: newKey.Name, Scopes: newKey.Scopes, AgentCredential: nil, PolicyGrants: nil}); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "log rotated LiteLLM API key creation").LogError(ctx, s.logger)
 	}
-	if err := s.audit.LogKeyRevoke(ctx, dbtx, audit.LogKeyRevokeEvent{OrganizationID: authCtx.ActiveOrganizationID, ProjectID: projectUUID, Actor: actor, ActorDisplayName: authCtx.Email, ActorSlug: nil, KeyURN: urn.NewAPIKey(oldKey.ID), KeyName: oldKey.Name, Scopes: oldKey.Scopes, AgentCredential: nil, PolicyGrants: nil}); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "log previous LiteLLM API key revocation").LogError(ctx, s.logger)
+	if !oldKeyAlreadyRevoked {
+		if err := s.audit.LogKeyRevoke(ctx, dbtx, audit.LogKeyRevokeEvent{OrganizationID: authCtx.ActiveOrganizationID, ProjectID: projectUUID, Actor: actor, ActorDisplayName: authCtx.Email, ActorSlug: nil, KeyURN: urn.NewAPIKey(oldKey.ID), KeyName: oldKey.Name, Scopes: oldKey.Scopes, AgentCredential: nil, PolicyGrants: nil}); err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "log previous LiteLLM API key revocation").LogError(ctx, s.logger)
+		}
 	}
 	if err := s.audit.LogLiteLLMInstanceRotateKey(ctx, dbtx, audit.LogLiteLLMInstanceRotateKeyEvent{
 		OrganizationID: authCtx.ActiveOrganizationID, ProjectID: projectID, Actor: actor, ActorDisplayName: authCtx.Email, ActorSlug: nil,
@@ -253,14 +255,16 @@ func (s *Service) RevokeInstance(ctx context.Context, payload *gen.RevokeInstanc
 	if err != nil {
 		return oops.E(oops.CodeUnexpected, err, "revoke LiteLLM instance").LogError(ctx, s.logger)
 	}
-	oldKey, err := keysrepo.New(dbtx).DeleteAPIKeyByProject(ctx, keysrepo.DeleteAPIKeyByProjectParams{ID: instance.ApiKeyID, OrganizationID: authCtx.ActiveOrganizationID, ProjectID: uuid.NullUUID{UUID: projectID, Valid: true}})
+	oldKey, alreadyRevoked, err := retireInstanceKey(ctx, keysrepo.New(dbtx), instance.ApiKeyID, authCtx.ActiveOrganizationID, projectID)
 	if err != nil {
 		return oops.E(oops.CodeUnexpected, err, "revoke LiteLLM API key").LogError(ctx, s.logger)
 	}
 	actor := urn.NewPrincipal(urn.PrincipalTypeUser, authCtx.UserID)
 	projectUUID := uuid.NullUUID{UUID: projectID, Valid: true}
-	if err := s.audit.LogKeyRevoke(ctx, dbtx, audit.LogKeyRevokeEvent{OrganizationID: authCtx.ActiveOrganizationID, ProjectID: projectUUID, Actor: actor, ActorDisplayName: authCtx.Email, ActorSlug: nil, KeyURN: urn.NewAPIKey(oldKey.ID), KeyName: oldKey.Name, Scopes: oldKey.Scopes, AgentCredential: nil, PolicyGrants: nil}); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "log LiteLLM API key revocation").LogError(ctx, s.logger)
+	if !alreadyRevoked {
+		if err := s.audit.LogKeyRevoke(ctx, dbtx, audit.LogKeyRevokeEvent{OrganizationID: authCtx.ActiveOrganizationID, ProjectID: projectUUID, Actor: actor, ActorDisplayName: authCtx.Email, ActorSlug: nil, KeyURN: urn.NewAPIKey(oldKey.ID), KeyName: oldKey.Name, Scopes: oldKey.Scopes, AgentCredential: nil, PolicyGrants: nil}); err != nil {
+			return oops.E(oops.CodeUnexpected, err, "log LiteLLM API key revocation").LogError(ctx, s.logger)
+		}
 	}
 	if err := s.audit.LogLiteLLMInstanceRevoke(ctx, dbtx, audit.LogLiteLLMInstanceRevokeEvent{OrganizationID: authCtx.ActiveOrganizationID, ProjectID: projectID, Actor: actor, ActorDisplayName: authCtx.Email, ActorSlug: nil, InstanceURN: urn.NewLiteLLMInstance(instance.ID), InstanceName: instance.Name}); err != nil {
 		return oops.E(oops.CodeUnexpected, err, "log LiteLLM instance revocation").LogError(ctx, s.logger)
@@ -272,6 +276,26 @@ func (s *Service) RevokeInstance(ctx context.Context, payload *gen.RevokeInstanc
 	// revoked key can no longer authenticate new requests.
 	s.instances.Remember(instance.OrganizationID, instance.ProjectID, instance.ApiKeyID.String(), instance.ID)
 	return nil
+}
+
+// retireInstanceKey revokes the key an instance records. Staff can revoke that
+// key directly (admin API key revocation), so a key that is already revoked in
+// the same organization and project is accepted as retired; alreadyRevoked
+// tells the caller its revocation was audited when it happened.
+func retireInstanceKey(ctx context.Context, queries *keysrepo.Queries, keyID uuid.UUID, organizationID string, projectID uuid.UUID) (key keysrepo.DeleteAPIKeyByProjectRow, alreadyRevoked bool, err error) {
+	project := uuid.NullUUID{UUID: projectID, Valid: true}
+	key, err = queries.DeleteAPIKeyByProject(ctx, keysrepo.DeleteAPIKeyByProjectParams{ID: keyID, OrganizationID: organizationID, ProjectID: project})
+	if err == nil {
+		return key, false, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return keysrepo.DeleteAPIKeyByProjectRow{}, false, fmt.Errorf("revoke instance api key: %w", err)
+	}
+	revoked, err := queries.GetRevokedAPIKeyByProject(ctx, keysrepo.GetRevokedAPIKeyByProjectParams{ID: keyID, OrganizationID: organizationID, ProjectID: project})
+	if err != nil {
+		return keysrepo.DeleteAPIKeyByProjectRow{}, false, fmt.Errorf("find revoked instance api key: %w", err)
+	}
+	return keysrepo.DeleteAPIKeyByProjectRow(revoked), true, nil
 }
 
 func (s *Service) requireInstanceAdmin(ctx context.Context) (*contextvalues.AuthContext, uuid.UUID, error) {

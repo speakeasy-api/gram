@@ -2175,10 +2175,9 @@ func (s *Service) RequirePrivateIdentityAuth(ctx context.Context, w http.Respons
 			fmt.Sprintf(`Bearer resource_metadata="%s"`, wwwAuthResourceMetadataURL),
 		)
 	}
-	if errors.Is(err, auth.ErrIdleAPIKeyRevoked) {
-		return ctx, err
+	if message, ok := auth.InactiveAPIKeyMessage(err); ok {
+		return ctx, oops.E(oops.CodeUnauthorized, err, "%s", message)
 	}
-
 	return ctx, oops.E(oops.CodeUnauthorized, nil, "expired or invalid access token")
 }
 
@@ -2240,12 +2239,11 @@ func (s *Service) authenticateToken(ctx context.Context, token string, oauthReso
 	if err == nil {
 		return s.stampAuthenticatedAPIKey(ctx)
 	}
-	// A key the idle key revocation job revoked fails every strategy; its
-	// denial, from either API key attempt, says why, so it is returned in
-	// place of the generic one.
-	var idleRevoked error
-	if errors.Is(err, auth.ErrIdleAPIKeyRevoked) {
-		idleRevoked = err
+	// A revoked or expired API key fails every scope and is not a
+	// chat-session token either, so say why it stopped working now rather
+	// than look it up again under the chat scope.
+	if message, ok := auth.InactiveAPIKeyMessage(err); ok {
+		return ctx, oops.E(oops.CodeUnauthorized, err, "%s", message).LogWarn(ctx, s.logger, attr.SlogToolsetID(oauthResourceID.String()))
 	}
 
 	// Strategy 3: Try API key authentication (chat scope fallback)
@@ -2258,8 +2256,10 @@ func (s *Service) authenticateToken(ctx context.Context, token string, oauthReso
 	if err == nil {
 		return s.stampAuthenticatedAPIKey(ctx)
 	}
-	if idleRevoked == nil && errors.Is(err, auth.ErrIdleAPIKeyRevoked) {
-		idleRevoked = err
+	// The key can stop working between the two attempts: a live key that
+	// lacked the consumer scope may be revoked or expire before this one.
+	if message, ok := auth.InactiveAPIKeyMessage(err); ok {
+		return ctx, oops.E(oops.CodeUnauthorized, err, "%s", message).LogWarn(ctx, s.logger, attr.SlogToolsetID(oauthResourceID.String()))
 	}
 
 	// Strategy 4: Try Chat Sessions Token authentication
@@ -2272,10 +2272,6 @@ func (s *Service) authenticateToken(ctx context.Context, token string, oauthReso
 	if errors.As(err, &authErr) && authErr.HTTPStatus(ctx) >= http.StatusInternalServerError {
 		return ctx, err
 	}
-	if idleRevoked != nil {
-		return ctx, idleRevoked
-	}
-
 	return ctx, oops.E(oops.CodeUnauthorized, errors.New("failed to authorize token using any strategy"), "failed to authorize").LogWarn(ctx, s.logger, attr.SlogToolsetID(oauthResourceID.String()))
 }
 

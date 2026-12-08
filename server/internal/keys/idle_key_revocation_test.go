@@ -21,7 +21,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/audit/audittest"
 	"github.com/speakeasy-api/gram/server/internal/authz"
-	"github.com/speakeasy-api/gram/server/internal/billing"
 	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/keys"
 	keysrepo "github.com/speakeasy-api/gram/server/internal/keys/repo"
@@ -138,7 +137,6 @@ func newIdleKeyRevocation(t *testing.T, ti *testInstance, flags feature.Provider
 		Audit:        audit.NewLogger(),
 		Flags:        flags,
 		Logger:       testenv.NewLogger(t),
-		Billing:      noCustomerTier{},
 		PageSize:     2,
 		TimeBudget:   time.Minute,
 		ReportBudget: time.Minute,
@@ -759,160 +757,14 @@ func TestIdleAPIKeyRevocation_RechecksThePlanBeforeEachWrite(t *testing.T) {
 	require.True(t, f.deleted(ctx, neverUsed))
 }
 
-// paidTier reports every organization as having bought the pro plan, so the
-// billing provider is ahead of the stored plan. Only GetCustomerTier is
-// called.
-type paidTier struct {
-	billing.Repository
-}
-
-func (paidTier) GetCustomerTier(context.Context, string) (*billing.Tier, bool, error) {
-	tier := billing.TierPro
-	return &tier, true, nil
-}
-
-// noCustomerTier answers that billing has no plan on record for any
-// organization, so the stored plan stands as confirmed.
-type noCustomerTier struct {
-	billing.Repository
-}
-
-func (noCustomerTier) GetCustomerTier(context.Context, string) (*billing.Tier, bool, error) {
-	return nil, false, nil
-}
-
-// failingTier cannot look up any organization's plan.
-type failingTier struct {
-	billing.Repository
-}
-
-func (failingTier) GetCustomerTier(context.Context, string) (*billing.Tier, bool, error) {
-	return nil, false, errors.New("billing unavailable")
-}
-
-func TestIdleAPIKeyRevocation_UnconfirmedFreePlanRevokesOnlyNeverUsedKeys(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name    string
-		billing billing.Repository
-	}{
-		{name: "billing fails", billing: failingTier{}},
-		{name: "no billing", billing: nil},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			ctx, ti := newTestKeysService(t)
-			organizationID := testAuthContext(t, ctx).ActiveOrganizationID
-			f := idleKeyFixtures{t: t, ti: ti}
-			f.onPlan(ctx, organizationID, "free")
-			longAgo := 45 * day
-
-			usedLongAgo := f.legacy(ctx, "old-used-long-ago", 90*day, &longAgo)
-			neverUsed := f.legacy(ctx, "old-never-used", 60*day, nil)
-			revocation := newIdleKeyRevocation(t, ti, revokeByDefault())
-			revocation.Billing = tt.billing
-
-			report, err := revocation.Run(ctx)
-			require.NoError(t, err)
-			require.Equal(t, keys.IdleAPIKeyRevocationReport{Revoked: 1, DryRun: 0, OutOfTime: false}, report)
-			require.True(t, f.deleted(ctx, neverUsed), "a never-used key does not wait on billing")
-			require.False(t, f.deleted(ctx, usedLongAgo), "a used key waits until billing confirms the free plan")
-		})
-	}
-}
-
-func TestIdleAPIKeyRevocation_UnconfirmedPlanStillRevokesTheInternalOrganizationsUsedKeys(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestKeysService(t)
-	organizationID := testAuthContext(t, ctx).ActiveOrganizationID
-	f := idleKeyFixtures{t: t, ti: ti}
-	f.onPlan(ctx, organizationID, "free")
-	longAgo := 45 * day
-
-	usedLongAgo := f.legacy(ctx, "old-used-long-ago", 90*day, &longAgo)
-	revocation := newIdleKeyRevocation(t, ti, revokeByDefault())
-	revocation.Billing = failingTier{}
-	revocation.InternalOrganization = staff.NewOrganization(organizationID)
-
-	report, err := revocation.Run(ctx)
-	require.NoError(t, err)
-	require.Equal(t, keys.IdleAPIKeyRevocationReport{Revoked: 1, DryRun: 0, OutOfTime: false}, report)
-	require.True(t, f.deleted(ctx, usedLongAgo), "the internal organization's used keys go on any plan")
-}
-
-func TestIdleAPIKeyRevocation_ReconcilesThePlanBeforeRevoking(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestKeysService(t)
-	organizationID := testAuthContext(t, ctx).ActiveOrganizationID
-	f := idleKeyFixtures{t: t, ti: ti}
-	f.onPlan(ctx, organizationID, "free")
-	longAgo := 45 * day
-
-	usedLongAgo := f.legacy(ctx, "old-used-long-ago", 90*day, &longAgo)
-	neverUsed := f.legacy(ctx, "old-never-used", 60*day, nil)
-	revocation := newIdleKeyRevocation(t, ti, revokeByDefault())
-	revocation.Billing = paidTier{}
-
-	report, err := revocation.Run(ctx)
-	require.NoError(t, err)
-	require.Equal(t, keys.IdleAPIKeyRevocationReport{Revoked: 1, DryRun: 0, OutOfTime: false}, report)
-	require.False(t, f.deleted(ctx, usedLongAgo), "a used key is kept once billing shows the organization pays")
-	require.True(t, f.deleted(ctx, neverUsed))
-}
-
-func TestIdleAPIKeyRevocation_ReportsTheCapFromKeysEligibleAfterReconciling(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestKeysService(t)
-	organizationID := testAuthContext(t, ctx).ActiveOrganizationID
-	f := idleKeyFixtures{t: t, ti: ti}
-	f.onPlan(ctx, organizationID, "free")
-	longAgo := 45 * day
-
-	// Three keys count as idle on the stored free plan, but billing shows a
-	// paid plan, under which only the never-used key is idle.
-	usedFirst := f.legacy(ctx, "old-used-first", 90*day, &longAgo)
-	usedSecond := f.legacy(ctx, "old-used-second", 80*day, &longAgo)
-	neverUsed := f.legacy(ctx, "old-never-used", 60*day, nil)
-	revocation := newIdleKeyRevocation(t, ti, revokeByDefault())
-	revocation.Billing = paidTier{}
-
-	report, err := revocation.Run(ctx)
-	require.NoError(t, err)
-	require.Equal(t, keys.IdleAPIKeyRevocationReport{Revoked: 1, DryRun: 0, OutOfTime: false}, report, "only the never-used key is eligible under the paid plan")
-	require.True(t, f.deleted(ctx, neverUsed))
-	require.False(t, f.deleted(ctx, usedFirst))
-	require.False(t, f.deleted(ctx, usedSecond))
-}
-
-func TestIdleAPIKeyRevocation_UnconfirmedPlanWaitsWithoutRunningOutOfTime(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestKeysService(t)
-	f := idleKeyFixtures{t: t, ti: ti}
-
-	// An organization with no metadata row has no plan to confirm.
-	unconfirmed := "org-" + uuid.NewString()
-	var keysLeft []uuid.UUID
-	for _, name := range []string{"backlog-a", "backlog-b", "backlog-c"} {
-		keysLeft = append(keysLeft, f.inOrganization(ctx, unconfirmed, name, 90*day))
-	}
-
-	report, err := newIdleKeyRevocation(t, ti, revokeByDefault()).Run(ctx)
-	require.NoError(t, err)
-	require.Equal(t, keys.IdleAPIKeyRevocationReport{Revoked: 0, DryRun: 0, OutOfTime: false}, report, "a deferred organization does not end the run")
-	for _, id := range keysLeft {
-		require.False(t, f.deletedIn(ctx, unconfirmed, id))
-	}
-}
-
-func TestIdleAPIKeyRevocation_DeadlineDuringPlanConfirmationReportsOutOfTime(t *testing.T) {
+func TestIdleAPIKeyRevocation_DeadlineBeforeTheFirstPageReportsOutOfTime(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestKeysService(t)
 	f := idleKeyFixtures{t: t, ti: ti}
 	neverUsed := f.legacy(ctx, "old-never-used", 60*day, nil)
 
 	// With no time budget and no reporting budget, the write context has
-	// already expired when the organization's plan is confirmed.
+	// already expired when the organization's first page is listed.
 	revocation := newIdleKeyRevocation(t, ti, revokeByDefault())
 	clock := time.Now()
 	revocation.Now = func() time.Time { return clock }
@@ -932,7 +784,7 @@ func TestIdleAPIKeyRevocation_ReturnsTheActivityCancellation(t *testing.T) {
 	neverUsed := f.legacy(ctx, "old-never-used", 60*day, nil)
 
 	// The activity is canceled once the organization is found enforcing,
-	// before its plan is confirmed.
+	// before its first page is listed.
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	flags := newFlipFlags(10)
@@ -1098,4 +950,26 @@ func TestIdleAPIKeyRevocation_ReturnsTheCommittedCountWhenOutOfTimeWhileLogging(
 	require.Equal(t, int32(1), entries.Load(), "per-key lines stop once the run is out of time")
 	require.True(t, f.deleted(ctx, first))
 	require.True(t, f.deleted(ctx, second))
+}
+
+func TestIdleAPIKeyRevocation_ListsRevokedKeysWithTheDailyAuditEntry(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestKeysService(t)
+	f := idleKeyFixtures{t: t, ti: ti}
+	idle := f.legacy(ctx, "old-never-used", 60*day, nil)
+
+	job := newIdleKeyRevocation(t, ti, revokeByDefault())
+	job.ListRevokedKeys = true
+	report, err := job.Run(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 1, report.Revoked)
+	require.Len(t, report.RevokedKeys, 1)
+	require.Equal(t, idle, report.RevokedKeys[0].ID)
+
+	// A run on demand is audited exactly like the daily run, so the holder
+	// still learns the key was revoked for inactivity.
+	entry, err := audittest.LatestAuditLogByActionAndSubject(ctx, ti.conn, audit.ActionKeyRevoke, idle.String())
+	require.NoError(t, err)
+	require.Equal(t, "Revoked automatically after 30 days without use", entry.ActorDisplay)
+	require.Equal(t, "idle-api-key-revoker", entry.ActorID)
 }

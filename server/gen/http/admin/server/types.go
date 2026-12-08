@@ -714,6 +714,34 @@ type RedeployProjectRequestBody struct {
 	ExpectedActiveDeploymentID *string `form:"expected_active_deployment_id,omitempty" json:"expected_active_deployment_id,omitempty" xml:"expected_active_deployment_id,omitempty"`
 }
 
+// PreviewAPIKeyRevocationRequestBody is the type of the "admin" service
+// "previewAPIKeyRevocation" endpoint HTTP request body.
+type PreviewAPIKeyRevocationRequestBody struct {
+	// key matches one key by ID or full key value; project matches every key bound
+	// to any of the project IDs; organization matches every key in any of the
+	// organizations, each named by ID or slug.
+	Scope *string `form:"scope,omitempty" json:"scope,omitempty" xml:"scope,omitempty"`
+	// For key, exactly one key ID or full key. For project, project IDs. For
+	// organization, organization IDs or slugs. At most 100.
+	Values []string `form:"values,omitempty" json:"values,omitempty" xml:"values,omitempty"`
+}
+
+// RevokeAPIKeysRequestBody is the type of the "admin" service "revokeAPIKeys"
+// endpoint HTTP request body.
+type RevokeAPIKeysRequestBody struct {
+	// IDs of the keys to revoke, chosen from what previewAPIKeyRevocation
+	// returned. Each must still be live and match the target; otherwise the
+	// request fails with a conflict and revokes nothing.
+	KeyIds []string `form:"key_ids,omitempty" json:"key_ids,omitempty" xml:"key_ids,omitempty"`
+	// key matches one key by ID or full key value; project matches every key bound
+	// to any of the project IDs; organization matches every key in any of the
+	// organizations, each named by ID or slug.
+	Scope *string `form:"scope,omitempty" json:"scope,omitempty" xml:"scope,omitempty"`
+	// For key, exactly one key ID or full key. For project, project IDs. For
+	// organization, organization IDs or slugs. At most 100.
+	Values []string `form:"values,omitempty" json:"values,omitempty" xml:"values,omitempty"`
+}
+
 // CreateGcpIamPlatformCredentialRequestBody is the type of the "admin" service
 // "createGcpIamPlatformCredential" endpoint HTTP request body.
 type CreateGcpIamPlatformCredentialRequestBody struct {
@@ -1436,8 +1464,10 @@ type GetOrganizationResponseBody struct {
 // ListOrganizationMembersResponseBody is the type of the "admin" service
 // "listOrganizationMembers" endpoint HTTP response body.
 type ListOrganizationMembersResponseBody struct {
-	// The members of the organization.
+	// The members of the organization, ordered by email, at most 200.
 	Members []*AdminOrganizationMemberResponseBody `form:"members" json:"members" xml:"members"`
+	// True when the organization has more members than were returned.
+	Truncated bool `form:"truncated" json:"truncated" xml:"truncated"`
 }
 
 // ListOrganizationProjectsResponseBody is the type of the "admin" service
@@ -3610,6 +3640,66 @@ type RedeployProjectResponseBody struct {
 	SourceDeploymentID string `form:"source_deployment_id" json:"source_deployment_id" xml:"source_deployment_id"`
 	// New deployment. It becomes active only if processing succeeds.
 	DeploymentID string `form:"deployment_id" json:"deployment_id" xml:"deployment_id"`
+}
+
+// SearchAPIKeyRevocationTargetsResponseBody is the type of the "admin" service
+// "searchAPIKeyRevocationTargets" endpoint HTTP response body.
+type SearchAPIKeyRevocationTargetsResponseBody struct {
+	// Matching targets. Organizations: an exact ID match first, then an exact slug
+	// match, then by name. Projects: an exact ID match first, then by organization
+	// name, then project name. The limit applies after ordering.
+	Targets []*AdminAPIKeyRevocationTargetResponseBody `form:"targets" json:"targets" xml:"targets"`
+}
+
+// PreviewAPIKeyRevocationResponseBody is the type of the "admin" service
+// "previewAPIKeyRevocation" endpoint HTTP response body.
+type PreviewAPIKeyRevocationResponseBody struct {
+	// Matching live keys.
+	Keys []*AdminRevocableAPIKeyResponseBody `form:"keys" json:"keys" xml:"keys"`
+}
+
+// RevokeAPIKeysResponseBody is the type of the "admin" service "revokeAPIKeys"
+// endpoint HTTP response body.
+type RevokeAPIKeysResponseBody struct {
+	// Number of keys revoked.
+	RevokedCount int `form:"revoked_count" json:"revoked_count" xml:"revoked_count"`
+	// Keys revoked.
+	RevokedKeys []*AdminRevocableAPIKeyResponseBody `form:"revoked_keys" json:"revoked_keys" xml:"revoked_keys"`
+}
+
+// PreviewIdleAPIKeyRevocationResponseBody is the type of the "admin" service
+// "previewIdleAPIKeyRevocation" endpoint HTTP response body.
+type PreviewIdleAPIKeyRevocationResponseBody struct {
+	// Database time the key inventory and stored plans were read at. The idle
+	// window is measured from it. Kill switches are evaluated after it.
+	AsOf string `form:"as_of" json:"as_of" xml:"as_of"`
+	// Idle keys counted across all organizations.
+	IdleKeys int `form:"idle_keys" json:"idle_keys" xml:"idle_keys"`
+	// Whether the key listing stopped at its limit. Counts still cover every key.
+	Truncated bool `form:"truncated" json:"truncated" xml:"truncated"`
+	// Organizations with idle keys: those whose kill switch this preview read as
+	// off, then the rest, each group by slug. This is not the order a run visits
+	// them in; that order changes daily.
+	Organizations []*AdminIdleAPIKeyOrganizationResponseBody `form:"organizations" json:"organizations" xml:"organizations"`
+}
+
+// RunIdleAPIKeyRevocationResponseBody is the type of the "admin" service
+// "runIdleAPIKeyRevocation" endpoint HTTP response body.
+type RunIdleAPIKeyRevocationResponseBody struct {
+	// Keys revoked.
+	Revoked int `form:"revoked" json:"revoked" xml:"revoked"`
+	// Idle keys counted, not revoked, in organizations whose kill switch was on or
+	// could not be read. Logging each of those keys is best effort and can stop
+	// early.
+	LoggedOnly int `form:"logged_only" json:"logged_only" xml:"logged_only"`
+	// Whether the run stopped at its time budget. Eligible idle keys may remain;
+	// run again or wait for the daily run.
+	OutOfTime bool `form:"out_of_time" json:"out_of_time" xml:"out_of_time"`
+	// Whether the run stopped on an error after revoking the keys listed. Eligible
+	// idle keys may remain; run again or wait for the daily run.
+	StoppedOnError bool `form:"stopped_on_error" json:"stopped_on_error" xml:"stopped_on_error"`
+	// Every key revoked, in the order it was revoked.
+	RevokedKeys []*AdminRevokedIdleAPIKeyResponseBody `form:"revoked_keys" json:"revoked_keys" xml:"revoked_keys"`
 }
 
 // ListCustomDomainsResponseBody is the type of the "admin" service
@@ -26954,6 +27044,986 @@ type RedeployProjectGatewayErrorResponseBody struct {
 	Fault bool `form:"fault" json:"fault" xml:"fault"`
 }
 
+// SearchAPIKeyRevocationTargetsUnauthorizedResponseBody is the type of the
+// "admin" service "searchAPIKeyRevocationTargets" endpoint HTTP response body
+// for the "unauthorized" error.
+type SearchAPIKeyRevocationTargetsUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SearchAPIKeyRevocationTargetsForbiddenResponseBody is the type of the
+// "admin" service "searchAPIKeyRevocationTargets" endpoint HTTP response body
+// for the "forbidden" error.
+type SearchAPIKeyRevocationTargetsForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SearchAPIKeyRevocationTargetsBadRequestResponseBody is the type of the
+// "admin" service "searchAPIKeyRevocationTargets" endpoint HTTP response body
+// for the "bad_request" error.
+type SearchAPIKeyRevocationTargetsBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SearchAPIKeyRevocationTargetsNotFoundResponseBody is the type of the "admin"
+// service "searchAPIKeyRevocationTargets" endpoint HTTP response body for the
+// "not_found" error.
+type SearchAPIKeyRevocationTargetsNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SearchAPIKeyRevocationTargetsConflictResponseBody is the type of the "admin"
+// service "searchAPIKeyRevocationTargets" endpoint HTTP response body for the
+// "conflict" error.
+type SearchAPIKeyRevocationTargetsConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SearchAPIKeyRevocationTargetsUnsupportedMediaResponseBody is the type of the
+// "admin" service "searchAPIKeyRevocationTargets" endpoint HTTP response body
+// for the "unsupported_media" error.
+type SearchAPIKeyRevocationTargetsUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SearchAPIKeyRevocationTargetsInvalidResponseBody is the type of the "admin"
+// service "searchAPIKeyRevocationTargets" endpoint HTTP response body for the
+// "invalid" error.
+type SearchAPIKeyRevocationTargetsInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SearchAPIKeyRevocationTargetsInvariantViolationResponseBody is the type of
+// the "admin" service "searchAPIKeyRevocationTargets" endpoint HTTP response
+// body for the "invariant_violation" error.
+type SearchAPIKeyRevocationTargetsInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SearchAPIKeyRevocationTargetsUnexpectedResponseBody is the type of the
+// "admin" service "searchAPIKeyRevocationTargets" endpoint HTTP response body
+// for the "unexpected" error.
+type SearchAPIKeyRevocationTargetsUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SearchAPIKeyRevocationTargetsGatewayErrorResponseBody is the type of the
+// "admin" service "searchAPIKeyRevocationTargets" endpoint HTTP response body
+// for the "gateway_error" error.
+type SearchAPIKeyRevocationTargetsGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// PreviewAPIKeyRevocationUnauthorizedResponseBody is the type of the "admin"
+// service "previewAPIKeyRevocation" endpoint HTTP response body for the
+// "unauthorized" error.
+type PreviewAPIKeyRevocationUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// PreviewAPIKeyRevocationForbiddenResponseBody is the type of the "admin"
+// service "previewAPIKeyRevocation" endpoint HTTP response body for the
+// "forbidden" error.
+type PreviewAPIKeyRevocationForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// PreviewAPIKeyRevocationBadRequestResponseBody is the type of the "admin"
+// service "previewAPIKeyRevocation" endpoint HTTP response body for the
+// "bad_request" error.
+type PreviewAPIKeyRevocationBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// PreviewAPIKeyRevocationNotFoundResponseBody is the type of the "admin"
+// service "previewAPIKeyRevocation" endpoint HTTP response body for the
+// "not_found" error.
+type PreviewAPIKeyRevocationNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// PreviewAPIKeyRevocationConflictResponseBody is the type of the "admin"
+// service "previewAPIKeyRevocation" endpoint HTTP response body for the
+// "conflict" error.
+type PreviewAPIKeyRevocationConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// PreviewAPIKeyRevocationUnsupportedMediaResponseBody is the type of the
+// "admin" service "previewAPIKeyRevocation" endpoint HTTP response body for
+// the "unsupported_media" error.
+type PreviewAPIKeyRevocationUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// PreviewAPIKeyRevocationInvalidResponseBody is the type of the "admin"
+// service "previewAPIKeyRevocation" endpoint HTTP response body for the
+// "invalid" error.
+type PreviewAPIKeyRevocationInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// PreviewAPIKeyRevocationInvariantViolationResponseBody is the type of the
+// "admin" service "previewAPIKeyRevocation" endpoint HTTP response body for
+// the "invariant_violation" error.
+type PreviewAPIKeyRevocationInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// PreviewAPIKeyRevocationUnexpectedResponseBody is the type of the "admin"
+// service "previewAPIKeyRevocation" endpoint HTTP response body for the
+// "unexpected" error.
+type PreviewAPIKeyRevocationUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// PreviewAPIKeyRevocationGatewayErrorResponseBody is the type of the "admin"
+// service "previewAPIKeyRevocation" endpoint HTTP response body for the
+// "gateway_error" error.
+type PreviewAPIKeyRevocationGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RevokeAPIKeysUnauthorizedResponseBody is the type of the "admin" service
+// "revokeAPIKeys" endpoint HTTP response body for the "unauthorized" error.
+type RevokeAPIKeysUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RevokeAPIKeysForbiddenResponseBody is the type of the "admin" service
+// "revokeAPIKeys" endpoint HTTP response body for the "forbidden" error.
+type RevokeAPIKeysForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RevokeAPIKeysBadRequestResponseBody is the type of the "admin" service
+// "revokeAPIKeys" endpoint HTTP response body for the "bad_request" error.
+type RevokeAPIKeysBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RevokeAPIKeysNotFoundResponseBody is the type of the "admin" service
+// "revokeAPIKeys" endpoint HTTP response body for the "not_found" error.
+type RevokeAPIKeysNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RevokeAPIKeysConflictResponseBody is the type of the "admin" service
+// "revokeAPIKeys" endpoint HTTP response body for the "conflict" error.
+type RevokeAPIKeysConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RevokeAPIKeysUnsupportedMediaResponseBody is the type of the "admin" service
+// "revokeAPIKeys" endpoint HTTP response body for the "unsupported_media"
+// error.
+type RevokeAPIKeysUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RevokeAPIKeysInvalidResponseBody is the type of the "admin" service
+// "revokeAPIKeys" endpoint HTTP response body for the "invalid" error.
+type RevokeAPIKeysInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RevokeAPIKeysInvariantViolationResponseBody is the type of the "admin"
+// service "revokeAPIKeys" endpoint HTTP response body for the
+// "invariant_violation" error.
+type RevokeAPIKeysInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RevokeAPIKeysUnexpectedResponseBody is the type of the "admin" service
+// "revokeAPIKeys" endpoint HTTP response body for the "unexpected" error.
+type RevokeAPIKeysUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RevokeAPIKeysGatewayErrorResponseBody is the type of the "admin" service
+// "revokeAPIKeys" endpoint HTTP response body for the "gateway_error" error.
+type RevokeAPIKeysGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// PreviewIdleAPIKeyRevocationUnavailableResponseBody is the type of the
+// "admin" service "previewIdleAPIKeyRevocation" endpoint HTTP response body
+// for the "unavailable" error.
+type PreviewIdleAPIKeyRevocationUnavailableResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// PreviewIdleAPIKeyRevocationUnauthorizedResponseBody is the type of the
+// "admin" service "previewIdleAPIKeyRevocation" endpoint HTTP response body
+// for the "unauthorized" error.
+type PreviewIdleAPIKeyRevocationUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// PreviewIdleAPIKeyRevocationForbiddenResponseBody is the type of the "admin"
+// service "previewIdleAPIKeyRevocation" endpoint HTTP response body for the
+// "forbidden" error.
+type PreviewIdleAPIKeyRevocationForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// PreviewIdleAPIKeyRevocationBadRequestResponseBody is the type of the "admin"
+// service "previewIdleAPIKeyRevocation" endpoint HTTP response body for the
+// "bad_request" error.
+type PreviewIdleAPIKeyRevocationBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// PreviewIdleAPIKeyRevocationNotFoundResponseBody is the type of the "admin"
+// service "previewIdleAPIKeyRevocation" endpoint HTTP response body for the
+// "not_found" error.
+type PreviewIdleAPIKeyRevocationNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// PreviewIdleAPIKeyRevocationConflictResponseBody is the type of the "admin"
+// service "previewIdleAPIKeyRevocation" endpoint HTTP response body for the
+// "conflict" error.
+type PreviewIdleAPIKeyRevocationConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// PreviewIdleAPIKeyRevocationUnsupportedMediaResponseBody is the type of the
+// "admin" service "previewIdleAPIKeyRevocation" endpoint HTTP response body
+// for the "unsupported_media" error.
+type PreviewIdleAPIKeyRevocationUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// PreviewIdleAPIKeyRevocationInvalidResponseBody is the type of the "admin"
+// service "previewIdleAPIKeyRevocation" endpoint HTTP response body for the
+// "invalid" error.
+type PreviewIdleAPIKeyRevocationInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// PreviewIdleAPIKeyRevocationInvariantViolationResponseBody is the type of the
+// "admin" service "previewIdleAPIKeyRevocation" endpoint HTTP response body
+// for the "invariant_violation" error.
+type PreviewIdleAPIKeyRevocationInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// PreviewIdleAPIKeyRevocationUnexpectedResponseBody is the type of the "admin"
+// service "previewIdleAPIKeyRevocation" endpoint HTTP response body for the
+// "unexpected" error.
+type PreviewIdleAPIKeyRevocationUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// PreviewIdleAPIKeyRevocationGatewayErrorResponseBody is the type of the
+// "admin" service "previewIdleAPIKeyRevocation" endpoint HTTP response body
+// for the "gateway_error" error.
+type PreviewIdleAPIKeyRevocationGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RunIdleAPIKeyRevocationUnavailableResponseBody is the type of the "admin"
+// service "runIdleAPIKeyRevocation" endpoint HTTP response body for the
+// "unavailable" error.
+type RunIdleAPIKeyRevocationUnavailableResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RunIdleAPIKeyRevocationUnauthorizedResponseBody is the type of the "admin"
+// service "runIdleAPIKeyRevocation" endpoint HTTP response body for the
+// "unauthorized" error.
+type RunIdleAPIKeyRevocationUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RunIdleAPIKeyRevocationForbiddenResponseBody is the type of the "admin"
+// service "runIdleAPIKeyRevocation" endpoint HTTP response body for the
+// "forbidden" error.
+type RunIdleAPIKeyRevocationForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RunIdleAPIKeyRevocationBadRequestResponseBody is the type of the "admin"
+// service "runIdleAPIKeyRevocation" endpoint HTTP response body for the
+// "bad_request" error.
+type RunIdleAPIKeyRevocationBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RunIdleAPIKeyRevocationNotFoundResponseBody is the type of the "admin"
+// service "runIdleAPIKeyRevocation" endpoint HTTP response body for the
+// "not_found" error.
+type RunIdleAPIKeyRevocationNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RunIdleAPIKeyRevocationConflictResponseBody is the type of the "admin"
+// service "runIdleAPIKeyRevocation" endpoint HTTP response body for the
+// "conflict" error.
+type RunIdleAPIKeyRevocationConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RunIdleAPIKeyRevocationUnsupportedMediaResponseBody is the type of the
+// "admin" service "runIdleAPIKeyRevocation" endpoint HTTP response body for
+// the "unsupported_media" error.
+type RunIdleAPIKeyRevocationUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RunIdleAPIKeyRevocationInvalidResponseBody is the type of the "admin"
+// service "runIdleAPIKeyRevocation" endpoint HTTP response body for the
+// "invalid" error.
+type RunIdleAPIKeyRevocationInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RunIdleAPIKeyRevocationInvariantViolationResponseBody is the type of the
+// "admin" service "runIdleAPIKeyRevocation" endpoint HTTP response body for
+// the "invariant_violation" error.
+type RunIdleAPIKeyRevocationInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RunIdleAPIKeyRevocationUnexpectedResponseBody is the type of the "admin"
+// service "runIdleAPIKeyRevocation" endpoint HTTP response body for the
+// "unexpected" error.
+type RunIdleAPIKeyRevocationUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// RunIdleAPIKeyRevocationGatewayErrorResponseBody is the type of the "admin"
+// service "runIdleAPIKeyRevocation" endpoint HTTP response body for the
+// "gateway_error" error.
+type RunIdleAPIKeyRevocationGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
 // ListCustomDomainsUnauthorizedResponseBody is the type of the "admin" service
 // "listCustomDomains" endpoint HTTP response body for the "unauthorized" error.
 type ListCustomDomainsUnauthorizedResponseBody struct {
@@ -35716,6 +36786,132 @@ type AdminSecretBackfillOrganizationResponseBody struct {
 	PendingRunnerKeys int64 `form:"pending_runner_keys" json:"pending_runner_keys" xml:"pending_runner_keys"`
 }
 
+// AdminAPIKeyRevocationTargetResponseBody is used to define fields on response
+// body types.
+type AdminAPIKeyRevocationTargetResponseBody struct {
+	// Project ID or organization ID, matching the search scope.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Project or organization name.
+	Name string `form:"name" json:"name" xml:"name"`
+	// Project or organization slug.
+	Slug string `form:"slug" json:"slug" xml:"slug"`
+	// Organization that owns the project, or the organization itself.
+	OrganizationID string `form:"organization_id" json:"organization_id" xml:"organization_id"`
+	// Name of that organization.
+	OrganizationName string `form:"organization_name" json:"organization_name" xml:"organization_name"`
+	// Slug of that organization.
+	OrganizationSlug string `form:"organization_slug" json:"organization_slug" xml:"organization_slug"`
+	// True when that organization is the deployment's Speakeasy staff organization.
+	Internal bool `form:"internal" json:"internal" xml:"internal"`
+	// Live API keys a revocation of this target would match: not revoked and not
+	// expired.
+	LiveKeyCount int64 `form:"live_key_count" json:"live_key_count" xml:"live_key_count"`
+}
+
+// AdminRevocableAPIKeyResponseBody is used to define fields on response body
+// types.
+type AdminRevocableAPIKeyResponseBody struct {
+	// API key ID.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Organization that owns the key.
+	OrganizationID string `form:"organization_id" json:"organization_id" xml:"organization_id"`
+	// Whether the owning organization is the configured Speakeasy staff
+	// organization.
+	OrganizationInternal bool `form:"organization_internal" json:"organization_internal" xml:"organization_internal"`
+	// Project the key is bound to, if any.
+	ProjectID *string `form:"project_id,omitempty" json:"project_id,omitempty" xml:"project_id,omitempty"`
+	// Name of the bound project.
+	ProjectName *string `form:"project_name,omitempty" json:"project_name,omitempty" xml:"project_name,omitempty"`
+	// Slug of the bound project.
+	ProjectSlug *string `form:"project_slug,omitempty" json:"project_slug,omitempty" xml:"project_slug,omitempty"`
+	// Key name.
+	Name string `form:"name" json:"name" xml:"name"`
+	// Displayed key prefix.
+	KeyPrefix string `form:"key_prefix" json:"key_prefix" xml:"key_prefix"`
+	// Transport scopes the key carries.
+	Scopes []string `form:"scopes" json:"scopes" xml:"scopes"`
+	// legacy for an ordinary key, agent for an agent principal key.
+	Kind string `form:"kind" json:"kind" xml:"kind"`
+	// The live LiteLLM instance this key belongs to, if any. Revoking the key
+	// retires that instance; the customer creates a replacement instance rather
+	// than rotating this one.
+	LitellmInstanceName *string `form:"litellm_instance_name,omitempty" json:"litellm_instance_name,omitempty" xml:"litellm_instance_name,omitempty"`
+	// Email of the user who created the key.
+	CreatedByEmail *string `form:"created_by_email,omitempty" json:"created_by_email,omitempty" xml:"created_by_email,omitempty"`
+	CreatedAt      string  `form:"created_at" json:"created_at" xml:"created_at"`
+	LastAccessedAt *string `form:"last_accessed_at,omitempty" json:"last_accessed_at,omitempty" xml:"last_accessed_at,omitempty"`
+	ExpiresAt      *string `form:"expires_at,omitempty" json:"expires_at,omitempty" xml:"expires_at,omitempty"`
+}
+
+// AdminIdleAPIKeyOrganizationResponseBody is used to define fields on response
+// body types.
+type AdminIdleAPIKeyOrganizationResponseBody struct {
+	// Organization ID.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Organization slug.
+	Slug string `form:"slug" json:"slug" xml:"slug"`
+	// Organization name.
+	Name string `form:"name" json:"name" xml:"name"`
+	// Plan stored for the organization. Used keys are idle only on the free plan,
+	// or in the staff organization.
+	AccountType string `form:"account_type" json:"account_type" xml:"account_type"`
+	// Whether this is the Speakeasy staff organization, whose used keys are idle
+	// on any plan.
+	Internal bool `form:"internal" json:"internal" xml:"internal"`
+	// Whether this preview read the organization's dry-run kill switch as off.
+	// With the switch off a run revokes these keys. False when the switch is on or
+	// could not be read; a later run that reads it as off can still revoke them.
+	Enforced bool `form:"enforced" json:"enforced" xml:"enforced"`
+	// Idle keys counted for the organization. keys can hold fewer when the listing
+	// was truncated.
+	IdleKeys int `form:"idle_keys" json:"idle_keys" xml:"idle_keys"`
+	// The organization's idle keys, oldest first.
+	Keys []*AdminIdleAPIKeyResponseBody `form:"keys" json:"keys" xml:"keys"`
+}
+
+// AdminIdleAPIKeyResponseBody is used to define fields on response body types.
+type AdminIdleAPIKeyResponseBody struct {
+	// API key ID.
+	ID string `form:"id" json:"id" xml:"id"`
+	// API key name.
+	Name string `form:"name" json:"name" xml:"name"`
+	// Start of the key, as shown in the dashboard.
+	KeyPrefix string `form:"key_prefix" json:"key_prefix" xml:"key_prefix"`
+	// Project the key is bound to, if any.
+	ProjectID *string `form:"project_id,omitempty" json:"project_id,omitempty" xml:"project_id,omitempty"`
+	// When the key was created.
+	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
+	// When the key was last used. Absent for a key never used.
+	LastUsedAt *string `form:"last_used_at,omitempty" json:"last_used_at,omitempty" xml:"last_used_at,omitempty"`
+	// When the key expires, if it does.
+	ExpiresAt *string `form:"expires_at,omitempty" json:"expires_at,omitempty" xml:"expires_at,omitempty"`
+}
+
+// AdminRevokedIdleAPIKeyResponseBody is used to define fields on response body
+// types.
+type AdminRevokedIdleAPIKeyResponseBody struct {
+	// Organization the key belonged to.
+	OrganizationID string `form:"organization_id" json:"organization_id" xml:"organization_id"`
+	// Organization slug.
+	OrganizationSlug string `form:"organization_slug" json:"organization_slug" xml:"organization_slug"`
+	// Organization name.
+	OrganizationName string `form:"organization_name" json:"organization_name" xml:"organization_name"`
+	// API key ID.
+	ID string `form:"id" json:"id" xml:"id"`
+	// API key name.
+	Name string `form:"name" json:"name" xml:"name"`
+	// Start of the key, as shown in the dashboard.
+	KeyPrefix string `form:"key_prefix" json:"key_prefix" xml:"key_prefix"`
+	// Project the key was bound to, if any.
+	ProjectID *string `form:"project_id,omitempty" json:"project_id,omitempty" xml:"project_id,omitempty"`
+	// When the key was created.
+	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
+	// When the key was last used. Absent for a key never used.
+	LastUsedAt *string `form:"last_used_at,omitempty" json:"last_used_at,omitempty" xml:"last_used_at,omitempty"`
+	// When the key would have expired, if it would.
+	ExpiresAt *string `form:"expires_at,omitempty" json:"expires_at,omitempty" xml:"expires_at,omitempty"`
+}
+
 // AdminCustomDomainResponseBody is used to define fields on response body
 // types.
 type AdminCustomDomainResponseBody struct {
@@ -36667,7 +37863,9 @@ func NewGetOrganizationResponseBody(res *admin.AdminOrganization) *GetOrganizati
 // NewListOrganizationMembersResponseBody builds the HTTP response body from
 // the result of the "listOrganizationMembers" endpoint of the "admin" service.
 func NewListOrganizationMembersResponseBody(res *admin.AdminListOrganizationMembersResult) *ListOrganizationMembersResponseBody {
-	body := &ListOrganizationMembersResponseBody{}
+	body := &ListOrganizationMembersResponseBody{
+		Truncated: res.Truncated,
+	}
 	if res.Members != nil {
 		body.Members = make([]*AdminOrganizationMemberResponseBody, len(res.Members))
 		for i, val := range res.Members {
@@ -39497,6 +40695,114 @@ func NewRedeployProjectResponseBody(res *admin.AdminProjectRedeployResult) *Rede
 		ProjectID:          res.ProjectID,
 		SourceDeploymentID: res.SourceDeploymentID,
 		DeploymentID:       res.DeploymentID,
+	}
+	return body
+}
+
+// NewSearchAPIKeyRevocationTargetsResponseBody builds the HTTP response body
+// from the result of the "searchAPIKeyRevocationTargets" endpoint of the
+// "admin" service.
+func NewSearchAPIKeyRevocationTargetsResponseBody(res *admin.AdminAPIKeyRevocationTargets) *SearchAPIKeyRevocationTargetsResponseBody {
+	body := &SearchAPIKeyRevocationTargetsResponseBody{}
+	if res.Targets != nil {
+		body.Targets = make([]*AdminAPIKeyRevocationTargetResponseBody, len(res.Targets))
+		for i, val := range res.Targets {
+			if val == nil {
+				body.Targets[i] = nil
+				continue
+			}
+			body.Targets[i] = marshalAdminAdminAPIKeyRevocationTargetToAdminAPIKeyRevocationTargetResponseBody(val)
+		}
+	} else {
+		body.Targets = []*AdminAPIKeyRevocationTargetResponseBody{}
+	}
+	return body
+}
+
+// NewPreviewAPIKeyRevocationResponseBody builds the HTTP response body from
+// the result of the "previewAPIKeyRevocation" endpoint of the "admin" service.
+func NewPreviewAPIKeyRevocationResponseBody(res *admin.AdminAPIKeyRevocationPreview) *PreviewAPIKeyRevocationResponseBody {
+	body := &PreviewAPIKeyRevocationResponseBody{}
+	if res.Keys != nil {
+		body.Keys = make([]*AdminRevocableAPIKeyResponseBody, len(res.Keys))
+		for i, val := range res.Keys {
+			if val == nil {
+				body.Keys[i] = nil
+				continue
+			}
+			body.Keys[i] = marshalAdminAdminRevocableAPIKeyToAdminRevocableAPIKeyResponseBody(val)
+		}
+	} else {
+		body.Keys = []*AdminRevocableAPIKeyResponseBody{}
+	}
+	return body
+}
+
+// NewRevokeAPIKeysResponseBody builds the HTTP response body from the result
+// of the "revokeAPIKeys" endpoint of the "admin" service.
+func NewRevokeAPIKeysResponseBody(res *admin.AdminAPIKeyRevocationResult) *RevokeAPIKeysResponseBody {
+	body := &RevokeAPIKeysResponseBody{
+		RevokedCount: res.RevokedCount,
+	}
+	if res.RevokedKeys != nil {
+		body.RevokedKeys = make([]*AdminRevocableAPIKeyResponseBody, len(res.RevokedKeys))
+		for i, val := range res.RevokedKeys {
+			if val == nil {
+				body.RevokedKeys[i] = nil
+				continue
+			}
+			body.RevokedKeys[i] = marshalAdminAdminRevocableAPIKeyToAdminRevocableAPIKeyResponseBody(val)
+		}
+	} else {
+		body.RevokedKeys = []*AdminRevocableAPIKeyResponseBody{}
+	}
+	return body
+}
+
+// NewPreviewIdleAPIKeyRevocationResponseBody builds the HTTP response body
+// from the result of the "previewIdleAPIKeyRevocation" endpoint of the "admin"
+// service.
+func NewPreviewIdleAPIKeyRevocationResponseBody(res *admin.AdminIdleAPIKeyRevocationPreview) *PreviewIdleAPIKeyRevocationResponseBody {
+	body := &PreviewIdleAPIKeyRevocationResponseBody{
+		AsOf:      res.AsOf,
+		IdleKeys:  res.IdleKeys,
+		Truncated: res.Truncated,
+	}
+	if res.Organizations != nil {
+		body.Organizations = make([]*AdminIdleAPIKeyOrganizationResponseBody, len(res.Organizations))
+		for i, val := range res.Organizations {
+			if val == nil {
+				body.Organizations[i] = nil
+				continue
+			}
+			body.Organizations[i] = marshalAdminAdminIdleAPIKeyOrganizationToAdminIdleAPIKeyOrganizationResponseBody(val)
+		}
+	} else {
+		body.Organizations = []*AdminIdleAPIKeyOrganizationResponseBody{}
+	}
+	return body
+}
+
+// NewRunIdleAPIKeyRevocationResponseBody builds the HTTP response body from
+// the result of the "runIdleAPIKeyRevocation" endpoint of the "admin" service.
+func NewRunIdleAPIKeyRevocationResponseBody(res *admin.AdminIdleAPIKeyRevocationRun) *RunIdleAPIKeyRevocationResponseBody {
+	body := &RunIdleAPIKeyRevocationResponseBody{
+		Revoked:        res.Revoked,
+		LoggedOnly:     res.LoggedOnly,
+		OutOfTime:      res.OutOfTime,
+		StoppedOnError: res.StoppedOnError,
+	}
+	if res.RevokedKeys != nil {
+		body.RevokedKeys = make([]*AdminRevokedIdleAPIKeyResponseBody, len(res.RevokedKeys))
+		for i, val := range res.RevokedKeys {
+			if val == nil {
+				body.RevokedKeys[i] = nil
+				continue
+			}
+			body.RevokedKeys[i] = marshalAdminAdminRevokedIdleAPIKeyToAdminRevokedIdleAPIKeyResponseBody(val)
+		}
+	} else {
+		body.RevokedKeys = []*AdminRevokedIdleAPIKeyResponseBody{}
 	}
 	return body
 }
@@ -58132,6 +59438,776 @@ func NewRedeployProjectGatewayErrorResponseBody(res *goa.ServiceError) *Redeploy
 	return body
 }
 
+// NewSearchAPIKeyRevocationTargetsUnauthorizedResponseBody builds the HTTP
+// response body from the result of the "searchAPIKeyRevocationTargets"
+// endpoint of the "admin" service.
+func NewSearchAPIKeyRevocationTargetsUnauthorizedResponseBody(res *goa.ServiceError) *SearchAPIKeyRevocationTargetsUnauthorizedResponseBody {
+	body := &SearchAPIKeyRevocationTargetsUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSearchAPIKeyRevocationTargetsForbiddenResponseBody builds the HTTP
+// response body from the result of the "searchAPIKeyRevocationTargets"
+// endpoint of the "admin" service.
+func NewSearchAPIKeyRevocationTargetsForbiddenResponseBody(res *goa.ServiceError) *SearchAPIKeyRevocationTargetsForbiddenResponseBody {
+	body := &SearchAPIKeyRevocationTargetsForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSearchAPIKeyRevocationTargetsBadRequestResponseBody builds the HTTP
+// response body from the result of the "searchAPIKeyRevocationTargets"
+// endpoint of the "admin" service.
+func NewSearchAPIKeyRevocationTargetsBadRequestResponseBody(res *goa.ServiceError) *SearchAPIKeyRevocationTargetsBadRequestResponseBody {
+	body := &SearchAPIKeyRevocationTargetsBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSearchAPIKeyRevocationTargetsNotFoundResponseBody builds the HTTP
+// response body from the result of the "searchAPIKeyRevocationTargets"
+// endpoint of the "admin" service.
+func NewSearchAPIKeyRevocationTargetsNotFoundResponseBody(res *goa.ServiceError) *SearchAPIKeyRevocationTargetsNotFoundResponseBody {
+	body := &SearchAPIKeyRevocationTargetsNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSearchAPIKeyRevocationTargetsConflictResponseBody builds the HTTP
+// response body from the result of the "searchAPIKeyRevocationTargets"
+// endpoint of the "admin" service.
+func NewSearchAPIKeyRevocationTargetsConflictResponseBody(res *goa.ServiceError) *SearchAPIKeyRevocationTargetsConflictResponseBody {
+	body := &SearchAPIKeyRevocationTargetsConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSearchAPIKeyRevocationTargetsUnsupportedMediaResponseBody builds the HTTP
+// response body from the result of the "searchAPIKeyRevocationTargets"
+// endpoint of the "admin" service.
+func NewSearchAPIKeyRevocationTargetsUnsupportedMediaResponseBody(res *goa.ServiceError) *SearchAPIKeyRevocationTargetsUnsupportedMediaResponseBody {
+	body := &SearchAPIKeyRevocationTargetsUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSearchAPIKeyRevocationTargetsInvalidResponseBody builds the HTTP response
+// body from the result of the "searchAPIKeyRevocationTargets" endpoint of the
+// "admin" service.
+func NewSearchAPIKeyRevocationTargetsInvalidResponseBody(res *goa.ServiceError) *SearchAPIKeyRevocationTargetsInvalidResponseBody {
+	body := &SearchAPIKeyRevocationTargetsInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSearchAPIKeyRevocationTargetsInvariantViolationResponseBody builds the
+// HTTP response body from the result of the "searchAPIKeyRevocationTargets"
+// endpoint of the "admin" service.
+func NewSearchAPIKeyRevocationTargetsInvariantViolationResponseBody(res *goa.ServiceError) *SearchAPIKeyRevocationTargetsInvariantViolationResponseBody {
+	body := &SearchAPIKeyRevocationTargetsInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSearchAPIKeyRevocationTargetsUnexpectedResponseBody builds the HTTP
+// response body from the result of the "searchAPIKeyRevocationTargets"
+// endpoint of the "admin" service.
+func NewSearchAPIKeyRevocationTargetsUnexpectedResponseBody(res *goa.ServiceError) *SearchAPIKeyRevocationTargetsUnexpectedResponseBody {
+	body := &SearchAPIKeyRevocationTargetsUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSearchAPIKeyRevocationTargetsGatewayErrorResponseBody builds the HTTP
+// response body from the result of the "searchAPIKeyRevocationTargets"
+// endpoint of the "admin" service.
+func NewSearchAPIKeyRevocationTargetsGatewayErrorResponseBody(res *goa.ServiceError) *SearchAPIKeyRevocationTargetsGatewayErrorResponseBody {
+	body := &SearchAPIKeyRevocationTargetsGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewPreviewAPIKeyRevocationUnauthorizedResponseBody builds the HTTP response
+// body from the result of the "previewAPIKeyRevocation" endpoint of the
+// "admin" service.
+func NewPreviewAPIKeyRevocationUnauthorizedResponseBody(res *goa.ServiceError) *PreviewAPIKeyRevocationUnauthorizedResponseBody {
+	body := &PreviewAPIKeyRevocationUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewPreviewAPIKeyRevocationForbiddenResponseBody builds the HTTP response
+// body from the result of the "previewAPIKeyRevocation" endpoint of the
+// "admin" service.
+func NewPreviewAPIKeyRevocationForbiddenResponseBody(res *goa.ServiceError) *PreviewAPIKeyRevocationForbiddenResponseBody {
+	body := &PreviewAPIKeyRevocationForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewPreviewAPIKeyRevocationBadRequestResponseBody builds the HTTP response
+// body from the result of the "previewAPIKeyRevocation" endpoint of the
+// "admin" service.
+func NewPreviewAPIKeyRevocationBadRequestResponseBody(res *goa.ServiceError) *PreviewAPIKeyRevocationBadRequestResponseBody {
+	body := &PreviewAPIKeyRevocationBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewPreviewAPIKeyRevocationNotFoundResponseBody builds the HTTP response body
+// from the result of the "previewAPIKeyRevocation" endpoint of the "admin"
+// service.
+func NewPreviewAPIKeyRevocationNotFoundResponseBody(res *goa.ServiceError) *PreviewAPIKeyRevocationNotFoundResponseBody {
+	body := &PreviewAPIKeyRevocationNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewPreviewAPIKeyRevocationConflictResponseBody builds the HTTP response body
+// from the result of the "previewAPIKeyRevocation" endpoint of the "admin"
+// service.
+func NewPreviewAPIKeyRevocationConflictResponseBody(res *goa.ServiceError) *PreviewAPIKeyRevocationConflictResponseBody {
+	body := &PreviewAPIKeyRevocationConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewPreviewAPIKeyRevocationUnsupportedMediaResponseBody builds the HTTP
+// response body from the result of the "previewAPIKeyRevocation" endpoint of
+// the "admin" service.
+func NewPreviewAPIKeyRevocationUnsupportedMediaResponseBody(res *goa.ServiceError) *PreviewAPIKeyRevocationUnsupportedMediaResponseBody {
+	body := &PreviewAPIKeyRevocationUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewPreviewAPIKeyRevocationInvalidResponseBody builds the HTTP response body
+// from the result of the "previewAPIKeyRevocation" endpoint of the "admin"
+// service.
+func NewPreviewAPIKeyRevocationInvalidResponseBody(res *goa.ServiceError) *PreviewAPIKeyRevocationInvalidResponseBody {
+	body := &PreviewAPIKeyRevocationInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewPreviewAPIKeyRevocationInvariantViolationResponseBody builds the HTTP
+// response body from the result of the "previewAPIKeyRevocation" endpoint of
+// the "admin" service.
+func NewPreviewAPIKeyRevocationInvariantViolationResponseBody(res *goa.ServiceError) *PreviewAPIKeyRevocationInvariantViolationResponseBody {
+	body := &PreviewAPIKeyRevocationInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewPreviewAPIKeyRevocationUnexpectedResponseBody builds the HTTP response
+// body from the result of the "previewAPIKeyRevocation" endpoint of the
+// "admin" service.
+func NewPreviewAPIKeyRevocationUnexpectedResponseBody(res *goa.ServiceError) *PreviewAPIKeyRevocationUnexpectedResponseBody {
+	body := &PreviewAPIKeyRevocationUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewPreviewAPIKeyRevocationGatewayErrorResponseBody builds the HTTP response
+// body from the result of the "previewAPIKeyRevocation" endpoint of the
+// "admin" service.
+func NewPreviewAPIKeyRevocationGatewayErrorResponseBody(res *goa.ServiceError) *PreviewAPIKeyRevocationGatewayErrorResponseBody {
+	body := &PreviewAPIKeyRevocationGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRevokeAPIKeysUnauthorizedResponseBody builds the HTTP response body from
+// the result of the "revokeAPIKeys" endpoint of the "admin" service.
+func NewRevokeAPIKeysUnauthorizedResponseBody(res *goa.ServiceError) *RevokeAPIKeysUnauthorizedResponseBody {
+	body := &RevokeAPIKeysUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRevokeAPIKeysForbiddenResponseBody builds the HTTP response body from the
+// result of the "revokeAPIKeys" endpoint of the "admin" service.
+func NewRevokeAPIKeysForbiddenResponseBody(res *goa.ServiceError) *RevokeAPIKeysForbiddenResponseBody {
+	body := &RevokeAPIKeysForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRevokeAPIKeysBadRequestResponseBody builds the HTTP response body from
+// the result of the "revokeAPIKeys" endpoint of the "admin" service.
+func NewRevokeAPIKeysBadRequestResponseBody(res *goa.ServiceError) *RevokeAPIKeysBadRequestResponseBody {
+	body := &RevokeAPIKeysBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRevokeAPIKeysNotFoundResponseBody builds the HTTP response body from the
+// result of the "revokeAPIKeys" endpoint of the "admin" service.
+func NewRevokeAPIKeysNotFoundResponseBody(res *goa.ServiceError) *RevokeAPIKeysNotFoundResponseBody {
+	body := &RevokeAPIKeysNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRevokeAPIKeysConflictResponseBody builds the HTTP response body from the
+// result of the "revokeAPIKeys" endpoint of the "admin" service.
+func NewRevokeAPIKeysConflictResponseBody(res *goa.ServiceError) *RevokeAPIKeysConflictResponseBody {
+	body := &RevokeAPIKeysConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRevokeAPIKeysUnsupportedMediaResponseBody builds the HTTP response body
+// from the result of the "revokeAPIKeys" endpoint of the "admin" service.
+func NewRevokeAPIKeysUnsupportedMediaResponseBody(res *goa.ServiceError) *RevokeAPIKeysUnsupportedMediaResponseBody {
+	body := &RevokeAPIKeysUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRevokeAPIKeysInvalidResponseBody builds the HTTP response body from the
+// result of the "revokeAPIKeys" endpoint of the "admin" service.
+func NewRevokeAPIKeysInvalidResponseBody(res *goa.ServiceError) *RevokeAPIKeysInvalidResponseBody {
+	body := &RevokeAPIKeysInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRevokeAPIKeysInvariantViolationResponseBody builds the HTTP response body
+// from the result of the "revokeAPIKeys" endpoint of the "admin" service.
+func NewRevokeAPIKeysInvariantViolationResponseBody(res *goa.ServiceError) *RevokeAPIKeysInvariantViolationResponseBody {
+	body := &RevokeAPIKeysInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRevokeAPIKeysUnexpectedResponseBody builds the HTTP response body from
+// the result of the "revokeAPIKeys" endpoint of the "admin" service.
+func NewRevokeAPIKeysUnexpectedResponseBody(res *goa.ServiceError) *RevokeAPIKeysUnexpectedResponseBody {
+	body := &RevokeAPIKeysUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRevokeAPIKeysGatewayErrorResponseBody builds the HTTP response body from
+// the result of the "revokeAPIKeys" endpoint of the "admin" service.
+func NewRevokeAPIKeysGatewayErrorResponseBody(res *goa.ServiceError) *RevokeAPIKeysGatewayErrorResponseBody {
+	body := &RevokeAPIKeysGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewPreviewIdleAPIKeyRevocationUnavailableResponseBody builds the HTTP
+// response body from the result of the "previewIdleAPIKeyRevocation" endpoint
+// of the "admin" service.
+func NewPreviewIdleAPIKeyRevocationUnavailableResponseBody(res *goa.ServiceError) *PreviewIdleAPIKeyRevocationUnavailableResponseBody {
+	body := &PreviewIdleAPIKeyRevocationUnavailableResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewPreviewIdleAPIKeyRevocationUnauthorizedResponseBody builds the HTTP
+// response body from the result of the "previewIdleAPIKeyRevocation" endpoint
+// of the "admin" service.
+func NewPreviewIdleAPIKeyRevocationUnauthorizedResponseBody(res *goa.ServiceError) *PreviewIdleAPIKeyRevocationUnauthorizedResponseBody {
+	body := &PreviewIdleAPIKeyRevocationUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewPreviewIdleAPIKeyRevocationForbiddenResponseBody builds the HTTP response
+// body from the result of the "previewIdleAPIKeyRevocation" endpoint of the
+// "admin" service.
+func NewPreviewIdleAPIKeyRevocationForbiddenResponseBody(res *goa.ServiceError) *PreviewIdleAPIKeyRevocationForbiddenResponseBody {
+	body := &PreviewIdleAPIKeyRevocationForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewPreviewIdleAPIKeyRevocationBadRequestResponseBody builds the HTTP
+// response body from the result of the "previewIdleAPIKeyRevocation" endpoint
+// of the "admin" service.
+func NewPreviewIdleAPIKeyRevocationBadRequestResponseBody(res *goa.ServiceError) *PreviewIdleAPIKeyRevocationBadRequestResponseBody {
+	body := &PreviewIdleAPIKeyRevocationBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewPreviewIdleAPIKeyRevocationNotFoundResponseBody builds the HTTP response
+// body from the result of the "previewIdleAPIKeyRevocation" endpoint of the
+// "admin" service.
+func NewPreviewIdleAPIKeyRevocationNotFoundResponseBody(res *goa.ServiceError) *PreviewIdleAPIKeyRevocationNotFoundResponseBody {
+	body := &PreviewIdleAPIKeyRevocationNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewPreviewIdleAPIKeyRevocationConflictResponseBody builds the HTTP response
+// body from the result of the "previewIdleAPIKeyRevocation" endpoint of the
+// "admin" service.
+func NewPreviewIdleAPIKeyRevocationConflictResponseBody(res *goa.ServiceError) *PreviewIdleAPIKeyRevocationConflictResponseBody {
+	body := &PreviewIdleAPIKeyRevocationConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewPreviewIdleAPIKeyRevocationUnsupportedMediaResponseBody builds the HTTP
+// response body from the result of the "previewIdleAPIKeyRevocation" endpoint
+// of the "admin" service.
+func NewPreviewIdleAPIKeyRevocationUnsupportedMediaResponseBody(res *goa.ServiceError) *PreviewIdleAPIKeyRevocationUnsupportedMediaResponseBody {
+	body := &PreviewIdleAPIKeyRevocationUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewPreviewIdleAPIKeyRevocationInvalidResponseBody builds the HTTP response
+// body from the result of the "previewIdleAPIKeyRevocation" endpoint of the
+// "admin" service.
+func NewPreviewIdleAPIKeyRevocationInvalidResponseBody(res *goa.ServiceError) *PreviewIdleAPIKeyRevocationInvalidResponseBody {
+	body := &PreviewIdleAPIKeyRevocationInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewPreviewIdleAPIKeyRevocationInvariantViolationResponseBody builds the HTTP
+// response body from the result of the "previewIdleAPIKeyRevocation" endpoint
+// of the "admin" service.
+func NewPreviewIdleAPIKeyRevocationInvariantViolationResponseBody(res *goa.ServiceError) *PreviewIdleAPIKeyRevocationInvariantViolationResponseBody {
+	body := &PreviewIdleAPIKeyRevocationInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewPreviewIdleAPIKeyRevocationUnexpectedResponseBody builds the HTTP
+// response body from the result of the "previewIdleAPIKeyRevocation" endpoint
+// of the "admin" service.
+func NewPreviewIdleAPIKeyRevocationUnexpectedResponseBody(res *goa.ServiceError) *PreviewIdleAPIKeyRevocationUnexpectedResponseBody {
+	body := &PreviewIdleAPIKeyRevocationUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewPreviewIdleAPIKeyRevocationGatewayErrorResponseBody builds the HTTP
+// response body from the result of the "previewIdleAPIKeyRevocation" endpoint
+// of the "admin" service.
+func NewPreviewIdleAPIKeyRevocationGatewayErrorResponseBody(res *goa.ServiceError) *PreviewIdleAPIKeyRevocationGatewayErrorResponseBody {
+	body := &PreviewIdleAPIKeyRevocationGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRunIdleAPIKeyRevocationUnavailableResponseBody builds the HTTP response
+// body from the result of the "runIdleAPIKeyRevocation" endpoint of the
+// "admin" service.
+func NewRunIdleAPIKeyRevocationUnavailableResponseBody(res *goa.ServiceError) *RunIdleAPIKeyRevocationUnavailableResponseBody {
+	body := &RunIdleAPIKeyRevocationUnavailableResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRunIdleAPIKeyRevocationUnauthorizedResponseBody builds the HTTP response
+// body from the result of the "runIdleAPIKeyRevocation" endpoint of the
+// "admin" service.
+func NewRunIdleAPIKeyRevocationUnauthorizedResponseBody(res *goa.ServiceError) *RunIdleAPIKeyRevocationUnauthorizedResponseBody {
+	body := &RunIdleAPIKeyRevocationUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRunIdleAPIKeyRevocationForbiddenResponseBody builds the HTTP response
+// body from the result of the "runIdleAPIKeyRevocation" endpoint of the
+// "admin" service.
+func NewRunIdleAPIKeyRevocationForbiddenResponseBody(res *goa.ServiceError) *RunIdleAPIKeyRevocationForbiddenResponseBody {
+	body := &RunIdleAPIKeyRevocationForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRunIdleAPIKeyRevocationBadRequestResponseBody builds the HTTP response
+// body from the result of the "runIdleAPIKeyRevocation" endpoint of the
+// "admin" service.
+func NewRunIdleAPIKeyRevocationBadRequestResponseBody(res *goa.ServiceError) *RunIdleAPIKeyRevocationBadRequestResponseBody {
+	body := &RunIdleAPIKeyRevocationBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRunIdleAPIKeyRevocationNotFoundResponseBody builds the HTTP response body
+// from the result of the "runIdleAPIKeyRevocation" endpoint of the "admin"
+// service.
+func NewRunIdleAPIKeyRevocationNotFoundResponseBody(res *goa.ServiceError) *RunIdleAPIKeyRevocationNotFoundResponseBody {
+	body := &RunIdleAPIKeyRevocationNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRunIdleAPIKeyRevocationConflictResponseBody builds the HTTP response body
+// from the result of the "runIdleAPIKeyRevocation" endpoint of the "admin"
+// service.
+func NewRunIdleAPIKeyRevocationConflictResponseBody(res *goa.ServiceError) *RunIdleAPIKeyRevocationConflictResponseBody {
+	body := &RunIdleAPIKeyRevocationConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRunIdleAPIKeyRevocationUnsupportedMediaResponseBody builds the HTTP
+// response body from the result of the "runIdleAPIKeyRevocation" endpoint of
+// the "admin" service.
+func NewRunIdleAPIKeyRevocationUnsupportedMediaResponseBody(res *goa.ServiceError) *RunIdleAPIKeyRevocationUnsupportedMediaResponseBody {
+	body := &RunIdleAPIKeyRevocationUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRunIdleAPIKeyRevocationInvalidResponseBody builds the HTTP response body
+// from the result of the "runIdleAPIKeyRevocation" endpoint of the "admin"
+// service.
+func NewRunIdleAPIKeyRevocationInvalidResponseBody(res *goa.ServiceError) *RunIdleAPIKeyRevocationInvalidResponseBody {
+	body := &RunIdleAPIKeyRevocationInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRunIdleAPIKeyRevocationInvariantViolationResponseBody builds the HTTP
+// response body from the result of the "runIdleAPIKeyRevocation" endpoint of
+// the "admin" service.
+func NewRunIdleAPIKeyRevocationInvariantViolationResponseBody(res *goa.ServiceError) *RunIdleAPIKeyRevocationInvariantViolationResponseBody {
+	body := &RunIdleAPIKeyRevocationInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRunIdleAPIKeyRevocationUnexpectedResponseBody builds the HTTP response
+// body from the result of the "runIdleAPIKeyRevocation" endpoint of the
+// "admin" service.
+func NewRunIdleAPIKeyRevocationUnexpectedResponseBody(res *goa.ServiceError) *RunIdleAPIKeyRevocationUnexpectedResponseBody {
+	body := &RunIdleAPIKeyRevocationUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewRunIdleAPIKeyRevocationGatewayErrorResponseBody builds the HTTP response
+// body from the result of the "runIdleAPIKeyRevocation" endpoint of the
+// "admin" service.
+func NewRunIdleAPIKeyRevocationGatewayErrorResponseBody(res *goa.ServiceError) *RunIdleAPIKeyRevocationGatewayErrorResponseBody {
+	body := &RunIdleAPIKeyRevocationGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
 // NewListCustomDomainsUnauthorizedResponseBody builds the HTTP response body
 // from the result of the "listCustomDomains" endpoint of the "admin" service.
 func NewListCustomDomainsUnauthorizedResponseBody(res *goa.ServiceError) *ListCustomDomainsUnauthorizedResponseBody {
@@ -65225,6 +67301,70 @@ func NewRedeployProjectPayload(body *RedeployProjectRequestBody, adminSessionTok
 	return v
 }
 
+// NewSearchAPIKeyRevocationTargetsPayload builds a admin service
+// searchAPIKeyRevocationTargets endpoint payload.
+func NewSearchAPIKeyRevocationTargetsPayload(scope string, q *string, limit int, adminSessionToken *string) *admin.SearchAPIKeyRevocationTargetsPayload {
+	v := &admin.SearchAPIKeyRevocationTargetsPayload{}
+	v.Scope = scope
+	v.Q = q
+	v.Limit = limit
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
+// NewPreviewAPIKeyRevocationPayload builds a admin service
+// previewAPIKeyRevocation endpoint payload.
+func NewPreviewAPIKeyRevocationPayload(body *PreviewAPIKeyRevocationRequestBody, adminSessionToken *string) *admin.PreviewAPIKeyRevocationPayload {
+	v := &admin.PreviewAPIKeyRevocationPayload{
+		Scope: *body.Scope,
+	}
+	v.Values = make([]string, len(body.Values))
+	for i, val := range body.Values {
+		v.Values[i] = val
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
+// NewRevokeAPIKeysPayload builds a admin service revokeAPIKeys endpoint
+// payload.
+func NewRevokeAPIKeysPayload(body *RevokeAPIKeysRequestBody, adminSessionToken *string) *admin.RevokeAPIKeysPayload {
+	v := &admin.RevokeAPIKeysPayload{
+		Scope: *body.Scope,
+	}
+	v.KeyIds = make([]string, len(body.KeyIds))
+	for i, val := range body.KeyIds {
+		v.KeyIds[i] = val
+	}
+	v.Values = make([]string, len(body.Values))
+	for i, val := range body.Values {
+		v.Values[i] = val
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
+// NewPreviewIdleAPIKeyRevocationPayload builds a admin service
+// previewIdleAPIKeyRevocation endpoint payload.
+func NewPreviewIdleAPIKeyRevocationPayload(adminSessionToken *string) *admin.PreviewIdleAPIKeyRevocationPayload {
+	v := &admin.PreviewIdleAPIKeyRevocationPayload{}
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
+// NewRunIdleAPIKeyRevocationPayload builds a admin service
+// runIdleAPIKeyRevocation endpoint payload.
+func NewRunIdleAPIKeyRevocationPayload(adminSessionToken *string) *admin.RunIdleAPIKeyRevocationPayload {
+	v := &admin.RunIdleAPIKeyRevocationPayload{}
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
 // NewListCustomDomainsPayload builds a admin service listCustomDomains
 // endpoint payload.
 func NewListCustomDomainsPayload(organizationID *string, dnsRoutingMethod *string, adminSessionToken *string) *admin.ListCustomDomainsPayload {
@@ -66732,6 +68872,77 @@ func ValidateRedeployProjectRequestBody(body *RedeployProjectRequestBody) (err e
 	}
 	if body.ExpectedActiveDeploymentID == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("expected_active_deployment_id", "body"))
+	}
+	return
+}
+
+// ValidatePreviewAPIKeyRevocationRequestBody runs the validations defined on
+// PreviewAPIKeyRevocationRequestBody
+func ValidatePreviewAPIKeyRevocationRequestBody(body *PreviewAPIKeyRevocationRequestBody) (err error) {
+	if body.Scope == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("scope", "body"))
+	}
+	if body.Values == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("values", "body"))
+	}
+	if body.Scope != nil {
+		if !(*body.Scope == "key" || *body.Scope == "project" || *body.Scope == "organization") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.scope", *body.Scope, []any{"key", "project", "organization"}))
+		}
+	}
+	if len(body.Values) < 1 {
+		err = goa.MergeErrors(err, goa.InvalidLengthError("body.values", body.Values, len(body.Values), 1, true))
+	}
+	if len(body.Values) > 100 {
+		err = goa.MergeErrors(err, goa.InvalidLengthError("body.values", body.Values, len(body.Values), 100, false))
+	}
+	for _, e := range body.Values {
+		if utf8.RuneCountInString(e) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.values[*]", e, utf8.RuneCountInString(e), 1, true))
+		}
+		if utf8.RuneCountInString(e) > 512 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.values[*]", e, utf8.RuneCountInString(e), 512, false))
+		}
+	}
+	return
+}
+
+// ValidateRevokeAPIKeysRequestBody runs the validations defined on
+// RevokeAPIKeysRequestBody
+func ValidateRevokeAPIKeysRequestBody(body *RevokeAPIKeysRequestBody) (err error) {
+	if body.KeyIds == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("key_ids", "body"))
+	}
+	if body.Scope == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("scope", "body"))
+	}
+	if body.Values == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("values", "body"))
+	}
+	if len(body.KeyIds) < 1 {
+		err = goa.MergeErrors(err, goa.InvalidLengthError("body.key_ids", body.KeyIds, len(body.KeyIds), 1, true))
+	}
+	if len(body.KeyIds) > 5000 {
+		err = goa.MergeErrors(err, goa.InvalidLengthError("body.key_ids", body.KeyIds, len(body.KeyIds), 5000, false))
+	}
+	if body.Scope != nil {
+		if !(*body.Scope == "key" || *body.Scope == "project" || *body.Scope == "organization") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.scope", *body.Scope, []any{"key", "project", "organization"}))
+		}
+	}
+	if len(body.Values) < 1 {
+		err = goa.MergeErrors(err, goa.InvalidLengthError("body.values", body.Values, len(body.Values), 1, true))
+	}
+	if len(body.Values) > 100 {
+		err = goa.MergeErrors(err, goa.InvalidLengthError("body.values", body.Values, len(body.Values), 100, false))
+	}
+	for _, e := range body.Values {
+		if utf8.RuneCountInString(e) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.values[*]", e, utf8.RuneCountInString(e), 1, true))
+		}
+		if utf8.RuneCountInString(e) > 512 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.values[*]", e, utf8.RuneCountInString(e), 512, false))
+		}
 	}
 	return
 }

@@ -206,7 +206,7 @@ func UsageCommands() []string {
 		"tunneled-mcp (create-server|list-servers|get-server|list-server-connections|get-server-metrics|update-server|rotate-server-key|delete-server)",
 		"unproxied-mcp (create-server|list-servers|get-server|delete-server)",
 		"usage (get-period-usage|get-meter-usage|get-spend-breakdown|get-tokens-under-management|set-billing-metadata|get-billing-email|set-billing-email|set-spend-cap|get-inference-spend-caps|get-usage-tiers|create-customer-session|get-stripe-checkout-status|create-stripe-checkout|create-trial-payment-method-checkout|get-stripe-subscription|get-payg-billing-summary|create-stripe-portal-session|cancel-stripe-subscription|resume-stripe-subscription|create-top-up-checkout)",
-		"admin (login|callback|logout|get-session|get-organization-features|set-organization-feature|get-organization-chat-analysis-settings|set-organization-chat-analysis-settings|trigger-organization-chat-analysis|open-organization-in-dashboard|get-project|update-organization|bulk-update-account-type|disable-organization|enable-organization|resolve-organizations|bulk-disable-organizations|get-organization|list-organization-members|list-organization-projects|list-project-mcp-servers|list-organization-activity|list-users|list-user-organizations|list-organizations|extend-trial|create-organization|rearm-trial|get-organization-stats|repair-inference-key|get-inference-keys|set-inference-key-monthly-limit|get-inference-spend-history|get-payg-billing-summary|get-stripe-customer|set-stripe-customer|set-adoption-dashboard-url|get-stripe-subscription|cancel-stripe-subscription|resume-stripe-subscription|mark-enterprise-trial-converted|create-global-issuer|get-global-issuer-duplicate-preflight|list-global-issuers|get-global-issuer|update-global-issuer|delete-global-issuer|fetch-global-issuer-metadata|refresh-global-issuer-metadata|list-global-issuer-convergence-candidates|get-global-issuer-migrate-preflight|migrate-to-global-issuer|upload-platform-image|serve-image|start-trial|change-trial-end-date|get-meter-usage|get-spend-breakdown|get-support-matrix|update-support-matrix|get-support-coverage|describe-mcp-server-health|set-mcp-server-scope-pin|get-mcp-server-tool-calls|get-hook-clients|get-organization-hook-fleet|list-registry-promotion-candidates|get-registry-promotion-candidate|promote-registry-candidate|curate-registry-promotion-candidate|retry-registry-promotion-docs|get-registry-okta-candidates|list-registry-okta-unmapped|list-registry-entries|get-registry-entry|create-registry-entry|save-registry-entry|set-registry-entry-published|list-ai-products|get-ai-product|list-cimd-client-candidates|get-cimd-client-candidate|decide-cimd-client-candidate|list-onboarding-steps|get-onboarding-stack-options|get-organization-onboarding-stack|set-organization-onboarding-stack|list-onboarding-use-cases|create-onboarding-use-case|update-onboarding-use-case|delete-onboarding-use-case|list-onboarding-playbooks|create-onboarding-playbook|update-onboarding-playbook|delete-onboarding-playbook|clone-onboarding-playbook|get-organization-onboarding-playbook|assign-organization-onboarding-playbook|list-signup-offers|create-signup-offer|update-signup-offer|get-self-serve-status|set-self-serve-disabled|list-platform-mcp-feedback|get-stripe-subscription-candidate|set-stripe-subscription|list-customer-usage|list-upstreamoauth-migration-organizations|get-upstreamoauth-migration-status|run-upstreamoauth-migration|enable-upstream-auth-enforcement|disable-upstream-auth-enforcement|backfill-mcp-auth-grants|backfill-mcp-connect-grants|get-secret-backfills|run-marketplace-token-backfill|run-runner-key-organization-backfill|get-project-redeploy-preview|redeploy-project|list-custom-domains|list-platform-external-credentials|get-gcp-iam-platform-credential|create-gcp-iam-platform-credential|update-gcp-iam-platform-credential|verify-gcp-iam-platform-credential|delete-gcp-iam-platform-credential|get-memory-eval-options|list-memory-eval-runs|get-memory-eval-run|start-memory-eval-run|list-assistant-organizations|repair-organization-assistant-agent-names|backfill-organization-assistant-builtin-grants|migrate-organization-assistant-slack|list-organization-assistants|migrate-organization-assistant-identities|migrate-organization-assistants-to-kit|get-hooks-rollout|get-hooks-release-progress|set-hooks-rollout-default|get-organization-hooks-rollout|set-organization-hooks-rollout|clear-organization-hooks-rollout|list-tailscaleoauth-migration|run-tailscaleoauth-migration-step|get-organization-encryption|list-organization-encryption-transitions|enroll-organization-encryption|rollback-organization-encryption|run-organization-encryption|finalize-organization-encryption|list-plugin-repository-migrations|apply-plugin-repository-migrations|reprovision-plugin-repository)",
+		"admin (login|callback|logout|get-session|get-organization-features|set-organization-feature|get-organization-chat-analysis-settings|set-organization-chat-analysis-settings|trigger-organization-chat-analysis|open-organization-in-dashboard|get-project|update-organization|bulk-update-account-type|disable-organization|enable-organization|resolve-organizations|bulk-disable-organizations|get-organization|list-organization-members|list-organization-projects|list-project-mcp-servers|list-organization-activity|list-users|list-user-organizations|list-organizations|extend-trial|create-organization|rearm-trial|get-organization-stats|repair-inference-key|get-inference-keys|set-inference-key-monthly-limit|get-inference-spend-history|get-payg-billing-summary|get-stripe-customer|set-stripe-customer|set-adoption-dashboard-url|get-stripe-subscription|cancel-stripe-subscription|resume-stripe-subscription|mark-enterprise-trial-converted|create-global-issuer|get-global-issuer-duplicate-preflight|list-global-issuers|get-global-issuer|update-global-issuer|delete-global-issuer|fetch-global-issuer-metadata|refresh-global-issuer-metadata|list-global-issuer-convergence-candidates|get-global-issuer-migrate-preflight|migrate-to-global-issuer|upload-platform-image|serve-image|start-trial|change-trial-end-date|get-meter-usage|get-spend-breakdown|get-support-matrix|update-support-matrix|get-support-coverage|describe-mcp-server-health|set-mcp-server-scope-pin|get-mcp-server-tool-calls|get-hook-clients|get-organization-hook-fleet|list-registry-promotion-candidates|get-registry-promotion-candidate|promote-registry-candidate|curate-registry-promotion-candidate|retry-registry-promotion-docs|get-registry-okta-candidates|list-registry-okta-unmapped|list-registry-entries|get-registry-entry|create-registry-entry|save-registry-entry|set-registry-entry-published|list-ai-products|get-ai-product|list-cimd-client-candidates|get-cimd-client-candidate|decide-cimd-client-candidate|list-onboarding-steps|get-onboarding-stack-options|get-organization-onboarding-stack|set-organization-onboarding-stack|list-onboarding-use-cases|create-onboarding-use-case|update-onboarding-use-case|delete-onboarding-use-case|list-onboarding-playbooks|create-onboarding-playbook|update-onboarding-playbook|delete-onboarding-playbook|clone-onboarding-playbook|get-organization-onboarding-playbook|assign-organization-onboarding-playbook|list-signup-offers|create-signup-offer|update-signup-offer|get-self-serve-status|set-self-serve-disabled|list-platform-mcp-feedback|get-stripe-subscription-candidate|set-stripe-subscription|list-customer-usage|list-upstreamoauth-migration-organizations|get-upstreamoauth-migration-status|run-upstreamoauth-migration|enable-upstream-auth-enforcement|disable-upstream-auth-enforcement|backfill-mcp-auth-grants|backfill-mcp-connect-grants|get-secret-backfills|run-marketplace-token-backfill|run-runner-key-organization-backfill|get-project-redeploy-preview|redeploy-project|search-api-key-revocation-targets|preview-api-key-revocation|revoke-api-keys|preview-idle-api-key-revocation|run-idle-api-key-revocation|list-custom-domains|list-platform-external-credentials|get-gcp-iam-platform-credential|create-gcp-iam-platform-credential|update-gcp-iam-platform-credential|verify-gcp-iam-platform-credential|delete-gcp-iam-platform-credential|get-memory-eval-options|list-memory-eval-runs|get-memory-eval-run|start-memory-eval-run|list-assistant-organizations|repair-organization-assistant-agent-names|backfill-organization-assistant-builtin-grants|migrate-organization-assistant-slack|list-organization-assistants|migrate-organization-assistant-identities|migrate-organization-assistants-to-kit|get-hooks-rollout|get-hooks-release-progress|set-hooks-rollout-default|get-organization-hooks-rollout|set-organization-hooks-rollout|clear-organization-hooks-rollout|list-tailscaleoauth-migration|run-tailscaleoauth-migration-step|get-organization-encryption|list-organization-encryption-transitions|enroll-organization-encryption|rollback-organization-encryption|run-organization-encryption|finalize-organization-encryption|list-plugin-repository-migrations|apply-plugin-repository-migrations|reprovision-plugin-repository)",
 		"user-session-clients (create-user-session-client|update-user-session-client-redirect-ur-is|list-user-session-clients|get-user-session-client|refresh-user-session-client-cimd|revoke-user-session-client)",
 		"user-session-consents (list-user-session-consents|revoke-user-session-consent)",
 		"user-session-issuers-cimd-clients (list-presets|create-user-session-issuer-cimd-client|verify-url|list-user-session-issuer-cimd-clients|get-user-session-issuer-cimd-client|delete-user-session-issuer-cimd-client)",
@@ -5100,6 +5100,26 @@ func ParseEndpoint(
 		adminRedeployProjectBodyFlag              = adminRedeployProjectFlags.String("body", "REQUIRED", "")
 		adminRedeployProjectAdminSessionTokenFlag = adminRedeployProjectFlags.String("admin-session-token", "", "")
 
+		adminSearchAPIKeyRevocationTargetsFlags                 = flag.NewFlagSet("search-api-key-revocation-targets", flag.ExitOnError)
+		adminSearchAPIKeyRevocationTargetsScopeFlag             = adminSearchAPIKeyRevocationTargetsFlags.String("scope", "REQUIRED", "")
+		adminSearchAPIKeyRevocationTargetsQFlag                 = adminSearchAPIKeyRevocationTargetsFlags.String("q", "", "")
+		adminSearchAPIKeyRevocationTargetsLimitFlag             = adminSearchAPIKeyRevocationTargetsFlags.String("limit", "20", "")
+		adminSearchAPIKeyRevocationTargetsAdminSessionTokenFlag = adminSearchAPIKeyRevocationTargetsFlags.String("admin-session-token", "", "")
+
+		adminPreviewAPIKeyRevocationFlags                 = flag.NewFlagSet("preview-api-key-revocation", flag.ExitOnError)
+		adminPreviewAPIKeyRevocationBodyFlag              = adminPreviewAPIKeyRevocationFlags.String("body", "REQUIRED", "")
+		adminPreviewAPIKeyRevocationAdminSessionTokenFlag = adminPreviewAPIKeyRevocationFlags.String("admin-session-token", "", "")
+
+		adminRevokeAPIKeysFlags                 = flag.NewFlagSet("revoke-api-keys", flag.ExitOnError)
+		adminRevokeAPIKeysBodyFlag              = adminRevokeAPIKeysFlags.String("body", "REQUIRED", "")
+		adminRevokeAPIKeysAdminSessionTokenFlag = adminRevokeAPIKeysFlags.String("admin-session-token", "", "")
+
+		adminPreviewIdleAPIKeyRevocationFlags                 = flag.NewFlagSet("preview-idle-api-key-revocation", flag.ExitOnError)
+		adminPreviewIdleAPIKeyRevocationAdminSessionTokenFlag = adminPreviewIdleAPIKeyRevocationFlags.String("admin-session-token", "", "")
+
+		adminRunIdleAPIKeyRevocationFlags                 = flag.NewFlagSet("run-idle-api-key-revocation", flag.ExitOnError)
+		adminRunIdleAPIKeyRevocationAdminSessionTokenFlag = adminRunIdleAPIKeyRevocationFlags.String("admin-session-token", "", "")
+
 		adminListCustomDomainsFlags                 = flag.NewFlagSet("list-custom-domains", flag.ExitOnError)
 		adminListCustomDomainsOrganizationIDFlag    = adminListCustomDomainsFlags.String("organization-id", "", "")
 		adminListCustomDomainsDNSRoutingMethodFlag  = adminListCustomDomainsFlags.String("dns-routing-method", "", "")
@@ -6966,6 +6986,11 @@ func ParseEndpoint(
 	adminRunRunnerKeyOrganizationBackfillFlags.Usage = adminRunRunnerKeyOrganizationBackfillUsage
 	adminGetProjectRedeployPreviewFlags.Usage = adminGetProjectRedeployPreviewUsage
 	adminRedeployProjectFlags.Usage = adminRedeployProjectUsage
+	adminSearchAPIKeyRevocationTargetsFlags.Usage = adminSearchAPIKeyRevocationTargetsUsage
+	adminPreviewAPIKeyRevocationFlags.Usage = adminPreviewAPIKeyRevocationUsage
+	adminRevokeAPIKeysFlags.Usage = adminRevokeAPIKeysUsage
+	adminPreviewIdleAPIKeyRevocationFlags.Usage = adminPreviewIdleAPIKeyRevocationUsage
+	adminRunIdleAPIKeyRevocationFlags.Usage = adminRunIdleAPIKeyRevocationUsage
 	adminListCustomDomainsFlags.Usage = adminListCustomDomainsUsage
 	adminListPlatformExternalCredentialsFlags.Usage = adminListPlatformExternalCredentialsUsage
 	adminGetGcpIamPlatformCredentialFlags.Usage = adminGetGcpIamPlatformCredentialUsage
@@ -10410,6 +10435,21 @@ func ParseEndpoint(
 
 			case "redeploy-project":
 				epf = adminRedeployProjectFlags
+
+			case "search-api-key-revocation-targets":
+				epf = adminSearchAPIKeyRevocationTargetsFlags
+
+			case "preview-api-key-revocation":
+				epf = adminPreviewAPIKeyRevocationFlags
+
+			case "revoke-api-keys":
+				epf = adminRevokeAPIKeysFlags
+
+			case "preview-idle-api-key-revocation":
+				epf = adminPreviewIdleAPIKeyRevocationFlags
+
+			case "run-idle-api-key-revocation":
+				epf = adminRunIdleAPIKeyRevocationFlags
 
 			case "list-custom-domains":
 				epf = adminListCustomDomainsFlags
@@ -14005,6 +14045,21 @@ func ParseEndpoint(
 			case "redeploy-project":
 				endpoint = c.RedeployProject()
 				data, err = adminc.BuildRedeployProjectPayload(*adminRedeployProjectBodyFlag, *adminRedeployProjectAdminSessionTokenFlag)
+			case "search-api-key-revocation-targets":
+				endpoint = c.SearchAPIKeyRevocationTargets()
+				data, err = adminc.BuildSearchAPIKeyRevocationTargetsPayload(*adminSearchAPIKeyRevocationTargetsScopeFlag, *adminSearchAPIKeyRevocationTargetsQFlag, *adminSearchAPIKeyRevocationTargetsLimitFlag, *adminSearchAPIKeyRevocationTargetsAdminSessionTokenFlag)
+			case "preview-api-key-revocation":
+				endpoint = c.PreviewAPIKeyRevocation()
+				data, err = adminc.BuildPreviewAPIKeyRevocationPayload(*adminPreviewAPIKeyRevocationBodyFlag, *adminPreviewAPIKeyRevocationAdminSessionTokenFlag)
+			case "revoke-api-keys":
+				endpoint = c.RevokeAPIKeys()
+				data, err = adminc.BuildRevokeAPIKeysPayload(*adminRevokeAPIKeysBodyFlag, *adminRevokeAPIKeysAdminSessionTokenFlag)
+			case "preview-idle-api-key-revocation":
+				endpoint = c.PreviewIdleAPIKeyRevocation()
+				data, err = adminc.BuildPreviewIdleAPIKeyRevocationPayload(*adminPreviewIdleAPIKeyRevocationAdminSessionTokenFlag)
+			case "run-idle-api-key-revocation":
+				endpoint = c.RunIdleAPIKeyRevocation()
+				data, err = adminc.BuildRunIdleAPIKeyRevocationPayload(*adminRunIdleAPIKeyRevocationAdminSessionTokenFlag)
 			case "list-custom-domains":
 				endpoint = c.ListCustomDomains()
 				data, err = adminc.BuildListCustomDomainsPayload(*adminListCustomDomainsOrganizationIDFlag, *adminListCustomDomainsDNSRoutingMethodFlag, *adminListCustomDomainsAdminSessionTokenFlag)
@@ -34005,6 +34060,11 @@ func adminUsage() {
 	fmt.Fprintln(os.Stderr, `    run-runner-key-organization-backfill: Applies the runner key organization backfill to one organization or to all: sets functions_access.organization_id from each runner key's project, in batches that each commit on their own. Runner keys and deployed function runners do not change. Safe to run again; an interrupted run continues where it stopped. Refused while another run of it is in progress.`)
 	fmt.Fprintln(os.Stderr, `    get-project-redeploy-preview: Returns what redeploying a project would act on, for review before redeployProject.`)
 	fmt.Fprintln(os.Stderr, `    redeploy-project: Clones a project's active deployment and starts processing it. Refuses when the active deployment is no longer the one reviewed. The new deployment becomes active only if processing succeeds.`)
+	fmt.Fprintln(os.Stderr, `    search-api-key-revocation-targets: Searches the projects or organizations a staff API key revocation can name, by name or slug substring or by exact ID, with each one's live key count and whether it belongs to the Speakeasy staff organization.`)
+	fmt.Fprintln(os.Stderr, `    preview-api-key-revocation: Lists the live API keys matching one key, every key in some projects, or every key in some organizations, for review before revokeAPIKeys. A POST so a full key value never lands in a URL or access log.`)
+	fmt.Fprintln(os.Stderr, `    revoke-api-keys: Revokes the API keys the operator selected from a preview of a target (one key, every key in some projects, or every key in some organizations): soft-deletes each selected key, removes its policy grants, retires any LiteLLM instance whose key it revokes, and writes audit entries naming the staff operator. Keys the target matches but the operator did not select stay untouched. Answers 409 and revokes nothing when any selected key is no longer live or no longer matches the target.`)
+	fmt.Fprintln(os.Stderr, `    preview-idle-api-key-revocation: Dry run of the daily idle API key revocation. Lists idle keys and stored plans from one snapshot at as_of, then evaluates each organization's kill switch separately to show which keys a run would revoke or only log. Revokes nothing.`)
+	fmt.Fprintln(os.Stderr, `    run-idle-api-key-revocation: Runs the daily idle API key revocation now, in this request, and returns every key it revoked. It applies the same rules as the daily run: the kill switch and an audit log entry for each key. It stops at a time budget (out_of_time) or on an error after revoking some keys (stopped_on_error); either way eligible keys may remain, and the keys it did revoke are still returned. The daily schedule is unchanged. Refuses while another run started here is in progress.`)
 	fmt.Fprintln(os.Stderr, `    list-custom-domains: Lists live custom domains across organizations with their designated CNAME targets and observed DNS routing methods.`)
 	fmt.Fprintln(os.Stderr, `    list-platform-external-credentials: List the platform external credentials (organization_id NULL, project_id NULL) that Speakeasy authenticates into a cloud provider with. Optionally filter by provider.`)
 	fmt.Fprintln(os.Stderr, `    get-gcp-iam-platform-credential: Get a platform GCP IAM external credential by ID.`)
@@ -36504,6 +36564,106 @@ func adminRedeployProjectUsage() {
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Example:")
 	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "admin redeploy-project --body '{\n      \"expected_active_deployment_id\": \"abc123\",\n      \"organization_id\": \"abc123\",\n      \"project_id\": \"abc123\"\n   }' --admin-session-token \"abc123\"")
+}
+
+func adminSearchAPIKeyRevocationTargetsUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] admin search-api-key-revocation-targets", os.Args[0])
+	fmt.Fprint(os.Stderr, " -scope STRING")
+	fmt.Fprint(os.Stderr, " -q STRING")
+	fmt.Fprint(os.Stderr, " -limit INT")
+	fmt.Fprint(os.Stderr, " -admin-session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Searches the projects or organizations a staff API key revocation can name, by name or slug substring or by exact ID, with each one's live key count and whether it belongs to the Speakeasy staff organization.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -scope STRING: `)
+	fmt.Fprintln(os.Stderr, `    -q STRING: `)
+	fmt.Fprintln(os.Stderr, `    -limit INT: `)
+	fmt.Fprintln(os.Stderr, `    -admin-session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "admin search-api-key-revocation-targets --scope \"organization\" --q \"aaa\" --limit 2 --admin-session-token \"abc123\"")
+}
+
+func adminPreviewAPIKeyRevocationUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] admin preview-api-key-revocation", os.Args[0])
+	fmt.Fprint(os.Stderr, " -body JSON")
+	fmt.Fprint(os.Stderr, " -admin-session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Lists the live API keys matching one key, every key in some projects, or every key in some organizations, for review before revokeAPIKeys. A POST so a full key value never lands in a URL or access log.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -body JSON: `)
+	fmt.Fprintln(os.Stderr, `    -admin-session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "admin preview-api-key-revocation --body '{\n      \"scope\": \"project\",\n      \"values\": [\n         \"aa\",\n         \"aa\"\n      ]\n   }' --admin-session-token \"abc123\"")
+}
+
+func adminRevokeAPIKeysUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] admin revoke-api-keys", os.Args[0])
+	fmt.Fprint(os.Stderr, " -body JSON")
+	fmt.Fprint(os.Stderr, " -admin-session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Revokes the API keys the operator selected from a preview of a target (one key, every key in some projects, or every key in some organizations): soft-deletes each selected key, removes its policy grants, retires any LiteLLM instance whose key it revokes, and writes audit entries naming the staff operator. Keys the target matches but the operator did not select stay untouched. Answers 409 and revokes nothing when any selected key is no longer live or no longer matches the target.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -body JSON: `)
+	fmt.Fprintln(os.Stderr, `    -admin-session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "admin revoke-api-keys --body '{\n      \"key_ids\": [\n         \"abc123\",\n         \"abc123\"\n      ],\n      \"scope\": \"project\",\n      \"values\": [\n         \"aa\",\n         \"aa\"\n      ]\n   }' --admin-session-token \"abc123\"")
+}
+
+func adminPreviewIdleAPIKeyRevocationUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] admin preview-idle-api-key-revocation", os.Args[0])
+	fmt.Fprint(os.Stderr, " -admin-session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Dry run of the daily idle API key revocation. Lists idle keys and stored plans from one snapshot at as_of, then evaluates each organization's kill switch separately to show which keys a run would revoke or only log. Revokes nothing.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -admin-session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "admin preview-idle-api-key-revocation --admin-session-token \"abc123\"")
+}
+
+func adminRunIdleAPIKeyRevocationUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] admin run-idle-api-key-revocation", os.Args[0])
+	fmt.Fprint(os.Stderr, " -admin-session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Runs the daily idle API key revocation now, in this request, and returns every key it revoked. It applies the same rules as the daily run: the kill switch and an audit log entry for each key. It stops at a time budget (out_of_time) or on an error after revoking some keys (stopped_on_error); either way eligible keys may remain, and the keys it did revoke are still returned. The daily schedule is unchanged. Refuses while another run started here is in progress.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -admin-session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "admin run-idle-api-key-revocation --admin-session-token \"abc123\"")
 }
 
 func adminListCustomDomainsUsage() {

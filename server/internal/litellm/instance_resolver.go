@@ -35,7 +35,7 @@ type InstanceResolver struct {
 	// key never discards concurrent resolutions for unrelated keys. Entries
 	// exist only while a fill is in flight, keeping the map bounded.
 	generations map[string]*fillGeneration
-	lookup      func(context.Context, repo.GetActiveLiteLLMInstanceIDByAPIKeyParams) (uuid.UUID, error)
+	lookup      func(context.Context, repo.GetLiteLLMInstanceIDByAPIKeyParams) (uuid.UUID, error)
 }
 
 type fillGeneration struct {
@@ -52,8 +52,8 @@ func NewInstanceResolver(logger *slog.Logger, db *pgxpool.Pool) *InstanceResolve
 		generations: make(map[string]*fillGeneration),
 		lookup:      nil,
 	}
-	resolver.lookup = func(ctx context.Context, params repo.GetActiveLiteLLMInstanceIDByAPIKeyParams) (uuid.UUID, error) {
-		return repo.New(db).GetActiveLiteLLMInstanceIDByAPIKey(ctx, params)
+	resolver.lookup = func(ctx context.Context, params repo.GetLiteLLMInstanceIDByAPIKeyParams) (uuid.UUID, error) {
+		return repo.New(db).GetLiteLLMInstanceIDByAPIKey(ctx, params)
 	}
 	return resolver
 }
@@ -92,7 +92,7 @@ func (r *InstanceResolver) Resolve(ctx context.Context, organizationID, projectI
 			}
 			r.mu.Unlock()
 		}()
-		instanceID, queryErr := r.lookup(ctx, repo.GetActiveLiteLLMInstanceIDByAPIKeyParams{
+		instanceID, queryErr := r.lookup(ctx, repo.GetLiteLLMInstanceIDByAPIKeyParams{
 			OrganizationID: organizationID,
 			ProjectID:      projectUUID,
 			ApiKeyID:       keyID,
@@ -100,7 +100,7 @@ func (r *InstanceResolver) Resolve(ctx context.Context, organizationID, projectI
 		if errors.Is(queryErr, pgx.ErrNoRows) {
 			instanceID = uuid.Nil
 		} else if queryErr != nil {
-			return uuid.Nil, fmt.Errorf("get active LiteLLM instance by API key: %w", queryErr)
+			return uuid.Nil, fmt.Errorf("get LiteLLM instance by API key: %w", queryErr)
 		}
 		r.mu.Lock()
 		defer r.mu.Unlock()

@@ -112,10 +112,10 @@ Query.
 [use-mutation]: https://tanstack.com/query/v5/docs/framework/react/reference/useMutation
 
 ```tsx
-import { useAdminUploadPlatformImageMutation } from "@gram/admin-client/react-query/adminUploadPlatformImage.js";
+import { useAdminRunIdleAPIKeyRevocationMutation } from "@gram/admin-client/react-query/adminRunIdleAPIKeyRevocation.js";
 
 export function Example() {
-  const { mutate, status } = useAdminUploadPlatformImageMutation();
+  const { mutate, status } = useAdminRunIdleAPIKeyRevocationMutation();
 
   return (
     <form
@@ -124,7 +124,7 @@ export function Example() {
 
         // Read form data here...
 
-        mutate(await openAsBlob("example.file"));
+        mutate();
       }}
     >
       {/* Form fields go here... */} 
@@ -140,10 +140,10 @@ Since the underlying SDK handles request timeouts and retries, there are a few
 more options provided by the mutation hooks to control these behaviors.
 
 ```tsx
-import { useAdminUploadPlatformImageMutation } from "@gram/admin-client/react-query/adminUploadPlatformImage.js";
+import { useAdminRunIdleAPIKeyRevocationMutation } from "@gram/admin-client/react-query/adminRunIdleAPIKeyRevocation.js";
 
 export function ExampleWithOptions() {
-  const { mutate, status } = useAdminUploadPlatformImageMutation({
+  const { mutate, status } = useAdminRunIdleAPIKeyRevocationMutation({
     // TanStack Query options:
     networkMode: "online",
     gcTime: 5 * 60 * 1000, // 5 minutes

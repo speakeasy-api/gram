@@ -431,6 +431,35 @@ type Service interface {
 	// the active deployment is no longer the one reviewed. The new deployment
 	// becomes active only if processing succeeds.
 	RedeployProject(context.Context, *RedeployProjectPayload) (res *AdminProjectRedeployResult, err error)
+	// Searches the projects or organizations a staff API key revocation can name,
+	// by name or slug substring or by exact ID, with each one's live key count and
+	// whether it belongs to the Speakeasy staff organization.
+	SearchAPIKeyRevocationTargets(context.Context, *SearchAPIKeyRevocationTargetsPayload) (res *AdminAPIKeyRevocationTargets, err error)
+	// Lists the live API keys matching one key, every key in some projects, or
+	// every key in some organizations, for review before revokeAPIKeys. A POST so
+	// a full key value never lands in a URL or access log.
+	PreviewAPIKeyRevocation(context.Context, *PreviewAPIKeyRevocationPayload) (res *AdminAPIKeyRevocationPreview, err error)
+	// Revokes the API keys the operator selected from a preview of a target (one
+	// key, every key in some projects, or every key in some organizations):
+	// soft-deletes each selected key, removes its policy grants, retires any
+	// LiteLLM instance whose key it revokes, and writes audit entries naming the
+	// staff operator. Keys the target matches but the operator did not select stay
+	// untouched. Answers 409 and revokes nothing when any selected key is no
+	// longer live or no longer matches the target.
+	RevokeAPIKeys(context.Context, *RevokeAPIKeysPayload) (res *AdminAPIKeyRevocationResult, err error)
+	// Dry run of the daily idle API key revocation. Lists idle keys and stored
+	// plans from one snapshot at as_of, then evaluates each organization's kill
+	// switch separately to show which keys a run would revoke or only log. Revokes
+	// nothing.
+	PreviewIdleAPIKeyRevocation(context.Context, *PreviewIdleAPIKeyRevocationPayload) (res *AdminIdleAPIKeyRevocationPreview, err error)
+	// Runs the daily idle API key revocation now, in this request, and returns
+	// every key it revoked. It applies the same rules as the daily run: the kill
+	// switch and an audit log entry for each key. It stops at a time budget
+	// (out_of_time) or on an error after revoking some keys (stopped_on_error);
+	// either way eligible keys may remain, and the keys it did revoke are still
+	// returned. The daily schedule is unchanged. Refuses while another run started
+	// here is in progress.
+	RunIdleAPIKeyRevocation(context.Context, *RunIdleAPIKeyRevocationPayload) (res *AdminIdleAPIKeyRevocationRun, err error)
 	// Lists live custom domains across organizations with their designated CNAME
 	// targets and observed DNS routing methods.
 	ListCustomDomains(context.Context, *ListCustomDomainsPayload) (res *AdminListCustomDomainsResult, err error)
@@ -600,7 +629,7 @@ const ServiceName = "admin"
 // MethodNames lists the service method names as defined in the design. These
 // are the same values that are set in the endpoint request contexts under the
 // MethodKey key.
-var MethodNames = [154]string{"login", "callback", "logout", "getSession", "getOrganizationFeatures", "setOrganizationFeature", "getOrganizationChatAnalysisSettings", "setOrganizationChatAnalysisSettings", "triggerOrganizationChatAnalysis", "openOrganizationInDashboard", "getProject", "updateOrganization", "bulkUpdateAccountType", "disableOrganization", "enableOrganization", "resolveOrganizations", "bulkDisableOrganizations", "getOrganization", "listOrganizationMembers", "listOrganizationProjects", "listProjectMcpServers", "listOrganizationActivity", "listUsers", "listUserOrganizations", "listOrganizations", "extendTrial", "createOrganization", "rearmTrial", "getOrganizationStats", "repairInferenceKey", "getInferenceKeys", "setInferenceKeyMonthlyLimit", "getInferenceSpendHistory", "getPaygBillingSummary", "getStripeCustomer", "setStripeCustomer", "setAdoptionDashboardUrl", "getStripeSubscription", "cancelStripeSubscription", "resumeStripeSubscription", "markEnterpriseTrialConverted", "createGlobalIssuer", "getGlobalIssuerDuplicatePreflight", "listGlobalIssuers", "getGlobalIssuer", "updateGlobalIssuer", "deleteGlobalIssuer", "fetchGlobalIssuerMetadata", "refreshGlobalIssuerMetadata", "listGlobalIssuerConvergenceCandidates", "getGlobalIssuerMigratePreflight", "migrateToGlobalIssuer", "uploadPlatformImage", "serveImage", "startTrial", "changeTrialEndDate", "getMeterUsage", "getSpendBreakdown", "getSupportMatrix", "updateSupportMatrix", "getSupportCoverage", "describeMcpServerHealth", "setMcpServerScopePin", "getMcpServerToolCalls", "getHookClients", "getOrganizationHookFleet", "listRegistryPromotionCandidates", "getRegistryPromotionCandidate", "promoteRegistryCandidate", "curateRegistryPromotionCandidate", "retryRegistryPromotionDocs", "getRegistryOktaCandidates", "listRegistryOktaUnmapped", "listRegistryEntries", "getRegistryEntry", "createRegistryEntry", "saveRegistryEntry", "setRegistryEntryPublished", "listAIProducts", "getAIProduct", "listCIMDClientCandidates", "getCIMDClientCandidate", "decideCIMDClientCandidate", "listOnboardingSteps", "getOnboardingStackOptions", "getOrganizationOnboardingStack", "setOrganizationOnboardingStack", "listOnboardingUseCases", "createOnboardingUseCase", "updateOnboardingUseCase", "deleteOnboardingUseCase", "listOnboardingPlaybooks", "createOnboardingPlaybook", "updateOnboardingPlaybook", "deleteOnboardingPlaybook", "cloneOnboardingPlaybook", "getOrganizationOnboardingPlaybook", "assignOrganizationOnboardingPlaybook", "listSignupOffers", "createSignupOffer", "updateSignupOffer", "getSelfServeStatus", "setSelfServeDisabled", "listPlatformMcpFeedback", "getStripeSubscriptionCandidate", "setStripeSubscription", "listCustomerUsage", "listUpstreamOAuthMigrationOrganizations", "getUpstreamOAuthMigrationStatus", "runUpstreamOAuthMigration", "enableUpstreamAuthEnforcement", "disableUpstreamAuthEnforcement", "backfillMcpAuthGrants", "backfillMcpConnectGrants", "getSecretBackfills", "runMarketplaceTokenBackfill", "runRunnerKeyOrganizationBackfill", "getProjectRedeployPreview", "redeployProject", "listCustomDomains", "listPlatformExternalCredentials", "getGcpIamPlatformCredential", "createGcpIamPlatformCredential", "updateGcpIamPlatformCredential", "verifyGcpIamPlatformCredential", "deleteGcpIamPlatformCredential", "getMemoryEvalOptions", "listMemoryEvalRuns", "getMemoryEvalRun", "startMemoryEvalRun", "listAssistantOrganizations", "repairOrganizationAssistantAgentNames", "backfillOrganizationAssistantBuiltinGrants", "migrateOrganizationAssistantSlack", "listOrganizationAssistants", "migrateOrganizationAssistantIdentities", "migrateOrganizationAssistantsToKit", "getHooksRollout", "getHooksReleaseProgress", "setHooksRolloutDefault", "getOrganizationHooksRollout", "setOrganizationHooksRollout", "clearOrganizationHooksRollout", "listTailscaleOAuthMigration", "runTailscaleOAuthMigrationStep", "getOrganizationEncryption", "listOrganizationEncryptionTransitions", "enrollOrganizationEncryption", "rollbackOrganizationEncryption", "runOrganizationEncryption", "finalizeOrganizationEncryption", "listPluginRepositoryMigrations", "applyPluginRepositoryMigrations", "reprovisionPluginRepository"}
+var MethodNames = [159]string{"login", "callback", "logout", "getSession", "getOrganizationFeatures", "setOrganizationFeature", "getOrganizationChatAnalysisSettings", "setOrganizationChatAnalysisSettings", "triggerOrganizationChatAnalysis", "openOrganizationInDashboard", "getProject", "updateOrganization", "bulkUpdateAccountType", "disableOrganization", "enableOrganization", "resolveOrganizations", "bulkDisableOrganizations", "getOrganization", "listOrganizationMembers", "listOrganizationProjects", "listProjectMcpServers", "listOrganizationActivity", "listUsers", "listUserOrganizations", "listOrganizations", "extendTrial", "createOrganization", "rearmTrial", "getOrganizationStats", "repairInferenceKey", "getInferenceKeys", "setInferenceKeyMonthlyLimit", "getInferenceSpendHistory", "getPaygBillingSummary", "getStripeCustomer", "setStripeCustomer", "setAdoptionDashboardUrl", "getStripeSubscription", "cancelStripeSubscription", "resumeStripeSubscription", "markEnterpriseTrialConverted", "createGlobalIssuer", "getGlobalIssuerDuplicatePreflight", "listGlobalIssuers", "getGlobalIssuer", "updateGlobalIssuer", "deleteGlobalIssuer", "fetchGlobalIssuerMetadata", "refreshGlobalIssuerMetadata", "listGlobalIssuerConvergenceCandidates", "getGlobalIssuerMigratePreflight", "migrateToGlobalIssuer", "uploadPlatformImage", "serveImage", "startTrial", "changeTrialEndDate", "getMeterUsage", "getSpendBreakdown", "getSupportMatrix", "updateSupportMatrix", "getSupportCoverage", "describeMcpServerHealth", "setMcpServerScopePin", "getMcpServerToolCalls", "getHookClients", "getOrganizationHookFleet", "listRegistryPromotionCandidates", "getRegistryPromotionCandidate", "promoteRegistryCandidate", "curateRegistryPromotionCandidate", "retryRegistryPromotionDocs", "getRegistryOktaCandidates", "listRegistryOktaUnmapped", "listRegistryEntries", "getRegistryEntry", "createRegistryEntry", "saveRegistryEntry", "setRegistryEntryPublished", "listAIProducts", "getAIProduct", "listCIMDClientCandidates", "getCIMDClientCandidate", "decideCIMDClientCandidate", "listOnboardingSteps", "getOnboardingStackOptions", "getOrganizationOnboardingStack", "setOrganizationOnboardingStack", "listOnboardingUseCases", "createOnboardingUseCase", "updateOnboardingUseCase", "deleteOnboardingUseCase", "listOnboardingPlaybooks", "createOnboardingPlaybook", "updateOnboardingPlaybook", "deleteOnboardingPlaybook", "cloneOnboardingPlaybook", "getOrganizationOnboardingPlaybook", "assignOrganizationOnboardingPlaybook", "listSignupOffers", "createSignupOffer", "updateSignupOffer", "getSelfServeStatus", "setSelfServeDisabled", "listPlatformMcpFeedback", "getStripeSubscriptionCandidate", "setStripeSubscription", "listCustomerUsage", "listUpstreamOAuthMigrationOrganizations", "getUpstreamOAuthMigrationStatus", "runUpstreamOAuthMigration", "enableUpstreamAuthEnforcement", "disableUpstreamAuthEnforcement", "backfillMcpAuthGrants", "backfillMcpConnectGrants", "getSecretBackfills", "runMarketplaceTokenBackfill", "runRunnerKeyOrganizationBackfill", "getProjectRedeployPreview", "redeployProject", "searchAPIKeyRevocationTargets", "previewAPIKeyRevocation", "revokeAPIKeys", "previewIdleAPIKeyRevocation", "runIdleAPIKeyRevocation", "listCustomDomains", "listPlatformExternalCredentials", "getGcpIamPlatformCredential", "createGcpIamPlatformCredential", "updateGcpIamPlatformCredential", "verifyGcpIamPlatformCredential", "deleteGcpIamPlatformCredential", "getMemoryEvalOptions", "listMemoryEvalRuns", "getMemoryEvalRun", "startMemoryEvalRun", "listAssistantOrganizations", "repairOrganizationAssistantAgentNames", "backfillOrganizationAssistantBuiltinGrants", "migrateOrganizationAssistantSlack", "listOrganizationAssistants", "migrateOrganizationAssistantIdentities", "migrateOrganizationAssistantsToKit", "getHooksRollout", "getHooksReleaseProgress", "setHooksRolloutDefault", "getOrganizationHooksRollout", "setOrganizationHooksRollout", "clearOrganizationHooksRollout", "listTailscaleOAuthMigration", "runTailscaleOAuthMigrationStep", "getOrganizationEncryption", "listOrganizationEncryptionTransitions", "enrollOrganizationEncryption", "rollbackOrganizationEncryption", "runOrganizationEncryption", "finalizeOrganizationEncryption", "listPluginRepositoryMigrations", "applyPluginRepositoryMigrations", "reprovisionPluginRepository"}
 
 // AdminAIProduct is the result type of the admin service getAIProduct method.
 type AdminAIProduct struct {
@@ -666,6 +695,52 @@ type AdminAIProductSummary struct {
 	DocumentCount int
 	Deleted       bool
 	UpdatedAt     string
+}
+
+// AdminAPIKeyRevocationPreview is the result type of the admin service
+// previewAPIKeyRevocation method.
+type AdminAPIKeyRevocationPreview struct {
+	// Matching live keys.
+	Keys []*AdminRevocableAPIKey
+}
+
+// AdminAPIKeyRevocationResult is the result type of the admin service
+// revokeAPIKeys method.
+type AdminAPIKeyRevocationResult struct {
+	// Number of keys revoked.
+	RevokedCount int
+	// Keys revoked.
+	RevokedKeys []*AdminRevocableAPIKey
+}
+
+// A project or organization a staff API key revocation can name.
+type AdminAPIKeyRevocationTarget struct {
+	// Project ID or organization ID, matching the search scope.
+	ID string
+	// Project or organization name.
+	Name string
+	// Project or organization slug.
+	Slug string
+	// Organization that owns the project, or the organization itself.
+	OrganizationID string
+	// Name of that organization.
+	OrganizationName string
+	// Slug of that organization.
+	OrganizationSlug string
+	// True when that organization is the deployment's Speakeasy staff organization.
+	Internal bool
+	// Live API keys a revocation of this target would match: not revoked and not
+	// expired.
+	LiveKeyCount int64
+}
+
+// AdminAPIKeyRevocationTargets is the result type of the admin service
+// searchAPIKeyRevocationTargets method.
+type AdminAPIKeyRevocationTargets struct {
+	// Matching targets. Organizations: an exact ID match first, then an exact slug
+	// match, then by name. Projects: an exact ID match first, then by organization
+	// name, then project name. The limit applies after ordering.
+	Targets []*AdminAPIKeyRevocationTarget
 }
 
 type AdminAssistantAgentNameRepairResult struct {
@@ -1371,6 +1446,84 @@ type AdminHooksRolloutPin struct {
 // decides.
 type AdminHooksRolloutSource string
 
+// An idle API key. It never holds the key itself.
+type AdminIdleAPIKey struct {
+	// API key ID.
+	ID string
+	// API key name.
+	Name string
+	// Start of the key, as shown in the dashboard.
+	KeyPrefix string
+	// Project the key is bound to, if any.
+	ProjectID *string
+	// When the key was created.
+	CreatedAt string
+	// When the key was last used. Absent for a key never used.
+	LastUsedAt *string
+	// When the key expires, if it does.
+	ExpiresAt *string
+}
+
+// One organization's idle API keys.
+type AdminIdleAPIKeyOrganization struct {
+	// Organization ID.
+	ID string
+	// Organization slug.
+	Slug string
+	// Organization name.
+	Name string
+	// Plan stored for the organization. Used keys are idle only on the free plan,
+	// or in the staff organization.
+	AccountType string
+	// Whether this is the Speakeasy staff organization, whose used keys are idle
+	// on any plan.
+	Internal bool
+	// Whether this preview read the organization's dry-run kill switch as off.
+	// With the switch off a run revokes these keys. False when the switch is on or
+	// could not be read; a later run that reads it as off can still revoke them.
+	Enforced bool
+	// Idle keys counted for the organization. keys can hold fewer when the listing
+	// was truncated.
+	IdleKeys int
+	// The organization's idle keys, oldest first.
+	Keys []*AdminIdleAPIKey
+}
+
+// AdminIdleAPIKeyRevocationPreview is the result type of the admin service
+// previewIdleAPIKeyRevocation method.
+type AdminIdleAPIKeyRevocationPreview struct {
+	// Database time the key inventory and stored plans were read at. The idle
+	// window is measured from it. Kill switches are evaluated after it.
+	AsOf string
+	// Idle keys counted across all organizations.
+	IdleKeys int
+	// Whether the key listing stopped at its limit. Counts still cover every key.
+	Truncated bool
+	// Organizations with idle keys: those whose kill switch this preview read as
+	// off, then the rest, each group by slug. This is not the order a run visits
+	// them in; that order changes daily.
+	Organizations []*AdminIdleAPIKeyOrganization
+}
+
+// AdminIdleAPIKeyRevocationRun is the result type of the admin service
+// runIdleAPIKeyRevocation method.
+type AdminIdleAPIKeyRevocationRun struct {
+	// Keys revoked.
+	Revoked int
+	// Idle keys counted, not revoked, in organizations whose kill switch was on or
+	// could not be read. Logging each of those keys is best effort and can stop
+	// early.
+	LoggedOnly int
+	// Whether the run stopped at its time budget. Eligible idle keys may remain;
+	// run again or wait for the daily run.
+	OutOfTime bool
+	// Whether the run stopped on an error after revoking the keys listed. Eligible
+	// idle keys may remain; run again or wait for the daily run.
+	StoppedOnError bool
+	// Every key revoked, in the order it was revoked.
+	RevokedKeys []*AdminRevokedIdleAPIKey
+}
+
 // One (organization, day, surface) cell of the inference hook grid.
 type AdminInferenceHookCell struct {
 	// The organization ID.
@@ -1462,8 +1615,10 @@ type AdminListOrganizationActivityResult struct {
 // AdminListOrganizationMembersResult is the result type of the admin service
 // listOrganizationMembers method.
 type AdminListOrganizationMembersResult struct {
-	// The members of the organization.
+	// The members of the organization, ordered by email, at most 200.
 	Members []*AdminOrganizationMember
+	// True when the organization has more members than were returned.
+	Truncated bool
 }
 
 // AdminListOrganizationProjectsResult is the result type of the admin service
@@ -2788,6 +2943,64 @@ type AdminResolvedOrganization struct {
 	Whitelisted bool
 	// When the organization was disabled. Absent while it is active.
 	DisabledAt *string
+}
+
+// A live API key a staff revocation names. The secret is never returned.
+type AdminRevocableAPIKey struct {
+	// API key ID.
+	ID string
+	// Organization that owns the key.
+	OrganizationID string
+	// Whether the owning organization is the configured Speakeasy staff
+	// organization.
+	OrganizationInternal bool
+	// Project the key is bound to, if any.
+	ProjectID *string
+	// Name of the bound project.
+	ProjectName *string
+	// Slug of the bound project.
+	ProjectSlug *string
+	// Key name.
+	Name string
+	// Displayed key prefix.
+	KeyPrefix string
+	// Transport scopes the key carries.
+	Scopes []string
+	// legacy for an ordinary key, agent for an agent principal key.
+	Kind string
+	// The live LiteLLM instance this key belongs to, if any. Revoking the key
+	// retires that instance; the customer creates a replacement instance rather
+	// than rotating this one.
+	LitellmInstanceName *string
+	// Email of the user who created the key.
+	CreatedByEmail *string
+	CreatedAt      string
+	LastAccessedAt *string
+	ExpiresAt      *string
+}
+
+// An idle API key a run revoked. It never holds the key itself.
+type AdminRevokedIdleAPIKey struct {
+	// Organization the key belonged to.
+	OrganizationID string
+	// Organization slug.
+	OrganizationSlug string
+	// Organization name.
+	OrganizationName string
+	// API key ID.
+	ID string
+	// API key name.
+	Name string
+	// Start of the key, as shown in the dashboard.
+	KeyPrefix string
+	// Project the key was bound to, if any.
+	ProjectID *string
+	// When the key was created.
+	CreatedAt string
+	// When the key was last used. Absent for a key never used.
+	LastUsedAt *string
+	// When the key would have expired, if it would.
+	ExpiresAt *string
 }
 
 // AdminRunnerKeyOrganizationBackfill is the result type of the admin service
@@ -4739,6 +4952,25 @@ type OpenOrganizationInDashboardPayload struct {
 	OrganizationID    string
 }
 
+// PreviewAPIKeyRevocationPayload is the payload type of the admin service
+// previewAPIKeyRevocation method.
+type PreviewAPIKeyRevocationPayload struct {
+	AdminSessionToken *string
+	// key matches one key by ID or full key value; project matches every key bound
+	// to any of the project IDs; organization matches every key in any of the
+	// organizations, each named by ID or slug.
+	Scope string
+	// For key, exactly one key ID or full key. For project, project IDs. For
+	// organization, organization IDs or slugs. At most 100.
+	Values []string
+}
+
+// PreviewIdleAPIKeyRevocationPayload is the payload type of the admin service
+// previewIdleAPIKeyRevocation method.
+type PreviewIdleAPIKeyRevocationPayload struct {
+	AdminSessionToken *string
+}
+
 type ProductFeatureName string
 
 // ProductFeatures is the result type of the admin service
@@ -4930,6 +5162,23 @@ type RetryRegistryPromotionDocsPayload struct {
 	RetryKey          string
 }
 
+// RevokeAPIKeysPayload is the payload type of the admin service revokeAPIKeys
+// method.
+type RevokeAPIKeysPayload struct {
+	AdminSessionToken *string
+	// IDs of the keys to revoke, chosen from what previewAPIKeyRevocation
+	// returned. Each must still be live and match the target; otherwise the
+	// request fails with a conflict and revokes nothing.
+	KeyIds []string
+	// key matches one key by ID or full key value; project matches every key bound
+	// to any of the project IDs; organization matches every key in any of the
+	// organizations, each named by ID or slug.
+	Scope string
+	// For key, exactly one key ID or full key. For project, project IDs. For
+	// organization, organization IDs or slugs. At most 100.
+	Values []string
+}
+
 // RollbackOrganizationEncryptionPayload is the payload type of the admin
 // service rollbackOrganizationEncryption method.
 type RollbackOrganizationEncryptionPayload struct {
@@ -4938,6 +5187,12 @@ type RollbackOrganizationEncryptionPayload struct {
 	OrganizationID string
 	// The use case, such as oauth-client-secrets.
 	UseCase string
+}
+
+// RunIdleAPIKeyRevocationPayload is the payload type of the admin service
+// runIdleAPIKeyRevocation method.
+type RunIdleAPIKeyRevocationPayload struct {
+	AdminSessionToken *string
 }
 
 // RunMarketplaceTokenBackfillPayload is the payload type of the admin service
@@ -4999,6 +5254,22 @@ type SaveRegistryEntryPayload struct {
 	// Complete registry record JSON; at most 8388608 UTF-8 bytes (8 MiB), enforced
 	// by the server on incoming writes. Stored records remain readable for repair.
 	DataJSON string
+}
+
+// SearchAPIKeyRevocationTargetsPayload is the payload type of the admin
+// service searchAPIKeyRevocationTargets method.
+type SearchAPIKeyRevocationTargetsPayload struct {
+	AdminSessionToken *string
+	// project searches projects; organization searches organizations.
+	Scope string
+	// Search term: a name or slug substring, or an exact ID. A term matches every
+	// target, including targets with no live keys. Omitted, empty or
+	// whitespace-only, the call browses instead: it lists only targets that hold
+	// at least one live key. Projects are ordered by organization name, then
+	// project name; organizations by name. The limit applies after ordering.
+	Q *string
+	// Maximum targets to return.
+	Limit int
 }
 
 // ServeImageForm is the payload type of the admin service serveImage method.

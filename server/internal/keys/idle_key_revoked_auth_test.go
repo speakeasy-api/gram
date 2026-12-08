@@ -63,7 +63,7 @@ func TestKeyBasedAuth_ExplainsAKeyRevokedForBeingIdle(t *testing.T) {
 	require.Contains(t, oopsErr.Error(), "on the API Keys page of your organization settings")
 }
 
-func TestKeyBasedAuth_KeepsTheNotFoundErrorForOtherRevokedKeys(t *testing.T) {
+func TestKeyBasedAuth_SaysAnOtherwiseRevokedKeyWasRevoked(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestKeysService(t)
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
@@ -74,7 +74,8 @@ func TestKeyBasedAuth_KeepsTheNotFoundErrorForOtherRevokedKeys(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = ti.keyAuth.KeyBasedAuth(ctx, rawKey, []string{"consumer"})
-	require.Equal(t, "unauthorized: api key not found", requireUnauthorized(t, err).Error())
+	require.Equal(t, "unauthorized: api key has been revoked; create a new key in the dashboard", requireUnauthorized(t, err).Error())
+	require.NotErrorIs(t, err, auth.ErrIdleAPIKeyRevoked, "only the idle job's revocations carry the idle reason")
 
 	_, err = ti.keyAuth.KeyBasedAuth(ctx, "gram_local_"+uuid.NewString(), []string{"consumer"})
 	require.Equal(t, "unauthorized: api key not found", requireUnauthorized(t, err).Error())

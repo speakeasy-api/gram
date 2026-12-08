@@ -15,24 +15,26 @@ import (
 const countIdleAPIKeysByOrganization = `-- name: CountIdleAPIKeysByOrganization :many
 SELECT k.organization_id
      , om.slug AS organization_slug
+     , om.name AS organization_name
+     , om.gram_account_type AS organization_account_type
      , count(*)::int AS idle_keys
 FROM api_keys k
 LEFT JOIN organization_metadata om ON om.id = k.organization_id
 WHERE k.deleted IS FALSE
-  AND k.created_at < clock_timestamp() - ($1::int * interval '1 day')
+  AND k.created_at < COALESCE($1::timestamptz, clock_timestamp()) - ($2::int * interval '1 day')
   AND (
     k.last_accessed_at IS NULL
     OR (
-      k.last_accessed_at < clock_timestamp() - ($1::int * interval '1 day')
+      k.last_accessed_at < COALESCE($1::timestamptz, clock_timestamp()) - ($2::int * interval '1 day')
       AND EXISTS (
         SELECT 1
         FROM organization_metadata idle_om
         WHERE idle_om.id = k.organization_id
-          AND (idle_om.gram_account_type = 'free' OR idle_om.id = $2::text)
+          AND (idle_om.gram_account_type = 'free' OR idle_om.id = $3::text)
       )
     )
   )
-  AND (k.expires_at IS NULL OR k.expires_at > clock_timestamp() + ($1::int * interval '1 day'))
+  AND (k.expires_at IS NULL OR k.expires_at > COALESCE($1::timestamptz, clock_timestamp()) + ($2::int * interval '1 day'))
   AND NOT (
     k.name ~ '^plugins-(mcp|hooks|hooks-download|claude-web-hooks)-[0-9]{8}-[0-9]{6}-[0-9a-f]{6}$'
     AND right(k.key_prefix, 5) = left(substring(k.name from '[0-9a-f]{6}$'), 5)
@@ -45,21 +47,24 @@ WHERE k.deleted IS FALSE
       AND li.api_key_id = k.id
       AND li.deleted IS FALSE
   )
-  AND ($3::text IS NULL OR k.organization_id = $3::text)
-GROUP BY k.organization_id, om.slug
+  AND ($4::text IS NULL OR k.organization_id = $4::text)
+GROUP BY k.organization_id, om.slug, om.name, om.gram_account_type
 ORDER BY k.organization_id
 `
 
 type CountIdleAPIKeysByOrganizationParams struct {
+	AsOf                   pgtype.Timestamptz
 	IdleDays               int32
 	InternalOrganizationID string
 	OrganizationID         pgtype.Text
 }
 
 type CountIdleAPIKeysByOrganizationRow struct {
-	OrganizationID   string
-	OrganizationSlug pgtype.Text
-	IdleKeys         int32
+	OrganizationID          string
+	OrganizationSlug        pgtype.Text
+	OrganizationName        pgtype.Text
+	OrganizationAccountType pgtype.Text
+	IdleKeys                int32
 }
 
 // Counts idle keys per organization. A live key created before the idle
@@ -80,13 +85,20 @@ type CountIdleAPIKeysByOrganizationRow struct {
 //   - keys an active LiteLLM instance manages, which the customer retires
 //     through the instance, as with a manual revoke.
 //
-// organization_id, when set, counts only that organization.
+// organization_id, when set, counts only that organization. as_of, when set,
+// is the moment the window is measured from, so a read-only report can count
+// and list against one cutoff; runs leave it null and use clock_timestamp().
 //
 // ListIdleAPIKeys applies the same rule. The reads take no locks;
 // RevokeIdleAPIKeys checks the parts that can change again on the row it
 // updates.
 func (q *Queries) CountIdleAPIKeysByOrganization(ctx context.Context, arg CountIdleAPIKeysByOrganizationParams) ([]CountIdleAPIKeysByOrganizationRow, error) {
-	rows, err := q.db.Query(ctx, countIdleAPIKeysByOrganization, arg.IdleDays, arg.InternalOrganizationID, arg.OrganizationID)
+	rows, err := q.db.Query(ctx, countIdleAPIKeysByOrganization,
+		arg.AsOf,
+		arg.IdleDays,
+		arg.InternalOrganizationID,
+		arg.OrganizationID,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -94,7 +106,13 @@ func (q *Queries) CountIdleAPIKeysByOrganization(ctx context.Context, arg CountI
 	var items []CountIdleAPIKeysByOrganizationRow
 	for rows.Next() {
 		var i CountIdleAPIKeysByOrganizationRow
-		if err := rows.Scan(&i.OrganizationID, &i.OrganizationSlug, &i.IdleKeys); err != nil {
+		if err := rows.Scan(
+			&i.OrganizationID,
+			&i.OrganizationSlug,
+			&i.OrganizationName,
+			&i.OrganizationAccountType,
+			&i.IdleKeys,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -825,6 +843,68 @@ func (q *Queries) GetIdleRevokedAPIKeyByKeyHash(ctx context.Context, arg GetIdle
 	return deleted_at, err
 }
 
+const getInactiveAPIKeyStateByKeyHash = `-- name: GetInactiveAPIKeyStateByKeyHash :one
+SELECT deleted
+     , (expires_at IS NOT NULL AND expires_at <= clock_timestamp())::boolean AS expired
+FROM api_keys
+WHERE key_hash = $1
+`
+
+type GetInactiveAPIKeyStateByKeyHashRow struct {
+	Deleted bool
+	Expired bool
+}
+
+// Runs only after GetAPIKeyByKeyHash finds no live key, so a caller holding a
+// revoked or expired key gets a clear error instead of "not found". It never
+// authenticates anything.
+func (q *Queries) GetInactiveAPIKeyStateByKeyHash(ctx context.Context, keyHash string) (GetInactiveAPIKeyStateByKeyHashRow, error) {
+	row := q.db.QueryRow(ctx, getInactiveAPIKeyStateByKeyHash, keyHash)
+	var i GetInactiveAPIKeyStateByKeyHashRow
+	err := row.Scan(&i.Deleted, &i.Expired)
+	return i, err
+}
+
+const getRevokedAPIKeyByProject = `-- name: GetRevokedAPIKeyByProject :one
+SELECT id, organization_id, project_id, name, key_prefix, scopes
+FROM api_keys
+WHERE id = $1
+  AND organization_id = $2
+  AND project_id = $3
+  AND deleted IS TRUE
+`
+
+type GetRevokedAPIKeyByProjectParams struct {
+	ID             uuid.UUID
+	OrganizationID string
+	ProjectID      uuid.NullUUID
+}
+
+type GetRevokedAPIKeyByProjectRow struct {
+	ID             uuid.UUID
+	OrganizationID string
+	ProjectID      uuid.NullUUID
+	Name           string
+	KeyPrefix      string
+	Scopes         []string
+}
+
+// A project key that is already revoked, so a lifecycle owner (a LiteLLM
+// instance) can still rotate or retire after staff revoked its key directly.
+func (q *Queries) GetRevokedAPIKeyByProject(ctx context.Context, arg GetRevokedAPIKeyByProjectParams) (GetRevokedAPIKeyByProjectRow, error) {
+	row := q.db.QueryRow(ctx, getRevokedAPIKeyByProject, arg.ID, arg.OrganizationID, arg.ProjectID)
+	var i GetRevokedAPIKeyByProjectRow
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProjectID,
+		&i.Name,
+		&i.KeyPrefix,
+		&i.Scopes,
+	)
+	return i, err
+}
+
 const isAPIKeyManagedByActiveLiteLLMInstance = `-- name: IsAPIKeyManagedByActiveLiteLLMInstance :one
 SELECT EXISTS (
   SELECT 1
@@ -1071,15 +1151,16 @@ SELECT k.id
      , k.created_at
      , k.last_accessed_at
      , k.expires_at
+     , k.name
+     , k.key_prefix
 FROM api_keys k
 WHERE k.organization_id = ANY($1::text[])
   AND k.deleted IS FALSE
-  AND k.created_at < clock_timestamp() - ($2::int * interval '1 day')
+  AND k.created_at < COALESCE($2::timestamptz, clock_timestamp()) - ($3::int * interval '1 day')
   AND (
     k.last_accessed_at IS NULL
     OR (
-      $3::bool
-      AND k.last_accessed_at < clock_timestamp() - ($2::int * interval '1 day')
+      k.last_accessed_at < COALESCE($2::timestamptz, clock_timestamp()) - ($3::int * interval '1 day')
       AND EXISTS (
         SELECT 1
         FROM organization_metadata idle_om
@@ -1088,7 +1169,7 @@ WHERE k.organization_id = ANY($1::text[])
       )
     )
   )
-  AND (k.expires_at IS NULL OR k.expires_at > clock_timestamp() + ($2::int * interval '1 day'))
+  AND (k.expires_at IS NULL OR k.expires_at > COALESCE($2::timestamptz, clock_timestamp()) + ($3::int * interval '1 day'))
   AND NOT (
     k.name ~ '^plugins-(mcp|hooks|hooks-download|claude-web-hooks)-[0-9]{8}-[0-9]{6}-[0-9a-f]{6}$'
     AND right(k.key_prefix, 5) = left(substring(k.name from '[0-9a-f]{6}$'), 5)
@@ -1111,8 +1192,8 @@ LIMIT $7
 
 type ListIdleAPIKeysParams struct {
 	OrganizationIds        []string
+	AsOf                   pgtype.Timestamptz
 	IdleDays               int32
-	IncludeUsedKeys        bool
 	InternalOrganizationID string
 	AfterCreatedAt         pgtype.Timestamptz
 	AfterID                uuid.NullUUID
@@ -1127,19 +1208,19 @@ type ListIdleAPIKeysRow struct {
 	CreatedAt      pgtype.Timestamptz
 	LastAccessedAt pgtype.Timestamptz
 	ExpiresAt      pgtype.Timestamptz
+	Name           string
+	KeyPrefix      string
 }
 
 // One page of the given organizations' idle keys, oldest first, at most
 // max_keys of them, under the rule documented on
-// CountIdleAPIKeysByOrganization. With include_used_keys false it lists only
-// keys with no recorded use, for an organization whose free plan billing could
-// not confirm. after_created_at and after_id continue after the last key of
-// the previous page; leave them null for the first page.
+// CountIdleAPIKeysByOrganization. after_created_at and after_id continue after
+// the last key of the previous page; leave them null for the first page.
 func (q *Queries) ListIdleAPIKeys(ctx context.Context, arg ListIdleAPIKeysParams) ([]ListIdleAPIKeysRow, error) {
 	rows, err := q.db.Query(ctx, listIdleAPIKeys,
 		arg.OrganizationIds,
+		arg.AsOf,
 		arg.IdleDays,
-		arg.IncludeUsedKeys,
 		arg.InternalOrganizationID,
 		arg.AfterCreatedAt,
 		arg.AfterID,
@@ -1160,6 +1241,8 @@ func (q *Queries) ListIdleAPIKeys(ctx context.Context, arg ListIdleAPIKeysParams
 			&i.CreatedAt,
 			&i.LastAccessedAt,
 			&i.ExpiresAt,
+			&i.Name,
+			&i.KeyPrefix,
 		); err != nil {
 			return nil, err
 		}
@@ -1523,6 +1606,217 @@ func (q *Queries) RevokeStalePluginAPIKeys(ctx context.Context, arg RevokeStaleP
 			&i.ProjectID,
 			&i.Name,
 			&i.Scopes,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const staffListAPIKeysForRevocation = `-- name: StaffListAPIKeysForRevocation :many
+SELECT k.id
+     , k.organization_id
+     , k.project_id
+     , k.name
+     , k.key_prefix
+     , k.scopes
+     , k.subject_urn
+     , k.created_at
+     , k.last_accessed_at
+     , k.expires_at
+     , u.email AS created_by_email
+     , p.name AS project_name
+     , p.slug AS project_slug
+     , li.name AS litellm_instance_name
+FROM api_keys k
+LEFT JOIN users u ON u.id = k.created_by_user_id
+LEFT JOIN projects p ON p.id = k.project_id
+LEFT JOIN litellm_instances li ON li.api_key_id = k.id AND li.deleted IS FALSE
+WHERE k.deleted IS FALSE
+  -- Live means what authentication admits: an expired key no longer
+  -- authenticates, so it neither counts toward the cap nor needs revoking.
+  -- Keys passed as key_ids were already locked by StaffRevokeAPIKeysTx, which
+  -- checks their expires_at against one cutoff taken after locking, so every
+  -- locked key is described whether or not it has expired since.
+  AND ($1::uuid[] IS NOT NULL OR k.expires_at IS NULL OR k.expires_at > clock_timestamp())
+  AND ($2::uuid IS NULL OR k.id = $2::uuid)
+  AND ($3::text IS NULL OR k.key_hash = $3::text)
+  AND ($4::uuid[] IS NULL OR k.project_id = ANY($4::uuid[]))
+  AND ($5::text[] IS NULL OR k.organization_id = ANY($5::text[]))
+  AND ($1::uuid[] IS NULL OR k.id = ANY($1::uuid[]))
+ORDER BY k.organization_id, k.project_id NULLS FIRST, k.created_at
+LIMIT $6
+`
+
+type StaffListAPIKeysForRevocationParams struct {
+	KeyIds          []uuid.UUID
+	KeyID           uuid.NullUUID
+	KeyHash         pgtype.Text
+	ProjectIds      []uuid.UUID
+	OrganizationIds []string
+	RowLimit        int32
+}
+
+type StaffListAPIKeysForRevocationRow struct {
+	ID                  uuid.UUID
+	OrganizationID      string
+	ProjectID           uuid.NullUUID
+	Name                string
+	KeyPrefix           string
+	Scopes              []string
+	SubjectUrn          pgtype.Text
+	CreatedAt           pgtype.Timestamptz
+	LastAccessedAt      pgtype.Timestamptz
+	ExpiresAt           pgtype.Timestamptz
+	CreatedByEmail      pgtype.Text
+	ProjectName         pgtype.Text
+	ProjectSlug         pgtype.Text
+	LitellmInstanceName pgtype.Text
+}
+
+// Describes the live keys a staff revocation target matches. Callers set
+// exactly one of the four target filters; the project and organization filters
+// each take one or more IDs. It takes no locks, so a preview
+// never holds up authentication's usage writes; the revoke path first locks
+// with StaffLockAPIKeysForRevocation and then passes those IDs as key_ids.
+// Revoking a managed key retires its instance, so the preview names it.
+func (q *Queries) StaffListAPIKeysForRevocation(ctx context.Context, arg StaffListAPIKeysForRevocationParams) ([]StaffListAPIKeysForRevocationRow, error) {
+	rows, err := q.db.Query(ctx, staffListAPIKeysForRevocation,
+		arg.KeyIds,
+		arg.KeyID,
+		arg.KeyHash,
+		arg.ProjectIds,
+		arg.OrganizationIds,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StaffListAPIKeysForRevocationRow
+	for rows.Next() {
+		var i StaffListAPIKeysForRevocationRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.ProjectID,
+			&i.Name,
+			&i.KeyPrefix,
+			&i.Scopes,
+			&i.SubjectUrn,
+			&i.CreatedAt,
+			&i.LastAccessedAt,
+			&i.ExpiresAt,
+			&i.CreatedByEmail,
+			&i.ProjectName,
+			&i.ProjectSlug,
+			&i.LitellmInstanceName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const staffLockAPIKeysForRevocation = `-- name: StaffLockAPIKeysForRevocation :many
+SELECT k.id
+FROM api_keys k
+WHERE k.deleted IS FALSE
+  AND (k.expires_at IS NULL OR k.expires_at > clock_timestamp())
+  AND ($1::uuid IS NULL OR k.id = $1::uuid)
+  AND ($2::text IS NULL OR k.key_hash = $2::text)
+  AND ($3::uuid[] IS NULL OR k.project_id = ANY($3::uuid[]))
+  AND ($4::text[] IS NULL OR k.organization_id = ANY($4::text[]))
+  AND k.id = ANY($5::uuid[])
+ORDER BY k.id
+FOR UPDATE OF k
+`
+
+type StaffLockAPIKeysForRevocationParams struct {
+	KeyID           uuid.NullUUID
+	KeyHash         pgtype.Text
+	ProjectIds      []uuid.UUID
+	OrganizationIds []string
+	KeyIds          []uuid.UUID
+}
+
+// Locks the selected keys (key_ids) that are still live and still match a staff
+// revocation target, with the same target filters as
+// StaffListAPIKeysForRevocation, so the check that every selected key is
+// revocable and the revocation see a set no concurrent change can move.
+func (q *Queries) StaffLockAPIKeysForRevocation(ctx context.Context, arg StaffLockAPIKeysForRevocationParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, staffLockAPIKeysForRevocation,
+		arg.KeyID,
+		arg.KeyHash,
+		arg.ProjectIds,
+		arg.OrganizationIds,
+		arg.KeyIds,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const staffRevokeAPIKeys = `-- name: StaffRevokeAPIKeys :many
+UPDATE api_keys
+SET deleted_at = clock_timestamp()
+  , updated_at = clock_timestamp()
+WHERE id = ANY($1::uuid[])
+  AND deleted IS FALSE
+RETURNING id, organization_id, project_id, created_by_user_id, name, key_prefix, key_hash, scopes, subject_urn, delegated_grants, delegated_grants_version, expires_at, created_at, updated_at, deleted_at, deleted, last_accessed_at
+`
+
+// Soft-deletes the exact keys a staff revocation locked. Every key shape is
+// included (legacy, agent and LiteLLM-managed): staff revocation is the
+// incident control, so nothing it names keeps authenticating.
+func (q *Queries) StaffRevokeAPIKeys(ctx context.Context, ids []uuid.UUID) ([]ApiKey, error) {
+	rows, err := q.db.Query(ctx, staffRevokeAPIKeys, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ApiKey
+	for rows.Next() {
+		var i ApiKey
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.ProjectID,
+			&i.CreatedByUserID,
+			&i.Name,
+			&i.KeyPrefix,
+			&i.KeyHash,
+			&i.Scopes,
+			&i.SubjectUrn,
+			&i.DelegatedGrants,
+			&i.DelegatedGrantsVersion,
+			&i.ExpiresAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DeletedAt,
+			&i.Deleted,
+			&i.LastAccessedAt,
 		); err != nil {
 			return nil, err
 		}

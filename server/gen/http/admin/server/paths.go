@@ -602,6 +602,31 @@ func RedeployProjectAdminPath() string {
 	return "/admin/project.redeploy"
 }
 
+// SearchAPIKeyRevocationTargetsAdminPath returns the URL path to the admin service searchAPIKeyRevocationTargets HTTP endpoint.
+func SearchAPIKeyRevocationTargetsAdminPath() string {
+	return "/admin/apiKeys.revocationTargets"
+}
+
+// PreviewAPIKeyRevocationAdminPath returns the URL path to the admin service previewAPIKeyRevocation HTTP endpoint.
+func PreviewAPIKeyRevocationAdminPath() string {
+	return "/admin/apiKeys.revocationPreview"
+}
+
+// RevokeAPIKeysAdminPath returns the URL path to the admin service revokeAPIKeys HTTP endpoint.
+func RevokeAPIKeysAdminPath() string {
+	return "/admin/apiKeys.revoke"
+}
+
+// PreviewIdleAPIKeyRevocationAdminPath returns the URL path to the admin service previewIdleAPIKeyRevocation HTTP endpoint.
+func PreviewIdleAPIKeyRevocationAdminPath() string {
+	return "/admin/apiKeys.idleRevocationPreview"
+}
+
+// RunIdleAPIKeyRevocationAdminPath returns the URL path to the admin service runIdleAPIKeyRevocation HTTP endpoint.
+func RunIdleAPIKeyRevocationAdminPath() string {
+	return "/admin/apiKeys.idleRevocationRun"
+}
+
 // ListCustomDomainsAdminPath returns the URL path to the admin service listCustomDomains HTTP endpoint.
 func ListCustomDomainsAdminPath() string {
 	return "/admin/customDomains.list"

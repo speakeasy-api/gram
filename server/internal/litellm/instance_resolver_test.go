@@ -27,7 +27,7 @@ func TestInstanceResolverForgetWinsOverInflightResolution(t *testing.T) {
 	cacheKey := instanceResolverCacheKey("org-test", projectID.String(), apiKeyID)
 	started := make(chan struct{})
 	release := make(chan struct{})
-	resolver.lookup = func(context.Context, repo.GetActiveLiteLLMInstanceIDByAPIKeyParams) (uuid.UUID, error) {
+	resolver.lookup = func(context.Context, repo.GetLiteLLMInstanceIDByAPIKeyParams) (uuid.UUID, error) {
 		close(started)
 		<-release
 		return instanceID, nil
@@ -69,7 +69,7 @@ func TestInstanceResolverForgetLeavesOtherKeysInflight(t *testing.T) {
 	cacheKey := instanceResolverCacheKey("org-test", projectID.String(), apiKeyID)
 	started := make(chan struct{})
 	release := make(chan struct{})
-	resolver.lookup = func(context.Context, repo.GetActiveLiteLLMInstanceIDByAPIKeyParams) (uuid.UUID, error) {
+	resolver.lookup = func(context.Context, repo.GetLiteLLMInstanceIDByAPIKeyParams) (uuid.UUID, error) {
 		close(started)
 		<-release
 		return instanceID, nil
@@ -109,7 +109,7 @@ func TestInstanceResolverRememberWinsOverInflightMiss(t *testing.T) {
 	instanceID := uuid.New()
 	started := make(chan struct{})
 	release := make(chan struct{})
-	resolver.lookup = func(context.Context, repo.GetActiveLiteLLMInstanceIDByAPIKeyParams) (uuid.UUID, error) {
+	resolver.lookup = func(context.Context, repo.GetLiteLLMInstanceIDByAPIKeyParams) (uuid.UUID, error) {
 		close(started)
 		<-release
 		return uuid.Nil, pgx.ErrNoRows
@@ -142,7 +142,7 @@ func TestAcceptedTelemetryUsesEncodedInstanceID(t *testing.T) {
 	rows := []telemetry.LogParams{liteLLMAttributionRow(uuid.New().String(), apiKeyID)}
 	authCtx := liteLLMResolverAuthContext(apiKeyID, auth.LiteLLMAPIKeyNamePrefix+strings.ReplaceAll(instanceID.String(), "-", "")+"-1785700000000-1234abcd")
 	resolver := NewInstanceResolver(testenv.NewLogger(t), nil)
-	resolver.lookup = func(context.Context, repo.GetActiveLiteLLMInstanceIDByAPIKeyParams) (uuid.UUID, error) {
+	resolver.lookup = func(context.Context, repo.GetLiteLLMInstanceIDByAPIKeyParams) (uuid.UUID, error) {
 		t.Fatal("encoded managed key should not query the resolver")
 		return uuid.Nil, nil
 	}
@@ -162,7 +162,7 @@ func TestAcceptedTelemetryResolvesLegacyManagedKeyBeforeEnqueue(t *testing.T) {
 	rows := []telemetry.LogParams{liteLLMAttributionRow(projectID, apiKeyID)}
 	authCtx := liteLLMResolverAuthContext(apiKeyID, auth.LiteLLMAPIKeyNamePrefix+"1785700000000-1234abcd")
 	resolver := NewInstanceResolver(testenv.NewLogger(t), nil)
-	resolver.lookup = func(context.Context, repo.GetActiveLiteLLMInstanceIDByAPIKeyParams) (uuid.UUID, error) {
+	resolver.lookup = func(context.Context, repo.GetLiteLLMInstanceIDByAPIKeyParams) (uuid.UUID, error) {
 		return instanceID, nil
 	}
 
@@ -199,7 +199,7 @@ func TestInstanceAttributionKeepsResolvedRowsAfterDeadline(t *testing.T) {
 	firstKeyID := uuid.New().String()
 	secondKeyID := uuid.New().String()
 	instanceID := uuid.New()
-	resolver.lookup = func(_ context.Context, params repo.GetActiveLiteLLMInstanceIDByAPIKeyParams) (uuid.UUID, error) {
+	resolver.lookup = func(_ context.Context, params repo.GetLiteLLMInstanceIDByAPIKeyParams) (uuid.UUID, error) {
 		if params.ApiKeyID.String() == firstKeyID {
 			cancel()
 			return instanceID, nil

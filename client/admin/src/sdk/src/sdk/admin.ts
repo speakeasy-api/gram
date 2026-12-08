@@ -111,6 +111,8 @@ import { adminMigrateOrganizationAssistantIdentities } from "../funcs/adminMigra
 import { adminMigrateOrganizationAssistantSlack } from "../funcs/adminMigrateOrganizationAssistantSlack.js";
 import { adminMigrateOrganizationAssistantsToKit } from "../funcs/adminMigrateOrganizationAssistantsToKit.js";
 import { adminMigrateToGlobalIssuer } from "../funcs/adminMigrateToGlobalIssuer.js";
+import { adminPreviewAPIKeyRevocation } from "../funcs/adminPreviewAPIKeyRevocation.js";
+import { adminPreviewIdleAPIKeyRevocation } from "../funcs/adminPreviewIdleAPIKeyRevocation.js";
 import { adminPromoteRegistryCandidate } from "../funcs/adminPromoteRegistryCandidate.js";
 import { adminRearmTrial } from "../funcs/adminRearmTrial.js";
 import { adminRedeployProject } from "../funcs/adminRedeployProject.js";
@@ -121,13 +123,16 @@ import { adminReprovisionPluginRepository } from "../funcs/adminReprovisionPlugi
 import { adminResolveOrganizations } from "../funcs/adminResolveOrganizations.js";
 import { adminResumeStripeSubscription } from "../funcs/adminResumeStripeSubscription.js";
 import { adminRetryRegistryPromotionDocs } from "../funcs/adminRetryRegistryPromotionDocs.js";
+import { adminRevokeAPIKeys } from "../funcs/adminRevokeAPIKeys.js";
 import { adminRollbackOrganizationEncryption } from "../funcs/adminRollbackOrganizationEncryption.js";
+import { adminRunIdleAPIKeyRevocation } from "../funcs/adminRunIdleAPIKeyRevocation.js";
 import { adminRunMarketplaceTokenBackfill } from "../funcs/adminRunMarketplaceTokenBackfill.js";
 import { adminRunOrganizationEncryption } from "../funcs/adminRunOrganizationEncryption.js";
 import { adminRunRunnerKeyOrganizationBackfill } from "../funcs/adminRunRunnerKeyOrganizationBackfill.js";
 import { adminRunTailscaleOAuthMigrationStep } from "../funcs/adminRunTailscaleOAuthMigrationStep.js";
 import { adminRunUpstreamOAuthMigration } from "../funcs/adminRunUpstreamOAuthMigration.js";
 import { adminSaveRegistryEntry } from "../funcs/adminSaveRegistryEntry.js";
+import { adminSearchAPIKeyRevocationTargets } from "../funcs/adminSearchAPIKeyRevocationTargets.js";
 import { adminServeImage } from "../funcs/adminServeImage.js";
 import { adminSetAdoptionDashboardUrl } from "../funcs/adminSetAdoptionDashboardUrl.js";
 import { adminSetHooksRolloutDefault } from "../funcs/adminSetHooksRolloutDefault.js";
@@ -155,6 +160,9 @@ import { adminUploadPlatformImage } from "../funcs/adminUploadPlatformImage.js";
 import { adminVerifyGcpIamPlatformCredential } from "../funcs/adminVerifyGcpIamPlatformCredential.js";
 import { ClientSDK, RequestOptions } from "../lib/sdks.js";
 import { AdminAIProduct } from "../models/components/adminaiproduct.js";
+import { AdminAPIKeyRevocationPreview } from "../models/components/adminapikeyrevocationpreview.js";
+import { AdminAPIKeyRevocationResult } from "../models/components/adminapikeyrevocationresult.js";
+import { AdminAPIKeyRevocationTargets } from "../models/components/adminapikeyrevocationtargets.js";
 import { AdminAssistantAgentNameRepairRun } from "../models/components/adminassistantagentnamerepairrun.js";
 import { AdminAssistantBuiltinGrantBackfillRun } from "../models/components/adminassistantbuiltingrantbackfillrun.js";
 import { AdminAssistantIdentityMigrationRun } from "../models/components/adminassistantidentitymigrationrun.js";
@@ -173,6 +181,8 @@ import { AdminHookClientsResult } from "../models/components/adminhookclientsres
 import { AdminHookFleetResult } from "../models/components/adminhookfleetresult.js";
 import { AdminHooksReleaseProgress } from "../models/components/adminhooksreleaseprogress.js";
 import { AdminHooksRollout } from "../models/components/adminhooksrollout.js";
+import { AdminIdleAPIKeyRevocationPreview } from "../models/components/adminidleapikeyrevocationpreview.js";
+import { AdminIdleAPIKeyRevocationRun } from "../models/components/adminidleapikeyrevocationrun.js";
 import { AdminInferenceKey } from "../models/components/admininferencekey.js";
 import { AdminInferenceKeyLimit } from "../models/components/admininferencekeylimit.js";
 import { AdminInferenceKeyRepairResult } from "../models/components/admininferencekeyrepairresult.js";
@@ -280,6 +290,7 @@ import { MigrateOrganizationAssistantSlackRequestBody } from "../models/componen
 import { MigrateOrganizationAssistantsToKitRequestBody } from "../models/components/migrateorganizationassistantstokitrequestbody.js";
 import { MigrateRemoteSessionIssuerRequestBody } from "../models/components/migrateremotesessionissuerrequestbody.js";
 import { MigrateRemoteSessionIssuerResult } from "../models/components/migrateremotesessionissuerresult.js";
+import { PreviewAPIKeyRevocationRequestBody } from "../models/components/previewapikeyrevocationrequestbody.js";
 import { ProductFeatures } from "../models/components/productfeatures.js";
 import { PromoteRegistryCandidateRequestBody } from "../models/components/promoteregistrycandidaterequestbody.js";
 import { RearmTrialRequestBody } from "../models/components/rearmtrialrequestbody.js";
@@ -294,6 +305,7 @@ import { ReprovisionPluginRepositoryRequestBody } from "../models/components/rep
 import { ResolveOrganizationsRequestBody } from "../models/components/resolveorganizationsrequestbody.js";
 import { ResumeStripeSubscriptionRequestBody } from "../models/components/resumestripesubscriptionrequestbody.js";
 import { RetryRegistryPromotionDocsRequestBody } from "../models/components/retryregistrypromotiondocsrequestbody.js";
+import { RevokeAPIKeysRequestBody } from "../models/components/revokeapikeysrequestbody.js";
 import { RiskIDRequestBody } from "../models/components/riskidrequestbody.js";
 import { RollbackOrganizationEncryptionRequestBody } from "../models/components/rollbackorganizationencryptionrequestbody.js";
 import { RunMarketplaceTokenBackfillRequestBody } from "../models/components/runmarketplacetokenbackfillrequestbody.js";
@@ -397,6 +409,7 @@ import { AdminListRegistryEntriesRequest } from "../models/operations/adminlistr
 import { AdminListRegistryPromotionCandidatesRequest } from "../models/operations/adminlistregistrypromotioncandidates.js";
 import { AdminListUserOrganizationsRequest } from "../models/operations/adminlistuserorganizations.js";
 import { AdminListUsersRequest } from "../models/operations/adminlistusers.js";
+import { AdminSearchAPIKeyRevocationTargetsRequest } from "../models/operations/adminsearchapikeyrevocationtargets.js";
 import {
   AdminServeImageRequest,
   AdminServeImageResponse,
@@ -433,6 +446,87 @@ export class Admin extends ClientSDK {
     options?: RequestOptions,
   ): Promise<ListAIProductsResponseBody> {
     return unwrapAsync(adminListAIProducts(
+      this,
+      request,
+      options,
+    ));
+  }
+
+  /**
+   * previewIdleAPIKeyRevocation admin
+   *
+   * @remarks
+   * Dry run of the daily idle API key revocation. Lists idle keys and stored plans from one snapshot at as_of, then evaluates each organization's kill switch separately to show which keys a run would revoke or only log. Revokes nothing.
+   */
+  async previewIdleAPIKeyRevocation(
+    options?: RequestOptions,
+  ): Promise<AdminIdleAPIKeyRevocationPreview> {
+    return unwrapAsync(adminPreviewIdleAPIKeyRevocation(
+      this,
+      options,
+    ));
+  }
+
+  /**
+   * runIdleAPIKeyRevocation admin
+   *
+   * @remarks
+   * Runs the daily idle API key revocation now, in this request, and returns every key it revoked. It applies the same rules as the daily run: the kill switch and an audit log entry for each key. It stops at a time budget (out_of_time) or on an error after revoking some keys (stopped_on_error); either way eligible keys may remain, and the keys it did revoke are still returned. The daily schedule is unchanged. Refuses while another run started here is in progress.
+   */
+  async runIdleAPIKeyRevocation(
+    options?: RequestOptions,
+  ): Promise<AdminIdleAPIKeyRevocationRun> {
+    return unwrapAsync(adminRunIdleAPIKeyRevocation(
+      this,
+      options,
+    ));
+  }
+
+  /**
+   * previewAPIKeyRevocation admin
+   *
+   * @remarks
+   * Lists the live API keys matching one key, every key in some projects, or every key in some organizations, for review before revokeAPIKeys. A POST so a full key value never lands in a URL or access log.
+   */
+  async previewAPIKeyRevocation(
+    request: PreviewAPIKeyRevocationRequestBody,
+    options?: RequestOptions,
+  ): Promise<AdminAPIKeyRevocationPreview> {
+    return unwrapAsync(adminPreviewAPIKeyRevocation(
+      this,
+      request,
+      options,
+    ));
+  }
+
+  /**
+   * searchAPIKeyRevocationTargets admin
+   *
+   * @remarks
+   * Searches the projects or organizations a staff API key revocation can name, by name or slug substring or by exact ID, with each one's live key count and whether it belongs to the Speakeasy staff organization.
+   */
+  async searchAPIKeyRevocationTargets(
+    request: AdminSearchAPIKeyRevocationTargetsRequest,
+    options?: RequestOptions,
+  ): Promise<AdminAPIKeyRevocationTargets> {
+    return unwrapAsync(adminSearchAPIKeyRevocationTargets(
+      this,
+      request,
+      options,
+    ));
+  }
+
+  /**
+   * revokeAPIKeys admin
+   *
+   * @remarks
+   * Revokes the API keys the operator selected from a preview of a target (one key, every key in some projects, or every key in some organizations): soft-deletes each selected key, removes its policy grants, retires any LiteLLM instance whose key it revokes, and writes audit entries naming the staff operator. Keys the target matches but the operator did not select stay untouched. Answers 409 and revokes nothing when any selected key is no longer live or no longer matches the target.
+   */
+  async revokeAPIKeys(
+    request: RevokeAPIKeysRequestBody,
+    options?: RequestOptions,
+  ): Promise<AdminAPIKeyRevocationResult> {
+    return unwrapAsync(adminRevokeAPIKeys(
       this,
       request,
       options,

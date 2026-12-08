@@ -60,6 +60,13 @@ export const ADMIN_NAV_GROUPS = [
         icon: FolderIcon,
       },
       {
+        to: "/api-keys",
+        label: "Revoke API keys",
+        keywords:
+          "api keys revoke revocation credentials leaked compromised incident idle unused stale dry run",
+        icon: KeyRoundIcon,
+      },
+      {
         to: "/stoken-calculator",
         label: "S-token Calculator",
         keywords: "stoken tokens pricing usage estimate",

@@ -175,6 +175,420 @@ paths:
             tags:
                 - admin
             x-speakeasy-name-override: listAIProducts
+    /admin/apiKeys.idleRevocationPreview:
+        get:
+            description: Dry run of the daily idle API key revocation. Lists idle keys and stored plans from one snapshot at as_of, then evaluates each organization's kill switch separately to show which keys a run would revoke or only log. Revokes nothing.
+            operationId: adminPreviewIdleAPIKeyRevocation
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/AdminIdleAPIKeyRevocationPreview'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+                "503":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unavailable: service temporarily unavailable'
+            security:
+                - admin_auth_header_Authorization: []
+            summary: previewIdleAPIKeyRevocation admin
+            tags:
+                - admin
+            x-speakeasy-name-override: previewIdleAPIKeyRevocation
+            x-speakeasy-react-hook:
+                name: AdminPreviewIdleAPIKeyRevocation
+    /admin/apiKeys.idleRevocationRun:
+        post:
+            description: 'Runs the daily idle API key revocation now, in this request, and returns every key it revoked. It applies the same rules as the daily run: the kill switch and an audit log entry for each key. It stops at a time budget (out_of_time) or on an error after revoking some keys (stopped_on_error); either way eligible keys may remain, and the keys it did revoke are still returned. The daily schedule is unchanged. Refuses while another run started here is in progress.'
+            operationId: adminRunIdleAPIKeyRevocation
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/AdminIdleAPIKeyRevocationRun'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+                "503":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unavailable: service temporarily unavailable'
+            security:
+                - admin_auth_header_Authorization: []
+            summary: runIdleAPIKeyRevocation admin
+            tags:
+                - admin
+            x-speakeasy-name-override: runIdleAPIKeyRevocation
+            x-speakeasy-react-hook:
+                name: AdminRunIdleAPIKeyRevocation
+    /admin/apiKeys.revocationPreview:
+        post:
+            description: Lists the live API keys matching one key, every key in some projects, or every key in some organizations, for review before revokeAPIKeys. A POST so a full key value never lands in a URL or access log.
+            operationId: adminPreviewAPIKeyRevocation
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/PreviewAPIKeyRevocationRequestBody'
+                required: true
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/AdminAPIKeyRevocationPreview'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - admin_auth_header_Authorization: []
+            summary: previewAPIKeyRevocation admin
+            tags:
+                - admin
+            x-speakeasy-name-override: previewAPIKeyRevocation
+    /admin/apiKeys.revocationTargets:
+        get:
+            description: Searches the projects or organizations a staff API key revocation can name, by name or slug substring or by exact ID, with each one's live key count and whether it belongs to the Speakeasy staff organization.
+            operationId: adminSearchAPIKeyRevocationTargets
+            parameters:
+                - allowEmptyValue: true
+                  description: project searches projects; organization searches organizations.
+                  in: query
+                  name: scope
+                  required: true
+                  schema:
+                    description: project searches projects; organization searches organizations.
+                    enum:
+                        - project
+                        - organization
+                    type: string
+                - allowEmptyValue: true
+                  description: 'Search term: a name or slug substring, or an exact ID. A term matches every target, including targets with no live keys. Omitted, empty or whitespace-only, the call browses instead: it lists only targets that hold at least one live key. Projects are ordered by organization name, then project name; organizations by name. The limit applies after ordering.'
+                  in: query
+                  name: q
+                  schema:
+                    description: 'Search term: a name or slug substring, or an exact ID. A term matches every target, including targets with no live keys. Omitted, empty or whitespace-only, the call browses instead: it lists only targets that hold at least one live key. Projects are ordered by organization name, then project name; organizations by name. The limit applies after ordering.'
+                    maxLength: 200
+                    type: string
+                - allowEmptyValue: true
+                  description: Maximum targets to return.
+                  in: query
+                  name: limit
+                  schema:
+                    default: 20
+                    description: Maximum targets to return.
+                    format: int64
+                    maximum: 50
+                    minimum: 1
+                    type: integer
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/AdminAPIKeyRevocationTargets'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - admin_auth_header_Authorization: []
+            summary: searchAPIKeyRevocationTargets admin
+            tags:
+                - admin
+            x-speakeasy-name-override: searchAPIKeyRevocationTargets
+    /admin/apiKeys.revoke:
+        post:
+            description: 'Revokes the API keys the operator selected from a preview of a target (one key, every key in some projects, or every key in some organizations): soft-deletes each selected key, removes its policy grants, retires any LiteLLM instance whose key it revokes, and writes audit entries naming the staff operator. Keys the target matches but the operator did not select stay untouched. Answers 409 and revokes nothing when any selected key is no longer live or no longer matches the target.'
+            operationId: adminRevokeAPIKeys
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/RevokeAPIKeysRequestBody'
+                required: true
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/AdminAPIKeyRevocationResult'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - admin_auth_header_Authorization: []
+            summary: revokeAPIKeys admin
+            tags:
+                - admin
+            x-speakeasy-name-override: revokeAPIKeys
     /admin/assets.serveImage:
         get:
             description: Serve a public image, preserving the existing image serving contract.
@@ -103623,6 +104037,105 @@ components:
                 - document_count
                 - deleted
                 - updated_at
+        AdminAPIKeyRevocationPreview:
+            type: object
+            properties:
+                keys:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/AdminRevocableAPIKey'
+                    description: Matching live keys.
+            description: The live API keys a staff revocation would revoke.
+            required:
+                - keys
+        AdminAPIKeyRevocationRequest:
+            type: object
+            properties:
+                scope:
+                    type: string
+                    description: key matches one key by ID or full key value; project matches every key bound to any of the project IDs; organization matches every key in any of the organizations, each named by ID or slug.
+                    enum:
+                        - key
+                        - project
+                        - organization
+                values:
+                    type: array
+                    items:
+                        type: string
+                        minLength: 1
+                        maxLength: 512
+                    description: For key, exactly one key ID or full key. For project, project IDs. For organization, organization IDs or slugs. At most 100.
+                    minItems: 1
+                    maxItems: 100
+            description: Names the live API keys a staff revocation applies to.
+            required:
+                - scope
+                - values
+        AdminAPIKeyRevocationResult:
+            type: object
+            properties:
+                revoked_count:
+                    type: integer
+                    description: Number of keys revoked.
+                    format: int64
+                revoked_keys:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/AdminRevocableAPIKey'
+                    description: Keys revoked.
+            description: The API keys a staff revocation revoked. They stopped authenticating when the revocation committed.
+            required:
+                - revoked_count
+                - revoked_keys
+        AdminAPIKeyRevocationTarget:
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: Project ID or organization ID, matching the search scope.
+                internal:
+                    type: boolean
+                    description: True when that organization is the deployment's Speakeasy staff organization.
+                live_key_count:
+                    type: integer
+                    description: 'Live API keys a revocation of this target would match: not revoked and not expired.'
+                    format: int64
+                name:
+                    type: string
+                    description: Project or organization name.
+                organization_id:
+                    type: string
+                    description: Organization that owns the project, or the organization itself.
+                organization_name:
+                    type: string
+                    description: Name of that organization.
+                organization_slug:
+                    type: string
+                    description: Slug of that organization.
+                slug:
+                    type: string
+                    description: Project or organization slug.
+            description: A project or organization a staff API key revocation can name.
+            required:
+                - id
+                - name
+                - slug
+                - organization_id
+                - organization_name
+                - organization_slug
+                - internal
+                - live_key_count
+        AdminAPIKeyRevocationTargets:
+            type: object
+            properties:
+                targets:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/AdminAPIKeyRevocationTarget'
+                    description: 'Matching targets. Organizations: an exact ID match first, then an exact slug match, then by name. Projects: an exact ID match first, then by organization name, then project name. The limit applies after ordering.'
+            description: Projects or organizations matching a staff API key revocation search.
+            required:
+                - targets
         AdminAssistantAgentNameRepairResult:
             type: object
             properties:
@@ -104916,6 +105429,133 @@ components:
                 - version
                 - set_by
                 - set_at
+        AdminIdleAPIKey:
+            type: object
+            properties:
+                created_at:
+                    type: string
+                    description: When the key was created.
+                    format: date-time
+                expires_at:
+                    type: string
+                    description: When the key expires, if it does.
+                    format: date-time
+                id:
+                    type: string
+                    description: API key ID.
+                key_prefix:
+                    type: string
+                    description: Start of the key, as shown in the dashboard.
+                last_used_at:
+                    type: string
+                    description: When the key was last used. Absent for a key never used.
+                    format: date-time
+                name:
+                    type: string
+                    description: API key name.
+                project_id:
+                    type: string
+                    description: Project the key is bound to, if any.
+            description: An idle API key. It never holds the key itself.
+            required:
+                - id
+                - name
+                - key_prefix
+                - created_at
+        AdminIdleAPIKeyOrganization:
+            type: object
+            properties:
+                account_type:
+                    type: string
+                    description: Plan stored for the organization. Used keys are idle only on the free plan, or in the staff organization.
+                enforced:
+                    type: boolean
+                    description: Whether this preview read the organization's dry-run kill switch as off. With the switch off a run revokes these keys. False when the switch is on or could not be read; a later run that reads it as off can still revoke them.
+                id:
+                    type: string
+                    description: Organization ID.
+                idle_keys:
+                    type: integer
+                    description: Idle keys counted for the organization. keys can hold fewer when the listing was truncated.
+                    format: int64
+                internal:
+                    type: boolean
+                    description: Whether this is the Speakeasy staff organization, whose used keys are idle on any plan.
+                keys:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/AdminIdleAPIKey'
+                    description: The organization's idle keys, oldest first.
+                name:
+                    type: string
+                    description: Organization name.
+                slug:
+                    type: string
+                    description: Organization slug.
+            description: One organization's idle API keys.
+            required:
+                - id
+                - slug
+                - name
+                - account_type
+                - internal
+                - enforced
+                - idle_keys
+                - keys
+        AdminIdleAPIKeyRevocationPreview:
+            type: object
+            properties:
+                as_of:
+                    type: string
+                    description: Database time the key inventory and stored plans were read at. The idle window is measured from it. Kill switches are evaluated after it.
+                    format: date-time
+                idle_keys:
+                    type: integer
+                    description: Idle keys counted across all organizations.
+                    format: int64
+                organizations:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/AdminIdleAPIKeyOrganization'
+                    description: 'Organizations with idle keys: those whose kill switch this preview read as off, then the rest, each group by slug. This is not the order a run visits them in; that order changes daily.'
+                truncated:
+                    type: boolean
+                    description: Whether the key listing stopped at its limit. Counts still cover every key.
+            description: Idle API keys and their stored plans, read in one snapshot at as_of. Each organization's kill switch is evaluated separately after that read. Nothing is revoked.
+            required:
+                - as_of
+                - idle_keys
+                - truncated
+                - organizations
+        AdminIdleAPIKeyRevocationRun:
+            type: object
+            properties:
+                logged_only:
+                    type: integer
+                    description: Idle keys counted, not revoked, in organizations whose kill switch was on or could not be read. Logging each of those keys is best effort and can stop early.
+                    format: int64
+                out_of_time:
+                    type: boolean
+                    description: Whether the run stopped at its time budget. Eligible idle keys may remain; run again or wait for the daily run.
+                revoked:
+                    type: integer
+                    description: Keys revoked.
+                    format: int64
+                revoked_keys:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/AdminRevokedIdleAPIKey'
+                    description: Every key revoked, in the order it was revoked.
+                stopped_on_error:
+                    type: boolean
+                    description: Whether the run stopped on an error after revoking the keys listed. Eligible idle keys may remain; run again or wait for the daily run.
+            description: What one idle API key revocation run did.
+            required:
+                - revoked
+                - logged_only
+                - out_of_time
+                - stopped_on_error
+                - revoked_keys
         AdminInferenceHookCell:
             type: object
             properties:
@@ -105093,9 +105733,13 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/AdminOrganizationMember'
-                    description: The members of the organization.
+                    description: The members of the organization, ordered by email, at most 200.
+                truncated:
+                    type: boolean
+                    description: True when the organization has more members than were returned.
             required:
                 - members
+                - truncated
         AdminListOrganizationProjectsResult:
             type: object
             properties:
@@ -107686,6 +108330,114 @@ components:
                 - slug
                 - account_type
                 - whitelisted
+        AdminRevocableAPIKey:
+            type: object
+            properties:
+                created_at:
+                    type: string
+                    format: date-time
+                created_by_email:
+                    type: string
+                    description: Email of the user who created the key.
+                expires_at:
+                    type: string
+                    format: date-time
+                id:
+                    type: string
+                    description: API key ID.
+                key_prefix:
+                    type: string
+                    description: Displayed key prefix.
+                kind:
+                    type: string
+                    description: legacy for an ordinary key, agent for an agent principal key.
+                    enum:
+                        - legacy
+                        - agent
+                last_accessed_at:
+                    type: string
+                    format: date-time
+                litellm_instance_name:
+                    type: string
+                    description: The live LiteLLM instance this key belongs to, if any. Revoking the key retires that instance; the customer creates a replacement instance rather than rotating this one.
+                name:
+                    type: string
+                    description: Key name.
+                organization_id:
+                    type: string
+                    description: Organization that owns the key.
+                organization_internal:
+                    type: boolean
+                    description: Whether the owning organization is the configured Speakeasy staff organization.
+                project_id:
+                    type: string
+                    description: Project the key is bound to, if any.
+                project_name:
+                    type: string
+                    description: Name of the bound project.
+                project_slug:
+                    type: string
+                    description: Slug of the bound project.
+                scopes:
+                    type: array
+                    items:
+                        type: string
+                    description: Transport scopes the key carries.
+            description: A live API key a staff revocation names. The secret is never returned.
+            required:
+                - id
+                - organization_id
+                - organization_internal
+                - name
+                - key_prefix
+                - scopes
+                - kind
+                - created_at
+        AdminRevokedIdleAPIKey:
+            type: object
+            properties:
+                created_at:
+                    type: string
+                    description: When the key was created.
+                    format: date-time
+                expires_at:
+                    type: string
+                    description: When the key would have expired, if it would.
+                    format: date-time
+                id:
+                    type: string
+                    description: API key ID.
+                key_prefix:
+                    type: string
+                    description: Start of the key, as shown in the dashboard.
+                last_used_at:
+                    type: string
+                    description: When the key was last used. Absent for a key never used.
+                    format: date-time
+                name:
+                    type: string
+                    description: API key name.
+                organization_id:
+                    type: string
+                    description: Organization the key belonged to.
+                organization_name:
+                    type: string
+                    description: Organization name.
+                organization_slug:
+                    type: string
+                    description: Organization slug.
+                project_id:
+                    type: string
+                    description: Project the key was bound to, if any.
+            description: An idle API key a run revoked. It never holds the key itself.
+            required:
+                - organization_id
+                - organization_slug
+                - organization_name
+                - id
+                - name
+                - key_prefix
+                - created_at
         AdminRunnerKeyOrganizationBackfill:
             type: object
             properties:
@@ -132289,6 +133041,28 @@ components:
                 - user_session_issuer_id
                 - remote_session_issuer_id
                 - resource
+        PreviewAPIKeyRevocationRequestBody:
+            type: object
+            properties:
+                scope:
+                    type: string
+                    description: key matches one key by ID or full key value; project matches every key bound to any of the project IDs; organization matches every key in any of the organizations, each named by ID or slug.
+                    enum:
+                        - key
+                        - project
+                        - organization
+                values:
+                    type: array
+                    items:
+                        type: string
+                        minLength: 1
+                        maxLength: 512
+                    description: For key, exactly one key ID or full key. For project, project IDs. For organization, organization IDs or slugs. At most 100.
+                    minItems: 1
+                    maxItems: 100
+            required:
+                - scope
+                - values
         PreviewSpendRuleRequestBody:
             type: object
             properties:
@@ -135500,6 +136274,36 @@ components:
             required:
                 - provider
                 - schedule
+        RevokeAPIKeysRequestBody:
+            type: object
+            properties:
+                key_ids:
+                    type: array
+                    items:
+                        type: string
+                    description: IDs of the keys to revoke, chosen from what previewAPIKeyRevocation returned. Each must still be live and match the target; otherwise the request fails with a conflict and revokes nothing.
+                    minItems: 1
+                    maxItems: 5000
+                scope:
+                    type: string
+                    description: key matches one key by ID or full key value; project matches every key bound to any of the project IDs; organization matches every key in any of the organizations, each named by ID or slug.
+                    enum:
+                        - key
+                        - project
+                        - organization
+                values:
+                    type: array
+                    items:
+                        type: string
+                        minLength: 1
+                        maxLength: 512
+                    description: For key, exactly one key ID or full key. For project, project IDs. For organization, organization IDs or slugs. At most 100.
+                    minItems: 1
+                    maxItems: 100
+            required:
+                - key_ids
+                - scope
+                - values
         RevokeAllRemoteSessionsResult:
             type: object
             properties:

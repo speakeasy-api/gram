@@ -214,9 +214,10 @@ var AdminOrganizationMember = Type("AdminOrganizationMember", func() {
 })
 
 var AdminListOrganizationMembersResult = Type("AdminListOrganizationMembersResult", func() {
-	Required("members")
+	Required("members", "truncated")
 
-	Attribute("members", ArrayOf(AdminOrganizationMember), "The members of the organization.")
+	Attribute("members", ArrayOf(AdminOrganizationMember), "The members of the organization, ordered by email, at most 200.")
+	Attribute("truncated", Boolean, "True when the organization has more members than were returned.")
 })
 
 var AdminListOrganizationProjectsResult = Type("AdminListOrganizationProjectsResult", func() {
@@ -1602,6 +1603,8 @@ var _ = Service("admin", func() {
 	mcpConnectBackfillMethods()
 	secretBackfillMethods()
 	projectRedeployMethods()
+	apiKeyRevocationMethods()
+	idleAPIKeyRevocationMethods()
 	customDomainMethods()
 	platformExternalCredentialMethods()
 	memoryEvalMethods()

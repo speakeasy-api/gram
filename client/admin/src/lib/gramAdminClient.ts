@@ -46,6 +46,10 @@ import type { AdminTailscaleOAuthMigrationOrganization } from "@gram/admin-clien
 import type { AdminTailscaleOAuthMigrationOrganizations } from "@gram/admin-client/models/components/admintailscaleoauthmigrationorganizations";
 import type { Step as TailscaleOAuthMigrationStep } from "@gram/admin-client/models/components/runtailscaleoauthmigrationsteprequestbody";
 import { buildAdminGetSecretBackfillsQuery } from "@gram/admin-client/react-query/adminGetSecretBackfills.core";
+import { buildAdminPreviewIdleAPIKeyRevocationQuery } from "@gram/admin-client/react-query/adminPreviewIdleAPIKeyRevocation.core";
+import { buildAdminRunIdleAPIKeyRevocationMutation } from "@gram/admin-client/react-query/adminRunIdleAPIKeyRevocation";
+import type { AdminIdleAPIKeyRevocationPreview } from "@gram/admin-client/models/components/adminidleapikeyrevocationpreview";
+import type { AdminIdleAPIKeyRevocationRun } from "@gram/admin-client/models/components/adminidleapikeyrevocationrun";
 import { buildAdminRunMarketplaceTokenBackfillMutation } from "@gram/admin-client/react-query/adminRunMarketplaceTokenBackfill";
 import { buildAdminRunRunnerKeyOrganizationBackfillMutation } from "@gram/admin-client/react-query/adminRunRunnerKeyOrganizationBackfill";
 import type { AdminMarketplaceTokenBackfill } from "@gram/admin-client/models/components/adminmarketplacetokenbackfill";
@@ -1186,6 +1190,29 @@ export function secretBackfillsQuery(): UseQueryOptions<AdminSecretBackfills> {
     queryFn: (context) => redirecting(generated.queryFn(context)),
     retry: false,
   });
+}
+
+// A dry run of the daily idle API key revocation. It revokes nothing.
+export function idleApiKeyRevocationPreviewQuery(): UseQueryOptions<AdminIdleAPIKeyRevocationPreview> {
+  const generated = buildAdminPreviewIdleAPIKeyRevocationQuery(
+    redirectingClient,
+    { retries: { strategy: "none" } },
+  );
+  return queryOptions({
+    ...generated,
+    queryFn: (context) => redirecting(generated.queryFn(context)),
+    retry: false,
+  });
+}
+
+const generatedRunIdleAPIKeyRevocationMutation =
+  buildAdminRunIdleAPIKeyRevocationMutation(redirectingClient, {
+    retries: { strategy: "none" },
+  });
+
+// Starts the scheduled run now. The server refuses while a run is in progress.
+export function runIdleApiKeyRevocation(): Promise<AdminIdleAPIKeyRevocationRun> {
+  return redirecting(generatedRunIdleAPIKeyRevocationMutation.mutationFn({}));
 }
 
 const generatedRunMarketplaceTokenBackfillMutation =

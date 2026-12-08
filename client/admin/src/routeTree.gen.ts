@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AiClientsRouteImport } from './routes/ai-clients'
+import { Route as ApiKeysRouteImport } from './routes/api-keys'
 import { Route as AssistantsRouteImport } from './routes/assistants'
 import { Route as CustomDomainsRouteImport } from './routes/custom-domains'
 import { Route as CustomerUsageRouteImport } from './routes/customer-usage'
@@ -83,6 +84,11 @@ const IndexRoute = IndexRouteImport.update({
 const AiClientsRoute = AiClientsRouteImport.update({
   id: '/ai-clients',
   path: '/ai-clients',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiKeysRoute = ApiKeysRouteImport.update({
+  id: '/api-keys',
+  path: '/api-keys',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AssistantsRoute = AssistantsRouteImport.update({
@@ -430,6 +436,7 @@ const OrganizationsIdOrSlugProjectsProjectIdOrSlugRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/ai-clients': typeof AiClientsRouteWithChildren
+  '/api-keys': typeof ApiKeysRoute
   '/assistants': typeof AssistantsRoute
   '/custom-domains': typeof CustomDomainsRoute
   '/customer-usage': typeof CustomerUsageRoute
@@ -496,6 +503,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/api-keys': typeof ApiKeysRoute
   '/assistants': typeof AssistantsRoute
   '/custom-domains': typeof CustomDomainsRoute
   '/customer-usage': typeof CustomerUsageRoute
@@ -553,6 +561,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/ai-clients': typeof AiClientsRouteWithChildren
+  '/api-keys': typeof ApiKeysRoute
   '/assistants': typeof AssistantsRoute
   '/custom-domains': typeof CustomDomainsRoute
   '/customer-usage': typeof CustomerUsageRoute
@@ -622,6 +631,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/ai-clients'
+    | '/api-keys'
     | '/assistants'
     | '/custom-domains'
     | '/customer-usage'
@@ -688,6 +698,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/api-keys'
     | '/assistants'
     | '/custom-domains'
     | '/customer-usage'
@@ -744,6 +755,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/ai-clients'
+    | '/api-keys'
     | '/assistants'
     | '/custom-domains'
     | '/customer-usage'
@@ -812,6 +824,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AiClientsRoute: typeof AiClientsRouteWithChildren
+  ApiKeysRoute: typeof ApiKeysRoute
   AssistantsRoute: typeof AssistantsRoute
   CustomDomainsRoute: typeof CustomDomainsRoute
   CustomerUsageRoute: typeof CustomerUsageRoute
@@ -853,6 +866,13 @@ declare module '@tanstack/react-router' {
       path: '/ai-clients'
       fullPath: '/ai-clients'
       preLoaderRoute: typeof AiClientsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api-keys': {
+      id: '/api-keys'
+      path: '/api-keys'
+      fullPath: '/api-keys'
+      preLoaderRoute: typeof ApiKeysRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/assistants': {
@@ -1508,6 +1528,7 @@ const UsersRouteWithChildren = UsersRoute._addFileChildren(UsersRouteChildren)
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AiClientsRoute: AiClientsRouteWithChildren,
+  ApiKeysRoute: ApiKeysRoute,
   AssistantsRoute: AssistantsRoute,
   CustomDomainsRoute: CustomDomainsRoute,
   CustomerUsageRoute: CustomerUsageRoute,

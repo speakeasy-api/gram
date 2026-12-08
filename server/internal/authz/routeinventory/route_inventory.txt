@@ -161,6 +161,8 @@ admin.migrateOrganizationAssistantSlack | admin_auth | none
 admin.migrateOrganizationAssistantsToKit | admin_auth | none
 admin.migrateToGlobalIssuer | admin_auth | none
 admin.openOrganizationInDashboard | admin_auth | none
+admin.previewAPIKeyRevocation | admin_auth | none
+admin.previewIdleAPIKeyRevocation | admin_auth | none
 admin.promoteRegistryCandidate | admin_auth | none
 admin.rearmTrial | admin_auth | none
 admin.redeployProject | admin_auth | none
@@ -171,13 +173,16 @@ admin.reprovisionPluginRepository | admin_auth | none
 admin.resolveOrganizations | admin_auth | none
 admin.resumeStripeSubscription | admin_auth | none
 admin.retryRegistryPromotionDocs | admin_auth | none
+admin.revokeAPIKeys | admin_auth | none
 admin.rollbackOrganizationEncryption | admin_auth | none
+admin.runIdleAPIKeyRevocation | admin_auth | none
 admin.runMarketplaceTokenBackfill | admin_auth | none
 admin.runOrganizationEncryption | admin_auth | none
 admin.runRunnerKeyOrganizationBackfill | admin_auth | none
 admin.runTailscaleOAuthMigrationStep | admin_auth | none
 admin.runUpstreamOAuthMigration | admin_auth | none
 admin.saveRegistryEntry | admin_auth | none
+admin.searchAPIKeyRevocationTargets | admin_auth | none
 admin.serveImage | public | none
 admin.setAdoptionDashboardUrl | admin_auth | none
 admin.setHooksRolloutDefault | admin_auth | none

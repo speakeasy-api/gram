@@ -76,28 +76,6 @@ func (q *Queries) CreateLiteLLMInstance(ctx context.Context, arg CreateLiteLLMIn
 	return i, err
 }
 
-const getActiveLiteLLMInstanceIDByAPIKey = `-- name: GetActiveLiteLLMInstanceIDByAPIKey :one
-SELECT id
-FROM litellm_instances
-WHERE organization_id = $1
-  AND project_id = $2
-  AND api_key_id = $3
-  AND deleted IS FALSE
-`
-
-type GetActiveLiteLLMInstanceIDByAPIKeyParams struct {
-	OrganizationID string
-	ProjectID      uuid.UUID
-	ApiKeyID       uuid.UUID
-}
-
-func (q *Queries) GetActiveLiteLLMInstanceIDByAPIKey(ctx context.Context, arg GetActiveLiteLLMInstanceIDByAPIKeyParams) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, getActiveLiteLLMInstanceIDByAPIKey, arg.OrganizationID, arg.ProjectID, arg.ApiKeyID)
-	var id uuid.UUID
-	err := row.Scan(&id)
-	return id, err
-}
-
 const getLiteLLMInstanceForUpdate = `-- name: GetLiteLLMInstanceForUpdate :one
 SELECT id, organization_id, project_id, api_key_id, created_by_user_id, name, failure_posture, last_guardrail_event_at, last_otel_event_at, last_error_at, last_error_kind, reported_litellm_version, reported_litellm_version_at, created_at, updated_at, deleted_at, deleted
 FROM litellm_instances
@@ -137,6 +115,31 @@ func (q *Queries) GetLiteLLMInstanceForUpdate(ctx context.Context, arg GetLiteLL
 		&i.Deleted,
 	)
 	return i, err
+}
+
+const getLiteLLMInstanceIDByAPIKey = `-- name: GetLiteLLMInstanceIDByAPIKey :one
+SELECT id
+FROM litellm_instances
+WHERE organization_id = $1
+  AND project_id = $2
+  AND api_key_id = $3
+`
+
+type GetLiteLLMInstanceIDByAPIKeyParams struct {
+	OrganizationID string
+	ProjectID      uuid.UUID
+	ApiKeyID       uuid.UUID
+}
+
+// Telemetry attribution only. Retired instances are included: a key that was
+// revoked (with or without its instance) can no longer authenticate, so any
+// telemetry still being processed for it was accepted before the cutoff and
+// belongs to that instance. api_key_id is unique per tenant across all rows.
+func (q *Queries) GetLiteLLMInstanceIDByAPIKey(ctx context.Context, arg GetLiteLLMInstanceIDByAPIKeyParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getLiteLLMInstanceIDByAPIKey, arg.OrganizationID, arg.ProjectID, arg.ApiKeyID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const listLiteLLMInstances = `-- name: ListLiteLLMInstances :many
@@ -233,6 +236,40 @@ func (q *Queries) ListLiteLLMInstances(ctx context.Context, arg ListLiteLLMInsta
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockLiteLLMInstancesForStaffRevocation = `-- name: LockLiteLLMInstancesForStaffRevocation :many
+SELECT li.id
+FROM litellm_instances li
+WHERE li.deleted IS FALSE
+  AND li.api_key_id = ANY($1::uuid[])
+ORDER BY li.id
+FOR UPDATE OF li
+`
+
+// Staff revocation locks the live instances of the keys the operator selected
+// before it locks the keys themselves, in instance-ID order, matching the
+// instance-then-key order of customer rotation and retirement so the two can
+// never deadlock. Only selected keys' instances are locked: an unselected key
+// is never revoked, so its instance is never written.
+func (q *Queries) LockLiteLLMInstancesForStaffRevocation(ctx context.Context, apiKeyIds []uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, lockLiteLLMInstancesForStaffRevocation, apiKeyIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -341,6 +378,56 @@ func (q *Queries) RecordLiteLLMInstanceHealth(ctx context.Context, arg RecordLit
 		arg.ApiKeyID,
 	)
 	return err
+}
+
+const retireLiteLLMInstancesByAPIKeyIDs = `-- name: RetireLiteLLMInstancesByAPIKeyIDs :many
+UPDATE litellm_instances
+SET deleted_at = clock_timestamp()
+  , updated_at = clock_timestamp()
+WHERE api_key_id = ANY($1::uuid[])
+  AND deleted IS FALSE
+RETURNING id, organization_id, project_id, api_key_id, created_by_user_id, name, failure_posture, last_guardrail_event_at, last_otel_event_at, last_error_at, last_error_kind, reported_litellm_version, reported_litellm_version_at, created_at, updated_at, deleted_at, deleted
+`
+
+// Staff API key revocation retires every live instance whose credential it
+// revoked, so an instance never outlives its key: the dashboard then shows it
+// as retired, and its name is free for a replacement instance.
+func (q *Queries) RetireLiteLLMInstancesByAPIKeyIDs(ctx context.Context, apiKeyIds []uuid.UUID) ([]LitellmInstance, error) {
+	rows, err := q.db.Query(ctx, retireLiteLLMInstancesByAPIKeyIDs, apiKeyIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LitellmInstance
+	for rows.Next() {
+		var i LitellmInstance
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.ProjectID,
+			&i.ApiKeyID,
+			&i.CreatedByUserID,
+			&i.Name,
+			&i.FailurePosture,
+			&i.LastGuardrailEventAt,
+			&i.LastOtelEventAt,
+			&i.LastErrorAt,
+			&i.LastErrorKind,
+			&i.ReportedLitellmVersion,
+			&i.ReportedLitellmVersionAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DeletedAt,
+			&i.Deleted,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const revokeLiteLLMInstance = `-- name: RevokeLiteLLMInstance :one
