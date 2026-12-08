@@ -43,7 +43,12 @@ const testState = vi.hoisted(() => ({
   domains: [{ id: "domain-1", domain: "mcp.example.com" }],
   ingressQuery: vi.fn(),
   requireScopeProps: undefined as
-    | { scope: string; resourceId?: string; level: string }
+    | {
+        scope: string;
+        resourceId?: string;
+        projectId?: string;
+        level: string;
+      }
     | undefined,
   mutate: vi.fn(),
   mutateGateway: vi.fn(),
@@ -98,6 +103,7 @@ vi.mock("@/components/require-scope", () => ({
     children: React.ReactNode;
     scope: string;
     resourceId?: string;
+    projectId?: string;
     level: string;
   }) => {
     testState.requireScopeProps = props;
@@ -955,6 +961,23 @@ describe("NetworkAccessSection", () => {
     expect(testState.requireScopeProps).toEqual({
       scope: "mcp:write",
       resourceId: "project-1",
+      level: "component",
+    });
+  });
+
+  it("checks mcp:write on the gateway itself for a gateway", () => {
+    render(
+      <NetworkAccessSection
+        metaMcpServer={gateway}
+        endpoints={[{ ...endpoints[0], metaMcpServerId: gateway.id }]}
+      />,
+      { wrapper: MemoryRouter },
+    );
+
+    expect(testState.requireScopeProps).toStrictEqual({
+      scope: "mcp:write",
+      resourceId: gateway.id,
+      projectId: gateway.projectId,
       level: "component",
     });
   });

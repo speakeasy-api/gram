@@ -590,7 +590,7 @@ metaMcp.getMetaMcpServer | session+project, key(producer)+project | project:read
 metaMcp.listMetaMcpMembers | session+project, key(producer)+project | project:read (project slug), mcp:read
 metaMcp.listMetaMcpServers | session+project, key(producer)+project | project:read (project slug), mcp:read
 metaMcp.removeMetaMcpMember | session+project, key(producer)+project | project:read (project slug), mcp:write
-metaMcp.updateMetaMcpMember | session+project, key(producer)+project | project:read (project slug), mcp:write
+metaMcp.updateMetaMcpMember | session+project, key(producer)+project | project:read (project slug), mcp:read, mcp:write
 metaMcp.updateMetaMcpServer | session+project, key(producer)+project | project:read (project slug), mcp:write
 networkIngress.checkHealth | session | org:admin
 networkIngress.createIngress | session | org:admin

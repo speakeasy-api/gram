@@ -25,8 +25,11 @@ export function GatewayDiscoverySection({
 }: {
   metaMcpServer: MetaMcpServer;
 }): JSX.Element {
-  const { canWriteProjectMCPServers } = useRBAC();
-  const canWrite = canWriteProjectMCPServers(metaMcpServer.projectId);
+  const { canWriteMCPServer } = useRBAC();
+  const canWrite = canWriteMCPServer({
+    serverId: metaMcpServer.id,
+    projectId: metaMcpServer.projectId,
+  });
   const [mode, setMode] = useState(metaMcpServer.discoveryMode);
   const organization = useOrganization();
   const features = useProductFeatures(
@@ -154,7 +157,7 @@ export function GatewayDiscoverySection({
           <SettingsSection.FooterActions>
             <RequireScope
               scope="mcp:write"
-              resourceId={metaMcpServer.projectId}
+              resourceId={metaMcpServer.id}
               projectId={metaMcpServer.projectId}
               level="component"
             >

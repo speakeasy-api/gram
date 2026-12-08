@@ -172,9 +172,12 @@ function GatewayNameSection({
   const dirty = trimmedDraft !== metaMcpServer.name.trim();
   // Same check as the Save gate below: an edit nobody can save is no change
   // worth guarding.
-  const { canWriteProjectMCPServers } = useRBAC();
+  const { canWriteMCPServer } = useRBAC();
   useReportUnsavedChanges(
-    canWriteProjectMCPServers(metaMcpServer.projectId) && dirty,
+    canWriteMCPServer({
+      serverId: metaMcpServer.id,
+      projectId: metaMcpServer.projectId,
+    }) && dirty,
   );
   const saveDisabled =
     !dirty ||
@@ -205,7 +208,7 @@ function GatewayNameSection({
           <SettingsSection.FooterActions>
             <RequireScope
               scope="mcp:write"
-              resourceId={metaMcpServer.projectId}
+              resourceId={metaMcpServer.id}
               projectId={metaMcpServer.projectId}
               level="component"
             >
@@ -239,8 +242,11 @@ export function GatewayInstructionsSection({
 }: {
   metaMcpServer: MetaMcpServer;
 }): JSX.Element {
-  const { canWriteProjectMCPServers } = useRBAC();
-  const canWrite = canWriteProjectMCPServers(metaMcpServer.projectId);
+  const { canWriteMCPServer } = useRBAC();
+  const canWrite = canWriteMCPServer({
+    serverId: metaMcpServer.id,
+    projectId: metaMcpServer.projectId,
+  });
   const servedMode =
     metaMcpServer.discoveryMode === "code_mode" &&
     !metaMcpServer.codeModeEnabled
@@ -363,7 +369,7 @@ export function GatewayInstructionsSection({
           <SettingsSection.FooterActions>
             <RequireScope
               scope="mcp:write"
-              resourceId={metaMcpServer.projectId}
+              resourceId={metaMcpServer.id}
               projectId={metaMcpServer.projectId}
               level="component"
             >
@@ -510,7 +516,7 @@ function GatewayDangerZoneSection({
             </div>
             <RequireScope
               scope="mcp:write"
-              resourceId={metaMcpServer.projectId}
+              resourceId={metaMcpServer.id}
               projectId={metaMcpServer.projectId}
               level="component"
             >

@@ -552,7 +552,10 @@ function NetworkAccessSectionContent({
           <SettingsSection.FooterActions>
             <RequireScope
               scope="mcp:write"
-              resourceId={toolset?.projectId ?? server?.projectId}
+              resourceId={
+                metaMcpServer?.id ?? toolset?.projectId ?? server?.projectId
+              }
+              projectId={metaMcpServer?.projectId}
               level="component"
             >
               <FooterSaveButton

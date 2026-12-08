@@ -19,7 +19,7 @@ import directInstructions from "./builtin-gateway-direct-instructions.txt?raw";
 import builtInInstructions from "./builtin-gateway-instructions.txt?raw";
 
 const state = vi.hoisted(() => ({
-  canWriteProjectMCPServers: vi.fn(),
+  canWriteMCPServer: vi.fn(),
   requireScope: vi.fn(),
   mutate: vi.fn(),
   isPending: false,
@@ -39,7 +39,7 @@ vi.mock("@/hooks/useToolsetUrl", async (importOriginal) => ({
 
 vi.mock("@/hooks/useRBAC", () => ({
   useRBAC: () => ({
-    canWriteProjectMCPServers: state.canWriteProjectMCPServers,
+    canWriteMCPServer: state.canWriteMCPServer,
   }),
 }));
 vi.mock("@/components/require-scope", () => ({
@@ -115,7 +115,7 @@ const save = () =>
 afterEach(cleanup);
 beforeEach(() => {
   vi.clearAllMocks();
-  state.canWriteProjectMCPServers.mockReturnValue(true);
+  state.canWriteMCPServer.mockReturnValue(true);
   state.isPending = false;
 });
 
@@ -152,16 +152,17 @@ describe("Gateway network access", () => {
 });
 
 describe("Gateway instructions", () => {
-  it("checks both edit and save permissions against the gateway project", () => {
-    state.canWriteProjectMCPServers.mockReturnValue(false);
+  it("checks both edit and save permissions against the gateway", () => {
+    state.canWriteMCPServer.mockReturnValue(false);
     renderSection();
-    expect(state.canWriteProjectMCPServers).toHaveBeenCalledWith(
-      server.projectId,
-    );
+    expect(state.canWriteMCPServer).toHaveBeenCalledWith({
+      serverId: server.id,
+      projectId: server.projectId,
+    });
     expect(state.requireScope).toHaveBeenCalledWith(
       expect.objectContaining({
         scope: "mcp:write",
-        resourceId: server.projectId,
+        resourceId: server.id,
         projectId: server.projectId,
       }),
     );

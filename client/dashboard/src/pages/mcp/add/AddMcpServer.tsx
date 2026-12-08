@@ -17,6 +17,7 @@ import { Text } from "@/components/ui/Text";
 import { useSdkClient, useSlugs } from "@/contexts/Sdk";
 import { createDefaultGatewayEndpoint } from "@/lib/mcpEndpoints";
 import { useRoutes } from "@/routes";
+import { invalidateAllGrants } from "@gram/client/react-query/grants.js";
 import { invalidateAllMcpEndpoints } from "@gram/client/react-query/mcpEndpoints.js";
 import { invalidateAllMetaMcpServers } from "@gram/client/react-query/metaMcpServers.js";
 import { useQueryClient } from "@tanstack/react-query";
@@ -194,7 +195,10 @@ export default function AddMcpServer(): JSX.Element {
 
     // Only the lists on screen refetch now; the rest refetch when next shown.
     // Refetching every cached list re-read each project's gateways once the
-    // role editor had loaded them.
+    // role editor had loaded them. Grants refetch because creating the gateway
+    // gave its creator Manage on it, which its Settings tab checks; that
+    // refetch is not awaited so a slow grants call never holds the dialog.
+    void invalidateAllGrants(queryClient);
     await Promise.all([
       invalidateAllMetaMcpServers(queryClient),
       invalidateAllMcpEndpoints(queryClient),

@@ -310,10 +310,6 @@ func (s *Service) UpdateMetaMcpServer(ctx context.Context, payload *gen.UpdateMe
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
-		return nil, err
-	}
-
 	if payload.DiscoveryMode != nil && !gatewaymcp.DiscoveryMode(*payload.DiscoveryMode).Valid() {
 		return nil, oops.E(oops.CodeBadRequest, nil, "unsupported discovery mode")
 	}
@@ -329,6 +325,10 @@ func (s *Service) UpdateMetaMcpServer(ctx context.Context, payload *gen.UpdateMe
 	serverID, err := uuid.Parse(payload.ID)
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid meta mcp server id").LogError(ctx, logger)
+	}
+
+	if err := s.authz.Require(ctx, gatewayWriteCheck(*authCtx.ProjectID, serverID)); err != nil {
+		return nil, err
 	}
 
 	issuerID, err := conv.PtrToNullUUID(payload.UserSessionIssuerID)
@@ -555,15 +555,15 @@ func (s *Service) DeleteMetaMcpServer(ctx context.Context, payload *gen.DeleteMe
 		return oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
-		return err
-	}
-
 	logger := s.logger.With(attr.SlogProjectID(authCtx.ProjectID.String()))
 
 	serverID, err := uuid.Parse(payload.ID)
 	if err != nil {
 		return oops.E(oops.CodeBadRequest, err, "invalid meta mcp server id").LogError(ctx, logger)
+	}
+
+	if err := s.authz.Require(ctx, gatewayWriteCheck(*authCtx.ProjectID, serverID)); err != nil {
+		return err
 	}
 
 	dbtx, err := s.db.Begin(ctx)
@@ -815,10 +815,6 @@ func (s *Service) AddMetaMcpMember(ctx context.Context, payload *gen.AddMetaMcpM
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
-		return nil, err
-	}
-
 	logger := s.logger.With(attr.SlogProjectID(authCtx.ProjectID.String()))
 
 	metaID, err := uuid.Parse(payload.MetaMcpServerID)
@@ -826,13 +822,14 @@ func (s *Service) AddMetaMcpMember(ctx context.Context, payload *gen.AddMetaMcpM
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid meta_mcp_server_id").LogError(ctx, logger)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServer(authz.MCPServerIDOf(metaID), authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
-		return nil, err
-	}
-
 	mcpServerID, err := uuid.Parse(payload.McpServerID)
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid mcp_server_id").LogError(ctx, logger)
+	}
+
+	checkedToolset, err := s.requireAddMember(ctx, logger, *authCtx.ProjectID, metaID, mcpServerID)
+	if err != nil {
+		return nil, err
 	}
 
 	sortOrder, err := sortOrderValue(payload.SortOrder)
@@ -856,6 +853,11 @@ func (s *Service) AddMetaMcpMember(ctx context.Context, payload *gen.AddMetaMcpM
 	if err != nil {
 		return nil, gatewayWriteError(ctx, logger, err, "add meta mcp member")
 	}
+	// Read on the server was checked under its toolset id before the lock; a
+	// server that did not exist then was never checked.
+	if checkedToolset == nil || added.Server.ToolsetID != *checkedToolset {
+		return nil, oops.E(oops.CodeConflict, nil, "mcp server changed while it was being added").LogError(ctx, logger)
+	}
 
 	if err := s.publicationRequests.Project(ctx, dbtx, authCtx.ActiveOrganizationID, *authCtx.ProjectID, authCtx.UserID); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "enqueue gateway publication").LogError(ctx, logger)
@@ -874,10 +876,6 @@ func (s *Service) UpdateMetaMcpMember(ctx context.Context, payload *gen.UpdateMe
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
-		return nil, err
-	}
-
 	logger := s.logger.With(attr.SlogProjectID(authCtx.ProjectID.String()))
 
 	memberID, err := uuid.Parse(payload.ID)
@@ -888,6 +886,16 @@ func (s *Service) UpdateMetaMcpMember(ctx context.Context, payload *gen.UpdateMe
 	sortOrder, err := sortOrderValue(&payload.SortOrder)
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid sort_order").LogError(ctx, logger)
+	}
+
+	member, err := s.requireMemberWrite(ctx, logger, *authCtx.ProjectID, memberID)
+	if err != nil {
+		return nil, err
+	}
+	gatewayID := member.MetaMcpServerID
+	checkedToolset, err := s.requireMemberVisible(ctx, logger, *authCtx.ProjectID, member)
+	if err != nil {
+		return nil, err
 	}
 
 	dbtx, err := s.db.Begin(ctx)
@@ -907,6 +915,10 @@ func (s *Service) UpdateMetaMcpMember(ctx context.Context, payload *gen.UpdateMe
 		return nil, oops.E(oops.CodeUnexpected, err, "lock meta mcp membership").LogError(ctx, logger)
 	}
 
+	if existing.MetaMcpServerID != gatewayID {
+		return nil, oops.E(oops.CodeNotFound, nil, "meta mcp membership not found").LogError(ctx, logger)
+	}
+
 	meta, err := repo.New(dbtx).GetMetaMCPServer(ctx, repo.GetMetaMCPServerParams{
 		ID:             existing.MetaMcpServerID,
 		OrganizationID: authCtx.ActiveOrganizationID,
@@ -923,6 +935,10 @@ func (s *Service) UpdateMetaMcpMember(ctx context.Context, payload *gen.UpdateMe
 	updated, server, err := s.writer().SetMemberSortOrder(ctx, dbtx, actor, meta, memberID, sortOrder)
 	if err != nil {
 		return nil, gatewayWriteError(ctx, logger, err, "update meta mcp membership")
+	}
+	// The response names the server, which was checked under this toolset id.
+	if server.ToolsetID != checkedToolset {
+		return nil, oops.E(oops.CodeConflict, nil, "mcp server changed while its membership was being updated").LogError(ctx, logger)
 	}
 
 	if err := s.publicationRequests.Project(ctx, dbtx, authCtx.ActiveOrganizationID, *authCtx.ProjectID, authCtx.UserID); err != nil {
@@ -942,16 +958,18 @@ func (s *Service) RemoveMetaMcpMember(ctx context.Context, payload *gen.RemoveMe
 		return oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
-		return err
-	}
-
 	logger := s.logger.With(attr.SlogProjectID(authCtx.ProjectID.String()))
 
 	memberID, err := uuid.Parse(payload.ID)
 	if err != nil {
 		return oops.E(oops.CodeBadRequest, err, "invalid membership id").LogError(ctx, logger)
 	}
+
+	member, err := s.requireMemberWrite(ctx, logger, *authCtx.ProjectID, memberID)
+	if err != nil {
+		return err
+	}
+	gatewayID := member.MetaMcpServerID
 
 	dbtx, err := s.db.Begin(ctx)
 	if err != nil {
@@ -973,6 +991,10 @@ func (s *Service) RemoveMetaMcpMember(ctx context.Context, payload *gen.RemoveMe
 			return oops.E(oops.CodeNotFound, err, "meta mcp membership not found").LogError(ctx, logger)
 		}
 		return oops.E(oops.CodeUnexpected, err, "lock meta mcp membership").LogError(ctx, logger)
+	}
+
+	if existing.MetaMcpServerID != gatewayID {
+		return oops.E(oops.CodeNotFound, nil, "meta mcp membership not found").LogError(ctx, logger)
 	}
 
 	meta, err := repo.New(dbtx).GetMetaMCPServer(ctx, repo.GetMetaMCPServerParams{
@@ -1104,6 +1126,81 @@ func sortOrderValue(v *int) (int32, error) {
 
 func gatewayReadCheck(projectID, gatewayID uuid.UUID) authz.Check {
 	return authz.MCPServer(authz.MCPServerIDOf(gatewayID), authz.ProjectIDOf(projectID)).Read()
+}
+
+func gatewayWriteCheck(projectID, gatewayID uuid.UUID) authz.Check {
+	return authz.MCPServer(authz.MCPServerIDOf(gatewayID), authz.ProjectIDOf(projectID)).Write()
+}
+
+// requireAddMember also asks for read on the server being added, so managing
+// a gateway cannot serve a server the caller cannot see. It returns the
+// toolset the read was checked under, or nil when the server was not found
+// and so never checked; the writer then refuses a server outside the project.
+func (s *Service) requireAddMember(ctx context.Context, logger *slog.Logger, projectID, gatewayID, serverID uuid.UUID) (*uuid.NullUUID, error) {
+	if err := s.authz.Require(ctx, gatewayWriteCheck(projectID, gatewayID)); err != nil {
+		return nil, err
+	}
+	server, err := mcpserversrepo.New(s.db).GetMCPServerByIDAndProjectID(ctx, mcpserversrepo.GetMCPServerByIDAndProjectIDParams{
+		ID:        serverID,
+		ProjectID: projectID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "get mcp server").LogError(ctx, logger)
+	}
+	if err := s.authz.Require(ctx, serveraccess.ReadCheck(projectID, server.ID, server.ToolsetID)); err != nil {
+		return nil, err
+	}
+	return &server.ToolsetID, nil
+}
+
+// requireMemberWrite authorizes a change to a membership before any lock is
+// taken. The caller confirms the membership's gateway after locking.
+func (s *Service) requireMemberWrite(ctx context.Context, logger *slog.Logger, projectID, memberID uuid.UUID) (repo.MetaMcpServerMember, error) {
+	member, err := repo.New(s.db).GetMetaMCPMember(ctx, repo.GetMetaMCPMemberParams{
+		ID:        memberID,
+		ProjectID: projectID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		// Only project-wide writers learn that a membership id does not exist;
+		// everyone else gets the same refusal as for a gateway they can't manage.
+		if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(projectID)).Write()); err != nil {
+			return repo.MetaMcpServerMember{}, err
+		}
+		return repo.MetaMcpServerMember{}, oops.E(oops.CodeNotFound, err, "meta mcp membership not found").LogError(ctx, logger)
+	}
+	if err != nil {
+		return repo.MetaMcpServerMember{}, oops.E(oops.CodeUnexpected, err, "get meta mcp membership").LogError(ctx, logger)
+	}
+	if err := s.authz.Require(ctx, gatewayWriteCheck(projectID, member.MetaMcpServerID)); err != nil {
+		return repo.MetaMcpServerMember{}, err
+	}
+	return member, nil
+}
+
+// requireMemberVisible refuses a member the member list would hide, for a
+// change whose response names the member's server. It returns the toolset id
+// the server was checked under.
+func (s *Service) requireMemberVisible(ctx context.Context, logger *slog.Logger, projectID uuid.UUID, member repo.MetaMcpServerMember) (uuid.NullUUID, error) {
+	server, err := mcpserversrepo.New(s.db).GetMCPServerByIDAndProjectID(ctx, mcpserversrepo.GetMCPServerByIDAndProjectIDParams{
+		ID:        member.McpServerID,
+		ProjectID: projectID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.NullUUID{UUID: uuid.Nil, Valid: false}, oops.E(oops.CodeNotFound, err, "meta mcp membership not found").LogError(ctx, logger)
+	}
+	if err != nil {
+		return uuid.NullUUID{UUID: uuid.Nil, Valid: false}, oops.E(oops.CodeUnexpected, err, "get mcp server").LogError(ctx, logger)
+	}
+	if err := s.authz.Require(ctx, authz.Either(
+		gatewayReadCheck(projectID, member.MetaMcpServerID),
+		serveraccess.ReadCheck(projectID, server.ID, server.ToolsetID),
+	)); err != nil {
+		return uuid.NullUUID{UUID: uuid.Nil, Valid: false}, err
+	}
+	return server.ToolsetID, nil
 }
 
 // unblockedMembers drops the members whose server the caller is blocked from.
