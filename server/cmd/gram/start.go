@@ -48,6 +48,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/auth/deviceagenttoken"
 	"github.com/speakeasy-api/gram/server/internal/auth/principalcredential"
 	"github.com/speakeasy-api/gram/server/internal/authclients"
+	"github.com/speakeasy-api/gram/server/internal/authgate"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/background"
 	"github.com/speakeasy-api/gram/server/internal/background/activities"
@@ -1576,6 +1577,16 @@ func newStartCommand() *cli.Command {
 			mux.Use(middleware.SessionMiddleware)
 			mux.Use(middleware.RBACOverrideMiddleware())
 			mux.Use(middleware.DenialHeaders())
+			// After the middleware that sets credential headers and cookies:
+			// a Goa route that requires a credential answers a request without
+			// one with the same 401, before it decodes the body. Ahead of the
+			// LiteLLM dispatch, whose protobuf metrics share a Goa route's path
+			// and also need Gram-Key, so they get the same 401.
+			gate, err := authgate.New(mux)
+			if err != nil {
+				return fmt.Errorf("create auth gate: %w", err)
+			}
+			mux.Use(gate)
 			// LiteLLM dispatch must run before canonical OTLP ingest because
 			// the metrics path is shared with harness telemetry.
 			mux.Use(litellm.OTLPMetricsDispatch(func() *litellm.Service { return litellmService }))
