@@ -22,7 +22,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	deploymentsrepo "github.com/speakeasy-api/gram/server/internal/deployments/repo"
-	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/mcp"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcproute"
 	"github.com/speakeasy-api/gram/server/internal/mcp/metamcp"
@@ -50,10 +49,6 @@ func TestServeProjectGateway_WorkloadMachineAccess(t *testing.T) {
 	seedPrincipalMCPConnectGrant(t, f.ctx, f.ti, authCtx.ActiveOrganizationID, urn.NewPrincipal(urn.PrincipalTypeAgent, f.agentID.String()), grantedID)
 	root := strings.TrimSuffix(f.ti.serverURL.String(), "/") + "/mcp/gateway/" + fixture.organizationSlug + "/projects/" + fixture.projectSlug
 
-	_, ok, err := f.ti.service.WorkloadTokenTargetFor(t.Context(), root)
-	require.NoError(t, err)
-	require.False(t, ok)
-	f.ti.features.SetFlag(feature.FlagProjectGatewayMachineAccess, f.fx.orgID, true)
 	target, ok, err := f.ti.service.WorkloadTokenTargetFor(t.Context(), root)
 	require.NoError(t, err)
 	require.True(t, ok)
@@ -113,9 +108,9 @@ func TestServeProjectGateway_AgentMachineAccess(t *testing.T) {
 	seedPrincipalMCPConnectGrant(t, ctx, ti, authCtx.ActiveOrganizationID, urn.NewPrincipal(urn.PrincipalTypeAgent, agent.ID.String()), grantedID)
 	token := mintAgentKey(t, ctx, ti, agent.ID, grantedID)
 
-	_, err = serveProjectGatewayHTTP(t, ti, fixture, fixture.projectSlug, token, makeInitializeBody())
-	requireOopsCode(t, err, oops.CodeUnauthorized)
-	ti.features.SetFlag(feature.FlagProjectGatewayMachineAccess, authCtx.ActiveOrganizationID, true)
+	initialized, err := serveProjectGatewayHTTP(t, ti, fixture, fixture.projectSlug, token, makeInitializeBody())
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, initialized.Code, initialized.Body.String())
 
 	anonymousToken := mintProjectGatewayBearerForSubject(t, ti, fixture, fixture.projectSlug, urn.NewAnonymousSubject(uuid.NewString()))
 	_, err = serveProjectGatewayHTTP(t, ti, fixture, fixture.projectSlug, anonymousToken, makeInitializeBody())
@@ -279,12 +274,6 @@ func TestServeProjectGateway_AssistantTurnAgentCredential(t *testing.T) {
 	}, binding)
 	require.NoError(t, err)
 
-	// Fails closed when project-gateway-machine-access is off.
-	_, err = serveProjectGatewayHTTP(t, ti, fixture, fixture.projectSlug, token, listServersBody(t))
-	requireOopsCode(t, err, oops.CodeUnauthorized)
-
-	ti.features.SetFlag(feature.FlagProjectGatewayMachineAccess, authCtx.ActiveOrganizationID, true)
-
 	// Proves thread and chat binding on the Project Gateway request context.
 	gatewaySlug := fixture.organizationSlug + "/projects/" + fixture.projectSlug
 	endpoint, err := ti.service.LoadResolvedMcpEndpointBySlug(ctx, testenv.NewLogger(t), gatewaySlug, mcproute.OrganizationGateway)
@@ -374,12 +363,6 @@ func TestServeProjectGateway_AssistantTurnWorkloadCredential(t *testing.T) {
 		SelectionProfileVersionID: uuid.NullUUID{UUID: uuid.Nil, Valid: false},
 	}, binding)
 	require.NoError(t, err)
-
-	// Fails closed when project-gateway-machine-access is off.
-	_, err = serveProjectGatewayHTTP(t, f.ti, fixture, fixture.projectSlug, token, listServersBody(t))
-	requireOopsCode(t, err, oops.CodeUnauthorized)
-
-	f.ti.features.SetFlag(feature.FlagProjectGatewayMachineAccess, authCtx.ActiveOrganizationID, true)
 
 	// Proves thread and chat binding on the Project Gateway request context.
 	gatewaySlug := fixture.organizationSlug + "/projects/" + fixture.projectSlug
@@ -500,7 +483,6 @@ func TestServeProjectGateway_KitWorkloadBuiltinsAndLiveGrantChanges(t *testing.T
 	// later takes effect immediately.
 	seedUserMCPConnectGrant(t, f.ctx, f.ti.conn, authCtx.ActiveOrganizationID, authCtx.UserID, member.toolsetID.String())
 
-	f.ti.features.SetFlag(feature.FlagProjectGatewayMachineAccess, f.fx.orgID, true)
 	root := strings.TrimSuffix(f.ti.serverURL.String(), "/") + "/mcp/gateway/" + fixture.organizationSlug + "/projects/" + fixture.projectSlug
 	target, ok, err := f.ti.service.WorkloadTokenTargetFor(t.Context(), root)
 	require.NoError(t, err)

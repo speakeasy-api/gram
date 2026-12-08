@@ -13,7 +13,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/auth/principalcredential"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
-	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/mcpconnectionattemptstest"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers"
@@ -40,7 +39,6 @@ func TestServePublic_StoredGatewayRolloutDoesNotChangePeople(t *testing.T) {
 
 	before, err := servePublicHTTP(t, ctx, ti, gatewaySlug, body, token, nil)
 	require.NoError(t, err)
-	ti.features.SetFlag(feature.FlagStoredGatewayMachineAccess, authCtx.ActiveOrganizationID, true)
 	after, err := servePublicHTTP(t, ctx, ti, gatewaySlug, body, token, nil)
 	require.NoError(t, err)
 
@@ -69,7 +67,6 @@ func TestServePublic_StoredGatewayRejectsAgentKeyScopedToAnotherProject(t *testi
 	seedUserMCPConnectGrant(t, ctx, ti.conn, authCtx.ActiveOrganizationID, authCtx.UserID, memberID.String())
 	seedPrincipalMCPConnectGrant(t, ctx, ti, authCtx.ActiveOrganizationID, urn.NewPrincipal(urn.PrincipalTypeAgent, agent.ID.String()), memberID)
 	token := mintAgentKeyForProject(t, ctx, ti, agent.ID, uuid.New(), memberID)
-	ti.features.SetFlag(feature.FlagStoredGatewayMachineAccess, authCtx.ActiveOrganizationID, true)
 
 	_, err = servePublicHTTP(t, ctx, ti, gatewaySlug, makeInitializeBody(), token, nil)
 
@@ -101,7 +98,6 @@ func TestServePublic_StoredGatewayAgentPrincipalCredentialInitializes(t *testing
 		AuthorizerUserID: authCtx.UserID,
 	})
 	require.NoError(t, err)
-	ti.features.SetFlag(feature.FlagStoredGatewayMachineAccess, authCtx.ActiveOrganizationID, true)
 
 	w, err := servePublicHTTP(t, ctx, ti, gatewaySlug, makeInitializeBody(), token, nil)
 
@@ -121,7 +117,6 @@ func TestServePublic_StoredGatewayBoundWorkloadRequiresReachableMember(t *testin
 	seedMetaMember(t, ctx, f.ti.conn, f.fx.target.ProjectID, gateway.ID, "private workload member", "private-"+uuid.NewString()[:8], 0, mcpservers.VisibilityPrivate)
 	createMetaMcpEndpoint(t, ctx, f.ti.conn, f.fx.target.ProjectID, f.fx.orgID, otherSlug, f.fx.target.UserSessionIssuerID)
 	allowedResource := strings.TrimSuffix(f.ti.serverURL.String(), "/") + "/mcp/" + allowedSlug
-	f.ti.features.SetFlag(feature.FlagStoredGatewayMachineAccess, f.fx.orgID, true)
 	target, ok, err := f.ti.service.WorkloadTokenTargetFor(t.Context(), allowedResource)
 	require.NoError(t, err)
 	require.True(t, ok)
@@ -155,18 +150,18 @@ func TestServePublic_StoredGatewayBoundWorkloadRequiresReachableMember(t *testin
 	requireOopsCode(t, err, oops.CodeUnauthorized)
 }
 
-func TestServePublic_StoredGatewayBoundWorkloadIssuanceRequiresRollout(t *testing.T) {
+func TestServePublic_StoredGatewayBoundWorkloadWithoutMembersIsRefused(t *testing.T) {
 	t.Parallel()
 	f := newWorkloadGrantFixture(t)
 	ctx := f.fixtureContext(t)
 	issuerURL := f.sharedIssuer(t)
-	gatewaySlug := "disabled-bound-workload-" + uuid.NewString()
+	gatewaySlug := "empty-bound-workload-" + uuid.NewString()
 	createMetaMcpEndpoint(t, ctx, f.ti.conn, f.fx.target.ProjectID, f.fx.orgID, gatewaySlug, f.fx.target.UserSessionIssuerID)
 	resource := strings.TrimSuffix(f.ti.serverURL.String(), "/") + "/mcp/" + gatewaySlug
 	target, ok, err := f.ti.service.WorkloadTokenTargetFor(t.Context(), resource)
 	require.NoError(t, err)
-	require.False(t, ok)
-	require.Empty(t, target)
+	require.True(t, ok, "discovery does not check member reachability")
+	require.Equal(t, resource, target.Resource)
 	form := issuerWorkloadForm(f.assertion(t, issuerURL))
 	form.Set(oauthwire.ParamResource, resource)
 
@@ -174,6 +169,7 @@ func TestServePublic_StoredGatewayBoundWorkloadIssuanceRequiresRollout(t *testin
 
 	require.Equal(t, http.StatusBadRequest, response.Code, response.Body.String())
 	require.Equal(t, "invalid_grant", decodeSharedTokenResponse(t, response).Error)
+	require.Empty(t, f.workloadSessions(t), "a gateway with no reachable member must not mint a session")
 }
 
 func TestServePublic_StoredGatewayIssuerWorkloadListsAdmittedMember(t *testing.T) {
@@ -195,10 +191,9 @@ func TestServePublic_StoredGatewayIssuerWorkloadListsAdmittedMember(t *testing.T
 	bearer := decodeSharedTokenResponse(t, tokenResponse).AccessToken
 	require.NotEmpty(t, bearer)
 
-	refused, err := servePublicHTTP(t, t.Context(), f.ti, gatewaySlug, makeInitializeBody(), bearer, nil)
-	requireOopsCode(t, err, oops.CodeForbidden)
-	require.Contains(t, refused.Header().Get("WWW-Authenticate"), `error="insufficient_scope"`)
-	f.ti.features.SetFlag(feature.FlagStoredGatewayMachineAccess, f.fx.orgID, true)
+	initialized, err := servePublicHTTP(t, t.Context(), f.ti, gatewaySlug, makeInitializeBody(), bearer, nil)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, initialized.Code, initialized.Body.String())
 
 	w, err := servePublicHTTP(t, t.Context(), f.ti, gatewaySlug, makeMetaRPCBody(t, "tools/call", map[string]any{
 		"name":      "list_servers",
@@ -258,7 +253,6 @@ func TestServePublic_StoredGatewayAgentListsOnlyAdmittedMembers(t *testing.T) {
 	seedUserMCPConnectGrant(t, ctx, ti.conn, authCtx.ActiveOrganizationID, authCtx.UserID, grantedServerID.String())
 	seedPrincipalMCPConnectGrant(t, ctx, ti, authCtx.ActiveOrganizationID, urn.NewPrincipal(urn.PrincipalTypeAgent, agent.ID.String()), grantedServerID)
 	token := mintAgentKey(t, ctx, ti, agent.ID, grantedServerID)
-	ti.features.SetFlag(feature.FlagStoredGatewayMachineAccess, authCtx.ActiveOrganizationID, true)
 
 	w, err := servePublicHTTP(t, ctx, ti, gatewaySlug, makeMetaRPCBody(t, "tools/call", map[string]any{
 		"name":      "list_servers",

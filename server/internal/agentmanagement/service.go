@@ -28,7 +28,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/auth/sessions"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
-	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/orghost"
@@ -108,7 +107,6 @@ type Service struct {
 	audit               *audit.Logger
 	sessionTokens       sessionTokenRevoker
 	sessionRevoker      agentSessionRevoker
-	runtimeGatewayFlags feature.Provider
 	runtimeGatewayHosts *orghost.Resolver
 }
 
@@ -135,7 +133,6 @@ func NewService(
 		audit:               auditLogger,
 		sessionTokens:       sessionTokens,
 		sessionRevoker:      sessionRevoker,
-		runtimeGatewayFlags: nil,
 		runtimeGatewayHosts: nil,
 	}
 }

@@ -19,7 +19,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/auth/principalcredential"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
-	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/mcp/metamcp"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -56,7 +55,6 @@ func TestServeProjectGateway_BuiltinAssistantsToolset(t *testing.T) {
 		SelectionProfileVersionID: uuid.NullUUID{UUID: uuid.Nil, Valid: false},
 	}, binding)
 	require.NoError(t, err)
-	ti.features.SetFlag(feature.FlagProjectGatewayMachineAccess, authCtx.ActiveOrganizationID, true)
 
 	assistantsID := platformtools.PlatformToolsetID(platformtools.AssistantsPlatformToolsetSlug)
 
@@ -209,7 +207,6 @@ func TestServeProjectGateway_BuiltinManagedOnlyPlatformToolset(t *testing.T) {
 
 	regularToken := mintAgentTurnCredential(t, ti, authCtx, regularID, regularAgent.ID)
 	managedToken := mintAgentTurnCredential(t, ti, authCtx, managedID, managedAgentID)
-	ti.features.SetFlag(feature.FlagProjectGatewayMachineAccess, authCtx.ActiveOrganizationID, true)
 
 	// Non-managed assistant must not see platform or speakeasy-slack even with grants.
 	regularListed, err := serveProjectGatewayHTTP(t, ti, fixture, fixture.projectSlug, regularToken, listServersBody(t))
@@ -294,7 +291,6 @@ func TestServeProjectGateway_BuiltinAssistantsToolset_WorkloadTurn(t *testing.T)
 		SelectionProfileVersionID: uuid.NullUUID{UUID: uuid.Nil, Valid: false},
 	}, binding)
 	require.NoError(t, err)
-	f.ti.features.SetFlag(feature.FlagProjectGatewayMachineAccess, authCtx.ActiveOrganizationID, true)
 
 	qualifiedSkillLoad := platformtools.AssistantsPlatformToolsetSlug + "--" + platformtools.ToolNameSkillsLoad
 
@@ -348,7 +344,6 @@ func TestServeProjectGateway_ProvisionedAssistantHasBuiltinsAndRevocationRemoves
 	grantProjectRead(t, ti, authCtx)
 	grantLiveOrgAdmin(t, ti, authCtx)
 	seedUserMCPConnectGrant(t, ctx, ti.conn, authCtx.ActiveOrganizationID, authCtx.UserID, authz.WildcardResource)
-	ti.features.SetFlag(feature.FlagProjectGatewayMachineAccess, authCtx.ActiveOrganizationID, true)
 
 	identities := assistantidentity.New("https://platform.example.invalid", audit.NewLogger())
 

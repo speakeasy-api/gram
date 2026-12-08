@@ -213,8 +213,6 @@ func workloadGrantStageUnavailable(reason string, err error) error {
 	return &workloadGrantError{reason: reason, outcome: workloadGrantUnavailable, retryAfter: workloadGrantUnavailableRetryAfter, err: err}
 }
 
-var errGatewayMachineAccessDisabled = errors.New("gateway machine access is disabled")
-
 // presentedWorkload is what an assertion claims before and after verification:
 // the iss and sub it presented, and the issuer row iss resolved to once it
 // has. It is what a rejection log line records.
@@ -499,19 +497,6 @@ func (s *Service) handleWorkloadAssertionGrant(
 	target, ok := agentAuthorizationTarget(endpoint)
 	if gateway, gatewayErr := gatewayTargetFromEndpoint(endpoint); gatewayErr == nil {
 		target, ok = gateway.authorizationTarget(endpoint.ProjectID)
-		if ok {
-			enabled, rolloutErr := s.gatewayMachineAccess(ctx, gateway)
-			if rolloutErr != nil {
-				refusal := workloadGrantStageUnavailable("gateway_machine_access_rollout_unavailable", rolloutErr)
-				refuseWorkloadGrantRow(ctx, t, refusal)
-				return s.writeWorkloadGrantRefusal(ctx, w, logger, presented, refusal)
-			}
-			if !enabled {
-				refusal := refuseWorkloadGrant("gateway_machine_access_disabled", errGatewayMachineAccessDisabled)
-				refuseWorkloadGrantRow(ctx, t, refusal)
-				return s.writeWorkloadGrantRefusal(ctx, w, logger, presented, refusal)
-			}
-		}
 	}
 	if !ok {
 		refusal := refuseWorkloadGrant("endpoint_not_agent_addressable", errors.New("endpoint cannot carry an agent session policy"))
@@ -1023,13 +1008,6 @@ func (s *Service) recheckWorkloadGrantAuthorization(ctx context.Context, grant w
 		if gateway, gatewayErr := gatewayTargetFromEndpoint(grant.endpoint); gatewayErr == nil {
 			if _, ok := gateway.authorizationTarget(grant.endpoint.ProjectID); !ok {
 				return errCredentialRejected
-			}
-			enabled, err := s.gatewayMachineAccess(ctx, gateway)
-			if err != nil {
-				return workloadGrantStageUnavailable("gateway_machine_access_rollout_unavailable", err)
-			}
-			if !enabled {
-				return refuseWorkloadGrant("gateway_machine_access_disabled", errGatewayMachineAccessDisabled)
 			}
 		} else {
 			target, ok := agentAuthorizationTarget(grant.endpoint)

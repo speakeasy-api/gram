@@ -16,8 +16,7 @@ import (
 const projectGatewayRuntimeServerID = "gateway"
 
 // ProjectGatewayEvaluator runs the Project Gateway's own availability,
-// machine-access, turn-credential admission, and derived member resolution
-// path. Implemented by *mcp.Service and *mcp.ProjectGatewayEvaluator.
+// turn-credential admission, and derived member resolution path. Implemented by *mcp.Service and *mcp.ProjectGatewayEvaluator.
 type ProjectGatewayEvaluator interface {
 	EvaluateProjectGatewayForTurnCredential(
 		ctx context.Context,
@@ -47,7 +46,7 @@ func (s *ServiceCore) SetProjectGatewayEvaluator(evaluator ProjectGatewayEvaluat
 // turnToken should reach all of its MCP servers and built-ins through the
 // single Project Gateway endpoint.
 //
-// The check delegates availability, HTTPS URL, machine-access flag, credential
+// The check delegates availability, HTTPS URL, credential
 // admission, and live member resolution to the Project Gateway's own code path
 // so eligibility can never disagree with admission, then verifies strict set
 // equality (including effective environment slug) between the gateway's

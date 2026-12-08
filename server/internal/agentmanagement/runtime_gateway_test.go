@@ -13,7 +13,6 @@ import (
 	agentsrepo "github.com/speakeasy-api/gram/server/internal/agents/repo"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	customdomainsrepo "github.com/speakeasy-api/gram/server/internal/customdomains/repo"
-	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	"github.com/speakeasy-api/gram/server/internal/orghost"
@@ -40,7 +39,7 @@ func enableOrganizationGateway(t *testing.T, service *Service, organizationID st
 	require.NoError(t, err)
 }
 
-func runtimeGatewayService(t *testing.T, organizationID string) (*Service, *feature.InMemory) {
+func runtimeGatewayService(t *testing.T, organizationID string) *Service {
 	t.Helper()
 	conn := newTestDB(t)
 	_, err := orgrepo.New(conn).UpsertOrganizationMetadata(t.Context(), orgrepo.UpsertOrganizationMetadataParams{
@@ -49,17 +48,16 @@ func runtimeGatewayService(t *testing.T, organizationID string) (*Service, *feat
 	})
 	require.NoError(t, err)
 	seedOrganizationUser(t, conn, organizationID, "owner")
-	flags := &feature.InMemory{}
 	base, err := url.Parse("https://runtime.example.test")
 	require.NoError(t, err)
-	service := newProjectScopedService(t, conn).WithRuntimeGateway(flags, orghost.New(orghost.Config{ServerURL: base}))
-	return service, flags
+	service := newProjectScopedService(t, conn).WithRuntimeGateway(orghost.New(orghost.Config{ServerURL: base}))
+	return service
 }
 
 func TestGetRuntimeGatewayUsesAgentProjectWithoutProjectRead(t *testing.T) {
 	t.Parallel()
 	const organizationID = "org-runtime-bound"
-	service, flags := runtimeGatewayService(t, organizationID)
+	service := runtimeGatewayService(t, organizationID)
 	project := seedProject(t, service.db, organizationID, "bound-project")
 	agent, err := agentsrepo.New(service.db).CreateAgent(t.Context(), agentsrepo.CreateAgentParams{
 		OrganizationID: organizationID,
@@ -69,7 +67,6 @@ func TestGetRuntimeGatewayUsesAgentProjectWithoutProjectRead(t *testing.T) {
 	})
 	require.NoError(t, err)
 	enableOrganizationGateway(t, service, organizationID)
-	flags.SetFlag(feature.FlagProjectGatewayMachineAccess, organizationID, true)
 
 	// This owner context has no project:read grant. Agent ownership is the same
 	// credential-management authorization key issuance uses.
@@ -84,14 +81,13 @@ func TestGetRuntimeGatewayUsesAgentProjectWithoutProjectRead(t *testing.T) {
 func TestGetRuntimeGatewayUsesServingCustomDomain(t *testing.T) {
 	t.Parallel()
 	const organizationID = "org-runtime-custom-domain"
-	service, flags := runtimeGatewayService(t, organizationID)
+	service := runtimeGatewayService(t, organizationID)
 	project := seedProject(t, service.db, organizationID, "bound-project")
 	agent, err := agentsrepo.New(service.db).CreateAgent(t.Context(), agentsrepo.CreateAgentParams{
 		OrganizationID: organizationID, OwnerUserID: "owner", ProjectID: conv.ToNullUUID(project.ID), Name: "Bound agent",
 	})
 	require.NoError(t, err)
 	enableOrganizationGateway(t, service, organizationID)
-	flags.SetFlag(feature.FlagProjectGatewayMachineAccess, organizationID, true)
 	domains := customdomainsrepo.New(service.db)
 	domain, err := domains.CreateCustomDomain(t.Context(), customdomainsrepo.CreateCustomDomainParams{OrganizationID: organizationID, Domain: "runtime.example.org", ProvisionerKind: "local", IpAllowlist: []string{"192.0.2.0/24"}})
 	require.NoError(t, err)
@@ -107,13 +103,12 @@ func TestGetRuntimeGatewayUsesServingCustomDomain(t *testing.T) {
 func TestGetRuntimeGatewayTreatsDeletedProjectAsUnassigned(t *testing.T) {
 	t.Parallel()
 	const organizationID = "org-runtime-deleted-project"
-	service, flags := runtimeGatewayService(t, organizationID)
+	service := runtimeGatewayService(t, organizationID)
 	project := seedProject(t, service.db, organizationID, "deleted-project")
 	agent, err := agentsrepo.New(service.db).CreateAgent(t.Context(), agentsrepo.CreateAgentParams{
 		OrganizationID: organizationID, OwnerUserID: "owner", ProjectID: conv.ToNullUUID(project.ID), Name: "Bound agent",
 	})
 	require.NoError(t, err)
-	flags.SetFlag(feature.FlagProjectGatewayMachineAccess, organizationID, true)
 	_, err = projectsrepo.New(service.db).DeleteProject(t.Context(), project.ID)
 	require.NoError(t, err)
 
@@ -123,34 +118,11 @@ func TestGetRuntimeGatewayTreatsDeletedProjectAsUnassigned(t *testing.T) {
 	require.Equal(t, runtimeGatewayProjectRequired, *result.UnavailableReason)
 }
 
-func TestGetRuntimeGatewayFailsClosedWithoutMachineAccess(t *testing.T) {
-	t.Parallel()
-	const organizationID = "org-runtime-machine-off"
-	service, _ := runtimeGatewayService(t, organizationID)
-	project := seedProject(t, service.db, organizationID, "bound-project")
-	agent, err := agentsrepo.New(service.db).CreateAgent(t.Context(), agentsrepo.CreateAgentParams{
-		OrganizationID: organizationID,
-		OwnerUserID:    "owner",
-		ProjectID:      conv.ToNullUUID(project.ID),
-		Name:           "Bound agent",
-	})
-	require.NoError(t, err)
-	enableOrganizationGateway(t, service, organizationID)
-
-	result, err := service.GetRuntimeGateway(validatedHumanContext(t, organizationID, "owner"), &gen.GetRuntimeGatewayPayload{AgentID: agent.ID.String()})
-	require.NoError(t, err)
-	require.False(t, result.Available)
-	require.Nil(t, result.URL)
-	require.NotNil(t, result.UnavailableReason)
-	require.Equal(t, runtimeGatewayMachineDisabled, *result.UnavailableReason)
-}
-
 func TestGetRuntimeGatewayRequiresAgentProject(t *testing.T) {
 	t.Parallel()
 	const organizationID = "org-runtime-unscoped"
-	service, flags := runtimeGatewayService(t, organizationID)
+	service := runtimeGatewayService(t, organizationID)
 	agent := createAgent(t, service.db, organizationID, "owner", "Unscoped agent")
-	flags.SetFlag(feature.FlagProjectGatewayMachineAccess, organizationID, true)
 
 	result, err := service.GetRuntimeGateway(validatedHumanContext(t, organizationID, "owner"), &gen.GetRuntimeGatewayPayload{AgentID: agent.ID.String()})
 	require.NoError(t, err)
@@ -163,7 +135,7 @@ func TestGetRuntimeGatewayRequiresAgentProject(t *testing.T) {
 func TestGetRuntimeGatewayRequiresCredentialManagementAuthorization(t *testing.T) {
 	t.Parallel()
 	const organizationID = "org-runtime-authorization"
-	service, _ := runtimeGatewayService(t, organizationID)
+	service := runtimeGatewayService(t, organizationID)
 	seedOrganizationUser(t, service.db, organizationID, "viewer")
 	agent := createAgent(t, service.db, organizationID, "owner", "Owned agent")
 
