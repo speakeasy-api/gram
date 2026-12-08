@@ -19,10 +19,10 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 )
 
-// Several MCP servers usually share one user session issuer, and a client's
+// Several MCP servers usually share one inbound session issuer, and a client's
 // binding to that issuer is shared by all of them. Configuring one server's
 // identity must leave the client another server signs in through where it is.
-// sharedIssuer is two MCP servers on one user session issuer. The first is
+// sharedIssuer is two MCP servers on one inbound session issuer. The first is
 // configured with its own client; the second is not configured yet.
 type sharedIssuer struct {
 	userIssuerID  uuid.UUID
@@ -70,7 +70,7 @@ func requireFirstServerKeepsItsClient(t *testing.T, ctx context.Context, ti *tes
 }
 
 // offerOwnRegistration gives serverID an administrator's offer of a new
-// registration of providerID, with no binding to any user session issuer and
+// registration of providerID, with no binding to any inbound session issuer and
 // no association, and returns the registration and its auth client.
 func offerOwnRegistration(t *testing.T, ctx context.Context, ti *testInstance, serverID, providerID uuid.UUID, clientID string) (uuid.UUID, uuid.UUID) {
 	t.Helper()

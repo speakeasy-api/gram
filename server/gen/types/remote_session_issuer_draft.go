@@ -12,15 +12,17 @@ package types
 type RemoteSessionIssuerDraft struct {
 	// Issuer URL; matches the iss claim.
 	Issuer string
-	// Upstream authorization endpoint.
+	// The Authorization Server's authorization endpoint.
 	AuthorizationEndpoint *string
-	// Upstream token endpoint.
+	// The Authorization Server's token endpoint.
 	TokenEndpoint *string
-	// Upstream RFC 7009 revocation endpoint; null when the issuer advertises none.
+	// The Authorization Server's RFC 7009 revocation endpoint; null when the
+	// issuer advertises none.
 	RevocationEndpoint *string
-	// Upstream RFC 7591 registration endpoint; null for issuers without DCR.
+	// The Authorization Server's RFC 7591 registration endpoint; null for issuers
+	// without DCR.
 	RegistrationEndpoint *string
-	// Upstream JWKS URI; null when not advertised.
+	// The Authorization Server's JWKS URI; null when not advertised.
 	JwksURI *string
 	// RFC 8414 service_documentation; developer documentation for the issuer. Null
 	// when not advertised or when the advertised value is not an absolute http(s)

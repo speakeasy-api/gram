@@ -28,7 +28,7 @@ import (
 //
 // Distinct pairs are collected first because a subject commonly holds several
 // sessions against the same issuer — one per MCP client — and every one of them
-// shares the same upstream tokens.
+// shares the same outbound tokens.
 // A gateway ID always limits reach to that gateway. Without an ID,
 // gatewayInventory distinguishes the organization/project gateway from the
 // general session list, which can also see direct and stored gateway offers.
@@ -65,7 +65,7 @@ func (s *Service) loadUpstreamsForSessions(ctx context.Context, projectIDs []uui
 		OrganizationID: organizationID,
 	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "list remote session upstreams").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "list Authorization Server sessions").LogError(ctx, s.logger)
 	}
 
 	return mv.BuildUserSessionUpstreamIndex(upstreamRows), nil
@@ -158,7 +158,7 @@ func (s *Service) ListUserSessions(ctx context.Context, payload *gen.ListUserSes
 		LimitValue:          limit,
 	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "list user sessions").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "list MCP sessions").LogError(ctx, s.logger)
 	}
 
 	upstreams, err := s.loadUpstreamsForSessions(ctx, []uuid.UUID{*authCtx.ProjectID}, authCtx.ActiveOrganizationID, uuid.NullUUID{UUID: uuid.Nil, Valid: false}, false, rows)
@@ -272,9 +272,9 @@ func (s *Service) RevokeUserSession(ctx context.Context, payload *gen.RevokeUser
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return oops.E(oops.CodeNotFound, err, "user session not found").LogError(ctx, logger)
+			return oops.E(oops.CodeNotFound, err, "MCP session not found").LogError(ctx, logger)
 		}
-		return oops.E(oops.CodeUnexpected, err, "revoke user session").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "revoke MCP session").LogError(ctx, logger)
 	}
 
 	if err := s.audit.LogUserSessionRevoke(ctx, dbtx, audit.LogUserSessionRevokeEvent{
@@ -287,14 +287,14 @@ func (s *Service) RevokeUserSession(ctx context.Context, payload *gen.RevokeUser
 		Principal:        revoked.SubjectUrn,
 		Jti:              revoked.Jti,
 	}); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "log user session revocation").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "log MCP session revocation").LogError(ctx, logger)
 	}
 
-	// Tombstone the subject's upstream grants in the same transaction; the
+	// Tombstone the subject's outbound grants in the same transaction; the
 	// RFC 7009 pushes wait until it commits.
 	revokedUpstream, err := s.revoker.SoftDeleteSubjectSessions(ctx, dbtx, revoked.SubjectUrn, revoked.UserSessionIssuerID, revoked.ProjectID.UUID, authCtx.ActiveOrganizationID, revoked.ID)
 	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "revoke upstream remote sessions").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "revoke Authorization Server sessions").LogError(ctx, logger)
 	}
 
 	if err := dbtx.Commit(ctx); err != nil {
@@ -312,7 +312,7 @@ func (s *Service) RevokeUserSession(ctx context.Context, payload *gen.RevokeUser
 	// first would hold Speakeasy's own access token valid for the length of someone
 	// else's timeout — trading a prompt local revocation for a best-effort
 	// remote one. The two are independent controls, so a cache outage must not
-	// also cost the upstream revocation.
+	// also cost the outbound revocation.
 	s.revoker.RevokeAllDetached(ctx, revokedUpstream)
 
 	if pushErr != nil {

@@ -42,7 +42,7 @@ import { Result } from "../types/fp.js";
  * getRemoteSessionIssuerDuplicatePreflight remoteSessionIssuers
  *
  * @remarks
- * Report the existing remote_session_issuers that already describe an upstream issuer URL, so a create or edit form can warn before it duplicates one. Covers this project's own issuers plus those inherited from the organization and the platform catalog.
+ * Report the existing remote_session_issuers that already describe an Authorization Server's issuer URL, so a create or edit form can warn before it duplicates one. Covers this project's own issuers plus those inherited from the organization and the platform catalog.
  *
  * Advisory only. Duplicating an issuer URL is legitimate — a project may want its own record so it can attach different documentation, branding or scopes — so nothing here blocks a write, and no lock is taken. A create that races another create still produces two records, which is a supported state.
  *

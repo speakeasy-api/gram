@@ -16,8 +16,7 @@ import (
 )
 
 // Manage organization-level remote_session_issuer records — cross-project
-// upstream Authorization Server identity records inherited by every project in
-// the organization.
+// Authorization Server records inherited by every project in the organization.
 type Service interface {
 	// Create a remote_session_issuer in the caller's organization. With no
 	// project_id the issuer is organization-level (project_id NULL, inherited by
@@ -35,9 +34,9 @@ type Service interface {
 	// Authoritative impact summary for deleting a remote_session_issuer:
 	// associated client count and affected MCP server names. Requires org:read.
 	GetIssuerDeletePreflight(context.Context, *GetIssuerDeletePreflightPayload) (res *OrganizationIssuerDeletePreflight, err error)
-	// Report the existing remote_session_issuers that already describe an upstream
-	// issuer URL, so a create or edit form can warn before it duplicates one.
-	// Requires org:read.
+	// Report the existing remote_session_issuers that already describe an
+	// Authorization Server's issuer URL, so a create or edit form can warn before
+	// it duplicates one. Requires org:read.
 
 	// Covers every issuer in the caller's organization — organization-level and
 	// project-specific alike — plus the platform catalog. The project-specific
@@ -70,18 +69,18 @@ type Service interface {
 	// and every blocker (endpoint mismatches, conflicting MCP-server bindings).
 	// Requires org:read.
 	GetIssuerMigratePreflight(context.Context, *GetIssuerMigratePreflightPayload) (res *OrganizationIssuerMigratePreflight, err error)
-	// Consolidate two remote_session_issuers that point at the same upstream
-	// authorization server: re-point every client from the source issuer onto the
-	// target issuer, then soft-delete the source. Existing remote sessions are
-	// preserved, so no user re-authenticates. Both issuers must belong to the
-	// caller's organization and agree on issuer, token_endpoint, and
-	// authorization_endpoint. The issuer identifier is compared canonically, so
-	// two spellings differing only by a trailing slash or an explicit default port
-	// count as the same upstream; the two endpoints are compared literally. The
-	// target may not be narrower in scope than the source: a project-specific
-	// issuer may migrate onto an issuer in the same project or onto an
-	// organization-level issuer, and an organization-level issuer may migrate onto
-	// another organization-level issuer. Requires org:admin.
+	// Consolidate two remote_session_issuers that point at the same Authorization
+	// Server: re-point every client from the source issuer onto the target issuer,
+	// then soft-delete the source. Existing remote sessions are preserved, so no
+	// user re-authenticates. Both issuers must belong to the caller's organization
+	// and agree on issuer, token_endpoint, and authorization_endpoint. The issuer
+	// identifier is compared canonically, so two spellings differing only by a
+	// trailing slash or an explicit default port count as the same Authorization
+	// Server; the two endpoints are compared literally. The target may not be
+	// narrower in scope than the source: a project-specific issuer may migrate
+	// onto an issuer in the same project or onto an organization-level issuer, and
+	// an organization-level issuer may migrate onto another organization-level
+	// issuer. Requires org:admin.
 	MigrateIssuer(context.Context, *MigrateIssuerPayload) (res *MigrateOrganizationRemoteSessionIssuerResult, err error)
 	// Replace the EMA providers the vendor authorization server this issuer names
 	// accepts, the providers that may issue ID-JAGs for it. They are stored as an
@@ -106,10 +105,10 @@ type Service interface {
 	// binding, and the MCP servers that chain through it: counts include every
 	// server, the list only those the caller has mcp:read on. Requires org:read.
 	ListEMAServices(context.Context, *ListEMAServicesPayload) (res *ListEMAServicesResult, err error)
-	// Hit an upstream issuer's RFC 8414 .well-known/oauth-authorization-server
-	// document and return a draft suitable for
-	// organizationRemoteSessionIssuers.create. Keyed by issuer URL; no record need
-	// exist and nothing is persisted. The organization-scoped counterpart of
+	// Hit an Authorization Server's RFC 8414
+	// .well-known/oauth-authorization-server document and return a draft suitable
+	// for organizationRemoteSessionIssuers.create. Keyed by issuer URL; no record
+	// need exist and nothing is persisted. The organization-scoped counterpart of
 	// remoteSessionIssuers.fetchMetadata, so creating an organization-level issuer
 	// no longer has to borrow an unrelated project's scope. Requires org:admin.
 	FetchIssuerMetadata(context.Context, *FetchIssuerMetadataPayload) (res *types.RemoteSessionIssuerDraft, err error)
@@ -165,16 +164,17 @@ type CreateIssuerPayload struct {
 	// URL of OAuth client setup documentation shown when creating clients.
 	// Manually set, not RFC 8414; rejected unless an absolute http(s) URL.
 	ClientSetupDocumentationURL *string
-	// Upstream authorization endpoint.
+	// The Authorization Server's authorization endpoint.
 	AuthorizationEndpoint *string
-	// Upstream token endpoint.
+	// The Authorization Server's token endpoint.
 	TokenEndpoint *string
-	// Upstream RFC 7009 revocation endpoint; absent for issuers that advertise
-	// none.
+	// The Authorization Server's RFC 7009 revocation endpoint; absent for issuers
+	// that advertise none.
 	RevocationEndpoint *string
-	// Upstream RFC 7591 registration endpoint; absent for issuers without DCR.
+	// The Authorization Server's RFC 7591 registration endpoint; absent for
+	// issuers without DCR.
 	RegistrationEndpoint *string
-	// Upstream JWKS URI.
+	// The Authorization Server's JWKS URI.
 	JwksURI *string
 	// RFC 8414 service_documentation; developer documentation for the issuer.
 	// Discovered from the issuer metadata document; rejected unless an absolute
@@ -238,9 +238,9 @@ type CreateIssuerPayload struct {
 	// Whether the issuer includes the RFC 9207 iss parameter in authorization
 	// responses. Omitting the field stores null ("not captured").
 	AuthorizationResponseIssParameterSupported *bool
-	// Operator-pinned scope request. When set, it is sent verbatim on the upstream
-	// authorize redirect in place of the resolved scope set. Omit or send an empty
-	// array to leave it unset.
+	// Operator-pinned scope request. When set, it is sent verbatim on the
+	// authorize redirect to the Authorization Server in place of the resolved
+	// scope set. Omit or send an empty array to leave it unset.
 	ScopeOverride []string
 	// When true, a login that would otherwise request the authorization server's
 	// whole scopes_supported omits the scope parameter so the server applies its
@@ -315,7 +315,7 @@ type EMAServiceServer struct {
 	// When the vendor last accepted an assertion for this server from a provider
 	// that can vouch now. Omitted when never.
 	LastAcceptedAt *string
-	// The remote session issuer the server's sign-in trusts, such as an Okta
+	// The identity provider the server's sign-in trusts, such as an Okta
 	// authorization server: only that issuer can vouch for people on the server.
 	// Omitted when the server uses Speakeasy's own sign-in, where only Speakeasy
 	// can vouch.
@@ -346,8 +346,8 @@ type GetIssuerDeletePreflightPayload struct {
 // GetIssuerDuplicatePreflightPayload is the payload type of the
 // organizationRemoteSessionIssuers service getIssuerDuplicatePreflight method.
 type GetIssuerDuplicatePreflightPayload struct {
-	// The upstream issuer URL being entered (e.g. https://login.linear.app). Empty
-	// or unparseable returns no matches.
+	// The Authorization Server's issuer URL being entered (e.g.
+	// https://login.linear.app). Empty or unparseable returns no matches.
 	Issuer       *string
 	SessionToken *string
 	ApikeyToken  *string
@@ -478,16 +478,16 @@ type OrganizationIssuerMigratePreflight struct {
 	// sides' values. The target issuer's values become authoritative for the
 	// migrated clients.
 	Warnings []*types.IssuerFieldMismatch
-	// User-session issuers that trust the source and block migration until
-	// explicitly unlinked or re-linked.
+	// MCP sign-ins that trust the source and block migration until explicitly
+	// unlinked or re-linked.
 	TrustedUserSessionIssuers []*TrustedUserSessionIssuerReference
 	// Number of active identity-chaining bindings on the source. Non-zero blocks
 	// migration; explicitly unlink these bindings before migration, then prepare
 	// new bindings for the target.
 	EmaBindingCount int64
 	// TRUE when the migration would succeed: no active identity-chaining bindings,
-	// endpoint mismatches, conflicting MCP-server bindings, or user-session
-	// issuers that trust the source.
+	// endpoint mismatches, conflicting MCP-server bindings, or MCP sign-ins that
+	// trust the source.
 	CanMigrate bool
 }
 
@@ -562,15 +562,15 @@ type UpdateIssuerPayload struct {
 	// clients. An empty string clears it to NULL; any other value must be an
 	// absolute http(s) URL.
 	ClientSetupDocumentationURL *string
-	// Upstream authorization endpoint.
+	// The Authorization Server's authorization endpoint.
 	AuthorizationEndpoint *string
-	// Upstream token endpoint.
+	// The Authorization Server's token endpoint.
 	TokenEndpoint *string
-	// Upstream RFC 7009 revocation endpoint.
+	// The Authorization Server's RFC 7009 revocation endpoint.
 	RevocationEndpoint *string
-	// Upstream RFC 7591 registration endpoint.
+	// The Authorization Server's RFC 7591 registration endpoint.
 	RegistrationEndpoint *string
-	// Upstream JWKS URI.
+	// The Authorization Server's JWKS URI.
 	JwksURI *string
 	// Set or clear RFC 8414 service_documentation. An empty string clears it to
 	// NULL; any other value must be an absolute http(s) URL.

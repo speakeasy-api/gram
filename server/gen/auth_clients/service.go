@@ -15,14 +15,14 @@ import (
 	"goa.design/goa/v3/security"
 )
 
-// Manage the auth clients Speakeasy uses to authenticate to upstream MCP
-// servers, and which servers offer them. Managing a client never grants
-// permission to use it. Stored header values are never returned. Changes are
-// to typed auth configuration and take effect only where typed auth client
-// resolution is enforced, which is being rolled out in stages. They revoke no
-// upstream credentials and remove no existing upstream OAuth associations;
-// elsewhere, including in shadow mode, existing upstream configuration keeps
-// serving.
+// Manage the auth clients Speakeasy uses to authenticate to the resources
+// behind MCP servers, and which servers offer them. Managing a client never
+// grants permission to use it. Stored header values are never returned.
+// Changes are to typed auth configuration and take effect only where typed
+// auth client resolution is enforced, which is being rolled out in stages.
+// They revoke no credentials and remove no existing Client associations;
+// elsewhere, including in shadow mode, existing authentication configuration
+// keeps serving.
 type Service interface {
 	// List the auth clients in the caller's organization. Requires org:read.
 	ListAuthClients(context.Context, *ListAuthClientsPayload) (res *ListAuthClientsResult, err error)
@@ -31,8 +31,8 @@ type Service interface {
 	// Rename, enable or disable an auth client. The change applies to the typed
 	// auth configuration of every MCP server that offers the client and takes
 	// effect only where typed auth client resolution is enforced. It revokes no
-	// upstream credentials; elsewhere, including in shadow mode, an MCP server's
-	// existing upstream configuration keeps serving. Requires org:admin.
+	// credentials; elsewhere, including in shadow mode, an MCP server's existing
+	// authentication configuration keeps serving. Requires org:admin.
 	UpdateAuthClient(context.Context, *UpdateAuthClientPayload) (res *types.AuthClient, err error)
 	// Create an auth client and, optionally, offer it on MCP servers. A
 	// remote_session or service_account client authenticates through an existing
@@ -43,28 +43,31 @@ type Service interface {
 	// enforced. Requires org:admin.
 	CreateAuthClient(context.Context, *CreateAuthClientPayload) (res *types.AuthClient, err error)
 	// Offer an existing auth client on another MCP server instead of creating a
-	// copy. The client stays one client: changing or rotating it changes upstream
-	// behavior on every server that offers it. Offering a client grants nobody
-	// permission to use it or access to the server. Takes effect only where typed
-	// auth client resolution is enforced. Requires org:admin.
+	// copy. The client stays one client: changing or rotating it changes behavior
+	// toward the resource behind the MCP server on every server that offers it.
+	// Offering a client grants nobody permission to use it or access to the
+	// server. Takes effect only where typed auth client resolution is enforced.
+	// Requires org:admin.
 	AttachAuthClientToMcpServer(context.Context, *AttachAuthClientToMcpServerPayload) (res *types.AuthClient, err error)
-	// Replace the headers an auth client sends upstream. Rotating a shared
-	// client's credential changes upstream behavior on every server that offers
-	// it. Token-generating clients produce their own Authorization header, which
+	// Replace the headers an auth client sends to the resource behind the MCP
+	// server. Rotating a shared client's credential changes behavior toward the
+	// resource behind the MCP server on every server that offers it.
+	// Token-generating clients produce their own Authorization header, which
 	// cannot be configured. Clients created from a server's existing settings
 	// follow those settings and are edited there. Takes effect only where typed
 	// auth client resolution is enforced. Requires org:admin.
 	SetAuthClientHeaders(context.Context, *SetAuthClientHeadersPayload) (res *types.AuthClient, err error)
 	// Stop an MCP server offering an auth client in its typed auth configuration.
 	// The client and its other servers are unchanged. Takes effect only where
-	// typed auth client resolution is enforced. It revokes no upstream credentials
-	// and does not remove the server's existing upstream OAuth association, which
-	// keeps serving elsewhere, including in shadow mode. Requires org:admin.
+	// typed auth client resolution is enforced. It revokes no credentials and does
+	// not remove the server's existing Client association, which keeps serving
+	// elsewhere, including in shadow mode. Requires org:admin.
 	DetachAuthClientFromMcpServer(context.Context, *DetachAuthClientFromMcpServerPayload) (res *types.AuthClient, err error)
-	// List the shared upstream credentials an MCP server offers that a credential
-	// of the caller's, such as an agent key, can be set up to use. Requires access
-	// to connect to the server. Returns each choice's id, name and client_type,
-	// and whether the upstream requires authentication; no headers or credentials.
+	// List the shared credentials an MCP server offers that a credential of the
+	// caller's, such as an agent key, can be set up to use. Requires access to
+	// connect to the server. Returns each choice's id, name and client_type, and
+	// whether the resource behind it requires authentication; no headers or
+	// credentials.
 	ListMcpServerAuthClientChoices(context.Context, *ListMcpServerAuthClientChoicesPayload) (res *ListMcpServerAuthClientChoicesResult, err error)
 	// List the issuance profiles for headless callers signing in through a
 	// sign-in. Requires org:read.
@@ -72,22 +75,23 @@ type Service interface {
 	// Create or replace the issuance profile of one headless caller signing in
 	// through a sign-in: an OAuth client, or a workload issuer and subject. Each
 	// choice names a credential the server offers, or none for a server that needs
-	// no upstream authentication. A workload subject represents no person, so its
-	// profile names shared credentials only. Choices take effect on sessions
-	// issued afterwards; existing sessions keep theirs. Choosing a credential
-	// grants nothing: each issuance checks the caller may use it. Takes effect
-	// only where typed auth client resolution is enforced. Requires org:admin.
+	// no authentication. A workload subject represents no person, so its profile
+	// names shared credentials only. Choices take effect on sessions issued
+	// afterwards; existing sessions keep theirs. Choosing a credential grants
+	// nothing: each issuance checks the caller may use it. Takes effect only where
+	// typed auth client resolution is enforced. Requires org:admin.
 	SetIssuanceProfile(context.Context, *SetIssuanceProfilePayload) (res *types.IssuanceProfile, err error)
 	// Delete an issuance profile. Sessions already issued keep their choices;
 	// later sessions decide theirs without it. Requires org:admin.
 	DeleteIssuanceProfile(context.Context, *DeleteIssuanceProfilePayload) (err error)
-	// Get how an MCP server authenticates to its upstream: whether authentication
-	// is required and which auth clients it offers. Requires org:read.
+	// Get how an MCP server authenticates to the resource behind it: whether
+	// authentication is required and which auth clients it offers. Requires
+	// org:read.
 	GetMcpServerAuthentication(context.Context, *GetMcpServerAuthenticationPayload) (res *types.McpServerAuthentication, err error)
-	// Return how an MCP server authenticates to its upstream. The requested
-	// requirement is ignored: whether the upstream needs authentication follows
-	// from the enabled auth clients the server offers. Not available for hosted
-	// toolsets. Requires org:admin.
+	// Return how an MCP server authenticates to the resource behind it. The
+	// requested requirement is ignored: whether the resource behind it needs
+	// authentication follows from the enabled auth clients the server offers. Not
+	// available for hosted toolsets. Requires org:admin.
 
 	// Deprecated: read getMcpServerAuthentication, and attach, detach, enable or
 	// disable auth clients instead.
@@ -143,9 +147,10 @@ type AuthClientAudienceRule struct {
 	Level string
 }
 
-// A header an auth client sends upstream. Exactly one of value and
-// value_from_request_header is set, except that a header already storing a
-// value may omit both to keep it, as long as is_secret is unchanged.
+// A header an auth client sends to the resource behind the MCP server. Exactly
+// one of value and value_from_request_header is set, except that a header
+// already storing a value may omit both to keep it, as long as is_secret is
+// unchanged.
 type AuthClientHeaderInput struct {
 	// The header name.
 	Name string
@@ -166,7 +171,7 @@ type AuthClientHeaderInput struct {
 // CreateAuthClientPayload is the payload type of the authClients service
 // createAuthClient method.
 type CreateAuthClientPayload struct {
-	// How the client authenticates upstream.
+	// How the client authenticates to the resource behind the MCP server.
 	ClientType string
 	// The client's name.
 	Name string
@@ -175,9 +180,9 @@ type CreateAuthClientPayload struct {
 	ProjectID *string
 	// The OAuth registration behind a remote_session or service_account client.
 	RemoteSessionClientID *string
-	// The headers the client sends upstream. Required for static_credential and
-	// pass_through clients. Token-generating clients produce their own
-	// Authorization header, which cannot be configured.
+	// The headers the client sends to the resource behind the MCP server. Required
+	// for static_credential and pass_through clients. Token-generating clients
+	// produce their own Authorization header, which cannot be configured.
 	Headers []*AuthClientHeaderInput
 	// MCP servers that should offer the client.
 	McpServerIds []string
@@ -281,13 +286,13 @@ type ListMcpServerAuthClientChoicesPayload struct {
 // ListMcpServerAuthClientChoicesResult is the result type of the authClients
 // service listMcpServerAuthClientChoices method.
 type ListMcpServerAuthClientChoicesResult struct {
-	// Whether the upstream needs authentication: true when the server offers at
-	// least one enabled auth client.
+	// Whether the resource behind the server needs authentication: true when the
+	// server offers at least one enabled auth client.
 	RequiresUpstreamAuth bool
 	// configured when the server offers at least one enabled auth client;
 	// setup_incomplete when no auth client was ever linked to it, live or
-	// detached, but it has a live upstream OAuth client or a credential header on
-	// its source that no auth client records yet; no_auth_required otherwise.
+	// detached, but it has a live Client or a credential header on its source that
+	// no auth client records yet; no_auth_required otherwise.
 	Status string
 	// The enabled shared credentials the server offers.
 	Choices []*types.AuthClientChoice

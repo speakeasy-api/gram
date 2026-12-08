@@ -254,7 +254,7 @@ export function OrgSidebar({
                   // admin flag, like the old floating Developer Toolkit: the
                   // Overview page holds the impersonation toggle non-admin
                   // developers need to turn platform admin on in the first
-                  // place. Remote Identity Providers stays strictly
+                  // place. Authorization Servers stays strictly
                   // admin-gated — it is real catalog management, not a local
                   // developer aid.
                   ...(isPlatformAdmin || import.meta.env.DEV

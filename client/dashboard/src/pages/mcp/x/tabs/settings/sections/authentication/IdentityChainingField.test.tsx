@@ -110,7 +110,7 @@ vi.mock("@/hooks/useRBAC", () => ({
             : true,
   }),
 }));
-vi.mock("@/lib/remote-identity", () => ({
+vi.mock("@/lib/authorization-servers", () => ({
   useRemoteSessionIssuersByIds: () => issuerNames,
 }));
 vi.mock("../RemoteMcpSessionsSection", () => ({
@@ -138,9 +138,12 @@ const prmMock = vi.hoisted(() => ({
     metadata?: { authorizationServers?: string[]; resource?: string };
   },
 }));
-vi.mock("@/lib/remote-identity/queries/useProtectedResourceMetadata", () => ({
-  useProtectedResourceMetadata: () => prmMock.value,
-}));
+vi.mock(
+  "@/lib/authorization-servers/queries/useProtectedResourceMetadata",
+  () => ({
+    useProtectedResourceMetadata: () => prmMock.value,
+  }),
+);
 vi.mock("@gram/client/react-query/_context.js", () => ({
   useGramContext: () => ({}),
 }));
@@ -941,13 +944,13 @@ describe("identity chaining vouched for by Speakeasy", () => {
       "/org/identity?tab=identity-providers&service=https%3A%2F%2Fvendor.example.com#accepted-providers",
     );
     const links = within(chain()).getAllByText(
-      /^(Sign-in|Vouched for by|example.com trusts|Remote session client)$/,
+      /^(Sign-in|Vouched for by|example.com trusts|Client)$/,
     );
     expect(links.map((link) => link.textContent)).toEqual([
       "Sign-in",
       "Vouched for by",
       "example.com trusts",
-      "Remote session client",
+      "Client",
     ]);
     expect(
       within(chain()).getByRole("link", { name: "first" }).getAttribute("href"),

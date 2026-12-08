@@ -9,7 +9,7 @@ import { Result as SafeParseResult } from "../../types/fp.js";
 import { SDKValidationError } from "../errors/sdkvalidationerror.js";
 
 /**
- * An upstream OAuth client (remote session client) in a consolidation preview.
+ * A Client in a consolidation preview.
  */
 export type UserSessionIssuerMigrationClient = {
   /**
@@ -21,7 +21,7 @@ export type UserSessionIssuerMigrationClient = {
    */
   providerIssuer: string;
   /**
-   * The remote session client.
+   * The Client.
    */
   remoteSessionClientId: string;
 };

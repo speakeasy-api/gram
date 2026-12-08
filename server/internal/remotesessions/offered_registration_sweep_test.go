@@ -31,7 +31,7 @@ import (
 )
 
 // offeredRegistration is a registration a server offers through an auth client,
-// with no user session issuer link. The server's sign-in is the one a person
+// with no inbound session issuer link. The server's sign-in is the one a person
 // holds a session on.
 type offeredRegistration struct {
 	ti           *testInstance
@@ -112,7 +112,7 @@ func (o offeredRegistration) requireNoLink(t *testing.T, ctx context.Context) {
 		OrganizationID:        o.organization,
 	})
 	require.NoError(t, err)
-	require.False(t, linked, "the sweep never writes a user session issuer link")
+	require.False(t, linked, "the sweep never writes an inbound session issuer link")
 }
 
 // offeredReachCase changes one thing about an otherwise eligible offered

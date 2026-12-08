@@ -27,7 +27,7 @@ type Service interface {
 	// Revoke (soft-delete) a single remote_session in the caller's organization.
 	// Requires org:admin.
 	RevokeSession(context.Context, *RevokeSessionPayload) (err error)
-	// Force an upstream token refresh on a single remote_session in the caller's
+	// Force a token refresh on a single remote_session in the caller's
 	// organization, regardless of current access-token expiry. Returns the updated
 	// remote_session so callers can reflect the new expiry without a refetch.
 	// Fails with a bad-request error when the session holds no refresh token.
@@ -67,8 +67,8 @@ type ListClientSessionsPayload struct {
 	ClientID string
 	// Case-insensitive literal identity search.
 	Search *string
-	// Filter by effective upstream authorization status. Access expiry alone does
-	// not expire a refreshable account.
+	// Filter by effective authorization status. Access expiry alone does not
+	// expire a refreshable account.
 	Status *string
 	// Inclusive creation lower bound.
 	CreatedAfter *string

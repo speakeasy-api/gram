@@ -85,7 +85,7 @@ func (s *Service) ListUserSessionClients(ctx context.Context, payload *gen.ListU
 		LimitValue:          limit,
 	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "list user session clients").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "list MCP sign-in clients").LogError(ctx, s.logger)
 	}
 
 	clientIDs := make([]uuid.UUID, len(rows))
@@ -95,7 +95,7 @@ func (s *Service) ListUserSessionClients(ctx context.Context, payload *gen.ListU
 
 	counts, err := activeSessionCounts(ctx, queries, clientIDs)
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "count active user sessions").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "count active MCP sessions").LogError(ctx, s.logger)
 	}
 
 	items := make([]*types.UserSessionClient, len(rows))
@@ -140,14 +140,14 @@ func (s *Service) GetUserSessionClient(ctx context.Context, payload *gen.GetUser
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "user session client not found").LogError(ctx, s.logger)
+			return nil, oops.E(oops.CodeNotFound, err, "MCP sign-in client not found").LogError(ctx, s.logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get user session client").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get MCP sign-in client").LogError(ctx, s.logger)
 	}
 
 	counts, err := activeSessionCounts(ctx, queries, []uuid.UUID{row.ID})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "count active user sessions").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "count active MCP sessions").LogError(ctx, s.logger)
 	}
 
 	return mv.BuildUserSessionClientView(row, counts[row.ID]), nil
@@ -220,9 +220,9 @@ func (s *Service) RefreshUserSessionClientCIMD(ctx context.Context, payload *gen
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "user session client not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "MCP sign-in client not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get user session client").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get MCP sign-in client").LogError(ctx, logger)
 	}
 
 	if !row.ClientIDMetadataUri.Valid {
@@ -242,9 +242,9 @@ func (s *Service) RefreshUserSessionClientCIMD(ctx context.Context, payload *gen
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "user session issuer not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "MCP sign-in not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get user session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get MCP sign-in").LogError(ctx, logger)
 	}
 	mode, recognized := admission.ResolveMode(issuer.ClientIDMetadataAdmissionMode.String, issuer.ClientIDMetadataAdmissionMode.Valid)
 	if !recognized {
@@ -284,7 +284,7 @@ func (s *Service) RefreshUserSessionClientCIMD(ctx context.Context, payload *gen
 		if errors.Is(err, pgx.ErrNoRows) {
 			// The row stopped being a live CIMD row between the read above and
 			// this write (revoked concurrently).
-			return nil, oops.E(oops.CodeNotFound, err, "user session client not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "MCP sign-in client not found").LogError(ctx, logger)
 		}
 		return nil, oops.E(oops.CodeUnexpected, err, "purge cimd metadata cache").LogError(ctx, logger)
 	}
@@ -362,14 +362,14 @@ func (s *Service) RefreshUserSessionClientCIMD(ctx context.Context, payload *gen
 			// The row stopped being an updatable CIMD row between the purge
 			// and this write — revoked concurrently, or no longer
 			// CIMD-resolved.
-			return nil, oops.E(oops.CodeNotFound, err, "user session client not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "MCP sign-in client not found").LogError(ctx, logger)
 		}
 		return nil, oops.E(oops.CodeUnexpected, err, "persist refreshed cimd metadata").LogError(ctx, logger)
 	}
 
 	counts, err := activeSessionCounts(ctx, queries, []uuid.UUID{fresh.ID})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "count active user sessions").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "count active MCP sessions").LogError(ctx, logger)
 	}
 
 	return mv.BuildUserSessionClientView(fresh, counts[fresh.ID]), nil
@@ -409,16 +409,16 @@ func (s *Service) RevokeUserSessionClient(ctx context.Context, payload *gen.Revo
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return oops.E(oops.CodeNotFound, err, "user session client not found").LogError(ctx, logger)
+			return oops.E(oops.CodeNotFound, err, "MCP sign-in client not found").LogError(ctx, logger)
 		}
-		return oops.E(oops.CodeUnexpected, err, "revoke user session client").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "revoke MCP sign-in client").LogError(ctx, logger)
 	}
 
 	logger = logger.With(attr.SlogUserSessionClientID(revoked.ID.String()))
 
 	revokedSessions, err := txRepo.SoftDeleteUserSessionsByClientID(ctx, uuid.NullUUID{UUID: revoked.ID, Valid: true})
 	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "delete child user sessions").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "delete child MCP sessions").LogError(ctx, logger)
 	}
 
 	// One audit entry per cascaded session, not one covering the batch, so
@@ -438,7 +438,7 @@ func (s *Service) RevokeUserSessionClient(ctx context.Context, payload *gen.Revo
 			Principal:        session.SubjectUrn,
 			Jti:              session.Jti,
 		}); err != nil {
-			return oops.E(oops.CodeUnexpected, err, "log cascaded user session revocation").LogError(ctx, logger)
+			return oops.E(oops.CodeUnexpected, err, "log cascaded MCP session revocation").LogError(ctx, logger)
 		}
 	}
 
@@ -452,10 +452,10 @@ func (s *Service) RevokeUserSessionClient(ctx context.Context, payload *gen.Revo
 		ClientID:             revoked.ClientID,
 		ClientName:           revoked.ClientName,
 	}); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "log user session client revocation").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "log MCP sign-in client revocation").LogError(ctx, logger)
 	}
 
-	// Each downstream credential can have different choices. Group the IDs
+	// Each inbound credential can have different choices. Group the IDs
 	// by their actual project scope without dropping any choices.
 	type subjectIssuer struct {
 		subject string
@@ -478,7 +478,7 @@ func (s *Service) RevokeUserSessionClient(ctx context.Context, payload *gen.Revo
 		creds, err := s.revoker.SoftDeleteSubjectSessionsForCredentials(ctx, dbtx, subjects[key], key.issuer, key.project, authCtx.ActiveOrganizationID, groups[key])
 
 		if err != nil {
-			return oops.E(oops.CodeUnexpected, err, "revoke upstream remote sessions").LogError(ctx, logger)
+			return oops.E(oops.CodeUnexpected, err, "revoke Authorization Server sessions").LogError(ctx, logger)
 		}
 		revokedUpstream = append(revokedUpstream, creds...)
 	}
@@ -528,7 +528,7 @@ func (s *Service) RevokeUserSessionClient(ctx context.Context, payload *gen.Revo
 	// fan-out is synchronous, so running it first would hold every one of the
 	// client's already-issued access tokens valid for the length of the batch
 	// budget — a slow issuer would delay Speakeasy's own security control. The two
-	// are independent, so a cache outage must not also cost the upstream
+	// are independent, so a cache outage must not also cost the outbound
 	// revocations.
 	s.revoker.RevokeAllDetached(ctx, revokedUpstream)
 

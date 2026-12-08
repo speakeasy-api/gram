@@ -1,26 +1,26 @@
-// tokenservice.go is the MCP-runtime side of the remote-session flow.
+// tokenservice.go is the MCP-runtime side of the outbound session flow.
 // challenge.go drives the *login* leg (build authz URL, exchange code,
 // persist tokens). This file drives the *use* leg: given a subject the
-// MCP runtime has just authenticated via a Speakeasy user-session JWT, find
-// the upstream access token to forward on the request.
+// MCP runtime has just authenticated via a Speakeasy inbound session JWT, find
+// the outbound access token to forward on the request.
 //
 // Three entry points exposed:
 //
 //   - ResolveAccessToken: per-client primitive. Given a
 //     remote_session_client id and a subject, returns the stored
-//     upstream access token (refreshing if necessary) or empty string
+//     outbound access token (refreshing if necessary) or empty string
 //     if no usable token exists.
 //   - ResolveAuthorization: resolves one tenant-qualified reviewed issuer
 //     binding and returns its ephemeral access token plus safe identity
 //     metadata for callers that must record authorization freshness.
 //   - ResolveAccessTokens: the variant the MCP serving path calls.
-//     Resolves one upstream token per remote_session_issuer the subject
+//     Resolves one outbound token per remote_session_issuer the subject
 //     has linked under the user_session_issuer, returning them as a
 //     remote_session_issuer_id -> token map.
 //
 // Refresh is invoked only when the stored access_expires_at has passed,
 // or is within AccessTokenExpirySkew of passing and a refresh grant is
-// available. A still-valid access token short-circuits: no upstream
+// available. A still-valid access token short-circuits: no outbound
 // token endpoint is contacted. A refresh that fails inside the skew
 // window falls back to the stored token, which is still within its
 // stated lifetime; only a failure past the deadline leaves no token.
@@ -135,7 +135,7 @@ func NewTokenEndpointRequest(ctx context.Context, endpoint string, form url.Valu
 	return req, nil
 }
 
-// ErrNoValidToken signals "there is a remote-session requirement for
+// ErrNoValidToken signals "there is an outbound session requirement for
 // this toolset but the subject has no usable token." Callers (the MCP
 // runtime) surface this as a fresh auth challenge so the user can
 // re-link upstream.
@@ -149,24 +149,24 @@ var (
 	ErrNoRemoteSessionClientBinding = errors.New("remotesessions: no client binding for remote issuer")
 
 	// ErrChosenClientUnbound means the client a credential chose is no longer
-	// bound to its user session issuer, so its credential cannot be resolved
+	// bound to its inbound session issuer, so its credential cannot be resolved
 	// there. It wraps ErrNoValidToken: reconnecting records a fresh choice.
-	ErrChosenClientUnbound         = fmt.Errorf("%w: chosen client is not bound to the user session issuer", ErrNoValidToken)
+	ErrChosenClientUnbound         = fmt.Errorf("%w: chosen client is not bound to the inbound session issuer", ErrNoValidToken)
 	ErrInvalidAuthorizationRequest = errors.New("remotesessions: invalid authorization request")
 
-	// ErrRemoteSessionUnavailable means a required upstream token could not be
-	// refreshed for a reason that clears on its own: the upstream token
+	// ErrRemoteSessionUnavailable means a required outbound token could not be
+	// refreshed for a reason that clears on its own: the outbound token
 	// endpoint answered 5xx or 429, could not be reached, or the attempt lost
 	// to a concurrent rotation. The same request is expected to succeed later.
-	ErrRemoteSessionUnavailable = fmt.Errorf("%w: upstream token endpoint temporarily unavailable", ErrNoValidToken)
+	ErrRemoteSessionUnavailable = fmt.Errorf("%w: outbound token endpoint temporarily unavailable", ErrNoValidToken)
 
-	// ErrRemoteSessionMisconfigured means a required upstream token could not
+	// ErrRemoteSessionMisconfigured means a required outbound token could not
 	// be refreshed because the issuer or client configuration is broken: the
 	// upstream refused the client's request, no usable token endpoint is
 	// configured, or the client credentials or signing key cannot be used.
 	// Re-linking goes through the same configuration, so only an
 	// administrator can repair it.
-	ErrRemoteSessionMisconfigured = fmt.Errorf("%w: remote session client misconfigured", ErrNoValidToken)
+	ErrRemoteSessionMisconfigured = fmt.Errorf("%w: outbound session client misconfigured", ErrNoValidToken)
 
 	// ErrStoredSignInUnreadable means no stored token of the grant can be
 	// decrypted and no refresh replaced them. Only a new sign-in recreates it.
@@ -174,7 +174,7 @@ var (
 )
 
 // ResolvedAuthorization is the ephemeral result of resolving one reviewed
-// remote-session issuer for a subject. AccessToken must remain in process and
+// outbound session issuer for a subject. AccessToken must remain in process and
 // must never be persisted or logged by callers.
 type ResolvedAuthorization struct {
 	AccessToken            string
@@ -195,7 +195,7 @@ type ResolvedAuthorization struct {
 // same resolution and a chain view can compare them directly.
 const remoteSessionLastUsedCutoff = 5 * time.Minute
 
-// ResolveAccessToken returns the upstream access token stored for the
+// ResolveAccessToken returns the outbound access token stored for the
 // (client, subject) pair, refreshing via the upstream /token endpoint
 // when the stored access_expires_at has passed (or is within
 // AccessTokenExpirySkew of passing) and a refresh_token is present.
@@ -317,7 +317,7 @@ func (m *ChallengeManager) resolveCredentialToken(ctx context.Context, attributi
 		// collapses to the same empty-token signal as "never linked" (the
 		// pgx.ErrNoRows case above), while one that clears on its own or
 		// needs an administrator comes back as its refined ErrNoValidToken.
-		m.logger.WarnContext(ctx, "remote session unusable: upstream token refresh failed", refreshFailureAttrs(sess, err)...)
+		m.logger.WarnContext(ctx, "outbound session unusable: outbound token refresh failed", refreshFailureAttrs(sess, err)...)
 		// A broken query is ours to fix: neither an outage nor a reconnect.
 		if oops.IsStoreFailure(err) && !oops.IsInfrastructureFailure(err) {
 			return failedSessionCredential(selectedID, clientID, selectedResource, &SessionOutageError{err: err}, false, false), fmt.Errorf("%w: %w", errRefreshStoreFault, err)
@@ -357,13 +357,13 @@ func (m *ChallengeManager) resolveCredentialToken(ctx context.Context, attributi
 	}, nil
 }
 
-// ResolveAuthorization resolves exactly one remote-session issuer binding for a
-// project user-session issuer. It selects the client through the tenant-scoped
+// ResolveAuthorization resolves exactly one outbound session issuer binding for a
+// project inbound session issuer. It selects the client through the tenant-scoped
 // attachment, then selects the direct user credential or the agent's explicit
 // user-owned credential attachment, preserving shared refresh behavior.
 //
 // ErrNoRemoteSessionClientBinding means the reviewed issuer is not configured
-// for this user-session issuer. ErrNoValidToken means the binding exists but the
+// for this inbound session issuer. ErrNoValidToken means the binding exists but the
 // subject has no usable authorization; a failed refresh may return one of its
 // refinements, ErrRemoteSessionUnavailable or ErrRemoteSessionMisconfigured.
 func (m *ChallengeManager) ResolveAuthorization(
@@ -431,7 +431,7 @@ func (m *ChallengeManager) ResolveAuthorization(
 	}, nil
 }
 
-// UpstreamToken is one resolved upstream credential entry, qualified by the
+// UpstreamToken is one resolved outbound credential entry, qualified by the
 // identity recorded at grant time so callers can route it to the upstream it
 // was minted for instead of selecting broadly or arbitrarily.
 type UpstreamToken struct {
@@ -513,20 +513,20 @@ type clientCredentialRenewal struct {
 }
 
 // ResolveAccessTokens is the variant the MCP serving path calls. It
-// resolves one upstream access token per remote_session_issuer the
+// resolves one outbound access token per remote_session_issuer the
 // subject has linked under the user_session_issuer, keyed by
 // remote_session_issuer_id, so downstream tool dispatch can forward the
 // right token per upstream. Each entry carries the RFC 8707 resource
-// recorded at grant time as its qualified upstream identity.
+// recorded at grant time as its qualified outbound identity.
 //
 //   - Issuer has no bound remote_session_clients: returns (nil, nil). The
-//     toolset has no remote-session requirement to satisfy.
+//     toolset has no outbound session requirement to satisfy.
 //   - Every bound client has a usable token: returns the
 //     remote_session_issuer_id -> token map.
 //   - Any bound client lacks a usable token: returns ErrNoValidToken. The
 //     MCP runtime surfaces this as a re-auth challenge so the user can
 //     re-link the missing upstream via {routeBase}/{slug}/connect — the
-//     "any attached remote session missing or invalid" rule from AIS-136.
+//     "any attached outbound session missing or invalid" rule from AIS-136.
 //     When a client fails to refresh and no client needs re-linking, the
 //     error is that client's refined ErrRemoteSessionMisconfigured or
 //     ErrRemoteSessionUnavailable, so the caller can name a remedy the user
@@ -571,7 +571,7 @@ type availabilityCheckKey struct{}
 //
 // Self clients are skipped without obtaining their credential. Nothing the
 // subject connects or attaches supplies it, so it cannot decide whether the
-// subject may proceed, and obtaining it here would wait on an upstream token
+// subject may proceed, and obtaining it here would wait on an outbound token
 // endpoint while callers hold admission locks. A broken self credential is
 // reported when a request needs it.
 //
@@ -596,7 +596,7 @@ func (m *ChallengeManager) CheckAccessTokens(ctx context.Context, attribution Re
 // A server with no associated client bound to the issuer needs the clients no
 // other server claims, so a client nothing explains stays fail-closed. When every
 // client belongs to another server, or the server explicitly detached the rest,
-// it has no upstream credential to require, which is what a session records as a
+// it has no outbound credential to require, which is what a session records as a
 // no-auth choice for it.
 func requiredServerClients(ctx context.Context, q *remotesessions_repo.Queries, organizationID string, userSessionIssuerID, mcpServerID uuid.UUID, clientIDs []uuid.UUID) ([]uuid.UUID, ServerAssociationIssuer, error) {
 	var association ServerAssociationIssuer
@@ -664,7 +664,7 @@ func clientUnclaimed(use remotesessions_repo.DescribeBoundClientUseRow) bool {
 	return !use.AssociatedWithMcpServer && len(use.OtherMcpServerIds) == 0 && !use.DetachedFromMcpServer
 }
 
-// ServerAssociationIssuer is the upstream issuer an MCP server's live client
+// ServerAssociationIssuer is the outbound issuer an MCP server's live client
 // associations give, read alongside the clients its callers need.
 type ServerAssociationIssuer struct {
 	// Known reports that the associations were read. They are read with the
@@ -678,7 +678,7 @@ type ServerAssociationIssuer struct {
 	Provider uuid.NullUUID
 }
 
-// AssociationIssuerFromProviders is the upstream issuer a server's live client
+// AssociationIssuerFromProviders is the outbound issuer a server's live client
 // associations give, from the distinct providers they name: the provider when
 // there is exactly one, and none when there are several or none. It is the one
 // place that rule is applied to providers read from the database.
@@ -691,17 +691,17 @@ func AssociationIssuerFromProviders(providerIDs []uuid.UUID) ServerAssociationIs
 }
 
 // ServerAccessTokens is a caller's credentials for one proxied MCP server and
-// the upstream issuer its associations give.
+// the outbound issuer its associations give.
 type ServerAccessTokens struct {
-	// Tokens are the credentials keyed by remote session issuer.
+	// Tokens are the credentials keyed by outbound session issuer.
 	Tokens map[uuid.UUID]UpstreamToken
 
-	// Association is the server's upstream issuer as its associations give it.
+	// Association is the server's outbound issuer as its associations give it.
 	Association ServerAssociationIssuer
 }
 
 // ResolveServerAccessTokens resolves the caller's credentials for one proxied
-// MCP server that shares a user session issuer with other servers: only the
+// MCP server that shares an inbound session issuer with other servers: only the
 // clients requiredServerClients names are required, so a client another server
 // on the issuer signs in through cannot refuse this server's callers. Each
 // credential still routes to the backend by its recorded resource.
@@ -768,9 +768,9 @@ func (m *ChallengeManager) ResolveAvailableAccessTokens(
 // ResolveClientAccessTokens resolves the caller's credential for one chosen
 // client, with the per-client behavior of ResolveAccessTokens, or of
 // ResolveAvailableAccessTokens when skipUnusable is set. The result holds at
-// most one entry, keyed by the client's remote session issuer.
+// most one entry, keyed by the client's outbound session issuer.
 //
-// The client must still be bound to the user session issuer and visible to
+// The client must still be bound to the inbound session issuer and visible to
 // the project: otherwise it returns ErrChosenClientUnbound, even when
 // skipUnusable is set, and never another client's credential.
 func (m *ChallengeManager) ResolveClientAccessTokens(
@@ -799,7 +799,7 @@ func (m *ChallengeManager) ResolveClientAccessTokens(
 // ResolveAssociatedAccessTokens resolves the caller's credentials for the
 // clients associated with one MCP server, with the per-client behavior of
 // ResolveAccessTokens, or of ResolveAvailableAccessTokens when skipUnusable
-// is set. Only associated clients the user session issuer still binds for the
+// is set. Only associated clients the inbound session issuer still binds for the
 // project are resolved, since the caller signs in to them through it. Clients
 // the issuer binds for other servers are never resolved, so they cannot
 // collide with this server's credentials.
@@ -849,7 +849,7 @@ func (m *ChallengeManager) resolveBoundAccessTokens(
 }
 
 // resolveClientTokens resolves the caller's credential for each of clients,
-// keyed by remote session issuer.
+// keyed by outbound session issuer.
 func (m *ChallengeManager) resolveClientTokens(
 	ctx context.Context,
 	attribution RefreshAttribution,
@@ -932,7 +932,7 @@ func (m *ChallengeManager) resolveClientTokens(
 			}
 			// A refined failure can still be outranked by a later client that
 			// needs re-linking. Resolving the rest could cost one failing
-			// upstream refresh each, so their stored state decides instead.
+			// outbound refresh each, so their stored state decides instead.
 			reconnect, rerr := m.storedGrantsNeedReconnect(ctx, lookup, projectID, organizationID, userSessionIssuerID, clients[i+1:], subject)
 			if rerr != nil {
 				return nil, rerr
@@ -1097,8 +1097,8 @@ func (t UpstreamToken) SessionUnavailable() bool {
 	return t.CredentialOwner == CredentialOwnerSubject && errors.Is(t.ClientCredentialErr, ErrRemoteSessionUnavailable)
 }
 
-// RemoteSessionsNeedReconnect reports whether any remote session subject must
-// hold under the user-session issuer is missing or can no longer be renewed,
+// RemoteSessionsNeedReconnect reports whether any outbound session subject must
+// hold under the inbound session issuer is missing or can no longer be renewed,
 // judged from stored state alone, including token expiry and readability. It never
 // contacts an upstream, so a grant that would fail its next refresh reads as
 // renewable until that refresh has run and cleared it.
@@ -1123,7 +1123,7 @@ func (m *ChallengeManager) RemoteSessionsNeedReconnect(
 
 // ClientNeedsReconnect is RemoteSessionsNeedReconnect for one client the
 // caller chose: only that client's stored credential decides, and a client
-// no longer bound to the user-session issuer needs reconnecting.
+// no longer bound to the inbound session issuer needs reconnecting.
 func (m *ChallengeManager) ClientNeedsReconnect(
 	ctx context.Context,
 	projectID uuid.UUID,
@@ -1250,7 +1250,7 @@ func (m *ChallengeManager) storedGrantsNeedReconnectForResource(
 	return false, nil
 }
 
-// validateAndRefresh returns the upstream access token for sess, refreshing
+// validateAndRefresh returns the outbound access token for sess, refreshing
 // via the upstream /token endpoint when the token is past its usable window
 // and a refresh_token is present.
 //
@@ -1302,7 +1302,7 @@ func (m *ChallengeManager) validateAndRefresh(
 	}
 	if stored.accessErr != nil {
 		// A refresh (RFC 6749 section 6) stores a new pair under the current key.
-		m.logger.ErrorContext(ctx, "remote session stored access token could not be decrypted; renewing it", storedTokenAttrs(m.tokens, sess, stored.accessErr)...)
+		m.logger.ErrorContext(ctx, "outbound session stored access token could not be decrypted; renewing it", storedTokenAttrs(m.tokens, sess, stored.accessErr)...)
 	}
 
 	hasRefresh := hasRefreshToken(sess)
@@ -1343,7 +1343,7 @@ func (m *ChallengeManager) validateAndRefresh(
 		if stored.access == "" || !accessTokenLive(sess, time.Now()) {
 			return "", sess, sess.UpdatedAt.Time, err
 		}
-		m.logger.WarnContext(ctx, "remote session refresh failed inside the expiry skew; forwarding the stored access token until its deadline", refreshFailureAttrs(sess, err)...)
+		m.logger.WarnContext(ctx, "outbound session refresh failed inside the expiry skew; forwarding the stored access token until its deadline", refreshFailureAttrs(sess, err)...)
 		return stored.access, sess, sess.UpdatedAt.Time, nil
 	}
 	// SourceUpdatedAt comes from the post-lock snapshot actually refreshed. An
@@ -1357,12 +1357,12 @@ func (m *ChallengeManager) validateAndRefresh(
 // logged with. The reason is the public-safe TokenRefreshError.Reason when
 // there is one, joined by the error code the upstream answered with when its
 // body carried one. The issuer URL and outcome are the ones the
-// upstream-refresh metric recorded for the attempt, so the log line joins to
+// outbound refresh metric recorded for the attempt, so the log line joins to
 // its series; the user id is what lets "how many users are affected" be
 // answered, since a client id is one row per provider connection, not per
 // user.
 func refreshFailureAttrs(sess remotesessions_repo.RemoteSession, err error) []any {
-	reason := "upstream token refresh failed"
+	reason := "outbound token refresh failed"
 	code := ""
 	if refreshErr, ok := errors.AsType[*TokenRefreshError](err); ok {
 		reason = refreshErr.Reason
@@ -1387,7 +1387,7 @@ func refreshFailureAttrs(sess remotesessions_repo.RemoteSession, err error) []an
 	return args
 }
 
-// refreshSessionTokens POSTs grant_type=refresh_token to the upstream token
+// refreshSessionTokens POSTs grant_type=refresh_token to the outbound token
 // endpoint and persists the new token pair on success, returning the updated
 // remote_session row and the decoded token response the caller restates
 // identity from after the lease is released.
@@ -1554,7 +1554,7 @@ func (s *RefreshService) refreshSessionTokens(
 	}
 
 	// Whether the provider rotates refresh tokens, and how long it says they
-	// live, is what tells an upstream expiry policy apart from an upstream
+	// live, is what tells an upstream expiry policy apart from an outbound
 	// revocation when a later refresh fails with invalid_grant.
 	refreshedAttrs := []any{
 		attr.SlogRemoteSessionID(sess.ID.String()),
@@ -1565,7 +1565,7 @@ func (s *RefreshService) refreshSessionTokens(
 	if refreshTimeoutReported {
 		refreshedAttrs = append(refreshedAttrs, attr.SlogOAuthRefreshTokenLifetime(refreshTimeout))
 	}
-	s.logger.InfoContext(ctx, "upstream remote session tokens refreshed", refreshedAttrs...)
+	s.logger.InfoContext(ctx, "upstream outbound session tokens refreshed", refreshedAttrs...)
 
 	return updated, tok, nil
 }
@@ -1711,7 +1711,7 @@ func (s *RefreshService) restateIdentity(
 		return sess
 	}
 	if err != nil {
-		s.logger.LogAttrs(ctx, slog.LevelError, "persist restated remote session identity", append([]slog.Attr{attr.SlogError(err)}, attrs...)...)
+		s.logger.LogAttrs(ctx, slog.LevelError, "persist restated outbound session identity", append([]slog.Attr{attr.SlogError(err)}, attrs...)...)
 		return sess
 	}
 	return restated
@@ -1792,7 +1792,7 @@ func (m *ChallengeManager) touchResolvedCredential(ctx context.Context, sess rem
 		RemoteSessionClientID: clientID,
 		UsedCutoff:            pgtype.Timestamptz{Time: now.Add(-remoteSessionLastUsedCutoff), Valid: true, InfinityModifier: pgtype.Finite},
 	}); err != nil {
-		m.logger.WarnContext(ctx, "failed to stamp remote session last_used_at",
+		m.logger.WarnContext(ctx, "failed to stamp outbound session last_used_at",
 			attr.SlogRemoteSessionClientID(clientID.String()),
 			attr.SlogError(err),
 		)

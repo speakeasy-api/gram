@@ -15,7 +15,7 @@ import (
 
 // Decide evaluates no grants for a legacy API key, so a producer key would
 // otherwise count as an organization admin and could change the bindings of
-// every project on an organization user session issuer.
+// every project on an organization inbound session issuer.
 func TestActorIsOrganizationAdmin_FalseForLegacyAPIKey(t *testing.T) {
 	t.Parallel()
 

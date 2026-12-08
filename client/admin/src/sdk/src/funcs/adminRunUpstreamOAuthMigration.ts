@@ -40,7 +40,7 @@ import { Result } from "../types/fp.js";
  * runUpstreamOAuthMigration admin
  *
  * @remarks
- * Retired. Rejects authenticated calls and does not change upstream authentication configuration.
+ * Retired. Rejects authenticated calls and does not change authentication configuration.
  */
 export function adminRunUpstreamOAuthMigration(
   client: GramCore,

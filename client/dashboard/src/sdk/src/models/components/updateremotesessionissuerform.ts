@@ -10,7 +10,7 @@ import { remap as remap$ } from "../../lib/primitives.js";
  */
 export type UpdateRemoteSessionIssuerForm = {
   /**
-   * Upstream authorization endpoint.
+   * The Authorization Server's authorization endpoint.
    */
   authorizationEndpoint?: string | undefined;
   /**
@@ -63,7 +63,7 @@ export type UpdateRemoteSessionIssuerForm = {
    */
   issuer?: string | undefined;
   /**
-   * Upstream JWKS URI.
+   * The Authorization Server's JWKS URI.
    */
   jwksUri?: string | undefined;
   /**
@@ -89,7 +89,7 @@ export type UpdateRemoteSessionIssuerForm = {
   opTosUri?: string | undefined;
   passthrough?: boolean | undefined;
   /**
-   * Upstream RFC 7591 registration endpoint.
+   * The Authorization Server's RFC 7591 registration endpoint.
    */
   registrationEndpoint?: string | undefined;
   /**
@@ -98,7 +98,7 @@ export type UpdateRemoteSessionIssuerForm = {
   resourceIndicatorSupported?: boolean | undefined;
   responseTypesSupported?: Array<string> | undefined;
   /**
-   * Upstream RFC 7009 revocation endpoint.
+   * The Authorization Server's RFC 7009 revocation endpoint.
    */
   revocationEndpoint?: string | undefined;
   /**
@@ -115,7 +115,7 @@ export type UpdateRemoteSessionIssuerForm = {
    */
   slug?: string | undefined;
   /**
-   * Upstream token endpoint.
+   * The Authorization Server's token endpoint.
    */
   tokenEndpoint?: string | undefined;
   tokenEndpointAuthMethodsSupported?: Array<string> | undefined;

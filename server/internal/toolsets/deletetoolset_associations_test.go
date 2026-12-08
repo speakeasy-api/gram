@@ -25,7 +25,7 @@ func TestToolsetsService_DeleteToolset_PrunesHostedServerAssociations(t *testing
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	require.True(t, ok)
 	projectID, orgID := *authCtx.ProjectID, authCtx.ActiveOrganizationID
-	toolset := createMinimalPrivateToolset(t, ctx, ti, "Toolset with an upstream client")
+	toolset := createMinimalPrivateToolset(t, ctx, ti, "Toolset with an outbound client")
 	issuerID := createProjectIssuer(t, ctx, ti, "delete-associations-usi")
 	linkHostedIssuer(t, ctx, ti, toolset, issuerID)
 	serverID := uuid.MustParse(toolset.ID)

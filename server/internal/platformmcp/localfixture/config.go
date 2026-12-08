@@ -44,7 +44,7 @@ func NewConfig(origin *url.URL) (*Config, error) {
 	}
 	issuerID, err := uuid.Parse(remoteSessionIssuerID)
 	if err != nil {
-		return nil, fmt.Errorf("parse local Platform MCP fixture remote-session issuer ID: %w", err)
+		return nil, fmt.Errorf("parse local Platform MCP fixture outbound session issuer ID: %w", err)
 	}
 	originCopy := *origin
 	originCopy.Path = ""

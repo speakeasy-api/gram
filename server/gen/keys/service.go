@@ -95,12 +95,12 @@ type AgentDelegatedPolicy struct {
 	Effective []*AgentDelegatedGrant
 }
 
-// The upstream credential an agent key uses on one MCP server.
+// The credential an agent key uses on one MCP server.
 type AgentKeyAuthClientChoice struct {
 	// The MCP server.
 	McpServerID string
-	// The auth client the key uses there. Omit for a server whose upstream needs
-	// no authentication.
+	// The auth client the key uses there. Omit for a server whose service needs no
+	// authentication.
 	AuthClientID *string
 }
 
@@ -123,9 +123,9 @@ type AgentPolicySelector struct {
 	// Personal connection owner filter (mcp:auth and mcp:blocked_auth scopes on
 	// remote_session clients only): a user ID, '*', or '$represented_user'.
 	ConnectionOwner *string
-	// Upstream OAuth client filter (mcp:auth and mcp:blocked_auth scopes on
-	// remote_session clients only). Together with connection_owner it names one
-	// person's connection across every auth client sharing that upstream client.
+	// Client filter (mcp:auth and mcp:blocked_auth scopes on remote_session
+	// clients only). Together with connection_owner it names one person's
+	// connection across every auth client sharing that Client.
 	UpstreamClient *string
 	// Tool disposition filter (MCP scopes only).
 	Disposition *string
@@ -163,9 +163,9 @@ type CreateKeyPayload struct {
 	// mcp:blocked_connect and mcp:blocked_auth blocks, that its server and auth
 	// client access is evaluated against. Not yet enforced. Requires org admin.
 	PolicyGrants []*APIKeyPolicyGrant
-	// For an agent key: the upstream credential the key uses on each MCP server it
-	// names. Where typed upstream authentication is enforced, the key is served on
-	// a server with the credential chosen here, checked again on every request.
+	// For an agent key: the credential the key uses on each MCP server it names.
+	// Where typed auth client resolution is enforced, the key is served on a
+	// server with the credential chosen here, checked again on every request.
 	// Shared credentials only: an agent reaches a person's own connection when it
 	// acts for them.
 	AuthClientChoices []*AgentKeyAuthClientChoice
@@ -189,7 +189,7 @@ type ExtendAgentKeysPayload struct {
 	AgentID string
 	// Server grants to add to each key
 	RequestedGrants []*ExtendAgentKeyGrantForm
-	// The upstream credential each key uses on the servers it gains, checked as at
+	// The credential each key uses on the servers it gains, checked as at
 	// issuance. Recorded only on keys that gain that server.
 	AuthClientChoices []*AgentKeyAuthClientChoice
 }

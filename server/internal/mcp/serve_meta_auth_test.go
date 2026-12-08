@@ -22,7 +22,7 @@ func TestServeOrganizationGateway_HostedAuthenticationEligibility(t *testing.T) 
 	t.Parallel()
 	for _, tt := range []struct {
 		name string
-		// oauth tools also accept a token from the member's upstream sign-in.
+		// oauth tools also accept a token from the member's outbound sign-in.
 		oauth bool
 		// client attaches a sign-in client to the gateway's issuer.
 		client bool

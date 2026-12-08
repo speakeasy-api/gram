@@ -86,9 +86,8 @@ export function ProxyMetadataForm(): JSX.Element {
                 onChange={(v: string) => setField("audience", v)}
               />
               <Text muted small className="mt-1">
-                The audience parameter sent to the upstream OAuth provider.
-                Required by some providers (e.g. Auth0) to return JWT access
-                tokens.
+                The audience parameter sent to the OAuth provider. Required by
+                some providers (e.g. Auth0) to return JWT access tokens.
               </Text>
             </div>
 

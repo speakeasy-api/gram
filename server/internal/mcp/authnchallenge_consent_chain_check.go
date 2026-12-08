@@ -70,7 +70,7 @@ func (s *Service) consentSessionRouting(ctx context.Context, endpoint *ResolvedM
 	}) {
 		statuses, err = s.endpointRemoteSessionStatuses(ctx, *challengeState.Subject, endpoint)
 		if err != nil {
-			return nil, routing, fmt.Errorf("remote session statuses: %w", err)
+			return nil, routing, fmt.Errorf("outbound session statuses: %w", err)
 		}
 	}
 	exact := make(map[uuid.UUID]uuid.UUID, len(hosted)+len(typed))
@@ -109,12 +109,12 @@ func (s *Service) chainedConsentClient(ctx context.Context, logger *slog.Logger,
 	}
 	bound, typed, err := s.listEndpointClientsAndRegistrations(ctx, endpoint, challengeState)
 	if err != nil {
-		return nil, nil, oops.E(oops.CodeUnexpected, err, "list remote session clients").LogError(ctx, logger)
+		return nil, nil, oops.E(oops.CodeUnexpected, err, "list Clients").LogError(ctx, logger)
 	}
 	clients := s.remoteChallengeMgr.WithCatalogBranding(ctx, subjectConnectedClients(bound))
 	client := findConsentClient(clients, clientID)
 	if client == nil {
-		return nil, nil, oops.E(oops.CodeBadRequest, nil, "unknown remote session client for this MCP server").LogError(ctx, logger)
+		return nil, nil, oops.E(oops.CodeBadRequest, nil, "unknown Client for this MCP server").LogError(ctx, logger)
 	}
 	statuses, routing, err := s.consentSessionRouting(ctx, endpoint, challengeState, clients, typed)
 	if err != nil {
@@ -256,7 +256,7 @@ func (s *Service) retireDeniedConsentCredentials(ctx context.Context, logger *sl
 
 // checkIdentityChaining checks every request under one deadline. Every
 // provider runs its live exchange, so a card reads connected only after the
-// vendor accepted one: a stored downstream token or, when the credential slot
+// vendor accepted one: a stored outbound token or, when the credential slot
 // is held, a vendor acceptance cached for a few minutes. It also returns the
 // outcome that decided the result.
 func (s *Service) checkIdentityChaining(ctx context.Context, requests []identitychaining.Request, service string, signInID uuid.UUID) (consentChainCheckResult, identitychaining.Outcome) {

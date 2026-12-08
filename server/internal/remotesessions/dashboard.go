@@ -60,7 +60,7 @@ type serverIdentityRequest struct {
 	existingClientID    uuid.UUID
 	clientMode          string
 	clientConfiguration *gen.ServerIdentityClientConfiguration
-	// templateClientID, in manual mode, is the stored client whose upstream
+	// templateClientID, in manual mode, is the stored client whose outbound
 	// registration the new client reuses.
 	templateClientID uuid.NullUUID
 	// registrationMethod is "dcr" when auto mode must skip CIMD; otherwise it
@@ -144,7 +144,7 @@ func (s *Service) CommitServerIdentityConfiguration(ctx context.Context, payload
 	}
 	result, err := s.serverIdentityResultView(res, req.clientMode)
 	if err != nil {
-		return nil, oops.E(oops.CodeInvariantViolation, err, "build remote session client view").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeInvariantViolation, err, "build Client view").LogError(ctx, logger)
 	}
 	return result, nil
 }
@@ -184,7 +184,7 @@ func (s *Service) authorizeServerIdentityTarget(ctx context.Context, logger *slo
 // actorIsOrganizationAdmin reports whether the caller holds organization admin,
 // which the organization's own client settings require and which lets a
 // project-level commit change bindings every project on an organization-level
-// user session issuer shares. A legacy API key never counts as one: Decide
+// inbound session issuer shares. A legacy API key never counts as one: Decide
 // evaluates no grants for it, and the changes this unlocks reach other projects.
 func (s *Service) actorIsOrganizationAdmin(ctx context.Context, organizationID string) (bool, error) {
 	if authz.IsLegacyAPIKey(ctx) {
@@ -203,7 +203,7 @@ func (s *Service) actorIsOrganizationAdmin(ctx context.Context, organizationID s
 // logo must be valid.
 func (s *Service) checkServerIdentityRequest(ctx context.Context, logger *slog.Logger, authCtx *contextvalues.AuthContext, req *serverIdentityRequest, target mcpserversrepo.McpServer) error {
 	if !target.RemoteMcpServerID.Valid || !target.UserSessionIssuerID.Valid {
-		return oops.E(oops.CodeBadRequest, nil, "MCP server must be directly Remote MCP-backed and have a user session issuer").LogError(ctx, logger)
+		return oops.E(oops.CodeBadRequest, nil, "MCP server must be directly Remote MCP-backed and have an MCP sign-in").LogError(ctx, logger)
 	}
 	if _, err := remotemcprepo.New(s.db).GetServerByID(ctx, remotemcprepo.GetServerByIDParams{
 		ID:        target.RemoteMcpServerID.UUID,
@@ -218,7 +218,7 @@ func (s *Service) checkServerIdentityRequest(ctx context.Context, logger *slog.L
 		return nil
 	}
 	if err := validateServerIdentityProviderForm(req.createProvider); err != nil {
-		return oops.E(oops.CodeBadRequest, err, "invalid Remote Identity Provider configuration").LogError(ctx, logger)
+		return oops.E(oops.CodeBadRequest, err, "invalid Authorization Server configuration").LogError(ctx, logger)
 	}
 	logoAssetID, err := conv.PtrToNullUUID(req.createProvider.LogoAssetID)
 	if err != nil {
@@ -323,7 +323,7 @@ func serverIdentityRegistrationResult(reg Registration) *gen.CommitServerIdentit
 }
 
 // recheckServerIdentityTarget locks the MCP server and refuses the commit if
-// its Remote MCP source or user session issuer moved, or the source went away,
+// its Remote MCP source or inbound session issuer moved, or the source went away,
 // since they were read. The denormalized remote_session_issuer_id is not
 // compared: the commit reads the current provider from the live bindings, and
 // the post-commit restamp of that column can lag a concurrent commit.
@@ -385,7 +385,7 @@ func identityOopsError(err error, message string) *oops.ShareableError {
 func (s *Service) serverIdentityResultView(res IdentityResult, clientMode string) (*gen.CommitServerIdentityConfigurationResult, error) {
 	clientView, err := s.clientView(res.Client, res.Bindings)
 	if err != nil {
-		return nil, fmt.Errorf("build remote session client view: %w", err)
+		return nil, fmt.Errorf("build outbound session client view: %w", err)
 	}
 	providerTier := scopeOf(res.Provider).String()
 	clientTier := conv.Ternary(res.Client.ProjectID.Valid, "project-specific", "organization-level")
@@ -526,7 +526,7 @@ func validateServerIdentityProviderForm(form *gen.CreateRemoteSessionIssuerForm)
 	// mcp:write/project:write, so it refuses the field rather than silently
 	// dropping a binding the caller asked for.
 	if conv.PtrValOr(form.TunneledMcpServerID, "") != "" {
-		return errors.New("tunneled_mcp_server_id is not accepted here; bind the tunnel through the Remote Identity Provider API")
+		return errors.New("tunneled_mcp_server_id is not accepted here; bind the tunnel through the Authorization Server API")
 	}
 	if err := validateRemoteSessionProviderURLs(trimmedIssuer, remoteSessionProviderEndpoints{
 		authorizationEndpoint: form.AuthorizationEndpoint,
@@ -673,7 +673,7 @@ func requireSingleServerIssuer(ctx context.Context, db repo.DBTX, organizationID
 		return oops.E(oops.CodeUnexpected, err, "Could not check shared sign-in configuration.")
 	}
 	if len(servers) != 1 || servers[0].ID != target.ID {
-		return oops.E(oops.CodeConflict, nil, "This server shares its sign-in configuration. Assign a dedicated User Identity issuer in server settings before saving setup credentials.")
+		return oops.E(oops.CodeConflict, nil, "This server shares its sign-in configuration. Assign a dedicated MCP sign-in in server settings before saving setup credentials.")
 	}
 	return nil
 }

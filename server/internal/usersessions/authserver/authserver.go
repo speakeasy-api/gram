@@ -1,4 +1,4 @@
-// Package authserver derives where a user session issuer's shared OAuth
+// Package authserver derives where an inbound session issuer's shared OAuth
 // authorization server is served. It depends on nothing but the issuer row, so
 // both the MCP service that serves the authorization servers and the
 // management APIs that show their endpoints can use it.
@@ -15,7 +15,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
 
-// Mode is a user session issuer's stored
+// Mode is an inbound session issuer's stored
 // authorization_server_mode: which OAuth authorization server its MCP
 // servers point clients to.
 type Mode string
@@ -52,7 +52,7 @@ func IssuerInSharedMode(issuer repo.UserSessionIssuer) bool {
 var (
 	// ErrNotShared reports an issuer that is not in shared mode, so it has no
 	// shared authorization server.
-	ErrNotShared = errors.New("user session issuer is not in shared mode")
+	ErrNotShared = errors.New("inbound session issuer is not in shared mode")
 
 	// ErrPinnedIssuerURLInvalid reports a shared-mode issuer whose pinned issuer
 	// URL is not its own shared authorization server's.
@@ -93,7 +93,7 @@ type Hosts struct {
 // ErrNotShared.
 func (h Hosts) SharedIssuerURL(issuer repo.UserSessionIssuer) (string, error) {
 	if !IssuerInSharedMode(issuer) {
-		return "", fmt.Errorf("user session issuer %s: %w", issuer.ID, ErrNotShared)
+		return "", fmt.Errorf("inbound session issuer %s: %w", issuer.ID, ErrNotShared)
 	}
 	path := SharedPath(issuer.ID)
 	origin := ""

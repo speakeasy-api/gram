@@ -613,7 +613,7 @@ func TestCheckRemoteHeader(t *testing.T) {
 	}
 }
 
-// A resolved upstream token owns Authorization only; it does not make the
+// A resolved outbound token owns Authorization only; it does not make the
 // caller's Speakeasy credential safe to send under a custom name.
 func TestApplyRequestHeadersRemoteOverrideDoesNotLeakCallerAuthorization(t *testing.T) {
 	t.Parallel()

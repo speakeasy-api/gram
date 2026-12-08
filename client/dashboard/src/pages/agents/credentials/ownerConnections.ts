@@ -41,7 +41,7 @@ export type ServerConnection =
   | { status: "ended"; sessions: RemoteSession[] }
   | { status: "ready"; sessions: RemoteSession[] };
 
-/** The subject a person's own remote sessions are recorded under. */
+/** The subject a person's own outbound sessions are recorded under. */
 export function userSubject(userId: string): string {
   return `user:${userId}`;
 }
@@ -125,8 +125,9 @@ export function serverConnection(
 }
 
 /**
- * Whether a server may ask each person to sign in upstream, read from the
- * server's own auth clients rather than from its user session issuer. An
+ * Whether a server may ask each person to sign in to the outbound session
+ * issuer, read from the server's own auth clients rather than from its
+ * inbound session issuer. An
  * issuer is often shared across the organization, so the personal sign-ins it
  * lists can belong to other servers: a server that offers only shared
  * credentials needs no person, whatever its issuer lists.
@@ -276,7 +277,7 @@ export function usesTypedOwnerConnections(server: InventoryServer): boolean {
  * Bulk selection reports missing servers and continues with the rest.
  *
  * A proxied server uses its own typed offers. Hosted servers still use
- * their downstream issuer registrations.
+ * their inbound session issuer registrations.
  */
 export async function attachOwnerConnections(
   api: ConnectionApi,
@@ -299,7 +300,7 @@ export async function attachOwnerConnections(
   );
   if (incomplete[0] && !skipMissing) {
     throw new Error(
-      `Finish upstream credential setup for ${incomplete[0].name} in Identity, then retry.`,
+      `Finish credential setup for ${incomplete[0].name} in Identity, then retry.`,
     );
   }
   const groups = new Map<string, InventoryServer[]>();

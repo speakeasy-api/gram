@@ -46,7 +46,7 @@ export type RegistrationMethod = ClosedEnum<typeof RegistrationMethod>;
  */
 export type CommitServerIdentityConfigurationForm = {
   /**
-   * Configuration for a newly-created project remote-session client. Manual mode requires client_id. Auto mode forbids client_id, client_secret and template_client_id and uses scope, audience, and token_endpoint_auth_method as registration preferences.
+   * Configuration for a newly-created project Client. Manual mode requires client_id. Auto mode forbids client_id, client_secret and template_client_id and uses scope, audience, and token_endpoint_auth_method as registration preferences.
    */
   clientConfiguration?: ServerIdentityClientConfiguration | undefined;
   /**
@@ -58,7 +58,7 @@ export type CommitServerIdentityConfigurationForm = {
    */
   createProvider?: CreateRemoteSessionIssuerForm | undefined;
   /**
-   * An existing visible remote-session client to link. Required only for existing mode. Linking shares the client with every server that already uses it: a person holds one upstream grant per client, so signing in through one server replaces the grant another server obtained. To give this server its own client on the same upstream registration, use manual mode with client_configuration.template_client_id instead.
+   * An existing visible Client to link. Required only for existing mode. Linking shares the client with every server that already uses it: a person holds one grant at the Authorization Server per client, so signing in through one server replaces the grant another server obtained. To give this server its own client on the same registration at the Authorization Server, use manual mode with client_configuration.template_client_id instead.
    */
   existingClientId?: string | undefined;
   /**
@@ -66,7 +66,7 @@ export type CommitServerIdentityConfigurationForm = {
    */
   mcpServerId: string;
   /**
-   * An existing Remote Identity Provider visible to the target project.
+   * An existing Authorization Server visible to the target project.
    */
   providerId?: string | undefined;
   /**
@@ -74,7 +74,7 @@ export type CommitServerIdentityConfigurationForm = {
    */
   registrationMethod?: RegistrationMethod | undefined;
   /**
-   * Replace the selected provider's client already bound to the user session issuer, rather than reuse it or be refused. Everyone signed in through the old client must sign in again, on this server and every other server that uses it. The other servers move to the new client. Refused when a gateway or a server that is not directly Remote MCP-backed shares the issuer, or when a server using the client is in another project.
+   * Replace the selected provider's client already bound to the MCP sign-in, rather than reuse it or be refused. Everyone signed in through the old client must sign in again, on this server and every other server that uses it. The other servers move to the new client. Refused when a gateway or a server that is not directly Remote MCP-backed shares the issuer, or when a server using the client is in another project.
    */
   replaceClient?: boolean | undefined;
   /**
@@ -82,7 +82,7 @@ export type CommitServerIdentityConfigurationForm = {
    */
   replaceClientServerIds?: Array<string> | undefined;
   /**
-   * Refuse a save if the user session issuer also serves another MCP server. Set this to require a dedicated user session issuer for the target server. Explicitly assign a dedicated issuer before retrying.
+   * Refuse a save if the MCP sign-in also serves another MCP server. Set this to require a dedicated MCP sign-in for the target server. Explicitly assign a dedicated issuer before retrying.
    */
   targetServerOnly?: boolean | undefined;
 };

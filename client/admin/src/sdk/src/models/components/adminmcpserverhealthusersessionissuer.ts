@@ -107,7 +107,7 @@ export type DynamicClientRegistrationAdmissionMode = ClosedEnum<
 >;
 
 /**
- * The user session issuer that authenticates the server's users.
+ * The MCP sign-in that authenticates the server's users.
  */
 export type AdminMcpServerHealthUserSessionIssuer = {
   /**
@@ -141,7 +141,7 @@ export type AdminMcpServerHealthUserSessionIssuer = {
    */
   dynamicClientRegistrationAdmissionModeUnrecognized: boolean;
   /**
-   * The user session issuer ID.
+   * The MCP sign-in ID.
    */
   id: string;
   /**
@@ -153,15 +153,15 @@ export type AdminMcpServerHealthUserSessionIssuer = {
    */
   otherServersUsingIssuer: Array<AdminMcpServerHealthServerRef>;
   /**
-   * Remote session clients attached to the issuer.
+   * Clients attached to the issuer.
    */
   remoteSessionClients: Array<AdminMcpServerHealthRemoteSessionClient>;
   /**
-   * How long a user session lasts, in whole hours.
+   * How long an MCP session lasts, in whole hours.
    */
   sessionDurationHours: number;
   /**
-   * User sessions the issuer has minted. A refresh replaces a session row, so last_issued_at includes refreshes. For an organization- or global-attached issuer the counts span every project using the issuer.
+   * MCP sessions the issuer has minted. A refresh replaces a session row, so last_issued_at includes refreshes. For an organization- or global-attached issuer the counts span every project using the issuer.
    */
   sessions: AdminMcpServerHealthUserSessions;
   /**

@@ -59,7 +59,7 @@ export type EMAProvider = {
    */
   lastAcceptedAt?: Date | undefined;
   /**
-   * The external provider's remote session issuer. Omitted for speakeasy, and in the organization-wide default order, where an external entry stands for each endpoint's own trusted issuer.
+   * The external identity provider. Omitted for speakeasy, and in the organization-wide default order, where an external entry stands for each endpoint's own trusted issuer.
    */
   remoteSessionIssuerId?: string | undefined;
   /**

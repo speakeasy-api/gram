@@ -1,5 +1,5 @@
 // identityimpact.go previews which MCP servers and gateways a client binding
-// change on a user session issuer would affect, so the dashboard can name them
+// change on an inbound session issuer would affect, so the dashboard can name them
 // before the change is made. It mirrors ResyncMCPServerRemoteSessionIssuers: a
 // server's upstream is the single live provider among the clients its project
 // can see.
@@ -40,7 +40,7 @@ const (
 	identityImpactKindGateway = "gateway"
 )
 
-// impactClient is a client bound to the user session issuer. A nil project is
+// impactClient is a client bound to the inbound session issuer. A nil project is
 // an organization-level client, visible to every project.
 type impactClient struct {
 	id              uuid.UUID
@@ -186,9 +186,9 @@ func (s *Service) GetServerIdentityImpact(ctx context.Context, payload *gen.GetS
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "user session issuer not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "MCP sign-in not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get user session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get MCP sign-in").LogError(ctx, logger)
 	}
 
 	boundRows, err := q.ListOrganizationClientsForUserSessionIssuer(ctx, repo.ListOrganizationClientsForUserSessionIssuerParams{
@@ -196,7 +196,7 @@ func (s *Service) GetServerIdentityImpact(ctx context.Context, payload *gen.GetS
 		OrganizationID:      orgID,
 	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "list clients bound to user session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "list clients bound to MCP sign-in").LogError(ctx, logger)
 	}
 	change := identityChange{bound: make([]impactClient, 0, len(boundRows)), removed: map[uuid.UUID]bool{}, added: nil, scopedToServer: false, moved: nil, detachClients: nil, releaseClients: nil}
 	for _, row := range boundRows {
@@ -224,14 +224,14 @@ func (s *Service) GetServerIdentityImpact(ctx context.Context, payload *gen.GetS
 		OrganizationID:      orgID,
 	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "list MCP servers sharing the user session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "list MCP servers sharing the MCP sign-in").LogError(ctx, logger)
 	}
 	gateways, err := q.ListOrganizationGatewaysForUserSessionIssuer(ctx, repo.ListOrganizationGatewaysForUserSessionIssuerParams{
 		UserSessionIssuerID: uuid.NullUUID{UUID: userIssuerID, Valid: true},
 		OrganizationID:      orgID,
 	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "list gateways sharing the user session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "list gateways sharing the MCP sign-in").LogError(ctx, logger)
 	}
 
 	// Touching an organization-level client counts every unreadable server on
@@ -366,7 +366,7 @@ func (s *Service) authorizeServerIdentityImpact(ctx context.Context, logger *slo
 		return err
 	}
 	if !target.UserSessionIssuerID.Valid || target.UserSessionIssuerID.UUID != userIssuerID {
-		return oops.E(oops.CodeBadRequest, nil, "MCP server does not use this user session issuer").LogError(ctx, logger)
+		return oops.E(oops.CodeBadRequest, nil, "MCP server does not use this MCP sign-in").LogError(ctx, logger)
 	}
 	return nil
 }
@@ -435,10 +435,10 @@ func (s *Service) planIdentityChange(ctx context.Context, q *repo.Queries, proje
 			OrganizationID: orgID,
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
-			return identityRefusal(ErrIdentityNotFound, err, "remote session client not found")
+			return identityRefusal(ErrIdentityNotFound, err, "Client not found")
 		}
 		if err != nil {
-			return fmt.Errorf("get remote session client: %w", err)
+			return fmt.Errorf("get outbound session client: %w", err)
 		}
 		if providerID.Valid && existing.RemoteSessionClient.RemoteSessionIssuerID != providerID.UUID {
 			return identityRefusal(ErrIdentityInvalid, nil, "existing client does not belong to the selected provider")

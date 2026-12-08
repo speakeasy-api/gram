@@ -51,7 +51,7 @@ export type OrganizationClientDeletePreflight = {
    */
   sessionCount: number;
   /**
-   * Organization-owned user-session issuers that use this client for identity-provider login and block deletion.
+   * Organization-owned MCP sign-ins that use this client for identity-provider login and block deletion.
    */
   trustedUserSessionIssuers: Array<TrustedClientUserSessionIssuerReference>;
 };

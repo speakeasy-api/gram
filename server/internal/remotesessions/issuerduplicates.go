@@ -12,7 +12,7 @@ import (
 
 // Duplicate-issuer preflight (AIS-336). Each of the three create/edit surfaces
 // asks, before it writes, whether some issuer it can already see describes the
-// upstream authorization server the operator just typed.
+// outbound authorization server the operator just typed.
 //
 // It is advisory in the strongest sense: nothing here blocks a write, nothing
 // locks, and a create that races another create is expected to produce two

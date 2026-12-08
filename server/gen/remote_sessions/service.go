@@ -34,18 +34,18 @@ type Service interface {
 	CompleteBindingRefresh(context.Context, *CompleteBindingRefreshPayload) (res *BindingRefreshResult, err error)
 	// Manage exact remote session attachments for an agent. Reads require agent
 	// authorization or write permission. Changes require an ordinary human session
-	// and agent write permission. Attachment requires ownership of the upstream
-	// session; editors can remove any assignment. Never returns credentials.
+	// and agent write permission. Attachment requires ownership of the connection;
+	// editors can remove any assignment. Never returns credentials.
 	ListBindings(context.Context, *ListBindingsPayload) (res *ListBindingsResult, err error)
 	// Manage exact remote session attachments for an agent. Reads require agent
 	// authorization or write permission. Changes require an ordinary human session
-	// and agent write permission. Attachment requires ownership of the upstream
-	// session; editors can remove any assignment. Never returns credentials.
+	// and agent write permission. Attachment requires ownership of the connection;
+	// editors can remove any assignment. Never returns credentials.
 	AttachBinding(context.Context, *AttachBindingPayload) (res *PrincipalRemoteSessionBinding, err error)
 	// Manage exact remote session attachments for an agent. Reads require agent
 	// authorization or write permission. Changes require an ordinary human session
-	// and agent write permission. Attachment requires ownership of the upstream
-	// session; editors can remove any assignment. Never returns credentials.
+	// and agent write permission. Attachment requires ownership of the connection;
+	// editors can remove any assignment. Never returns credentials.
 	DetachBinding(context.Context, *DetachBindingPayload) (err error)
 	// Initialize a directly Remote MCP-backed server and discover all tools using
 	// the signed-in user's saved authorization. Never executes tools. A provider
@@ -53,51 +53,49 @@ type Service interface {
 	// dashboard session and mcp:connect on the exact server; API keys are refused.
 	TestServerConnection(context.Context, *TestServerConnectionPayload) (res *ServerConnectionTestResult, err error)
 	// Atomically configure identity for a Remote MCP-backed MCP server. The
-	// complete plan selects or creates a project Remote Identity Provider and
-	// offers an existing client, creates a manual client, or automatically prefers
-	// CIMD over DCR. Requires mcp:write on the target and any servers explicitly
-	// named for replacement. Creating a provider or client also requires
-	// project:write. The commit changes server offers, not issuer-client bindings.
-	// Unsupported automatic registration returns manual_setup_required without
-	// changing local state.
+	// complete plan selects or creates a project Authorization Server and offers
+	// an existing client, creates a manual client, or automatically prefers CIMD
+	// over DCR. Requires mcp:write on the target and any servers explicitly named
+	// for replacement. Creating a provider or client also requires project:write.
+	// The commit changes server offers, not issuer-client bindings. Unsupported
+	// automatic registration returns manual_setup_required without changing local
+	// state.
 	CommitServerIdentityConfiguration(context.Context, *CommitServerIdentityConfigurationPayload) (res *CommitServerIdentityConfigurationResult, err error)
-	// Preview which other MCP servers and gateways a client binding change on a
-	// user session issuer would affect, across every project in the organization
-	// for an organization-level issuer. Each server's upstream authorization
-	// server is derived from the clients it can see (its own project's and
-	// organization-level ones), so a server is listed when that derivation changes
-	// (repoint or clear) or when a client it uses is replaced (resignin). A
-	// gateway is listed when a client it can see is unbound (client_removed). The
-	// target server is excluded. A change the commit would refuse, such as one
-	// that touches an organization-level client on an organization-level issuer,
-	// is refused here too. Requires mcp:write on mcp_server_id when given,
-	// otherwise project:write. Servers the caller cannot read are counted in
+	// Preview which other MCP servers and gateways a client binding change on an
+	// MCP sign-in would affect, across every project in the organization for an
+	// organization-level issuer. Each server's Authorization Server is derived
+	// from the clients it can see (its own project's and organization-level ones),
+	// so a server is listed when that derivation changes (repoint or clear) or
+	// when a client it uses is replaced (resignin). A gateway is listed when a
+	// client it can see is unbound (client_removed). The target server is
+	// excluded. A change the commit would refuse, such as one that touches an
+	// organization-level client on an organization-level issuer, is refused here
+	// too. Requires mcp:write on mcp_server_id when given, otherwise
+	// project:write. Servers the caller cannot read are counted in
 	// hidden_server_count and never named.
 	GetServerIdentityImpact(context.Context, *GetServerIdentityImpactPayload) (res *ServerIdentityImpactResult, err error)
-	// List the upstream OAuth clients an MCP server is associated with. An
-	// association is a per-server configuration fact: one client can serve several
-	// servers, and server_count reports how many live servers share each client,
-	// since editing or rotating a shared client changes every one of them. Hosted
-	// servers use this placement to select the upstream registration; a downstream
-	// sign-in issuer does not select a registration for a hosted server. Requires
-	// mcp:read on the server.
+	// List the Clients an MCP server is associated with. An association is a
+	// per-server configuration fact: one client can serve several servers, and
+	// server_count reports how many live servers share each client, since editing
+	// or rotating a shared client changes every one of them. Hosted servers use
+	// this placement to select their registration at the Authorization Server;
+	// their MCP sign-in does not select a registration for a hosted server.
+	// Requires mcp:read on the server.
 	ListServerClientAssociations(context.Context, *ListServerClientAssociationsPayload) (res *ListServerClientAssociationsResult, err error)
-	// Associate one MCP server with a reachable upstream OAuth client. The
-	// association identifies the server's exact registration without requiring or
-	// creating a user session issuer binding. A server may have only one
-	// registration, and a per-user client cannot be shared by proxied servers at
-	// different upstream addresses. Attaching to a hosted server records that
-	// upstream authentication is required. When upstream auth enforcement is on,
-	// attaching can restore the derived auth client link removed by a previous
-	// detach. Requires mcp:write on the server.
+	// Associate one MCP server with a reachable Client. The association identifies
+	// the server's exact registration without requiring or creating an MCP sign-in
+	// binding. A server may have only one registration, and a per-user client
+	// cannot be shared by proxied servers at different service addresses.
+	// Attaching to a hosted server records that authentication is required. When
+	// auth client enforcement is on, attaching can restore the derived auth client
+	// link removed by a previous detach. Requires mcp:write on the server.
 	AttachServerClientAssociation(context.Context, *AttachServerClientAssociationPayload) (res *AttachServerClientAssociationResult, err error)
-	// Remove one MCP server's association with an upstream OAuth client. The
-	// client, its issuer bindings, and its associations with other servers are
-	// untouched. Derived auth client links are synchronized; administrator-owned
-	// typed links are untouched. A hosted server that requires upstream
-	// authentication remains configured to require it and needs a replacement
-	// registration before it can use upstream OAuth. Requires mcp:write on the
-	// server.
+	// Remove one MCP server's association with a Client. The client, its issuer
+	// bindings, and its associations with other servers are untouched. Derived
+	// auth client links are synchronized; administrator-owned typed links are
+	// untouched. A hosted server that requires authentication remains configured
+	// to require it and needs a replacement registration before it can sign in at
+	// the Authorization Server. Requires mcp:write on the server.
 	DetachServerClientAssociation(context.Context, *DetachServerClientAssociationPayload) (err error)
 	// List remote_sessions in the caller's project. Supplying both principal_id
 	// and user_session_issuer_id instead lists only the ordinary human caller's
@@ -157,7 +155,7 @@ type AttachServerClientAssociationPayload struct {
 	ProjectSlugInput *string
 	// The MCP server.
 	McpServerID string
-	// The remote session client.
+	// The Client.
 	RemoteSessionClientID string
 }
 
@@ -167,7 +165,7 @@ type AttachServerClientAssociationResult struct {
 	// The server's association with the client.
 	Association *ServerClientAssociation
 	// Deprecated: always empty. This field is retained for compatibility; attach
-	// no longer binds the client to user session issuers.
+	// no longer binds the client to MCP sign-ins.
 	BoundUserSessionIssuerIds []string
 }
 
@@ -205,22 +203,22 @@ type CommitServerIdentityConfigurationPayload struct {
 	ProjectSlugInput *string
 	// The target MCP server. It must be backed directly by a Remote MCP source.
 	McpServerID string
-	// An existing Remote Identity Provider visible to the target project.
+	// An existing Authorization Server visible to the target project.
 	ProviderID *string
-	// Refuse a save if the user session issuer also serves another MCP server. Set
-	// this to require a dedicated user session issuer for the target server.
-	// Explicitly assign a dedicated issuer before retrying.
+	// Refuse a save if the MCP sign-in also serves another MCP server. Set this to
+	// require a dedicated MCP sign-in for the target server. Explicitly assign a
+	// dedicated issuer before retrying.
 	TargetServerOnly *bool
-	// A new project-scoped Remote Identity Provider to create.
+	// A new project-scoped Authorization Server to create.
 	CreateProvider *CreateRemoteSessionIssuerForm
 	// How to provide the OAuth client.
 	ClientMode string
-	// An existing visible remote-session client to link. Required only for
-	// existing mode. Linking shares the client with every server that already uses
-	// it: a person holds one upstream grant per client, so signing in through one
+	// An existing visible Client to link. Required only for existing mode. Linking
+	// shares the client with every server that already uses it: a person holds one
+	// grant at the Authorization Server per client, so signing in through one
 	// server replaces the grant another server obtained. To give this server its
-	// own client on the same upstream registration, use manual mode with
-	// client_configuration.template_client_id instead.
+	// own client on the same registration at the Authorization Server, use manual
+	// mode with client_configuration.template_client_id instead.
 	ExistingClientID *string
 	// Client settings for auto or manual mode. Forbidden for existing mode.
 	ClientConfiguration *ServerIdentityClientConfiguration
@@ -228,11 +226,11 @@ type CommitServerIdentityConfigurationPayload struct {
 	// when the provider supports one and falls back to dynamic client
 	// registration; dcr always uses dynamic client registration.
 	RegistrationMethod *string
-	// Replace the selected provider's client already bound to the user session
-	// issuer, rather than reuse it or be refused. Everyone signed in through the
-	// old client must sign in again, on this server and every other server that
-	// uses it. The other servers move to the new client. Refused when a gateway or
-	// a server that is not directly Remote MCP-backed shares the issuer, or when a
+	// Replace the selected provider's client already bound to the MCP sign-in,
+	// rather than reuse it or be refused. Everyone signed in through the old
+	// client must sign in again, on this server and every other server that uses
+	// it. The other servers move to the new client. Refused when a gateway or a
+	// server that is not directly Remote MCP-backed shares the issuer, or when a
 	// server using the client is in another project.
 	ReplaceClient *bool
 	// With replace_client, exactly the other MCP servers that use the client being
@@ -260,7 +258,7 @@ type CommitServerIdentityConfigurationResult struct {
 	ProviderTier *string
 	// The client ownership tier.
 	ClientTier *string
-	// Organization-relative dashboard path to the Remote Identity Provider detail
+	// Organization-relative dashboard path to the Authorization Server detail
 	// surface.
 	ProviderPath *string
 	// Organization-relative dashboard path to the client detail surface.
@@ -311,16 +309,17 @@ type CreateRemoteSessionIssuerForm struct {
 	// URL of OAuth client setup documentation shown when creating clients.
 	// Manually set, not RFC 8414; rejected unless an absolute http(s) URL.
 	ClientSetupDocumentationURL *string
-	// Upstream authorization endpoint.
+	// The Authorization Server's authorization endpoint.
 	AuthorizationEndpoint *string
-	// Upstream token endpoint.
+	// The Authorization Server's token endpoint.
 	TokenEndpoint *string
-	// Upstream RFC 7009 revocation endpoint; absent for issuers that advertise
-	// none.
+	// The Authorization Server's RFC 7009 revocation endpoint; absent for issuers
+	// that advertise none.
 	RevocationEndpoint *string
-	// Upstream RFC 7591 registration endpoint; absent for issuers without DCR.
+	// The Authorization Server's RFC 7591 registration endpoint; absent for
+	// issuers without DCR.
 	RegistrationEndpoint *string
-	// Upstream JWKS URI.
+	// The Authorization Server's JWKS URI.
 	JwksURI *string
 	// RFC 8414 service_documentation; developer documentation for the issuer.
 	// Discovered from the issuer metadata document; rejected unless an absolute
@@ -384,9 +383,9 @@ type CreateRemoteSessionIssuerForm struct {
 	// Whether the issuer includes the RFC 9207 iss parameter in authorization
 	// responses. Omitting the field stores null ("not captured").
 	AuthorizationResponseIssParameterSupported *bool
-	// Operator-pinned scope request. When set, it is sent verbatim on the upstream
-	// authorize redirect in place of the resolved scope set. Omit or send an empty
-	// array to leave it unset.
+	// Operator-pinned scope request. When set, it is sent verbatim on the
+	// authorize redirect to the Authorization Server in place of the resolved
+	// scope set. Omit or send an empty array to leave it unset.
 	ScopeOverride []string
 	// When true, a login that would otherwise request the authorization server's
 	// whole scopes_supported omits the scope parameter so the server applies its
@@ -417,7 +416,7 @@ type DetachServerClientAssociationPayload struct {
 	ProjectSlugInput *string
 	// The MCP server.
 	McpServerID string
-	// The remote session client.
+	// The Client.
 	RemoteSessionClientID string
 }
 
@@ -427,14 +426,13 @@ type GetServerIdentityImpactPayload struct {
 	SessionToken     *string
 	ApikeyToken      *string
 	ProjectSlugInput *string
-	// The user session issuer whose client bindings change.
+	// The MCP sign-in whose client bindings change.
 	UserSessionIssuerID string
 	// The MCP server the change is made from. Excluded from the result.
 	McpServerID *string
 	// The kind of binding change.
 	Change string
-	// The Remote Identity Provider of the client being bound. Omit for a new
-	// provider.
+	// The Authorization Server of the client being bound. Omit for a new provider.
 	ProviderID *string
 	// An existing client being bound. Omit for a new client.
 	ClientID *string
@@ -501,13 +499,13 @@ type ListServerClientAssociationsPayload struct {
 // ListServerClientAssociationsResult is the result type of the remoteSessions
 // service listServerClientAssociations method.
 type ListServerClientAssociationsResult struct {
-	// The server's associated upstream OAuth clients, oldest first.
+	// The server's associated Clients, oldest first.
 	Associations []*ServerClientAssociation
-	// The remote_session_client_id of each client bound to the server's user
-	// session issuer that its callers need to sign in through. These are its
-	// associated clients, or when it has none, the bound clients no other server
-	// claims and it has not explicitly detached. Empty when the server requires no
-	// upstream sign-in.
+	// The remote_session_client_id of each client bound to the server's MCP
+	// sign-in that its callers need to sign in through. These are its associated
+	// clients, or when it has none, the bound clients no other server claims and
+	// it has not explicitly detached. Empty when the server requires no sign-in at
+	// an Authorization Server.
 	RequiredClientIds []string
 }
 
@@ -519,9 +517,9 @@ type PrincipalRemoteSessionBinding struct {
 	UserSessionIssuerID   string
 	RemoteSessionClientID string
 	RemoteSessionID       string
-	// The canonical upstream session view, present only while the exact attached
-	// grant is available. Absent for unavailable bindings, which remain detachable
-	// by id. Never includes credentials.
+	// The canonical connection view, present only while the exact attached grant
+	// is available. Absent for unavailable bindings, which remain detachable by
+	// id. Never includes credentials.
 	RemoteSession *types.RemoteSession
 }
 
@@ -535,21 +533,20 @@ type RevokeRemoteSessionPayload struct {
 	ProjectSlugInput *string
 }
 
-// One upstream OAuth client an MCP server is associated with. Client secrets
-// are never returned.
+// One Client an MCP server is associated with. Client secrets are never
+// returned.
 type ServerClientAssociation struct {
-	// The associated remote session client.
+	// The associated Client.
 	RemoteSessionClientID string
 	// The provider-issued client_id.
 	ClientID string
-	// The client's remote session issuer: the upstream authorization server it
-	// signs in with.
+	// The client's Authorization Server: the one it signs in with.
 	RemoteSessionIssuerID string
-	// Display name of the remote session issuer, if set.
+	// Display name of the Authorization Server, if set.
 	IssuerName *string
-	// Slug of the remote session issuer.
+	// Slug of the Authorization Server.
 	IssuerSlug string
-	// The remote session issuer's issuer identifier.
+	// The Authorization Server's issuer identifier.
 	IssuerURL string
 	// Who owns the client.
 	Scope string
@@ -573,10 +570,10 @@ type ServerConnectionTestResult struct {
 	ToolCount *int
 }
 
-// Configuration for a newly-created project remote-session client. Manual mode
-// requires client_id. Auto mode forbids client_id, client_secret and
-// template_client_id and uses scope, audience, and token_endpoint_auth_method
-// as registration preferences.
+// Configuration for a newly-created project Client. Manual mode requires
+// client_id. Auto mode forbids client_id, client_secret and template_client_id
+// and uses scope, audience, and token_endpoint_auth_method as registration
+// preferences.
 type ServerIdentityClientConfiguration struct {
 	// The out-of-band OAuth client identifier. Manual mode only.
 	ClientID *string
@@ -584,11 +581,11 @@ type ServerIdentityClientConfiguration struct {
 	// persistence.
 	ClientSecret *string
 	// An existing remote_session_client of the same issuer, visible to the
-	// project, whose upstream registration the new client reuses. The new client
-	// is an independent record with its own id: it copies the template's stored
-	// client_secret, unless client_secret is supplied, and the callback the
-	// template's registration lists. client_id must equal the template's.
-	// Sessions, grants, user_session_issuer attachments and MCP server
+	// project, whose registration at the Authorization Server the new client
+	// reuses. The new client is an independent record with its own id: it copies
+	// the template's stored client_secret, unless client_secret is supplied, and
+	// the callback the template's registration lists. client_id must equal the
+	// template's. Sessions, grants, user_session_issuer attachments and MCP server
 	// associations are not copied, and the template is unchanged. Refused for a
 	// client metadata document client, a private_key_jwt client, a
 	// credential_owner self client, a client managed by an identity provider
@@ -600,7 +597,7 @@ type ServerIdentityClientConfiguration struct {
 	TokenEndpointAuthMethod *string
 	// Each value must be an RFC 6749 scope token.
 	Scope []string
-	// Optional upstream OAuth audience.
+	// Optional OAuth audience.
 	Audience *string
 }
 
@@ -636,11 +633,11 @@ type ServerIdentityImpactServer struct {
 	ProjectID string
 	// The name of the owning project.
 	ProjectName string
-	// repoint: its upstream authorization server changes to another single
-	// provider. clear: it is left with no single provider and loses its upstream.
-	// resignin: its upstream is unchanged but its client is replaced, so everyone
-	// signs in again. client_removed: a gateway loses a provider client its
-	// members sign in through.
+	// repoint: its Authorization Server changes to another single provider. clear:
+	// it is left with no single provider and loses its Authorization Server.
+	// resignin: its Authorization Server is unchanged but its client is replaced,
+	// so everyone signs in again. client_removed: a gateway loses a provider
+	// client its members sign in through.
 	Impact string
 }
 
@@ -652,7 +649,7 @@ type ServerIdentityRegistrationFailure struct {
 	Retryable bool
 	// Optional sanitized and truncated provider-controlled message.
 	ProviderMessage *string
-	// Optional upstream HTTP status.
+	// Optional HTTP status from the Authorization Server.
 	HTTPStatus *int
 }
 

@@ -1,17 +1,17 @@
-// Per-server upstream OAuth client selection for issuer-gated serving.
+// Per-server outbound OAuth client selection for issuer-gated serving.
 //
-// A user session credential records, when it is issued, which upstream OAuth
+// A user session credential records, when it is issued, which outbound OAuth
 // client it uses for each MCP server it can reach, or that a server needs
-// none. Proxied (remote and tunneled) servers resolve the caller's upstream
+// none. Proxied (remote and tunneled) servers resolve the caller's outbound
 // credential through that choice alone: the token comes from the chosen client and routes by that
-// client's own remote session issuer, never by the issuer derived for the
-// server's user session issuer. A missing or unusable choice fails closed
+// client's own outbound session issuer, never by the issuer derived for the
+// server's inbound session issuer. A missing or unusable choice fails closed
 // with a reconnect challenge; it is never inferred on a request and never
 // replaced by another client.
 //
 // Credentials without a session row (principal credentials, agent keys,
 // assistant tokens) keep the compatibility path until the organization
-// enforces upstream auth. Then every credential reaching a
+// enforces outbound auth. Then every credential reaching a
 // proxied server is decided by the typed auth client resolver: a principal
 // credential through the execution-selection profile version it binds, an
 // agent key through its choice or the server's own auth clients, and any
@@ -51,7 +51,7 @@ import (
 )
 
 // issuerGateReasonUpstreamSelectionUnavailable: the bearer token was accepted
-// but the credential has no usable upstream client choice for the server:
+// but the credential has no usable outbound client choice for the server:
 // it was issued before the server was configured, or its chosen client was
 // detached or deleted since. Reconnecting issues a credential that records a
 // fresh choice.
@@ -67,13 +67,13 @@ const (
 var (
 	// errUpstreamSelectionMissing is a credential with no choice for the
 	// server.
-	errUpstreamSelectionMissing = errors.New("credential has no upstream client choice for this server")
+	errUpstreamSelectionMissing = errors.New("credential has no outbound client choice for this server")
 
 	// errUpstreamSelectionUnusable is a choice whose client is no longer
 	// associated with the server, no longer bound to the credential's issuer
 	// or no longer exists, or a no-auth choice for a server that has since
 	// been given a client.
-	errUpstreamSelectionUnusable = errors.New("credential's upstream client choice for this server is no longer usable")
+	errUpstreamSelectionUnusable = errors.New("credential's outbound client choice for this server is no longer usable")
 
 	// errUpstreamSelectionStaleNoAuth is the unusable no-auth choice.
 	errUpstreamSelectionStaleNoAuth = fmt.Errorf("%w: no-auth choice for a server that now has a client", errUpstreamSelectionUnusable)
@@ -85,7 +85,7 @@ var (
 
 // upstreamChoice is one credential's usable choice for one server.
 type upstreamChoice struct {
-	// clientID is the chosen remote session client; invalid for no-auth.
+	// clientID is the chosen outbound session client; invalid for no-auth.
 	clientID uuid.NullUUID
 
 	// remoteSessionIssuerID is the chosen client's own issuer, which the
@@ -93,7 +93,7 @@ type upstreamChoice struct {
 	remoteSessionIssuerID uuid.NullUUID
 }
 
-// noAuth reports a choice that the server needs no upstream authentication.
+// noAuth reports a choice that the server needs no outbound authentication.
 func (c upstreamChoice) noAuth() bool {
 	return !c.clientID.Valid
 }
@@ -140,7 +140,7 @@ func connectionSubject(ctx context.Context, subject urn.SessionSubject) urn.Sess
 // profileSelectorFor returns the selector for a principal credential that
 // binds an execution-selection profile version in the endpoint's organization
 // and project, or nil for any other credential. Its choices are read only by
-// the typed auth client resolver: the upstream client choice is keyed by
+// the typed auth client resolver: the outbound client choice is keyed by
 // sign-in, which a turn credential has none of.
 func (s *Service) profileSelectorFor(ctx context.Context, endpoint *ResolvedMcpEndpoint) *upstreamSelector {
 	authenticated, ok := principalcredential.FromContext(ctx)
@@ -237,7 +237,7 @@ func (u *upstreamSelector) forServer(ctx context.Context, serverID uuid.UUID) (u
 	case errors.Is(err, pgx.ErrNoRows):
 		return none, errUpstreamSelectionMissing
 	case err != nil:
-		return none, fmt.Errorf("load upstream client choice: %w", err)
+		return none, fmt.Errorf("load outbound client choice: %w", err)
 	case !row.Usable:
 		return none, errUpstreamSelectionUnusable
 	case row.NoAuth:
@@ -284,7 +284,7 @@ func (s *Service) directUpstreamChoice(ctx context.Context, w http.ResponseWrite
 	}
 	selector, err := s.upstreamSelectorFor(ctx, endpoint)
 	if err != nil {
-		return none, false, oops.E(oops.CodeUnexpected, err, "load upstream client choice").LogError(ctx, s.logger)
+		return none, false, oops.E(oops.CodeUnexpected, err, "load Client choice").LogError(ctx, s.logger)
 	}
 	if selector == nil {
 		return s.directPrincipalChoice(ctx, w, authentication)
@@ -469,7 +469,7 @@ func (s *Service) directAgentKeyError(ctx context.Context, authentication *issue
 	}
 }
 
-// resolveAccessTokens resolves the authenticated caller's upstream
+// resolveAccessTokens resolves the authenticated caller's outbound
 // credentials: the exact hosted assignment, or the proxied selection
 // (including an explicit no-auth choice).
 func (s *Service) resolveAccessTokens(ctx context.Context, authentication *issuerGateAuthentication, skipUnusable bool) (map[uuid.UUID]remotesessions.UpstreamToken, error) {
@@ -478,7 +478,7 @@ func (s *Service) resolveAccessTokens(ctx context.Context, authentication *issue
 		return nil, err
 	}
 	// An attached agent's checked connection binds every path below, typed
-	// or handed back to the upstream client choice.
+	// or handed back to the outbound client choice.
 	tokens, err = pinAttachedSession(tokens, authentication.attachedSession, skipUnusable)
 	if err != nil {
 		return nil, fmt.Errorf("resolve attached connection: %w", err)
@@ -558,7 +558,7 @@ type memberChoices struct {
 	resolve        func(ctx context.Context, member metaMember) (map[uuid.UUID]remotesessions.UpstreamToken, error)
 
 	// profile reports that selector reads an execution-selection profile,
-	// which has no upstream client choice to fall back to.
+	// which has no outbound client choice to fall back to.
 	profile bool
 
 	// unchosen reports a caller that holds no credential choice and has
@@ -740,7 +740,7 @@ func (c *memberChoices) apply(ctx context.Context, logger *slog.Logger, members 
 				continue
 			}
 			// An enforced choice that names no auth client is never served
-			// by the upstream client choice; a profile and an agent key have
+			// by the outbound client choice; a profile and an agent key have
 			// none.
 			if res.clientID == uuid.Nil {
 				resolved[id] = withoutLegacyFallback(res)
@@ -756,7 +756,7 @@ func (c *memberChoices) apply(ctx context.Context, logger *slog.Logger, members 
 		}
 	}
 	if err != nil {
-		logger.ErrorContext(ctx, "load gateway member upstream client choices", attr.SlogError(err))
+		logger.ErrorContext(ctx, "load gateway member outbound client choices", attr.SlogError(err))
 	}
 	var headerIDs []uuid.UUID
 	if err == nil {
@@ -900,7 +900,7 @@ func (s *Service) applyMemberAuthClient(ctx context.Context, organizationID stri
 	member.upstreamNoAuth = res.outcome == authClientNoAuth || res.headersOnly() || (res.outcome == authClientLegacy && res.choice.noAuth())
 }
 
-// memberSignInNotSetUp reports a member that needs upstream authentication
+// memberSignInNotSetUp reports a member that needs outbound authentication
 // but offers no client to sign in with yet, which only an administrator can
 // fix. A failed read reports false, keeping the connect link.
 func (s *Service) memberSignInNotSetUp(ctx context.Context, organizationID string, member *metaMember) bool {
@@ -988,7 +988,7 @@ func (s *Service) consentCanReplaceChoice(ctx context.Context, gate *metaGateCon
 }
 
 // decideConsentCanReplaceChoice reports whether a new consent would offer member a usable connection.
-// Where typed auth clients choose upstream authentication, that is one a
+// Where typed auth clients choose outbound authentication, that is one a
 // client offers ready, or a registration within the member's reach, which
 // consent shows a card for whether or not the server is associated with it or
 // the gateway's sign-in is bound to it.
@@ -1006,7 +1006,7 @@ func (s *Service) decideConsentCanReplaceChoice(ctx context.Context, gate *metaG
 		auth := choices[member.serverID]
 		switch {
 		case auth != nil && auth.Status == consentAuthNoAuth:
-			// Consent approves a member needing no upstream sign-in as it is.
+			// Consent approves a member needing no outbound sign-in as it is.
 			return true, nil
 		case auth == nil || auth.Status != consentAuthChoose:
 			return false, nil

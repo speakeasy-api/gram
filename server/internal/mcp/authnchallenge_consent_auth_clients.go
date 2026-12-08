@@ -37,14 +37,14 @@ const (
 	consentClientSetup consentAuthClientState = "setup"
 )
 
-// consentServerAuthStatus is what a server's upstream authentication means
+// consentServerAuthStatus is what a server's outbound authentication means
 // for this person.
 type consentServerAuthStatus string
 
 const (
 	// consentAuthChoose offers one or more clients.
 	consentAuthChoose consentServerAuthStatus = "choose"
-	// consentAuthNoAuth needs no upstream authentication.
+	// consentAuthNoAuth needs no outbound authentication.
 	consentAuthNoAuth consentServerAuthStatus = "no_auth"
 	// consentAuthSetupIncomplete needs authentication but offers no client
 	// anyone can use yet.
@@ -91,7 +91,7 @@ func (o consentAuthClientOption) TypeLabel() string {
 	return "Credential"
 }
 
-// Shared reports a client whose upstream identity everyone who uses it
+// Shared reports a client whose outbound identity everyone who uses it
 // shares, so the upstream records their actions as that identity.
 func (o consentAuthClientOption) Shared() bool {
 	return o.Type == authz.AuthClientTypeServiceAccount || o.Type == authz.AuthClientTypeStaticCredential
@@ -100,7 +100,7 @@ func (o consentAuthClientOption) Shared() bool {
 // Usable reports an option that can be approved now.
 func (o consentAuthClientOption) Usable() bool { return o.State == consentClientReady }
 
-// consentServerAuth is one server's upstream authentication on the consent
+// consentServerAuth is one server's outbound authentication on the consent
 // screen.
 type consentServerAuth struct {
 	ServerID uuid.UUID
@@ -178,18 +178,18 @@ func (s *Service) typedConsentAuth(ctx context.Context, organizationID string) (
 	}
 	typed, err := s.authEnforcement.Enforced(ctx, organizationID)
 	if err != nil {
-		return false, fmt.Errorf("read upstream auth enforcement: %w", err)
+		return false, fmt.Errorf("read outbound auth enforcement: %w", err)
 	}
 	return typed, nil
 }
 
 // consentAuthChoicesEnforced reports whether the organization chooses
-// upstream authentication through typed auth clients. Elsewhere the consent
+// outbound authentication through typed auth clients. Elsewhere the consent
 // screen keeps choosing through its service cards.
 func (s *Service) consentAuthChoicesEnforced(ctx context.Context, organizationID string) (bool, error) {
 	enforced, err := s.authEnforcement.Enforced(ctx, organizationID)
 	if err != nil {
-		return false, fmt.Errorf("read upstream auth enforcement: %w", err)
+		return false, fmt.Errorf("read outbound auth enforcement: %w", err)
 	}
 	return enforced, nil
 }
@@ -244,12 +244,12 @@ func (s *Service) consentAuthChoices(ctx context.Context, organizationID string,
 		switch {
 		case len(offered) > 0:
 		case !known || offer.pending:
-			// Upstream credentials no auth client records yet are incomplete
+			// Outbound credentials no auth client records yet are incomplete
 			// setup, never a server needing none.
 			auth.Status = consentAuthSetupIncomplete
 			continue
 		default:
-			// A server offering no enabled client needs no upstream
+			// A server offering no enabled client needs no outbound
 			// authentication.
 			auth.Status = consentAuthNoAuth
 			continue
@@ -409,7 +409,7 @@ func preselectionRank(clientType string) int {
 	return 4
 }
 
-// directConsentAuthChoice is the upstream credential choice of a direct
+// directConsentAuthChoice is the outbound credential choice of a direct
 // proxied server's consent page, with picked selected when it is usable. It
 // is nil for gateways, hosted servers, first-party pages, and challenges
 // without a subject.
@@ -484,7 +484,7 @@ func (s *Service) consentDirectAuthClientPick(ctx context.Context, endpoint *Res
 		if enforcedCompatibility(resolved).outcome != authClientNoAuth {
 			return nil, errConsentNoUsableConnection
 		}
-		// No upstream authentication: no registration is recorded.
+		// No outbound authentication: no registration is recorded.
 		delete(upstreamPicks, endpoint.McpServerID.UUID)
 		return nil, nil
 	}
@@ -506,7 +506,7 @@ func (s *Service) consentDirectAuthClientPick(ctx context.Context, endpoint *Res
 // reaches.
 const gatewayAuthClientParam = "auth_client."
 
-// gatewayConsentAuthChoices is each proxied member's upstream credential
+// gatewayConsentAuthChoices is each proxied member's outbound credential
 // choice on a gateway's consent page, with the picks the page's query names.
 func (s *Service) gatewayConsentAuthChoices(ctx context.Context, r *http.Request, endpoint *ResolvedMcpEndpoint, subject urn.SessionSubject, members []metaMember, cards []remoteSessionCard) (map[uuid.UUID]*consentServerAuth, error) {
 	servers := make([]consentAuthServer, 0, len(members))

@@ -85,7 +85,7 @@ export const METER_FAMILIES: Record<MeterFamily, MeterFamilyDefinition> = {
   mcp_bandwidth: {
     label: "MCP gateway",
     description:
-      "Application-visible request and response body bytes, excluding headers, framing, and upstream fanout.",
+      "Application-visible request and response body bytes, excluding headers, framing, and fanout to other services.",
     defaultBreakdown: "direction",
     groups: [
       {

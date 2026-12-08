@@ -674,7 +674,7 @@ func TestOrganizationUserSessionIssuerMigratePreservesRemoteBindings(t *testing.
 
 }
 
-// seedMigrationRemoteClient seeds an upstream client bound to each issuer.
+// seedMigrationRemoteClient seeds an outbound client bound to each issuer.
 func seedMigrationRemoteClient(t *testing.T, ctx context.Context, ti *testInstance, slug string, issuerIDs ...uuid.UUID) uuid.UUID {
 	t.Helper()
 	authCtx, ok := contextvalues.GetAuthContext(ctx)

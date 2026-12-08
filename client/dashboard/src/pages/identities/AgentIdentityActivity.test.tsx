@@ -642,7 +642,7 @@ it("shows failed authorization reads as an error rather than no checks", () => {
   expect(screen.getByText("This panel could not be loaded.")).toBeTruthy();
   expect(screen.queryByText(/No authorization checks recorded/)).toBeNull();
 });
-it("names the server a refused upstream credential was used on, and says why", () => {
+it("names the server a refused outbound credential was used on, and says why", () => {
   mocks.challenges.mockImplementation(({ outcome }: { outcome: string }) =>
     outcome === "deny"
       ? {

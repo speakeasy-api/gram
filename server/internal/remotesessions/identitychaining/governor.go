@@ -101,7 +101,7 @@ func (g *Governor) Governs(ctx context.Context, req Request) bool {
 	return outcome.Applicable()
 }
 
-// Serves reports the remote session issuer whose binding identity chaining
+// Serves reports the outbound session issuer whose binding identity chaining
 // would use for req. Unlike Governs it requires exactly one ready binding, so
 // an ambiguous configuration is never presented as configured, and a provider
 // in the vendor's order that can serve now.
@@ -143,7 +143,7 @@ func (g *Governor) ProviderOrder(ctx context.Context, req Request) (remotesessio
 	return order, true, nil
 }
 
-// Configured reports whether any binding exists for the user session issuer
+// Configured reports whether any binding exists for the inbound session issuer
 // in the project, a cheap check before per-upstream decisions. A lookup fault
 // logs and reads as unconfigured.
 func (g *Governor) Configured(ctx context.Context, organizationID string, projectID, userSessionIssuerID uuid.UUID) bool {
@@ -239,7 +239,7 @@ func (g *Governor) hasExternalCredential(ctx context.Context, req Request, sel s
 	case errors.Is(err, pgx.ErrNoRows):
 		return false
 	case err != nil:
-		g.logger.WarnContext(ctx, "read identity chaining user session issuer", attr.SlogError(err))
+		g.logger.WarnContext(ctx, "read identity chaining inbound session issuer", attr.SlogError(err))
 		return false
 	}
 	if g.delegation == nil {

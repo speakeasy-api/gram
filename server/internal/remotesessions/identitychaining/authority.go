@@ -23,7 +23,7 @@ type authority struct {
 	req Request
 }
 
-// AuthorizeDelegation requires the endpoint's organization-level user session
+// AuthorizeDelegation requires the endpoint's organization-level inbound session
 // issuer to trust exactly b's registration, the project to be live in the
 // organization, and the human to be the request's live organization member.
 func (a authority) AuthorizeDelegation(ctx context.Context, b remotesessions.DelegationBinding) error {
@@ -90,7 +90,7 @@ func (g *Governor) authorize(ctx context.Context, logger *slog.Logger, req Reque
 	case errors.Is(err, pgx.ErrNoRows):
 		return newOutcome(StageAuthorization, ReasonConfigurationRequired, ConfidenceVerified, false)
 	case err != nil:
-		logger.ErrorContext(ctx, "read identity chaining user session issuer", attr.SlogError(err))
+		logger.ErrorContext(ctx, "read identity chaining inbound session issuer", attr.SlogError(err))
 		return newOutcome(StageAuthorization, ReasonTransientFailure, ConfidenceVerified, true)
 	}
 	sel.trustedIssuerID = issuer.TrustedRemoteSessionIssuerID.UUID

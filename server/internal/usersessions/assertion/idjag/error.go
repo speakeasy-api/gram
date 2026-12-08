@@ -23,9 +23,9 @@ func reject(reason Reason, err error) error { return &Error{Reason: reason, Err:
 // identity maps to an active Speakeasy member in the same organization.
 var ErrNotProvisioned = errors.New("enterprise identity is not provisioned")
 
-// ErrNoTrustedIssuer is returned when the user session issuer has no active,
+// ErrNoTrustedIssuer is returned when the inbound session issuer has no active,
 // organization-accessible trusted issuer.
-var ErrNoTrustedIssuer = errors.New("user session issuer has no trusted remote issuer")
+var ErrNoTrustedIssuer = errors.New("inbound session issuer has no trusted identity provider")
 
 // ErrTrustedIssuerHasNoJWKS is returned when the linked trusted issuer has no jwks_uri.
 var ErrTrustedIssuerHasNoJWKS = errors.New("linked remote issuer has no jwks_uri")

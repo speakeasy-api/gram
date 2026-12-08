@@ -230,7 +230,7 @@ export function HeadlessCallersSection({
                   {choice.authClientId
                     ? (credentialNames.get(choice.authClientId) ??
                       "A credential this server no longer offers")
-                    : "No upstream sign-in"}
+                    : "No sign-in"}
                 </Text>
               </div>
               {canManage ? (

@@ -956,7 +956,7 @@ paths:
         name: ExplainResourceAccess
   /rpc/access.findShadowMCPInventoryServers:
     get:
-      description: Find the Shadow MCP servers in use whose upstream URL matches one of the given URLs, for example the endpoints of a server about to be added from the catalog. URLs match when they name the same upstream (case, default ports and a trailing slash are ignored). Requires an authenticated session authorized for org:admin on the active organization.
+      description: Find the Shadow MCP servers in use whose remote URL matches one of the given URLs, for example the endpoints of a server about to be added from the catalog. URLs match when they name the same service (case, default ports and a trailing slash are ignored). Requires an authenticated session authorized for org:admin on the active organization.
       operationId: findShadowMCPInventoryServers
       parameters:
         - allowEmptyValue: true
@@ -967,12 +967,12 @@ paths:
             format: uuid
             type: string
         - allowEmptyValue: true
-          description: The upstream URLs to look for.
+          description: The remote URLs to look for.
           in: query
           name: server_urls
           required: true
           schema:
-            description: The upstream URLs to look for.
+            description: The remote URLs to look for.
             items:
               type: string
             maxItems: 50
@@ -5097,7 +5097,7 @@ paths:
         type: mutation
   /rpc/adminAssets.uploadImage:
     post:
-      description: Upload a platform-tier image (e.g. a global remote identity provider logo). Requires platform admin.
+      description: Upload a platform-tier image (e.g. a global Authorization Server logo). Requires platform admin.
       operationId: uploadPlatformImage
       parameters:
         - allowEmptyValue: true
@@ -5546,7 +5546,7 @@ paths:
         name: UpsertChatAnalysisSettings
   /rpc/adminOpenRouterKeys.disableKey:
     post:
-      description: Lock down an organization's platform OpenRouter key, upstream and locally. Requires platform admin.
+      description: Lock down an organization's platform OpenRouter key, at OpenRouter and locally. Requires platform admin.
       operationId: disableAdminOpenRouterKey
       parameters:
         - allowEmptyValue: true
@@ -5634,7 +5634,7 @@ paths:
         name: DisableAdminOpenRouterKey
   /rpc/adminOpenRouterKeys.enableKey:
     post:
-      description: Reinstate a disabled platform OpenRouter key, upstream and locally, keeping its recorded credit ceiling. Requires platform admin.
+      description: Reinstate a disabled platform OpenRouter key, at OpenRouter and locally, keeping its recorded credit ceiling. Requires platform admin.
       operationId: enableAdminOpenRouterKey
       parameters:
         - allowEmptyValue: true
@@ -5905,7 +5905,7 @@ paths:
         name: AdminOpenRouterKeys
   /rpc/adminRemoteSessions.createGlobalClient:
     post:
-      description: Register a global remote_session_client under an existing global remote_session_issuer. Caller supplies client_id and optional client_secret obtained out-of-band from the upstream issuer. Requires platform admin.
+      description: Register a global remote_session_client under an existing global remote_session_issuer. Caller supplies client_id and optional client_secret obtained out-of-band from the Authorization Server. Requires platform admin.
       operationId: createGlobalRemoteSessionClient
       parameters:
         - allowEmptyValue: true
@@ -6255,7 +6255,7 @@ paths:
         name: DeleteGlobalRemoteSessionIssuer
   /rpc/adminRemoteSessions.fetchGlobalIssuerMetadata:
     post:
-      description: Hit an upstream issuer's RFC 8414 .well-known/oauth-authorization-server document and return a draft suitable for createGlobalIssuer. Keyed by issuer URL; no record need exist and nothing is persisted. Requires platform admin.
+      description: Hit an Authorization Server's RFC 8414 .well-known/oauth-authorization-server document and return a draft suitable for createGlobalIssuer. Keyed by issuer URL; no record need exist and nothing is persisted. Requires platform admin.
       operationId: fetchGlobalRemoteSessionIssuerMetadata
       parameters:
         - allowEmptyValue: true
@@ -6526,7 +6526,7 @@ paths:
   /rpc/adminRemoteSessions.getGlobalIssuerDuplicatePreflight:
     get:
       description: |-
-        Report the global remote_session_issuers that already describe an upstream issuer URL, so the catalog create and edit forms can warn before curating a second entry for the same authorization server. Requires platform admin.
+        Report the global remote_session_issuers that already describe an Authorization Server's issuer URL, so the catalog create and edit forms can warn before curating a second entry for the same authorization server. Requires platform admin.
 
         Scoped to the global partition only. Tenant issuers naming the same URL are deliberately not reported here — listGlobalIssuerConvergenceCandidates is the surface for those, and it is keyed on a global issuer that already exists.
 
@@ -6534,11 +6534,11 @@ paths:
       operationId: getGlobalRemoteSessionIssuerDuplicatePreflight
       parameters:
         - allowEmptyValue: true
-          description: The upstream issuer URL being entered (e.g. https://login.linear.app). Empty or unparseable returns no matches.
+          description: The Authorization Server's issuer URL being entered (e.g. https://login.linear.app). Empty or unparseable returns no matches.
           in: query
           name: issuer
           schema:
-            description: The upstream issuer URL being entered (e.g. https://login.linear.app). Empty or unparseable returns no matches.
+            description: The Authorization Server's issuer URL being entered (e.g. https://login.linear.app). Empty or unparseable returns no matches.
             type: string
         - allowEmptyValue: true
           description: Session header
@@ -6833,7 +6833,7 @@ paths:
         name: GlobalRemoteSessionClients
   /rpc/adminRemoteSessions.listGlobalIssuerConvergenceCandidates:
     get:
-      description: List the organization- and project-level remote_session_issuers that describe the same upstream authorization server as a given global issuer, and so could be consolidated onto it. Matching is by canonical issuer URL, collapsing trailing-slash and default-port spellings. Each candidate carries its owning organization, the number of clients that would move, and the metadata differences that would block or accompany the migration. Requires platform admin.
+      description: List the organization- and project-level remote_session_issuers that describe the same Authorization Server as a given global issuer, and so could be consolidated onto it. Matching is by canonical issuer URL, collapsing trailing-slash and default-port spellings. Each candidate carries its owning organization, the number of clients that would move, and the metadata differences that would block or accompany the migration. Requires platform admin.
       operationId: listGlobalRemoteSessionIssuerConvergenceCandidates
       parameters:
         - allowEmptyValue: true
@@ -9284,7 +9284,7 @@ paths:
         name: UpsertAiScanTarget
   /rpc/agents.blockOnConnection:
     post:
-      description: Block one agent in the caller's organization from the caller's own connection through an upstream OAuth client, across every auth client sharing it. Only the connection owner can do this, and it needs no agent management access. Blocks only; it never grants access.
+      description: Block one agent in the caller's organization from the caller's own connection through a Client, across every auth client sharing it. Only the connection owner can do this, and it needs no agent management access. Blocks only; it never grants access.
       operationId: blockAgentOnConnection
       parameters:
         - allowEmptyValue: true
@@ -15334,7 +15334,7 @@ paths:
       x-speakeasy-name-override: list
   /rpc/assistants.listExecutionProfiles:
     get:
-      description: List the upstream credentials an assistant's turns use on each MCP server it reaches, per root trigger and per whether the turn acts for a user. Each server shows its current choice, or why it has none, and the credentials that can be chosen. Requires assistant read access.
+      description: List the credentials an assistant's turns use on each MCP server it reaches, per root trigger and per whether the turn acts for a user. Each server shows its current choice, or why it has none, and the credentials that can be chosen. Requires assistant read access.
       operationId: listAssistantExecutionProfiles
       parameters:
         - allowEmptyValue: true
@@ -15529,7 +15529,7 @@ paths:
         name: SendAssistantMessage
   /rpc/assistants.setExecutionProfileChoice:
     post:
-      description: 'Choose the upstream credential an assistant''s turns use on one MCP server, for one root trigger and execution context: an auth client, no upstream authentication, or back to the choice the next turn makes on its own. Turns already running keep their choice; later turns use the new one. Turns that act for nobody can use shared credentials only. Choosing grants nothing: each request checks the turn may use the credential. Requires assistant write access.'
+      description: 'Choose the credential an assistant''s turns use on one MCP server, for one root trigger and execution context: an auth client, no authentication, or back to the choice the next turn makes on its own. Turns already running keep their choice; later turns use the new one. Turns that act for nobody can use shared credentials only. Choosing grants nothing: each request checks the turn may use the credential. Requires assistant write access.'
       operationId: setAssistantExecutionProfileChoice
       parameters:
         - allowEmptyValue: true
@@ -17043,7 +17043,7 @@ paths:
         disabled: true
   /rpc/authClients.attachToMcpServer:
     post:
-      description: 'Offer an existing auth client on another MCP server instead of creating a copy. The client stays one client: changing or rotating it changes upstream behavior on every server that offers it. Offering a client grants nobody permission to use it or access to the server. Takes effect only where typed auth client resolution is enforced. Requires org:admin.'
+      description: 'Offer an existing auth client on another MCP server instead of creating a copy. The client stays one client: changing or rotating it changes behavior toward the resource behind the MCP server on every server that offers it. Offering a client grants nobody permission to use it or access to the server. Takes effect only where typed auth client resolution is enforced. Requires org:admin.'
       operationId: attachAuthClientToMcpServer
       parameters:
         - allowEmptyValue: true
@@ -17327,7 +17327,7 @@ paths:
         name: DeleteIssuanceProfile
   /rpc/authClients.detachFromMcpServer:
     post:
-      description: Stop an MCP server offering an auth client in its typed auth configuration. The client and its other servers are unchanged. Takes effect only where typed auth client resolution is enforced. It revokes no upstream credentials and does not remove the server's existing upstream OAuth association, which keeps serving elsewhere, including in shadow mode. Requires org:admin.
+      description: Stop an MCP server offering an auth client in its typed auth configuration. The client and its other servers are unchanged. Takes effect only where typed auth client resolution is enforced. It revokes no credentials and does not remove the server's existing Client association, which keeps serving elsewhere, including in shadow mode. Requires org:admin.
       operationId: detachAuthClientFromMcpServer
       parameters:
         - allowEmptyValue: true
@@ -17621,7 +17621,7 @@ paths:
         name: AuthClientAudience
   /rpc/authClients.getMcpServerAuthentication:
     get:
-      description: 'Get how an MCP server authenticates to its upstream: whether authentication is required and which auth clients it offers. Requires org:read.'
+      description: 'Get how an MCP server authenticates to the resource behind it: whether authentication is required and which auth clients it offers. Requires org:read.'
       operationId: getMcpServerAuthentication
       parameters:
         - allowEmptyValue: true
@@ -17957,7 +17957,7 @@ paths:
         name: IssuanceProfiles
   /rpc/authClients.listMcpServerChoices:
     get:
-      description: List the shared upstream credentials an MCP server offers that a credential of the caller's, such as an agent key, can be set up to use. Requires access to connect to the server. Returns each choice's id, name and client_type, and whether the upstream requires authentication; no headers or credentials.
+      description: List the shared credentials an MCP server offers that a credential of the caller's, such as an agent key, can be set up to use. Requires access to connect to the server. Returns each choice's id, name and client_type, and whether the resource behind it requires authentication; no headers or credentials.
       operationId: listMcpServerAuthClientChoices
       parameters:
         - allowEmptyValue: true
@@ -18152,7 +18152,7 @@ paths:
         name: SetAuthClientAudience
   /rpc/authClients.setHeaders:
     post:
-      description: Replace the headers an auth client sends upstream. Rotating a shared client's credential changes upstream behavior on every server that offers it. Token-generating clients produce their own Authorization header, which cannot be configured. Clients created from a server's existing settings follow those settings and are edited there. Takes effect only where typed auth client resolution is enforced. Requires org:admin.
+      description: Replace the headers an auth client sends to the resource behind the MCP server. Rotating a shared client's credential changes behavior toward the resource behind the MCP server on every server that offers it. Token-generating clients produce their own Authorization header, which cannot be configured. Clients created from a server's existing settings follow those settings and are edited there. Takes effect only where typed auth client resolution is enforced. Requires org:admin.
       operationId: setAuthClientHeaders
       parameters:
         - allowEmptyValue: true
@@ -18248,7 +18248,7 @@ paths:
         name: SetAuthClientHeaders
   /rpc/authClients.setIssuanceProfile:
     post:
-      description: 'Create or replace the issuance profile of one headless caller signing in through a sign-in: an OAuth client, or a workload issuer and subject. Each choice names a credential the server offers, or none for a server that needs no upstream authentication. A workload subject represents no person, so its profile names shared credentials only. Choices take effect on sessions issued afterwards; existing sessions keep theirs. Choosing a credential grants nothing: each issuance checks the caller may use it. Takes effect only where typed auth client resolution is enforced. Requires org:admin.'
+      description: 'Create or replace the issuance profile of one headless caller signing in through a sign-in: an OAuth client, or a workload issuer and subject. Each choice names a credential the server offers, or none for a server that needs no authentication. A workload subject represents no person, so its profile names shared credentials only. Choices take effect on sessions issued afterwards; existing sessions keep theirs. Choosing a credential grants nothing: each issuance checks the caller may use it. Takes effect only where typed auth client resolution is enforced. Requires org:admin.'
       operationId: setIssuanceProfile
       parameters:
         - allowEmptyValue: true
@@ -18346,7 +18346,7 @@ paths:
     post:
       deprecated: true
       description: |-
-        Return how an MCP server authenticates to its upstream. The requested requirement is ignored: whether the upstream needs authentication follows from the enabled auth clients the server offers. Not available for hosted toolsets. Requires org:admin.
+        Return how an MCP server authenticates to the resource behind it. The requested requirement is ignored: whether the resource behind it needs authentication follows from the enabled auth clients the server offers. Not available for hosted toolsets. Requires org:admin.
 
         Deprecated: read getMcpServerAuthentication, and attach, detach, enable or disable auth clients instead.
       operationId: setMcpServerUpstreamAuthRequirement
@@ -18444,7 +18444,7 @@ paths:
         name: SetMcpServerUpstreamAuthRequirement
   /rpc/authClients.update:
     post:
-      description: Rename, enable or disable an auth client. The change applies to the typed auth configuration of every MCP server that offers the client and takes effect only where typed auth client resolution is enforced. It revokes no upstream credentials; elsewhere, including in shadow mode, an MCP server's existing upstream configuration keeps serving. Requires org:admin.
+      description: Rename, enable or disable an auth client. The change applies to the typed auth configuration of every MCP server that offers the client and takes effect only where typed auth client resolution is enforced. It revokes no credentials; elsewhere, including in shadow mode, an MCP server's existing authentication configuration keeps serving. Requires org:admin.
       operationId: updateAuthClient
       parameters:
         - allowEmptyValue: true
@@ -30532,19 +30532,19 @@ paths:
             maxLength: 200
             type: string
         - allowEmptyValue: true
-          description: Filter by an upstream account associated with this member server.
+          description: Filter by an account at an Authorization Server associated with this member server.
           in: query
           name: server_id
           schema:
-            description: Filter by an upstream account associated with this member server.
+            description: Filter by an account at an Authorization Server associated with this member server.
             format: uuid
             type: string
         - allowEmptyValue: true
-          description: Filter by upstream provider issuer.
+          description: Filter by Authorization Server.
           in: query
           name: provider_id
           schema:
-            description: Filter by upstream provider issuer.
+            description: Filter by Authorization Server.
             format: uuid
             type: string
         - allowEmptyValue: true
@@ -40161,16 +40161,16 @@ paths:
       x-speakeasy-name-override: getServerDetails
   /rpc/mcpRegistries.getSetupDocs:
     get:
-      description: Get the published setup documentation for an upstream MCP server, located by endpoint URL and/or registry identifier
+      description: Get the published setup documentation for the resource behind an MCP server, located by endpoint URL and/or registry identifier
       operationId: getMCPSetupDocs
       parameters:
         - allowEmptyValue: true
-          description: URL of the upstream MCP server endpoint
+          description: URL of the MCP server endpoint
           example: https://mcp.box.com
           in: query
           name: server_url
           schema:
-            description: URL of the upstream MCP server endpoint
+            description: URL of the MCP server endpoint
             example: https://mcp.box.com
             type: string
         - allowEmptyValue: true
@@ -41076,7 +41076,7 @@ paths:
         name: GetMcpServer
   /rpc/mcpServers.getUsageImpact:
     get:
-      description: 'Preview who a breaking change to an MCP server affects: the server''s active signed-in connections and when each subject last used them. Authorizes the caller as updateMcpServer does. Only sessions issued by the server''s user session issuer are counted, so servers without sign-in report sign_in_required=false and no subjects.'
+      description: 'Preview who a breaking change to an MCP server affects: the server''s active signed-in connections and when each subject last used them. Authorizes the caller as updateMcpServer does. Only sessions issued by the server''s MCP sign-in are counted, so servers without sign-in report sign_in_required=false and no subjects.'
       operationId: getMcpServerUsageImpact
       parameters:
         - allowEmptyValue: true
@@ -41656,7 +41656,7 @@ paths:
         name: ListMcpServerToolMetadata
   /rpc/mcpServers.setSetupGuideCompleted:
     post:
-      description: Mark the upstream provider's manual setup guide for an MCP server as done, or clear that mark. Marking it done again keeps the original completion time. Requires the same access as updateMcpServer.
+      description: Mark the provider's manual setup guide for an MCP server as done, or clear that mark. Marking it done again keeps the original completion time. Requires the same access as updateMcpServer.
       operationId: setMcpServerSetupGuideCompleted
       parameters:
         - allowEmptyValue: true
@@ -43631,7 +43631,7 @@ paths:
         name: UpdateNetworkIngress
   /rpc/oktaResourceConnections.confirm:
     post:
-      description: Record that the administrator created the agent-to-resource connections for these servers in the identity provider console, with the audience each resource app is configured with. Servers that share an upstream share one Okta resource connection. Confirmation is the administrator's word; Speakeasy cannot check it. The connection must be verified or degraded. Requires org:admin.
+      description: Record that the administrator created the agent-to-resource connections for these servers in the identity provider console, with the audience each resource app is configured with. Servers that share a service share one Okta resource connection. Confirmation is the administrator's word; Speakeasy cannot check it. The connection must be verified or degraded. Requires org:admin.
       operationId: confirmOktaResourceConnections
       parameters:
         - allowEmptyValue: true
@@ -43833,7 +43833,7 @@ paths:
         name: OktaResourceConnections
   /rpc/oktaResourceConnections.reset:
     post:
-      description: Delete the Okta resource connection for this server's upstream so it, and every server sharing that upstream, shows as pending again. Requires org:admin.
+      description: Delete the Okta resource connection for the resource behind this server so it, and every server sharing that service, shows as pending again. Requires org:admin.
       operationId: resetOktaResourceConnection
       parameters:
         - allowEmptyValue: true
@@ -45213,7 +45213,7 @@ paths:
         name: VerifyOrgEncryptionKey
   /rpc/organizationAssets.uploadImage:
     post:
-      description: Upload an organization-tier image (e.g. a remote identity provider logo). Requires org:admin.
+      description: Upload an organization-tier image (e.g. an Authorization Server logo). Requires org:admin.
       operationId: uploadOrganizationImage
       parameters:
         - allowEmptyValue: true
@@ -45802,7 +45802,7 @@ paths:
         name: DetachOrganizationRemoteSessionClientKeySet
   /rpc/organizationRemoteSessionClients.duplicate:
     post:
-      description: Create a new standalone remote_session_client with a copy of an existing client's configuration in the caller's organization. The copy keeps the source's issuer, project, credential owner, authentication settings, key set, scopes, audience, and callback, and by default reuses its client_id and stored secret, so no secret is re-entered. A client metadata document (CIMD) client gets a new hosted document and client_id. To give the copy its own upstream registration instead, register one through /oauth/proxy-register and pass the returned credentials; this is refused for credential_owner self clients. A private_key_jwt client that is not a CIMD client cannot be duplicated, because the provider knows only the source's key set URL. The source is unchanged and the copy has no user_session_issuer attachments. Clients managed by an identity provider connection cannot be duplicated. Requires org:admin.
+      description: Create a new standalone remote_session_client with a copy of an existing client's configuration in the caller's organization. The copy keeps the source's issuer, project, credential owner, authentication settings, key set, scopes, audience, and callback, and by default reuses its client_id and stored secret, so no secret is re-entered. A client metadata document (CIMD) client gets a new hosted document and client_id. To give the copy its own registration at the Authorization Server instead, register one through /oauth/proxy-register and pass the returned credentials; this is refused for credential_owner self clients. A private_key_jwt client that is not a CIMD client cannot be duplicated, because the provider knows only the source's key set URL. The source is unchanged and the copy has no user_session_issuer attachments. Clients managed by an identity provider connection cannot be duplicated. Requires org:admin.
       operationId: duplicateOrganizationRemoteSessionClient
       parameters:
         - allowEmptyValue: true
@@ -45997,7 +45997,7 @@ paths:
         name: OrganizationRemoteSessionClient
   /rpc/organizationRemoteSessionClients.getDelegationStatus:
     get:
-      description: Read sanitized delegation observations for the current upstream configuration in the last 30 days. Requires org:admin. Never exercises credentials; presence is not proof of future refresh success.
+      description: Read sanitized delegation observations for the current authentication configuration in the last 30 days. Requires org:admin. Never exercises credentials; presence is not proof of future refresh success.
       operationId: getOrganizationRemoteSessionClientDelegationStatus
       parameters:
         - allowEmptyValue: true
@@ -46883,7 +46883,7 @@ paths:
         name: DeleteOrganizationRemoteSessionIssuer
   /rpc/organizationRemoteSessionIssuers.fetchMetadata:
     post:
-      description: Hit an upstream issuer's RFC 8414 .well-known/oauth-authorization-server document and return a draft suitable for organizationRemoteSessionIssuers.create. Keyed by issuer URL; no record need exist and nothing is persisted. The organization-scoped counterpart of remoteSessionIssuers.fetchMetadata, so creating an organization-level issuer no longer has to borrow an unrelated project's scope. Requires org:admin.
+      description: Hit an Authorization Server's RFC 8414 .well-known/oauth-authorization-server document and return a draft suitable for organizationRemoteSessionIssuers.create. Keyed by issuer URL; no record need exist and nothing is persisted. The organization-scoped counterpart of remoteSessionIssuers.fetchMetadata, so creating an organization-level issuer no longer has to borrow an unrelated project's scope. Requires org:admin.
       operationId: fetchOrganizationRemoteSessionIssuerMetadata
       parameters:
         - allowEmptyValue: true
@@ -47178,7 +47178,7 @@ paths:
   /rpc/organizationRemoteSessionIssuers.getDuplicatePreflight:
     get:
       description: |-
-        Report the existing remote_session_issuers that already describe an upstream issuer URL, so a create or edit form can warn before it duplicates one. Requires org:read.
+        Report the existing remote_session_issuers that already describe an Authorization Server's issuer URL, so a create or edit form can warn before it duplicates one. Requires org:read.
 
         Covers every issuer in the caller's organization — organization-level and project-specific alike — plus the platform catalog. The project-specific rows are the point: an organization administrator about to add an organization-level issuer most needs to know that several of their projects already configured the same URL separately, because those are exactly the records migrateIssuer can consolidate. The answer does not depend on whether the issuer being created is organization-level or project-scoped; an org administrator holds org:read either way.
 
@@ -47186,11 +47186,11 @@ paths:
       operationId: getOrganizationRemoteSessionIssuerDuplicatePreflight
       parameters:
         - allowEmptyValue: true
-          description: The upstream issuer URL being entered (e.g. https://login.linear.app). Empty or unparseable returns no matches.
+          description: The Authorization Server's issuer URL being entered (e.g. https://login.linear.app). Empty or unparseable returns no matches.
           in: query
           name: issuer
           schema:
-            description: The upstream issuer URL being entered (e.g. https://login.linear.app). Empty or unparseable returns no matches.
+            description: The Authorization Server's issuer URL being entered (e.g. https://login.linear.app). Empty or unparseable returns no matches.
             type: string
         - allowEmptyValue: true
           description: Session header
@@ -47593,7 +47593,7 @@ paths:
         name: OrganizationRemoteSessionIssuerEMAServices
   /rpc/organizationRemoteSessionIssuers.migrate:
     post:
-      description: 'Consolidate two remote_session_issuers that point at the same upstream authorization server: re-point every client from the source issuer onto the target issuer, then soft-delete the source. Existing remote sessions are preserved, so no user re-authenticates. Both issuers must belong to the caller''s organization and agree on issuer, token_endpoint, and authorization_endpoint. The issuer identifier is compared canonically, so two spellings differing only by a trailing slash or an explicit default port count as the same upstream; the two endpoints are compared literally. The target may not be narrower in scope than the source: a project-specific issuer may migrate onto an issuer in the same project or onto an organization-level issuer, and an organization-level issuer may migrate onto another organization-level issuer. Requires org:admin.'
+      description: 'Consolidate two remote_session_issuers that point at the same Authorization Server: re-point every client from the source issuer onto the target issuer, then soft-delete the source. Existing remote sessions are preserved, so no user re-authenticates. Both issuers must belong to the caller''s organization and agree on issuer, token_endpoint, and authorization_endpoint. The issuer identifier is compared canonically, so two spellings differing only by a trailing slash or an explicit default port count as the same Authorization Server; the two endpoints are compared literally. The target may not be narrower in scope than the source: a project-specific issuer may migrate onto an issuer in the same project or onto an organization-level issuer, and an organization-level issuer may migrate onto another organization-level issuer. Requires org:admin.'
       operationId: migrateOrganizationRemoteSessionIssuer
       parameters:
         - allowEmptyValue: true
@@ -48086,11 +48086,11 @@ paths:
             maxLength: 200
             type: string
         - allowEmptyValue: true
-          description: Filter by effective upstream authorization status. Access expiry alone does not expire a refreshable account.
+          description: Filter by effective authorization status. Access expiry alone does not expire a refreshable account.
           in: query
           name: status
           schema:
-            description: Filter by effective upstream authorization status. Access expiry alone does not expire a refreshable account.
+            description: Filter by effective authorization status. Access expiry alone does not expire a refreshable account.
             enum:
               - active
               - expired
@@ -48234,7 +48234,7 @@ paths:
         name: OrganizationRemoteSessionClientSessions
   /rpc/organizationRemoteSessions.refresh:
     post:
-      description: Force an upstream token refresh on a single remote_session in the caller's organization, regardless of current access-token expiry. Returns the updated remote_session so callers can reflect the new expiry without a refetch. Fails with a bad-request error when the session holds no refresh token. Requires org:admin.
+      description: Force a token refresh on a single remote_session in the caller's organization, regardless of current access-token expiry. Returns the updated remote_session so callers can reflect the new expiry without a refetch. Fails with a bad-request error when the session holds no refresh token. Requires org:admin.
       operationId: refreshOrganizationRemoteSession
       parameters:
         - allowEmptyValue: true
@@ -49256,7 +49256,7 @@ paths:
         name: OrganizationUserSessionIssuerDeletePreflight
   /rpc/organizationUserSessionIssuers.getMigratePreflight:
     post:
-      description: Report the impact, blockers, and configuration warnings for consolidating one user_session_issuer onto another. When no hard blocker is present, it runs the consolidation in a transaction it rolls back and reports how each affected MCP server's upstream OAuth clients would change. That run takes the same locks a consolidation does, and returns 409 when another writer holds them for too long. Requires org:admin.
+      description: Report the impact, blockers, and configuration warnings for consolidating one user_session_issuer onto another. When no hard blocker is present, it runs the consolidation in a transaction it rolls back and reports how each affected MCP server's Clients would change. That run takes the same locks a consolidation does, and returns 409 when another writer holds them for too long. Requires org:admin.
       operationId: getOrganizationUserSessionIssuerMigratePreflight
       parameters:
         - allowEmptyValue: true
@@ -50451,7 +50451,7 @@ paths:
         name: Organization
   /rpc/organizations.getGateway:
     get:
-      description: 'Get the active organization''s gateway: one MCP URL that gives each member every MCP server in the organization they can reach, signed in through the organization''s own user session issuer. It is served while the organization owns exactly one organization-level user session issuer, on the platform host, so not for an organization whose custom domain restricts access to an IP allowlist, not while an organization admin has turned it off, and not for a disabled organization. Requires org:read.'
+      description: 'Get the active organization''s gateway: one MCP URL that gives each member every MCP server in the organization they can reach, signed in through the organization''s own MCP sign-in. It is served while the organization owns exactly one organization-level MCP sign-in, on the platform host, so not for an organization whose custom domain restricts access to an IP allowlist, not while an organization admin has turned it off, and not for a disabled organization. Requires org:read.'
       operationId: getOrganizationGateway
       parameters:
         - allowEmptyValue: true
@@ -57484,7 +57484,7 @@ paths:
         name: GetRemoteMcpServerHeader
   /rpc/remoteMcp.getServerScopes:
     get:
-      description: 'Report the scope state of the protected resource a remote-backed MCP server''s logins are for: the operator pin, which belongs to the protected resource and so is shared by every server in the project with the same upstream URL, the scopes the resource advertises and last challenged with, the organization''s resource scope discovery flag, and what a login through each bound client would request now. Requires read access to the server only. Reads cached state only; never contacts the resource.'
+      description: 'Report the scope state of the protected resource a remote-backed MCP server''s logins are for: the operator pin, which belongs to the protected resource and so is shared by every server in the project with the same remote URL, the scopes the resource advertises and last challenged with, the organization''s resource scope discovery flag, and what a login through each bound client would request now. Requires read access to the server only. Reads cached state only; never contacts the resource.'
       operationId: getRemoteMcpServerScopes
       parameters:
         - allowEmptyValue: true
@@ -57904,7 +57904,7 @@ paths:
         name: ProbeRemoteMcpURL
   /rpc/remoteMcp.setServerScopePin:
     post:
-      description: Pin the scopes logins to a remote-backed MCP server's protected resource request, or clear the pin with an empty list. The pin belongs to the protected resource, so it applies to every server in the project with the same upstream URL, and the caller needs write access to all of them. Returns the scope state re-read after the write.
+      description: Pin the scopes logins to a remote-backed MCP server's protected resource request, or clear the pin with an empty list. The pin belongs to the protected resource, so it applies to every server in the project with the same remote URL, and the caller needs write access to all of them. Returns the scope state re-read after the write.
       operationId: setRemoteMcpServerScopePin
       parameters:
         - allowEmptyValue: true
@@ -58439,7 +58439,7 @@ paths:
         name: AttachRemoteSessionClientKeySet
   /rpc/remoteSessionClients.create:
     post:
-      description: 'Register a remote_session_client by supplying a client_id and optional client_secret obtained out-of-band from the upstream issuer. With template_client_id, the new client instead reuses a stored client''s upstream registration: the server copies that client''s secret and callback into the new record, and neither is returned to the caller.'
+      description: 'Register a remote_session_client by supplying a client_id and optional client_secret obtained out-of-band from the Authorization Server. With template_client_id, the new client instead reuses a stored client''s registration at the Authorization Server: the server copies that client''s secret and callback into the new record, and neither is returned to the caller.'
       operationId: createRemoteSessionClient
       parameters:
         - allowEmptyValue: true
@@ -59113,7 +59113,7 @@ paths:
         name: RemoteSessionClients
   /rpc/remoteSessionClients.newClientCallbackUrl:
     get:
-      description: Get the redirect URI a remote_session_client created now in the caller's project registers with its upstream provider.
+      description: Get the redirect URI a remote_session_client created now in the caller's project registers with its Authorization Server.
       operationId: getNewRemoteSessionClientCallbackUrl
       parameters:
         - allowEmptyValue: true
@@ -59835,7 +59835,7 @@ paths:
         name: DeleteRemoteSessionIssuer
   /rpc/remoteSessionIssuers.fetchMetadata:
     post:
-      description: Hit an upstream issuer's RFC 8414 .well-known/oauth-authorization-server document and return a draft suitable for createRemoteSessionIssuer. Keyed by issuer URL; no record need exist and nothing is persisted. Use refreshMetadata to re-discover and persist against an existing issuer.
+      description: Hit an Authorization Server's RFC 8414 .well-known/oauth-authorization-server document and return a draft suitable for createRemoteSessionIssuer. Keyed by issuer URL; no record need exist and nothing is persisted. Use refreshMetadata to re-discover and persist against an existing issuer.
       operationId: fetchRemoteSessionIssuerMetadata
       parameters:
         - allowEmptyValue: true
@@ -59941,9 +59941,9 @@ paths:
   /rpc/remoteSessionIssuers.get:
     get:
       description: |-
-        Get a remote_session_issuer by id, by slug, or by upstream issuer URL. Provide exactly one.
+        Get a remote_session_issuer by id, by slug, or by an Authorization Server's issuer URL. Provide exactly one.
 
-        Looking up by issuer is how an automatic setup flow decides whether an upstream authorization server already has an identity provider before creating one: a 404 means nothing describes that URL yet, so create it. Unlike id and slug, which address at most one record, several issuers may legitimately describe the same URL — a project may keep its own alongside one inherited from its organization or from the platform catalog. This returns the one this project would use, preferring project over organization over platform and, within a tier, the oldest.
+        Looking up by issuer is how an automatic setup flow decides whether an Authorization Server already has an identity provider before creating one: a 404 means nothing describes that URL yet, so create it. Unlike id and slug, which address at most one record, several issuers may legitimately describe the same URL — a project may keep its own alongside one inherited from its organization or from the platform catalog. This returns the one this project would use, preferring project over organization over platform and, within a tier, the oldest.
 
         The issuer URL is canonicalized before matching: scheme and host are lowercased, the scheme's default port is dropped, and trailing slashes are stripped. http and https are deliberately NOT equated, path case is significant, and a URL carrying a query or fragment is rejected (RFC 8414 forbids both on issuer identifiers). Canonicalization applies to the supplied URL only, never to stored values, so an issuer recorded with an unusual spelling may not be found and a duplicate is created instead, which is the safe direction to fail.
       operationId: getRemoteSessionIssuer
@@ -59964,11 +59964,11 @@ paths:
             description: The remote_session_issuer slug.
             type: string
         - allowEmptyValue: true
-          description: The upstream issuer URL (e.g. https://login.linear.app). Returns the issuer this project would use for that URL, or 404 when none describes it.
+          description: The Authorization Server's issuer URL (e.g. https://login.linear.app). Returns the issuer this project would use for that URL, or 404 when none describes it.
           in: query
           name: issuer
           schema:
-            description: The upstream issuer URL (e.g. https://login.linear.app). Returns the issuer this project would use for that URL, or 404 when none describes it.
+            description: The Authorization Server's issuer URL (e.g. https://login.linear.app). Returns the issuer this project would use for that URL, or 404 when none describes it.
             type: string
         - allowEmptyValue: true
           description: Session header
@@ -60067,7 +60067,7 @@ paths:
   /rpc/remoteSessionIssuers.getDuplicatePreflight:
     get:
       description: |-
-        Report the existing remote_session_issuers that already describe an upstream issuer URL, so a create or edit form can warn before it duplicates one. Covers this project's own issuers plus those inherited from the organization and the platform catalog.
+        Report the existing remote_session_issuers that already describe an Authorization Server's issuer URL, so a create or edit form can warn before it duplicates one. Covers this project's own issuers plus those inherited from the organization and the platform catalog.
 
         Advisory only. Duplicating an issuer URL is legitimate — a project may want its own record so it can attach different documentation, branding or scopes — so nothing here blocks a write, and no lock is taken. A create that races another create still produces two records, which is a supported state.
 
@@ -60075,11 +60075,11 @@ paths:
       operationId: getRemoteSessionIssuerDuplicatePreflight
       parameters:
         - allowEmptyValue: true
-          description: The upstream issuer URL being entered (e.g. https://login.linear.app). Empty or unparseable returns no matches.
+          description: The Authorization Server's issuer URL being entered (e.g. https://login.linear.app). Empty or unparseable returns no matches.
           in: query
           name: issuer
           schema:
-            description: The upstream issuer URL being entered (e.g. https://login.linear.app). Empty or unparseable returns no matches.
+            description: The Authorization Server's issuer URL being entered (e.g. https://login.linear.app). Empty or unparseable returns no matches.
             type: string
         - allowEmptyValue: true
           description: Session header
@@ -60204,11 +60204,11 @@ paths:
             maxLength: 256
             type: string
         - allowEmptyValue: true
-          description: 'Only issuers that could sign users in to an upstream at this host (e.g. mcp.linear.app): those whose issuer URL host equals it or is one of its parent domains (linear.app). Host only, optionally with a port; no scheme or path.'
+          description: 'Only issuers that could sign users in to a service at this host (e.g. mcp.linear.app): those whose issuer URL host equals it or is one of its parent domains (linear.app). Host only, optionally with a port; no scheme or path.'
           in: query
           name: upstream_host
           schema:
-            description: 'Only issuers that could sign users in to an upstream at this host (e.g. mcp.linear.app): those whose issuer URL host equals it or is one of its parent domains (linear.app). Host only, optionally with a port; no scheme or path.'
+            description: 'Only issuers that could sign users in to a service at this host (e.g. mcp.linear.app): those whose issuer URL host equals it or is one of its parent domains (linear.app). Host only, optionally with a port; no scheme or path.'
             maxLength: 260
             type: string
         - allowEmptyValue: true
@@ -60536,7 +60536,7 @@ paths:
         name: UpdateRemoteSessionIssuer
   /rpc/remoteSessions.attachBinding:
     post:
-      description: Manage exact remote session attachments for an agent. Reads require agent authorization or write permission. Changes require an ordinary human session and agent write permission. Attachment requires ownership of the upstream session; editors can remove any assignment. Never returns credentials.
+      description: Manage exact remote session attachments for an agent. Reads require agent authorization or write permission. Changes require an ordinary human session and agent write permission. Attachment requires ownership of the connection; editors can remove any assignment. Never returns credentials.
       operationId: attachBinding
       parameters:
         - allowEmptyValue: true
@@ -60630,7 +60630,7 @@ paths:
       x-speakeasy-name-override: attachBinding
   /rpc/remoteSessions.attachServerClientAssociation:
     post:
-      description: Associate one MCP server with a reachable upstream OAuth client. The association identifies the server's exact registration without requiring or creating a user session issuer binding. A server may have only one registration, and a per-user client cannot be shared by proxied servers at different upstream addresses. Attaching to a hosted server records that upstream authentication is required. When upstream auth enforcement is on, attaching can restore the derived auth client link removed by a previous detach. Requires mcp:write on the server.
+      description: Associate one MCP server with a reachable Client. The association identifies the server's exact registration without requiring or creating an MCP sign-in binding. A server may have only one registration, and a per-user client cannot be shared by proxied servers at different service addresses. Attaching to a hosted server records that authentication is required. When auth client enforcement is on, attaching can restore the derived auth client link removed by a previous detach. Requires mcp:write on the server.
       operationId: attachServerClientAssociation
       parameters:
         - allowEmptyValue: true
@@ -60829,7 +60829,7 @@ paths:
       x-speakeasy-name-override: beginBindingRefresh
   /rpc/remoteSessions.commitServerIdentityConfiguration:
     post:
-      description: Atomically configure identity for a Remote MCP-backed MCP server. The complete plan selects or creates a project Remote Identity Provider and offers an existing client, creates a manual client, or automatically prefers CIMD over DCR. Requires mcp:write on the target and any servers explicitly named for replacement. Creating a provider or client also requires project:write. The commit changes server offers, not issuer-client bindings. Unsupported automatic registration returns manual_setup_required without changing local state.
+      description: Atomically configure identity for a Remote MCP-backed MCP server. The complete plan selects or creates a project Authorization Server and offers an existing client, creates a manual client, or automatically prefers CIMD over DCR. Requires mcp:write on the target and any servers explicitly named for replacement. Creating a provider or client also requires project:write. The commit changes server offers, not issuer-client bindings. Unsupported automatic registration returns manual_setup_required without changing local state.
       operationId: commitServerIdentityConfiguration
       parameters:
         - allowEmptyValue: true
@@ -61136,7 +61136,7 @@ paths:
         name: RemoteSessionsCount
   /rpc/remoteSessions.detachBinding:
     post:
-      description: Manage exact remote session attachments for an agent. Reads require agent authorization or write permission. Changes require an ordinary human session and agent write permission. Attachment requires ownership of the upstream session; editors can remove any assignment. Never returns credentials.
+      description: Manage exact remote session attachments for an agent. Reads require agent authorization or write permission. Changes require an ordinary human session and agent write permission. Attachment requires ownership of the connection; editors can remove any assignment. Never returns credentials.
       operationId: detachBinding
       parameters:
         - allowEmptyValue: true
@@ -61226,7 +61226,7 @@ paths:
       x-speakeasy-name-override: detachBinding
   /rpc/remoteSessions.detachServerClientAssociation:
     post:
-      description: Remove one MCP server's association with an upstream OAuth client. The client, its issuer bindings, and its associations with other servers are untouched. Derived auth client links are synchronized; administrator-owned typed links are untouched. A hosted server that requires upstream authentication remains configured to require it and needs a replacement registration before it can use upstream OAuth. Requires mcp:write on the server.
+      description: Remove one MCP server's association with a Client. The client, its issuer bindings, and its associations with other servers are untouched. Derived auth client links are synchronized; administrator-owned typed links are untouched. A hosted server that requires authentication remains configured to require it and needs a replacement registration before it can sign in at the Authorization Server. Requires mcp:write on the server.
       operationId: detachServerClientAssociation
       parameters:
         - allowEmptyValue: true
@@ -61327,16 +61327,16 @@ paths:
         name: DetachServerClientAssociation
   /rpc/remoteSessions.getServerIdentityImpact:
     get:
-      description: Preview which other MCP servers and gateways a client binding change on a user session issuer would affect, across every project in the organization for an organization-level issuer. Each server's upstream authorization server is derived from the clients it can see (its own project's and organization-level ones), so a server is listed when that derivation changes (repoint or clear) or when a client it uses is replaced (resignin). A gateway is listed when a client it can see is unbound (client_removed). The target server is excluded. A change the commit would refuse, such as one that touches an organization-level client on an organization-level issuer, is refused here too. Requires mcp:write on mcp_server_id when given, otherwise project:write. Servers the caller cannot read are counted in hidden_server_count and never named.
+      description: Preview which other MCP servers and gateways a client binding change on an MCP sign-in would affect, across every project in the organization for an organization-level issuer. Each server's Authorization Server is derived from the clients it can see (its own project's and organization-level ones), so a server is listed when that derivation changes (repoint or clear) or when a client it uses is replaced (resignin). A gateway is listed when a client it can see is unbound (client_removed). The target server is excluded. A change the commit would refuse, such as one that touches an organization-level client on an organization-level issuer, is refused here too. Requires mcp:write on mcp_server_id when given, otherwise project:write. Servers the caller cannot read are counted in hidden_server_count and never named.
       operationId: getServerIdentityImpact
       parameters:
         - allowEmptyValue: true
-          description: The user session issuer whose client bindings change.
+          description: The MCP sign-in whose client bindings change.
           in: query
           name: user_session_issuer_id
           required: true
           schema:
-            description: The user session issuer whose client bindings change.
+            description: The MCP sign-in whose client bindings change.
             format: uuid
             type: string
         - allowEmptyValue: true
@@ -61360,11 +61360,11 @@ paths:
               - detach
             type: string
         - allowEmptyValue: true
-          description: The Remote Identity Provider of the client being bound. Omit for a new provider.
+          description: The Authorization Server of the client being bound. Omit for a new provider.
           in: query
           name: provider_id
           schema:
-            description: The Remote Identity Provider of the client being bound. Omit for a new provider.
+            description: The Authorization Server of the client being bound. Omit for a new provider.
             format: uuid
             type: string
         - allowEmptyValue: true
@@ -61631,7 +61631,7 @@ paths:
         name: RemoteSessions
   /rpc/remoteSessions.listBindings:
     get:
-      description: Manage exact remote session attachments for an agent. Reads require agent authorization or write permission. Changes require an ordinary human session and agent write permission. Attachment requires ownership of the upstream session; editors can remove any assignment. Never returns credentials.
+      description: Manage exact remote session attachments for an agent. Reads require agent authorization or write permission. Changes require an ordinary human session and agent write permission. Attachment requires ownership of the connection; editors can remove any assignment. Never returns credentials.
       operationId: listBindings
       parameters:
         - allowEmptyValue: true
@@ -61733,7 +61733,7 @@ paths:
       x-speakeasy-name-override: listBindings
   /rpc/remoteSessions.listServerClientAssociations:
     get:
-      description: 'List the upstream OAuth clients an MCP server is associated with. An association is a per-server configuration fact: one client can serve several servers, and server_count reports how many live servers share each client, since editing or rotating a shared client changes every one of them. Hosted servers use this placement to select the upstream registration; a downstream sign-in issuer does not select a registration for a hosted server. Requires mcp:read on the server.'
+      description: 'List the Clients an MCP server is associated with. An association is a per-server configuration fact: one client can serve several servers, and server_count reports how many live servers share each client, since editing or rotating a shared client changes every one of them. Hosted servers use this placement to select their registration at the Authorization Server; their MCP sign-in does not select a registration for a hosted server. Requires mcp:read on the server.'
       operationId: listServerClientAssociations
       parameters:
         - allowEmptyValue: true
@@ -85192,7 +85192,7 @@ paths:
         name: setSpendCap
   /rpc/userSessionClients.create:
     post:
-      description: Register a confidential client against a user-session issuer on an operator's behalf, for a client that cannot register itself. Speakeasy mints the client_id and client_secret; the secret is returned once and only its hash is stored. Requires project:write on the issuer's project, or org:admin for an organization-owned issuer.
+      description: Register a confidential client against an MCP sign-in on an operator's behalf, for a client that cannot register itself. Speakeasy mints the client_id and client_secret; the secret is returned once and only its hash is stored. Requires project:write on the issuer's project, or org:admin for an organization-owned issuer.
       operationId: createUserSessionClient
       parameters:
         - allowEmptyValue: true
@@ -87604,7 +87604,7 @@ paths:
         name: UserSessions
   /rpc/userSessions.listFacets:
     get:
-      description: List available user session facet values (clients, users, servers) in the caller's project.
+      description: List available MCP session facet values (clients, users, servers) in the caller's project.
       operationId: listUserSessionFacets
       parameters:
         - allowEmptyValue: true
@@ -89488,7 +89488,7 @@ paths:
         name: WorkloadPlatforms
   /rpc/workloadIdentities.listTokenEndpoints:
     get:
-      description: 'List the token endpoints an external platform can be pointed at: one per user session issuer in shared mode, at the organization level and in each project, with the issuer it serves. Issuers this deployment does not serve a shared authorization server for are left out. Requires workload:read.'
+      description: 'List the token endpoints an external platform can be pointed at: one per MCP sign-in in shared mode, at the organization level and in each project, with the issuer it serves. Issuers this deployment does not serve a shared authorization server for are left out. Requires workload:read.'
       operationId: listWorkloadTokenEndpoints
       parameters:
         - allowEmptyValue: true
@@ -91434,13 +91434,13 @@ components:
           description: Administrative view of every reason currently disabling the key. Values are open-ended for forward compatibility.
         disabled:
           type: boolean
-          description: Whether the key is locked down (refused locally and disabled upstream).
+          description: Whether the key is locked down (refused locally and disabled at OpenRouter).
         gram_account_type:
           type: string
           description: The organization's Speakeasy account type (e.g. free, pro, enterprise).
         key_type:
           type: string
-          description: 'Which upstream key this row provisions: ''chat'' pays for customer-facing completions, ''internal'' pays for platform-initiated LLM usage.'
+          description: 'Which OpenRouter key this row provisions: ''chat'' pays for customer-facing completions, ''internal'' pays for platform-initiated LLM usage.'
         monthly_credits:
           type: integer
           description: Monthly credit ceiling last mirrored from OpenRouter.
@@ -91539,9 +91539,9 @@ components:
           format: uuid
         remote_session_client_id:
           type: string
-          description: The upstream OAuth client the connection uses; the block covers every auth client sharing it
+          description: The Client the connection uses; the block covers every auth client sharing it
           format: uuid
-      description: An agent the caller blocked from their own connection through one upstream OAuth client.
+      description: An agent the caller blocked from their own connection through one Client.
       required:
         - id
         - agent_id
@@ -91726,13 +91726,13 @@ components:
       properties:
         auth_client_id:
           type: string
-          description: The auth client the key uses there. Omit for a server whose upstream needs no authentication.
+          description: The auth client the key uses there. Omit for a server whose service needs no authentication.
           format: uuid
         mcp_server_id:
           type: string
           description: The MCP server.
           format: uuid
-      description: The upstream credential an agent key uses on one MCP server.
+      description: The credential an agent key uses on one MCP server.
       required:
         - mcp_server_id
     AgentMCPServer:
@@ -92066,7 +92066,7 @@ components:
           description: Specific tool name filter (MCP scopes only).
         upstream_client:
           type: string
-          description: Upstream OAuth client filter (mcp:auth and mcp:blocked_auth scopes on remote_session clients only). Together with connection_owner it names one person's connection across every auth client sharing that upstream client.
+          description: Client filter (mcp:auth and mcp:blocked_auth scopes on remote_session clients only). Together with connection_owner it names one person's connection across every auth client sharing that Client.
       description: A constraint that narrows which resources an agent grant applies to.
       required:
         - resource_kind
@@ -93783,7 +93783,7 @@ components:
           type: integer
           description: The latest version; 0 before the first turn or change.
           format: int64
-      description: The upstream credentials an assistant's turns under one root trigger and execution context use.
+      description: The credentials an assistant's turns under one root trigger and execution context use.
       required:
         - trigger_instance_id
         - trigger_name
@@ -94005,12 +94005,12 @@ components:
         association:
           $ref: '#/components/schemas/ServerClientAssociation'
         bound_user_session_issuer_ids:
-          description: 'Deprecated: always empty. This field is retained for compatibility; attach no longer binds the client to user session issuers.'
+          description: 'Deprecated: always empty. This field is retained for compatibility; attach no longer binds the client to MCP sign-ins.'
           items:
             format: uuid
             type: string
           type: array
-          x-speakeasy-deprecation-message: Always empty; attach does not bind the client to user session issuers
+          x-speakeasy-deprecation-message: Always empty; attach does not bind the client to MCP sign-ins
           deprecated: true
       required:
         - association
@@ -94122,7 +94122,7 @@ components:
       properties:
         client_type:
           type: string
-          description: How the client authenticates upstream.
+          description: How the client authenticates to the resource behind the MCP server.
           enum:
             - remote_session
             - service_account
@@ -94136,12 +94136,12 @@ components:
           format: date-time
         enabled:
           type: boolean
-          description: Whether the client is enabled. Where typed auth client resolution is enforced, a disabled client is never selected or resolved. Disabling revokes no upstream credentials, and elsewhere, including in shadow mode, an MCP server's existing upstream configuration keeps serving.
+          description: Whether the client is enabled. Where typed auth client resolution is enforced, a disabled client is never selected or resolved. Disabling revokes no credentials, and elsewhere, including in shadow mode, an MCP server's existing authentication configuration keeps serving.
         headers:
           type: array
           items:
             $ref: '#/components/schemas/AuthClientHeader'
-          description: The headers the client sends upstream.
+          description: The headers the client sends to the resource behind the MCP server.
         id:
           type: string
           description: The auth client id.
@@ -94164,7 +94164,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/AuthClientServer'
-          description: The MCP servers that offer the client. Where typed auth client resolution is enforced, changing or disabling the client changes upstream behavior on every one of them.
+          description: The MCP servers that offer the client. Where typed auth client resolution is enforced, changing or disabling the client changes behavior toward the resource behind the MCP server on every one of them.
         source:
           enum:
             - backfill
@@ -94175,7 +94175,7 @@ components:
           type: string
           description: When the client was last updated.
           format: date-time
-      description: 'A configured way for Speakeasy to authenticate to an upstream MCP server. Who may use it is controlled by mcp:auth grants on the client, never by who configured it. Auth clients are typed auth configuration: they take effect only where typed auth client resolution is enforced, which is being rolled out in stages. Elsewhere, including in shadow mode, an MCP server''s existing upstream configuration keeps serving requests.'
+      description: 'A configured way for Speakeasy to authenticate to the resource behind an MCP server. Who may use it is controlled by mcp:auth grants on the client, never by who configured it. Auth clients are typed auth configuration: they take effect only where typed auth client resolution is enforced, which is being rolled out in stages. Elsewhere, including in shadow mode, an MCP server''s existing authentication configuration keeps serving requests.'
       required:
         - id
         - client_type
@@ -94265,7 +94265,7 @@ components:
       properties:
         client_type:
           type: string
-          description: How the client authenticates upstream. Only shared types are offered.
+          description: How the client authenticates to the resource behind the MCP server. Only shared types are offered.
           enum:
             - service_account
             - static_credential
@@ -94277,7 +94277,7 @@ components:
         name:
           type: string
           description: The client's name.
-      description: A shared upstream credential a caller can choose for a credential of their own, such as an agent key.
+      description: A shared credential a caller can choose for a credential of their own, such as an agent key.
       required:
         - id
         - name
@@ -94303,7 +94303,7 @@ components:
         value_from_request_header:
           type: string
           description: The request header the value is copied from, for pass-through headers.
-      description: A header an auth client sends upstream. Stored values are never returned.
+      description: A header an auth client sends to the resource behind the MCP server. Stored values are never returned.
       required:
         - name
         - is_required
@@ -94333,7 +94333,7 @@ components:
         value_from_request_header:
           type: string
           description: The caller's request header to copy the value from, for pass-through headers.
-      description: A header an auth client sends upstream. Exactly one of value and value_from_request_header is set, except that a header already storing a value may omit both to keep it, as long as is_secret is unchanged.
+      description: A header an auth client sends to the resource behind the MCP server. Exactly one of value and value_from_request_header is set, except that a header already storing a value may omit both to keep it, as long as is_secret is unchanged.
       required:
         - name
     AuthClientServer:
@@ -94698,7 +94698,7 @@ components:
           format: uuid
         remote_session_client_id:
           type: string
-          description: The upstream OAuth client of the caller's own connection
+          description: The Client of the caller's own connection
           format: uuid
       required:
         - agent_id
@@ -96175,7 +96175,7 @@ components:
           $ref: '#/components/schemas/CreateRemoteSessionIssuerForm'
         existing_client_id:
           type: string
-          description: 'An existing visible remote-session client to link. Required only for existing mode. Linking shares the client with every server that already uses it: a person holds one upstream grant per client, so signing in through one server replaces the grant another server obtained. To give this server its own client on the same upstream registration, use manual mode with client_configuration.template_client_id instead.'
+          description: 'An existing visible Client to link. Required only for existing mode. Linking shares the client with every server that already uses it: a person holds one grant at the Authorization Server per client, so signing in through one server replaces the grant another server obtained. To give this server its own client on the same registration at the Authorization Server, use manual mode with client_configuration.template_client_id instead.'
           format: uuid
         mcp_server_id:
           type: string
@@ -96183,7 +96183,7 @@ components:
           format: uuid
         provider_id:
           type: string
-          description: An existing Remote Identity Provider visible to the target project.
+          description: An existing Authorization Server visible to the target project.
           format: uuid
         registration_method:
           type: string
@@ -96193,7 +96193,7 @@ components:
             - dcr
         replace_client:
           type: boolean
-          description: Replace the selected provider's client already bound to the user session issuer, rather than reuse it or be refused. Everyone signed in through the old client must sign in again, on this server and every other server that uses it. The other servers move to the new client. Refused when a gateway or a server that is not directly Remote MCP-backed shares the issuer, or when a server using the client is in another project.
+          description: Replace the selected provider's client already bound to the MCP sign-in, rather than reuse it or be refused. Everyone signed in through the old client must sign in again, on this server and every other server that uses it. The other servers move to the new client. Refused when a gateway or a server that is not directly Remote MCP-backed shares the issuer, or when a server using the client is in another project.
         replace_client_server_ids:
           type: array
           items:
@@ -96202,7 +96202,7 @@ components:
           description: With replace_client, exactly the other MCP servers that use the client being replaced, as getServerIdentityImpact listed them. The commit is refused if they no longer match.
         target_server_only:
           type: boolean
-          description: Refuse a save if the user session issuer also serves another MCP server. Set this to require a dedicated user session issuer for the target server. Explicitly assign a dedicated issuer before retrying.
+          description: Refuse a save if the MCP sign-in also serves another MCP server. Set this to require a dedicated MCP sign-in for the target server. Explicitly assign a dedicated issuer before retrying.
       description: 'A complete plan for configuring identity on one Remote MCP-backed MCP server. Exactly one of provider_id or create_provider is required. client_mode controls which client fields are accepted: existing requires existing_client_id and no client_configuration; auto and manual require client_configuration and no existing_client_id.'
       required:
         - mcp_server_id
@@ -96230,7 +96230,7 @@ components:
           $ref: '#/components/schemas/RemoteSessionIssuer'
         provider_path:
           type: string
-          description: Organization-relative dashboard path to the Remote Identity Provider detail surface.
+          description: Organization-relative dashboard path to the Authorization Server detail surface.
         provider_tier:
           type: string
           description: The provider ownership tier.
@@ -97089,7 +97089,7 @@ components:
       properties:
         client_type:
           type: string
-          description: How the client authenticates upstream.
+          description: How the client authenticates to the resource behind the MCP server.
           enum:
             - remote_session
             - service_account
@@ -97100,7 +97100,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/AuthClientHeaderInput'
-          description: The headers the client sends upstream. Required for static_credential and pass_through clients. Token-generating clients produce their own Authorization header, which cannot be configured.
+          description: The headers the client sends to the resource behind the MCP server. Required for static_credential and pass_through clients. Token-generating clients produce their own Authorization header, which cannot be configured.
         mcp_server_ids:
           type: array
           items:
@@ -97174,7 +97174,7 @@ components:
       properties:
         audience:
           type: string
-          description: Optional upstream OAuth audience to send on the authorize redirect and token exchange.
+          description: Optional OAuth audience to send on the authorize redirect and token exchange.
           pattern: ^[!-~]+$
           maxLength: 512
         remote_session_issuer_id:
@@ -97187,7 +97187,7 @@ components:
             type: string
             pattern: ^[!#-[\]-~]+$
             maxLength: 128
-          description: Explicit upstream OAuth scopes the dance should request for this client. Omit to fall back to the issuer's scopes_supported.
+          description: Explicit OAuth scopes the dance should request for this client. Omit to fall back to the issuer's scopes_supported.
         user_session_issuer_ids:
           type: array
           items:
@@ -97202,7 +97202,7 @@ components:
       properties:
         audience:
           type: string
-          description: Optional upstream OAuth audience to send on the authorize redirect and token exchange.
+          description: Optional OAuth audience to send on the authorize redirect and token exchange.
           pattern: ^[!-~]+$
           maxLength: 512
         project_id:
@@ -97219,7 +97219,7 @@ components:
             type: string
             pattern: ^[!#-[\]-~]+$
             maxLength: 128
-          description: Explicit upstream OAuth scopes the dance should request for this client. Omit to fall back to the issuer's scopes_supported.
+          description: Explicit OAuth scopes the dance should request for this client. Omit to fall back to the issuer's scopes_supported.
       description: Form for an org admin to register a standalone remote_session_client in Client ID Metadata Document (CIMD) mode under an existing issuer, with no user_session_issuer attachments. Speakeasy generates the client_id and hosts the metadata document; the issuer must advertise client_id_metadata_document_supported.
       required:
         - remote_session_issuer_id
@@ -97308,7 +97308,7 @@ components:
           example: bc5f4a555e933e6861d12edba4c2d87ef6caf8e6
         external_url:
           type: string
-          description: The upstream URL a deployment can refer to. This can be a github url to a commit hash or pull request.
+          description: The source URL a deployment can refer to. This can be a github url to a commit hash or pull request.
         functions:
           type: array
           items:
@@ -97457,7 +97457,7 @@ components:
       properties:
         audience:
           type: string
-          description: Optional upstream OAuth audience to send on the authorize redirect and token exchange.
+          description: Optional OAuth audience to send on the authorize redirect and token exchange.
           pattern: ^[!-~]+$
           maxLength: 512
         client_id:
@@ -97476,7 +97476,7 @@ components:
             type: string
             pattern: ^[!#-[\]-~]+$
             maxLength: 128
-          description: Explicit upstream OAuth scopes the dance should request for this client. Omit to fall back to the issuer's scopes_supported.
+          description: Explicit OAuth scopes the dance should request for this client. Omit to fall back to the issuer's scopes_supported.
         token_endpoint_auth_method:
           type: string
           description: How the client authenticates at the issuer's token endpoint. Omit to default to client_secret_basic.
@@ -97484,7 +97484,7 @@ components:
             - client_secret_basic
             - client_secret_post
             - none
-      description: Form for creating a global remote_session_client. Caller supplies client_id (and optional client_secret) obtained out-of-band from the upstream issuer.
+      description: Form for creating a global remote_session_client. Caller supplies client_id (and optional client_secret) obtained out-of-band from the Authorization Server.
       required:
         - remote_session_issuer_id
         - client_id
@@ -97540,7 +97540,7 @@ components:
       properties:
         authorization_endpoint:
           type: string
-          description: Upstream authorization endpoint.
+          description: The Authorization Server's authorization endpoint.
         authorization_grant_profiles_supported:
           type: array
           items:
@@ -97591,7 +97591,7 @@ components:
           description: Issuer URL; matches the iss claim.
         jwks_uri:
           type: string
-          description: Upstream JWKS URI.
+          description: The Authorization Server's JWKS URI.
         logo_asset_id:
           type: string
           description: Optional logo asset id.
@@ -97620,7 +97620,7 @@ components:
           format: uuid
         registration_endpoint:
           type: string
-          description: Upstream RFC 7591 registration endpoint; absent for issuers without DCR.
+          description: The Authorization Server's RFC 7591 registration endpoint; absent for issuers without DCR.
         resource_indicator_supported:
           type: boolean
           description: 'Whether the issuer accepts the RFC 8707 resource parameter. Omit to leave it unset: the parameter is then sent, and a login or refresh the issuer answers with invalid_target is retried once without it. Set false to never send it.'
@@ -97631,12 +97631,12 @@ components:
           description: Response types advertised by the issuer.
         revocation_endpoint:
           type: string
-          description: Upstream RFC 7009 revocation endpoint; absent for issuers that advertise none.
+          description: The Authorization Server's RFC 7009 revocation endpoint; absent for issuers that advertise none.
         scope_override:
           type: array
           items:
             type: string
-          description: Operator-pinned scope request. When set, it is sent verbatim on the upstream authorize redirect in place of the resolved scope set. Omit or send an empty array to leave it unset.
+          description: Operator-pinned scope request. When set, it is sent verbatim on the authorize redirect to the Authorization Server in place of the resolved scope set. Omit or send an empty array to leave it unset.
         scopes_supported:
           type: array
           items:
@@ -97650,7 +97650,7 @@ components:
           description: Project-unique slug.
         token_endpoint:
           type: string
-          description: Upstream token endpoint.
+          description: The Authorization Server's token endpoint.
         token_endpoint_auth_methods_supported:
           type: array
           items:
@@ -97690,7 +97690,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/AgentKeyAuthClientChoice'
-          description: 'For an agent key: the upstream credential the key uses on each MCP server it names. Where typed upstream authentication is enforced, the key is served on a server with the credential chosen here, checked again on every request. Shared credentials only: an agent reaches a person''s own connection when it acts for them.'
+          description: 'For an agent key: the credential the key uses on each MCP server it names. Where typed auth client resolution is enforced, the key is served on a server with the credential chosen here, checked again on every request. Shared credentials only: an agent reaches a person''s own connection when it acts for them.'
           maxItems: 100
         delegated_grants_version:
           type: integer
@@ -97789,7 +97789,7 @@ components:
           format: uuid
         user_session_issuer_id:
           type: string
-          description: The ID of an existing project- or organization-owned user session issuer to attach. Omit to preserve the legacy create behavior, which mints an issuer for remote and tunneled backends.
+          description: The ID of an existing project- or organization-owned MCP sign-in to attach. Omit to preserve the legacy create behavior, which mints an issuer for remote and tunneled backends.
           format: uuid
         visibility:
           type: string
@@ -97819,11 +97819,11 @@ components:
             - private_only
         user_session_issuer_id:
           type: string
-          description: The ID of the user session issuer used to authenticate callers. Omit for no issuer.
+          description: The ID of the MCP sign-in used to authenticate callers. Omit for no issuer.
           format: uuid
         visibility:
           type: string
-          description: The visibility of a meta MCP server. Disabled refuses traffic; private requires a user session.
+          description: The visibility of a meta MCP server. Disabled refuses traffic; private requires an MCP session.
           enum:
             - disabled
             - private
@@ -97855,7 +97855,7 @@ components:
       properties:
         audience:
           type: string
-          description: Optional upstream OAuth audience to send on the authorize redirect and token exchange.
+          description: Optional OAuth audience to send on the authorize redirect and token exchange.
           pattern: ^[!-~]+$
           maxLength: 512
         client_id:
@@ -97874,7 +97874,7 @@ components:
           format: date-time
         credential_owner:
           type: string
-          description: Who the upstream access credential belongs to, fixed at creation. subject (the default) means each caller connects their own upstream account through the client. self means the client obtains a credential for itself with the client_credentials grant and every caller shares it; it requires token_endpoint_auth_method client_secret_basic, client_secret_post (both with client_secret) or private_key_jwt (with json_web_key_set_id), and an issuer with a token_endpoint.
+          description: Who the access credential belongs to, fixed at creation. subject (the default) means each caller connects their own account at the Authorization Server through the client. self means the client obtains a credential for itself with the client_credentials grant and every caller shares it; it requires token_endpoint_auth_method client_secret_basic, client_secret_post (both with client_secret) or private_key_jwt (with json_web_key_set_id), and an issuer with a token_endpoint.
           default: subject
           enum:
             - subject
@@ -97897,7 +97897,7 @@ components:
             type: string
             pattern: ^[!#-[\]-~]+$
             maxLength: 128
-          description: Explicit upstream OAuth scopes the dance should request for this client. Omit to fall back to the issuer's scopes_supported.
+          description: Explicit OAuth scopes the dance should request for this client. Omit to fall back to the issuer's scopes_supported.
         token_endpoint_auth_audience_format:
           type: string
           description: Identifier used as the aud claim in private_key_jwt assertions. Omit to use the issuer identifier; token_endpoint is available for providers that require the token endpoint URL.
@@ -97932,7 +97932,7 @@ components:
             - interactive
         session_duration_hours:
           type: integer
-          description: Maximum issued user session lifetime, in hours.
+          description: Maximum issued MCP session lifetime, in hours.
           format: int64
           minimum: 1
           maximum: 2.562047e+06
@@ -98117,7 +98117,7 @@ components:
       properties:
         audience:
           type: string
-          description: Optional upstream OAuth audience to send on the authorize redirect and token exchange.
+          description: Optional OAuth audience to send on the authorize redirect and token exchange.
           pattern: ^[!-~]+$
           maxLength: 512
         client_id:
@@ -98136,7 +98136,7 @@ components:
           format: date-time
         credential_owner:
           type: string
-          description: Who the upstream access credential belongs to, fixed at creation. subject (the default) means each caller connects their own upstream account through the client. self means the client obtains a credential for itself with the client_credentials grant and every caller shares it; it requires token_endpoint_auth_method client_secret_basic, client_secret_post (both with client_secret) or private_key_jwt (with json_web_key_set_id), and an issuer with a token_endpoint.
+          description: Who the access credential belongs to, fixed at creation. subject (the default) means each caller connects their own account at the Authorization Server through the client. self means the client obtains a credential for itself with the client_credentials grant and every caller shares it; it requires token_endpoint_auth_method client_secret_basic, client_secret_post (both with client_secret) or private_key_jwt (with json_web_key_set_id), and an issuer with a token_endpoint.
           default: subject
           enum:
             - subject
@@ -98155,10 +98155,10 @@ components:
             type: string
             pattern: ^[!#-[\]-~]+$
             maxLength: 128
-          description: Explicit upstream OAuth scopes the dance should request for this client. Omit to fall back to the issuer's scopes_supported.
+          description: Explicit OAuth scopes the dance should request for this client. Omit to fall back to the issuer's scopes_supported.
         template_client_id:
           type: string
-          description: 'An existing remote_session_client of the same issuer, visible to the project, whose upstream registration the new client reuses. The new client is an independent record with its own id: it copies the template''s stored client_secret, unless client_secret is supplied, and the callback the template''s registration lists. client_id must equal the template''s. Sessions, grants, user_session_issuer attachments and MCP server associations are not copied, and the template is unchanged. Refused for a client metadata document client, a private_key_jwt client, a credential_owner self client, a client managed by an identity provider connection, a client the issuer has rejected, and a template whose stored secret has expired unless client_secret is supplied.'
+          description: 'An existing remote_session_client of the same issuer, visible to the project, whose registration at the Authorization Server the new client reuses. The new client is an independent record with its own id: it copies the template''s stored client_secret, unless client_secret is supplied, and the callback the template''s registration lists. client_id must equal the template''s. Sessions, grants, user_session_issuer attachments and MCP server associations are not copied, and the template is unchanged. Refused for a client metadata document client, a private_key_jwt client, a credential_owner self client, a client managed by an identity provider connection, a client the issuer has rejected, and a template whose stored secret has expired unless client_secret is supplied.'
           format: uuid
         token_endpoint_auth_audience_format:
           type: string
@@ -98180,7 +98180,7 @@ components:
             type: string
             format: uuid
           description: The user_session_issuers to attach this client to via the join table. Omit or pass an empty array to create a standalone client with no attachments.
-      description: Form for creating a remote_session_client. Caller supplies client_id (and optional client_secret) obtained out-of-band from the upstream issuer, or names a stored client in template_client_id whose secret and callback the server copies without returning them.
+      description: Form for creating a remote_session_client. Caller supplies client_id (and optional client_secret) obtained out-of-band from the Authorization Server, or names a stored client in template_client_id whose secret and callback the server copies without returning them.
       required:
         - remote_session_issuer_id
         - client_id
@@ -98189,7 +98189,7 @@ components:
       properties:
         authorization_endpoint:
           type: string
-          description: Upstream authorization endpoint.
+          description: The Authorization Server's authorization endpoint.
         authorization_grant_profiles_supported:
           type: array
           items:
@@ -98240,7 +98240,7 @@ components:
           description: Issuer URL; matches the iss claim.
         jwks_uri:
           type: string
-          description: Upstream JWKS URI.
+          description: The Authorization Server's JWKS URI.
         logo_asset_id:
           type: string
           description: Optional logo asset id.
@@ -98265,7 +98265,7 @@ components:
           description: When true, the MCP client registers and transacts directly with this issuer. Default false.
         registration_endpoint:
           type: string
-          description: Upstream RFC 7591 registration endpoint; absent for issuers without DCR.
+          description: The Authorization Server's RFC 7591 registration endpoint; absent for issuers without DCR.
         resource_indicator_supported:
           type: boolean
           description: 'Whether the issuer accepts the RFC 8707 resource parameter. Omit to leave it unset: the parameter is then sent, and a login or refresh the issuer answers with invalid_target is retried once without it. Set false to never send it.'
@@ -98276,12 +98276,12 @@ components:
           description: Response types advertised by the issuer.
         revocation_endpoint:
           type: string
-          description: Upstream RFC 7009 revocation endpoint; absent for issuers that advertise none.
+          description: The Authorization Server's RFC 7009 revocation endpoint; absent for issuers that advertise none.
         scope_override:
           type: array
           items:
             type: string
-          description: Operator-pinned scope request. When set, it is sent verbatim on the upstream authorize redirect in place of the resolved scope set. Omit or send an empty array to leave it unset.
+          description: Operator-pinned scope request. When set, it is sent verbatim on the authorize redirect to the Authorization Server in place of the resolved scope set. Omit or send an empty array to leave it unset.
         scopes_supported:
           type: array
           items:
@@ -98295,7 +98295,7 @@ components:
           description: Project-unique slug.
         token_endpoint:
           type: string
-          description: Upstream token endpoint.
+          description: The Authorization Server's token endpoint.
         token_endpoint_auth_methods_supported:
           type: array
           items:
@@ -98594,7 +98594,7 @@ components:
           format: uri
         user_session_issuer_id:
           type: string
-          description: For createServerAndMcpServer, the ID of an existing project- or organization-owned user session issuer to attach to the linked MCP server. Omit to mint a project issuer. The source-only createServer method rejects this field.
+          description: For createServerAndMcpServer, the ID of an existing project- or organization-owned MCP sign-in to attach to the linked MCP server. Omit to mint a project issuer. The source-only createServer method rejects this field.
           format: uuid
       description: Form for creating a new remote MCP server
       required:
@@ -99049,7 +99049,7 @@ components:
             - shared
         session_duration_hours:
           type: integer
-          description: Maximum issued user session lifetime, in hours.
+          description: Maximum issued MCP session lifetime, in hours.
           format: int64
           minimum: 1
           maximum: 2.562047e+06
@@ -99697,7 +99697,7 @@ components:
           format: int64
         external_url:
           type: string
-          description: The upstream URL a deployment can refer to. This can be a github url to a commit hash or pull request.
+          description: The source URL a deployment can refer to. This can be a github url to a commit hash or pull request.
         functions_assets:
           type: array
           items:
@@ -99869,7 +99869,7 @@ components:
           example: bc5f4a555e933e6861d12edba4c2d87ef6caf8e6
         openapiv3_asset_count:
           type: integer
-          description: The number of upstream OpenAPI assets.
+          description: The number of source OpenAPI assets.
           format: int64
         openapiv3_tool_count:
           type: integer
@@ -100986,7 +100986,7 @@ components:
       properties:
         client_id:
           type: string
-          description: client_id of a fresh upstream registration, e.g. from /oauth/proxy-register. Omit to copy the source's client_id and secret.
+          description: client_id of a fresh registration at the Authorization Server, e.g. from /oauth/proxy-register. Omit to copy the source's client_id and secret.
         client_id_issued_at:
           type: string
           description: When the issuer reported issuing the client_id (RFC 7591 client_id_issued_at). Omit to record the time of this call.
@@ -101009,7 +101009,7 @@ components:
             - client_secret_basic
             - client_secret_post
             - none
-      description: Form for an org admin to duplicate a remote_session_client. Omit client_id to copy the source's client_id and stored secret; supply it, with the rest of a Dynamic Client Registration response, to give the copy its own upstream registration.
+      description: Form for an org admin to duplicate a remote_session_client. Omit client_id to copy the source's client_id and stored secret; supply it, with the rest of a Dynamic Client Registration response, to give the copy its own registration at the Authorization Server.
       required:
         - id
     DuplicateWidgetRequestBody:
@@ -101040,7 +101040,7 @@ components:
           format: date-time
         remote_session_issuer_id:
           type: string
-          description: The external provider's remote session issuer. Omitted for speakeasy, and in the organization-wide default order, where an external entry stands for each endpoint's own trusted issuer.
+          description: The external identity provider. Omitted for speakeasy, and in the organization-wide default order, where an external entry stands for each endpoint's own trusted issuer.
           format: uuid
         unavailable_reason:
           type: string
@@ -101065,13 +101065,13 @@ components:
       properties:
         kind:
           type: string
-          description: external is an organization-level remote session issuer that exchanges the user's identity for an ID-JAG, such as an Okta authorization server; speakeasy is the organization's internal session issuer.
+          description: external is an organization-level identity provider that exchanges the user's identity for an ID-JAG, such as an Okta authorization server; speakeasy is the organization's internal session issuer.
           enum:
             - external
             - speakeasy
         remote_session_issuer_id:
           type: string
-          description: 'Required for external, omitted for speakeasy: an organization-level issuer that an organization user session issuer trusts.'
+          description: 'Required for external, omitted for speakeasy: an organization-level issuer that an organization MCP sign-in trusts.'
           format: uuid
       description: One EMA provider allowed to issue ID-JAGs for a vendor.
       required:
@@ -101162,7 +101162,7 @@ components:
           description: The owning project's slug.
         sign_in_issuer_id:
           type: string
-          description: 'The remote session issuer the server''s sign-in trusts, such as an Okta authorization server: only that issuer can vouch for people on the server. Omitted when the server uses Speakeasy''s own sign-in, where only Speakeasy can vouch.'
+          description: 'The identity provider the server''s sign-in trusts, such as an Okta authorization server: only that issuer can vouch for people on the server. Omitted when the server uses Speakeasy''s own sign-in, where only Speakeasy can vouch.'
           format: uuid
         sign_in_issuer_name:
           type: string
@@ -101647,7 +101647,7 @@ components:
       properties:
         auth_client_id:
           type: string
-          description: The chosen auth client. Absent with a choice means no upstream authentication.
+          description: The chosen auth client. Absent with a choice means no authentication.
           format: uuid
         chosen:
           type: boolean
@@ -101666,7 +101666,7 @@ components:
           format: uuid
         no_auth_allowed:
           type: boolean
-          description: Whether the server offers no enabled auth client and has no upstream credentials left to record as one, so no-auth can be chosen.
+          description: Whether the server offers no enabled auth client and has no credentials left to record as one, so no-auth can be chosen.
         options:
           type: array
           items:
@@ -101693,7 +101693,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ExplainedCredentialAccess'
-          description: For each upstream credential the server offers, whether the member may use it. A caller needs both use access to the server and one usable credential to reach an upstream that requires sign-in.
+          description: For each credential the server offers, whether the member may use it. A caller needs both use access to the server and one usable credential to reach a service that requires sign-in.
         levels:
           type: array
           items:
@@ -101975,7 +101975,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/AgentKeyAuthClientChoice'
-          description: The upstream credential each key uses on the servers it gains, checked as at issuance. Recorded only on keys that gain that server.
+          description: The credential each key uses on the servers it gains, checked as at issuance. Recorded only on keys that gain that server.
           maxItems: 100
         requested_grants:
           type: array
@@ -103088,7 +103088,7 @@ components:
           format: int64
         external_url:
           type: string
-          description: The upstream URL a deployment can refer to. This can be a github url to a commit hash or pull request.
+          description: The source URL a deployment can refer to. This can be a github url to a commit hash or pull request.
         functions_assets:
           type: array
           items:
@@ -103407,7 +103407,7 @@ components:
           format: int64
         upstream_limit:
           type: integer
-          description: Monthly limit as configured upstream; absent when OpenRouter reports an unlimited key.
+          description: Monthly limit as configured at OpenRouter; absent when OpenRouter reports an unlimited key.
           format: int64
       description: Live usage as reported by OpenRouter at request time.
       required:
@@ -105516,7 +105516,7 @@ components:
           type: array
           items:
             type: string
-          description: The Speakeasy user ids this identity resolves to, the first being the directory owner. Empty when the subject matches no directory row. Audit logs, chats, user sessions and plugin assignments key on these.
+          description: The Speakeasy user ids this identity resolves to, the first being the directory owner. Empty when the subject matches no directory row. Audit logs, chats, MCP sessions and plugin assignments key on these.
         workos_user_id:
           type: string
           description: The WorkOS user id, which RBAC role assignments key on. Absent for subjects with no WorkOS link.
@@ -106427,7 +106427,7 @@ components:
         workload_subject:
           type: string
           description: The workload subject, for a workload.
-      description: 'The upstream credentials a headless caller''s sessions use: an OAuth client or a workload subject that cannot choose in a browser. Each new session gets the choices that still validate; a token request may name its own instead.'
+      description: 'The credentials a headless caller''s sessions use: an OAuth client or a workload subject that cannot choose in a browser. Each new session gets the choices that still validate; a token request may name its own instead.'
       required:
         - id
         - name
@@ -106439,13 +106439,13 @@ components:
       properties:
         auth_client_id:
           type: string
-          description: The auth client. Omit for a server whose upstream needs no authentication.
+          description: The auth client. Omit for a server whose service needs no authentication.
           format: uuid
         mcp_server_id:
           type: string
           description: The MCP server.
           format: uuid
-      description: The upstream credential a headless caller's sessions use on one MCP server.
+      description: The credential a headless caller's sessions use on one MCP server.
       required:
         - mcp_server_id
     IssuerConvergenceCandidate:
@@ -106473,7 +106473,7 @@ components:
           items:
             $ref: '#/components/schemas/IssuerFieldMismatch'
           description: Non-blocking divergences (oidc, passthrough, scopes_supported), with both sides' values. The target issuer's values become authoritative for the migrated clients.
-      description: An organization- or project-level remote_session_issuer that names the same upstream authorization server as a global issuer, and so could be consolidated onto it.
+      description: An organization- or project-level remote_session_issuer that names the same Authorization Server as a global issuer, and so could be consolidated onto it.
       required:
         - issuer
         - organization_id
@@ -106511,7 +106511,7 @@ components:
       properties:
         can_migrate:
           type: boolean
-          description: 'TRUE when the migration would succeed: no active identity-chaining bindings, endpoint mismatches, conflicting MCP-server bindings, or user-session issuers that trust the source.'
+          description: 'TRUE when the migration would succeed: no active identity-chaining bindings, endpoint mismatches, conflicting MCP-server bindings, or MCP sign-ins that trust the source.'
         client_count:
           type: integer
           description: Number of non-deleted remote_session_clients that would be re-pointed from the source issuer to the target issuer.
@@ -108222,10 +108222,10 @@ components:
           description: The enabled shared credentials the server offers.
         requires_upstream_auth:
           type: boolean
-          description: 'Whether the upstream needs authentication: true when the server offers at least one enabled auth client.'
+          description: 'Whether the resource behind the server needs authentication: true when the server offers at least one enabled auth client.'
         status:
           type: string
-          description: configured when the server offers at least one enabled auth client; setup_incomplete when no auth client was ever linked to it, live or detached, but it has a live upstream OAuth client or a credential header on its source that no auth client records yet; no_auth_required otherwise.
+          description: configured when the server offers at least one enabled auth client; setup_incomplete when no auth client was ever linked to it, live or detached, but it has a live Client or a credential header on its source that no auth client records yet; no_auth_required otherwise.
           enum:
             - configured
             - setup_incomplete
@@ -108899,13 +108899,13 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ServerClientAssociation'
-          description: The server's associated upstream OAuth clients, oldest first.
+          description: The server's associated Clients, oldest first.
         required_client_ids:
           type: array
           items:
             type: string
             format: uuid
-          description: The remote_session_client_id of each client bound to the server's user session issuer that its callers need to sign in through. These are its associated clients, or when it has none, the bound clients no other server claims and it has not explicitly detached. Empty when the server requires no upstream sign-in.
+          description: The remote_session_client_id of each client bound to the server's MCP sign-in that its callers need to sign in through. These are its associated clients, or when it has none, the bound clients no other server claims and it has not explicitly detached. Empty when the server requires no sign-in at an Authorization Server.
       required:
         - associations
         - required_client_ids
@@ -109953,7 +109953,7 @@ components:
           description: Registry identifiers the guide is also published under
         external_markdown:
           type: string
-          description: Markdown instructions for the setup work that happens in the upstream provider
+          description: Markdown instructions for the setup work that happens at the provider
         match_kind:
           type: string
           description: How the lookup matched this guide. The most specific kind, when both lookup keys matched it.
@@ -109983,7 +109983,7 @@ components:
           type: string
           description: Display title of the guide
           example: Box
-      description: Published setup documentation for an upstream MCP server
+      description: Published setup documentation for the resource behind an MCP server
       required:
         - slug
         - title
@@ -110777,7 +110777,7 @@ components:
           format: uuid
         setup_guide_completed_at:
           type: string
-          description: When an admin marked the upstream provider's manual setup guide as done. Absent while it is not done.
+          description: When an admin marked the provider's manual setup guide as done. Absent while it is not done.
           format: date-time
         slug:
           type: string
@@ -110806,7 +110806,7 @@ components:
           format: date-time
         user_session_issuer_id:
           type: string
-          description: The ID of the user session issuer that gates OAuth-based MCP client authentication for this server, if any.
+          description: The ID of the MCP sign-in that gates OAuth-based MCP client authentication for this server, if any.
           format: uuid
         visibility:
           type: string
@@ -110879,15 +110879,15 @@ components:
           description: Whether the MCP server is public.
         requires_upstream_auth:
           type: boolean
-          description: 'Whether the upstream needs authentication: true when the server offers at least one enabled auth client.'
+          description: 'Whether the resource behind the server needs authentication: true when the server offers at least one enabled auth client.'
         status:
           type: string
-          description: configured when the server offers at least one enabled auth client; setup_incomplete when no auth client was ever linked to it, live or detached, but it has a live upstream OAuth client or a credential header on its source that no auth client records yet; no_auth_required otherwise.
+          description: configured when the server offers at least one enabled auth client; setup_incomplete when no auth client was ever linked to it, live or detached, but it has a live Client or a credential header on its source that no auth client records yet; no_auth_required otherwise.
           enum:
             - configured
             - setup_incomplete
             - no_auth_required
-      description: How an MCP server authenticates to its upstream.
+      description: How an MCP server authenticates to the resource behind it.
       required:
         - mcp_server_id
         - project_id
@@ -110960,10 +110960,10 @@ components:
           format: int64
         shared_sign_in:
           type: boolean
-          description: Whether the server's user session issuer also serves other MCP servers or gateways. Connections not bound to this server's address may then be using one of those instead.
+          description: Whether the server's MCP sign-in also serves other MCP servers or gateways. Connections not bound to this server's address may then be using one of those instead.
         sign_in_required:
           type: boolean
-          description: 'Whether the server has a user session issuer. When false nothing is counted: callers are not signed in, so their usage is unknown.'
+          description: 'Whether the server has an MCP sign-in. When false nothing is counted: callers are not signed in, so their usage is unknown.'
         subjects:
           type: array
           items:
@@ -111106,7 +111106,7 @@ components:
       properties:
         code_mode_enabled:
           type: boolean
-          description: Whether this gateway can select Code Mode. True only when the code runtime is available, the organization has Code Mode, and the gateway requires sign-in through a user session issuer.
+          description: Whether this gateway can select Code Mode. True only when the code runtime is available, the organization has Code Mode, and the gateway requires sign-in through an MCP sign-in.
         created_at:
           type: string
           description: When the meta MCP server was created
@@ -111152,11 +111152,11 @@ components:
           format: date-time
         user_session_issuer_id:
           type: string
-          description: The ID of the user session issuer used to authenticate callers. Null when no issuer is attached.
+          description: The ID of the MCP sign-in used to authenticate callers. Null when no issuer is attached.
           format: uuid
         visibility:
           type: string
-          description: The visibility of a meta MCP server. Disabled refuses traffic; private requires a user session.
+          description: The visibility of a meta MCP server. Disabled refuses traffic; private requires an MCP session.
           enum:
             - disabled
             - private
@@ -111393,10 +111393,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/UserSessionIssuerMigrationServerImpact'
-          description: How consolidation changed each affected MCP server's upstream OAuth clients, read in its transaction just before it committed.
+          description: How consolidation changed each affected MCP server's Clients, read in its transaction just before it committed.
         sessions_migrated:
           type: integer
-          description: User sessions re-pointed to the target.
+          description: MCP sessions re-pointed to the target.
           format: int64
         source_deleted:
           type: boolean
@@ -111470,7 +111470,7 @@ components:
       properties:
         access_token:
           type: string
-          description: 'The minted user-session JWT. Send as `Authorization: Bearer` on MCP requests to the bound /mcp/{slug} surface.'
+          description: 'The minted MCP session JWT. Send as `Authorization: Bearer` on MCP requests to the bound /mcp/{slug} surface.'
         expires_in:
           type: integer
           description: Lifetime of the access token in seconds.
@@ -111622,7 +111622,7 @@ components:
       properties:
         callback_url:
           type: string
-          description: The redirect URI to register on the upstream provider's OAuth app.
+          description: The redirect URI to register on the Authorization Server's OAuth app.
           format: uri
       description: The redirect URI a newly created remote_session_client registers.
       required:
@@ -112012,7 +112012,7 @@ components:
             - okta
         remote_session_issuer_id:
           type: string
-          description: Organization remote session issuer that backs this connection. Omitted until the managed client is provisioned.
+          description: The organization-level issuer record for the Okta org that backs this connection. Omitted until the managed client is provisioned.
           format: uuid
         required_scopes:
           type: array
@@ -112074,11 +112074,11 @@ components:
           maxLength: 512
         mcp_server_id:
           type: string
-          description: Server whose upstream was connected.
+          description: Server whose service was connected.
           format: uuid
         okta_application_id:
           type: string
-          description: The identity provider app instance picked for this upstream, from the applications snapshot.
+          description: The identity provider app instance picked for this service, from the applications snapshot.
           maxLength: 64
       description: One server the administrator connected in the identity provider console, with the values they configured there.
       required:
@@ -112114,14 +112114,14 @@ components:
           description: Speakeasy's client ID at the server's authorization server. Omitted when no client is bound yet.
         confirmed_at:
           type: string
-          description: When the administrator confirmed the connection for this server's upstream.
+          description: When the administrator confirmed the connection for the resource behind this server.
           format: date-time
         deep_link:
           type: string
           description: Link to the add-resource-connection form of the AI agent in the identity provider console. Omitted until an agent is recorded or when the org uses a custom domain.
         issuer_id:
           type: string
-          description: The upstream authorization server ID. Together with the resource indicator, identifies the shared readiness confirmation; independent of the confirmed identity assertion audience.
+          description: The Authorization Server ID. Together with the resource indicator, identifies the shared readiness confirmation; independent of the confirmed identity assertion audience.
           format: uuid
         mcp_server_id:
           type: string
@@ -112147,7 +112147,7 @@ components:
             - client_auth_failed
         okta_application_id:
           type: string
-          description: The identity provider app instance the administrator picked for this upstream, when recorded.
+          description: The identity provider app instance the administrator picked for this service, when recorded.
         okta_application_label:
           type: string
           description: Label of that app instance in the latest applications snapshot; omitted when the instance is no longer there.
@@ -112175,7 +112175,7 @@ components:
           type: string
         state:
           type: string
-          description: 'Derived readiness. not_applicable: see not_applicable_reason; needs_agent: no AI agent recorded on the connection; needs_connection: the agent-to-resource connection has not been confirmed for this server''s upstream, or an exchange since confirmation found it missing; broken: confirmed but known not to work, see broken_reason; connected: the administrator confirmed it and no conclusive exchange has run since; verified: an exchange since confirmation succeeded.'
+          description: 'Derived readiness. not_applicable: see not_applicable_reason; needs_agent: no AI agent recorded on the connection; needs_connection: the agent-to-resource connection has not been confirmed for the resource behind this server, or an exchange since confirmation found it missing; broken: confirmed but known not to work, see broken_reason; connected: the administrator confirmed it and no conclusive exchange has run since; verified: an exchange since confirmation succeeded.'
           enum:
             - not_applicable
             - needs_agent
@@ -112183,7 +112183,7 @@ components:
             - broken
             - connected
             - verified
-      description: One MCP server and the Okta resource connection recorded for its upstream, with the derived Cross App Access state and the exact values the administrator enters in the identity provider console. Servers that share an upstream resource share one Okta resource connection.
+      description: One MCP server and the Okta resource connection recorded for the resource behind it, with the derived Cross App Access state and the exact values the administrator enters in the identity provider console. Servers that share a resource share one Okta resource connection.
       required:
         - mcp_server_id
         - project_id
@@ -112772,7 +112772,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/TrustedClientUserSessionIssuerReference'
-          description: Organization-owned user-session issuers that use this client for identity-provider login and block deletion.
+          description: Organization-owned MCP sign-ins that use this client for identity-provider login and block deletion.
       description: Authoritative impact summary for deleting a remote_session_client, including identity-provider login references that block deletion.
       required:
         - session_count
@@ -112897,7 +112897,7 @@ components:
           items:
             $ref: '#/components/schemas/TrustedUserSessionIssuerReference'
           description: Organization-owned user_session_issuers that trust this issuer and block deletion.
-      description: 'Authoritative impact summary for deleting a remote_session_issuer: its client, trusted user-session-issuer, and active identity-chaining binding references.'
+      description: 'Authoritative impact summary for deleting a remote_session_issuer: its client, trusted MCP sign-in, and active identity-chaining binding references.'
       required:
         - client_count
         - mcp_server_names
@@ -112908,7 +112908,7 @@ components:
       properties:
         can_migrate:
           type: boolean
-          description: 'TRUE when the migration would succeed: no active identity-chaining bindings, endpoint mismatches, conflicting MCP-server bindings, or user-session issuers that trust the source.'
+          description: 'TRUE when the migration would succeed: no active identity-chaining bindings, endpoint mismatches, conflicting MCP-server bindings, or MCP sign-ins that trust the source.'
         client_count:
           type: integer
           description: Number of non-deleted remote_session_clients that would be re-pointed from the source issuer to the target issuer.
@@ -112936,7 +112936,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/TrustedUserSessionIssuerReference'
-          description: User-session issuers that trust the source and block migration until explicitly unlinked or re-linked.
+          description: MCP sign-ins that trust the source and block migration until explicitly unlinked or re-linked.
         warnings:
           type: array
           items:
@@ -113116,7 +113116,7 @@ components:
           description: Active OAuth client ids present on both issuers that cannot be merged. Non-empty blocks migration. Client ids listed in merged_client_ids are not listed here.
         consent_count:
           type: integer
-          description: User-session consents that would move.
+          description: MCP session consents that would move.
           format: int64
         dropped_client_links:
           type: array
@@ -113154,10 +113154,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/UserSessionIssuerMigrationServerImpact'
-          description: The MCP servers whose upstream OAuth clients consolidation would change, and those it would pin. A server whose clients do not change and that is not pinned is not listed.
+          description: The MCP servers whose Clients consolidation would change, and those it would pin. A server whose clients do not change and that is not pinned is not listed.
         session_count:
           type: integer
-          description: User sessions that would move.
+          description: MCP sessions that would move.
           format: int64
         unscoped_session_count:
           type: integer
@@ -114047,7 +114047,7 @@ components:
             type: string
             pattern: ^[!#-[\]-~]+$
             maxLength: 128
-          description: The scopes this preparation request supplies, which a DCR registration always asks for. Turning identity chaining on records the server connection's scopes (what an interactive sign-in through the selected client requests) and ignores these, unless the client is not linked to the user session issuer, no single remote MCP server signing in directly through it serves the resource (a gateway member qualified through another sign-in issuer is not resolved), or the connection names only OpenID Connect scopes while these name others; then these are recorded, and a scope outside the client's registered scope reports manual_setup_required. With neither naming a scope, nothing is recorded and identity chaining requests no scope.
+          description: The scopes this preparation request supplies, which a DCR registration always asks for. Turning identity chaining on records the server connection's scopes (what an interactive sign-in through the selected client requests) and ignores these, unless the client is not linked to the MCP sign-in, no single remote MCP server signing in directly through it serves the resource (a gateway member qualified through another sign-in issuer is not resolved), or the connection names only OpenID Connect scopes while these name others; then these are recorded, and a scope outside the client's registered scope reports manual_setup_required. With neither naming a scope, nothing is recorded and identity chaining requests no scope.
         token_endpoint_auth_method:
           type: string
           description: Explicit DCR authentication method.
@@ -114264,7 +114264,7 @@ components:
           description: Whether tool I/O logging is enabled
         upstream_auth_enforced:
           type: boolean
-          description: Whether upstream auth enforcement is on for the organization. Absent when the state could not be read. Staff change it through the admin enforcement endpoint.
+          description: Whether auth client enforcement is on for the organization. Absent when the state could not be read. Staff change it through the admin enforcement endpoint.
       required:
         - logs_enabled
         - tool_io_logs_enabled
@@ -114950,7 +114950,7 @@ components:
       properties:
         available:
           type: boolean
-          description: True when the upstream advertised an RFC 9728 document. False for any unavailability reason — see the unavailable field for the cause.
+          description: True when the MCP server advertised an RFC 9728 document. False for any unavailability reason — see the unavailable field for the cause.
         discovery_warnings:
           type: array
           items:
@@ -114960,7 +114960,7 @@ components:
           $ref: '#/components/schemas/ProtectedResourceMetadata'
         unavailable:
           $ref: '#/components/schemas/ProtectedResourceMetadataUnavailable'
-      description: Outcome of an RFC 9728 protected resource metadata probe against a remote MCP server. available=true exposes the parsed metadata; available=false exposes a typed unavailability reason. Always returned with HTTP 200 — probe failures (including 404 from upstream) are not errors at this layer because non-OAuth resource servers are an expected, normal outcome.
+      description: Outcome of an RFC 9728 protected resource metadata probe against a remote MCP server. available=true exposes the parsed metadata; available=false exposes a typed unavailability reason. Always returned with HTTP 200 — probe failures (including 404 from the MCP server) are not errors at this layer because non-OAuth resource servers are an expected, normal outcome.
       required:
         - available
         - discovery_warnings
@@ -115614,7 +115614,7 @@ components:
       properties:
         client_id:
           type: string
-          description: The remote session client's ID.
+          description: The Client's ID.
           format: uuid
         issuer_name:
           type: string
@@ -115709,7 +115709,7 @@ components:
           description: Whether a read of the resource's metadata within the last good window captured an advertised list.
         can_pin:
           type: boolean
-          description: 'Whether the caller may change the pin: write access to this server and every server in the project with the same upstream URL.'
+          description: 'Whether the caller may change the pin: write access to this server and every server in the project with the same remote URL.'
         challenge_scopes:
           type: array
           items:
@@ -115719,7 +115719,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/RemoteMcpServerClientScopes'
-          description: One entry per client bound to the server's user session issuer.
+          description: One entry per client bound to the server's MCP sign-in.
         discovery_enabled:
           type: boolean
           description: Whether the organization's logins consult the protected resource (challenge scopes, pin, advertised list). Off, the pin is stored but not applied.
@@ -115727,14 +115727,14 @@ components:
           type: array
           items:
             type: string
-          description: The operator's scope pin on the protected resource, shared by servers with the same upstream URL; empty when unset.
+          description: The operator's scope pin on the protected resource, shared by servers with the same remote URL; empty when unset.
         resource_url:
           type: string
-          description: 'The protected resource: the server''s upstream URL.'
+          description: 'The protected resource: the URL of the resource behind the server.'
           format: uri
         shared_server_count:
           type: integer
-          description: How many other live MCP servers in the project share this upstream URL, and so this pin.
+          description: How many other live MCP servers in the project share this remote URL, and so this pin.
           format: int64
       description: Scope state of the protected resource a remote-backed MCP server's logins are for.
       required:
@@ -115751,32 +115751,32 @@ components:
       properties:
         access_expires_at:
           type: string
-          description: Upstream access-token expiry. Independent of refresh_expires_at. Omitted when the upstream reported no expiry, which readers treat as non-expiring.
+          description: Access-token expiry. Independent of refresh_expires_at. Omitted when the Authorization Server reported no expiry, which readers treat as non-expiring.
           format: date-time
         authorization_expires_at:
           type: string
-          description: Upstream authorization deadline. When present, the connection cannot be used or refreshed after this time even if its tokens have later expiries.
+          description: Authorization deadline at the Authorization Server. When present, the connection cannot be used or refreshed after this time even if its tokens have later expiries.
           format: date-time
         created_at:
           type: string
           format: date-time
         has_refresh_token:
           type: boolean
-          description: Whether the session holds an upstream refresh token. Gates the 'Refresh now' action; refresh_expires_at is insufficient because an upstream may issue a non-expiring refresh token. The token itself is never returned.
+          description: Whether the session holds a refresh token from the Authorization Server. Gates the 'Refresh now' action; refresh_expires_at is insufficient because an Authorization Server may issue a non-expiring refresh token. The token itself is never returned.
         id:
           type: string
           description: The remote_session id.
           format: uuid
         identity_source:
           type: string
-          description: The upstream identity interface that supplied the stored account identity, such as an ID token or userinfo response. Absent when upstream identity is unknown.
+          description: The identity interface at the Authorization Server that supplied the stored account identity, such as an ID token or userinfo response. Absent when the account's identity is unknown.
         last_used_at:
           type: string
-          description: Last recorded upstream request, accurate to within five minutes. Null means unknown.
+          description: Last recorded use of this connection, accurate to within five minutes. Null means unknown.
           format: date-time
         refresh_expires_at:
           type: string
-          description: Upstream refresh-token expiry. Null when the session has no refresh token.
+          description: Refresh-token expiry. Null when the session has no refresh token.
           format: date-time
         remote_session_client_id:
           type: string
@@ -115801,15 +115801,15 @@ components:
           format: date-time
         upstream_display_name:
           type: string
-          description: Stored display name of the account at the upstream provider. Absent when no upstream identity interface supplied it.
+          description: Stored display name of the account at the Authorization Server. Absent when no identity interface at the Authorization Server supplied it.
         upstream_email:
           type: string
-          description: Stored email of the account at the upstream provider. Absent when no upstream identity interface supplied it; never inferred from the Speakeasy subject.
+          description: Stored email of the account at the Authorization Server. Absent when no identity interface at the Authorization Server supplied it; never inferred from the Speakeasy subject.
         user_session_issuer_id:
           type: string
           description: The user_session_issuer this session is bound to.
           format: uuid
-      description: A remote_session record — Speakeasy's upstream OAuth session for a (principal, remote_session_client) pair. access_token_encrypted and refresh_token_encrypted are never returned.
+      description: A remote_session record — Speakeasy's OAuth session at an Authorization Server for a (principal, remote_session_client) pair. access_token_encrypted and refresh_token_encrypted are never returned.
       required:
         - id
         - subject_urn
@@ -115824,10 +115824,10 @@ components:
       properties:
         audience:
           type: string
-          description: Upstream OAuth audience sent on the authorize redirect and token exchange. Null omits the audience parameter.
+          description: OAuth audience sent on the authorize redirect and token exchange. Null omits the audience parameter.
         callback_url:
           type: string
-          description: The redirect URI this client registers with its upstream provider. It never changes after the client is created. Absent on global clients and on clients with credential_owner self, which have no callback.
+          description: The redirect URI this client registers with its Authorization Server. It never changes after the client is created. Absent on global clients and on clients with credential_owner self, which have no callback.
           format: uri
         client_id:
           type: string
@@ -115847,7 +115847,7 @@ components:
           format: date-time
         credential_owner:
           type: string
-          description: Who the upstream access credential belongs to. subject means each caller connects their own upstream account; self means the client holds one credential for itself, obtained with the client_credentials grant, that every caller shares.
+          description: Who the access credential belongs to. subject means each caller connects their own account at the Authorization Server; self means the client holds one credential for itself, obtained with the client_credentials grant, that every caller shares.
           enum:
             - subject
             - self
@@ -115856,7 +115856,7 @@ components:
           description: Administrator-chosen name for the client. Null when unset, in which case the client is shown by its client_id.
         federated_callback_url:
           type: string
-          description: The redirect URI to register in the customer identity provider's app when this client is a user session issuer's trusted sign-in client. Present only on organization-owned clients outside any project and not managed by an identity provider connection, the only clients a user session issuer can trust.
+          description: The redirect URI to register in the customer identity provider's app when this client is an MCP sign-in's trusted sign-in client. Present only on organization-owned clients outside any project and not managed by an identity provider connection, the only clients an MCP sign-in can trust.
           format: uri
         forward_client_name:
           type: boolean
@@ -115881,7 +115881,7 @@ components:
           format: uuid
         legacy_callback_url:
           type: boolean
-          description: Whether the client was registered upstream with the legacy callback URL. The authorize leg then sends that URL and a JSON state instead of the current callback. Cleared when the client is rotated.
+          description: Whether the client was registered at the Authorization Server with the legacy callback URL. The authorize leg then sends that URL and a JSON state instead of the current callback. Cleared when the client is rotated.
         organization_id:
           type: string
           description: The owning organization id. Empty for legacy rows not yet backfilled and global clients.
@@ -115896,7 +115896,7 @@ components:
           type: array
           items:
             type: string
-          description: Explicit upstream OAuth scopes the dance requests for this client. Null falls back to the issuer's scopes_supported.
+          description: Explicit OAuth scopes the dance requests for this client. Null falls back to the issuer's scopes_supported.
         token_endpoint_auth_audience_format:
           type: string
           description: Identifier used as the aud claim in private_key_jwt assertions. Null resolves to issuer.
@@ -115943,7 +115943,7 @@ components:
       properties:
         authorization_endpoint:
           type: string
-          description: Upstream authorization endpoint.
+          description: The Authorization Server's authorization endpoint.
         authorization_grant_profiles_supported:
           type: array
           items:
@@ -116006,7 +116006,7 @@ components:
           description: Issuer URL; matches the iss claim.
         jwks_cache_expires_at:
           type: string
-          description: When the persisted JWK Set becomes stale under the upstream cache policy. Null until the first successful refresh.
+          description: When the persisted JWK Set becomes stale under the Authorization Server's cache policy. Null until the first successful refresh.
           format: date-time
         jwks_fetched_at:
           type: string
@@ -116014,7 +116014,7 @@ components:
           format: date-time
         jwks_uri:
           type: string
-          description: Upstream JWKS URI; null when not advertised.
+          description: The Authorization Server's JWKS URI; null when not advertised.
         logo_asset_id:
           type: string
           description: Optional logo asset id; null when unset.
@@ -116045,7 +116045,7 @@ components:
           description: The owning project id. Empty for organization-level issuers.
         registration_endpoint:
           type: string
-          description: Upstream RFC 7591 registration endpoint; null for issuers without DCR.
+          description: The Authorization Server's RFC 7591 registration endpoint; null for issuers without DCR.
         resource_indicator_supported:
           type: boolean
           description: Whether the issuer accepts the RFC 8707 resource parameter, as an operator stated it. Null when unset; false omits the parameter on every grant.
@@ -116055,12 +116055,12 @@ components:
             type: string
         revocation_endpoint:
           type: string
-          description: Upstream RFC 7009 revocation endpoint; null when the issuer advertises none.
+          description: The Authorization Server's RFC 7009 revocation endpoint; null when the issuer advertises none.
         scope_override:
           type: array
           items:
             type: string
-          description: Operator-pinned scope request, sent verbatim on the upstream authorize redirect in place of the resolved scope set. Null when unset.
+          description: Operator-pinned scope request, sent verbatim on the authorize redirect to the Authorization Server in place of the resolved scope set. Null when unset.
           nullable: true
         scopes_supported:
           type: array
@@ -116074,7 +116074,7 @@ components:
           description: Project-unique slug.
         token_endpoint:
           type: string
-          description: Upstream token endpoint.
+          description: The Authorization Server's token endpoint.
         token_endpoint_auth_methods_supported:
           type: array
           items:
@@ -116089,7 +116089,7 @@ components:
         userinfo_endpoint:
           type: string
           description: OpenID Connect userinfo endpoint. Null when not advertised or not yet captured by discovery.
-      description: A remote_session_issuer record — upstream Authorization Server identity that Speakeasy speaks OAuth to.
+      description: A remote_session_issuer record — an Authorization Server that Speakeasy speaks OAuth to.
       required:
         - id
         - project_id
@@ -116106,7 +116106,7 @@ components:
       properties:
         authorization_endpoint:
           type: string
-          description: Upstream authorization endpoint.
+          description: The Authorization Server's authorization endpoint.
         authorization_grant_profiles_supported:
           type: array
           items:
@@ -116162,7 +116162,7 @@ components:
           description: Issuer URL; matches the iss claim.
         jwks_uri:
           type: string
-          description: Upstream JWKS URI; null when not advertised.
+          description: The Authorization Server's JWKS URI; null when not advertised.
         oidc:
           type: boolean
           description: When true, may unlock OIDC-aware behaviour.
@@ -116177,7 +116177,7 @@ components:
           description: When true, the MCP client registers and transacts directly with this issuer.
         registration_endpoint:
           type: string
-          description: Upstream RFC 7591 registration endpoint; null for issuers without DCR.
+          description: The Authorization Server's RFC 7591 registration endpoint; null for issuers without DCR.
         resource_indicator_supported:
           type: boolean
           description: Whether the issuer accepts the RFC 8707 resource parameter. Never proposed by discovery, so always null on a draft.
@@ -116187,7 +116187,7 @@ components:
             type: string
         revocation_endpoint:
           type: string
-          description: Upstream RFC 7009 revocation endpoint; null when the issuer advertises none.
+          description: The Authorization Server's RFC 7009 revocation endpoint; null when the issuer advertises none.
         scope_override:
           type: array
           items:
@@ -116203,7 +116203,7 @@ components:
           description: RFC 8414 service_documentation; developer documentation for the issuer. Null when not advertised or when the advertised value is not an absolute http(s) URL.
         token_endpoint:
           type: string
-          description: Upstream token endpoint.
+          description: The Authorization Server's token endpoint.
         token_endpoint_auth_methods_supported:
           type: array
           items:
@@ -116229,7 +116229,7 @@ components:
           format: uuid
         issuer:
           type: string
-          description: The matching issuer's stored upstream URL. May differ in spelling from the URL that was looked up, since canonicalization is applied to the supplied URL only.
+          description: The matching issuer's stored issuer URL. May differ in spelling from the URL that was looked up, since canonicalization is applied to the supplied URL only.
         name:
           type: string
           description: The matching issuer's display name. Empty when it has none, in which case a caller should fall back to the slug.
@@ -116246,7 +116246,7 @@ components:
             - project-specific
             - organization-level
             - platform-level
-      description: An existing remote_session_issuer that already describes the upstream authorization server a caller is about to add.
+      description: An existing remote_session_issuer that already describes the Authorization Server a caller is about to add.
       required:
         - id
         - slug
@@ -116262,7 +116262,7 @@ components:
           items:
             $ref: '#/components/schemas/RemoteSessionIssuerDuplicateMatch'
           description: 'The matching issuers in resolution order: project-specific first, then organization-level, then platform-level, and oldest first within a tier. The first entry is therefore the issuer this caller would resolve the URL to today. Empty when nothing describes the URL yet, and empty when the supplied URL is not a usable issuer identifier. Truncated to a fixed cap, since a warning only has to establish that duplicates exist and name a few.'
-      description: 'Existing remote_session_issuers that already describe an upstream issuer URL. Advisory: a non-empty result never blocks a create or an update.'
+      description: 'Existing remote_session_issuers that already describe an Authorization Server''s issuer URL. Advisory: a non-empty result never blocks a create or an update.'
       required:
         - matches
     RemoteSessionIssuerRefresh:
@@ -116275,7 +116275,7 @@ components:
           description: Warnings describing any RFC 8414 deviations encountered while re-reading the issuer's metadata document. A refresh that returns warnings still persisted its result; deviations severe enough to distrust the document abort the refresh with an error instead.
         issuer:
           $ref: '#/components/schemas/RemoteSessionIssuer'
-      description: 'Result of refreshMetadata: the stored remote_session_issuer as it now stands, plus any warnings raised while re-reading the upstream RFC 8414 document. Distinct from RemoteSessionIssuerDraft, which describes an issuer that may not exist yet and is never persisted.'
+      description: 'Result of refreshMetadata: the stored remote_session_issuer as it now stands, plus any warnings raised while re-reading the Authorization Server''s RFC 8414 document. Distinct from RemoteSessionIssuerDraft, which describes an issuer that may not exist yet and is never persisted.'
       required:
         - issuer
         - discovery_warnings
@@ -119908,7 +119908,7 @@ components:
           description: Specific tool name filter (MCP scopes only).
         upstream_client:
           type: string
-          description: Upstream OAuth client filter (mcp:auth and mcp:blocked_auth on remote_session clients only). Together with connection_owner it names one person's connection across every auth client sharing that upstream client.
+          description: Client filter (mcp:auth and mcp:blocked_auth on remote_session clients only). Together with connection_owner it names one person's connection across every auth client sharing that Client.
       description: A constraint that narrows which resources a grant applies to.
       required:
         - resource_kind
@@ -120031,20 +120031,20 @@ components:
           description: The provider-issued client_id.
         issuer_name:
           type: string
-          description: Display name of the remote session issuer, if set.
+          description: Display name of the Authorization Server, if set.
         issuer_slug:
           type: string
-          description: Slug of the remote session issuer.
+          description: Slug of the Authorization Server.
         issuer_url:
           type: string
-          description: The remote session issuer's issuer identifier.
+          description: The Authorization Server's issuer identifier.
         remote_session_client_id:
           type: string
-          description: The associated remote session client.
+          description: The associated Client.
           format: uuid
         remote_session_issuer_id:
           type: string
-          description: 'The client''s remote session issuer: the upstream authorization server it signs in with.'
+          description: 'The client''s Authorization Server: the one it signs in with.'
           format: uuid
         scope:
           type: string
@@ -120057,7 +120057,7 @@ components:
           type: integer
           description: How many live MCP servers are associated with this client, including this one.
           format: int64
-      description: One upstream OAuth client an MCP server is associated with. Client secrets are never returned.
+      description: One Client an MCP server is associated with. Client secrets are never returned.
       required:
         - remote_session_client_id
         - client_id
@@ -120076,9 +120076,9 @@ components:
           format: uuid
         remote_session_client_id:
           type: string
-          description: The remote session client.
+          description: The Client.
           format: uuid
-      description: One MCP server and one upstream OAuth client, the pair an association is between.
+      description: One MCP server and one Client, the pair an association is between.
       required:
         - mcp_server_id
         - remote_session_client_id
@@ -120113,7 +120113,7 @@ components:
       properties:
         audience:
           type: string
-          description: Optional upstream OAuth audience.
+          description: Optional OAuth audience.
           pattern: ^[!-~]+$
           maxLength: 512
         client_id:
@@ -120131,7 +120131,7 @@ components:
           description: Each value must be an RFC 6749 scope token.
         template_client_id:
           type: string
-          description: 'An existing remote_session_client of the same issuer, visible to the project, whose upstream registration the new client reuses. The new client is an independent record with its own id: it copies the template''s stored client_secret, unless client_secret is supplied, and the callback the template''s registration lists. client_id must equal the template''s. Sessions, grants, user_session_issuer attachments and MCP server associations are not copied, and the template is unchanged. Refused for a client metadata document client, a private_key_jwt client, a credential_owner self client, a client managed by an identity provider connection, a client the issuer has rejected, and a template whose stored secret has expired unless client_secret is supplied.'
+          description: 'An existing remote_session_client of the same issuer, visible to the project, whose registration at the Authorization Server the new client reuses. The new client is an independent record with its own id: it copies the template''s stored client_secret, unless client_secret is supplied, and the callback the template''s registration lists. client_id must equal the template''s. Sessions, grants, user_session_issuer attachments and MCP server associations are not copied, and the template is unchanged. Refused for a client metadata document client, a private_key_jwt client, a credential_owner self client, a client managed by an identity provider connection, a client the issuer has rejected, and a template whose stored secret has expired unless client_secret is supplied.'
           format: uuid
         token_endpoint_auth_method:
           type: string
@@ -120140,7 +120140,7 @@ components:
             - client_secret_basic
             - client_secret_post
             - none
-      description: Configuration for a newly-created project remote-session client. Manual mode requires client_id. Auto mode forbids client_id, client_secret and template_client_id and uses scope, audience, and token_endpoint_auth_method as registration preferences.
+      description: Configuration for a newly-created project Client. Manual mode requires client_id. Auto mode forbids client_id, client_secret and template_client_id and uses scope, audience, and token_endpoint_auth_method as registration preferences.
     ServerIdentityImpactResult:
       type: object
       properties:
@@ -120178,7 +120178,7 @@ components:
           format: uuid
         impact:
           type: string
-          description: 'repoint: its upstream authorization server changes to another single provider. clear: it is left with no single provider and loses its upstream. resignin: its upstream is unchanged but its client is replaced, so everyone signs in again. client_removed: a gateway loses a provider client its members sign in through.'
+          description: 'repoint: its Authorization Server changes to another single provider. clear: it is left with no single provider and loses its Authorization Server. resignin: its Authorization Server is unchanged but its client is replaced, so everyone signs in again. client_removed: a gateway loses a provider client its members sign in through.'
           enum:
             - repoint
             - clear
@@ -120215,7 +120215,7 @@ components:
       properties:
         http_status:
           type: integer
-          description: Optional upstream HTTP status.
+          description: Optional HTTP status from the Authorization Server.
           format: int64
         outcome:
           type: string
@@ -120657,7 +120657,7 @@ components:
           format: uuid
         no_auth:
           type: boolean
-          description: Use no upstream authentication.
+          description: Use no authentication.
         trigger_instance_id:
           type: string
           description: The root trigger.
@@ -120964,7 +120964,7 @@ components:
           items:
             type: string
             maxLength: 256
-          description: Scopes to pin on the server's protected resource, shared by servers with the same upstream URL, in request order. Whitespace is trimmed, blanks and duplicates are dropped, and at most 100 scopes may remain; an empty list clears the pin.
+          description: Scopes to pin on the server's protected resource, shared by servers with the same remote URL, in request order. Whitespace is trimmed, blanks and duplicates are dropped, and at most 100 scopes may remain; an empty list clears the pin.
           maxItems: 1000
       required:
         - mcp_server_id
@@ -121437,7 +121437,7 @@ components:
         server_url:
           type: string
           description: The URL that was looked up, exactly as given.
-      description: A Shadow MCP server in use whose upstream URL matches one of the URLs looked up.
+      description: A Shadow MCP server in use whose remote URL matches one of the URLs looked up.
       required:
         - server_url
         - server
@@ -121549,7 +121549,7 @@ components:
         slug:
           type: string
           description: The server's slug, when it has one.
-      description: A project MCP server that already serves a Shadow MCP server's upstream URL and can be made its official version.
+      description: A project MCP server that already serves a Shadow MCP server's remote URL and can be made its official version.
       required:
         - mcp_server_id
         - name
@@ -124823,7 +124823,7 @@ components:
       properties:
         access_token:
           type: string
-          description: The raw per-user API key (carries the `agent_user` scope). Returned exactly once; store it securely. Presented as the Gram-Key on downstream user-scoped endpoints.
+          description: The raw per-user API key (carries the `agent_user` scope). Returned exactly once; store it securely. Presented as the Gram-Key on user-scoped endpoints.
         expires_in:
           type: integer
           description: Always zero. The minted key has no expiry (api_keys has no TTL).
@@ -125566,10 +125566,10 @@ components:
           description: AI account classification ('team' or 'personal'); empty/absent when unclassified
         auth_client_id:
           type: string
-          description: Auth client that signed an agent's gateway call in to its upstream server
+          description: Auth client that signed an agent's gateway call in to the resource behind the MCP server
         auth_client_type:
           type: string
-          description: Type of the auth client that signed an agent's gateway call in to its upstream server, such as remote_session for a person's connection or service_account for a shared credential; absent for calls recorded before it was tracked
+          description: Type of the auth client that signed an agent's gateway call in to the resource behind the MCP server, such as remote_session for a person's connection or service_account for a shared credential; absent for calls recorded before it was tracked
         authorizer_label:
           type: string
           description: Email of the authorizer when they resolve to a known user
@@ -126596,7 +126596,7 @@ components:
         slug:
           type: string
           description: The user_session_issuer slug.
-      description: An organization-owned user-session issuer that uses this client for identity-provider login.
+      description: An organization-owned MCP sign-in that uses this client for identity-provider login.
       required:
         - id
         - slug
@@ -127712,7 +127712,7 @@ components:
       properties:
         audience:
           type: string
-          description: Replace the upstream OAuth audience sent for this client. Pass an empty string to clear it. Omit to leave unchanged.
+          description: Replace the OAuth audience sent for this client. Pass an empty string to clear it. Omit to leave unchanged.
           pattern: ^[!-~]*$
           maxLength: 512
         client_secret:
@@ -127728,7 +127728,7 @@ components:
             type: string
             pattern: ^[!#-[\]-~]+$
             maxLength: 128
-          description: Replace the explicit upstream OAuth scopes for this client. Omit to leave unchanged.
+          description: Replace the explicit OAuth scopes for this client. Omit to leave unchanged.
         token_endpoint_auth_method:
           type: string
           description: Change how the client authenticates at the issuer's token endpoint.
@@ -127876,7 +127876,7 @@ components:
       properties:
         clear_user_session_issuer:
           type: boolean
-          description: Detach the current user session issuer, so the server no longer requires user sessions. Must not be true when user_session_issuer_id is set.
+          description: Detach the current MCP sign-in, so the server no longer requires MCP sessions. Must not be true when user_session_issuer_id is set.
         environment_id:
           type: string
           description: The ID of the environment to associate with the server
@@ -127917,7 +127917,7 @@ components:
           format: uuid
         user_session_issuer_id:
           type: string
-          description: The ID of an existing project- or organization-owned user session issuer to attach. Omit to preserve the current issuer.
+          description: The ID of an existing project- or organization-owned MCP sign-in to attach. Omit to preserve the current issuer.
           format: uuid
         visibility:
           type: string
@@ -127990,11 +127990,11 @@ components:
             - private_only
         user_session_issuer_id:
           type: string
-          description: The ID of the user session issuer used to authenticate callers. Omit for no issuer.
+          description: The ID of the MCP sign-in used to authenticate callers. Omit for no issuer.
           format: uuid
         visibility:
           type: string
-          description: The visibility of a meta MCP server. Disabled refuses traffic; private requires a user session.
+          description: The visibility of a meta MCP server. Disabled refuses traffic; private requires an MCP session.
           enum:
             - disabled
             - private
@@ -128035,7 +128035,7 @@ components:
           format: uuid
         session_duration_hours:
           type: integer
-          description: Maximum issued user session lifetime, in hours.
+          description: Maximum issued MCP session lifetime, in hours.
           format: int64
           minimum: 1
           maximum: 2.562047e+06
@@ -128234,7 +128234,7 @@ components:
       properties:
         audience:
           type: string
-          description: Replace the upstream OAuth audience sent for this client. Pass an empty string to clear it. Omit to leave unchanged.
+          description: Replace the OAuth audience sent for this client. Pass an empty string to clear it. Omit to leave unchanged.
           pattern: ^[!-~]*$
           maxLength: 512
         client_id:
@@ -128264,7 +128264,7 @@ components:
             type: string
             pattern: ^[!#-[\]-~]+$
             maxLength: 128
-          description: Replace the explicit upstream OAuth scopes for this client. Omit to leave unchanged.
+          description: Replace the explicit OAuth scopes for this client. Omit to leave unchanged.
         token_endpoint_auth_audience_format:
           type: string
           description: Change the aud claim format used in private_key_jwt assertions. Omit to leave unchanged.
@@ -128287,7 +128287,7 @@ components:
       properties:
         authorization_endpoint:
           type: string
-          description: Upstream authorization endpoint.
+          description: The Authorization Server's authorization endpoint.
         authorization_grant_profiles_supported:
           type: array
           items:
@@ -128341,7 +128341,7 @@ components:
           description: Issuer URL; matches the iss claim.
         jwks_uri:
           type: string
-          description: Upstream JWKS URI.
+          description: The Authorization Server's JWKS URI.
         logo_asset_id:
           type: string
           description: Set or clear the logo asset id. An empty string clears it to NULL; any other value must be a uuid.
@@ -128363,7 +128363,7 @@ components:
           type: boolean
         registration_endpoint:
           type: string
-          description: Upstream RFC 7591 registration endpoint.
+          description: The Authorization Server's RFC 7591 registration endpoint.
         resource_indicator_supported:
           type: boolean
           description: Whether the issuer accepts the RFC 8707 resource parameter. Omitting the field leaves the stored value unchanged.
@@ -128373,7 +128373,7 @@ components:
             type: string
         revocation_endpoint:
           type: string
-          description: Upstream RFC 7009 revocation endpoint.
+          description: The Authorization Server's RFC 7009 revocation endpoint.
         scope_override:
           type: array
           items:
@@ -128392,7 +128392,7 @@ components:
           description: Rename the slug.
         token_endpoint:
           type: string
-          description: Upstream token endpoint.
+          description: The Authorization Server's token endpoint.
         token_endpoint_auth_methods_supported:
           type: array
           items:
@@ -129058,7 +129058,7 @@ components:
           format: uuid
         session_duration_hours:
           type: integer
-          description: Maximum issued user session lifetime, in hours.
+          description: Maximum issued MCP session lifetime, in hours.
           format: int64
           minimum: 1
           maximum: 2.562047e+06
@@ -129607,7 +129607,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/UserSessionUpstream'
-          description: 'The upstream providers Speakeasy holds tokens for on this session''s subject, through the same issuer. Empty when the session reaches only Speakeasy-native tools. A session can have several: an issuer may have more than one remote_session_client attached.'
+          description: 'The Authorization Servers Speakeasy holds tokens for on this session''s subject, through the same issuer. Empty when the session reaches only Speakeasy-native tools. A session can have several: an issuer may have more than one remote_session_client attached.'
         user_session_client_id:
           type: string
           description: The user_session_client this session was issued through. Null for sessions with no bound client. Unlike client_name, this identifies the registration unambiguously, so it is what a per-client drill-down should match on.
@@ -129695,7 +129695,7 @@ components:
           type: string
           description: The owning user_session_issuer id.
           format: uuid
-      description: An MCP client registered against a user-session issuer. client_secret_hash is never returned.
+      description: An MCP client registered against an MCP sign-in. client_secret_hash is never returned.
       required:
         - id
         - user_session_issuer_id
@@ -129828,7 +129828,7 @@ components:
           description: Complete active client redirect inventory, included only when requested in organization issuer detail and the caller can read all registration projects. An empty array confirms there are no active registrations with redirect URIs.
         session_duration_hours:
           type: integer
-          description: Maximum issued user session lifetime, in hours.
+          description: Maximum issued MCP session lifetime, in hours.
           format: int64
         slug:
           type: string
@@ -130005,9 +130005,9 @@ components:
           description: The issuer URL of the client's provider. Empty when the provider is unknown.
         remote_session_client_id:
           type: string
-          description: The remote session client.
+          description: The Client.
           format: uuid
-      description: An upstream OAuth client (remote session client) in a consolidation preview.
+      description: A Client in a consolidation preview.
       required:
         - remote_session_client_id
         - client_id
@@ -130027,7 +130027,7 @@ components:
           description: The clients the server uses today.
         hosted:
           type: boolean
-          description: True for a hosted server on an organization not enforcing upstream auth, which uses every OAuth client its user session issuer binds rather than the ones associated with it. Changing its clients then means changing that issuer's bindings; when enforcement is on, its clients are its auth clients' offers instead and this is false.
+          description: True for a hosted server on an organization not enforcing auth clients, which uses every OAuth client its MCP sign-in binds rather than the ones associated with it. Changing its clients then means changing that issuer's bindings; when enforcement is on, its clients are its auth clients' offers instead and this is false.
         impact_severity:
           type: string
           description: How a consolidation's change to one MCP server ranks.
@@ -130049,7 +130049,7 @@ components:
           type: array
           items:
             type: string
-          description: Remote session clients consolidation associates with the server before the move.
+          description: Clients consolidation associates with the server before the move.
         project_id:
           type: string
           description: The MCP server's project.
@@ -130070,8 +130070,8 @@ components:
               - changes_provider
               - changes_clients
               - pinned
-          description: 'Why the server is listed. multiple_clients_for_provider (blocker): it would use two or more clients of one provider. provider_not_in_metadata (blocker): it would gain a client whose provider its upstream''s protected resource metadata does not list. gains_client: it uses no client today and would use some. loses_client: it would use none. changes_provider: the providers it uses would change. changes_clients: the same providers, different clients. pinned: consolidation associates it with the clients its current configuration proves it uses, so they stay its own after the move.'
-      description: 'How consolidation changes the upstream OAuth clients one MCP server uses. A server''s clients are the ones its callers must have connected: on an organization enforcing upstream auth, the clients its auth clients offer; otherwise, for a server on a user session issuer, the clients serving requires of it, and for any other server, its associated clients.'
+          description: 'Why the server is listed. multiple_clients_for_provider (blocker): it would use two or more clients of one provider. provider_not_in_metadata (blocker): it would gain a client whose provider its protected resource metadata does not list. gains_client: it uses no client today and would use some. loses_client: it would use none. changes_provider: the providers it uses would change. changes_clients: the same providers, different clients. pinned: consolidation associates it with the clients its current configuration proves it uses, so they stay its own after the move.'
+      description: 'How consolidation changes the Clients one MCP server uses. A server''s clients are the ones its callers must have connected: on an organization enforcing auth clients, the clients its auth clients offer; otherwise, for a server on an MCP sign-in, the clients serving requires of it, and for any other server, its associated clients.'
       required:
         - mcp_server_id
         - mcp_server_name
@@ -130115,28 +130115,28 @@ components:
       properties:
         access_expires_at:
           type: string
-          description: Upstream access-token expiry. Null when the upstream issued a non-expiring token.
+          description: Access-token expiry. Null when the Authorization Server issued a non-expiring token.
           format: date-time
         authorization_expires_at:
           type: string
-          description: Absolute upstream authorization deadline. Unlike refresh_expires_at, exchanging a token does not extend this.
+          description: Absolute authorization deadline at the Authorization Server. Unlike refresh_expires_at, exchanging a token does not extend this.
           format: date-time
         auto_refresh:
           type: boolean
           description: Deprecated compatibility field for already-open clients; always true. Automatic connection refresh is always on and has no setting.
         has_refresh_token:
           type: boolean
-          description: Whether a refresh grant is held. Gates 'refresh now'; refresh_expires_at is insufficient because an upstream may issue a non-expiring refresh token.
+          description: Whether a refresh grant is held. Gates 'refresh now'; refresh_expires_at is insufficient because an Authorization Server may issue a non-expiring refresh token.
         issuer_slug:
           type: string
-          description: Display slug of the upstream provider, e.g. 'mcp.linear.app'.
+          description: Display slug of the Authorization Server, e.g. 'mcp.linear.app'.
         last_used_at:
           type: string
-          description: When this upstream token was last spent on a proxied call. Same five-minute resolution as the inbound leg, so the two are directly comparable.
+          description: When this connection's token was last spent on a proxied call. Same five-minute resolution as the inbound leg, so the two are directly comparable.
           format: date-time
         refresh_expires_at:
           type: string
-          description: Upstream refresh-token expiry. Null when the session holds no refresh token or the upstream issued a non-expiring one.
+          description: Refresh-token expiry. Null when the session holds no refresh token or the Authorization Server issued a non-expiring one.
           format: date-time
         remote_session_client_id:
           type: string
@@ -130154,8 +130154,8 @@ components:
           type: array
           items:
             type: string
-          description: Scopes held by this upstream session.
-      description: An upstream remote_session held for the same subject and issuer as the user_session that carries it. Token material is never returned.
+          description: Scopes held by this connection.
+      description: A remote_session held for the same subject and issuer as the user_session that carries it. Token material is never returned.
       required:
         - remote_session_id
         - remote_session_client_id
@@ -131196,12 +131196,12 @@ components:
           description: The authorization server's token endpoint.
         user_session_issuer_id:
           type: string
-          description: The user session issuer id.
+          description: The MCP sign-in id.
           format: uuid
         user_session_issuer_slug:
           type: string
-          description: The user session issuer slug.
-      description: The shared authorization server of a user session issuer, which an external platform exchanges its workload token at.
+          description: The MCP sign-in slug.
+      description: The shared authorization server of an MCP sign-in, which an external platform exchanges its workload token at.
       required:
         - user_session_issuer_id
         - user_session_issuer_slug
@@ -131349,7 +131349,7 @@ tags:
   - name: assets
     description: Manages assets used by Speakeasy projects.
   - name: organizationAssets
-    description: Manages organization-tier assets — files owned by an organization rather than a single project, such as remote identity provider logos.
+    description: Manages organization-tier assets — files owned by an organization rather than a single project, such as Authorization Server logos.
   - name: assistantMemories
     description: Manage assistant memory records.
   - name: assistants
@@ -131359,7 +131359,7 @@ tags:
   - name: auth
     description: Managed auth for gram producers and dashboard.
   - name: authClients
-    description: Manage the auth clients Speakeasy uses to authenticate to upstream MCP servers, and which servers offer them. Managing a client never grants permission to use it. Stored header values are never returned. Changes are to typed auth configuration and take effect only where typed auth client resolution is enforced, which is being rolled out in stages. They revoke no upstream credentials and remove no existing upstream OAuth associations; elsewhere, including in shadow mode, existing upstream configuration keeps serving.
+    description: Manage the auth clients Speakeasy uses to authenticate to the resources behind MCP servers, and which servers offer them. Managing a client never grants permission to use it. Stored header values are never returned. Changes are to typed auth configuration and take effect only where typed auth client resolution is enforced, which is being rolled out in stages. They revoke no credentials and remove no existing Client associations; elsewhere, including in shadow mode, existing authentication configuration keeps serving.
   - name: businessMemories
     description: Inspect and semantically search business memories.
   - name: chat
@@ -131375,7 +131375,7 @@ tags:
   - name: dataExports
     description: Manage project-scoped data export destinations and routes.
   - name: deployments
-    description: Manages deployments of tools from upstream sources.
+    description: Manages deployments of tools from their sources.
   - name: deviceIntegrations
     description: 'Manage organization-level device integrations: MDM inventory sources and compliance evidence sinks.'
   - name: deviceProfiles
@@ -131463,9 +131463,9 @@ tags:
   - name: remoteSessionClients
     description: Manage remote_session_client records — credentials Speakeasy uses when acting as an OAuth client of a remote_session_issuer. client_secret_encrypted is never returned.
   - name: organizationRemoteSessionIssuers
-    description: Manage organization-level remote_session_issuer records — cross-project upstream Authorization Server identity records inherited by every project in the organization.
+    description: Manage organization-level remote_session_issuer records — cross-project Authorization Server records inherited by every project in the organization.
   - name: remoteSessionIssuers
-    description: Manage remote_session_issuer records — upstream Authorization Server identity records that Speakeasy talks to as an OAuth client.
+    description: Manage remote_session_issuer records — Authorization Server records that Speakeasy talks to as an OAuth client.
   - name: adminRemoteSessions
     description: Platform-admin management of global remote_session_issuer / remote_session_client records — shared across every organization (project_id NULL, organization_id NULL). Speakeasy-staff only; every method requires the platform-admin flag.
   - name: organizationRemoteSessions
@@ -131501,23 +131501,23 @@ tags:
   - name: tunneledMcp
     description: Managing customer-hosted tunneled MCP servers.
   - name: unproxiedMcp
-    description: Managing unproxied MCP servers. These are vendor MCP servers that Speakeasy lists and can attach to a plugin but never proxies, so there is no OAuth callback or upstream allowlisting involved.
+    description: Managing unproxied MCP servers. These are vendor MCP servers that Speakeasy lists and can attach to a plugin but never proxies, so there is no OAuth callback or allowlisting involved.
   - name: usage
     description: Read usage for gram.
   - name: userSessionClients
-    description: Operator management of MCP clients registered against a user-session issuer (user_session_clients). Registrations are written by /mcp/{slug}/register (RFC 7591 DCR), resolved from a Client ID Metadata Document on /mcp/{slug}/authorize (CIMD), or created by an operator through createUserSessionClient; client_id_metadata_uri distinguishes CIMD clients from the rest.
+    description: Operator management of MCP clients registered against an MCP sign-in (user_session_clients). Registrations are written by /mcp/{slug}/register (RFC 7591 DCR), resolved from a Client ID Metadata Document on /mcp/{slug}/authorize (CIMD), or created by an operator through createUserSessionClient; client_id_metadata_uri distinguishes CIMD clients from the rest.
   - name: userSessionConsents
     description: Operator visibility into user_session_consents — persistent consent records per (subject, user_session_client). List + revoke.
   - name: userSessionIssuersCimdClients
     description: 'Manage the CIMD (OAuth Client ID Metadata Document) clients a user_session_issuer admits: the read-only preset catalog Speakeasy curates, plus per-issuer custom document URLs.'
   - name: userSessionIssuers
-    description: Manage user_session_issuer records — Speakeasy-side authorization-server configuration that issues user sessions for an MCP server.
+    description: Manage user_session_issuer records — Speakeasy-side authorization-server configuration that issues MCP sessions for an MCP server.
   - name: organizationUserSessionIssuers
     description: Manage organization-owned user_session_issuer records inherited by every project in the caller's organization.
   - name: userSessions
     description: Operator visibility into issued user_sessions. List + revoke; sessions are written by /mcp/{slug}/token.
   - name: gatewaySessions
-    description: Sessions authorized for a project gateway or the Organization Gateway. Issuer-scoped sessions may authorize several endpoints; resource-bound sessions are restricted to the selected endpoint. Server filters describe configured upstream associations, not historical usage.
+    description: Sessions authorized for a project gateway or the Organization Gateway. Issuer-scoped sessions may authorize several endpoints; resource-bound sessions are restricted to the selected endpoint. Server filters describe configured Client associations, not historical usage.
   - name: widgets
     description: 'Widgets: Explore''s saved questions, each kept with the chart that draws it.'
   - name: workloadIdentities

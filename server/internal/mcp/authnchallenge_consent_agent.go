@@ -32,7 +32,7 @@ type AgentAuthorizationTarget struct {
 
 // AgentAuthorizationResult records the selected actor and immutable human
 // authorizer after all final checks succeed. AIM-197 consumes this handoff to
-// mint the existing user-session shape for an agent subject.
+// mint the existing inbound session shape for an agent subject.
 type AgentAuthorizationResult struct {
 	AgentID          uuid.UUID                `json:"agent_id"`
 	AuthorizerUserID string                   `json:"authorizer_user_id"`

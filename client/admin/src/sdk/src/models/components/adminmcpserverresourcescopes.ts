@@ -29,7 +29,7 @@ export type AdminMcpServerResourceScopes = {
    */
   challengeScopes: Array<string>;
   /**
-   * Remote session clients bound to the server's user session issuer.
+   * Clients bound to the server's MCP sign-in.
    */
   clients: Array<AdminMcpServerResourceScopeClient>;
   /**
@@ -37,11 +37,11 @@ export type AdminMcpServerResourceScopes = {
    */
   pinnedScopes: Array<string>;
   /**
-   * The upstream URL the protected resource is keyed by.
+   * The remote URL the protected resource is keyed by.
    */
   resourceUrl: string;
   /**
-   * Other live MCP servers in the project with the same upstream URL. A pin applies to all of them.
+   * Other live MCP servers in the project with the same remote URL. A pin applies to all of them.
    */
   sharedServerCount: number;
 };

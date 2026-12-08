@@ -155,7 +155,7 @@ function useAllOrganizationSignInIssuers(): {
   return { issuers, ...status };
 }
 
-/** Every client of the connection's remote session issuer, across all pages. */
+/** Every client of the connection's issuer (a remote_session_issuers row), across all pages. */
 function useAllRemoteSessionClients(issuerId: string): {
   clients: RemoteSessionClient[];
   isPending: boolean;
@@ -470,7 +470,7 @@ function OktaSignInBody({
         )}
         {ready && duplicates > 0 && (
           <Alert variant="error" dismissible={false}>
-            {`${duplicates} organization sign-in clients use the agent ID ${agentId}, so Speakeasy uses none of them. Delete the extras under Remote identity providers, then set up Okta sign-in again.`}
+            {`${duplicates} organization sign-in clients use the agent ID ${agentId}, so Speakeasy uses none of them. Delete the extras under Authorization Servers, then set up Okta sign-in again.`}
           </Alert>
         )}
         {ready && notEntitled && (

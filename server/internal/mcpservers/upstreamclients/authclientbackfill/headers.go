@@ -30,7 +30,7 @@ func SourceClientID(organizationID, sourceKind string, sourceID uuid.UUID, clien
 	return uuid.NewSHA1(idNamespace, []byte("source:"+organizationID+":"+sourceKind+":"+sourceID.String()+":"+clientType))
 }
 
-// OAuthClientID is the stable id of the auth client recorded for an upstream
+// OAuthClientID is the stable id of the auth client recorded for an outbound
 // OAuth client in an organization as clientType, so a retired client returns
 // under the same id.
 func OAuthClientID(organizationID string, remoteSessionClientID uuid.UUID, clientType string) uuid.UUID {
@@ -58,9 +58,9 @@ const (
 // A source with an Authorization header gets one static_credential or
 // pass_through client, by how that header gets its value, carrying all its
 // credential headers and offered by every server on the source, beside any
-// upstream OAuth client a server also has. A source without one gets that
-// client only for its servers without an upstream OAuth client. The
-// non-Authorization credential headers of a server with an upstream OAuth
+// outbound OAuth client a server also has. A source without one gets that
+// client only for its servers without an outbound OAuth client. The
+// non-Authorization credential headers of a server with an outbound OAuth
 // client are also copied onto that client's auth client. Copies track their
 // source headers: changed values, flags and letter case are updated in place,
 // and copies no source header names any more are retired.
@@ -150,7 +150,7 @@ func decideSource(ctx context.Context, tx pgx.Tx, q *Queries, opts Options, row 
 		anchor = uuid.NullUUID{UUID: row.AuthorizationHeaderID, Valid: true}
 		id = HeaderClientID(opts.OrganizationID, row.SourceKind, row.SourceID, row.AuthorizationHeaderID, clientType)
 	} else {
-		// Without an Authorization header, a server with an upstream OAuth
+		// Without an Authorization header, a server with an outbound OAuth
 		// client or an EMA client serving its direct route gets the credential
 		// headers on that client instead. One reached only through the
 		// gateways keeps this client for its direct route.
@@ -298,10 +298,10 @@ func sourceServers(ctx context.Context, q *Queries, organizationID, sourceKind s
 }
 
 // copyOntoOAuthClients copies the non-Authorization credential headers of a
-// source onto the auth clients of the upstream OAuth client its servers use,
-// only when every server using that upstream OAuth client sits on that one
+// source onto the auth clients of the outbound OAuth client its servers use,
+// only when every server using that outbound OAuth client sits on that one
 // source; otherwise one source's credentials would be sent from the others'
-// servers. Such a shared upstream OAuth client is reported, never copied
+// servers. Such a shared outbound OAuth client is reported, never copied
 // onto, and any copies on it are retired, as are copies no source names any
 // more.
 func copyOntoOAuthClients(ctx context.Context, tx pgx.Tx, q *Queries, opts Options, report *Report) error {
@@ -310,12 +310,12 @@ func copyOntoOAuthClients(ctx context.Context, tx pgx.Tx, q *Queries, opts Optio
 		OnlyClientIds:  nil,
 	})
 	if err != nil {
-		return fmt.Errorf("list upstream OAuth client sources: %w", err)
+		return fmt.Errorf("list outbound OAuth client sources: %w", err)
 	}
 	return copyOntoGroupedOAuthClients(ctx, tx, q, opts, report, rows)
 }
 
-// copyOntoGroupedOAuthClients decides each upstream OAuth client named by
+// copyOntoGroupedOAuthClients decides each outbound OAuth client named by
 // rows. rows must carry every source of each client it names, since the rule
 // refusing a client shared across sources reads them all.
 func copyOntoGroupedOAuthClients(ctx context.Context, tx pgx.Tx, q *Queries, opts Options, report *Report, rows []ListOAuthClientSourcesRow) error {
@@ -335,7 +335,7 @@ func copyOntoGroupedOAuthClients(ctx context.Context, tx pgx.Tx, q *Queries, opt
 	return nil
 }
 
-// copyOntoOAuthClient decides the credential header copies on one upstream
+// copyOntoOAuthClient decides the credential header copies on one outbound
 // OAuth client's auth clients from the sources its servers sit on.
 func copyOntoOAuthClient(ctx context.Context, tx pgx.Tx, q *Queries, opts Options, report *Report, clientID uuid.UUID, used []ListOAuthClientSourcesRow) error {
 	if len(used) == 0 {
@@ -382,7 +382,7 @@ func copyOntoOAuthClient(ctx context.Context, tx pgx.Tx, q *Queries, opts Option
 	ambiguous := result.Outcome == OutcomeAmbiguous
 	authClients, err := q.FindOAuthAuthClients(ctx, FindOAuthAuthClientsParams{OrganizationID: opts.OrganizationID, RemoteSessionClientID: clientID})
 	if err != nil {
-		return fmt.Errorf("find auth clients of upstream OAuth client %s: %w", clientID, err)
+		return fmt.Errorf("find auth clients of outbound OAuth client %s: %w", clientID, err)
 	}
 	if len(authClients) == 0 {
 		// Recorded by the OAuth phase on apply; a dry run counts the copies
@@ -425,7 +425,7 @@ func copyOntoOAuthClient(ctx context.Context, tx pgx.Tx, q *Queries, opts Option
 
 // copyOntoEMAClients copies the non-Authorization credential headers of the
 // source an ema client's servers sit on onto that client, only when they all
-// sit on that one source, as copyOntoOAuthClients does for upstream OAuth
+// sit on that one source, as copyOntoOAuthClients does for outbound OAuth
 // clients. An ema client shared across sources with headers is reported,
 // never copied onto, and any copies on it are retired.
 func copyOntoEMAClients(ctx context.Context, tx pgx.Tx, q *Queries, opts Options, report *Report, ema *emaPlan) error {
@@ -558,7 +558,7 @@ func withAtomicHeaderSync(ctx context.Context) context.Context {
 // source headers: missing ones are copied, changed ones updated in place, and
 // copies no source header names, or case-variant extras, retired. A client
 // not recorded yet counts every source header as pending. Copies onto an
-// upstream OAuth client's auth client, named by oauthClientID, are written
+// outbound OAuth client's auth client, named by oauthClientID, are written
 // only while every server using that client sits on the headers' source.
 // changed reports pending work; raced reports a write whose evidence changed.
 func syncHeaders(ctx context.Context, tx pgx.Tx, q *Queries, opts Options, report *Report, kind Kind, authClientID uuid.UUID, recorded bool, oauthClientID, onlyOnSource uuid.NullUUID, sourceKind string, headerIDs []uuid.UUID) (changed, raced bool, err error) {

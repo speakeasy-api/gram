@@ -33,7 +33,7 @@ func TestBuildRemoteSessionViewAccessExpiry(t *testing.T) {
 	require.Equal(t, expiry.Format(time.RFC3339), *view.AccessExpiresAt)
 }
 
-// A non-expiring upstream token is stored as a NULL access expiry. The view
+// A non-expiring outbound token is stored as a NULL access expiry. The view
 // must leave it out rather than send the zero time (year 0001), which the
 // dashboard reads as a connection that ended long ago.
 func TestBuildRemoteSessionViewNonExpiringAccessToken(t *testing.T) {

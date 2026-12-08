@@ -18,7 +18,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
 
-// sharedIssuerFixture is one client on a user session issuer that fronts two
+// sharedIssuerFixture is one client on an inbound session issuer that fronts two
 // remote servers with different URLs, associated with the first only.
 type sharedIssuerFixture struct {
 	ti             *testInstance

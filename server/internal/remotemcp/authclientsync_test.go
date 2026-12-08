@@ -106,7 +106,7 @@ func storedHeaderValue(t *testing.T, ctx context.Context, ti *testInstance, head
 	return header.Value
 }
 
-// upstreamAuthentication reads the server's upstream authentication as the
+// upstreamAuthentication reads the server's outbound authentication as the
 // management API derives it.
 func upstreamAuthentication(t *testing.T, ctx context.Context, ti *testInstance, mcpServerID string) *types.McpServerAuthentication {
 	t.Helper()
@@ -139,7 +139,7 @@ func createSourceAndServer(t *testing.T, ctx context.Context, ti *testInstance) 
 }
 
 // addAuthorizationHeader sets the static secret Authorization header a legacy
-// remote source carries its upstream credential in.
+// remote source carries its outbound credential in.
 func addAuthorizationHeader(t *testing.T, ctx context.Context, ti *testInstance, sourceID, value string) string {
 	t.Helper()
 
@@ -176,7 +176,7 @@ func TestCreateServerHeader_RecordsTypedAuthClient(t *testing.T) {
 	require.True(t, copied.IsSecret)
 	require.Equal(t, storedHeaderValue(t, ctx, ti, headerID), copied.Value, "the copy does not carry the header's stored value")
 
-	// Normal setup, with no backfill run, leaves the server needing upstream
+	// Normal setup, with no backfill run, leaves the server needing outbound
 	// authentication.
 	upstream := upstreamAuthentication(t, ctx, ti, created.McpServer.ID)
 	require.Equal(t, authclients.StatusConfigured, upstream.Status)
@@ -394,12 +394,12 @@ func TestSyncRemoteSource_PreservesExplicitAuthClients(t *testing.T) {
 }
 
 // A source's credential headers other than Authorization are copied onto the
-// auth clients of the upstream OAuth client its servers offer, and the serving
+// auth clients of the outbound OAuth client its servers offer, and the serving
 // path sends those copies with the upstream request. Writing a header therefore
 // has to keep them in line: until it does, a deleted header keeps going out and
 // a rotated one goes out with its old value.
 
-// oauthFixture is an upstream OAuth client with the backfilled auth client the
+// oauthFixture is an outbound OAuth client with the backfilled auth client the
 // serving path loads header copies from.
 type oauthFixture struct {
 	remoteSessionClientID uuid.UUID
@@ -445,7 +445,7 @@ func seedOAuthClient(t *testing.T, ctx context.Context, ti *testInstance) oauthF
 	return oauthFixture{remoteSessionClientID: clientID, authClientID: authClientID}
 }
 
-// associate attaches an upstream OAuth client to a server, as the identity
+// associate attaches an outbound OAuth client to a server, as the identity
 // flows do.
 func associate(t *testing.T, ctx context.Context, ti *testInstance, serverID string, oauth oauthFixture) {
 	t.Helper()
@@ -509,14 +509,14 @@ func TestCreateServerHeader_CopiesAuxiliaryHeaderOntoOAuthClient(t *testing.T) {
 	headerID := addAuxiliaryHeader(t, ctx, ti, created.RemoteMcpServer.ID, "X-Tenant-Key", "tenant-secret")
 
 	copies := copiedHeaders(t, ctx, ti, oauth.authClientID)
-	require.Len(t, copies, 1, "the new credential header was not copied onto the upstream client")
+	require.Len(t, copies, 1, "the new credential header was not copied onto the outbound client")
 	require.Equal(t, "X-Tenant-Key", copies[0].Name)
 	require.True(t, copies[0].IsSecret)
 	require.Equal(t, storedHeaderValue(t, ctx, ti, headerID), copies[0].Value)
 }
 
 // The Authorization header belongs to the source's own typed client, never to
-// the upstream OAuth client's, which already holds that credential.
+// the outbound OAuth client's, which already holds that credential.
 func TestCreateServerHeader_DoesNotCopyAuthorizationOntoOAuthClient(t *testing.T) {
 	t.Parallel()
 
@@ -551,7 +551,7 @@ func TestUpdateServerHeader_UpdatesOAuthClientCopy(t *testing.T) {
 
 	after := copiedHeaders(t, ctx, ti, oauth.authClientID)
 	require.Len(t, after, 1, "the copy was retired instead of updated")
-	require.NotEqual(t, before[0].Value, after[0].Value, "the upstream client still sends the header's old value")
+	require.NotEqual(t, before[0].Value, after[0].Value, "the outbound client still sends the header's old value")
 	require.Equal(t, storedHeaderValue(t, ctx, ti, headerID), after[0].Value)
 }
 
@@ -574,7 +574,7 @@ func TestDeleteServerHeader_RetiresOAuthClientCopy(t *testing.T) {
 	}))
 
 	require.Empty(t, copiedHeaderNames(t, ctx, ti, oauth.authClientID),
-		"the deleted header is still sent by the upstream client")
+		"the deleted header is still sent by the outbound client")
 }
 
 func TestDeleteServer_RetiresOAuthClientCopies(t *testing.T) {
@@ -596,10 +596,10 @@ func TestDeleteServer_RetiresOAuthClientCopies(t *testing.T) {
 	}))
 
 	require.Empty(t, copiedHeaderNames(t, ctx, ti, oauth.authClientID),
-		"the deleted source's headers are still sent by the upstream client")
+		"the deleted source's headers are still sent by the outbound client")
 }
 
-// One upstream OAuth client shared by servers on two sources carries neither
+// One outbound OAuth client shared by servers on two sources carries neither
 // source's headers: copying them would send one source's credentials from the
 // other's servers.
 func TestCreateServerHeader_RefusesCopyOntoOAuthClientSharedAcrossSources(t *testing.T) {
@@ -614,7 +614,7 @@ func TestCreateServerHeader_RefusesCopyOntoOAuthClientSharedAcrossSources(t *tes
 	addAuxiliaryHeader(t, ctx, ti, first.RemoteMcpServer.ID, "X-Tenant-Key", "tenant-secret")
 	require.Len(t, copiedHeaders(t, ctx, ti, oauth.authClientID), 1, "the sole source's header is carried")
 
-	// A second server on another source now offers the same upstream client.
+	// A second server on another source now offers the same outbound client.
 	associate(t, ctx, ti, second.McpServer.ID, oauth)
 	addAuxiliaryHeader(t, ctx, ti, second.RemoteMcpServer.ID, "X-Other-Key", "other-secret")
 

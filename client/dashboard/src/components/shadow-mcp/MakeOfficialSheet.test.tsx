@@ -22,7 +22,7 @@ vi.mock("@/hooks/useEffectiveUserSessionIssuers", () => ({
     isError: false,
   }),
 }));
-vi.mock("@/lib/remote-identity", () => ({
+vi.mock("@/lib/authorization-servers", () => ({
   useAgentCredentialFields: () => ({ authorizationValue: "" }),
 }));
 vi.mock(
@@ -31,8 +31,8 @@ vi.mock(
     CreationIdentityChoice: () => <div>identity choice</div>,
   }),
 );
-vi.mock("@/components/user-session-issuer-select", () => ({
-  UserSessionIssuerSelect: () => <div>issuer select</div>,
+vi.mock("@/components/mcp-sign-in-select", () => ({
+  McpSignInSelect: () => <div>issuer select</div>,
 }));
 vi.mock("@/pages/sources/remote-mcp/hooks", () => ({
   useCreateRemoteMcpSource: () => ({ mutateAsync: mocks.create }),

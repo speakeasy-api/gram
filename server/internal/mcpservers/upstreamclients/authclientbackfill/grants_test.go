@@ -450,7 +450,7 @@ func TestRun_SharedClientGrantsNeverReachOtherClients(t *testing.T) {
 	f.grant(concreteUser, authz.ScopeMCPConnect, authz.Selector{authz.SelectorKeyResourceKind: authz.ResourceKindMCP, authz.SelectorKeyResourceID: serverB.String()})
 	grants := f.grantsOf(concreteUser)
 	require.True(t, mandatory(t, userCtx(concreteUser, grants), f, authz.MCPServer(authz.MCPServerIDOf(serverB), authz.ProjectIDFrom(project)).Connect()).Allowed)
-	require.False(t, mandatory(t, userCtx(concreteUser, grants), f, useClient(clientB)).Allowed, "connect access to B does not grant B's upstream identity")
+	require.False(t, mandatory(t, userCtx(concreteUser, grants), f, useClient(clientB)).Allowed, "connect access to B does not grant B's outbound identity")
 	require.False(t, mandatory(t, userCtx(concreteUser, grants), f, useClient(later)).Allowed)
 }
 

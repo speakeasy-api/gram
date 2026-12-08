@@ -171,7 +171,7 @@ export type OktaIdentityProviderConnection = {
    */
   provider: OktaIdentityProviderConnectionProvider;
   /**
-   * Organization remote session issuer that backs this connection. Omitted until the managed client is provisioned.
+   * The organization-level issuer record for the Okta org that backs this connection. Omitted until the managed client is provisioned.
    */
   remoteSessionIssuerId?: string | undefined;
   /**

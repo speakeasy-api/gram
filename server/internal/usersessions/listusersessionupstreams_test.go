@@ -183,9 +183,9 @@ func TestListUserSessionsReturnsUpstreamsForOrgLevelClient(t *testing.T) {
 }
 
 // seedUpstream builds one outbound leg: the remote issuer, a client registered
-// against it, the attachment binding that client to the user-session issuer,
+// against it, the attachment binding that client to the inbound session issuer,
 // and the session Speakeasy holds for the subject. Returns the client id so a test
-// can bind the same client to additional user-session issuers.
+// can bind the same client to additional inbound session issuers.
 // clientProject is a NullUUID because the client and issuer it registers can be
 // project-scoped, organization-level, or global; the invalid case is what the
 // org-level coverage below leans on.
@@ -350,7 +350,7 @@ func seedInventoryOAuthOffer(t *testing.T, ctx context.Context, ti *testInstance
 	return authClient
 }
 
-// A client detached from the issuer that minted the grant keeps live upstream
+// A client detached from the issuer that minted the grant keeps live outbound
 // tokens, and revoking the Speakeasy session still destroys them. The page has to
 // keep listing them or an admin reads an empty page as "nothing to revoke".
 func TestListUserSessionsReturnsUpstreamsOnDetachedClient(t *testing.T) {

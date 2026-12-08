@@ -183,7 +183,7 @@ export class McpServers extends ClientSDK {
    * getMcpServerUsageImpact mcpServers
    *
    * @remarks
-   * Preview who a breaking change to an MCP server affects: the server's active signed-in connections and when each subject last used them. Authorizes the caller as updateMcpServer does. Only sessions issued by the server's user session issuer are counted, so servers without sign-in report sign_in_required=false and no subjects.
+   * Preview who a breaking change to an MCP server affects: the server's active signed-in connections and when each subject last used them. Authorizes the caller as updateMcpServer does. Only sessions issued by the server's MCP sign-in are counted, so servers without sign-in report sign_in_required=false and no subjects.
    */
   async getUsageImpact(
     request: GetMcpServerUsageImpactRequest,
@@ -278,7 +278,7 @@ export class McpServers extends ClientSDK {
    * setSetupGuideCompleted mcpServers
    *
    * @remarks
-   * Mark the upstream provider's manual setup guide for an MCP server as done, or clear that mark. Marking it done again keeps the original completion time. Requires the same access as updateMcpServer.
+   * Mark the provider's manual setup guide for an MCP server as done, or clear that mark. Marking it done again keeps the original completion time. Requires the same access as updateMcpServer.
    */
   async setSetupGuideCompleted(
     request: SetMcpServerSetupGuideCompletedRequest,

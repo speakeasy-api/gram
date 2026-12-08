@@ -232,7 +232,7 @@ export function StepAuthentication({
                     : connection.status === "error"
                       ? "Could not check connection"
                       : connection.status === "setup-required"
-                        ? "Upstream setup required"
+                        ? "Credential setup required"
                         : connection.status === "forbidden"
                           ? "Connection not visible to you"
                           : "Requires connection";
@@ -404,7 +404,7 @@ export function StepAuthentication({
                     )}
                     {connection?.status === "setup-required" && (
                       <Text small muted>
-                        Finish configuring this server’s upstream credentials.{" "}
+                        Finish configuring this server’s credentials.{" "}
                         <IdentityRepairLink server={server} />
                       </Text>
                     )}

@@ -43,14 +43,14 @@ var _ = Service("adminRemoteSessions", func() {
 	})
 
 	Method("getGlobalIssuerDuplicatePreflight", func() {
-		Description("Report the global remote_session_issuers that already describe an upstream issuer URL, so the catalog create and edit forms can warn before curating a second entry for the same authorization server. Requires platform admin.\n\nScoped to the global partition only. Tenant issuers naming the same URL are deliberately not reported here — listGlobalIssuerConvergenceCandidates is the surface for those, and it is keyed on a global issuer that already exists.\n\nThe global tier is unique on slug but not on issuer, so nothing prevents a duplicate catalog entry and this warning is the only thing that will catch one. Advisory all the same: it never blocks the write. Matching uses the same canonicalization as the tenant-facing preflights, and an unparseable URL returns no matches rather than an error.")
+		Description("Report the global remote_session_issuers that already describe an Authorization Server's issuer URL, so the catalog create and edit forms can warn before curating a second entry for the same authorization server. Requires platform admin.\n\nScoped to the global partition only. Tenant issuers naming the same URL are deliberately not reported here — listGlobalIssuerConvergenceCandidates is the surface for those, and it is keyed on a global issuer that already exists.\n\nThe global tier is unique on slug but not on issuer, so nothing prevents a duplicate catalog entry and this warning is the only thing that will catch one. Advisory all the same: it never blocks the write. Matching uses the same canonicalization as the tenant-facing preflights, and an unparseable URL returns no matches rather than an error.")
 
 		Payload(func() {
 			// Not Required: Goa cannot tell an absent query parameter from an
 			// empty one, so requiring it would turn a blank form field into a
 			// 400 at the transport decoder, contradicting the empty-match
 			// contract below before the handler ever runs.
-			Attribute("issuer", String, "The upstream issuer URL being entered (e.g. https://login.linear.app). Empty or unparseable returns no matches.")
+			Attribute("issuer", String, "The Authorization Server's issuer URL being entered (e.g. https://login.linear.app). Empty or unparseable returns no matches.")
 			security.SessionPayload()
 		})
 
@@ -163,7 +163,7 @@ var _ = Service("adminRemoteSessions", func() {
 	})
 
 	Method("fetchGlobalIssuerMetadata", func() {
-		Description("Hit an upstream issuer's RFC 8414 .well-known/oauth-authorization-server document and return a draft suitable for createGlobalIssuer. Keyed by issuer URL; no record need exist and nothing is persisted. Requires platform admin.")
+		Description("Hit an Authorization Server's RFC 8414 .well-known/oauth-authorization-server document and return a draft suitable for createGlobalIssuer. Keyed by issuer URL; no record need exist and nothing is persisted. Requires platform admin.")
 
 		Payload(func() {
 			Attribute("issuer", String, "Issuer URL to fetch metadata for (e.g. https://login.linear.com).")
@@ -211,7 +211,7 @@ var _ = Service("adminRemoteSessions", func() {
 	// --- Global clients ---
 
 	Method("createGlobalClient", func() {
-		Description("Register a global remote_session_client under an existing global remote_session_issuer. Caller supplies client_id and optional client_secret obtained out-of-band from the upstream issuer. Requires platform admin.")
+		Description("Register a global remote_session_client under an existing global remote_session_issuer. Caller supplies client_id and optional client_secret obtained out-of-band from the Authorization Server. Requires platform admin.")
 
 		Payload(func() {
 			Extend(CreateGlobalRemoteSessionClientForm)
@@ -333,7 +333,7 @@ var _ = Service("adminRemoteSessions", func() {
 	// --- Tenant issuer convergence ---
 
 	Method("listGlobalIssuerConvergenceCandidates", func() {
-		Description("List the organization- and project-level remote_session_issuers that describe the same upstream authorization server as a given global issuer, and so could be consolidated onto it. Matching is by canonical issuer URL, collapsing trailing-slash and default-port spellings. Each candidate carries its owning organization, the number of clients that would move, and the metadata differences that would block or accompany the migration. Requires platform admin.")
+		Description("List the organization- and project-level remote_session_issuers that describe the same Authorization Server as a given global issuer, and so could be consolidated onto it. Matching is by canonical issuer URL, collapsing trailing-slash and default-port spellings. Each candidate carries its owning organization, the number of clients that would move, and the metadata differences that would block or accompany the migration. Requires platform admin.")
 
 		Payload(func() {
 			Attribute("target_id", String, "The global remote_session_issuer that candidates would be consolidated onto.", func() {
@@ -439,7 +439,7 @@ var _ = Service("adminRemoteSessions", func() {
 // adopted the platform issuer is. getIssuerMigratePreflight answers that
 // for a single pair.
 var IssuerConvergenceCandidate = Type("IssuerConvergenceCandidate", func() {
-	Description("An organization- or project-level remote_session_issuer that names the same upstream authorization server as a global issuer, and so could be consolidated onto it.")
+	Description("An organization- or project-level remote_session_issuer that names the same Authorization Server as a global issuer, and so could be consolidated onto it.")
 
 	Attribute("issuer", rsissuers.RemoteSessionIssuer, "The candidate tenant remote_session_issuer.")
 	Attribute("organization_id", String, "The organization that owns the candidate. Empty for a legacy project-scoped issuer written before this column existed.")
@@ -475,7 +475,7 @@ var IssuerMigratePreflight = Type("IssuerMigratePreflight", func() {
 	Attribute("warnings", ArrayOf(rsissuers.IssuerFieldMismatch), "Non-blocking divergences (oidc, passthrough, scopes_supported), with both sides' values. The target issuer's values become authoritative for the migrated clients.")
 	Attribute("trusted_user_session_issuer_count", Int, "Number of user_session_issuers that trust the source. Any non-zero value blocks migration.")
 	Attribute("ema_binding_count", Int, "Number of active identity-chaining bindings on the source. Non-zero blocks migration; explicitly unlink these bindings before migration, then prepare new bindings for the target.")
-	Attribute("can_migrate", Boolean, "TRUE when the migration would succeed: no active identity-chaining bindings, endpoint mismatches, conflicting MCP-server bindings, or user-session issuers that trust the source.")
+	Attribute("can_migrate", Boolean, "TRUE when the migration would succeed: no active identity-chaining bindings, endpoint mismatches, conflicting MCP-server bindings, or MCP sign-ins that trust the source.")
 	Attribute("target_tenant_client_count", Int, "Number of tenant-owned remote_session_clients already registered with the target issuer, BEFORE this migration. Any non-zero value blocks deleting the target issuer, and only the owning organizations can clear it, so a successful migration is effectively one-way.")
 
 	Required("ema_binding_count", "client_count", "mcp_server_names", "endpoint_mismatches", "conflicting_mcp_server_names", "warnings", "trusted_user_session_issuer_count", "can_migrate", "target_tenant_client_count")
@@ -523,7 +523,7 @@ var ListGlobalRemoteSessionIssuersResult = Type("ListGlobalRemoteSessionIssuersR
 // CreateGlobalRemoteSessionClientForm is the global-client create form: like
 // CreateRemoteSessionClientForm but without user_session_issuer attachments.
 var CreateGlobalRemoteSessionClientForm = Type("CreateGlobalRemoteSessionClientForm", func() {
-	Description("Form for creating a global remote_session_client. Caller supplies client_id (and optional client_secret) obtained out-of-band from the upstream issuer.")
+	Description("Form for creating a global remote_session_client. Caller supplies client_id (and optional client_secret) obtained out-of-band from the Authorization Server.")
 
 	Attribute("remote_session_issuer_id", String, "The owning global remote_session_issuer id.", func() {
 		Format(FormatUUID)
@@ -534,9 +534,9 @@ var CreateGlobalRemoteSessionClientForm = Type("CreateGlobalRemoteSessionClientF
 		Enum("client_secret_basic", "client_secret_post", "none")
 	})
 	Attribute("scope", ArrayOf(String), func() {
-		rsclients.ScopeAttribute("Explicit upstream OAuth scopes the dance should request for this client. Omit to fall back to the issuer's scopes_supported.")
+		rsclients.ScopeAttribute("Explicit OAuth scopes the dance should request for this client. Omit to fall back to the issuer's scopes_supported.")
 	})
-	Attribute("audience", String, "Optional upstream OAuth audience to send on the authorize redirect and token exchange.", rsclients.AudienceAttribute)
+	Attribute("audience", String, "Optional OAuth audience to send on the authorize redirect and token exchange.", rsclients.AudienceAttribute)
 
 	Required("remote_session_issuer_id", "client_id")
 })
@@ -554,9 +554,9 @@ var UpdateGlobalRemoteSessionClientForm = Type("UpdateGlobalRemoteSessionClientF
 		Enum("client_secret_basic", "client_secret_post", "none")
 	})
 	Attribute("scope", ArrayOf(String), func() {
-		rsclients.ScopeAttribute("Replace the explicit upstream OAuth scopes for this client. Omit to leave unchanged.")
+		rsclients.ScopeAttribute("Replace the explicit OAuth scopes for this client. Omit to leave unchanged.")
 	})
-	Attribute("audience", String, "Replace the upstream OAuth audience sent for this client. Pass an empty string to clear it. Omit to leave unchanged.", rsclients.UpdateAudienceAttribute)
+	Attribute("audience", String, "Replace the OAuth audience sent for this client. Pass an empty string to clear it. Omit to leave unchanged.", rsclients.UpdateAudienceAttribute)
 
 	Required("id")
 })

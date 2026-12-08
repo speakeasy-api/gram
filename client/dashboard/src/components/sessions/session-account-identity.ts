@@ -1,6 +1,6 @@
 import type { RemoteSession } from "@gram/client/models/components/remotesession.js";
 
-/** Stored upstream identity only. Speakeasy subject identity is not the account. */
+/** Stored outbound identity only. Speakeasy subject identity is not the account. */
 export function sessionAccountIdentity(session?: RemoteSession): {
   displayName: string | undefined;
   email: string | undefined;

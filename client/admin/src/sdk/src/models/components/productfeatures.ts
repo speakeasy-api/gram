@@ -106,7 +106,7 @@ export type ProductFeatures = {
    */
   toolIoLogsEnabled: boolean;
   /**
-   * Whether upstream auth enforcement is on for the organization. Absent when the state could not be read. Staff change it through the admin enforcement endpoint.
+   * Whether auth client enforcement is on for the organization. Absent when the state could not be read. Staff change it through the admin enforcement endpoint.
    */
   upstreamAuthEnforced?: boolean | undefined;
 };

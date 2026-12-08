@@ -42,7 +42,7 @@ import { Result } from "../types/fp.js";
  * getNewClientCallbackUrl remoteSessionClients
  *
  * @remarks
- * Get the redirect URI a remote_session_client created now in the caller's project registers with its upstream provider.
+ * Get the redirect URI a remote_session_client created now in the caller's project registers with its Authorization Server.
  */
 export function remoteSessionClientsGetNewClientCallbackUrl(
   client: GramCore,

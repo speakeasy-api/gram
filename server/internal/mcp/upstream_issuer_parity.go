@@ -14,7 +14,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 )
 
-// An MCP server's upstream issuer (the remote session issuer its credentials
+// An MCP server's outbound issuer (the outbound session issuer its credentials
 // are routed and consented by) comes from one of two sources: the
 // denormalized mcp_servers.remote_session_issuer_id column, or the one
 // provider among the server's live client associations.
@@ -23,7 +23,7 @@ import (
 // the cutover is measured before it changes anything and stays measured as
 // a rollback. Everything here goes away with the column.
 
-// Surfaces an upstream issuer comparison runs on.
+// Surfaces an outbound issuer comparison runs on.
 const (
 	upstreamIssuerSurfaceDirect         = "direct"
 	upstreamIssuerSurfaceGatewayProxied = "gateway_proxied"
@@ -31,7 +31,7 @@ const (
 	upstreamIssuerSurfaceConsent        = "consent"
 )
 
-// upstreamIssuerOutcome is how a server's two upstream issuer sources compared
+// upstreamIssuerOutcome is how a server's two outbound issuer sources compared
 // at one site.
 type upstreamIssuerOutcome string
 
@@ -56,7 +56,7 @@ const (
 	// neither source decided.
 	upstreamIssuerChoice upstreamIssuerOutcome = "choice"
 
-	// upstreamIssuerNoBoundClients is a direct request whose user session
+	// upstreamIssuerNoBoundClients is a direct request whose inbound session
 	// issuer binds no client, so the association source was never read.
 	upstreamIssuerNoBoundClients upstreamIssuerOutcome = "no_bound_clients"
 
@@ -69,12 +69,12 @@ const (
 	upstreamIssuerError upstreamIssuerOutcome = "error"
 )
 
-// Sites an upstream issuer comparison runs at.
+// Sites an outbound issuer comparison runs at.
 const (
 	// upstreamIssuerSiteRoute routes a direct request's credential.
 	upstreamIssuerSiteRoute = "route"
 
-	// upstreamIssuerSiteMemberIssuer is a gateway member's starting upstream
+	// upstreamIssuerSiteMemberIssuer is a gateway member's starting outbound
 	// issuer, which its sign-in status, connect links, identity chaining and
 	// client matching read.
 	upstreamIssuerSiteMemberIssuer = "member_issuer"
@@ -87,7 +87,7 @@ const (
 )
 
 // upstreamIssuerReconsentOutcome is what one consent check would do if the
-// other upstream issuer source were authoritative.
+// other outbound issuer source were authoritative.
 type upstreamIssuerReconsentOutcome string
 
 const (
@@ -134,7 +134,7 @@ const (
 // every fail-closed outcome, and only the authoritative one happened.
 var discardLogger = slog.New(slog.DiscardHandler)
 
-// associationUpstreamIssuer is the upstream issuer a server's live client
+// associationUpstreamIssuer is the outbound issuer a server's live client
 // associations give: their one provider, or none when they name several
 // providers or none.
 type associationUpstreamIssuer struct {
@@ -145,7 +145,7 @@ type associationUpstreamIssuer struct {
 	Providers int64
 }
 
-// upstreamIssuerKeys are a server's two upstream issuer sources.
+// upstreamIssuerKeys are a server's two outbound issuer sources.
 type upstreamIssuerKeys struct {
 	// column is mcp_servers.remote_session_issuer_id.
 	column uuid.NullUUID
@@ -260,7 +260,7 @@ func (s *Service) recordUpstreamIssuerParity(ctx context.Context, logger *slog.L
 	if s.upstreamIssuerParityLog.first(key) {
 		level = slog.LevelInfo
 	}
-	logger.Log(ctx, level, "upstream issuer sources disagree",
+	logger.Log(ctx, level, "outbound issuer sources disagree",
 		attr.SlogOrganizationID(p.organizationID),
 		attr.SlogMcpServerID(p.serverID.String()),
 		attr.SlogUpstreamIssuerSurface(p.surface),
@@ -320,7 +320,7 @@ func (s *Service) recordUpstreamIssuerReconsent(ctx context.Context, logger *slo
 	if s.upstreamIssuerParityLog.first(key) {
 		level = slog.LevelInfo
 	}
-	logger.Log(ctx, level, "switching upstream issuer source changes consent",
+	logger.Log(ctx, level, "switching outbound issuer source changes consent",
 		attr.SlogOrganizationID(c.organizationID),
 		attr.SlogMcpServerID(c.serverID.String()),
 		attr.SlogUpstreamIssuerSite(c.site),
@@ -363,7 +363,7 @@ type directUpstreamIssuerInput struct {
 }
 
 // directUpstreamIssuer routes a direct request's resolved tokens with each of
-// the server's two upstream issuer sources, records how the results compared,
+// the server's two outbound issuer sources, records how the results compared,
 // and returns the source the organization's flag makes authoritative. It never
 // resolves a token itself. A governing choice, and a request that did not read
 // the associations, return backendIssuerID unchanged.
@@ -407,19 +407,19 @@ func (s *Service) directUpstreamIssuer(ctx context.Context, logger *slog.Logger,
 }
 
 // memberChoiceGoverns reports that a credential's choice replaced the
-// member's starting upstream issuer, so neither source decides it.
+// member's starting outbound issuer, so neither source decides it.
 func memberChoiceGoverns(member metaMember) bool {
 	return member.chosenClientID.Valid || member.remoteSessionIssuerID != member.upstreamIssuer.authoritative(member.upstreamIssuerFromAssociations)
 }
 
-// memberWithOtherIssuer is member as the other upstream issuer source would
+// memberWithOtherIssuer is member as the other outbound issuer source would
 // have built it.
 func memberWithOtherIssuer(member metaMember) metaMember {
 	member.remoteSessionIssuerID = member.upstreamIssuer.other(member.upstreamIssuerFromAssociations)
 	return member
 }
 
-// recordMemberIssuerParity records how a listed gateway member's two upstream
+// recordMemberIssuerParity records how a listed gateway member's two outbound
 // issuer sources compare as values. Everything that reads the member's issuer
 // without routing a token follows from this value.
 func (s *Service) recordMemberIssuerParity(ctx context.Context, logger *slog.Logger, organizationID string, member metaMember) {
@@ -436,7 +436,7 @@ func (s *Service) recordMemberIssuerParity(ctx context.Context, logger *slog.Log
 }
 
 // compareMemberRouting routes a proxied gateway member's resolved tokens with
-// the other upstream issuer source and records how it compares with the
+// the other outbound issuer source and records how it compares with the
 // routing that happened. It never resolves a token.
 func (s *Service) compareMemberRouting(ctx context.Context, logger *slog.Logger, organizationID string, tokens map[uuid.UUID]remotesessions.UpstreamToken, member metaMember, upstreamResource string, routed remotesessions.UpstreamToken, routeErr error) {
 	parity := upstreamIssuerParity{
@@ -462,7 +462,7 @@ type reuseInventoryFingerprints struct {
 	// an approval saved before the mode changed still holds.
 	otherMode string
 
-	// otherSource takes it from the upstream issuer source the organization's
+	// otherSource takes it from the outbound issuer source the organization's
 	// flag does not make authoritative, for the re-consent forecast.
 	otherSource string
 

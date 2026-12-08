@@ -1327,7 +1327,7 @@ function OtherMcpRules({ items }: { items: OtherRuleItem[] }): JSX.Element {
 }
 
 const CREDENTIALS_HINT =
-  "How many of the server's credentials this role lets people sign in with. Set them under Upstream credentials.";
+  "How many of the server's credentials this role lets people sign in with. Set them under Credentials.";
 
 /** What the server grid needs to summarize the role's credential rules. */
 export interface CredentialSummary {
@@ -1360,7 +1360,7 @@ function CredentialsCell({
   const offered = serverCredentials(summary.clients, serverId);
   if (offered.length === 0) {
     return (
-      <SimpleTooltip tooltip="This server offers no credential: its upstream needs none, or none is set up and turned on yet.">
+      <SimpleTooltip tooltip="This server offers no credential: the resource behind it needs none, or none is set up and turned on yet.">
         <span
           tabIndex={0}
           aria-label={`${serverName} offers no credential`}

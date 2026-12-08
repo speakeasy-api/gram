@@ -32,14 +32,14 @@ import (
 // so no MCP server changes which client it signs in through. A private_key_jwt
 // client holding a provider-issued client_id cannot be copied.
 //
-// How the copy gets its upstream credentials depends on the source and the
+// How the copy gets its outbound credentials depends on the source and the
 // payload:
 //
 //   - A client metadata document client gets its own hosted document, whose URL
 //     embeds the new row id and is its client_id.
 //   - Otherwise, without payload.ClientID, the copy reuses the source's
 //     client_id and stored secret ciphertext, and keeps the source's callback
-//     origin and legacy callback mode, because those are what the upstream
+//     origin and legacy callback mode, because those are what the outbound
 //     registration lists.
 //   - With payload.ClientID, the copy uses a registration the caller obtained
 //     through /oauth/proxy-register, which registers the callback of a client
@@ -84,12 +84,12 @@ func (s *Service) DuplicateClient(ctx context.Context, payload *orgclientsgen.Du
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "remote session client not found").LogWarn(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "Client not found").LogWarn(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get organization admin remote session client before lock").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get organization admin Client before lock").LogError(ctx, logger)
 	}
 	if err := txRepo.LockRemoteSessionIssuerForClientBinding(ctx, preLock.RemoteSessionClient.RemoteSessionIssuerID); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "lock remote session issuer for client binding").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "lock Authorization Server for client binding").LogError(ctx, logger)
 	}
 	if err := lockOrganizationClientForAuthMethodWrite(ctx, logger, txRepo, sourceID, authCtx.ActiveOrganizationID); err != nil {
 		return nil, err
@@ -101,13 +101,13 @@ func (s *Service) DuplicateClient(ctx context.Context, payload *orgclientsgen.Du
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "remote session client not found").LogWarn(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "Client not found").LogWarn(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get organization admin remote session client").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get organization admin Client").LogError(ctx, logger)
 	}
 	source := sourceRow.RemoteSessionClient
 	if source.RemoteSessionIssuerID != preLock.RemoteSessionClient.RemoteSessionIssuerID {
-		return nil, oops.E(oops.CodeConflict, nil, "remote session client moved to another issuer; reload and retry").LogWarn(ctx, logger)
+		return nil, oops.E(oops.CodeConflict, nil, "Client moved to another issuer; reload and retry").LogWarn(ctx, logger)
 	}
 
 	// A managed client's registration belongs to its identity provider
@@ -123,9 +123,9 @@ func (s *Service) DuplicateClient(ctx context.Context, payload *orgclientsgen.Du
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "remote session issuer not found").LogWarn(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "Authorization Server not found").LogWarn(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get organization admin remote session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get organization admin Authorization Server").LogError(ctx, logger)
 	}
 
 	// Re-check the key set against the organization and its entitlement, as a
@@ -170,14 +170,14 @@ func (s *Service) DuplicateClient(ctx context.Context, payload *orgclientsgen.Du
 			OrganizationID:        authCtx.ActiveOrganizationID,
 		})
 		if err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "copy remote session client resource display").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeUnexpected, err, "copy Client resource display").LogError(ctx, logger)
 		}
 	}
 
 	// Standalone client: no user_session_issuer attachments.
 	snapshot, err := mv.BuildRemoteSessionClientView(created, nil)
 	if err != nil {
-		return nil, oops.E(oops.CodeInvariantViolation, err, "build remote session client view").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeInvariantViolation, err, "build Client view").LogError(ctx, logger)
 	}
 
 	if err := s.auditLogger.LogRemoteSessionClientDuplicate(ctx, dbtx, audit.LogRemoteSessionClientDuplicateEvent{
@@ -192,7 +192,7 @@ func (s *Service) DuplicateClient(ctx context.Context, payload *orgclientsgen.Du
 		Registration:                 registration,
 		SnapshotAfter:                snapshot,
 	}); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "log organization admin remote session client duplication").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "log organization admin Client duplication").LogError(ctx, logger)
 	}
 
 	if err := dbtx.Commit(ctx); err != nil {
@@ -202,13 +202,13 @@ func (s *Service) DuplicateClient(ctx context.Context, payload *orgclientsgen.Du
 	// Standalone client: no user_session_issuer attachments.
 	view, err := s.clientView(created, nil)
 	if err != nil {
-		return nil, oops.E(oops.CodeInvariantViolation, err, "build remote session client view").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeInvariantViolation, err, "build Client view").LogError(ctx, logger)
 	}
 
 	return view, nil
 }
 
-// duplicateRegistration is a fresh upstream registration supplied for a
+// duplicateRegistration is a fresh outbound registration supplied for a
 // duplicated client in place of the source's credentials.
 type duplicateRegistration struct {
 	// clientID is the registration's client_id.
@@ -289,7 +289,7 @@ func (s *Service) duplicateCIMDClient(ctx context.Context, logger *slog.Logger, 
 		CallbackBaseUrl:       callbackBaseURL,
 	})
 	if err != nil {
-		return repo.RemoteSessionClient{}, oops.E(oops.CodeUnexpected, err, "duplicate organization admin remote session client").LogError(ctx, logger)
+		return repo.RemoteSessionClient{}, oops.E(oops.CodeUnexpected, err, "duplicate organization admin Client").LogError(ctx, logger)
 	}
 
 	authMethod := conv.FromPGText[string](source.TokenEndpointAuthMethod)
@@ -306,7 +306,7 @@ func (s *Service) duplicateCIMDClient(ctx context.Context, logger *slog.Logger, 
 		OrganizationID:                  conv.ToPGText(organizationID),
 	})
 	if err != nil {
-		return repo.RemoteSessionClient{}, oops.E(oops.CodeUnexpected, err, "copy remote session client authentication").LogError(ctx, logger)
+		return repo.RemoteSessionClient{}, oops.E(oops.CodeUnexpected, err, "copy Client authentication").LogError(ctx, logger)
 	}
 
 	return created, nil
@@ -396,7 +396,7 @@ func (s *Service) duplicateCredentialClient(
 
 	created, err := repo.New(dbtx).CreateRemoteSessionClient(ctx, params)
 	if err != nil {
-		return repo.RemoteSessionClient{}, "", oops.E(oops.CodeUnexpected, err, "duplicate organization admin remote session client").LogError(ctx, logger)
+		return repo.RemoteSessionClient{}, "", oops.E(oops.CodeUnexpected, err, "duplicate organization admin Client").LogError(ctx, logger)
 	}
 
 	switch {

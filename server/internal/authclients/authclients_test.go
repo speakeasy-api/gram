@@ -163,7 +163,7 @@ func TestMcpServerAuthenticationStatus(t *testing.T) {
 	}
 
 	got := status()
-	require.Equal(t, authclients.StatusNoAuthRequired, got.Status, "a server with no auth client and no upstream credentials needs none")
+	require.Equal(t, authclients.StatusNoAuthRequired, got.Status, "a server with no auth client and no outbound credentials needs none")
 	require.False(t, got.RequiresUpstreamAuth)
 	require.True(t, got.Public)
 
@@ -220,7 +220,7 @@ func TestMcpServerAuthenticationStatusIgnoresTheStoredRequirement(t *testing.T) 
 	require.True(t, got.RequiresUpstreamAuth)
 }
 
-// Upstream credentials that no auth client records yet are incomplete setup:
+// Outbound credentials that no auth client records yet are incomplete setup:
 // the migration has not reached the server, which is never read as needing
 // no authentication.
 func TestMcpServerAuthenticationStatusTellsPendingSetupFromNoAuth(t *testing.T) {

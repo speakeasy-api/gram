@@ -1,6 +1,6 @@
 package remotesessionmetrics
 
-// StoredToken names which stored upstream token could not be decrypted.
+// StoredToken names which stored outbound token could not be decrypted.
 type StoredToken string
 
 const (

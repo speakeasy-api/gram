@@ -55,7 +55,7 @@ export type FetchRemoteSessionIssuerMetadataMutationError =
  * fetchRemoteSessionIssuerMetadata remoteSessionIssuers
  *
  * @remarks
- * Hit an upstream issuer's RFC 8414 .well-known/oauth-authorization-server document and return a draft suitable for createRemoteSessionIssuer. Keyed by issuer URL; no record need exist and nothing is persisted. Use refreshMetadata to re-discover and persist against an existing issuer.
+ * Hit an Authorization Server's RFC 8414 .well-known/oauth-authorization-server document and return a draft suitable for createRemoteSessionIssuer. Keyed by issuer URL; no record need exist and nothing is persisted. Use refreshMetadata to re-discover and persist against an existing issuer.
  */
 export function useFetchRemoteSessionIssuerMetadataMutation(
   options?: MutationHookOptions<

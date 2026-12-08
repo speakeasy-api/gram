@@ -18,15 +18,15 @@ import { useScrollToSettingsHash } from "@/hooks/useScrollToSettingsHash";
 import { useTabScrollReset } from "@/hooks/useTabScrollReset";
 import { activeDetailTab } from "@/lib/detail-tabs";
 import { splitIntoUnit } from "@/pages/mcp/x/tabs/settings/sections/authentication/sessionSettings";
-import { ProviderRedirectHostsSection } from "@/pages/user-session-issuers/AllowedRedirectHostsSection";
-import { ClientAccessSection } from "@/pages/user-session-issuers/ClientAccessSection";
-import { EnterpriseManagedAuthSection } from "@/pages/user-session-issuers/EnterpriseManagedAuthSection";
-import { SessionLengthSection } from "@/pages/user-session-issuers/SessionLengthSection";
+import { ProviderRedirectHostsSection } from "@/pages/mcp-sign-in/AllowedRedirectHostsSection";
+import { ClientAccessSection } from "@/pages/mcp-sign-in/ClientAccessSection";
+import { EnterpriseManagedAuthSection } from "@/pages/mcp-sign-in/EnterpriseManagedAuthSection";
+import { SessionLengthSection } from "@/pages/mcp-sign-in/SessionLengthSection";
 import {
   ActionsSection,
   AdvancedSection,
   McpServersSection,
-} from "@/pages/user-session-issuers/UserSessionIssuerDetail";
+} from "@/pages/mcp-sign-in/McpSignInDetail";
 import { useRoutes } from "@/routes";
 import type { UserSessionIssuer } from "@gram/client/models/components/usersessionissuer.js";
 import { GramError } from "@gram/client/models/errors/gramerror.js";

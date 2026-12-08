@@ -252,7 +252,7 @@ describe("McpServerHealth", () => {
     });
   });
 
-  it("draws a server with an issuer and a remote session client", async () => {
+  it("draws a server with an issuer and an outbound session client", async () => {
     await open();
     await screen.findByRole("heading", { name: "crm" });
 
@@ -260,15 +260,15 @@ describe("McpServerHealth", () => {
     expect(screen.queryByRole("button", { name: /Open in Dashboard/ })).toBe(
       null,
     );
-    expect(card("User session issuer").textContent).toContain("Configured");
-    expect(card("User session issuer").textContent).toContain(
-      "30 days sessions · 1 upstream client",
+    expect(card("MCP Sign-in").textContent).toContain("Configured");
+    expect(card("MCP Sign-in").textContent).toContain(
+      "30 days sessions · 1 Client",
     );
     expect(
       screen.getByText("Shared by the issuer · issuer URL not pinned"),
     ).toBeTruthy();
     const issuerRegion = screen.getByRole("region", {
-      name: "User session issuer",
+      name: "MCP Sign-in",
     });
     expect(
       within(issuerRegion).getByText("DCR admission").nextElementSibling
@@ -278,7 +278,7 @@ describe("McpServerHealth", () => {
     expect(card("People signed in").textContent).toContain(
       "4 in window · 3 live sessions",
     );
-    expect(card("Upstream accounts linked").textContent).toContain("1 invalid");
+    expect(card("Accounts linked").textContent).toContain("1 invalid");
     expect(card("Tool calls").textContent).toContain("420");
     expect(card("Tool calls").textContent).toContain("4.3% failed");
     expect(card("Tool calls").textContent).toContain(
@@ -295,7 +295,7 @@ describe("McpServerHealth", () => {
     ).toBeTruthy();
 
     const clients = screen.getByRole("region", {
-      name: "Remote session clients",
+      name: "Clients",
     });
     expect(within(clients).getByText("Example CRM")).toBeTruthy();
     expect(
@@ -388,13 +388,11 @@ describe("McpServerHealth", () => {
     await screen.findByRole("heading", { name: "crm" });
 
     const clients = screen.getByRole("region", {
-      name: "Remote session clients",
+      name: "Clients",
     });
     expect(within(clients).getByText("Not validated yet")).toBeTruthy();
     expect(within(clients).queryByText(/\bvalid\b/)).toBe(null);
-    expect(card("Upstream accounts linked").textContent).not.toContain(
-      "invalid",
-    );
+    expect(card("Accounts linked").textContent).not.toContain("invalid");
   });
 
   it("says so rather than drawing an empty grid when no calls reached the server", async () => {
@@ -433,7 +431,7 @@ describe("McpServerHealth", () => {
       "Counts cover every project using this issuer",
     );
     expect(
-      screen.getByRole("region", { name: "User session issuer" }).textContent,
+      screen.getByRole("region", { name: "MCP Sign-in" }).textContent,
     ).toContain("Counts cover every project using this issuer");
   });
 
@@ -443,9 +441,9 @@ describe("McpServerHealth", () => {
 
     expect(screen.queryByText(/every project using this issuer/)).toBe(null);
     expect(
-      within(
-        screen.getByRole("region", { name: "Remote session clients" }),
-      ).getByText("Counted for this client across every issuer it serves."),
+      within(screen.getByRole("region", { name: "Clients" })).getByText(
+        "Counted for this client across every issuer it serves.",
+      ),
     ).toBeTruthy();
   });
 
@@ -457,9 +455,7 @@ describe("McpServerHealth", () => {
     expect(card("People signed in").textContent).toContain("12 ever");
     expect(card("Tool calls").textContent).toContain("Loading...");
     expect(screen.getByText("Loading tool calls...")).toBeTruthy();
-    expect(
-      screen.getByRole("region", { name: "Remote session clients" }),
-    ).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Clients" })).toBeTruthy();
   });
 
   it("keeps the configuration when telemetry fails, and retries telemetry alone", async () => {
@@ -475,10 +471,8 @@ describe("McpServerHealth", () => {
     expect(screen.queryByText(/something private/)).toBe(null);
 
     expect(card("Tool calls").textContent).toContain("Unavailable");
-    expect(card("User session issuer").textContent).toContain("Configured");
-    expect(
-      screen.getByRole("region", { name: "User session issuer" }),
-    ).toBeTruthy();
+    expect(card("MCP Sign-in").textContent).toContain("Configured");
+    expect(screen.getByRole("region", { name: "MCP Sign-in" })).toBeTruthy();
     expect(screen.getByRole("link", { name: /Tool call tail/ })).toBeTruthy();
 
     const configReads = healthRequests().length;
@@ -592,15 +586,11 @@ describe("McpServerHealth", () => {
     await open();
     await screen.findByRole("heading", { name: "crm" });
 
-    expect(card("User session issuer").textContent).toContain(
-      "legacy: external OAuth",
-    );
+    expect(card("MCP Sign-in").textContent).toContain("legacy: external OAuth");
     expect(card("People signed in").textContent).toContain(
       "No issuer, so no sessions to count",
     );
-    expect(
-      screen.queryByRole("region", { name: "Remote session clients" }),
-    ).toBe(null);
+    expect(screen.queryByRole("region", { name: "Clients" })).toBe(null);
   });
 
   it("says logging is off rather than showing zeros", async () => {

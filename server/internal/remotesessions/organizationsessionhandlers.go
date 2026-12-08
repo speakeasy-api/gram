@@ -154,7 +154,7 @@ func (s *Service) ListClientSessions(ctx context.Context, payload *orgsessionsge
 		Search: search, Status: status, Sort: sort, CreatedAfter: after, CreatedBefore: before,
 	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "list organization remote sessions").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "list organization Authorization Server sessions").LogError(ctx, logger)
 	}
 	var nextCursor *string
 	if len(rows) > int(limit) {
@@ -231,7 +231,7 @@ func (s *Service) RevokeSession(ctx context.Context, payload *orgsessionsgen.Rev
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
-		return oops.E(oops.CodeUnexpected, err, "revoke organization admin remote session").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "revoke organization admin Authorization Server session").LogError(ctx, logger)
 	}
 
 	if err := s.auditLogger.LogRemoteSessionDelete(ctx, dbtx, audit.LogRemoteSessionDeleteEvent{
@@ -243,14 +243,14 @@ func (s *Service) RevokeSession(ctx context.Context, payload *orgsessionsgen.Rev
 		RemoteSessionURN: urn.NewRemoteSession(revoked.ID),
 		SubjectURN:       revoked.SubjectUrn,
 	}); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "log organization admin remote session revoke").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "log organization admin Authorization Server session revoke").LogError(ctx, logger)
 	}
 
 	if err := dbtx.Commit(ctx); err != nil {
 		return oops.E(oops.CodeUnexpected, err, "commit transaction").LogError(ctx, logger)
 	}
 
-	// Best-effort upstream revocation, post-commit. Same rationale as the
+	// Best-effort outbound revocation, post-commit. Same rationale as the
 	// project-scoped RevokeRemoteSession; see upstreamrevoke.go.
 	s.revoker.RevokeDetached(ctx, RevokedCredentials{
 		RemoteSessionClientID: revoked.RemoteSessionClientID,
@@ -262,11 +262,11 @@ func (s *Service) RevokeSession(ctx context.Context, payload *orgsessionsgen.Rev
 	return nil
 }
 
-// RefreshSession forces an upstream token refresh on a single session in the
+// RefreshSession forces an outbound token refresh on a single session in the
 // caller's organization, regardless of current access-token expiry, and returns
 // the updated session view.
 //
-// The upstream token POST is an external call, so the refresh (load client →
+// The outbound token POST is an external call, so the refresh (load client →
 // POST → upsert) runs on the pool, never inside a transaction; only the audit
 // log is wrapped in a short transaction afterwards.
 func (s *Service) RefreshSession(ctx context.Context, payload *orgsessionsgen.RefreshSessionPayload) (*types.RemoteSession, error) {
@@ -292,15 +292,15 @@ func (s *Service) RefreshSession(ctx context.Context, payload *orgsessionsgen.Re
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "remote session not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "Authorization Server session not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get organization admin remote session").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get organization admin Authorization Server session").LogError(ctx, logger)
 	}
 
 	// Defense in depth: the UI hides the action for sessions without a refresh
 	// token, but the gate is not authoritative.
 	if !hasRefreshToken(row.RemoteSession) {
-		return nil, oops.E(oops.CodeBadRequest, nil, "remote session has no refresh token").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeBadRequest, nil, "Authorization Server session has no refresh token").LogError(ctx, logger)
 	}
 
 	// Refresh through the shared single-flighted primitive — the same lock the
@@ -322,10 +322,10 @@ func (s *Service) RefreshSession(ctx context.Context, payload *orgsessionsgen.Re
 		if refreshErr, ok := errors.AsType[*TokenRefreshError](err); ok {
 			return nil, oops.E(oops.CodeBadRequest, err, "Unable to refresh: %s", refreshErr.Reason).LogWarn(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "refresh organization admin remote session").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "refresh organization admin Authorization Server session").LogError(ctx, logger)
 	}
 	if result.Outcome == remotesessionmetrics.RefreshOutcomeSessionInactive {
-		return nil, oops.E(oops.CodeNotFound, nil, "remote session was revoked while refreshing").LogWarn(ctx, logger)
+		return nil, oops.E(oops.CodeNotFound, nil, "Authorization Server session was revoked while refreshing").LogWarn(ctx, logger)
 	}
 	updated := result.Session
 
@@ -348,7 +348,7 @@ func (s *Service) RefreshSession(ctx context.Context, payload *orgsessionsgen.Re
 		RemoteSessionURN: urn.NewRemoteSession(updated.ID),
 		SubjectURN:       updated.SubjectUrn,
 	}); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "log organization admin remote session refresh").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "log organization admin Authorization Server session refresh").LogError(ctx, logger)
 	}
 
 	if err := dbtx.Commit(auditCtx); err != nil {
@@ -391,15 +391,15 @@ func (s *Service) RevokeAllClientSessions(ctx context.Context, payload *orgsessi
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "remote session client not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "Client not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get organization admin remote session client").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get organization admin Client").LogError(ctx, logger)
 	}
 	client := clientRow.RemoteSessionClient
 
 	revoked, err := txRepo.SoftDeleteRemoteSessionsByClientID(ctx, client.ID)
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "revoke all remote sessions").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "revoke all Authorization Server sessions").LogError(ctx, logger)
 	}
 	revokedCount := int64(len(revoked))
 
@@ -413,14 +413,14 @@ func (s *Service) RevokeAllClientSessions(ctx context.Context, payload *orgsessi
 		ClientID:               client.ClientID,
 		RevokedCount:           revokedCount,
 	}); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "log organization admin remote session revoke-all").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "log organization admin Authorization Server session revoke-all").LogError(ctx, logger)
 	}
 
 	if err := dbtx.Commit(ctx); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "commit transaction").LogError(ctx, logger)
 	}
 
-	// Best-effort upstream revocation, post-commit and bounded. RevokedCount
+	// Best-effort outbound revocation, post-commit and bounded. RevokedCount
 	// above reports the local tombstones, which are what the caller asked for
 	// and what has definitely happened; the upstream results land in metrics.
 	s.revoker.RevokeAllDetached(ctx, revokedCredentials(revoked))

@@ -36,7 +36,7 @@ const issuerGateReasonIdentityChainingIneligible = "identity_chaining_ineligible
 // issuerGateReasonIdentityChainingUnmanaged: the human signed in with an account the organization doesn't manage, which they fix.
 const issuerGateReasonIdentityChainingUnmanaged = "identity_chaining_unmanaged"
 
-// identityChainer acquires downstream tokens by identity chaining when a human
+// identityChainer acquires outbound tokens by identity chaining when a human
 // has no usable interactive token for an upstream.
 type identityChainer interface {
 	Acquire(ctx context.Context, req identitychaining.Request) (identitychaining.Token, identitychaining.Outcome)
@@ -51,7 +51,7 @@ type identityChainer interface {
 }
 
 // SetIdentityChainer enables identity chaining on proxied upstreams. Without
-// one, upstream token resolution keeps its interactive-only behavior.
+// one, outbound token resolution keeps its interactive-only behavior.
 func (s *Service) SetIdentityChainer(chainer identityChainer) {
 	s.identityChainer = chainer
 }
@@ -202,13 +202,13 @@ func (s *Service) resolveDirectUpstreamToken(ctx context.Context, w http.Respons
 // followed by routing, the behavior without identity chaining.
 //
 // backendIssuerID is the server's column value, or the issuer of the
-// credential's own choice when choiceGoverns. The organization's upstream
+// credential's own choice when choiceGoverns. The organization's outbound
 // issuer flag decides whether the column or the server's associations route.
 func (s *Service) resolveStrictUpstreamToken(ctx context.Context, w http.ResponseWriter, logger *slog.Logger, authentication *issuerGateAuthentication, upstreamResource string, tunneled bool, backendIssuerID uuid.NullUUID, choiceGoverns bool) (remotesessions.UpstreamToken, error) {
 	var none remotesessions.UpstreamToken
 	tokens, err := s.resolveIssuerGateAccessTokens(ctx, w, authentication)
 	if err != nil {
-		return none, fmt.Errorf("resolve issuer-gated upstream tokens: %w", err)
+		return none, fmt.Errorf("resolve issuer-gated outbound tokens: %w", err)
 	}
 	backendIssuerID = s.directUpstreamIssuer(ctx, logger, directUpstreamIssuerInput{
 		organizationID:   authentication.endpoint.OrganizationID,
@@ -235,12 +235,12 @@ func (s *Service) routeDirectUpstreamToken(ctx context.Context, w http.ResponseW
 		return upstreamToken, s.rejectRemoteSession(ctx, w, authentication, err)
 	case errors.As(err, new(*upstreamRoutingError)):
 		// routeUpstreamToken already logged the structured detail.
-		return upstreamToken, oops.E(oops.CodeFailedPrecondition, err, "this MCP server's upstream credentials are not configured unambiguously")
+		return upstreamToken, oops.E(oops.CodeFailedPrecondition, err, "this MCP server's credentials are not configured unambiguously")
 	case errors.Is(err, remotesessions.ErrNoValidToken):
 		// remotesessions already logged why the client credential failed.
 		return upstreamToken, clientCredentialRoutingError(w, err)
 	case err != nil:
-		return upstreamToken, oops.E(oops.CodeUnexpected, err, "resolve upstream token for proxied MCP backend").LogError(ctx, logger)
+		return upstreamToken, oops.E(oops.CodeUnexpected, err, "resolve Authorization Server token for proxied MCP backend").LogError(ctx, logger)
 	}
 	if upstreamToken.Token == "" && authentication.chosenClient.Valid {
 		return upstreamToken, s.rejectRemoteSession(ctx, w, authentication, remotesessions.ErrNoValidToken)
@@ -350,7 +350,7 @@ func (s *Service) gatewayMemberChainer(gate *metaGateContext, kind mcpidentity.K
 	}
 }
 
-// consentChainedClients returns the bound clients whose upstream identity
+// consentChainedClients returns the bound clients whose outbound identity
 // chaining is configured to serve for the consent subject, judged with the
 // request the runtime builds. It reads configuration only, never acquires a
 // token, and degrades to not chained on any lookup fault.

@@ -37,28 +37,28 @@ import (
 )
 
 // errRemoteSessionUnroutable marks a credential no upstream on this endpoint is ever handed.
-var errRemoteSessionUnroutable = errors.New("remote session routes to no upstream on this endpoint")
+var errRemoteSessionUnroutable = errors.New("outbound session routes to no upstream on this endpoint")
 
 // errHostedValidationPlacementChanged means this card is no longer assigned to an admitted hosted server.
 var errHostedValidationPlacementChanged = errors.New("hosted connection no longer matches this endpoint")
 
 // errRemoteSessionNoUsableCredential marks a card whose grant cannot produce a token right now, so nothing was probed.
-var errRemoteSessionNoUsableCredential = errors.New("remote session has no usable credential")
+var errRemoteSessionNoUsableCredential = errors.New("outbound session has no usable credential")
 
 // errRemoteSessionVerdictNotRecorded: the upstream was dialled but the verdict could not be written.
-var errRemoteSessionVerdictNotRecorded = errors.New("remote session verdict not recorded")
+var errRemoteSessionVerdictNotRecorded = errors.New("outbound session verdict not recorded")
 
 // errRemoteSessionMemberOffline: a keepalive found no live tunnel route; no verdict is written so a reconnect is judged promptly.
-var errRemoteSessionMemberOffline = errors.New("remote session member tunnel has no live route")
+var errRemoteSessionMemberOffline = errors.New("outbound session member tunnel has no live route")
 
 // errValidationRateLimited marks a verify that ran no probe: rate limited, or another refresh is running.
-var errValidationRateLimited = errors.New("remote session validation rate limited")
+var errValidationRateLimited = errors.New("outbound session validation rate limited")
 
 // validationRate caps verifies per consent challenge.
 var validationRate = ratelimit.PerMinute(6)
 
 // errValidationUnfinished marks a verify an outage stopped; the connect page reports it.
-var errValidationUnfinished = errors.New("remote session validation did not finish")
+var errValidationUnfinished = errors.New("outbound session validation did not finish")
 
 // verifyHitStoreOutage rules out the caller's own deadline, which is no outage.
 func verifyHitStoreOutage(ctx context.Context, err error) bool {
@@ -218,9 +218,9 @@ func (s *Service) validateRemoteSession(
 		res, lerr := s.validationLimiter.Allow(ctx, challengeState.ID)
 		switch {
 		case lerr != nil:
-			logger.WarnContext(ctx, "remote session validation limiter unavailable; allowing", attr.SlogError(lerr))
+			logger.WarnContext(ctx, "outbound session validation limiter unavailable; allowing", attr.SlogError(lerr))
 		case !res.Allowed:
-			logger.InfoContext(ctx, "remote session validation rate limited")
+			logger.InfoContext(ctx, "outbound session validation rate limited")
 			return errValidationRateLimited
 		}
 	}
@@ -296,7 +296,7 @@ func (s *Service) probeRemoteSession(
 		var err error
 		tokenProjectIDs, err = s.clientTokenProjectIDs(ctx, endpoint, client)
 		if err != nil {
-			return oops.E(oops.CodeUnexpected, err, "resolve upstream token projects for validation").LogError(ctx, logger)
+			return oops.E(oops.CodeUnexpected, err, "resolve Authorization Server token projects for validation").LogError(ctx, logger)
 		}
 	}
 	var (
@@ -343,7 +343,7 @@ func (s *Service) probeRemoteSession(
 			return fmt.Errorf("%w: %w", errValidationUnfinished, rerr)
 		}
 		if rerr != nil {
-			return oops.E(oops.CodeUnexpected, rerr, "resolve upstream tokens for validation").LogError(ctx, logger)
+			return oops.E(oops.CodeUnexpected, rerr, "resolve Authorization Server tokens for validation").LogError(ctx, logger)
 		}
 		if candidate, ok := resolved[client.RemoteSessionIssuerID]; ok && candidate.RemoteSessionClientID == client.ID {
 			if candidate.HeldWithoutToken() {
@@ -376,7 +376,7 @@ func (s *Service) probeRemoteSession(
 			var err error
 			linked, err = s.clientLinkedToSignIn(ctx, endpoint, client, tokenProjectIDs)
 			if err != nil {
-				return oops.E(oops.CodeUnexpected, err, "check remote session client binding for validation").LogError(ctx, logger)
+				return oops.E(oops.CodeUnexpected, err, "check Client binding for validation").LogError(ctx, logger)
 			}
 		}
 		if reason := unservedCredentialReason(len(tokenProjectIDs), linked); reason != "" {
@@ -447,7 +447,7 @@ func (s *Service) runRemoteSessionProbe(ctx, probeCtx context.Context, logger *s
 		defer close(enriched)
 		var err error
 		if upstream, err = s.remoteChallengeMgr.EnrichRemoteSession(ctx, ref); err != nil {
-			logger.WarnContext(ctx, "remote session enrichment failed", attr.SlogError(err))
+			logger.WarnContext(ctx, "outbound session enrichment failed", attr.SlogError(err))
 		}
 	}()
 	probedAt := time.Now()
@@ -466,10 +466,10 @@ func (s *Service) runRemoteSessionProbe(ctx, probeCtx context.Context, logger *s
 		At:     probedAt,
 	})
 	if err != nil {
-		return fmt.Errorf("%w: %w", errRemoteSessionVerdictNotRecorded, oops.E(oops.CodeUnexpected, err, "record remote session validation").LogError(ctx, logger))
+		return fmt.Errorf("%w: %w", errRemoteSessionVerdictNotRecorded, oops.E(oops.CodeUnexpected, err, "record Authorization Server session validation").LogError(ctx, logger))
 	}
 	if !written {
-		logger.InfoContext(ctx, "remote session validation dropped; grant changed or verdict superseded during the probe")
+		logger.InfoContext(ctx, "outbound session validation dropped; grant changed or verdict superseded during the probe")
 		return nil
 	}
 	logger.InfoContext(ctx, "remote session validated", attr.SlogReason(reason))
@@ -642,7 +642,7 @@ func (s *Service) clientLinkedToSignIn(ctx context.Context, endpoint *ResolvedMc
 			OrganizationID:        endpoint.OrganizationID,
 		})
 		if err != nil {
-			return false, fmt.Errorf("check remote session client binding: %w", err)
+			return false, fmt.Errorf("check outbound session client binding: %w", err)
 		}
 		if linked {
 			return true, nil
@@ -684,10 +684,10 @@ func (s *Service) noUsableCredentialRefusal(
 	}
 	if verifyHitStoreOutage(ctx, err) {
 		logger.ErrorContext(ctx, "verify stopped by a store outage", attr.SlogError(err))
-		return fmt.Errorf("%w: read remote session status: %w", errValidationUnfinished, err)
+		return fmt.Errorf("%w: read outbound session status: %w", errValidationUnfinished, err)
 	}
 	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "read remote session status for validation").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "read Authorization Server session status for validation").LogError(ctx, logger)
 	}
 	state, connected := statuses[client.ID]
 	reason := describeNoUsableCredential(state, connected, time.Now())
@@ -1001,7 +1001,7 @@ func (s *Service) standaloneValidationTarget(
 	case errors.As(err, &routeErr), selectedToken.Token == "":
 		return ctx, none, errRemoteSessionUnroutable
 	case err != nil:
-		return ctx, none, fmt.Errorf("route selected upstream token for validation: %w", err)
+		return ctx, none, fmt.Errorf("route selected outbound token for validation: %w", err)
 	}
 	token := selectedToken.Token
 

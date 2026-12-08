@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 
 // Shared read-only field primitives for detail-page Overview tabs: a small muted
 // label above a left-aligned value, grouped under a section heading, with no
-// surrounding box. Mirrors the look of the Remote Identity Provider detail
+// surrounding box. Mirrors the look of the Authorization Server detail
 // fields so detail pages read consistently across the dashboard.
 
 // InfoText is the default value style for an info field: small, breaking long

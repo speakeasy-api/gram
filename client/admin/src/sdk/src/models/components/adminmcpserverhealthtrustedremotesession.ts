@@ -13,11 +13,11 @@ import { SDKValidationError } from "../errors/sdkvalidationerror.js";
  */
 export type AdminMcpServerHealthTrustedRemoteSession = {
   /**
-   * The remote session client ID Speakeasy uses with the trusted issuer.
+   * The Client ID Speakeasy uses with the trusted issuer.
    */
   clientId: string;
   /**
-   * The trusted remote session issuer ID.
+   * The trusted identity provider ID.
    */
   issuerId: string;
 };

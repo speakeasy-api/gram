@@ -288,7 +288,7 @@ type Proxy struct {
 	//   - External OAuth: forward the caller's Bearer verbatim by
 	//     setting this to the caller's own token (the upstream MCP
 	//     server is the AS).
-	//   - OAuth-proxy token swap: set this to a stored upstream
+	//   - OAuth-proxy token swap: set this to a stored outbound
 	//     credential resolved from the caller's Speakeasy-issued OAuth
 	//     token.
 	//
@@ -312,7 +312,7 @@ type Proxy struct {
 	// relay entirely so the caller's error path owns the client response.
 	UpstreamResponseInterceptor func(ctx context.Context, resp *http.Response) error
 
-	// DisableRedirects stops the upstream client from following redirect
+	// DisableRedirects stops the upstream HTTP client from following redirect
 	// responses; the 3xx relays to the caller as-is. Following a redirect
 	// would replay Speakeasy's internal forward headers (including the tunnel
 	// forward token) against an upstream-controlled URL.
@@ -1262,7 +1262,7 @@ func (p *Proxy) forwardRequest(
 	if err != nil {
 		phaseTimer.Stop()
 		forwardCancel()
-		return nil, nil, &ForwardSetupError{Err: oops.E(oops.CodeUnexpected, err, "build upstream request").LogError(ctx, p.Logger), Kind: ForwardSetupInternal}
+		return nil, nil, &ForwardSetupError{Err: oops.E(oops.CodeUnexpected, err, "build MCP server request").LogError(ctx, p.Logger), Kind: ForwardSetupInternal}
 	}
 	if p.Identity.RemoteMCPServerID != "" {
 		if _, err := validateRemoteMCPTransportURL(upstreamReq.URL.String()); err != nil {
@@ -1352,13 +1352,13 @@ func (p *Proxy) forwardRequest(
 		resp.Body = &cancellingBody{ReadCloser: resp.Body, cancel: forwardCancel, timer: phaseTimer}
 	}
 
-	// Upstream auth rejections are the primary diagnostic when a stored or
+	// Outbound auth rejections are the primary diagnostic when a stored or
 	// forwarded token is refused (e.g. audience mismatch, upstream-side
 	// revocation). The upstream's RFC 6750 challenge carries the
 	// machine-readable reason and — for issuer-gated endpoints — is
 	// replaced before relay, so this log line is its only surface.
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		p.Logger.WarnContext(ctx, "remote mcp server rejected upstream credentials",
+		p.Logger.WarnContext(ctx, "remote mcp server rejected outbound credentials",
 			attr.SlogComponent("remotemcp.proxy"),
 			attr.SlogHTTPResponseStatusCode(resp.StatusCode),
 			attr.SlogHTTPResponseHeaderWWWAuthenticate(resp.Header.Get("WWW-Authenticate")),

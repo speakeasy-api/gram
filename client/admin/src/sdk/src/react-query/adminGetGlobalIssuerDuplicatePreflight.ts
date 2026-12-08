@@ -56,7 +56,7 @@ export type AdminGetGlobalIssuerDuplicatePreflightQueryError =
  * getGlobalIssuerDuplicatePreflight admin
  *
  * @remarks
- * Report the global remote_session_issuers that already describe an upstream issuer URL, so the catalog create and edit forms can warn before curating a second entry for the same authorization server. Requires platform admin.
+ * Report the global remote_session_issuers that already describe an Authorization Server's issuer URL, so the catalog create and edit forms can warn before curating a second entry for the same authorization server. Requires platform admin.
  *
  * Scoped to the global partition only. Tenant issuers naming the same URL are deliberately not reported here — listGlobalIssuerConvergenceCandidates is the surface for those, and it is keyed on a global issuer that already exists.
  *
@@ -87,7 +87,7 @@ export function useAdminGetGlobalIssuerDuplicatePreflight(
  * getGlobalIssuerDuplicatePreflight admin
  *
  * @remarks
- * Report the global remote_session_issuers that already describe an upstream issuer URL, so the catalog create and edit forms can warn before curating a second entry for the same authorization server. Requires platform admin.
+ * Report the global remote_session_issuers that already describe an Authorization Server's issuer URL, so the catalog create and edit forms can warn before curating a second entry for the same authorization server. Requires platform admin.
  *
  * Scoped to the global partition only. Tenant issuers naming the same URL are deliberately not reported here — listGlobalIssuerConvergenceCandidates is the surface for those, and it is keyed on a global issuer that already exists.
  *

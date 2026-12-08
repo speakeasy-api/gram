@@ -147,7 +147,7 @@ const KEY_LIFETIME_DAYS = 90;
 const keysSecurity = { sessionHeaderGramSession: "" };
 
 // An agent that may connect to servers cannot sign in to them without
-// mcp:auth, so it starts with every upstream credential. Its Permissions page
+// mcp:auth, so it starts with every outbound credential. Its Permissions page
 // narrows that afterwards: per kind or per credential, splitting this grant
 // without a gap.
 const AUTH_GRANT = {
@@ -972,7 +972,7 @@ export function CredentialsWizard({
   const authPending = editing && writesAuthGrant && authCheck.isLoading;
   const authPendingNote = `Checking that you can give this agent ${AUTH_GRANT.scope}…`;
   // Hosted servers can still use the issuer-registration path without this
-  // grant. A proxied target needs it to use its typed upstream credentials.
+  // grant. A proxied target needs it to use its typed outbound credentials.
   const requiresAuthGrant = allServers
     ? inventory.isLoading ||
       inventory.isError ||
@@ -983,8 +983,8 @@ export function CredentialsWizard({
     !authRefused || !requiresAuthGrant
       ? null
       : authCheck.data?.limitedBy === "owner"
-        ? `This agent's owner cannot give it ${AUTH_GRANT.scope}, which is required to sign in to upstream services. Ask an administrator to review the owner's access.`
-        : `You cannot give this agent ${AUTH_GRANT.scope}, which is required to sign in to upstream services. Ask an administrator for access.`;
+        ? `This agent's owner cannot give it ${AUTH_GRANT.scope}, which is required to sign in to the resources behind MCP servers. Ask an administrator to review the owner's access.`
+        : `You cannot give this agent ${AUTH_GRANT.scope}, which is required to sign in to the resources behind MCP servers. Ask an administrator for access.`;
   // New agents attach the creator's connections as part of provisioning.
   const offersConnections = !editing && !existing;
   const connectionServers = [
@@ -1905,7 +1905,7 @@ export function CredentialsWizard({
                           : `${CONNECT_SCOPE} on the selected servers`,
                         ...(includeAuthGrant
                           ? [
-                              `${AUTH_GRANT.scope} on all upstream credentials (narrow them on the agent's Permissions page)`,
+                              `${AUTH_GRANT.scope} on all credentials (narrow them on the agent's Permissions page)`,
                             ]
                           : []),
                         ...(recordsSessions ? [HOOKS_INGEST_SCOPE] : []),

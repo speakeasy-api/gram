@@ -76,7 +76,7 @@ func TestUpdateServer_ReconcilesTunneledEMAResourceReach(t *testing.T) {
 	require.NoError(t, err)
 	f.assertEMA(t, ctx, false)
 	// The association that lets the EMA client reach the server also owns
-	// its route as upstream OAuth, so no standalone client takes over.
+	// its route as outbound OAuth, so no standalone client takes over.
 	links, err := backfill.New(f.ti.conn).ListBackfillLinkedServersFixture(ctx, f.standalone)
 	require.NoError(t, err)
 	require.Empty(t, links)

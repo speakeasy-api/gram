@@ -19,7 +19,7 @@ const fetchOptions = ({ signal }: SignalArg) => ({
   options: { fetchOptions: { signal } },
 });
 
-// 2 weeks — matches the user-session default used elsewhere.
+// 2 weeks — matches the inbound session default used elsewhere.
 const DEFAULT_SESSION_DURATION_HOURS = 24 * 14;
 
 function narrowTokenEndpointAuthMethod(
@@ -47,8 +47,8 @@ export type DiscoverExternalOAuthInput = { issuer: string };
 export type DiscoverExternalOAuthOutput = RemoteSessionIssuerDraft;
 
 // The custom path provisions a user_session_issuer + remote_session_issuer +
-// remote_session_client from the operator-supplied upstream metadata and
-// credentials, then links the toolset — the user-session-backed replacement
+// remote_session_client from the operator-supplied outbound metadata and
+// credentials, then links the toolset — the inbound-session-backed replacement
 // for the removed oauth_proxy_server creation.
 export type ProvisionUserSessionInput = {
   toolsetId: string;

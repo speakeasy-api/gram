@@ -28,7 +28,7 @@ export class OktaResourceConnections extends ClientSDK {
    * confirm oktaResourceConnections
    *
    * @remarks
-   * Record that the administrator created the agent-to-resource connections for these servers in the identity provider console, with the audience each resource app is configured with. Servers that share an upstream share one Okta resource connection. Confirmation is the administrator's word; Speakeasy cannot check it. The connection must be verified or degraded. Requires org:admin.
+   * Record that the administrator created the agent-to-resource connections for these servers in the identity provider console, with the audience each resource app is configured with. Servers that share a service share one Okta resource connection. Confirmation is the administrator's word; Speakeasy cannot check it. The connection must be verified or degraded. Requires org:admin.
    */
   async confirm(
     request: ConfirmOktaResourceConnectionsRequest,
@@ -66,7 +66,7 @@ export class OktaResourceConnections extends ClientSDK {
    * reset oktaResourceConnections
    *
    * @remarks
-   * Delete the Okta resource connection for this server's upstream so it, and every server sharing that upstream, shows as pending again. Requires org:admin.
+   * Delete the Okta resource connection for the resource behind this server so it, and every server sharing that service, shows as pending again. Requires org:admin.
    */
   async reset(
     request: ResetOktaResourceConnectionRequest,

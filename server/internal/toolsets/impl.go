@@ -595,7 +595,7 @@ func (s *Service) DeleteToolset(ctx context.Context, payload *gen.DeleteToolsetP
 	// The hosted server's associations are pruned before commit, which needs
 	// the project's writer scope ahead of every lock below.
 	if err := authclientbackfill.LockEMAWriterScope(ctx, dbtx, authCtx.ActiveOrganizationID, []uuid.UUID{*authCtx.ProjectID}); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "lock upstream client writer scope")
+		return oops.E(oops.CodeUnexpected, err, "lock outbound client writer scope")
 	}
 	if err := networkingressRepo.New(dbtx).AcquireNetworkIngressOrganizationLock(ctx, authCtx.ActiveOrganizationID); err != nil {
 		return oops.E(oops.CodeUnexpected, err, "lock network ingress lifecycle")
@@ -653,7 +653,7 @@ func (s *Service) DeleteToolset(ctx context.Context, payload *gen.DeleteToolsetP
 	// The tombstoned hosted server's associations go with it, and so do the
 	// typed links derived from them.
 	if err := upstreamclients.ReconcileInLockedTransaction(ctx, dbtx, authCtx.ActiveOrganizationID, *authCtx.ProjectID, nil); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "prune deleted hosted server upstream clients").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "prune deleted hosted server outbound clients").LogError(ctx, logger)
 	}
 	if carried {
 		if err := s.requestPluginPublication(ctx, dbtx, authCtx); err != nil {

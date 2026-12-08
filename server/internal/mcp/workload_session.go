@@ -53,7 +53,7 @@ const (
 	// its RFC 8707 resource.
 	workloadSessionReachResource workloadSessionReach = "resource"
 
-	// workloadSessionReachIssuer is every MCP server of the user session
+	// workloadSessionReachIssuer is every MCP server of the inbound session
 	// issuer whose shared authorization server minted the session, for a
 	// grant that named no resource.
 	workloadSessionReachIssuer workloadSessionReach = "issuer"
@@ -72,7 +72,7 @@ type workloadSessionCredential struct {
 }
 
 // encodeIssuerWorkloadSessionPolicy is the ceiling of a workload session
-// minted for every MCP server of a user session issuer: mcp:connect on every
+// minted for every MCP server of an inbound session issuer: mcp:connect on every
 // MCP server in the issuer's project, or in its organization when
 // issuerProjectID is uuid.Nil.
 //
@@ -136,7 +136,7 @@ func loadWorkloadSessionCredential(
 }
 
 // loadIssuerWorkloadSessionCredential validates the stored ceiling of a
-// session minted for every MCP server of a user session issuer, in the
+// session minted for every MCP server of an inbound session issuer, in the
 // issuer's organization and, for a project issuer, its project.
 //
 // The comparison is byte for byte, as for a session minted for one server, so

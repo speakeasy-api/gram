@@ -1529,7 +1529,7 @@ func TestFetchRemoteSessionIssuerMetadata_AbsentDocumentationURLs(t *testing.T) 
 	require.Nil(t, draft.OpTosURI)
 }
 
-// An upstream issuer controls these values, and downstream surfaces render them
+// An outbound issuer controls these values, and downstream surfaces render them
 // as links. Anything that is not an absolute http(s) URL is dropped at parse
 // time so it never reaches the create form.
 func TestFetchRemoteSessionIssuerMetadata_DropsNonHTTPDocumentationURLs(t *testing.T) {

@@ -157,7 +157,7 @@ func (s *Service) ServeConsentAction(w http.ResponseWriter, r *http.Request, end
 	// registration; hosted sign-in uses the exact server association.
 	bound, offered, err := s.listEndpointClientsAndRegistrations(ctx, endpoint, challengeState)
 	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "list remote session clients").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "list Clients").LogError(ctx, logger)
 	}
 	clients := subjectConnectedClients(bound)
 
@@ -172,7 +172,7 @@ func (s *Service) ServeConsentAction(w http.ResponseWriter, r *http.Request, end
 		if client := findConsentClient(clients, clientID); client != nil {
 			return client, nil
 		}
-		return nil, oops.E(oops.CodeBadRequest, nil, "unknown remote session client for this MCP server").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeBadRequest, nil, "unknown Client for this MCP server").LogError(ctx, logger)
 	}
 
 	// A card on a gateway server's connect page posts that server, so every
@@ -226,7 +226,7 @@ func (s *Service) ServeConsentAction(w http.ResponseWriter, r *http.Request, end
 			_, derr = s.remoteChallengeMgr.DisconnectRemoteSession(ctx, subject, endpoint.clientProjectID(*client), endpoint.OrganizationID, endpoint.UserSessionIssuerID, client.ID)
 		}
 		if derr != nil {
-			return oops.E(oops.CodeUnexpected, derr, "disconnect remote session").LogError(ctx, logger)
+			return oops.E(oops.CodeUnexpected, derr, "disconnect Authorization Server session").LogError(ctx, logger)
 		}
 		// Latch auto-connect off. Without this the redirect back to the consent
 		// page would see a single disconnected card and immediately bounce the
@@ -285,7 +285,7 @@ func (s *Service) ServeConsentAction(w http.ResponseWriter, r *http.Request, end
 				if tokenRefreshErr, ok := errors.AsType[*remotesessions.TokenRefreshError](refreshErr); ok {
 					return oops.E(oops.CodeBadRequest, refreshErr, "Unable to refresh: %s", tokenRefreshErr.Reason).LogWarn(ctx, logger)
 				}
-				return oops.E(oops.CodeUnexpected, refreshErr, "refresh remote session").LogError(ctx, logger)
+				return oops.E(oops.CodeUnexpected, refreshErr, "refresh Authorization Server session").LogError(ctx, logger)
 			}
 		}
 		if result.Outcome == remotesessionmetrics.RefreshOutcomeSessionInactive {
@@ -374,12 +374,12 @@ func (s *Service) hostedLoginPlacement(ctx context.Context, endpoint *ResolvedMc
 	return placement, nil
 }
 
-// buildRemoteConnectURL builds the upstream authorization URL for one remote
+// buildRemoteConnectURL builds the upstream authorization URL for one outbound
 // session client. Shared by the page's explicit Connect action and by the
 // consent page's auto-connect, so both legs resolve the upstream resource
 // identically — an auto-connect that qualified the credential differently from
 // a manual one would mint a session the runtime then rejects. hop reports a
-// URL to the remote login browser hop rather than the upstream provider.
+// URL to the remote login browser hop rather than the outbound provider.
 // bound is every client bound to the endpoint, self clients included, since
 // each one's upstream decides what client may claim.
 func (s *Service) buildRemoteConnectURL(
@@ -427,10 +427,10 @@ func (s *Service) buildRemoteConnectURL(
 		}
 		if errors.Is(rerr, remotesessions.ErrTypedAuthorizationChanged) {
 			t.Refuse(ctx, remotesessions.TypedAuthorizationHappened(rerr))
-			return "", false, oops.E(oops.CodeConflict, rerr, "server upstream configuration changed; refresh and try again").LogWarn(ctx, logger)
+			return "", false, oops.E(oops.CodeConflict, rerr, "server Authorization Server configuration changed; refresh and try again").LogWarn(ctx, logger)
 		}
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
-		return "", false, oops.E(oops.CodeUnexpected, rerr, "select upstream login server").LogError(ctx, logger)
+		return "", false, oops.E(oops.CodeUnexpected, rerr, "select Authorization Server for sign-in").LogError(ctx, logger)
 	}
 
 	// The upstream callback returns to the consent page.
@@ -496,7 +496,7 @@ func (s *Service) buildRemoteConnectURL(
 			return "", false, oops.E(oops.CodeBadRequest, err, "connection changed; reload the consent page").LogWarn(ctx, logger)
 		}
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
-		return "", false, oops.E(oops.CodeUnexpected, err, "derive client upstream resource").LogError(ctx, logger)
+		return "", false, oops.E(oops.CodeUnexpected, err, "derive client resource for the Authorization Server").LogError(ctx, logger)
 	}
 
 	parent := remotesessions.ParentChallenge{

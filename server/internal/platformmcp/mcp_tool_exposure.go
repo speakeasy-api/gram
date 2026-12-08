@@ -1128,7 +1128,7 @@ func toolExposureBudgetError(err error, message string) error {
 func toolExposureMissing() error {
 	return &MCPToolExposureError{
 		Code:    "not_found",
-		Message: "That MCP server is not one whose tool list can be changed from here. Only a server whose tools come from this project can be changed; a server that fronts an upstream, or one set up before this platform tracked servers separately, has to be edited in the dashboard.",
+		Message: "That MCP server is not one whose tool list can be changed from here. Only a server whose tools come from this project can be changed; a server that fronts another MCP server, or one set up before this platform tracked servers separately, has to be edited in the dashboard.",
 		Cause:   ErrMCPToolExposureMissing,
 	}
 }

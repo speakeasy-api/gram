@@ -210,7 +210,7 @@ type PageHeaderBreadcrumbsTrailProps = PageHeaderBreadcrumbsProps & {
 // The exceptions to the app-wide hiding above are the surfaces that nest: MCP
 // (S-853 made it the inventory and put the add flow, the catalog and sources
 // underneath it) and Identities (each person has their own page below the
-// roster) and Remote Identity Providers (each session client sits below its
+// roster) and Authorization Servers (each outbound session client sits below its
 // provider) and Watchdog (each signal has its own page below the list). Those
 // pages sit two and three levels deep with no way back up but browser back.
 // Listed by first path segment; every caller still mounts

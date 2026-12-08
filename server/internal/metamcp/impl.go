@@ -562,7 +562,7 @@ func (s *Service) DeleteMetaMcpServer(ctx context.Context, payload *gen.DeleteMe
 	defer o11y.NoLogDefer(func() error { return dbtx.Rollback(ctx) })
 	// Issuer release requires the project's writer scope ahead of row locks.
 	if err := authclientbackfill.LockEMAWriterScope(ctx, dbtx, authCtx.ActiveOrganizationID, []uuid.UUID{*authCtx.ProjectID}); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "lock upstream client writer scope").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "lock outbound client writer scope").LogError(ctx, logger)
 	}
 	if err := admission.LockProject(ctx, dbtx, *authCtx.ProjectID); err != nil {
 		return oops.E(oops.CodeUnexpected, err, "lock distribution admission").LogError(ctx, logger)
@@ -950,7 +950,7 @@ func (s *Service) RemoveMetaMcpMember(ctx context.Context, payload *gen.RemoveMe
 	// RemoveMember prunes the member's associations, which needs the project's
 	// writer scope ahead of every row lock.
 	if err := authclientbackfill.LockEMAWriterScope(ctx, dbtx, authCtx.ActiveOrganizationID, []uuid.UUID{*authCtx.ProjectID}); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "lock upstream client writer scope").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "lock outbound client writer scope").LogError(ctx, logger)
 	}
 
 	existing, err := repo.New(dbtx).LockMetaMCPMember(ctx, repo.LockMetaMCPMemberParams{
@@ -993,7 +993,7 @@ func (s *Service) RemoveMetaMcpMember(ctx context.Context, payload *gen.RemoveMe
 	return nil
 }
 
-// lockIssuerReference validates an optional user session issuer reference and
+// lockIssuerReference validates an optional inbound session issuer reference and
 // locks the issuer row for the duration of the transaction so a concurrent
 // issuer delete cannot race the attach. A null issuer id is a no-op.
 func (s *Service) lockIssuerReference(ctx context.Context, txRepo *repo.Queries, organizationID string, projectID uuid.UUID, issuerID uuid.NullUUID) error {
@@ -1009,7 +1009,7 @@ func (s *Service) lockIssuerReference(ctx context.Context, txRepo *repo.Queries,
 		if errors.Is(err, pgx.ErrNoRows) {
 			return oops.E(oops.CodeInvalid, err, "%s", ErrIssuerNotInProject.Error()).LogError(ctx, s.logger)
 		}
-		return oops.E(oops.CodeUnexpected, err, "lock user session issuer").LogError(ctx, s.logger)
+		return oops.E(oops.CodeUnexpected, err, "lock inbound session issuer").LogError(ctx, s.logger)
 	}
 
 	return nil

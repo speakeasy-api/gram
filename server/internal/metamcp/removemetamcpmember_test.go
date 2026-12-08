@@ -124,7 +124,7 @@ func TestRemoveMetaMcpMember_UnknownIDNotFound(t *testing.T) {
 }
 
 // Removing a member from one gateway does not change either server's offer,
-// even when both gateways use the same downstream issuer.
+// even when both gateways use the same inbound issuer.
 func TestRemoveMetaMcpMember_PreservesOffersAcrossSharedIssuer(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestService(t)

@@ -82,7 +82,7 @@ func Mint(
 		},
 	})
 	if err != nil {
-		return uuid.NullUUID{UUID: uuid.Nil, Valid: false}, fmt.Errorf("create user session issuer: %w", err)
+		return uuid.NullUUID{UUID: uuid.Nil, Valid: false}, fmt.Errorf("create inbound session issuer: %w", err)
 	}
 	return uuid.NullUUID{UUID: issuer.ID, Valid: true}, nil
 }

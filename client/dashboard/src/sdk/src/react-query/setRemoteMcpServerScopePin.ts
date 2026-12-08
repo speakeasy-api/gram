@@ -54,7 +54,7 @@ export type SetRemoteMcpServerScopePinMutationError =
  * setServerScopePin remoteMcp
  *
  * @remarks
- * Pin the scopes logins to a remote-backed MCP server's protected resource request, or clear the pin with an empty list. The pin belongs to the protected resource, so it applies to every server in the project with the same upstream URL, and the caller needs write access to all of them. Returns the scope state re-read after the write.
+ * Pin the scopes logins to a remote-backed MCP server's protected resource request, or clear the pin with an empty list. The pin belongs to the protected resource, so it applies to every server in the project with the same remote URL, and the caller needs write access to all of them. Returns the scope state re-read after the write.
  */
 export function useSetRemoteMcpServerScopePinMutation(
   options?: MutationHookOptions<

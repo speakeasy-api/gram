@@ -25,7 +25,7 @@ func credentialOwnerEnum() {
 // UpdateRemoteSessionClientForm: the owner decides whether sessions exist for
 // the client at all, so changing it would strand or invent them.
 func credentialOwnerAttribute() {
-	Attribute("credential_owner", String, "Who the upstream access credential belongs to, fixed at creation. subject (the default) means each caller connects their own upstream account through the client. self means the client obtains a credential for itself with the client_credentials grant and every caller shares it; it requires token_endpoint_auth_method client_secret_basic, client_secret_post (both with client_secret) or private_key_jwt (with json_web_key_set_id), and an issuer with a token_endpoint.", func() {
+	Attribute("credential_owner", String, "Who the access credential belongs to, fixed at creation. subject (the default) means each caller connects their own account at the Authorization Server through the client. self means the client obtains a credential for itself with the client_credentials grant and every caller shares it; it requires token_endpoint_auth_method client_secret_basic, client_secret_post (both with client_secret) or private_key_jwt (with json_web_key_set_id), and an issuer with a token_endpoint.", func() {
 		credentialOwnerEnum()
 		Default("subject")
 	})
@@ -35,7 +35,7 @@ func credentialOwnerAttribute() {
 // create carries to reuse a stored client's upstream registration without the
 // secret leaving the server.
 func TemplateClientAttribute() {
-	Attribute("template_client_id", String, "An existing remote_session_client of the same issuer, visible to the project, whose upstream registration the new client reuses. The new client is an independent record with its own id: it copies the template's stored client_secret, unless client_secret is supplied, and the callback the template's registration lists. client_id must equal the template's. Sessions, grants, user_session_issuer attachments and MCP server associations are not copied, and the template is unchanged. Refused for a client metadata document client, a private_key_jwt client, a credential_owner self client, a client managed by an identity provider connection, a client the issuer has rejected, and a template whose stored secret has expired unless client_secret is supplied.", func() {
+	Attribute("template_client_id", String, "An existing remote_session_client of the same issuer, visible to the project, whose registration at the Authorization Server the new client reuses. The new client is an independent record with its own id: it copies the template's stored client_secret, unless client_secret is supplied, and the callback the template's registration lists. client_id must equal the template's. Sessions, grants, user_session_issuer attachments and MCP server associations are not copied, and the template is unchanged. Refused for a client metadata document client, a private_key_jwt client, a credential_owner self client, a client managed by an identity provider connection, a client the issuer has rejected, and a template whose stored secret has expired unless client_secret is supplied.", func() {
 		Format(FormatUUID)
 	})
 }
@@ -103,7 +103,7 @@ var _ = Service("remoteSessionClients", func() {
 	identityChainingMethods()
 
 	Method("createRemoteSessionClient", func() {
-		Description("Register a remote_session_client by supplying a client_id and optional client_secret obtained out-of-band from the upstream issuer. With template_client_id, the new client instead reuses a stored client's upstream registration: the server copies that client's secret and callback into the new record, and neither is returned to the caller.")
+		Description("Register a remote_session_client by supplying a client_id and optional client_secret obtained out-of-band from the Authorization Server. With template_client_id, the new client instead reuses a stored client's registration at the Authorization Server: the server copies that client's secret and callback into the new record, and neither is returned to the caller.")
 
 		Payload(func() {
 			Extend(CreateRemoteSessionClientForm)
@@ -294,7 +294,7 @@ var _ = Service("remoteSessionClients", func() {
 	})
 
 	Method("getNewClientCallbackUrl", func() {
-		Description("Get the redirect URI a remote_session_client created now in the caller's project registers with its upstream provider.")
+		Description("Get the redirect URI a remote_session_client created now in the caller's project registers with its Authorization Server.")
 
 		Payload(func() {
 			security.SessionPayload()
@@ -449,7 +449,7 @@ var _ = Service("organizationRemoteSessionClients", func() {
 
 	Method("getClientDelegationStatus", func() {
 		Security(security.Session)
-		Description("Read sanitized delegation observations for the current upstream configuration in the last 30 days. Requires org:admin. Never exercises credentials; presence is not proof of future refresh success.")
+		Description("Read sanitized delegation observations for the current authentication configuration in the last 30 days. Requires org:admin. Never exercises credentials; presence is not proof of future refresh success.")
 		Payload(func() {
 			Attribute("id", String, "The remote_session_client id.", func() { Format(FormatUUID) })
 			Required("id")
@@ -692,7 +692,7 @@ var _ = Service("organizationRemoteSessionClients", func() {
 	})
 
 	Method("duplicateClient", func() {
-		Description("Create a new standalone remote_session_client with a copy of an existing client's configuration in the caller's organization. The copy keeps the source's issuer, project, credential owner, authentication settings, key set, scopes, audience, and callback, and by default reuses its client_id and stored secret, so no secret is re-entered. A client metadata document (CIMD) client gets a new hosted document and client_id. To give the copy its own upstream registration instead, register one through /oauth/proxy-register and pass the returned credentials; this is refused for credential_owner self clients. A private_key_jwt client that is not a CIMD client cannot be duplicated, because the provider knows only the source's key set URL. The source is unchanged and the copy has no user_session_issuer attachments. Clients managed by an identity provider connection cannot be duplicated. Requires org:admin.")
+		Description("Create a new standalone remote_session_client with a copy of an existing client's configuration in the caller's organization. The copy keeps the source's issuer, project, credential owner, authentication settings, key set, scopes, audience, and callback, and by default reuses its client_id and stored secret, so no secret is re-entered. A client metadata document (CIMD) client gets a new hosted document and client_id. To give the copy its own registration at the Authorization Server instead, register one through /oauth/proxy-register and pass the returned credentials; this is refused for credential_owner self clients. A private_key_jwt client that is not a CIMD client cannot be duplicated, because the provider knows only the source's key set URL. The source is unchanged and the copy has no user_session_issuer attachments. Clients managed by an identity provider connection cannot be duplicated. Requires org:admin.")
 
 		Payload(func() {
 			Extend(DuplicateOrganizationRemoteSessionClientForm)
@@ -768,7 +768,7 @@ var _ = Service("organizationRemoteSessionClients", func() {
 })
 
 var CreateRemoteSessionClientForm = Type("CreateRemoteSessionClientForm", func() {
-	Description("Form for creating a remote_session_client. Caller supplies client_id (and optional client_secret) obtained out-of-band from the upstream issuer, or names a stored client in template_client_id whose secret and callback the server copies without returning them.")
+	Description("Form for creating a remote_session_client. Caller supplies client_id (and optional client_secret) obtained out-of-band from the Authorization Server, or names a stored client in template_client_id whose secret and callback the server copies without returning them.")
 
 	Attribute("remote_session_issuer_id", String, "The owning remote_session_issuer id.", func() {
 		Format(FormatUUID)
@@ -785,9 +785,9 @@ var CreateRemoteSessionClientForm = Type("CreateRemoteSessionClientForm", func()
 	Attribute("token_endpoint_auth_audience_format", String, "Identifier used as the aud claim in private_key_jwt assertions. Omit to use the issuer identifier; token_endpoint is available for providers that require the token endpoint URL.", tokenEndpointAuthAudienceFormatEnum)
 	createKeySetAttribute()
 	Attribute("scope", ArrayOf(String), func() {
-		ScopeAttribute("Explicit upstream OAuth scopes the dance should request for this client. Omit to fall back to the issuer's scopes_supported.")
+		ScopeAttribute("Explicit OAuth scopes the dance should request for this client. Omit to fall back to the issuer's scopes_supported.")
 	})
-	Attribute("audience", String, "Optional upstream OAuth audience to send on the authorize redirect and token exchange.", AudienceAttribute)
+	Attribute("audience", String, "Optional OAuth audience to send on the authorize redirect and token exchange.", AudienceAttribute)
 	credentialOwnerAttribute()
 	RegistrationProvenanceAttributes()
 	Required("remote_session_issuer_id", "client_id")
@@ -819,9 +819,9 @@ var CreateCimdForm = Type("CreateCimdForm", func() {
 		})
 	})
 	Attribute("scope", ArrayOf(String), func() {
-		ScopeAttribute("Explicit upstream OAuth scopes the dance should request for this client. Omit to fall back to the issuer's scopes_supported.")
+		ScopeAttribute("Explicit OAuth scopes the dance should request for this client. Omit to fall back to the issuer's scopes_supported.")
 	})
-	Attribute("audience", String, "Optional upstream OAuth audience to send on the authorize redirect and token exchange.", AudienceAttribute)
+	Attribute("audience", String, "Optional OAuth audience to send on the authorize redirect and token exchange.", AudienceAttribute)
 
 	Required("remote_session_issuer_id")
 })
@@ -842,9 +842,9 @@ var UpdateRemoteSessionClientForm = Type("UpdateRemoteSessionClientForm", func()
 	Attribute("token_endpoint_auth_method", String, "Change how the client authenticates at the issuer's token endpoint.", tokenEndpointAuthMethodEnum)
 	Attribute("token_endpoint_auth_audience_format", String, "Change the aud claim format used in private_key_jwt assertions. Omit to leave unchanged.", tokenEndpointAuthAudienceFormatEnum)
 	Attribute("scope", ArrayOf(String), func() {
-		ScopeAttribute("Replace the explicit upstream OAuth scopes for this client. Omit to leave unchanged.")
+		ScopeAttribute("Replace the explicit OAuth scopes for this client. Omit to leave unchanged.")
 	})
-	Attribute("audience", String, "Replace the upstream OAuth audience sent for this client. Pass an empty string to clear it. Omit to leave unchanged.", UpdateAudienceAttribute)
+	Attribute("audience", String, "Replace the OAuth audience sent for this client. Pass an empty string to clear it. Omit to leave unchanged.", UpdateAudienceAttribute)
 	Attribute("forward_client_name", Boolean, "Send the connecting MCP client's self-reported name to this provider as speakeasy_client_name on /authorize. Only sent for anonymous sessions. Omit to leave unchanged.")
 	Attribute("legacy_callback_url", Boolean, "Platform admins only. Set true to run the client in compatibility mode with the legacy callback URL, or false to migrate it to the current callback URL once that URL is registered with the identity provider. Omit to leave unchanged.")
 
@@ -922,15 +922,15 @@ var RemoteSessionClient = Type("RemoteSessionClient", func() {
 	Attribute("identity_provider_connection_id", String, "The identity provider connection that manages this client. Null for a client administrators manage directly. A managed client is changed through its connection and cannot be duplicated or used as a template.", func() {
 		Format(FormatUUID)
 	})
-	Attribute("scope", ArrayOf(String), "Explicit upstream OAuth scopes the dance requests for this client. Null falls back to the issuer's scopes_supported.")
-	Attribute("audience", String, "Upstream OAuth audience sent on the authorize redirect and token exchange. Null omits the audience parameter.")
+	Attribute("scope", ArrayOf(String), "Explicit OAuth scopes the dance requests for this client. Null falls back to the issuer's scopes_supported.")
+	Attribute("audience", String, "OAuth audience sent on the authorize redirect and token exchange. Null omits the audience parameter.")
 	Attribute("forward_client_name", Boolean, "Whether the connecting MCP client's self-reported name is sent to this provider as speakeasy_client_name on /authorize. Only sent for anonymous sessions.")
-	Attribute("legacy_callback_url", Boolean, "Whether the client was registered upstream with the legacy callback URL. The authorize leg then sends that URL and a JSON state instead of the current callback. Cleared when the client is rotated.")
-	Attribute("credential_owner", String, "Who the upstream access credential belongs to. subject means each caller connects their own upstream account; self means the client holds one credential for itself, obtained with the client_credentials grant, that every caller shares.", credentialOwnerEnum)
-	Attribute("callback_url", String, "The redirect URI this client registers with its upstream provider. It never changes after the client is created. Absent on global clients and on clients with credential_owner self, which have no callback.", func() {
+	Attribute("legacy_callback_url", Boolean, "Whether the client was registered at the Authorization Server with the legacy callback URL. The authorize leg then sends that URL and a JSON state instead of the current callback. Cleared when the client is rotated.")
+	Attribute("credential_owner", String, "Who the access credential belongs to. subject means each caller connects their own account at the Authorization Server; self means the client holds one credential for itself, obtained with the client_credentials grant, that every caller shares.", credentialOwnerEnum)
+	Attribute("callback_url", String, "The redirect URI this client registers with its Authorization Server. It never changes after the client is created. Absent on global clients and on clients with credential_owner self, which have no callback.", func() {
 		Format(FormatURI)
 	})
-	Attribute("federated_callback_url", String, "The redirect URI to register in the customer identity provider's app when this client is a user session issuer's trusted sign-in client. Present only on organization-owned clients outside any project and not managed by an identity provider connection, the only clients a user session issuer can trust.", func() {
+	Attribute("federated_callback_url", String, "The redirect URI to register in the customer identity provider's app when this client is an MCP sign-in's trusted sign-in client. Present only on organization-owned clients outside any project and not managed by an identity provider connection, the only clients an MCP sign-in can trust.", func() {
 		Format(FormatURI)
 	})
 	Attribute("created_at", String, func() {
@@ -946,7 +946,7 @@ var RemoteSessionClient = Type("RemoteSessionClient", func() {
 var NewClientCallbackURLResult = Type("NewClientCallbackUrlResult", func() {
 	Description("The redirect URI a newly created remote_session_client registers.")
 
-	Attribute("callback_url", String, "The redirect URI to register on the upstream provider's OAuth app.", func() {
+	Attribute("callback_url", String, "The redirect URI to register on the Authorization Server's OAuth app.", func() {
 		Format(FormatURI)
 	})
 

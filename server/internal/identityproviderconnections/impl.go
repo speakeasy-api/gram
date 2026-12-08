@@ -736,7 +736,7 @@ func (s *Service) abandonConnection(ctx context.Context, logger *slog.Logger, or
 			return
 		}
 		if err := bindingServers.Derive(cleanupCtx, dbtx); err != nil {
-			logger.ErrorContext(ctx, "failed to derive upstream issuer of abandoned connection client's servers", attr.SlogError(err))
+			logger.ErrorContext(ctx, "failed to derive outbound issuer of abandoned connection client's servers", attr.SlogError(err))
 			return
 		}
 		if managed.JSONWebKeySetID.Valid {

@@ -6,11 +6,11 @@ import {
   type DetectionFailure,
   issuerFormFromDraft,
 } from "./detectAuthorizationServer";
-import { serverIdentityAuthMethod } from "@/lib/remote-identity/model/clientConfiguration";
+import { serverIdentityAuthMethod } from "@/lib/authorization-servers/model/clientConfiguration";
 import {
   bindServiceAccountClient,
   type ServiceAccountClientSpec,
-} from "@/lib/remote-identity/drafts/useServiceAccountClientDraft";
+} from "@/lib/authorization-servers/drafts/useServiceAccountClientDraft";
 import type { Gram } from "@gram/client";
 import type { RequestOptions } from "@gram/client/lib/sdks.js";
 import type { CommitServerIdentityConfigurationResult } from "@gram/client/models/components/commitserveridentityconfigurationresult.js";

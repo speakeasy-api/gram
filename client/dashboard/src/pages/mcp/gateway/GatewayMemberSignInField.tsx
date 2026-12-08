@@ -1,5 +1,5 @@
 import { AuthRow } from "@/pages/mcp/x/tabs/settings/sections/authentication/AuthRow";
-import { AUTHORIZATION_SERVERS_FIELD_ID } from "@/pages/mcp/x/tabs/settings/sections/authentication/RemoteIdentityProvidersField";
+import { AUTHORIZATION_SERVERS_FIELD_ID } from "@/pages/mcp/x/tabs/settings/sections/authentication/AuthorizationServersField";
 import { RequireScope } from "@/components/require-scope";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -26,7 +26,7 @@ export function GatewayAuthorizationServersField({
     <AuthRow
       id={AUTHORIZATION_SERVERS_FIELD_ID}
       label="Authorization servers"
-      hint="The gateway uses each member’s own upstream configuration."
+      hint="The gateway uses each member’s own credentials."
     >
       <GatewayMemberSignInField
         servers={servers}
@@ -89,16 +89,16 @@ function MemberSignInRow({ server }: { server: McpServer }): JSX.Element {
   const forbidden = isForbiddenError(query.error);
   const status = query.isError ? undefined : query.data?.status;
   const description = forbidden
-    ? "Organization read access is required to view upstream sign-in status."
+    ? "Organization read access is required to view credential status."
     : query.isLoading
-      ? "Checking upstream sign-in…"
+      ? "Checking credentials…"
       : status === "configured"
-        ? "Upstream credentials configured"
+        ? "Credentials configured"
         : status === "no_auth_required"
-          ? "No upstream credentials required"
+          ? "No credentials required"
           : status === "setup_incomplete"
-            ? "Upstream credential setup incomplete"
-            : "Upstream sign-in status unavailable";
+            ? "Credential setup incomplete"
+            : "Credential status unavailable";
 
   return (
     <li className="flex flex-wrap items-center justify-between gap-2 p-3">
@@ -122,8 +122,8 @@ function MemberSignInRow({ server }: { server: McpServer }): JSX.Element {
         <RequireScope scope="org:admin" level="section">
           <Link className="text-sm underline" to={href}>
             {status === "setup_incomplete"
-              ? "Repair upstream credentials"
-              : "Manage upstream credentials"}
+              ? "Repair credentials"
+              : "Manage credentials"}
           </Link>
         </RequireScope>
       </div>

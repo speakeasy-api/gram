@@ -52,16 +52,16 @@ func (s *Service) CreateCimdClient(ctx context.Context, payload *orggen.CreateCi
 		OrganizationID: authCtx.ActiveOrganizationID,
 	}); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "user session issuer not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "MCP sign-in not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "lock organization user session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "lock organization MCP sign-in").LogError(ctx, logger)
 	}
 	issuer, err := txRepo.GetOrganizationUserSessionIssuerByID(ctx, repo.GetOrganizationUserSessionIssuerByIDParams{
 		ID:             issuerID,
 		OrganizationID: authCtx.ActiveOrganizationID,
 	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "get organization user session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get organization MCP sign-in").LogError(ctx, logger)
 	}
 
 	row, err := txRepo.CreateOrganizationUserSessionIssuerCimdClient(ctx, repo.CreateOrganizationUserSessionIssuerCimdClientParams{
@@ -71,9 +71,9 @@ func (s *Service) CreateCimdClient(ctx context.Context, payload *orggen.CreateCi
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "user session issuer not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "MCP sign-in not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "create organization user session issuer cimd client").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "create organization MCP sign-in cimd client").LogError(ctx, logger)
 	}
 
 	view := &types.UserSessionIssuerCimdClient{
@@ -98,7 +98,7 @@ func (s *Service) CreateCimdClient(ctx context.Context, payload *orggen.CreateCi
 			UserSessionIssuerURN:  urn.NewUserSessionIssuer(issuer.ID),
 			UserSessionIssuerSlug: issuer.Slug,
 		}); err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "log organization user session issuer cimd client add").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeUnexpected, err, "log organization MCP sign-in cimd client add").LogError(ctx, logger)
 		}
 	}
 
@@ -130,7 +130,7 @@ func (s *Service) ListCimdClients(ctx context.Context, payload *orggen.ListCimdC
 		LimitValue:          limit,
 	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "list organization user session issuer cimd clients").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "list organization MCP sign-in cimd clients").LogError(ctx, s.logger)
 	}
 
 	items := make([]*types.UserSessionIssuerCimdClient, 0, len(rows))
@@ -160,9 +160,9 @@ func (s *Service) GetCimdClient(ctx context.Context, payload *orggen.GetCimdClie
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "user session issuer cimd client not found")
+			return nil, oops.E(oops.CodeNotFound, err, "MCP sign-in cimd client not found")
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get organization user session issuer cimd client").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get organization MCP sign-in cimd client").LogError(ctx, s.logger)
 	}
 	return userSessionIssuerCimdClientView(row), nil
 }
@@ -191,18 +191,18 @@ func (s *Service) DeleteCimdClient(ctx context.Context, payload *orggen.DeleteCi
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return oops.E(oops.CodeNotFound, err, "user session issuer cimd client not found")
+			return oops.E(oops.CodeNotFound, err, "MCP sign-in cimd client not found")
 		}
-		return oops.E(oops.CodeUnexpected, err, "get organization user session issuer cimd client").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "get organization MCP sign-in cimd client").LogError(ctx, logger)
 	}
 	if _, err := txRepo.LockOrganizationUserSessionIssuer(ctx, repo.LockOrganizationUserSessionIssuerParams{
 		ID:             existing.UserSessionIssuerID,
 		OrganizationID: authCtx.ActiveOrganizationID,
 	}); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return oops.E(oops.CodeNotFound, err, "user session issuer not found").LogError(ctx, logger)
+			return oops.E(oops.CodeNotFound, err, "MCP sign-in not found").LogError(ctx, logger)
 		}
-		return oops.E(oops.CodeUnexpected, err, "lock organization user session issuer").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "lock organization MCP sign-in").LogError(ctx, logger)
 	}
 	row, err := txRepo.DeleteOrganizationUserSessionIssuerCimdClient(ctx, repo.DeleteOrganizationUserSessionIssuerCimdClientParams{
 		ID:             id,
@@ -210,16 +210,16 @@ func (s *Service) DeleteCimdClient(ctx context.Context, payload *orggen.DeleteCi
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return oops.E(oops.CodeNotFound, err, "user session issuer cimd client not found")
+			return oops.E(oops.CodeNotFound, err, "MCP sign-in cimd client not found")
 		}
-		return oops.E(oops.CodeUnexpected, err, "delete organization user session issuer cimd client").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "delete organization MCP sign-in cimd client").LogError(ctx, logger)
 	}
 	issuer, err := txRepo.GetOrganizationUserSessionIssuerByID(ctx, repo.GetOrganizationUserSessionIssuerByIDParams{
 		ID:             row.UserSessionIssuerID,
 		OrganizationID: authCtx.ActiveOrganizationID,
 	})
 	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "get organization user session issuer").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "get organization MCP sign-in").LogError(ctx, logger)
 	}
 	if err := s.audit.LogUserSessionIssuerCimdClientRemove(ctx, dbtx, audit.LogUserSessionIssuerCimdClientRemoveEvent{
 		OrganizationID:        authCtx.ActiveOrganizationID,
@@ -233,7 +233,7 @@ func (s *Service) DeleteCimdClient(ctx context.Context, payload *orggen.DeleteCi
 		UserSessionIssuerURN:  urn.NewUserSessionIssuer(issuer.ID),
 		UserSessionIssuerSlug: issuer.Slug,
 	}); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "log organization user session issuer cimd client remove").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "log organization MCP sign-in cimd client remove").LogError(ctx, logger)
 	}
 	if err := dbtx.Commit(ctx); err != nil {
 		return oops.E(oops.CodeUnexpected, err, "commit transaction").LogError(ctx, logger)

@@ -113,8 +113,8 @@ export function OktaSignInIssuers({
       <div className="flex flex-col gap-1">
         <Label>MCP sign-ins</Label>
         <Text small muted>
-          Each upstream vendor or authorization server needs its own MCP
-          sign-in, because one MCP sign-in serves one upstream.
+          Each vendor or authorization server needs its own MCP sign-in, because
+          one MCP sign-in serves only one of them.
         </Text>
       </div>
       <Table

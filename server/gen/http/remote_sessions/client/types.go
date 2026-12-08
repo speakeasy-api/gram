@@ -60,22 +60,22 @@ type TestServerConnectionRequestBody struct {
 type CommitServerIdentityConfigurationRequestBody struct {
 	// The target MCP server. It must be backed directly by a Remote MCP source.
 	McpServerID string `form:"mcp_server_id" json:"mcp_server_id" xml:"mcp_server_id"`
-	// An existing Remote Identity Provider visible to the target project.
+	// An existing Authorization Server visible to the target project.
 	ProviderID *string `form:"provider_id,omitempty" json:"provider_id,omitempty" xml:"provider_id,omitempty"`
-	// Refuse a save if the user session issuer also serves another MCP server. Set
-	// this to require a dedicated user session issuer for the target server.
-	// Explicitly assign a dedicated issuer before retrying.
+	// Refuse a save if the MCP sign-in also serves another MCP server. Set this to
+	// require a dedicated MCP sign-in for the target server. Explicitly assign a
+	// dedicated issuer before retrying.
 	TargetServerOnly *bool `form:"target_server_only,omitempty" json:"target_server_only,omitempty" xml:"target_server_only,omitempty"`
-	// A new project-scoped Remote Identity Provider to create.
+	// A new project-scoped Authorization Server to create.
 	CreateProvider *CreateRemoteSessionIssuerFormRequestBody `form:"create_provider,omitempty" json:"create_provider,omitempty" xml:"create_provider,omitempty"`
 	// How to provide the OAuth client.
 	ClientMode string `form:"client_mode" json:"client_mode" xml:"client_mode"`
-	// An existing visible remote-session client to link. Required only for
-	// existing mode. Linking shares the client with every server that already uses
-	// it: a person holds one upstream grant per client, so signing in through one
+	// An existing visible Client to link. Required only for existing mode. Linking
+	// shares the client with every server that already uses it: a person holds one
+	// grant at the Authorization Server per client, so signing in through one
 	// server replaces the grant another server obtained. To give this server its
-	// own client on the same upstream registration, use manual mode with
-	// client_configuration.template_client_id instead.
+	// own client on the same registration at the Authorization Server, use manual
+	// mode with client_configuration.template_client_id instead.
 	ExistingClientID *string `form:"existing_client_id,omitempty" json:"existing_client_id,omitempty" xml:"existing_client_id,omitempty"`
 	// Client settings for auto or manual mode. Forbidden for existing mode.
 	ClientConfiguration *ServerIdentityClientConfigurationRequestBody `form:"client_configuration,omitempty" json:"client_configuration,omitempty" xml:"client_configuration,omitempty"`
@@ -83,11 +83,11 @@ type CommitServerIdentityConfigurationRequestBody struct {
 	// when the provider supports one and falls back to dynamic client
 	// registration; dcr always uses dynamic client registration.
 	RegistrationMethod *string `form:"registration_method,omitempty" json:"registration_method,omitempty" xml:"registration_method,omitempty"`
-	// Replace the selected provider's client already bound to the user session
-	// issuer, rather than reuse it or be refused. Everyone signed in through the
-	// old client must sign in again, on this server and every other server that
-	// uses it. The other servers move to the new client. Refused when a gateway or
-	// a server that is not directly Remote MCP-backed shares the issuer, or when a
+	// Replace the selected provider's client already bound to the MCP sign-in,
+	// rather than reuse it or be refused. Everyone signed in through the old
+	// client must sign in again, on this server and every other server that uses
+	// it. The other servers move to the new client. Refused when a gateway or a
+	// server that is not directly Remote MCP-backed shares the issuer, or when a
 	// server using the client is in another project.
 	ReplaceClient *bool `form:"replace_client,omitempty" json:"replace_client,omitempty" xml:"replace_client,omitempty"`
 	// With replace_client, exactly the other MCP servers that use the client being
@@ -101,7 +101,7 @@ type CommitServerIdentityConfigurationRequestBody struct {
 type AttachServerClientAssociationRequestBody struct {
 	// The MCP server.
 	McpServerID string `form:"mcp_server_id" json:"mcp_server_id" xml:"mcp_server_id"`
-	// The remote session client.
+	// The Client.
 	RemoteSessionClientID string `form:"remote_session_client_id" json:"remote_session_client_id" xml:"remote_session_client_id"`
 }
 
@@ -110,7 +110,7 @@ type AttachServerClientAssociationRequestBody struct {
 type DetachServerClientAssociationRequestBody struct {
 	// The MCP server.
 	McpServerID string `form:"mcp_server_id" json:"mcp_server_id" xml:"mcp_server_id"`
-	// The remote session client.
+	// The Client.
 	RemoteSessionClientID string `form:"remote_session_client_id" json:"remote_session_client_id" xml:"remote_session_client_id"`
 }
 
@@ -144,9 +144,9 @@ type AttachBindingResponseBody struct {
 	UserSessionIssuerID   *string `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
 	RemoteSessionClientID *string `form:"remote_session_client_id,omitempty" json:"remote_session_client_id,omitempty" xml:"remote_session_client_id,omitempty"`
 	RemoteSessionID       *string `form:"remote_session_id,omitempty" json:"remote_session_id,omitempty" xml:"remote_session_id,omitempty"`
-	// The canonical upstream session view, present only while the exact attached
-	// grant is available. Absent for unavailable bindings, which remain detachable
-	// by id. Never includes credentials.
+	// The canonical connection view, present only while the exact attached grant
+	// is available. Absent for unavailable bindings, which remain detachable by
+	// id. Never includes credentials.
 	RemoteSession *RemoteSessionResponseBody `form:"remote_session,omitempty" json:"remote_session,omitempty" xml:"remote_session,omitempty"`
 }
 
@@ -183,7 +183,7 @@ type CommitServerIdentityConfigurationResponseBody struct {
 	ProviderTier *string `form:"provider_tier,omitempty" json:"provider_tier,omitempty" xml:"provider_tier,omitempty"`
 	// The client ownership tier.
 	ClientTier *string `form:"client_tier,omitempty" json:"client_tier,omitempty" xml:"client_tier,omitempty"`
-	// Organization-relative dashboard path to the Remote Identity Provider detail
+	// Organization-relative dashboard path to the Authorization Server detail
 	// surface.
 	ProviderPath *string `form:"provider_path,omitempty" json:"provider_path,omitempty" xml:"provider_path,omitempty"`
 	// Organization-relative dashboard path to the client detail surface.
@@ -214,13 +214,13 @@ type GetServerIdentityImpactResponseBody struct {
 // ListServerClientAssociationsResponseBody is the type of the "remoteSessions"
 // service "listServerClientAssociations" endpoint HTTP response body.
 type ListServerClientAssociationsResponseBody struct {
-	// The server's associated upstream OAuth clients, oldest first.
+	// The server's associated Clients, oldest first.
 	Associations []*ServerClientAssociationResponseBody `form:"associations,omitempty" json:"associations,omitempty" xml:"associations,omitempty"`
-	// The remote_session_client_id of each client bound to the server's user
-	// session issuer that its callers need to sign in through. These are its
-	// associated clients, or when it has none, the bound clients no other server
-	// claims and it has not explicitly detached. Empty when the server requires no
-	// upstream sign-in.
+	// The remote_session_client_id of each client bound to the server's MCP
+	// sign-in that its callers need to sign in through. These are its associated
+	// clients, or when it has none, the bound clients no other server claims and
+	// it has not explicitly detached. Empty when the server requires no sign-in at
+	// an Authorization Server.
 	RequiredClientIds []string `form:"required_client_ids,omitempty" json:"required_client_ids,omitempty" xml:"required_client_ids,omitempty"`
 }
 
@@ -231,7 +231,7 @@ type AttachServerClientAssociationResponseBody struct {
 	// The server's association with the client.
 	Association *ServerClientAssociationResponseBody `form:"association,omitempty" json:"association,omitempty" xml:"association,omitempty"`
 	// Deprecated: always empty. This field is retained for compatibility; attach
-	// no longer binds the client to user session issuers.
+	// no longer binds the client to MCP sign-ins.
 	BoundUserSessionIssuerIds []string `form:"bound_user_session_issuer_ids,omitempty" json:"bound_user_session_issuer_ids,omitempty" xml:"bound_user_session_issuer_ids,omitempty"`
 }
 
@@ -2910,9 +2910,9 @@ type PrincipalRemoteSessionBindingResponseBody struct {
 	UserSessionIssuerID   *string `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
 	RemoteSessionClientID *string `form:"remote_session_client_id,omitempty" json:"remote_session_client_id,omitempty" xml:"remote_session_client_id,omitempty"`
 	RemoteSessionID       *string `form:"remote_session_id,omitempty" json:"remote_session_id,omitempty" xml:"remote_session_id,omitempty"`
-	// The canonical upstream session view, present only while the exact attached
-	// grant is available. Absent for unavailable bindings, which remain detachable
-	// by id. Never includes credentials.
+	// The canonical connection view, present only while the exact attached grant
+	// is available. Absent for unavailable bindings, which remain detachable by
+	// id. Never includes credentials.
 	RemoteSession *RemoteSessionResponseBody `form:"remote_session,omitempty" json:"remote_session,omitempty" xml:"remote_session,omitempty"`
 }
 
@@ -2929,35 +2929,37 @@ type RemoteSessionResponseBody struct {
 	// Resolved email when the subject is a Speakeasy user. Absent for
 	// apikey/anonymous subjects or unresolved users.
 	SubjectEmail *string `form:"subject_email,omitempty" json:"subject_email,omitempty" xml:"subject_email,omitempty"`
-	// Stored email of the account at the upstream provider. Absent when no
-	// upstream identity interface supplied it; never inferred from the Speakeasy
-	// subject.
+	// Stored email of the account at the Authorization Server. Absent when no
+	// identity interface at the Authorization Server supplied it; never inferred
+	// from the Speakeasy subject.
 	UpstreamEmail *string `form:"upstream_email,omitempty" json:"upstream_email,omitempty" xml:"upstream_email,omitempty"`
-	// Stored display name of the account at the upstream provider. Absent when no
-	// upstream identity interface supplied it.
+	// Stored display name of the account at the Authorization Server. Absent when
+	// no identity interface at the Authorization Server supplied it.
 	UpstreamDisplayName *string `form:"upstream_display_name,omitempty" json:"upstream_display_name,omitempty" xml:"upstream_display_name,omitempty"`
-	// The upstream identity interface that supplied the stored account identity,
-	// such as an ID token or userinfo response. Absent when upstream identity is
-	// unknown.
+	// The identity interface at the Authorization Server that supplied the stored
+	// account identity, such as an ID token or userinfo response. Absent when the
+	// account's identity is unknown.
 	IdentitySource *string `form:"identity_source,omitempty" json:"identity_source,omitempty" xml:"identity_source,omitempty"`
 	// The user_session_issuer this session is bound to.
 	UserSessionIssuerID *string `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
 	// The remote_session_client this session was minted against.
 	RemoteSessionClientID *string `form:"remote_session_client_id,omitempty" json:"remote_session_client_id,omitempty" xml:"remote_session_client_id,omitempty"`
-	// Upstream access-token expiry. Independent of refresh_expires_at. Omitted
-	// when the upstream reported no expiry, which readers treat as non-expiring.
+	// Access-token expiry. Independent of refresh_expires_at. Omitted when the
+	// Authorization Server reported no expiry, which readers treat as non-expiring.
 	AccessExpiresAt *string `form:"access_expires_at,omitempty" json:"access_expires_at,omitempty" xml:"access_expires_at,omitempty"`
-	// Upstream refresh-token expiry. Null when the session has no refresh token.
+	// Refresh-token expiry. Null when the session has no refresh token.
 	RefreshExpiresAt *string `form:"refresh_expires_at,omitempty" json:"refresh_expires_at,omitempty" xml:"refresh_expires_at,omitempty"`
-	// Upstream authorization deadline. When present, the connection cannot be used
-	// or refreshed after this time even if its tokens have later expiries.
+	// Authorization deadline at the Authorization Server. When present, the
+	// connection cannot be used or refreshed after this time even if its tokens
+	// have later expiries.
 	AuthorizationExpiresAt *string `form:"authorization_expires_at,omitempty" json:"authorization_expires_at,omitempty" xml:"authorization_expires_at,omitempty"`
-	// Last recorded upstream request, accurate to within five minutes. Null means
-	// unknown.
+	// Last recorded use of this connection, accurate to within five minutes. Null
+	// means unknown.
 	LastUsedAt *string `form:"last_used_at,omitempty" json:"last_used_at,omitempty" xml:"last_used_at,omitempty"`
-	// Whether the session holds an upstream refresh token. Gates the 'Refresh now'
-	// action; refresh_expires_at is insufficient because an upstream may issue a
-	// non-expiring refresh token. The token itself is never returned.
+	// Whether the session holds a refresh token from the Authorization Server.
+	// Gates the 'Refresh now' action; refresh_expires_at is insufficient because
+	// an Authorization Server may issue a non-expiring refresh token. The token
+	// itself is never returned.
 	HasRefreshToken *bool `form:"has_refresh_token,omitempty" json:"has_refresh_token,omitempty" xml:"has_refresh_token,omitempty"`
 	// Scopes held by this session.
 	Scopes    []string `form:"scopes,omitempty" json:"scopes,omitempty" xml:"scopes,omitempty"`
@@ -2980,16 +2982,17 @@ type CreateRemoteSessionIssuerFormRequestBody struct {
 	// URL of OAuth client setup documentation shown when creating clients.
 	// Manually set, not RFC 8414; rejected unless an absolute http(s) URL.
 	ClientSetupDocumentationURL *string `form:"client_setup_documentation_url,omitempty" json:"client_setup_documentation_url,omitempty" xml:"client_setup_documentation_url,omitempty"`
-	// Upstream authorization endpoint.
+	// The Authorization Server's authorization endpoint.
 	AuthorizationEndpoint *string `form:"authorization_endpoint,omitempty" json:"authorization_endpoint,omitempty" xml:"authorization_endpoint,omitempty"`
-	// Upstream token endpoint.
+	// The Authorization Server's token endpoint.
 	TokenEndpoint *string `form:"token_endpoint,omitempty" json:"token_endpoint,omitempty" xml:"token_endpoint,omitempty"`
-	// Upstream RFC 7009 revocation endpoint; absent for issuers that advertise
-	// none.
+	// The Authorization Server's RFC 7009 revocation endpoint; absent for issuers
+	// that advertise none.
 	RevocationEndpoint *string `form:"revocation_endpoint,omitempty" json:"revocation_endpoint,omitempty" xml:"revocation_endpoint,omitempty"`
-	// Upstream RFC 7591 registration endpoint; absent for issuers without DCR.
+	// The Authorization Server's RFC 7591 registration endpoint; absent for
+	// issuers without DCR.
 	RegistrationEndpoint *string `form:"registration_endpoint,omitempty" json:"registration_endpoint,omitempty" xml:"registration_endpoint,omitempty"`
-	// Upstream JWKS URI.
+	// The Authorization Server's JWKS URI.
 	JwksURI *string `form:"jwks_uri,omitempty" json:"jwks_uri,omitempty" xml:"jwks_uri,omitempty"`
 	// RFC 8414 service_documentation; developer documentation for the issuer.
 	// Discovered from the issuer metadata document; rejected unless an absolute
@@ -3053,9 +3056,9 @@ type CreateRemoteSessionIssuerFormRequestBody struct {
 	// Whether the issuer includes the RFC 9207 iss parameter in authorization
 	// responses. Omitting the field stores null ("not captured").
 	AuthorizationResponseIssParameterSupported *bool `form:"authorization_response_iss_parameter_supported,omitempty" json:"authorization_response_iss_parameter_supported,omitempty" xml:"authorization_response_iss_parameter_supported,omitempty"`
-	// Operator-pinned scope request. When set, it is sent verbatim on the upstream
-	// authorize redirect in place of the resolved scope set. Omit or send an empty
-	// array to leave it unset.
+	// Operator-pinned scope request. When set, it is sent verbatim on the
+	// authorize redirect to the Authorization Server in place of the resolved
+	// scope set. Omit or send an empty array to leave it unset.
 	ScopeOverride []string `form:"scope_override,omitempty" json:"scope_override,omitempty" xml:"scope_override,omitempty"`
 	// When true, a login that would otherwise request the authorization server's
 	// whole scopes_supported omits the scope parameter so the server applies its
@@ -3077,11 +3080,11 @@ type ServerIdentityClientConfigurationRequestBody struct {
 	// persistence.
 	ClientSecret *string `form:"client_secret,omitempty" json:"client_secret,omitempty" xml:"client_secret,omitempty"`
 	// An existing remote_session_client of the same issuer, visible to the
-	// project, whose upstream registration the new client reuses. The new client
-	// is an independent record with its own id: it copies the template's stored
-	// client_secret, unless client_secret is supplied, and the callback the
-	// template's registration lists. client_id must equal the template's.
-	// Sessions, grants, user_session_issuer attachments and MCP server
+	// project, whose registration at the Authorization Server the new client
+	// reuses. The new client is an independent record with its own id: it copies
+	// the template's stored client_secret, unless client_secret is supplied, and
+	// the callback the template's registration lists. client_id must equal the
+	// template's. Sessions, grants, user_session_issuer attachments and MCP server
 	// associations are not copied, and the template is unchanged. Refused for a
 	// client metadata document client, a private_key_jwt client, a
 	// credential_owner self client, a client managed by an identity provider
@@ -3093,7 +3096,7 @@ type ServerIdentityClientConfigurationRequestBody struct {
 	TokenEndpointAuthMethod *string `form:"token_endpoint_auth_method,omitempty" json:"token_endpoint_auth_method,omitempty" xml:"token_endpoint_auth_method,omitempty"`
 	// Each value must be an RFC 6749 scope token.
 	Scope []string `form:"scope,omitempty" json:"scope,omitempty" xml:"scope,omitempty"`
-	// Optional upstream OAuth audience.
+	// Optional OAuth audience.
 	Audience *string `form:"audience,omitempty" json:"audience,omitempty" xml:"audience,omitempty"`
 }
 
@@ -3117,21 +3120,23 @@ type RemoteSessionIssuerResponseBody struct {
 	// URL of OAuth client setup documentation shown when creating clients.
 	// Manually set, not RFC 8414; null when unset.
 	ClientSetupDocumentationURL *string `form:"client_setup_documentation_url,omitempty" json:"client_setup_documentation_url,omitempty" xml:"client_setup_documentation_url,omitempty"`
-	// Upstream authorization endpoint.
+	// The Authorization Server's authorization endpoint.
 	AuthorizationEndpoint *string `form:"authorization_endpoint,omitempty" json:"authorization_endpoint,omitempty" xml:"authorization_endpoint,omitempty"`
-	// Upstream token endpoint.
+	// The Authorization Server's token endpoint.
 	TokenEndpoint *string `form:"token_endpoint,omitempty" json:"token_endpoint,omitempty" xml:"token_endpoint,omitempty"`
-	// Upstream RFC 7009 revocation endpoint; null when the issuer advertises none.
+	// The Authorization Server's RFC 7009 revocation endpoint; null when the
+	// issuer advertises none.
 	RevocationEndpoint *string `form:"revocation_endpoint,omitempty" json:"revocation_endpoint,omitempty" xml:"revocation_endpoint,omitempty"`
-	// Upstream RFC 7591 registration endpoint; null for issuers without DCR.
+	// The Authorization Server's RFC 7591 registration endpoint; null for issuers
+	// without DCR.
 	RegistrationEndpoint *string `form:"registration_endpoint,omitempty" json:"registration_endpoint,omitempty" xml:"registration_endpoint,omitempty"`
-	// Upstream JWKS URI; null when not advertised.
+	// The Authorization Server's JWKS URI; null when not advertised.
 	JwksURI *string `form:"jwks_uri,omitempty" json:"jwks_uri,omitempty" xml:"jwks_uri,omitempty"`
 	// When Speakeasy last successfully fetched or revalidated the JWK Set. Null
 	// until the first successful refresh.
 	JwksFetchedAt *string `form:"jwks_fetched_at,omitempty" json:"jwks_fetched_at,omitempty" xml:"jwks_fetched_at,omitempty"`
-	// When the persisted JWK Set becomes stale under the upstream cache policy.
-	// Null until the first successful refresh.
+	// When the persisted JWK Set becomes stale under the Authorization Server's
+	// cache policy. Null until the first successful refresh.
 	JwksCacheExpiresAt *string `form:"jwks_cache_expires_at,omitempty" json:"jwks_cache_expires_at,omitempty" xml:"jwks_cache_expires_at,omitempty"`
 	// RFC 8414 service_documentation; developer documentation for the issuer. Null
 	// when not advertised.
@@ -3187,8 +3192,8 @@ type RemoteSessionIssuerResponseBody struct {
 	// Whether the issuer includes the RFC 9207 iss parameter in authorization
 	// responses. Null until discovery captures the field.
 	AuthorizationResponseIssParameterSupported *bool `form:"authorization_response_iss_parameter_supported,omitempty" json:"authorization_response_iss_parameter_supported,omitempty" xml:"authorization_response_iss_parameter_supported,omitempty"`
-	// Operator-pinned scope request, sent verbatim on the upstream authorize
-	// redirect in place of the resolved scope set. Null when unset.
+	// Operator-pinned scope request, sent verbatim on the authorize redirect to
+	// the Authorization Server in place of the resolved scope set. Null when unset.
 	ScopeOverride []string `json:"scope_override"`
 	// When true, a login that would otherwise request the authorization server's
 	// whole scopes_supported omits the scope parameter so the server applies its
@@ -3221,8 +3226,8 @@ type EMAProviderOrderResponseBody struct {
 type EMAProviderResponseBody struct {
 	// external or speakeasy.
 	Kind *string `form:"kind,omitempty" json:"kind,omitempty" xml:"kind,omitempty"`
-	// The external provider's remote session issuer. Omitted for speakeasy, and in
-	// the organization-wide default order, where an external entry stands for each
+	// The external identity provider. Omitted for speakeasy, and in the
+	// organization-wide default order, where an external entry stands for each
 	// endpoint's own trusted issuer.
 	RemoteSessionIssuerID *string `form:"remote_session_issuer_id,omitempty" json:"remote_session_issuer_id,omitempty" xml:"remote_session_issuer_id,omitempty"`
 	// The organization's internal session issuer, for speakeasy.
@@ -3294,34 +3299,33 @@ type RemoteSessionClientResponseBody struct {
 	// administrators manage directly. A managed client is changed through its
 	// connection and cannot be duplicated or used as a template.
 	IdentityProviderConnectionID *string `form:"identity_provider_connection_id,omitempty" json:"identity_provider_connection_id,omitempty" xml:"identity_provider_connection_id,omitempty"`
-	// Explicit upstream OAuth scopes the dance requests for this client. Null
-	// falls back to the issuer's scopes_supported.
+	// Explicit OAuth scopes the dance requests for this client. Null falls back to
+	// the issuer's scopes_supported.
 	Scope []string `form:"scope,omitempty" json:"scope,omitempty" xml:"scope,omitempty"`
-	// Upstream OAuth audience sent on the authorize redirect and token exchange.
-	// Null omits the audience parameter.
+	// OAuth audience sent on the authorize redirect and token exchange. Null omits
+	// the audience parameter.
 	Audience *string `form:"audience,omitempty" json:"audience,omitempty" xml:"audience,omitempty"`
 	// Whether the connecting MCP client's self-reported name is sent to this
 	// provider as speakeasy_client_name on /authorize. Only sent for anonymous
 	// sessions.
 	ForwardClientName *bool `form:"forward_client_name,omitempty" json:"forward_client_name,omitempty" xml:"forward_client_name,omitempty"`
-	// Whether the client was registered upstream with the legacy callback URL. The
-	// authorize leg then sends that URL and a JSON state instead of the current
-	// callback. Cleared when the client is rotated.
+	// Whether the client was registered at the Authorization Server with the
+	// legacy callback URL. The authorize leg then sends that URL and a JSON state
+	// instead of the current callback. Cleared when the client is rotated.
 	LegacyCallbackURL *bool `form:"legacy_callback_url,omitempty" json:"legacy_callback_url,omitempty" xml:"legacy_callback_url,omitempty"`
-	// Who the upstream access credential belongs to. subject means each caller
-	// connects their own upstream account; self means the client holds one
-	// credential for itself, obtained with the client_credentials grant, that
+	// Who the access credential belongs to. subject means each caller connects
+	// their own account at the Authorization Server; self means the client holds
+	// one credential for itself, obtained with the client_credentials grant, that
 	// every caller shares.
 	CredentialOwner *string `form:"credential_owner,omitempty" json:"credential_owner,omitempty" xml:"credential_owner,omitempty"`
-	// The redirect URI this client registers with its upstream provider. It never
-	// changes after the client is created. Absent on global clients and on clients
-	// with credential_owner self, which have no callback.
+	// The redirect URI this client registers with its Authorization Server. It
+	// never changes after the client is created. Absent on global clients and on
+	// clients with credential_owner self, which have no callback.
 	CallbackURL *string `form:"callback_url,omitempty" json:"callback_url,omitempty" xml:"callback_url,omitempty"`
 	// The redirect URI to register in the customer identity provider's app when
-	// this client is a user session issuer's trusted sign-in client. Present only
-	// on organization-owned clients outside any project and not managed by an
-	// identity provider connection, the only clients a user session issuer can
-	// trust.
+	// this client is an MCP sign-in's trusted sign-in client. Present only on
+	// organization-owned clients outside any project and not managed by an
+	// identity provider connection, the only clients an MCP sign-in can trust.
 	FederatedCallbackURL *string `form:"federated_callback_url,omitempty" json:"federated_callback_url,omitempty" xml:"federated_callback_url,omitempty"`
 	CreatedAt            *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 	UpdatedAt            *string `form:"updated_at,omitempty" json:"updated_at,omitempty" xml:"updated_at,omitempty"`
@@ -3335,7 +3339,7 @@ type ServerIdentityRegistrationFailureResponseBody struct {
 	Retryable *bool   `form:"retryable,omitempty" json:"retryable,omitempty" xml:"retryable,omitempty"`
 	// Optional sanitized and truncated provider-controlled message.
 	ProviderMessage *string `form:"provider_message,omitempty" json:"provider_message,omitempty" xml:"provider_message,omitempty"`
-	// Optional upstream HTTP status.
+	// Optional HTTP status from the Authorization Server.
 	HTTPStatus *int `form:"http_status,omitempty" json:"http_status,omitempty" xml:"http_status,omitempty"`
 }
 
@@ -3354,29 +3358,28 @@ type ServerIdentityImpactServerResponseBody struct {
 	ProjectID *string `form:"project_id,omitempty" json:"project_id,omitempty" xml:"project_id,omitempty"`
 	// The name of the owning project.
 	ProjectName *string `form:"project_name,omitempty" json:"project_name,omitempty" xml:"project_name,omitempty"`
-	// repoint: its upstream authorization server changes to another single
-	// provider. clear: it is left with no single provider and loses its upstream.
-	// resignin: its upstream is unchanged but its client is replaced, so everyone
-	// signs in again. client_removed: a gateway loses a provider client its
-	// members sign in through.
+	// repoint: its Authorization Server changes to another single provider. clear:
+	// it is left with no single provider and loses its Authorization Server.
+	// resignin: its Authorization Server is unchanged but its client is replaced,
+	// so everyone signs in again. client_removed: a gateway loses a provider
+	// client its members sign in through.
 	Impact *string `form:"impact,omitempty" json:"impact,omitempty" xml:"impact,omitempty"`
 }
 
 // ServerClientAssociationResponseBody is used to define fields on response
 // body types.
 type ServerClientAssociationResponseBody struct {
-	// The associated remote session client.
+	// The associated Client.
 	RemoteSessionClientID *string `form:"remote_session_client_id,omitempty" json:"remote_session_client_id,omitempty" xml:"remote_session_client_id,omitempty"`
 	// The provider-issued client_id.
 	ClientID *string `form:"client_id,omitempty" json:"client_id,omitempty" xml:"client_id,omitempty"`
-	// The client's remote session issuer: the upstream authorization server it
-	// signs in with.
+	// The client's Authorization Server: the one it signs in with.
 	RemoteSessionIssuerID *string `form:"remote_session_issuer_id,omitempty" json:"remote_session_issuer_id,omitempty" xml:"remote_session_issuer_id,omitempty"`
-	// Display name of the remote session issuer, if set.
+	// Display name of the Authorization Server, if set.
 	IssuerName *string `form:"issuer_name,omitempty" json:"issuer_name,omitempty" xml:"issuer_name,omitempty"`
-	// Slug of the remote session issuer.
+	// Slug of the Authorization Server.
 	IssuerSlug *string `form:"issuer_slug,omitempty" json:"issuer_slug,omitempty" xml:"issuer_slug,omitempty"`
-	// The remote session issuer's issuer identifier.
+	// The Authorization Server's issuer identifier.
 	IssuerURL *string `form:"issuer_url,omitempty" json:"issuer_url,omitempty" xml:"issuer_url,omitempty"`
 	// Who owns the client.
 	Scope *string `form:"scope,omitempty" json:"scope,omitempty" xml:"scope,omitempty"`

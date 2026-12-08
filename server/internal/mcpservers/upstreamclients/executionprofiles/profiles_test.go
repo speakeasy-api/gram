@@ -74,7 +74,7 @@ func (f *fixture) server(stored pgtype.Bool) uuid.UUID {
 	return id
 }
 
-// registration seeds an upstream OAuth client associated with serverID.
+// registration seeds an outbound OAuth client associated with serverID.
 func (f *fixture) registration(serverID uuid.UUID) uuid.UUID {
 	f.t.Helper()
 	ctx := f.t.Context()
@@ -163,7 +163,7 @@ func TestBindDecidesOnlyWhatConfigurationDecides(t *testing.T) {
 	require.NoError(t, f.q.DisableAuthClientFixture(t.Context(), DisableAuthClientFixtureParams{ID: f.authClient(disabled, typeStaticCredential, uuid.Nil), OrganizationID: f.orgID}))
 	detached := f.server(unstored)
 	require.NoError(t, f.q.DetachAuthClientFixture(t.Context(), DetachAuthClientFixtureParams{McpServerID: detached, AuthClientID: f.authClient(detached, typeServiceAccount, f.registration(detached)), OrganizationID: f.orgID}))
-	// An upstream OAuth client no auth client records yet.
+	// An outbound OAuth client no auth client records yet.
 	pending := f.server(unstored)
 	f.registration(pending)
 	several := f.server(unstored)
@@ -338,7 +338,7 @@ func TestBindKeepsEveryChoiceAndVersionsOnlyNewOnes(t *testing.T) {
 	require.Equal(t, map[uuid.UUID]uuid.UUID{first: firstClient}, f.choices(v1.VersionID), "an earlier version never changes")
 }
 
-// offerOnly seeds an auth client linked to serverID whose upstream OAuth
+// offerOnly seeds an auth client linked to serverID whose outbound OAuth
 // client the server has no association with.
 func (f *fixture) offerOnly(serverID uuid.UUID, clientType string) uuid.UUID {
 	f.t.Helper()

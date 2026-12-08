@@ -17,7 +17,7 @@ import {
  */
 export type CreateUserSessionClientResult = {
   /**
-   * An MCP client registered against a user-session issuer. client_secret_hash is never returned.
+   * An MCP client registered against an MCP sign-in. client_secret_hash is never returned.
    */
   client: UserSessionClient;
   /**

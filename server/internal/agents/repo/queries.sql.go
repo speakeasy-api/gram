@@ -631,7 +631,7 @@ type HasOwnedPersonalConnectionParams struct {
 	RemoteSessionClientID uuid.UUID
 }
 
-// Whether the user holds a live connection through the upstream OAuth client
+// Whether the user holds a live connection through the outbound session client
 // that belongs to this organization, and the organization uses that client for
 // personal connections. The client and its issuer must be live and reach the
 // organization, and the consent must have come through a sign-in of this

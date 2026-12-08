@@ -4412,7 +4412,7 @@ func TestGeneratePlatformMCPExistingServersClientsLocalServersAndPrivacy(t *test
 		{"private access is gated on live ingress readiness", []string{
 			"## 8. Optionally restrict migrated servers to the Tailscale private network",
 			"It is optional: declining leaves the import complete",
-			"It does not move or hide the upstream MCP server",
+			"It does not move or hide the resource behind the MCP server",
 			"`backend_kind: unproxied`",
 			"Call `get_network_ingress`", "`ready_for_private_access` is false",
 			"present its exact `setup_url`", "`request_private_networking`",

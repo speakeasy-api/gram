@@ -25,8 +25,8 @@ type hostedToolset struct {
 	UserSessionIssuerID uuid.NullUUID
 }
 
-// markHostedDownstreamOnly records that downstream sign-in does not require upstream OAuth.
-func markHostedDownstreamOnly(t *testing.T, ctx context.Context, conn *pgxpool.Pool, serverID uuid.UUID) {
+// markHostedInboundOnly records that inbound sign-in does not require outbound OAuth.
+func markHostedInboundOnly(t *testing.T, ctx context.Context, conn *pgxpool.Pool, serverID uuid.UUID) {
 	t.Helper()
 	require.NoError(t, authclientbackfill.New(conn).SetRequiresUpstreamAuthFixture(ctx, authclientbackfill.SetRequiresUpstreamAuthFixtureParams{
 		ID: serverID, RequiresUpstreamAuth: pgtype.Bool{Bool: false, Valid: true},
@@ -41,7 +41,7 @@ func associateServerRegistration(t *testing.T, ctx context.Context, conn *pgxpoo
 	}))
 }
 
-// assignHostedOAuth gives a hosted server its exact upstream registration.
+// assignHostedOAuth gives a hosted server its exact outbound registration.
 func assignHostedOAuth(t *testing.T, ctx context.Context, conn *pgxpool.Pool, organizationID string, projectID, serverID, registrationID uuid.UUID) {
 	t.Helper()
 	associateServerRegistration(t, ctx, conn, organizationID, projectID, serverID, registrationID)
@@ -70,7 +70,7 @@ func hostToolset(t *testing.T, ctx context.Context, ti *testInstance, toolset to
 		NetworkAccessMode:     pgtype.Text{String: "", Valid: false},
 	})
 	require.NoError(t, err)
-	markHostedDownstreamOnly(t, ctx, ti.conn, toolset.ID)
+	markHostedInboundOnly(t, ctx, ti.conn, toolset.ID)
 	testenv.SetHostedMCP(t, ctx, ti.conn, toolset.ProjectID, toolset.ID, testenv.HostedMCP{Slug: slug, CustomDomainID: uuid.NullUUID{UUID: uuid.Nil, Valid: false}})
 
 	toolset, err = toolsets_repo.New(ti.conn).GetToolsetByIDAndProject(ctx, toolsets_repo.GetToolsetByIDAndProjectParams{ID: toolset.ID, ProjectID: toolset.ProjectID})
@@ -113,7 +113,7 @@ func setToolsetIssuer(t *testing.T, ctx context.Context, conn *pgxpool.Pool, pro
 	server, err := mcpserversrepo.New(conn).GetMCPServerByIDAndProjectID(ctx, mcpserversrepo.GetMCPServerByIDAndProjectIDParams{ID: toolset.ID, ProjectID: projectID})
 	require.NoError(t, err)
 	if !server.RequiresUpstreamAuth.Valid {
-		markHostedDownstreamOnly(t, ctx, conn, toolset.ID)
+		markHostedInboundOnly(t, ctx, conn, toolset.ID)
 	}
 	toolset.UserSessionIssuerID = issuer
 	return toolset

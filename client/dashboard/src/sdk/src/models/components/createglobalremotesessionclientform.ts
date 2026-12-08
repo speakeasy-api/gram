@@ -22,11 +22,11 @@ export type TokenEndpointAuthMethod = ClosedEnum<
 >;
 
 /**
- * Form for creating a global remote_session_client. Caller supplies client_id (and optional client_secret) obtained out-of-band from the upstream issuer.
+ * Form for creating a global remote_session_client. Caller supplies client_id (and optional client_secret) obtained out-of-band from the Authorization Server.
  */
 export type CreateGlobalRemoteSessionClientForm = {
   /**
-   * Optional upstream OAuth audience to send on the authorize redirect and token exchange.
+   * Optional OAuth audience to send on the authorize redirect and token exchange.
    */
   audience?: string | undefined;
   /**
@@ -42,7 +42,7 @@ export type CreateGlobalRemoteSessionClientForm = {
    */
   remoteSessionIssuerId: string;
   /**
-   * Explicit upstream OAuth scopes the dance should request for this client. Omit to fall back to the issuer's scopes_supported.
+   * Explicit OAuth scopes the dance should request for this client. Omit to fall back to the issuer's scopes_supported.
    */
   scope?: Array<string> | undefined;
   /**

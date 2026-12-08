@@ -83,7 +83,7 @@ export type UpdateOrganizationUserSessionIssuerForm = {
    */
   id: string;
   /**
-   * Maximum issued user session lifetime, in hours.
+   * Maximum issued MCP session lifetime, in hours.
    */
   sessionDurationHours?: number | undefined;
   /**

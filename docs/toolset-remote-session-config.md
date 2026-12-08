@@ -5,7 +5,7 @@ Status: implementation complete, all checks green, manual browser verification d
 
 ## Goal
 
-Bring the remote-MCP-server identity-provider configuration (user session issuer + remote session issuer/client, the "sheet" flow) to toolset/catalog-based MCP servers on the old toolset detail page. Motivation: USI/RSI/RSC is the target auth direction for all server kinds, and today a toolset that gets a USI wired via the one-shot `WireUserSessionIssuerModal` has no UI to tweak or manage it afterwards.
+Bring the remote-MCP-server identity-provider configuration (inbound session issuer + outbound session issuer/client, the "sheet" flow) to toolset/catalog-based MCP servers on the old toolset detail page. Motivation: USI/RSI/RSC is the target auth direction for all server kinds, and today a toolset that gets a USI wired via the one-shot `WireUserSessionIssuerModal` has no UI to tweak or manage it afterwards.
 
 ## Agreed design decisions (from spec interview, 2026-07-08)
 

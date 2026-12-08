@@ -11,7 +11,7 @@ import (
 
 // A legacy_callback_url client's upstream redirects to /oauth/callback; the
 // shim must forward the query string verbatim to /mcp/remote_login_callback so
-// the remote-session flow can finish the exchange on the pinned outbound
+// the outbound session flow can finish the exchange on the pinned outbound
 // origin, even after the server URL moves. The forwarder only reads the
 // callback origins, so a bare ChallengeManager is enough.
 func TestHandleLegacyProxyCallbackForwardsToRemoteLogin(t *testing.T) {

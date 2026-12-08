@@ -52,7 +52,7 @@ export type EMAServiceServer = {
    */
   projectSlug: string;
   /**
-   * The remote session issuer the server's sign-in trusts, such as an Okta authorization server: only that issuer can vouch for people on the server. Omitted when the server uses Speakeasy's own sign-in, where only Speakeasy can vouch.
+   * The identity provider the server's sign-in trusts, such as an Okta authorization server: only that issuer can vouch for people on the server. Omitted when the server uses Speakeasy's own sign-in, where only Speakeasy can vouch.
    */
   signInIssuerId?: string | undefined;
   /**

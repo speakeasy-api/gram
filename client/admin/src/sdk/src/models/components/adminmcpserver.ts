@@ -57,7 +57,7 @@ export type AdminMcpServer = {
    */
   source: AdminMcpServerSource;
   /**
-   * The upstream URL for a remote MCP server. Omitted for other server types.
+   * The URL of a remote MCP server. Omitted for other server types.
    */
   upstreamUrl?: string | undefined;
   /**

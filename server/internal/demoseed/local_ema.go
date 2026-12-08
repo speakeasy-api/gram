@@ -77,7 +77,7 @@ func provisionLocalEMA(ctx context.Context, logger *slog.Logger, opts LocalUpstr
 //
 // A caller signs in at the company provider, and Speakeasy exchanges that
 // identity for an ID-JAG and redeems it at the server's authorization server
-// for the upstream token.
+// for the outbound token.
 //
 // One client_id serves all three legs: the dev-idp names the requesting app
 // as the ID-JAG's client_id, and its resource authorization server requires

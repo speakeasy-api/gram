@@ -20,9 +20,9 @@ var AdminKey = Type("AdminOpenRouterKey", func() {
 	Attribute("organization_name", String, "Display name of the owning organization.")
 	Attribute("organization_slug", String, "Slug of the owning organization.")
 	Attribute("gram_account_type", String, "The organization's Speakeasy account type (e.g. free, pro, enterprise).")
-	Attribute("key_type", String, "Which upstream key this row provisions: 'chat' pays for customer-facing completions, 'internal' pays for platform-initiated LLM usage.")
+	Attribute("key_type", String, "Which OpenRouter key this row provisions: 'chat' pays for customer-facing completions, 'internal' pays for platform-initiated LLM usage.")
 	Attribute("monthly_credits", Int64, "Monthly credit ceiling last mirrored from OpenRouter.")
-	Attribute("disabled", Boolean, "Whether the key is locked down (refused locally and disabled upstream).")
+	Attribute("disabled", Boolean, "Whether the key is locked down (refused locally and disabled at OpenRouter).")
 	Attribute("disable_causes", ArrayOf(String), "Administrative view of every reason currently disabling the key. Values are open-ended for forward compatibility.")
 	Attribute("created_at", String, "When the key row was created.", func() { Format(FormatDateTime) })
 	Attribute("updated_at", String, "When the key row was last updated.", func() { Format(FormatDateTime) })
@@ -71,7 +71,7 @@ var _ = Service("adminOpenRouterKeys", func() {
 			Required("credits_used", "monthly_credits")
 			Attribute("credits_used", Float64, "Credits spent this month, rounded to cents.")
 			Attribute("monthly_credits", Int64, "Monthly credit ceiling recorded locally.")
-			Attribute("upstream_limit", Int64, "Monthly limit as configured upstream; absent when OpenRouter reports an unlimited key.")
+			Attribute("upstream_limit", Int64, "Monthly limit as configured at OpenRouter; absent when OpenRouter reports an unlimited key.")
 		})
 
 		HTTP(func() {
@@ -88,7 +88,7 @@ var _ = Service("adminOpenRouterKeys", func() {
 	})
 
 	Method("disableKey", func() {
-		Description("Lock down an organization's platform OpenRouter key, upstream and locally. Requires platform admin.")
+		Description("Lock down an organization's platform OpenRouter key, at OpenRouter and locally. Requires platform admin.")
 
 		Payload(func() {
 			security.SessionPayload()
@@ -115,7 +115,7 @@ var _ = Service("adminOpenRouterKeys", func() {
 	})
 
 	Method("enableKey", func() {
-		Description("Reinstate a disabled platform OpenRouter key, upstream and locally, keeping its recorded credit ceiling. Requires platform admin.")
+		Description("Reinstate a disabled platform OpenRouter key, at OpenRouter and locally, keeping its recorded credit ceiling. Requires platform admin.")
 
 		Payload(func() {
 			security.SessionPayload()

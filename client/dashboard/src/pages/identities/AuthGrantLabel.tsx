@@ -10,7 +10,7 @@ import type { AuthGrantPart } from "./auth-grant-label";
 
 /**
  * A grant's credential label, with each person linked to their identity page,
- * each upstream OAuth client to its page, and each server to its
+ * each outbound session client to its page, and each server to its
  * authentication settings, where the credential lives.
  */
 export function AuthGrantLabel({

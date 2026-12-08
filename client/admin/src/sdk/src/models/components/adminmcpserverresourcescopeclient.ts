@@ -29,11 +29,11 @@ export const ScopeSource = {
 export type ScopeSource = ClosedEnum<typeof ScopeSource>;
 
 /**
- * What a login through one remote session client bound to the server would request now.
+ * What a login through one Client bound to the server would request now.
  */
 export type AdminMcpServerResourceScopeClient = {
   /**
-   * The remote session client ID.
+   * The Client ID.
    */
   clientId: string;
   /**

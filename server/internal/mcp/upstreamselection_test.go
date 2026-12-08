@@ -136,10 +136,10 @@ func requireAuthClientSetup(t *testing.T, resp *httptest.ResponseRecorder, err e
 	require.Empty(t, resp.Header().Get("WWW-Authenticate"))
 }
 
-// Two remote servers share one user session issuer but use different upstream
+// Two remote servers share one inbound session issuer but use different outbound
 // clients. Each forwards only its own client's credential, a server issued
 // after issuance requires sign-in setup, and a server needing no
-// upstream authentication calls anonymously.
+// outbound authentication calls anonymously.
 func TestUpstreamClientSelection_DirectServersSharingAnIssuer(t *testing.T) {
 	t.Parallel()
 	ctx, f := newSelectionFixture(t)

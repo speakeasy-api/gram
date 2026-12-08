@@ -471,7 +471,7 @@ type GetSyncTargetRow struct {
 }
 
 // The credential configuration a run needs; the managed client is the
-// org-level remote session client provisioned for the connection.
+// org-level outbound session client provisioned for the connection.
 func (q *Queries) GetSyncTarget(ctx context.Context, connectionID uuid.UUID) (GetSyncTargetRow, error) {
 	row := q.db.QueryRow(ctx, getSyncTarget, connectionID)
 	var i GetSyncTargetRow

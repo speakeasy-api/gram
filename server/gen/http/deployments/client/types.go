@@ -31,7 +31,7 @@ type CreateDeploymentRequestBody struct {
 	// The external ID to refer to the deployment. This can be a git commit hash
 	// for example.
 	ExternalID *string `form:"external_id,omitempty" json:"external_id,omitempty" xml:"external_id,omitempty"`
-	// The upstream URL a deployment can refer to. This can be a github url to a
+	// The source URL a deployment can refer to. This can be a github url to a
 	// commit hash or pull request.
 	ExternalURL     *string                                       `form:"external_url,omitempty" json:"external_url,omitempty" xml:"external_url,omitempty"`
 	Openapiv3Assets []*AddOpenAPIv3DeploymentAssetFormRequestBody `form:"openapiv3_assets,omitempty" json:"openapiv3_assets,omitempty" xml:"openapiv3_assets,omitempty"`
@@ -105,7 +105,7 @@ type GetDeploymentResponseBody struct {
 	// The external ID to refer to the deployment. This can be a git commit hash
 	// for example.
 	ExternalID *string `form:"external_id,omitempty" json:"external_id,omitempty" xml:"external_id,omitempty"`
-	// The upstream URL a deployment can refer to. This can be a github url to a
+	// The source URL a deployment can refer to. This can be a github url to a
 	// commit hash or pull request.
 	ExternalURL *string `form:"external_url,omitempty" json:"external_url,omitempty" xml:"external_url,omitempty"`
 	// The ID of the deployment that this deployment was cloned from.
@@ -2165,7 +2165,7 @@ type DeploymentResponseBody struct {
 	// The external ID to refer to the deployment. This can be a git commit hash
 	// for example.
 	ExternalID *string `form:"external_id,omitempty" json:"external_id,omitempty" xml:"external_id,omitempty"`
-	// The upstream URL a deployment can refer to. This can be a github url to a
+	// The source URL a deployment can refer to. This can be a github url to a
 	// commit hash or pull request.
 	ExternalURL *string `form:"external_url,omitempty" json:"external_url,omitempty" xml:"external_url,omitempty"`
 	// The ID of the deployment that this deployment was cloned from.
@@ -2229,7 +2229,7 @@ type DeploymentSummaryResponseBody struct {
 	Status *string `form:"status,omitempty" json:"status,omitempty" xml:"status,omitempty"`
 	// The creation date of the deployment.
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
-	// The number of upstream OpenAPI assets.
+	// The number of source OpenAPI assets.
 	Openapiv3AssetCount *int64 `form:"openapiv3_asset_count,omitempty" json:"openapiv3_asset_count,omitempty" xml:"openapiv3_asset_count,omitempty"`
 	// The number of tools in the deployment generated from OpenAPI documents.
 	Openapiv3ToolCount *int64 `form:"openapiv3_tool_count,omitempty" json:"openapiv3_tool_count,omitempty" xml:"openapiv3_tool_count,omitempty"`

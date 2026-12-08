@@ -280,7 +280,7 @@ func TestPlatformHostVerificationChecklist(t *testing.T) {
 }
 
 // The per-client IdP callback is mounted beside the shared one and admits the
-// cross-site navigation an upstream IdP redirect arrives as.
+// cross-site navigation an identity provider redirect arrives as.
 func TestPlatformHostMountsPerClientIDPCallback(t *testing.T) {
 	t.Parallel()
 

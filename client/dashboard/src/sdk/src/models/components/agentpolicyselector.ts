@@ -112,7 +112,7 @@ export type AgentPolicySelector = {
    */
   tool?: string | undefined;
   /**
-   * Upstream OAuth client filter (mcp:auth and mcp:blocked_auth scopes on remote_session clients only). Together with connection_owner it names one person's connection across every auth client sharing that upstream client.
+   * Client filter (mcp:auth and mcp:blocked_auth scopes on remote_session clients only). Together with connection_owner it names one person's connection across every auth client sharing that Client.
    */
   upstreamClient?: string | undefined;
 };

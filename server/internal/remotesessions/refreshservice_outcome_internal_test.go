@@ -14,7 +14,7 @@ import (
 )
 
 // Pins the mapping from every failure shape RefreshNow can produce onto the
-// upstream-refresh metric's outcome set. The ordering matters at three
+// outbound refresh metric's outcome set. The ordering matters at three
 // points: the POST and the store run detached, so their deadlines are never the
 // caller's, any other deadline is the caller's only when its context has expired,
 // and invalid_grant and invalid_client win over the 429 and 5xx buckets because

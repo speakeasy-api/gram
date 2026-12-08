@@ -40,7 +40,7 @@ import { Result } from "../types/fp.js";
  * disableUpstreamAuthEnforcement admin
  *
  * @remarks
- * Retired. Older staff clients can still reach this endpoint, but requests are rejected. Upstream auth enforcement cannot be turned off.
+ * Retired. Older staff clients can still reach this endpoint, but requests are rejected. Auth client enforcement cannot be turned off.
  */
 export function adminDisableUpstreamAuthEnforcement(
   client: GramCore,

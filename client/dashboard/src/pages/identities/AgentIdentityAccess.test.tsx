@@ -464,7 +464,7 @@ describe("Agent profile permissions", () => {
       screen.queryByText(/Permissions changed while you were editing/),
     ).toBeNull();
   });
-  it("leaves upstream credential rules to their own panel", async () => {
+  it("leaves outbound credential rules to their own panel", async () => {
     mocks.list.mockResolvedValue([
       {
         id: "project_grant",

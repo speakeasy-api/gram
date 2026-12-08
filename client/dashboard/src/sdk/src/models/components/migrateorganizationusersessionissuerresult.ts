@@ -49,11 +49,11 @@ export type MigrateOrganizationUserSessionIssuerResult = {
    */
   remoteSessionsMigrated: number;
   /**
-   * How consolidation changed each affected MCP server's upstream OAuth clients, read in its transaction just before it committed.
+   * How consolidation changed each affected MCP server's Clients, read in its transaction just before it committed.
    */
   serverImpacts: Array<UserSessionIssuerMigrationServerImpact>;
   /**
-   * User sessions re-pointed to the target.
+   * MCP sessions re-pointed to the target.
    */
   sessionsMigrated: number;
   /**

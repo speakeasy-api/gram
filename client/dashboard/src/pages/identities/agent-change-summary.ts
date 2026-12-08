@@ -32,7 +32,7 @@ function shortId(id: string): string {
 
 function wildcardResource(kind: unknown): string {
   if (kind === "mcp") return "every server";
-  if (kind === "mcp_auth_client") return "every upstream credential";
+  if (kind === "mcp_auth_client") return "every credential";
   return "all resources";
 }
 
@@ -58,7 +58,7 @@ function grantResource(
   }
   if (kind === "mcp") return names.server(id) ?? `server ${shortId(id)}`;
   if (kind === "project") return names.project(id) ?? `project ${shortId(id)}`;
-  if (kind === "mcp_auth_client") return `upstream credential ${shortId(id)}`;
+  if (kind === "mcp_auth_client") return `credential ${shortId(id)}`;
   return shortId(id);
 }
 

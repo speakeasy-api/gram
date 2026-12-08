@@ -1255,7 +1255,7 @@ func TestService_SetResourceAudience_AgentRestrictionOverridesBroadAllow(t *test
 		})
 		require.NoError(t, err)
 	}
-	// The two servers share one upstream session. A policy-only removal must
+	// The two servers share one outbound session. A policy-only removal must
 	// not invoke credential revocation or erase the other server's connection.
 	otherServerID := seedMCPServer(t, ctx, ti.conn, authCtx.ActiveOrganizationID)
 	issuer, err := usersessionsrepo.New(ti.conn).CreateOrganizationUserSessionIssuer(ctx, usersessionsrepo.CreateOrganizationUserSessionIssuerParams{
@@ -1330,5 +1330,5 @@ func TestService_SetResourceAudience_AgentRestrictionOverridesBroadAllow(t *test
 	// Server-local policy removal leaves shared upstream authority intact.
 	afterSession, err := accessrepo.New(ti.conn).GetRemoteSessionRowDigestFixture(ctx, sessionID)
 	require.NoError(t, err)
-	require.Equal(t, beforeSession, afterSession, "shared upstream session must be unchanged")
+	require.Equal(t, beforeSession, afterSession, "shared outbound session must be unchanged")
 }

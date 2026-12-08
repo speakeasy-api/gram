@@ -21,7 +21,7 @@ export type AdminOpenRouterKey = {
    */
   disableCauses?: Array<string> | undefined;
   /**
-   * Whether the key is locked down (refused locally and disabled upstream).
+   * Whether the key is locked down (refused locally and disabled at OpenRouter).
    */
   disabled: boolean;
   /**
@@ -29,7 +29,7 @@ export type AdminOpenRouterKey = {
    */
   gramAccountType: string;
   /**
-   * Which upstream key this row provisions: 'chat' pays for customer-facing completions, 'internal' pays for platform-initiated LLM usage.
+   * Which OpenRouter key this row provisions: 'chat' pays for customer-facing completions, 'internal' pays for platform-initiated LLM usage.
    */
   keyType: string;
   /**

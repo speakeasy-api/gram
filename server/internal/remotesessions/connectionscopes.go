@@ -16,7 +16,7 @@ import (
 // ConnectionScopeInput is what a sign-in through one client decides its scope
 // request from, besides the protected resource row.
 type ConnectionScopeInput struct {
-	// ClientID is the remote session client row.
+	// ClientID is the outbound session client row.
 	ClientID uuid.UUID
 
 	// ClientScope is the client's stored scope; it decides when set.
@@ -107,10 +107,10 @@ type BindingConnection struct {
 	// OrganizationID is the binding's organization.
 	OrganizationID string
 
-	// UserSessionIssuerID is the binding's user session issuer.
+	// UserSessionIssuerID is the binding's inbound session issuer.
 	UserSessionIssuerID uuid.UUID
 
-	// ClientID is the remote session client the binding selects.
+	// ClientID is the outbound session client the binding selects.
 	ClientID uuid.UUID
 
 	// Resource is the binding's canonical resource.
@@ -159,7 +159,7 @@ func ConnectionScopes(ctx context.Context, db repo.DBTX, b BindingConnection) (*
 	return &resolution, nil
 }
 
-// ConnectionScopeInputFromClientRow reads a client bound to a user session issuer.
+// ConnectionScopeInputFromClientRow reads a client bound to an inbound session issuer.
 func ConnectionScopeInputFromClientRow(r repo.ListRemoteSessionClientsForUserSessionIssuerRow) ConnectionScopeInput {
 	return ConnectionScopeInput{
 		ClientID:                r.ClientID,

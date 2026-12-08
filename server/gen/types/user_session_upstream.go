@@ -7,8 +7,8 @@
 
 package types
 
-// An upstream remote_session held for the same subject and issuer as the
-// user_session that carries it. Token material is never returned.
+// A remote_session held for the same subject and issuer as the user_session
+// that carries it. Token material is never returned.
 type UserSessionUpstream struct {
 	// The remote_session id. Target for revoke and force-refresh.
 	RemoteSessionID string
@@ -16,26 +16,28 @@ type UserSessionUpstream struct {
 	RemoteSessionClientID string
 	// The remote_session_issuer the client belongs to.
 	RemoteSessionIssuerID string
-	// Display slug of the upstream provider, e.g. 'mcp.linear.app'.
+	// Display slug of the Authorization Server, e.g. 'mcp.linear.app'.
 	IssuerSlug string
-	// Upstream access-token expiry. Null when the upstream issued a non-expiring
-	// token.
+	// Access-token expiry. Null when the Authorization Server issued a
+	// non-expiring token.
 	AccessExpiresAt *string
-	// Upstream refresh-token expiry. Null when the session holds no refresh token
-	// or the upstream issued a non-expiring one.
+	// Refresh-token expiry. Null when the session holds no refresh token or the
+	// Authorization Server issued a non-expiring one.
 	RefreshExpiresAt *string
-	// Absolute upstream authorization deadline. Unlike refresh_expires_at,
-	// exchanging a token does not extend this.
+	// Absolute authorization deadline at the Authorization Server. Unlike
+	// refresh_expires_at, exchanging a token does not extend this.
 	AuthorizationExpiresAt *string
 	// Whether a refresh grant is held. Gates 'refresh now'; refresh_expires_at is
-	// insufficient because an upstream may issue a non-expiring refresh token.
+	// insufficient because an Authorization Server may issue a non-expiring
+	// refresh token.
 	HasRefreshToken bool
 	// Deprecated compatibility field for already-open clients; always true.
 	// Automatic connection refresh is always on and has no setting.
 	AutoRefresh bool
-	// When this upstream token was last spent on a proxied call. Same five-minute
-	// resolution as the inbound leg, so the two are directly comparable.
+	// When this connection's token was last spent on a proxied call. Same
+	// five-minute resolution as the inbound leg, so the two are directly
+	// comparable.
 	LastUsedAt *string
-	// Scopes held by this upstream session.
+	// Scopes held by this connection.
 	Scopes []string
 }

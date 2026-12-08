@@ -109,7 +109,7 @@ func createToolsetMcpEndpointWithID(
 	})
 	require.NoError(t, err)
 
-	markHostedDownstreamOnly(t, ctx, conn, mcpServer.ID)
+	markHostedInboundOnly(t, ctx, conn, mcpServer.ID)
 
 	// The new server takes the slug from the toolset's canonical server when that holds it.
 	endpoints := mcpendpointsrepo.New(conn)
@@ -417,7 +417,7 @@ func mintIssuerBearerForEndpointSubject(
 // TestServePublic_McpEndpoint_RemoteBacked_Proxies confirms /mcp/{slug}
 // dispatches to the remote MCP proxy when the resolved mcp_server is
 // backed by a remote_mcp_server. Remote-backed servers are issuer-gated,
-// so the request authenticates with a minted user-session bearer; the
+// so the request authenticates with a minted inbound session bearer; the
 // proxy is exercised end-to-end: the test's httptest server captures the
 // relayed initialize body.
 func TestServePublic_McpEndpoint_RemoteBacked_Proxies(t *testing.T) {
@@ -841,7 +841,7 @@ func newStatelessRemoteMCPUpstream(t *testing.T, toolName string, outputSchema m
 }
 
 // seedUserMCPConnectGrant writes a server-level mcp:connect grant on the
-// user principal derived from a user-session JWT subject. A server-level
+// user principal derived from an inbound session JWT subject. A server-level
 // selector (resource id, no tool dimension) admits any tool on the server,
 // so it survives both the tools/list filter and the tools/call authz check.
 func seedUserMCPConnectGrant(t *testing.T, ctx context.Context, conn *pgxpool.Pool, organizationID, userID, serverID string) {
@@ -888,7 +888,7 @@ func decodeMCPResult(t *testing.T, body []byte) map[string]any {
 // though HTTP stayed 200.
 //
 // This is the first test to drive the full HTTP issuer-gated path with a
-// real user-session JWT bearer. That bearer triggers RBAC enforcement (API
+// real inbound session JWT bearer. That bearer triggers RBAC enforcement (API
 // keys, used by the engine-level RBAC tests in rpc_tools_list_test.go, bypass
 // RBAC by design), which is precisely the condition the bug needed.
 func TestServePublic_McpEndpoint_IssuerGatedPrivateRemote_RBACEnforced_ResolvesGrants(t *testing.T) {
@@ -915,7 +915,7 @@ func TestServePublic_McpEndpoint_IssuerGatedPrivateRemote_RBACEnforced_ResolvesG
 	// whose mcpServerID parameter is the RBAC ResourceID).
 	seedUserMCPConnectGrant(t, ctx, ti.conn, authCtx.ActiveOrganizationID, mockidp.MockUserID, mcpServer.ID.String())
 
-	// Mint a user-session JWT for the issuer-gated endpoint. The audience is
+	// Mint an inbound session JWT for the issuer-gated endpoint. The audience is
 	// the issuer URN (remote-backed endpoints bind the audience to the
 	// issuer, not the backend id). Subject is the dev user, an active member
 	// of the org, so PrepareContext can resolve principals. The legacy

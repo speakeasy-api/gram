@@ -12,7 +12,7 @@ import {
 } from "./authclientheaderinput.js";
 
 /**
- * How the client authenticates upstream.
+ * How the client authenticates to the resource behind the MCP server.
  */
 export const CreateAuthClientRequestBodyClientType = {
   RemoteSession: "remote_session",
@@ -22,7 +22,7 @@ export const CreateAuthClientRequestBodyClientType = {
   SlackApp: "slack_app",
 } as const;
 /**
- * How the client authenticates upstream.
+ * How the client authenticates to the resource behind the MCP server.
  */
 export type CreateAuthClientRequestBodyClientType = ClosedEnum<
   typeof CreateAuthClientRequestBodyClientType
@@ -30,11 +30,11 @@ export type CreateAuthClientRequestBodyClientType = ClosedEnum<
 
 export type CreateAuthClientRequestBody = {
   /**
-   * How the client authenticates upstream.
+   * How the client authenticates to the resource behind the MCP server.
    */
   clientType: CreateAuthClientRequestBodyClientType;
   /**
-   * The headers the client sends upstream. Required for static_credential and pass_through clients. Token-generating clients produce their own Authorization header, which cannot be configured.
+   * The headers the client sends to the resource behind the MCP server. Required for static_credential and pass_through clients. Token-generating clients produce their own Authorization header, which cannot be configured.
    */
   headers?: Array<AuthClientHeaderInput> | undefined;
   /**

@@ -12,7 +12,7 @@ import {
 } from "./remotesessionissuerduplicatematch.js";
 
 /**
- * Existing remote_session_issuers that already describe an upstream issuer URL. Advisory: a non-empty result never blocks a create or an update.
+ * Existing remote_session_issuers that already describe an Authorization Server's issuer URL. Advisory: a non-empty result never blocks a create or an update.
  */
 export type RemoteSessionIssuerDuplicatePreflight = {
   /**

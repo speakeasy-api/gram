@@ -54,7 +54,7 @@ export type CreateGlobalRemoteSessionClientMutationError =
  * createGlobalClient adminRemoteSessions
  *
  * @remarks
- * Register a global remote_session_client under an existing global remote_session_issuer. Caller supplies client_id and optional client_secret obtained out-of-band from the upstream issuer. Requires platform admin.
+ * Register a global remote_session_client under an existing global remote_session_issuer. Caller supplies client_id and optional client_secret obtained out-of-band from the Authorization Server. Requires platform admin.
  */
 export function useCreateGlobalRemoteSessionClientMutation(
   options?: MutationHookOptions<

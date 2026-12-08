@@ -30,12 +30,12 @@ const (
 	// in flight.
 	accessExpirySkew = time.Minute
 
-	// unknownExpiryLifetime caps reuse of a downstream token whose provider
+	// unknownExpiryLifetime caps reuse of an outbound token whose provider
 	// reported no expiry. Short enough that revocation upstream is honored
 	// soon; long enough to keep one conversation to one exchange.
 	unknownExpiryLifetime = 5 * time.Minute
 
-	// maxAccessLifetime caps reuse of any downstream token, so a token the
+	// maxAccessLifetime caps reuse of any outbound token, so a token the
 	// upstream revoked is replaced within the hour even without a fresh
 	// sign-in. An hour keeps typical use under Okta's per-user monthly ID-JAG
 	// allowance.
@@ -91,7 +91,7 @@ const (
 	releaseTimeout = 2 * time.Second
 
 	// lastUsedCutoff throttles last_used_at stamps, so a hot credential does
-	// not write on every proxied call. Matches interactive remote sessions.
+	// not write on every proxied call. Matches interactive outbound sessions.
 	lastUsedCutoff = 5 * time.Minute
 
 	// maxClockSkew tolerates drift between Speakeasy and the identity provider when
@@ -102,7 +102,7 @@ const (
 // meterAttempts counts identity chaining attempts per EMA provider.
 const meterAttempts = "identity_chaining.attempt"
 
-// Chainer obtains resource-bound downstream access tokens for a human by
+// Chainer obtains resource-bound outbound access tokens for a human by
 // identity chaining. It is safe for concurrent use.
 type Chainer struct {
 	Governor
@@ -161,7 +161,7 @@ func (c *Chainer) SetMeterProvider(meterProvider metric.MeterProvider) {
 	c.attempts = counter
 }
 
-// Acquire returns a usable downstream token for the request's upstream, from
+// Acquire returns a usable outbound token for the request's upstream, from
 // the credential store when a still-valid one matches current provenance, or
 // by a fresh exchange. Outcomes that are not Applicable leave the caller's
 // interactive behavior unchanged.

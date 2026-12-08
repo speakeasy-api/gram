@@ -40,7 +40,7 @@ func (s *Service) SetEMAProviders(ctx context.Context, payload *orgissuersgen.Se
 	}
 	vendorID, err := uuid.Parse(payload.RemoteSessionIssuerID)
 	if err != nil {
-		return nil, oops.E(oops.CodeBadRequest, err, "invalid remote session issuer id")
+		return nil, oops.E(oops.CodeBadRequest, err, "invalid Authorization Server id")
 	}
 	providers, err := parseEMAProviders(payload.Providers)
 	if err != nil {
@@ -75,13 +75,13 @@ func (s *Service) SetEMAProviders(ctx context.Context, payload *orgissuersgen.Se
 	vendorRow, err := q.GetOrganizationRemoteSessionIssuerByID(ctx, repo.GetOrganizationRemoteSessionIssuerByIDParams{ID: vendorID, OrganizationID: conv.ToPGText(org), IncludeGlobal: true})
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
-		return nil, oops.E(oops.CodeNotFound, err, "remote session issuer not found")
+		return nil, oops.E(oops.CodeNotFound, err, "Authorization Server not found")
 	case err != nil:
-		return nil, oops.E(oops.CodeUnexpected, err, "read remote session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "read Authorization Server").LogError(ctx, logger)
 	}
 	vendor, err := NormalizeVendorIssuer(vendorRow.Issuer)
 	if err != nil {
-		return nil, oops.E(oops.CodeBadRequest, err, "the remote session issuer's URL is not an issuer identifier")
+		return nil, oops.E(oops.CodeBadRequest, err, "the Authorization Server's URL is not an issuer identifier")
 	}
 	beforeRows, err := q.ListEMAProviders(ctx, repo.ListEMAProvidersParams{OrganizationID: org, VendorIssuer: vendor})
 	if err != nil {
@@ -198,7 +198,7 @@ func savedOrderMatches(rows []repo.ListEMAProvidersRow, expected []EMAProvider) 
 // maxEMAProviders bounds an order's length; the API documents it.
 const maxEMAProviders = 10
 
-// parseEMAProviders validates an order's shape: a remote session issuer
+// parseEMAProviders validates an order's shape: an outbound session issuer
 // exactly for external entries, and each provider at most once. An empty
 // order restores the endpoint's external issuer.
 func parseEMAProviders(in []*types.EMAProviderInput) ([]EMAProvider, error) {
@@ -246,7 +246,7 @@ func resolveEMAProviderIDs(ctx context.Context, logger *slog.Logger, q *repo.Que
 	for i, p := range providers {
 		if p.Kind == EMAProviderExternal {
 			if !slices.ContainsFunc(candidates, func(c repo.ListEMAExternalProviderCandidatesRow) bool { return c.ID == p.RemoteSessionIssuerID }) {
-				return oops.E(oops.CodeBadRequest, nil, "remote_session_issuer_id must name an organization-level issuer that an organization user session issuer trusts")
+				return oops.E(oops.CodeBadRequest, nil, "remote_session_issuer_id must name an organization-level issuer that an organization MCP sign-in trusts")
 			}
 			continue
 		}

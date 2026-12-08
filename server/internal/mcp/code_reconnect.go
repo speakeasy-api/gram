@@ -13,9 +13,9 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
-// CodeReconnectBinding binds an upstream sign-in to the user and member that
+// CodeReconnectBinding binds an outbound sign-in to the user and member that
 // requested it through code mode. A catalog binding scopes successful consent
-// to the requesting connection, without issuing a new downstream session.
+// to the requesting connection, without issuing a new inbound session.
 type CodeReconnectBinding struct {
 	UserID          string    `json:"user_id"`
 	Server          string    `json:"server"`

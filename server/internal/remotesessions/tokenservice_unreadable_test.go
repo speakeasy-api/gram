@@ -195,7 +195,7 @@ func TestResolveAccessTokens_UnreadableAccessTokenHealsByRefresh(t *testing.T) {
 
 	require.EqualValues(t, 1, storedTokenUnreadableCount(t, env, remotesessionmetrics.StoredTokenAccess, remotesessionmetrics.StoredTokenHealed))
 	require.Zero(t, storedTokenUnreadableCount(t, env, remotesessionmetrics.StoredTokenAccess, remotesessionmetrics.StoredTokenNeedsSignIn))
-	require.Equal(t, "ERROR", logs.levelOf("remote session stored access token could not be decrypted"))
+	require.Equal(t, "ERROR", logs.levelOf("outbound session stored access token could not be decrypted"))
 }
 
 // With nothing readable, only a new sign-in recreates the grant: a reconnect, never a call without it.
@@ -226,7 +226,7 @@ func TestResolveAccessTokens_UnreadableSignInNeedsReconnect(t *testing.T) {
 
 	require.EqualValues(t, 2, storedTokenUnreadableCount(t, env, remotesessionmetrics.StoredTokenAccess, remotesessionmetrics.StoredTokenNeedsSignIn))
 	require.EqualValues(t, 2, storedTokenUnreadableCount(t, env, remotesessionmetrics.StoredTokenRefresh, remotesessionmetrics.StoredTokenNeedsSignIn))
-	require.Equal(t, "ERROR", logs.levelOf("remote session stored sign-in could not be decrypted"))
+	require.Equal(t, "ERROR", logs.levelOf("outbound session stored sign-in could not be decrypted"))
 }
 
 // Concurrent requests on an unreadable row never take the refresh lock, so none waits it out or reads it as an outage.
@@ -271,7 +271,7 @@ func TestResolveAccessTokens_ExpiredAccessUnreadableRefreshNeedsReconnect(t *tes
 	require.Zero(t, refreshes.Load())
 	require.EqualValues(t, 2, storedTokenUnreadableCount(t, env, remotesessionmetrics.StoredTokenRefresh, remotesessionmetrics.StoredTokenNeedsSignIn))
 	require.Zero(t, storedTokenUnreadableCount(t, env, remotesessionmetrics.StoredTokenAccess, remotesessionmetrics.StoredTokenNeedsSignIn))
-	require.Equal(t, "ERROR", logs.levelOf("remote session stored sign-in could not be decrypted"))
+	require.Equal(t, "ERROR", logs.levelOf("outbound session stored sign-in could not be decrypted"))
 }
 
 // Inside the expiry skew an unreadable refresh token is never sent: the live access token serves, and nobody is told to sign in yet.
@@ -294,7 +294,7 @@ func TestResolveAccessTokens_UnreadableRefreshInsideSkewForwardsAccess(t *testin
 	require.Zero(t, refreshes.Load())
 	require.EqualValues(t, 1, storedTokenUnreadableCount(t, env, remotesessionmetrics.StoredTokenRefresh, remotesessionmetrics.StoredTokenAccessStillLive))
 	require.Zero(t, storedTokenUnreadableCount(t, env, remotesessionmetrics.StoredTokenRefresh, remotesessionmetrics.StoredTokenNeedsSignIn))
-	require.Equal(t, "WARN", logs.levelOf("remote session stored refresh token could not be decrypted"))
+	require.Equal(t, "WARN", logs.levelOf("outbound session stored refresh token could not be decrypted"))
 }
 
 // A refused renewal of an unreadable access token leaves nothing usable: a new sign-in, never an anonymous call.
@@ -451,7 +451,7 @@ func TestRemoteSessionStatuses_NothingUsableIsExpired(t *testing.T) {
 	_, err = resolveAll(t, env)
 	require.ErrorIs(t, err, remotesessions.ErrNoValidToken)
 	require.NotErrorIs(t, err, remotesessions.ErrStoredSignInUnreadable, "nothing stored is not a decrypt failure")
-	require.Empty(t, logs.levelOf("remote session stored"))
+	require.Empty(t, logs.levelOf("outbound session stored"))
 }
 
 // Refreshing when neither token can be read needs a new sign-in, at ERROR, even before the access token's expiry.
@@ -466,12 +466,12 @@ func TestRefreshRemoteSession_BothUnreadableNeedsSignIn(t *testing.T) {
 	require.Error(t, err)
 	require.True(t, remotesessions.StoredTokenUnreadable(err))
 	require.Zero(t, refreshes.Load())
-	require.Equal(t, "ERROR", logs.levelOf("remote session stored refresh token could not be decrypted"))
+	require.Equal(t, "ERROR", logs.levelOf("outbound session stored refresh token could not be decrypted"))
 	require.EqualValues(t, 1, storedTokenUnreadableCount(t, env, remotesessionmetrics.StoredTokenRefresh, remotesessionmetrics.StoredTokenNeedsSignIn))
 	require.Zero(t, storedTokenUnreadableCount(t, env, remotesessionmetrics.StoredTokenRefresh, remotesessionmetrics.StoredTokenAccessStillLive))
 }
 
-// The resolution error names the remote session, so its connection row can.
+// The resolution error names the outbound session, so its connection row can.
 func TestUnreadableRemoteSessionID(t *testing.T) {
 	t.Parallel()
 
@@ -527,7 +527,7 @@ func TestRefreshNow_LapsedGrantSkipsTheDecrypt(t *testing.T) {
 	_, err = env.refresher.RefreshNow(t.Context(), lapsed, "", remotesessionmetrics.RefreshTriggerManual, remotesessions.RefreshAttribution{})
 	require.ErrorIs(t, err, remotesessions.ErrNoValidToken)
 	require.False(t, remotesessions.StoredTokenUnreadable(err))
-	require.Empty(t, logs.levelOf("remote session stored refresh token could not be decrypted"))
+	require.Empty(t, logs.levelOf("outbound session stored refresh token could not be decrypted"))
 	require.Zero(t, refreshes.Load())
 }
 
@@ -551,7 +551,7 @@ func TestResolveAccessTokens_LapsedUnreadableAccessIsAnOrdinaryReconnect(t *test
 	_, err = resolveAll(t, env)
 	require.ErrorIs(t, err, remotesessions.ErrNoValidToken)
 	require.NotErrorIs(t, err, remotesessions.ErrStoredSignInUnreadable)
-	require.Empty(t, logs.levelOf("remote session stored"))
+	require.Empty(t, logs.levelOf("outbound session stored"))
 	require.Zero(t, storedTokenUnreadableCount(t, env, remotesessionmetrics.StoredTokenAccess, remotesessionmetrics.StoredTokenNeedsSignIn))
 }
 

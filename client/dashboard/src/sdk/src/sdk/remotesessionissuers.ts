@@ -94,7 +94,7 @@ export class RemoteSessionIssuers extends ClientSDK {
    * fetchRemoteSessionIssuerMetadata remoteSessionIssuers
    *
    * @remarks
-   * Hit an upstream issuer's RFC 8414 .well-known/oauth-authorization-server document and return a draft suitable for createRemoteSessionIssuer. Keyed by issuer URL; no record need exist and nothing is persisted. Use refreshMetadata to re-discover and persist against an existing issuer.
+   * Hit an Authorization Server's RFC 8414 .well-known/oauth-authorization-server document and return a draft suitable for createRemoteSessionIssuer. Keyed by issuer URL; no record need exist and nothing is persisted. Use refreshMetadata to re-discover and persist against an existing issuer.
    */
   async fetchMetadata(
     request: FetchRemoteSessionIssuerMetadataRequest,
@@ -113,9 +113,9 @@ export class RemoteSessionIssuers extends ClientSDK {
    * getRemoteSessionIssuer remoteSessionIssuers
    *
    * @remarks
-   * Get a remote_session_issuer by id, by slug, or by upstream issuer URL. Provide exactly one.
+   * Get a remote_session_issuer by id, by slug, or by an Authorization Server's issuer URL. Provide exactly one.
    *
-   * Looking up by issuer is how an automatic setup flow decides whether an upstream authorization server already has an identity provider before creating one: a 404 means nothing describes that URL yet, so create it. Unlike id and slug, which address at most one record, several issuers may legitimately describe the same URL — a project may keep its own alongside one inherited from its organization or from the platform catalog. This returns the one this project would use, preferring project over organization over platform and, within a tier, the oldest.
+   * Looking up by issuer is how an automatic setup flow decides whether an Authorization Server already has an identity provider before creating one: a 404 means nothing describes that URL yet, so create it. Unlike id and slug, which address at most one record, several issuers may legitimately describe the same URL — a project may keep its own alongside one inherited from its organization or from the platform catalog. This returns the one this project would use, preferring project over organization over platform and, within a tier, the oldest.
    *
    * The issuer URL is canonicalized before matching: scheme and host are lowercased, the scheme's default port is dropped, and trailing slashes are stripped. http and https are deliberately NOT equated, path case is significant, and a URL carrying a query or fragment is rejected (RFC 8414 forbids both on issuer identifiers). Canonicalization applies to the supplied URL only, never to stored values, so an issuer recorded with an unusual spelling may not be found and a duplicate is created instead, which is the safe direction to fail.
    */
@@ -136,7 +136,7 @@ export class RemoteSessionIssuers extends ClientSDK {
    * getRemoteSessionIssuerDuplicatePreflight remoteSessionIssuers
    *
    * @remarks
-   * Report the existing remote_session_issuers that already describe an upstream issuer URL, so a create or edit form can warn before it duplicates one. Covers this project's own issuers plus those inherited from the organization and the platform catalog.
+   * Report the existing remote_session_issuers that already describe an Authorization Server's issuer URL, so a create or edit form can warn before it duplicates one. Covers this project's own issuers plus those inherited from the organization and the platform catalog.
    *
    * Advisory only. Duplicating an issuer URL is legitimate — a project may want its own record so it can attach different documentation, branding or scopes — so nothing here blocks a write, and no lock is taken. A create that races another create still produces two records, which is a supported state.
    *

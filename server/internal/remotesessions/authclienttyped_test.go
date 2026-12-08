@@ -20,7 +20,7 @@ import (
 	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
 
-// An organization whose upstream OAuth migration already ran keeps setting up
+// An organization whose outbound OAuth migration already ran keeps setting up
 // servers through the ordinary writers. Each association they add has to get
 // its typed auth client and server link in the same transaction: the typed
 // resolver serves only those, and nothing else records them until another

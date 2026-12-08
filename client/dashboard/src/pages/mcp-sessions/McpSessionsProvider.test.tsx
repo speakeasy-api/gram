@@ -72,7 +72,7 @@ vi.mock("./connection-health/ConnectionsViews", () => ({
 }));
 vi.mock("./ConnectionsTab", () => ({ ConnectionsTab: () => null }));
 
-vi.mock("@/pages/user-session-issuers/UserSessionIssuerDetail", () => ({
+vi.mock("@/pages/mcp-sign-in/McpSignInDetail", () => ({
   ActionsSection: () => null,
   AdvancedSection: () => null,
   McpServersSection: ({ linkRows }: { linkRows?: boolean }) => {

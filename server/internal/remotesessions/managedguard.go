@@ -21,7 +21,7 @@ func requireIssuerWithoutManagedClients(ctx context.Context, logger *slog.Logger
 		OrganizationID:        conv.ToPGText(organizationID),
 	})
 	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "check for managed remote session clients").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "check for managed Clients").LogError(ctx, logger)
 	}
 	if managed {
 		return idpmanagedresources.Error("this identity provider")

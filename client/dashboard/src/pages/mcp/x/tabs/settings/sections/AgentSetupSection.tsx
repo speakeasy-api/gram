@@ -17,9 +17,9 @@ export function AgentSetupSection({
       <SettingsSection.Header>
         <SettingsSection.Title>Tunnel agent setup</SettingsSection.Title>
         <SettingsSection.Description>
-          Run a tunnel agent next to the upstream MCP server to connect this
-          source. The snippets use a placeholder where the tunnel key goes; the
-          key itself was shown once when it was issued or last rotated.
+          Run a tunnel agent next to the MCP server to connect this source. The
+          snippets use a placeholder where the tunnel key goes; the key itself
+          was shown once when it was issued or last rotated.
         </SettingsSection.Description>
       </SettingsSection.Header>
       <SettingsSection.Panel>

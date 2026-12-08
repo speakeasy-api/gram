@@ -13,7 +13,7 @@ import (
 // wrapped alongside the transport error so the refresh outcome classifier can
 // tell an unreachable upstream from a Speakeasy-side failure without inspecting
 // error text.
-var errRefreshUpstreamUnreachable = errors.New("remotesessions: upstream token endpoint unreachable")
+var errRefreshUpstreamUnreachable = errors.New("remotesessions: outbound token endpoint unreachable")
 
 // TokenRefreshError is an operator-actionable failure of a token refresh: a
 // condition the caller can understand and act on (revoke and re-link the
@@ -42,7 +42,7 @@ type TokenRefreshError struct {
 }
 
 // refreshRemedy names who can repair a refresh failure that Speakeasy raised
-// without an upstream answer to classify. Failures the upstream token endpoint
+// without an upstream answer to classify. Failures the outbound token endpoint
 // answered are classified from its status and error code instead, so they
 // leave it unset.
 type refreshRemedy string
@@ -78,7 +78,7 @@ func (e *TokenRefreshError) Error() string {
 
 func (e *TokenRefreshError) Unwrap() error { return e.cause }
 
-// UpstreamCode returns the error code the upstream token endpoint answered
+// UpstreamCode returns the error code the outbound token endpoint answered
 // with, exactly as sent and before any canonicalization, or "" when the
 // failure did not come from a recognizable OAuth error body.
 func (e *TokenRefreshError) UpstreamCode() string { return e.upstreamCode }
@@ -114,7 +114,7 @@ func (e *TokenRefreshError) invalidClient() bool {
 	return e.failure().Code == oautherr.RefreshCodeInvalidClient
 }
 
-// IsTokenRefreshRateLimited reports whether an upstream token endpoint
+// IsTokenRefreshRateLimited reports whether an outbound token endpoint
 // explicitly returned HTTP 429. Callers use it to stop contacting that
 // provider for the remainder of a best-effort refresh sweep.
 func IsTokenRefreshRateLimited(err error) bool {
@@ -151,7 +151,7 @@ func newTokenRefreshErrorFromSuccessBody(statusCode int, status string, body []b
 }
 
 // newTokenRefreshErrorFromHTTP builds a TokenRefreshError from a non-2xx response
-// from the upstream token endpoint. The public Reason is the error body
+// from the outbound token endpoint. The public Reason is the error body
 // normalized onto its RFC 6749 §5.2 members ("invalid_grant: ..."), or "HTTP
 // <status>" when the body carried no recognizable error; the raw status and
 // body are kept only as the private cause and never surfaced.

@@ -319,7 +319,7 @@ func TestCreateServerHeader_AllowsOperatorCredentials(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "X-Service-Token", *header.ValueFromRequestHeader)
 
-	// A caller-supplied upstream credential may be sent as Authorization.
+	// A caller-supplied outbound credential may be sent as Authorization.
 	header, err = ti.service.CreateServerHeader(ctx, newCreateServerHeaderPayload(createTestServer(t, ctx, ti).ID, "Authorization", func(p *gen.CreateServerHeaderPayload) {
 		p.ValueFromRequestHeader = new("X-Upstream-Credential")
 	}))

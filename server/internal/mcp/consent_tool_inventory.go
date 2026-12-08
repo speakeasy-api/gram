@@ -164,7 +164,7 @@ func (s *Service) loadConsentInventoryDraft(ctx context.Context, endpoint *Resol
 	backendHash := backendHashes.decided
 	cached, err := s.consentToolInventoryCache.Get(ctx, consentToolInventoryCacheKey(stateID, attempt, endpointToolSelectionResource(endpoint)))
 	if err == nil {
-		// Without an MCP server there is no upstream issuer to compare.
+		// Without an MCP server there is no outbound issuer to compare.
 		if endpoint.McpServerID.Valid {
 			s.recordUpstreamIssuerReconsent(ctx, s.logger, upstreamIssuerReconsentCheck{
 				organizationID: endpoint.OrganizationID,

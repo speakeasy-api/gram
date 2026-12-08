@@ -27,7 +27,7 @@ type ResolveResponseBody struct {
 	CanonicalUrn *string `form:"canonical_urn,omitempty" json:"canonical_urn,omitempty" xml:"canonical_urn,omitempty"`
 	// The Speakeasy user ids this identity resolves to, the first being the
 	// directory owner. Empty when the subject matches no directory row. Audit
-	// logs, chats, user sessions and plugin assignments key on these.
+	// logs, chats, MCP sessions and plugin assignments key on these.
 	UserIds []string `form:"user_ids,omitempty" json:"user_ids,omitempty" xml:"user_ids,omitempty"`
 	// Every address the subject is known by — directory email first, then linked
 	// AI account emails. Telemetry and cost aggregate over this set.

@@ -1346,7 +1346,7 @@ export class Admin extends ClientSDK {
    * migrateOrganizationAssistantsToKit admin
    *
    * @remarks
-   * Moves assistants of one organization from the default runtime to Kit. Only an assistant with a usable dedicated agent, a shared user-session issuer in its project, no work in flight, and no runtime still inside its warm window is switched; its previous runtimes are retired and stopped by the runtime janitor. Every other assistant is left unchanged and reported. Idempotent, so it is safe to run again.
+   * Moves assistants of one organization from the default runtime to Kit. Only an assistant with a usable dedicated agent, a shared MCP sign-in in its project, no work in flight, and no runtime still inside its warm window is switched; its previous runtimes are retired and stopped by the runtime janitor. Every other assistant is left unchanged and reported. Idempotent, so it is safe to run again.
    */
   async migrateOrganizationAssistantsToKit(
     request: MigrateOrganizationAssistantsToKitRequestBody,
@@ -2092,7 +2092,7 @@ export class Admin extends ClientSDK {
    * setMcpServerScopePin admin
    *
    * @remarks
-   * Sets or clears the scopes pinned on the protected resource behind a remote-backed MCP server (admin view, no auth scoping). The pin applies to every live server in the project with the same upstream URL. Audited as the staff member.
+   * Sets or clears the scopes pinned on the protected resource behind a remote-backed MCP server (admin view, no auth scoping). The pin applies to every live server in the project with the same remote URL. Audited as the staff member.
    */
   async setMcpServerScopePin(
     request: SetMcpServerScopePinRequestBody,
@@ -2345,7 +2345,7 @@ export class Admin extends ClientSDK {
    * fetchGlobalIssuerMetadata admin
    *
    * @remarks
-   * Hit an upstream issuer's RFC 8414 .well-known/oauth-authorization-server document and return a draft suitable for createGlobalIssuer. Keyed by issuer URL; no record need exist and nothing is persisted. Requires platform admin.
+   * Hit an Authorization Server's RFC 8414 .well-known/oauth-authorization-server document and return a draft suitable for createGlobalIssuer. Keyed by issuer URL; no record need exist and nothing is persisted. Requires platform admin.
    */
   async fetchGlobalIssuerMetadata(
     request: FetchIssuerMetadataRequestBody,
@@ -2379,7 +2379,7 @@ export class Admin extends ClientSDK {
    * getGlobalIssuerDuplicatePreflight admin
    *
    * @remarks
-   * Report the global remote_session_issuers that already describe an upstream issuer URL, so the catalog create and edit forms can warn before curating a second entry for the same authorization server. Requires platform admin.
+   * Report the global remote_session_issuers that already describe an Authorization Server's issuer URL, so the catalog create and edit forms can warn before curating a second entry for the same authorization server. Requires platform admin.
    *
    * Scoped to the global partition only. Tenant issuers naming the same URL are deliberately not reported here — listGlobalIssuerConvergenceCandidates is the surface for those, and it is keyed on a global issuer that already exists.
    *
@@ -2434,7 +2434,7 @@ export class Admin extends ClientSDK {
    * listGlobalIssuerConvergenceCandidates admin
    *
    * @remarks
-   * List the organization- and project-level remote_session_issuers that describe the same upstream authorization server as a given global issuer, and so could be consolidated onto it. Matching is by canonical issuer URL, collapsing trailing-slash and default-port spellings. Each candidate carries its owning organization, the number of clients that would move, and the metadata differences that would block or accompany the migration. Requires platform admin.
+   * List the organization- and project-level remote_session_issuers that describe the same Authorization Server as a given global issuer, and so could be consolidated onto it. Matching is by canonical issuer URL, collapsing trailing-slash and default-port spellings. Each candidate carries its owning organization, the number of clients that would move, and the metadata differences that would block or accompany the migration. Requires platform admin.
    */
   async listGlobalIssuerConvergenceCandidates(
     request: AdminListGlobalIssuerConvergenceCandidatesRequest,
@@ -2815,7 +2815,7 @@ export class Admin extends ClientSDK {
    * disableUpstreamAuthEnforcement admin
    *
    * @remarks
-   * Retired. Older staff clients can still reach this endpoint, but requests are rejected. Upstream auth enforcement cannot be turned off.
+   * Retired. Older staff clients can still reach this endpoint, but requests are rejected. Auth client enforcement cannot be turned off.
    */
   async disableUpstreamAuthEnforcement(
     request: DisableUpstreamAuthEnforcementRequestBody,
@@ -2832,7 +2832,7 @@ export class Admin extends ClientSDK {
    * enableUpstreamAuthEnforcement admin
    *
    * @remarks
-   * Enables upstream auth enforcement for one organization: its direct proxied servers and assistant turns are served by the typed auth client resolver, and using the chosen auth client requires mcp:auth. Refused unless the organization is migrated, its auth clients are recorded, its default auth permissions are granted, every credential choice that can name an auth client does, and its assistant profiles are recorded. Choices left ambiguous and profile gaps are not blocking: those credentials are asked to reconnect and those turns are refused with the reason. Shadow parity and the cross-organization denial notice are confirmed by the caller, since they are read from telemetry and communication outside the database. Enabled enforcement does not depend on the auth-client-resolver flags.
+   * Enables auth client enforcement for one organization: its direct proxied servers and assistant turns are served by the typed auth client resolver, and using the chosen auth client requires mcp:auth. Refused unless the organization is migrated, its auth clients are recorded, its default auth permissions are granted, every credential choice that can name an auth client does, and its assistant profiles are recorded. Choices left ambiguous and profile gaps are not blocking: those credentials are asked to reconnect and those turns are refused with the reason. Shadow parity and the cross-organization denial notice are confirmed by the caller, since they are read from telemetry and communication outside the database. Enabled enforcement does not depend on the auth-client-resolver flags.
    */
   async enableUpstreamAuthEnforcement(
     request: EnableUpstreamAuthEnforcementRequestBody,
@@ -2849,7 +2849,7 @@ export class Admin extends ClientSDK {
    * listUpstreamOAuthMigrationOrganizations admin
    *
    * @remarks
-   * Lists every organization the upstream OAuth migration applies to, so staff can check and migrate them one by one.
+   * Lists every organization the Client migration applies to, so staff can check and migrate them one by one.
    */
   async listUpstreamOAuthMigrationOrganizations(
     options?: RequestOptions,
@@ -2864,7 +2864,7 @@ export class Admin extends ClientSDK {
    * runUpstreamOAuthMigration admin
    *
    * @remarks
-   * Retired. Rejects authenticated calls and does not change upstream authentication configuration.
+   * Retired. Rejects authenticated calls and does not change authentication configuration.
    */
   async runUpstreamOAuthMigration(
     request: RunUpstreamOAuthMigrationRequestBody,
@@ -2881,7 +2881,7 @@ export class Admin extends ClientSDK {
    * getUpstreamOAuthMigrationStatus admin
    *
    * @remarks
-   * Reports typed upstream authentication readiness for one organization without making changes.
+   * Reports typed auth client readiness for one organization without making changes.
    */
   async getUpstreamOAuthMigrationStatus(
     request: AdminGetUpstreamOAuthMigrationStatusRequest,

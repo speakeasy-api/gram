@@ -1,4 +1,4 @@
-// Package upstreamclients records which upstream OAuth clients (remote
+// Package upstreamclients records which outbound OAuth clients (outbound
 // session clients) each MCP server uses.
 //
 // An association is scoped to one server. Reconciliation prunes retired
@@ -23,7 +23,7 @@ import (
 // Never infer an offer from a shared sign-in issuer.
 func Reconcile(ctx context.Context, dbtx repo.DBTX, organizationID string, projectID uuid.UUID, userIssuerIDs []uuid.UUID) error {
 	if organizationID == "" || projectID == uuid.Nil {
-		return errors.New("reconcile mcp server upstream clients: no tenant scope")
+		return errors.New("reconcile mcp server outbound clients: no tenant scope")
 	}
 	return inTx(ctx, dbtx, func(tx pgx.Tx) error {
 		// This must precede capture's foreign-key locks, not merely the typed
@@ -40,14 +40,14 @@ func Reconcile(ctx context.Context, dbtx repo.DBTX, organizationID string, proje
 // The caller must hold LockEMAWriterScope before its first mutation or row lock.
 func ReconcileInLockedTransaction(ctx context.Context, tx pgx.Tx, organizationID string, projectID uuid.UUID, _ []uuid.UUID) error {
 	if organizationID == "" || projectID == uuid.Nil || tx == nil {
-		return errors.New("reconcile mcp server upstream clients: no transaction or tenant scope")
+		return errors.New("reconcile mcp server outbound clients: no transaction or tenant scope")
 	}
 	pruned, err := prune(ctx, repo.New(tx), organizationID, projectID)
 	if err != nil {
 		return err
 	}
 	if err := authclientbackfill.SyncServerAssociations(ctx, tx, organizationID, pruned...); err != nil {
-		return fmt.Errorf("sync pruned upstream clients: %w", err)
+		return fmt.Errorf("sync pruned outbound clients: %w", err)
 	}
 	return nil
 }
@@ -68,10 +68,10 @@ func CaptureSoleConsumers(ctx context.Context, dbtx repo.DBTX, organizationID st
 			UserSessionIssuerIds: userIssuerIDs, RemoteSessionClientIds: clientIDs,
 		})
 		if err != nil {
-			return fmt.Errorf("capture explicit mcp server upstream clients: %w", err)
+			return fmt.Errorf("capture explicit mcp server outbound clients: %w", err)
 		}
 		if err := authclientbackfill.SyncServerAssociations(ctx, tx, organizationID, sole...); err != nil {
-			return fmt.Errorf("record auth clients of captured upstream clients: %w", err)
+			return fmt.Errorf("record auth clients of captured outbound clients: %w", err)
 		}
 		return nil
 	})
@@ -83,7 +83,7 @@ func prune(ctx context.Context, q *repo.Queries, organizationID string, projectI
 		OrganizationID: organizationID,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("prune mcp server upstream clients: %w", err)
+		return nil, fmt.Errorf("prune mcp server outbound clients: %w", err)
 	}
 	return servers, nil
 }
@@ -98,18 +98,18 @@ func inTx(ctx context.Context, dbtx repo.DBTX, fn func(tx pgx.Tx) error) error {
 		Begin(ctx context.Context) (pgx.Tx, error)
 	})
 	if !ok {
-		return fmt.Errorf("reconcile mcp server upstream clients: %T can't begin a transaction", dbtx)
+		return fmt.Errorf("reconcile mcp server outbound clients: %T can't begin a transaction", dbtx)
 	}
 	tx, err := beginner.Begin(ctx)
 	if err != nil {
-		return fmt.Errorf("reconcile mcp server upstream clients: begin transaction: %w", err)
+		return fmt.Errorf("reconcile mcp server outbound clients: begin transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	if err := fn(tx); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("reconcile mcp server upstream clients: commit: %w", err)
+		return fmt.Errorf("reconcile mcp server outbound clients: commit: %w", err)
 	}
 	return nil
 }
@@ -134,7 +134,7 @@ const CredentialKindAPIKey = "api_key"
 // read their choices through.
 const CredentialKindExecutionProfileVersion = "execution_profile_version"
 
-// How an upstream client selection was made.
+// How an outbound client selection was made.
 const (
 	// SelectionSourceIssuance is a choice recorded when the credential was
 	// issued.

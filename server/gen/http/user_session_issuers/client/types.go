@@ -24,7 +24,7 @@ type CreateUserSessionIssuerRequestBody struct {
 	Slug string `form:"slug" json:"slug" xml:"slug"`
 	// How multi-remote authn challenges are presented: chain | interactive.
 	AuthnChallengeMode string `form:"authn_challenge_mode" json:"authn_challenge_mode" xml:"authn_challenge_mode"`
-	// Maximum issued user session lifetime, in hours.
+	// Maximum issued MCP session lifetime, in hours.
 	SessionDurationHours int `form:"session_duration_hours" json:"session_duration_hours" xml:"session_duration_hours"`
 	// Restrict OAuth client redirects to at most 100 exact hostnames or IP
 	// addresses. Do not include a scheme, port, path, or wildcard. An empty list
@@ -41,7 +41,7 @@ type UpdateUserSessionIssuerRequestBody struct {
 	Slug *string `form:"slug,omitempty" json:"slug,omitempty" xml:"slug,omitempty"`
 	// chain | interactive.
 	AuthnChallengeMode *string `form:"authn_challenge_mode,omitempty" json:"authn_challenge_mode,omitempty" xml:"authn_challenge_mode,omitempty"`
-	// Maximum issued user session lifetime, in hours.
+	// Maximum issued MCP session lifetime, in hours.
 	SessionDurationHours *int `form:"session_duration_hours,omitempty" json:"session_duration_hours,omitempty" xml:"session_duration_hours,omitempty"`
 	// Restrict OAuth client redirects to at most 100 exact hostnames or IP
 	// addresses. Omit to leave unchanged; pass an empty array to remove the
@@ -75,7 +75,7 @@ type CreateUserSessionIssuerResponseBody struct {
 	Slug *string `form:"slug,omitempty" json:"slug,omitempty" xml:"slug,omitempty"`
 	// chain | interactive.
 	AuthnChallengeMode *string `form:"authn_challenge_mode,omitempty" json:"authn_challenge_mode,omitempty" xml:"authn_challenge_mode,omitempty"`
-	// Maximum issued user session lifetime, in hours.
+	// Maximum issued MCP session lifetime, in hours.
 	SessionDurationHours *int `form:"session_duration_hours,omitempty" json:"session_duration_hours,omitempty" xml:"session_duration_hours,omitempty"`
 	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
 	// list adds no restriction.
@@ -160,7 +160,7 @@ type UpdateUserSessionIssuerResponseBody struct {
 	Slug *string `form:"slug,omitempty" json:"slug,omitempty" xml:"slug,omitempty"`
 	// chain | interactive.
 	AuthnChallengeMode *string `form:"authn_challenge_mode,omitempty" json:"authn_challenge_mode,omitempty" xml:"authn_challenge_mode,omitempty"`
-	// Maximum issued user session lifetime, in hours.
+	// Maximum issued MCP session lifetime, in hours.
 	SessionDurationHours *int `form:"session_duration_hours,omitempty" json:"session_duration_hours,omitempty" xml:"session_duration_hours,omitempty"`
 	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
 	// list adds no restriction.
@@ -253,7 +253,7 @@ type GetUserSessionIssuerResponseBody struct {
 	Slug *string `form:"slug,omitempty" json:"slug,omitempty" xml:"slug,omitempty"`
 	// chain | interactive.
 	AuthnChallengeMode *string `form:"authn_challenge_mode,omitempty" json:"authn_challenge_mode,omitempty" xml:"authn_challenge_mode,omitempty"`
-	// Maximum issued user session lifetime, in hours.
+	// Maximum issued MCP session lifetime, in hours.
 	SessionDurationHours *int `form:"session_duration_hours,omitempty" json:"session_duration_hours,omitempty" xml:"session_duration_hours,omitempty"`
 	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
 	// list adds no restriction.
@@ -1512,7 +1512,7 @@ type UserSessionIssuerResponseBody struct {
 	Slug *string `form:"slug,omitempty" json:"slug,omitempty" xml:"slug,omitempty"`
 	// chain | interactive.
 	AuthnChallengeMode *string `form:"authn_challenge_mode,omitempty" json:"authn_challenge_mode,omitempty" xml:"authn_challenge_mode,omitempty"`
-	// Maximum issued user session lifetime, in hours.
+	// Maximum issued MCP session lifetime, in hours.
 	SessionDurationHours *int `form:"session_duration_hours,omitempty" json:"session_duration_hours,omitempty" xml:"session_duration_hours,omitempty"`
 	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
 	// list adds no restriction.

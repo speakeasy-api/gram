@@ -359,7 +359,7 @@ func (p *Provisioner) provisionSecretClient(ctx context.Context, params Provisio
 		CredentialOwner:                 pgtype.Text{String: "", Valid: false},
 	})
 	if err != nil {
-		return nil, fmt.Errorf("create managed remote session client: %w", err)
+		return nil, fmt.Errorf("create managed outbound session client: %w", err)
 	}
 
 	// Managed clients are organization-level and bound to no user session
@@ -495,7 +495,7 @@ func (p *Provisioner) provisionRows(ctx context.Context, params ProvisionClientP
 		CredentialOwner: pgtype.Text{String: "", Valid: false},
 	})
 	if err != nil {
-		return nil, fmt.Errorf("create managed remote session client: %w", err)
+		return nil, fmt.Errorf("create managed outbound session client: %w", err)
 	}
 
 	if err := p.audit.LogJsonWebKeySetCreate(ctx, dbtx, audit.LogJsonWebKeySetCreateEvent{

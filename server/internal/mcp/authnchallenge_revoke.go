@@ -105,7 +105,7 @@ func (s *Service) serveRevoke(w http.ResponseWriter, r *http.Request, logger *sl
 			logOAuthClientCredentialEvent(ctx, logger, r, "oauth revoke client authentication rejected", clientID, presentedAuthMethod, "", "unknown_client_id")
 			return writeInvalidClientError(ctx, w, r, logger, clientAuthFailureDescription)
 		}
-		return oops.E(oops.CodeUnexpected, err, "lookup user session client").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "lookup MCP sign-in client").LogError(ctx, logger)
 	}
 	// The same rule the token endpoint applies, from the same persisted
 	// method, so an assertion spent there is spent here too; the audience

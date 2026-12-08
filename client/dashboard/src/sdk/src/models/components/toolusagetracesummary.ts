@@ -115,11 +115,11 @@ export type ToolUsageTraceSummary = {
    */
   accountType?: string | undefined;
   /**
-   * Auth client that signed an agent's gateway call in to its upstream server
+   * Auth client that signed an agent's gateway call in to the resource behind the MCP server
    */
   authClientId?: string | undefined;
   /**
-   * Type of the auth client that signed an agent's gateway call in to its upstream server, such as remote_session for a person's connection or service_account for a shared credential; absent for calls recorded before it was tracked
+   * Type of the auth client that signed an agent's gateway call in to the resource behind the MCP server, such as remote_session for a person's connection or service_account for a shared credential; absent for calls recorded before it was tracked
    */
   authClientType?: string | undefined;
   /**

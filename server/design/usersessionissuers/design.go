@@ -9,7 +9,7 @@ import (
 )
 
 var _ = Service("userSessionIssuers", func() {
-	Description("Manage user_session_issuer records — Speakeasy-side authorization-server configuration that issues user sessions for an MCP server.")
+	Description("Manage user_session_issuer records — Speakeasy-side authorization-server configuration that issues MCP sessions for an MCP server.")
 	Security(security.Session, security.ProjectSlug)
 	Security(security.ByKey, security.ProjectSlug, func() {
 		Scope("producer")
@@ -407,7 +407,7 @@ var _ = Service("organizationUserSessionIssuers", func() {
 	})
 
 	Method("getIssuerMigratePreflight", func() {
-		Description("Report the impact, blockers, and configuration warnings for consolidating one user_session_issuer onto another. When no hard blocker is present, it runs the consolidation in a transaction it rolls back and reports how each affected MCP server's upstream OAuth clients would change. That run takes the same locks a consolidation does, and returns 409 when another writer holds them for too long. Requires org:admin.")
+		Description("Report the impact, blockers, and configuration warnings for consolidating one user_session_issuer onto another. When no hard blocker is present, it runs the consolidation in a transaction it rolls back and reports how each affected MCP server's Clients would change. That run takes the same locks a consolidation does, and returns 409 when another writer holds them for too long. Requires org:admin.")
 		Payload(func() {
 			Attribute("source_id", String, "The user_session_issuer to migrate away from.", func() { Format(FormatUUID) })
 			Attribute("target_id", String, "The user_session_issuer to migrate onto.", func() { Format(FormatUUID) })
@@ -543,7 +543,7 @@ func userSessionIssuerCreationAttributes() {
 	Attribute("authn_challenge_mode", String, "How multi-remote authn challenges are presented: chain | interactive.", func() {
 		Enum("chain", "interactive")
 	})
-	Attribute("session_duration_hours", Int, "Maximum issued user session lifetime, in hours.", func() {
+	Attribute("session_duration_hours", Int, "Maximum issued MCP session lifetime, in hours.", func() {
 		Minimum(1)
 		Maximum(2562047)
 	})
@@ -563,7 +563,7 @@ var UpdateUserSessionIssuerForm = Type("UpdateUserSessionIssuerForm", func() {
 	Attribute("authn_challenge_mode", String, "chain | interactive.", func() {
 		Enum("chain", "interactive")
 	})
-	Attribute("session_duration_hours", Int, "Maximum issued user session lifetime, in hours.", func() {
+	Attribute("session_duration_hours", Int, "Maximum issued MCP session lifetime, in hours.", func() {
 		Minimum(1)
 		Maximum(2562047)
 	})
@@ -611,7 +611,7 @@ var UserSessionIssuer = Type("UserSessionIssuer", func() {
 	Attribute("organization_id", String, "The owning organization id.")
 	Attribute("slug", String, "Issuer slug. Unique for project-owned issuers; organization-owned issuer slugs may repeat.")
 	Attribute("authn_challenge_mode", String, "chain | interactive.")
-	Attribute("session_duration_hours", Int, "Maximum issued user session lifetime, in hours.")
+	Attribute("session_duration_hours", Int, "Maximum issued MCP session lifetime, in hours.")
 	Attribute("allowed_redirect_hosts", ArrayOf(String), "Exact hostnames or IP addresses allowed for OAuth client redirects. An empty list adds no restriction.")
 	Attribute("registered_redirect_clients", ArrayOf(UserSessionIssuerRegisteredRedirectClient), "Complete active client redirect inventory, included only when requested in organization issuer detail and the caller can read all registration projects. An empty array confirms there are no active registrations with redirect URIs.", func() {
 		// Distinguish a confirmed empty inventory from one the caller cannot read.
@@ -758,8 +758,8 @@ var UserSessionIssuerFieldMismatch = Type("UserSessionIssuerFieldMismatch", func
 var OrganizationUserSessionIssuerMigratePreflight = Type("OrganizationUserSessionIssuerMigratePreflight", func() {
 	Description("Authoritative impact summary for consolidating one user_session_issuer onto another.")
 	Attribute("client_count", Int, "Clients that would move.")
-	Attribute("session_count", Int, "User sessions that would move.")
-	Attribute("consent_count", Int, "User-session consents that would move.")
+	Attribute("session_count", Int, "MCP sessions that would move.")
+	Attribute("consent_count", Int, "MCP session consents that would move.")
 	Attribute("cimd_client_count", Int, "Custom CIMD allowlist entries that would move or merge.")
 	Attribute("remote_session_count", Int, "Remote-session credentials whose issuer provenance would move.")
 	Attribute("conflicting_client_ids", ArrayOf(String), "Active OAuth client ids present on both issuers that cannot be merged. Non-empty blocks migration. Client ids listed in merged_client_ids are not listed here.")
@@ -772,7 +772,7 @@ var OrganizationUserSessionIssuerMigratePreflight = Type("OrganizationUserSessio
 	Attribute("can_migrate", Boolean, "True when no hard blocker is present, including no server impact with blocker impact_severity.")
 	Required("client_count", "session_count", "consent_count", "cimd_client_count", "remote_session_count", "conflicting_client_ids", "merged_client_ids", "principal_binding_conflict_count", "ema_binding_conflict_count", "platform_owned", "warnings", "warnings_fingerprint", "can_migrate")
 	Attribute("impact_previewed", Boolean, "True when the consolidation was run and rolled back to compute server_impacts and dropped_client_links. False when a hard blocker stopped it, in which case both are empty.")
-	Attribute("server_impacts", ArrayOf(UserSessionIssuerMigrationServerImpact), "The MCP servers whose upstream OAuth clients consolidation would change, and those it would pin. A server whose clients do not change and that is not pinned is not listed.")
+	Attribute("server_impacts", ArrayOf(UserSessionIssuerMigrationServerImpact), "The MCP servers whose Clients consolidation would change, and those it would pin. A server whose clients do not change and that is not pinned is not listed.")
 	Attribute("dropped_client_links", ArrayOf(UserSessionIssuerMigrationClient), "Clients the source binds that consolidation would not carry to the target because nothing signs in through them afterwards. A deleted client is never carried and not listed. Users' grants for them still move to the target, so attaching a client to the target later makes its grants usable again.")
 	Attribute("unscoped_session_count", Int, "Live sign-ins on the source with no tool selection. Every MCP server on their issuer accepts them, so after consolidation they also reach the target's servers. Informational; not part of the fingerprint.")
 	Attribute("newly_reachable_server_count", Int, "Live MCP servers already on the target that the source's unscoped sign-ins would reach for the first time. Informational; not part of the fingerprint.")
@@ -780,8 +780,8 @@ var OrganizationUserSessionIssuerMigratePreflight = Type("OrganizationUserSessio
 })
 
 var UserSessionIssuerMigrationClient = Type("UserSessionIssuerMigrationClient", func() {
-	Description("An upstream OAuth client (remote session client) in a consolidation preview.")
-	Attribute("remote_session_client_id", String, "The remote session client.", func() { Format(FormatUUID) })
+	Description("A Client in a consolidation preview.")
+	Attribute("remote_session_client_id", String, "The Client.", func() { Format(FormatUUID) })
 	Attribute("client_id", String, "The client's OAuth client_id at its provider.")
 	Attribute("provider_issuer", String, "The issuer URL of the client's provider. Empty when the provider is unknown.")
 	Required("remote_session_client_id", "client_id", "provider_issuer")
@@ -798,18 +798,18 @@ var UserSessionIssuerMigrationImpactReason = Type("UserSessionIssuerMigrationImp
 })
 
 var UserSessionIssuerMigrationServerImpact = Type("UserSessionIssuerMigrationServerImpact", func() {
-	Description("How consolidation changes the upstream OAuth clients one MCP server uses. A server's clients are the ones its callers must have connected: on an organization enforcing upstream auth, the clients its auth clients offer; otherwise, for a server on a user session issuer, the clients serving requires of it, and for any other server, its associated clients.")
+	Description("How consolidation changes the Clients one MCP server uses. A server's clients are the ones its callers must have connected: on an organization enforcing auth clients, the clients its auth clients offer; otherwise, for a server on an MCP sign-in, the clients serving requires of it, and for any other server, its associated clients.")
 	Attribute("mcp_server_id", String, "The MCP server.", func() { Format(FormatUUID) })
 	Attribute("mcp_server_name", String, "The MCP server's display name.")
 	Attribute("mcp_server_slug", String, "The MCP server's slug.")
 	Attribute("project_id", String, "The MCP server's project.", func() { Format(FormatUUID) })
 	Attribute("project_name", String, "The MCP server's project name.")
 	Attribute("impact_severity", UserSessionIssuerMigrationImpactSeverity, "blocker stops the consolidation; warning needs confirming through the fingerprint; info only reports a pinned association.")
-	Attribute("reasons", ArrayOf(UserSessionIssuerMigrationImpactReason), "Why the server is listed. multiple_clients_for_provider (blocker): it would use two or more clients of one provider. provider_not_in_metadata (blocker): it would gain a client whose provider its upstream's protected resource metadata does not list. gains_client: it uses no client today and would use some. loses_client: it would use none. changes_provider: the providers it uses would change. changes_clients: the same providers, different clients. pinned: consolidation associates it with the clients its current configuration proves it uses, so they stay its own after the move.")
+	Attribute("reasons", ArrayOf(UserSessionIssuerMigrationImpactReason), "Why the server is listed. multiple_clients_for_provider (blocker): it would use two or more clients of one provider. provider_not_in_metadata (blocker): it would gain a client whose provider its protected resource metadata does not list. gains_client: it uses no client today and would use some. loses_client: it would use none. changes_provider: the providers it uses would change. changes_clients: the same providers, different clients. pinned: consolidation associates it with the clients its current configuration proves it uses, so they stay its own after the move.")
 	Attribute("clients_before", ArrayOf(UserSessionIssuerMigrationClient), "The clients the server uses today.")
 	Attribute("clients_after", ArrayOf(UserSessionIssuerMigrationClient), "The clients the server would use after consolidation.")
-	Attribute("pinned_client_ids", ArrayOf(String), "Remote session clients consolidation associates with the server before the move.")
-	Attribute("hosted", Boolean, "True for a hosted server on an organization not enforcing upstream auth, which uses every OAuth client its user session issuer binds rather than the ones associated with it. Changing its clients then means changing that issuer's bindings; when enforcement is on, its clients are its auth clients' offers instead and this is false.")
+	Attribute("pinned_client_ids", ArrayOf(String), "Clients consolidation associates with the server before the move.")
+	Attribute("hosted", Boolean, "True for a hosted server on an organization not enforcing auth clients, which uses every OAuth client its MCP sign-in binds rather than the ones associated with it. Changing its clients then means changing that issuer's bindings; when enforcement is on, its clients are its auth clients' offers instead and this is false.")
 	Required("mcp_server_id", "mcp_server_name", "mcp_server_slug", "project_id", "project_name", "impact_severity", "reasons", "clients_before", "clients_after", "pinned_client_ids", "hosted")
 })
 
@@ -817,13 +817,13 @@ var MigrateOrganizationUserSessionIssuerResult = Type("MigrateOrganizationUserSe
 	Description("Outcome of consolidating a source user_session_issuer onto a target issuer.")
 	Attribute("issuer", UserSessionIssuer, "The surviving target issuer.")
 	Attribute("clients_migrated", Int, "Clients re-pointed to the target.")
-	Attribute("sessions_migrated", Int, "User sessions re-pointed to the target.")
+	Attribute("sessions_migrated", Int, "MCP sessions re-pointed to the target.")
 	Attribute("consents_migrated", Int, "Consents normalized to the target scope.")
 	Attribute("cimd_clients_migrated", Int, "CIMD allowlist entries moved or merged.")
 	Attribute("remote_sessions_migrated", Int, "Remote-session credentials whose provenance moved.")
 	Attribute("source_deleted", Boolean, "True when the source issuer was soft-deleted.")
 	Required("issuer", "clients_migrated", "sessions_migrated", "consents_migrated", "cimd_clients_migrated", "remote_sessions_migrated", "source_deleted")
-	Attribute("server_impacts", ArrayOf(UserSessionIssuerMigrationServerImpact), "How consolidation changed each affected MCP server's upstream OAuth clients, read in its transaction just before it committed.")
+	Attribute("server_impacts", ArrayOf(UserSessionIssuerMigrationServerImpact), "How consolidation changed each affected MCP server's Clients, read in its transaction just before it committed.")
 	Attribute("dropped_client_links", ArrayOf(UserSessionIssuerMigrationClient), "Clients the source bound that consolidation did not carry to the target.")
 	Required("server_impacts", "dropped_client_links")
 })

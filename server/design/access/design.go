@@ -658,14 +658,14 @@ var _ = Service("access", func() {
 	})
 
 	Method("findShadowMCPInventoryServers", func() {
-		Description("Find the Shadow MCP servers in use whose upstream URL matches one of the given URLs, for example the endpoints of a server about to be added from the catalog. URLs match when they name the same upstream (case, default ports and a trailing slash are ignored). Requires an authenticated session authorized for org:admin on the active organization.")
+		Description("Find the Shadow MCP servers in use whose remote URL matches one of the given URLs, for example the endpoints of a server about to be added from the catalog. URLs match when they name the same service (case, default ports and a trailing slash are ignored). Requires an authenticated session authorized for org:admin on the active organization.")
 		Security(security.Session)
 
 		Payload(func() {
 			Attribute("project_id", String, func() {
 				Format(FormatUUID)
 			})
-			Attribute("server_urls", ArrayOf(String), "The upstream URLs to look for.", func() {
+			Attribute("server_urls", ArrayOf(String), "The remote URLs to look for.", func() {
 				MinLength(1)
 				MaxLength(50)
 			})
@@ -1455,7 +1455,7 @@ var SelectorModel = Type("Selector", func() {
 		Description("Personal connection owner filter (mcp:auth and mcp:blocked_auth on remote_session clients only). A user ID, '*', or '$represented_user' for the user the request acts for. Never lets a caller use another user's connection.")
 	})
 	Attribute("upstream_client", String, func() {
-		Description("Upstream OAuth client filter (mcp:auth and mcp:blocked_auth on remote_session clients only). Together with connection_owner it names one person's connection across every auth client sharing that upstream client.")
+		Description("Client filter (mcp:auth and mcp:blocked_auth on remote_session clients only). Together with connection_owner it names one person's connection across every auth client sharing that Client.")
 	})
 	Attribute("disposition", String, func() {
 		Description("Tool disposition filter (MCP scopes only).")
@@ -1811,7 +1811,7 @@ var ExplainResourceAccessResult = Type("ExplainResourceAccessResult", func() {
 		Enum("public", "private", "disabled")
 	})
 	Attribute("levels", ArrayOf(ExplainedAccessLevelModel), "The decision for use, view and manage, in that order.")
-	Attribute("credentials", ArrayOf(ExplainedCredentialAccessModel), "For each upstream credential the server offers, whether the member may use it. A caller needs both use access to the server and one usable credential to reach an upstream that requires sign-in.")
+	Attribute("credentials", ArrayOf(ExplainedCredentialAccessModel), "For each credential the server offers, whether the member may use it. A caller needs both use access to the server and one usable credential to reach a service that requires sign-in.")
 })
 
 var MemberModel = Type("AccessMember", func() {
@@ -1967,7 +1967,7 @@ var ShadowMCPInventoryServerModel = Type("ShadowMCPInventoryServer", func() {
 		Description("The MCP server that is this Shadow MCP server's official version. While it is official, direct use is blocked wherever a Shadow MCP policy applies, and the block points agents here.")
 	})
 	Attribute("suggested_official_server", ShadowMCPSuggestedOfficialServerModel, func() {
-		Description("A project MCP server that proxies to the same upstream URL, offered as the server to make official. Present only while no official server is set.")
+		Description("A project MCP server that proxies to the same remote URL, offered as the server to make official. Present only while no official server is set.")
 	})
 	Attribute("official_server_declined", Boolean, func() {
 		Description("True when an administrator chose to keep using the Shadow MCP server directly, so no official server is chosen automatically.")
@@ -1975,7 +1975,7 @@ var ShadowMCPInventoryServerModel = Type("ShadowMCPInventoryServer", func() {
 })
 
 var ShadowMCPSuggestedOfficialServerModel = Type("ShadowMCPSuggestedOfficialServer", func() {
-	Description("A project MCP server that already serves a Shadow MCP server's upstream URL and can be made its official version.")
+	Description("A project MCP server that already serves a Shadow MCP server's remote URL and can be made its official version.")
 	Required("mcp_server_id", "name")
 
 	Attribute("mcp_server_id", String, func() {
@@ -2018,7 +2018,7 @@ var ListShadowMCPInventoryResult = Type("ListShadowMCPInventoryResult", func() {
 })
 
 var ShadowMCPInventoryServerMatchModel = Type("ShadowMCPInventoryServerMatch", func() {
-	Description("A Shadow MCP server in use whose upstream URL matches one of the URLs looked up.")
+	Description("A Shadow MCP server in use whose remote URL matches one of the URLs looked up.")
 	Required("server_url", "server")
 
 	Attribute("server_url", String, "The URL that was looked up, exactly as given.")

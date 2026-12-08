@@ -1064,7 +1064,7 @@ FROM user_sessions
 WHERE user_session_issuer_id = @user_session_issuer_id;
 
 -- name: AdminListIssuerRemoteSessionClients :many
--- Live registrations with consent provenance under this downstream issuer,
+-- Live registrations with consent provenance under this inbound issuer,
 -- or used directly for its trusted login. Offered clients are reported by the
 -- separate upstream authentication section. Never expose secrets or errors.
 SELECT
@@ -1107,9 +1107,9 @@ WHERE usi.id = @user_session_issuer_id
 ORDER BY c.created_at, c.id;
 
 -- name: AdminRemoteSessionStats :many
--- Per client: distinct users with a live upstream session, fresh
+-- Per client: distinct users with a live outbound session, fresh
 -- authorizations beyond each session's first, and the first link. Scope
--- the stats to this downstream issuer's recorded consent provenance.
+-- the stats to this inbound issuer's recorded consent provenance.
 SELECT
     remote_session_client_id,
     count(DISTINCT subject_urn) FILTER (WHERE deleted IS FALSE)::bigint AS linked_subjects,
@@ -1184,7 +1184,7 @@ WHERE id = @id RETURNING *;
 
 -- name: AdminListUpstreamOAuthMigrationOrganizations :many
 -- The organizations the upstream OAuth migration writes for: those with a
--- live MCP server on a live user session issuer of its own tenant, or a live
+-- live MCP server on a live inbound session issuer of its own tenant, or a live
 -- proxied server fronted by a gateway issuer. servers counts those servers.
 WITH reached AS (
     SELECT p.organization_id, s.id AS server_id

@@ -14,13 +14,13 @@ import {
 
 export type AttachServerClientAssociationResult = {
   /**
-   * One upstream OAuth client an MCP server is associated with. Client secrets are never returned.
+   * One Client an MCP server is associated with. Client secrets are never returned.
    */
   association: ServerClientAssociation;
   /**
-   * Deprecated: always empty. This field is retained for compatibility; attach no longer binds the client to user session issuers.
+   * Deprecated: always empty. This field is retained for compatibility; attach no longer binds the client to MCP sign-ins.
    *
-   * @deprecated field: Always empty; attach does not bind the client to user session issuers.
+   * @deprecated field: Always empty; attach does not bind the client to MCP sign-ins.
    */
   boundUserSessionIssuerIds: Array<string>;
 };

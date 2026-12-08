@@ -1,5 +1,5 @@
 // Package oauthwire provides shared OAuth wire identifiers, errors, and
-// redirect-URI validation for issuer and downstream client flows. It is a
+// redirect-URI validation for issuer and inbound client flows. It is a
 // standard-library-only leaf so consumers can share protocol primitives
 // without importing each other.
 package oauthwire

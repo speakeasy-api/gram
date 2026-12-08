@@ -103,6 +103,6 @@ func TestRemoteSessionShutdownClosesBothAdmissionGatesBeforeDraining(t *testing.
 	cancel()
 	err := <-done
 	require.ErrorIs(t, err, context.Canceled)
-	require.ErrorContains(t, err, "drain remote session re-checks")
+	require.ErrorContains(t, err, "drain outbound session re-checks")
 	require.ErrorContains(t, err, "drain automatic verifications")
 }

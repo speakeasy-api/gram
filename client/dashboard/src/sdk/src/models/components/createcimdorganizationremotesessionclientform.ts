@@ -10,7 +10,7 @@ import { remap as remap$ } from "../../lib/primitives.js";
  */
 export type CreateCimdOrganizationRemoteSessionClientForm = {
   /**
-   * Optional upstream OAuth audience to send on the authorize redirect and token exchange.
+   * Optional OAuth audience to send on the authorize redirect and token exchange.
    */
   audience?: string | undefined;
   /**
@@ -22,7 +22,7 @@ export type CreateCimdOrganizationRemoteSessionClientForm = {
    */
   remoteSessionIssuerId: string;
   /**
-   * Explicit upstream OAuth scopes the dance should request for this client. Omit to fall back to the issuer's scopes_supported.
+   * Explicit OAuth scopes the dance should request for this client. Omit to fall back to the issuer's scopes_supported.
    */
   scope?: Array<string> | undefined;
 };

@@ -86,7 +86,7 @@ func sameConsentAuthClient(a, b *uuid.UUID) bool {
 }
 
 // validateDirectConsentInventory leaves hosted and builtin inventories alone;
-// only proxied direct servers capture a typed upstream credential.
+// only proxied direct servers capture a typed outbound credential.
 func (s *Service) validateDirectConsentInventory(ctx context.Context, endpoint *ResolvedMcpEndpoint, inventory *consentToolInventory, picks map[uuid.UUID]uuid.UUID) error {
 	if inventory == nil || !endpoint.McpServerID.Valid || endpoint.ToolsetID.Valid || endpoint.MetaMcpServerID.Valid {
 		return nil

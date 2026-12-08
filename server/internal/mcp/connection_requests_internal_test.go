@@ -228,7 +228,7 @@ func TestMemberClientFailure_SDKRejection(t *testing.T) {
 	}
 
 	httpErr := memberClientFailure(t.Context(), testenv.NewLogger(t), stubMemberOutcome{code: http.StatusBadRequest}, memberDial{}, metaMember{slug: "fixture"}, errors.New("upstream HTTP failure"))
-	require.EqualError(t, httpErr, `server "fixture" upstream call failed with status 400`)
+	require.EqualError(t, httpErr, `server "fixture" call failed with status 400`)
 
 	err := memberClientFailure(t.Context(), testenv.NewLogger(t), stubMemberOutcome{code: http.StatusOK}, memberDial{}, metaMember{slug: "fixture"}, member)
 	require.EqualError(t, err, `server "fixture" rejected the call: database is down`)
@@ -386,7 +386,7 @@ func TestMemberClientFailure_NamesOnlyAReachedUpstream(t *testing.T) {
 	gate := &metaGateContext{organizationID: "org", projectID: uuid.New(), metaServerID: uuid.New()}
 	member := metaMember{serverID: uuid.New(), slug: "fixture"}
 	dial := memberDial{provider: "https://mcp.example.com/mcp"}
-	const noAnswer = `server "fixture" did not answer: upstream unreachable or timed out`
+	const noAnswer = `server "fixture" did not answer: it is unreachable or timed out`
 
 	for _, tc := range []struct {
 		name     string
@@ -606,7 +606,7 @@ func TestMemberFailureUsesSetupCause(t *testing.T) {
 			failure, ok := errors.AsType[memberConnectionError](err)
 			require.True(t, ok)
 			require.Equal(t, tc.want, failure.code)
-			require.EqualError(t, err, `server "fixture" did not answer: upstream unreachable or timed out`)
+			require.EqualError(t, err, `server "fixture" did not answer: it is unreachable or timed out`)
 		})
 	}
 }
@@ -641,7 +641,7 @@ func TestMemberFailureExhaustedTunnelCause(t *testing.T) {
 			failure, ok := errors.AsType[memberConnectionError](err)
 			require.True(t, ok)
 			require.Equal(t, tc.want, failure.code)
-			require.EqualError(t, err, `server "fixture" did not answer: upstream unreachable or timed out`)
+			require.EqualError(t, err, `server "fixture" did not answer: it is unreachable or timed out`)
 		})
 	}
 }

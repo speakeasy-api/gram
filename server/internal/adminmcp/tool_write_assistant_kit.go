@@ -15,7 +15,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/audit"
 )
 
-const assistantKitMigrationSideEffects = "Each switched assistant runs its next turns on the Kit runtime, and its previous runtimes are retired and stopped by the runtime janitor within the hour. Only an assistant with a usable dedicated agent, a shared user-session issuer in its project, no work in flight, and no runtime inside its warm window is switched; the others are left unchanged and reported as needs_identity, ineligible, or busy. The customer's audit log shows each switch as made by the Speakeasy team. Safe to run again."
+const assistantKitMigrationSideEffects = "Each switched assistant runs its next turns on the Kit runtime, and its previous runtimes are retired and stopped by the runtime janitor within the hour. Only an assistant with a usable dedicated agent, a shared MCP sign-in in its project, no work in flight, and no runtime inside its warm window is switched; the others are left unchanged and reported as needs_identity, ineligible, or busy. The customer's audit log shows each switch as made by the Speakeasy team. Safe to run again."
 
 // MigrateAssistantsToKitInput selects exact assistants of one exact
 // organization. The selection is explicit, so a write never reaches assistants

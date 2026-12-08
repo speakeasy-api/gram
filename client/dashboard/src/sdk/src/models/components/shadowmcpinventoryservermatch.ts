@@ -13,7 +13,7 @@ import {
 } from "./shadowmcpinventoryserver.js";
 
 /**
- * A Shadow MCP server in use whose upstream URL matches one of the URLs looked up.
+ * A Shadow MCP server in use whose remote URL matches one of the URLs looked up.
  */
 export type ShadowMCPInventoryServerMatch = {
   server: ShadowMCPInventoryServer;

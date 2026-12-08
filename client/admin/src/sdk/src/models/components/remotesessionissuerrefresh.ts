@@ -13,7 +13,7 @@ import {
 } from "./remotesessionissuer.js";
 
 /**
- * Result of refreshMetadata: the stored remote_session_issuer as it now stands, plus any warnings raised while re-reading the upstream RFC 8414 document. Distinct from RemoteSessionIssuerDraft, which describes an issuer that may not exist yet and is never persisted.
+ * Result of refreshMetadata: the stored remote_session_issuer as it now stands, plus any warnings raised while re-reading the Authorization Server's RFC 8414 document. Distinct from RemoteSessionIssuerDraft, which describes an issuer that may not exist yet and is never persisted.
  */
 export type RemoteSessionIssuerRefresh = {
   /**
@@ -21,7 +21,7 @@ export type RemoteSessionIssuerRefresh = {
    */
   discoveryWarnings: Array<string>;
   /**
-   * A remote_session_issuer record — upstream Authorization Server identity that Speakeasy speaks OAuth to.
+   * A remote_session_issuer record — an Authorization Server that Speakeasy speaks OAuth to.
    */
   issuer: RemoteSessionIssuer;
 };

@@ -9,20 +9,20 @@ import { Result as SafeParseResult } from "../../types/fp.js";
 import { SDKValidationError } from "../errors/sdkvalidationerror.js";
 
 /**
- * A remote_session record — Speakeasy's upstream OAuth session for a (principal, remote_session_client) pair. access_token_encrypted and refresh_token_encrypted are never returned.
+ * A remote_session record — Speakeasy's OAuth session at an Authorization Server for a (principal, remote_session_client) pair. access_token_encrypted and refresh_token_encrypted are never returned.
  */
 export type RemoteSession = {
   /**
-   * Upstream access-token expiry. Independent of refresh_expires_at. Omitted when the upstream reported no expiry, which readers treat as non-expiring.
+   * Access-token expiry. Independent of refresh_expires_at. Omitted when the Authorization Server reported no expiry, which readers treat as non-expiring.
    */
   accessExpiresAt?: Date | undefined;
   /**
-   * Upstream authorization deadline. When present, the connection cannot be used or refreshed after this time even if its tokens have later expiries.
+   * Authorization deadline at the Authorization Server. When present, the connection cannot be used or refreshed after this time even if its tokens have later expiries.
    */
   authorizationExpiresAt?: Date | undefined;
   createdAt: Date;
   /**
-   * Whether the session holds an upstream refresh token. Gates the 'Refresh now' action; refresh_expires_at is insufficient because an upstream may issue a non-expiring refresh token. The token itself is never returned.
+   * Whether the session holds a refresh token from the Authorization Server. Gates the 'Refresh now' action; refresh_expires_at is insufficient because an Authorization Server may issue a non-expiring refresh token. The token itself is never returned.
    */
   hasRefreshToken: boolean;
   /**
@@ -30,15 +30,15 @@ export type RemoteSession = {
    */
   id: string;
   /**
-   * The upstream identity interface that supplied the stored account identity, such as an ID token or userinfo response. Absent when upstream identity is unknown.
+   * The identity interface at the Authorization Server that supplied the stored account identity, such as an ID token or userinfo response. Absent when the account's identity is unknown.
    */
   identitySource?: string | undefined;
   /**
-   * Last recorded upstream request, accurate to within five minutes. Null means unknown.
+   * Last recorded use of this connection, accurate to within five minutes. Null means unknown.
    */
   lastUsedAt?: Date | undefined;
   /**
-   * Upstream refresh-token expiry. Null when the session has no refresh token.
+   * Refresh-token expiry. Null when the session has no refresh token.
    */
   refreshExpiresAt?: Date | undefined;
   /**
@@ -63,11 +63,11 @@ export type RemoteSession = {
   subjectUrn: string;
   updatedAt: Date;
   /**
-   * Stored display name of the account at the upstream provider. Absent when no upstream identity interface supplied it.
+   * Stored display name of the account at the Authorization Server. Absent when no identity interface at the Authorization Server supplied it.
    */
   upstreamDisplayName?: string | undefined;
   /**
-   * Stored email of the account at the upstream provider. Absent when no upstream identity interface supplied it; never inferred from the Speakeasy subject.
+   * Stored email of the account at the Authorization Server. Absent when no identity interface at the Authorization Server supplied it; never inferred from the Speakeasy subject.
    */
   upstreamEmail?: string | undefined;
   /**

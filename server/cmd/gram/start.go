@@ -2490,7 +2490,7 @@ func newStartCommand() *cli.Command {
 
 				// The callbacks that start automatic remote-session verifications are
 				// drained; the probes they detached still write verdicts and close
-				// upstream sessions, so drain them before runShutdown closes the pool.
+				// outbound sessions, so drain them before runShutdown closes the pool.
 				// Keep their separate budget after graceCtx users so probe waiting
 				// cannot consume time reserved for realtime recording flushes.
 				drainCtx, cancelDrain := context.WithTimeout(context.WithoutCancel(ctx), probeDrainTimeout)

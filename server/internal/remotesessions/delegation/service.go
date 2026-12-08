@@ -61,7 +61,7 @@ type Assertion struct {
 func (a Assertion) Value() string        { return a.value }
 func (a Assertion) ExpiresAt() time.Time { return a.expiresAt }
 
-// Subject is the verified upstream subject the retained assertion restates,
+// Subject is the verified identity provider subject the retained assertion restates,
 // distinct from the Speakeasy human it was retained for. Empty when unrecorded.
 func (a Assertion) Subject() string { return a.subject }
 
@@ -143,7 +143,7 @@ type secretKeys interface {
 	RequireUsable(ctx context.Context, db repo.DBTX, organizationID pgtype.Text) error
 }
 
-// Service lazily renews upstream credentials. A durable claim is never
+// Service lazily renews outbound credentials. A durable claim is never
 // stolen after a lease timeout: an ambiguous rotating POST cannot be replayed.
 // A new validated login is the recovery path for an abandoned claim.
 type Service struct {
@@ -327,7 +327,7 @@ func (s *Service) RetainVerifiedLogin(ctx context.Context, p Provider, humanID s
 			if !sameIdentity {
 				var empty delegationCredential
 				next = empty
-				// A reset must not reopen downstream tokens an earlier sign-in invalidated.
+				// A reset must not reopen outbound tokens an earlier sign-in invalidated.
 				if current.config != "" {
 					next.obtainedAt = now
 				}

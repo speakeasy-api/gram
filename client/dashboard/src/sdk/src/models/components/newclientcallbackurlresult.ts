@@ -13,7 +13,7 @@ import { SDKValidationError } from "../errors/sdkvalidationerror.js";
  */
 export type NewClientCallbackURLResult = {
   /**
-   * The redirect URI to register on the upstream provider's OAuth app.
+   * The redirect URI to register on the Authorization Server's OAuth app.
    */
   callbackUrl: string;
 };

@@ -131,7 +131,7 @@ messages are unavailable, then answers the current message.
 In the assistant's **Overview → MCP servers** section, check a server to grant
 its backing agent direct Connect access. Unchecking removes that direct grant;
 the access summary shows whether other rules still allow or block access.
-Upstream credentials are configured separately. Test with a private server so
+Outbound credentials are configured separately. Test with a private server so
 public access doesn't mask the grant change.
 
 Kit connects to the Project Gateway as its single MCP endpoint. The gateway

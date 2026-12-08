@@ -96,7 +96,7 @@ func TestApplyIssuerGate_AgentAPIKey(t *testing.T) {
 	assertAgentKeyUnauthorized(t, w, err)
 
 	// Requiring an upstream must fail closed without an attachment, even
-	// when an old direct-subject remote session exists for this agent.
+	// when an old direct-subject outbound session exists for this agent.
 	remoteRepo := remotesessionsrepo.New(ti.conn)
 	remoteIssuer, err := remoteRepo.CreateRemoteSessionIssuer(ctx, remotesessionsrepo.CreateRemoteSessionIssuerParams{
 		ProjectID: uuid.NullUUID{UUID: endpoint.ProjectID, Valid: true},

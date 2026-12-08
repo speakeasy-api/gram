@@ -636,7 +636,7 @@ type workloadGrantIssuance struct {
 	// session is the session issueSession mints.
 	session sessionIssuance
 
-	// choosesUpstream decides the session's upstream credential choices for
+	// choosesUpstream decides the session's outbound credential choices for
 	// endpoint before minting, from requestedAuthClients and the workload's
 	// issuance profile. Assistant workloads bind execution profiles instead.
 	choosesUpstream bool

@@ -43,9 +43,9 @@ func TestGatewayConnectFollowsTypedOffers(t *testing.T) {
 		{name: "typed offer alone", typed: true, resourceDisplay: true, wantTyped: true},
 		{name: "organization gateway typed offer", orgGateway: true, typed: true, resourceDisplay: true, wantTyped: true},
 		{name: "organization gateway organization client", orgGateway: true, orgClient: true, typed: true, wantTyped: true},
-		{name: "organization gateway older association only", orgGateway: true, associated: true, wantErr: "unknown remote session client"},
+		{name: "organization gateway older association only", orgGateway: true, associated: true, wantErr: "unknown Client"},
 		{name: "typed offer with an older association", typed: true, associated: true, wantTyped: true},
-		{name: "older association without a typed offer", associated: true, wantErr: "unknown remote session client"},
+		{name: "older association without a typed offer", associated: true, wantErr: "unknown Client"},
 		{name: "hosted member's placed registration", hosted: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

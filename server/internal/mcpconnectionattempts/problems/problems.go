@@ -11,7 +11,7 @@
 //     direct server or gateway member is its mcp_servers row, anything else its own kind
 //     and id (and member, when it has one);
 //     - a service, only for outbound failures the provider fixes: what the server connects
-//     out to (the remote session issuer for a service sign-in when the server has one,
+//     out to (the outbound session issuer for a service sign-in when the server has one,
 //     else the remote URL host), on minServersPerService or more servers;
 //     - an app version: a named client family and version, with its failures where
 //     another named family worked after the first failure there. For an app sign-in that
@@ -80,7 +80,7 @@ const (
 	// ScopeServer is one Speakeasy MCP server, gateway or toolset. Its key is the mcp_servers id, else kind:id.
 	ScopeServer ScopeKind = "server"
 
-	// ScopeService is what servers connect out to. Its key is the remote session issuer or the remote URL host.
+	// ScopeService is what servers connect out to. Its key is the outbound session issuer or the remote URL host.
 	ScopeService ScopeKind = "service"
 
 	// ScopeAppVersion is one client family and version. Its key is family@version.

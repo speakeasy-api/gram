@@ -1,5 +1,5 @@
 import { SETTINGS_GROUPS } from "@/components/detail/settings-groups";
-import { AUTHORIZATION_SERVERS_FIELD_ID } from "@/pages/mcp/x/tabs/settings/sections/authentication/RemoteIdentityProvidersField";
+import { AUTHORIZATION_SERVERS_FIELD_ID } from "@/pages/mcp/x/tabs/settings/sections/authentication/AuthorizationServersField";
 import { useHideInsightsDock } from "@/components/insights-context";
 import { InlineEmptyState } from "@/components/inline-empty-state";
 import { Button } from "@/components/ui/Button";

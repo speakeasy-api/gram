@@ -11,8 +11,8 @@ package types
 type EMAProvider struct {
 	// external or speakeasy.
 	Kind string
-	// The external provider's remote session issuer. Omitted for speakeasy, and in
-	// the organization-wide default order, where an external entry stands for each
+	// The external identity provider. Omitted for speakeasy, and in the
+	// organization-wide default order, where an external entry stands for each
 	// endpoint's own trusted issuer.
 	RemoteSessionIssuerID *string
 	// The organization's internal session issuer, for speakeasy.

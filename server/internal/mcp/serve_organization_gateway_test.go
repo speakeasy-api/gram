@@ -282,7 +282,7 @@ func TestServeOrganizationGateway_DirectConnectionListsMemberTools(t *testing.T)
 	require.NotContains(t, w.Body.String(), "unknown tool")
 
 	// An explicit no-upstream hosted server remains callable, while a hosted
-	// server that requires upstream auth without a placement is withheld from
+	// server that requires outbound auth without a placement is withheld from
 	// gateway admission.
 	for _, required := range []bool{false, true} {
 		err = testrepo.New(ti.conn).SetMCPServerRequiresUpstreamAuthFixture(ctx, testrepo.SetMCPServerRequiresUpstreamAuthFixtureParams{
@@ -298,7 +298,7 @@ func TestServeOrganizationGateway_DirectConnectionListsMemberTools(t *testing.T)
 			require.Contains(t, w.Body.String(), "unknown server")
 		} else {
 			require.NotContains(t, w.Body.String(), "unknown server")
-			require.NotContains(t, w.Body.String(), "has no usable upstream configuration")
+			require.NotContains(t, w.Body.String(), "has no usable Authorization Server configuration")
 		}
 	}
 }

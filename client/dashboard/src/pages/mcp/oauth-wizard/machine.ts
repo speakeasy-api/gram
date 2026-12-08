@@ -411,7 +411,7 @@ export const oauthWizardMachine = setup({
                   result: () => ({
                     success: true,
                     message:
-                      "Your MCP server is now secured with user sessions backed by your upstream OAuth server.",
+                      "Your MCP server is now secured with MCP sessions backed by your OAuth server.",
                   }),
                 }),
                 "captureProxyCreateSuccess",
@@ -422,10 +422,7 @@ export const oauthWizardMachine = setup({
               target: "#oauthWizard.proxy.credentials",
               actions: assign({
                 error: ({ event }) =>
-                  errorMessage(
-                    event.error,
-                    "Failed to configure user sessions",
-                  ),
+                  errorMessage(event.error, "Failed to configure MCP sessions"),
               }),
             },
           },

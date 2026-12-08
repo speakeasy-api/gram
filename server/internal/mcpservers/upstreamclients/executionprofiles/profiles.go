@@ -10,9 +10,9 @@
 // choice and only adds choices for servers that had none. A server whose
 // configuration offers exactly one client the context can use gets it,
 // including EMA for user-backed turns. This selects a client, not a user
-// connection or a grant. A server offering no enabled auth client needs no upstream authentication and
+// connection or a grant. A server offering no enabled auth client needs no outbound authentication and
 // gets an explicit no-auth choice; anything else, including a server with
-// upstream credentials no auth client records yet, is left without a choice,
+// outbound credentials no auth client records yet, is left without a choice,
 // reported as a gap, and never guessed. A turn with no user (userless) never chooses a
 // personal remote_session client or EMA, which act as a user.
 //
@@ -21,7 +21,7 @@
 // auth client backfill reports their coverage with every other credential's.
 //
 // The profile grants nothing. Permission to use the chosen client is checked
-// live on every request. Serving honors pinned choices under upstream auth
+// live on every request. Serving honors pinned choices under outbound auth
 // enforcement.
 package executionprofiles
 
@@ -89,7 +89,7 @@ const (
 	// typed client is no longer offered.
 	GapNoClient GapReason = "no_client"
 
-	// GapSetupIncomplete is a server with upstream credentials no auth client
+	// GapSetupIncomplete is a server with outbound credentials no auth client
 	// records yet.
 	GapSetupIncomplete GapReason = "setup_incomplete"
 )
@@ -153,9 +153,9 @@ func decide(row profileServer, execCtx Context) (decision, *Gap) {
 	choose := func(id uuid.UUID) (decision, *Gap) {
 		return decision{serverID: row.McpServerID, authClientID: id}, nil
 	}
-	// A server offering no enabled auth client needs no upstream sign-in and
+	// A server offering no enabled auth client needs no outbound sign-in and
 	// takes no credential, matching the choices an administrator may record
-	// for it, unless it has upstream credentials no auth client records yet.
+	// for it, unless it has outbound credentials no auth client records yet.
 	if len(row.offers) == 0 {
 		return gap(GapNoClient)
 	}

@@ -15,7 +15,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/remotesessionmetrics"
 )
 
-// connectedPreparation links the fixture's client to its user session issuer
+// connectedPreparation links the fixture's client to its inbound session issuer
 // and seeds a remote-backed MCP server at serverURL whose resource row pins
 // pin, so Turn on has a server connection to follow.
 func connectedPreparation(t *testing.T, ti *testInstance, ctx context.Context, in remotesessions.PreparationInput, serverURL string, pin []string) {

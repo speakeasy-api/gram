@@ -190,7 +190,7 @@ func TestRemoteSessionRecheck_RevokedNoExpiryGrantReadsRejected(t *testing.T) {
 
 // A registration the server offers through a typed auth client is re-checked in
 // the background like a linked one: its own token is presented and the verdict
-// is recorded, with no user session issuer link.
+// is recorded, with no inbound session issuer link.
 func TestRemoteSessionRecheck_ProbesAnOfferedRegistrationWithoutASignInLink(t *testing.T) {
 	t.Parallel()
 

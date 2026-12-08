@@ -2715,9 +2715,9 @@ type WorkloadFormBlockResponseBody struct {
 // WorkloadTokenEndpointResponseBody is used to define fields on response body
 // types.
 type WorkloadTokenEndpointResponseBody struct {
-	// The user session issuer id.
+	// The MCP sign-in id.
 	UserSessionIssuerID *string `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
-	// The user session issuer slug.
+	// The MCP sign-in slug.
 	UserSessionIssuerSlug *string `form:"user_session_issuer_slug,omitempty" json:"user_session_issuer_slug,omitempty" xml:"user_session_issuer_slug,omitempty"`
 	// The owning project id; empty for an organization-level issuer.
 	ProjectID *string `form:"project_id,omitempty" json:"project_id,omitempty" xml:"project_id,omitempty"`

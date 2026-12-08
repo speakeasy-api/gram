@@ -59,7 +59,7 @@ export type WorkloadTokenEndpointsQueryError =
  * listTokenEndpoints workloadIdentities
  *
  * @remarks
- * List the token endpoints an external platform can be pointed at: one per user session issuer in shared mode, at the organization level and in each project, with the issuer it serves. Issuers this deployment does not serve a shared authorization server for are left out. Requires workload:read.
+ * List the token endpoints an external platform can be pointed at: one per MCP sign-in in shared mode, at the organization level and in each project, with the issuer it serves. Issuers this deployment does not serve a shared authorization server for are left out. Requires workload:read.
  */
 export function useWorkloadTokenEndpoints(
   request?: ListWorkloadTokenEndpointsRequest | undefined,
@@ -88,7 +88,7 @@ export function useWorkloadTokenEndpoints(
  * listTokenEndpoints workloadIdentities
  *
  * @remarks
- * List the token endpoints an external platform can be pointed at: one per user session issuer in shared mode, at the organization level and in each project, with the issuer it serves. Issuers this deployment does not serve a shared authorization server for are left out. Requires workload:read.
+ * List the token endpoints an external platform can be pointed at: one per MCP sign-in in shared mode, at the organization level and in each project, with the issuer it serves. Issuers this deployment does not serve a shared authorization server for are left out. Requires workload:read.
  */
 export function useWorkloadTokenEndpointsSuspense(
   request?: ListWorkloadTokenEndpointsRequest | undefined,

@@ -101,7 +101,7 @@ type DeletePolicyGrantRequestBody struct {
 type BlockAgentOnConnectionRequestBody struct {
 	// The agent to block; any agent in the caller's organization
 	AgentID string `form:"agent_id" json:"agent_id" xml:"agent_id"`
-	// The upstream OAuth client of the caller's own connection
+	// The Client of the caller's own connection
 	RemoteSessionClientID string `form:"remote_session_client_id" json:"remote_session_client_id" xml:"remote_session_client_id"`
 }
 
@@ -304,8 +304,7 @@ type BlockAgentOnConnectionResponseBody struct {
 	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
 	// The blocked agent
 	AgentID *string `form:"agent_id,omitempty" json:"agent_id,omitempty" xml:"agent_id,omitempty"`
-	// The upstream OAuth client the connection uses; the block covers every auth
-	// client sharing it
+	// The Client the connection uses; the block covers every auth client sharing it
 	RemoteSessionClientID *string `form:"remote_session_client_id,omitempty" json:"remote_session_client_id,omitempty" xml:"remote_session_client_id,omitempty"`
 	CreatedAt             *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 }
@@ -4537,9 +4536,9 @@ type AgentPolicySelectorRequestBodyRequestBody struct {
 	// Personal connection owner filter (mcp:auth and mcp:blocked_auth scopes on
 	// remote_session clients only): a user ID, '*', or '$represented_user'.
 	ConnectionOwner *string `form:"connection_owner,omitempty" json:"connection_owner,omitempty" xml:"connection_owner,omitempty"`
-	// Upstream OAuth client filter (mcp:auth and mcp:blocked_auth scopes on
-	// remote_session clients only). Together with connection_owner it names one
-	// person's connection across every auth client sharing that upstream client.
+	// Client filter (mcp:auth and mcp:blocked_auth scopes on remote_session
+	// clients only). Together with connection_owner it names one person's
+	// connection across every auth client sharing that Client.
 	UpstreamClient *string `form:"upstream_client,omitempty" json:"upstream_client,omitempty" xml:"upstream_client,omitempty"`
 	// Tool disposition filter (MCP scopes only).
 	Disposition *string `form:"disposition,omitempty" json:"disposition,omitempty" xml:"disposition,omitempty"`
@@ -4574,9 +4573,9 @@ type AgentPolicySelectorResponse struct {
 	// Personal connection owner filter (mcp:auth and mcp:blocked_auth scopes on
 	// remote_session clients only): a user ID, '*', or '$represented_user'.
 	ConnectionOwner *string `form:"connection_owner,omitempty" json:"connection_owner,omitempty" xml:"connection_owner,omitempty"`
-	// Upstream OAuth client filter (mcp:auth and mcp:blocked_auth scopes on
-	// remote_session clients only). Together with connection_owner it names one
-	// person's connection across every auth client sharing that upstream client.
+	// Client filter (mcp:auth and mcp:blocked_auth scopes on remote_session
+	// clients only). Together with connection_owner it names one person's
+	// connection across every auth client sharing that Client.
 	UpstreamClient *string `form:"upstream_client,omitempty" json:"upstream_client,omitempty" xml:"upstream_client,omitempty"`
 	// Tool disposition filter (MCP scopes only).
 	Disposition *string `form:"disposition,omitempty" json:"disposition,omitempty" xml:"disposition,omitempty"`
@@ -4621,9 +4620,9 @@ type AgentPolicySelector struct {
 	// Personal connection owner filter (mcp:auth and mcp:blocked_auth scopes on
 	// remote_session clients only): a user ID, '*', or '$represented_user'.
 	ConnectionOwner *string `form:"connection_owner,omitempty" json:"connection_owner,omitempty" xml:"connection_owner,omitempty"`
-	// Upstream OAuth client filter (mcp:auth and mcp:blocked_auth scopes on
-	// remote_session clients only). Together with connection_owner it names one
-	// person's connection across every auth client sharing that upstream client.
+	// Client filter (mcp:auth and mcp:blocked_auth scopes on remote_session
+	// clients only). Together with connection_owner it names one person's
+	// connection across every auth client sharing that Client.
 	UpstreamClient *string `form:"upstream_client,omitempty" json:"upstream_client,omitempty" xml:"upstream_client,omitempty"`
 	// Tool disposition filter (MCP scopes only).
 	Disposition *string `form:"disposition,omitempty" json:"disposition,omitempty" xml:"disposition,omitempty"`
@@ -4650,9 +4649,9 @@ type AgentPolicySelectorResponseBody struct {
 	// Personal connection owner filter (mcp:auth and mcp:blocked_auth scopes on
 	// remote_session clients only): a user ID, '*', or '$represented_user'.
 	ConnectionOwner *string `form:"connection_owner,omitempty" json:"connection_owner,omitempty" xml:"connection_owner,omitempty"`
-	// Upstream OAuth client filter (mcp:auth and mcp:blocked_auth scopes on
-	// remote_session clients only). Together with connection_owner it names one
-	// person's connection across every auth client sharing that upstream client.
+	// Client filter (mcp:auth and mcp:blocked_auth scopes on remote_session
+	// clients only). Together with connection_owner it names one person's
+	// connection across every auth client sharing that Client.
 	UpstreamClient *string `form:"upstream_client,omitempty" json:"upstream_client,omitempty" xml:"upstream_client,omitempty"`
 	// Tool disposition filter (MCP scopes only).
 	Disposition *string `form:"disposition,omitempty" json:"disposition,omitempty" xml:"disposition,omitempty"`
@@ -4682,8 +4681,7 @@ type AgentConnectionBlockResponseBody struct {
 	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
 	// The blocked agent
 	AgentID *string `form:"agent_id,omitempty" json:"agent_id,omitempty" xml:"agent_id,omitempty"`
-	// The upstream OAuth client the connection uses; the block covers every auth
-	// client sharing it
+	// The Client the connection uses; the block covers every auth client sharing it
 	RemoteSessionClientID *string `form:"remote_session_client_id,omitempty" json:"remote_session_client_id,omitempty" xml:"remote_session_client_id,omitempty"`
 	CreatedAt             *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 }

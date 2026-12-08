@@ -9,15 +9,15 @@ import { Result as SafeParseResult } from "../../types/fp.js";
 import { SDKValidationError } from "../errors/sdkvalidationerror.js";
 
 /**
- * An upstream remote_session held for the same subject and issuer as the user_session that carries it. Token material is never returned.
+ * A remote_session held for the same subject and issuer as the user_session that carries it. Token material is never returned.
  */
 export type UserSessionUpstream = {
   /**
-   * Upstream access-token expiry. Null when the upstream issued a non-expiring token.
+   * Access-token expiry. Null when the Authorization Server issued a non-expiring token.
    */
   accessExpiresAt?: Date | undefined;
   /**
-   * Absolute upstream authorization deadline. Unlike refresh_expires_at, exchanging a token does not extend this.
+   * Absolute authorization deadline at the Authorization Server. Unlike refresh_expires_at, exchanging a token does not extend this.
    */
   authorizationExpiresAt?: Date | undefined;
   /**
@@ -25,19 +25,19 @@ export type UserSessionUpstream = {
    */
   autoRefresh: boolean;
   /**
-   * Whether a refresh grant is held. Gates 'refresh now'; refresh_expires_at is insufficient because an upstream may issue a non-expiring refresh token.
+   * Whether a refresh grant is held. Gates 'refresh now'; refresh_expires_at is insufficient because an Authorization Server may issue a non-expiring refresh token.
    */
   hasRefreshToken: boolean;
   /**
-   * Display slug of the upstream provider, e.g. 'mcp.linear.app'.
+   * Display slug of the Authorization Server, e.g. 'mcp.linear.app'.
    */
   issuerSlug: string;
   /**
-   * When this upstream token was last spent on a proxied call. Same five-minute resolution as the inbound leg, so the two are directly comparable.
+   * When this connection's token was last spent on a proxied call. Same five-minute resolution as the inbound leg, so the two are directly comparable.
    */
   lastUsedAt?: Date | undefined;
   /**
-   * Upstream refresh-token expiry. Null when the session holds no refresh token or the upstream issued a non-expiring one.
+   * Refresh-token expiry. Null when the session holds no refresh token or the Authorization Server issued a non-expiring one.
    */
   refreshExpiresAt?: Date | undefined;
   /**
@@ -53,7 +53,7 @@ export type UserSessionUpstream = {
    */
   remoteSessionIssuerId: string;
   /**
-   * Scopes held by this upstream session.
+   * Scopes held by this connection.
    */
   scopes: Array<string>;
 };

@@ -21,7 +21,7 @@ export type GetKeyUsageResponseBody = {
    */
   monthlyCredits: number;
   /**
-   * Monthly limit as configured upstream; absent when OpenRouter reports an unlimited key.
+   * Monthly limit as configured at OpenRouter; absent when OpenRouter reports an unlimited key.
    */
   upstreamLimit?: number | undefined;
 };

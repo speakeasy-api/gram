@@ -51,7 +51,7 @@ export const Pkce = {
 export type Pkce = ClosedEnum<typeof Pkce>;
 
 /**
- * The upstream authorization server a remote session client is registered with. Error columns are exposed as timestamps only.
+ * The Authorization Server a client is registered with. Error columns are exposed as timestamps only.
  */
 export type AdminMcpServerHealthRemoteSessionIssuer = {
   /**
@@ -63,11 +63,11 @@ export type AdminMcpServerHealthRemoteSessionIssuer = {
    */
   cimdSupported: boolean;
   /**
-   * The remote session issuer ID.
+   * The Authorization Server ID.
    */
   id: string;
   /**
-   * The upstream issuer URL.
+   * The Authorization Server's issuer URL.
    */
   issuer: string;
   /**
@@ -99,7 +99,7 @@ export type AdminMcpServerHealthRemoteSessionIssuer = {
    */
   omitScopeFallback?: boolean | undefined;
   /**
-   * Whether upstream tokens are passed through to the server.
+   * Whether tokens from the Authorization Server are passed through to the server.
    */
   passthrough: boolean;
   /**

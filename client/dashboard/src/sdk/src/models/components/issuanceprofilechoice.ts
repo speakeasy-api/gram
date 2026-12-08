@@ -9,11 +9,11 @@ import { Result as SafeParseResult } from "../../types/fp.js";
 import { SDKValidationError } from "../errors/sdkvalidationerror.js";
 
 /**
- * The upstream credential a headless caller's sessions use on one MCP server.
+ * The credential a headless caller's sessions use on one MCP server.
  */
 export type IssuanceProfileChoice = {
   /**
-   * The auth client. Omit for a server whose upstream needs no authentication.
+   * The auth client. Omit for a server whose service needs no authentication.
    */
   authClientId?: string | undefined;
   /**

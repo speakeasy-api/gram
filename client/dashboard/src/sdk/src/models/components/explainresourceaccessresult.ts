@@ -32,7 +32,7 @@ export type Visibility = OpenEnum<typeof Visibility>;
 
 export type ExplainResourceAccessResult = {
   /**
-   * For each upstream credential the server offers, whether the member may use it. A caller needs both use access to the server and one usable credential to reach an upstream that requires sign-in.
+   * For each credential the server offers, whether the member may use it. A caller needs both use access to the server and one usable credential to reach a service that requires sign-in.
    */
   credentials: Array<ExplainedCredentialAccess>;
   /**

@@ -81,7 +81,7 @@ export function CredentialHeadersEditor({
             {draft.source === "forwarded" ? (
               <Input
                 aria-label={`Caller header for ${draft.name || "this header"}`}
-                placeholder="Copied from the caller's header, e.g. X-Upstream-Token"
+                placeholder="Copied from the caller's header, e.g. X-Service-Token"
                 value={draft.fromHeader}
                 disabled={readOnly}
                 onChange={(fromHeader) => update(draft.key, { fromHeader })}

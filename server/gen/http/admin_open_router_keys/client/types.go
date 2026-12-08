@@ -45,7 +45,7 @@ type GetKeyUsageResponseBody struct {
 	CreditsUsed *float64 `form:"credits_used,omitempty" json:"credits_used,omitempty" xml:"credits_used,omitempty"`
 	// Monthly credit ceiling recorded locally.
 	MonthlyCredits *int64 `form:"monthly_credits,omitempty" json:"monthly_credits,omitempty" xml:"monthly_credits,omitempty"`
-	// Monthly limit as configured upstream; absent when OpenRouter reports an
+	// Monthly limit as configured at OpenRouter; absent when OpenRouter reports an
 	// unlimited key.
 	UpstreamLimit *int64 `form:"upstream_limit,omitempty" json:"upstream_limit,omitempty" xml:"upstream_limit,omitempty"`
 }
@@ -61,12 +61,12 @@ type DisableKeyResponseBody struct {
 	OrganizationSlug *string `form:"organization_slug,omitempty" json:"organization_slug,omitempty" xml:"organization_slug,omitempty"`
 	// The organization's Speakeasy account type (e.g. free, pro, enterprise).
 	GramAccountType *string `form:"gram_account_type,omitempty" json:"gram_account_type,omitempty" xml:"gram_account_type,omitempty"`
-	// Which upstream key this row provisions: 'chat' pays for customer-facing
+	// Which OpenRouter key this row provisions: 'chat' pays for customer-facing
 	// completions, 'internal' pays for platform-initiated LLM usage.
 	KeyType *string `form:"key_type,omitempty" json:"key_type,omitempty" xml:"key_type,omitempty"`
 	// Monthly credit ceiling last mirrored from OpenRouter.
 	MonthlyCredits *int64 `form:"monthly_credits,omitempty" json:"monthly_credits,omitempty" xml:"monthly_credits,omitempty"`
-	// Whether the key is locked down (refused locally and disabled upstream).
+	// Whether the key is locked down (refused locally and disabled at OpenRouter).
 	Disabled *bool `form:"disabled,omitempty" json:"disabled,omitempty" xml:"disabled,omitempty"`
 	// Administrative view of every reason currently disabling the key. Values are
 	// open-ended for forward compatibility.
@@ -88,12 +88,12 @@ type EnableKeyResponseBody struct {
 	OrganizationSlug *string `form:"organization_slug,omitempty" json:"organization_slug,omitempty" xml:"organization_slug,omitempty"`
 	// The organization's Speakeasy account type (e.g. free, pro, enterprise).
 	GramAccountType *string `form:"gram_account_type,omitempty" json:"gram_account_type,omitempty" xml:"gram_account_type,omitempty"`
-	// Which upstream key this row provisions: 'chat' pays for customer-facing
+	// Which OpenRouter key this row provisions: 'chat' pays for customer-facing
 	// completions, 'internal' pays for platform-initiated LLM usage.
 	KeyType *string `form:"key_type,omitempty" json:"key_type,omitempty" xml:"key_type,omitempty"`
 	// Monthly credit ceiling last mirrored from OpenRouter.
 	MonthlyCredits *int64 `form:"monthly_credits,omitempty" json:"monthly_credits,omitempty" xml:"monthly_credits,omitempty"`
-	// Whether the key is locked down (refused locally and disabled upstream).
+	// Whether the key is locked down (refused locally and disabled at OpenRouter).
 	Disabled *bool `form:"disabled,omitempty" json:"disabled,omitempty" xml:"disabled,omitempty"`
 	// Administrative view of every reason currently disabling the key. Values are
 	// open-ended for forward compatibility.
@@ -849,12 +849,12 @@ type AdminOpenRouterKeyResponseBody struct {
 	OrganizationSlug *string `form:"organization_slug,omitempty" json:"organization_slug,omitempty" xml:"organization_slug,omitempty"`
 	// The organization's Speakeasy account type (e.g. free, pro, enterprise).
 	GramAccountType *string `form:"gram_account_type,omitempty" json:"gram_account_type,omitempty" xml:"gram_account_type,omitempty"`
-	// Which upstream key this row provisions: 'chat' pays for customer-facing
+	// Which OpenRouter key this row provisions: 'chat' pays for customer-facing
 	// completions, 'internal' pays for platform-initiated LLM usage.
 	KeyType *string `form:"key_type,omitempty" json:"key_type,omitempty" xml:"key_type,omitempty"`
 	// Monthly credit ceiling last mirrored from OpenRouter.
 	MonthlyCredits *int64 `form:"monthly_credits,omitempty" json:"monthly_credits,omitempty" xml:"monthly_credits,omitempty"`
-	// Whether the key is locked down (refused locally and disabled upstream).
+	// Whether the key is locked down (refused locally and disabled at OpenRouter).
 	Disabled *bool `form:"disabled,omitempty" json:"disabled,omitempty" xml:"disabled,omitempty"`
 	// Administrative view of every reason currently disabling the key. Values are
 	// open-ended for forward compatibility.

@@ -197,7 +197,7 @@ func TestRefreshIsUndecidedBeforeEnforcement(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, reconnect)
 	require.False(t, chain.clientID.Valid)
-	require.False(t, decided, "without the flag the upstream client choice decides")
+	require.False(t, decided, "without the flag the outbound client choice decides")
 }
 
 // authClientFixture is one organization with a project, an OAuth registration
@@ -417,7 +417,7 @@ func TestResolveAuthClientReadsTheRecordedChoice(t *testing.T) {
 	t.Run("no-auth follows the server's enabled auth clients, never the stored requirement", func(t *testing.T) {
 		t.Parallel()
 		f := newAuthClientFixture(t, pool)
-		require.Equal(t, authClientNoAuth, f.resolve(f.choose(uuid.NullUUID{})).outcome, "no clients and no upstream credentials")
+		require.Equal(t, authClientNoAuth, f.resolve(f.choose(uuid.NullUUID{})).outcome, "no clients and no outbound credentials")
 		require.NoError(t, f.q.SetRequiresUpstreamAuthFixture(ctx, authclientbackfill.SetRequiresUpstreamAuthFixtureParams{RequiresUpstreamAuth: pgtype.Bool{Bool: true, Valid: true}, ID: f.serverID}))
 		require.Equal(t, authClientNoAuth, f.resolve(f.choose(uuid.NullUUID{})).outcome, "a stored requirement is ignored")
 		id := f.oauthClient(authClientTypeRemoteSession)
@@ -461,7 +461,7 @@ func TestResolveAuthClientReadsTheRecordedChoice(t *testing.T) {
 		selector := f.choose(uuid.NullUUID{})
 
 		res := f.serve(selector)
-		require.Equal(t, authClientLegacy, res.outcome, "enforced hands it to the upstream client choice")
+		require.Equal(t, authClientLegacy, res.outcome, "enforced hands it to the outbound client choice")
 		require.Equal(t, authClientReasonUnmapped, res.reason)
 		choice, choiceErr := selector.forServer(ctx, f.serverID)
 		require.NoError(t, choiceErr)
@@ -896,7 +896,7 @@ func TestAnnotateAuthClientLogsAtDebug(t *testing.T) {
 }
 
 // Under enforcement the resolver's registration serves the caller's own
-// session whichever sign-in it was consented through; the upstream client
+// session whichever sign-in it was consented through; the outbound client
 // choice still needs the sign-in link.
 func TestResolveAccessTokensServesAnAuthClientWithoutTheSignInLink(t *testing.T) {
 	t.Parallel()
@@ -995,7 +995,7 @@ func TestRefreshNeedsAuthClientReconnectUnderEnforcement(t *testing.T) {
 	workload := urn.NewWorkloadSubject(uuid.New(), "run")
 	reconnect, _, decided, err = f.service.refreshNeedsAuthClientReconnect(ctx, endpoint, workload, "jti")
 	require.ErrorIs(t, err, remotesessions.ErrInvalidAuthorizationRequest)
-	require.True(t, decided, "the upstream client choice never decides for an enforcing organization")
+	require.True(t, decided, "the outbound client choice never decides for an enforcing organization")
 	require.False(t, reconnect)
 	require.False(t, f.service.refreshNeedsUpstreamReconnect(ctx, testenv.NewLogger(t), endpoint, workload, "jti").reconnect(), "a failed check fails open")
 }
@@ -1155,7 +1155,7 @@ func TestAuthClientConsentUsesSharedResolver(t *testing.T) {
 	})
 }
 
-// enforce enables upstream auth enforcement for the fixture's organization.
+// enforce enables outbound auth enforcement for the fixture's organization.
 func (f *authClientFixture) enforce() {
 	f.t.Helper()
 	_, err := productfeaturesrepo.New(f.service.db).EnableFeature(f.t.Context(), productfeaturesrepo.EnableFeatureParams{OrganizationID: f.orgID, FeatureName: string(productfeatures.FeatureUpstreamAuthEnforced)})

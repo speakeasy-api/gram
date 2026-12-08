@@ -1457,7 +1457,7 @@ func TestRun_EMABindingWithADeletedRegistrationOrIssuerIsOutOfReach(t *testing.T
 			ambiguous := results(report, KindEMA, OutcomeAmbiguous)
 			require.Len(t, ambiguous, 1)
 			require.Equal(t, ReasonRegistrationOutOfReach, ambiguous[0].Reason)
-			require.Empty(t, f.live(TypeEMA), "a client backed by a deleted upstream identity is retired")
+			require.Empty(t, f.live(TypeEMA), "a client backed by a deleted outbound identity is retired")
 			require.Empty(t, f.links(server))
 		})
 	}

@@ -61,7 +61,7 @@ coordinate that change with your verifier. Older saved identifiers may have had
 trailing slashes removed. Save the exact identifier again if your verifier needs
 a trailing slash. Restoring a path slash before a query also changes credential
 routing, for example `/mcp?tenant=example` to `/mcp/?tenant=example`. Reconnect
-upstream OAuth credentials for the new resource; credentials qualified to the
+outbound OAuth credentials for the new resource; credentials qualified to the
 old resource are not forwarded. Existing saved settings are unchanged by deployment.
 
 Supported subjects are `user:<USER_ID>`, `api_key:<API_KEY_ID>` and

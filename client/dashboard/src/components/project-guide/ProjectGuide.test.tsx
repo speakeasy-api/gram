@@ -300,7 +300,7 @@ describe("ProjectGuide", () => {
       "Secrets policy",
       "Your endpoint",
       "Model provider",
-      "Upstream",
+      "Service",
     ]) {
       const eyebrow = screen.getByText(label);
       expect(eyebrow.classList.contains("text-eyebrow")).toBe(true);
@@ -383,7 +383,7 @@ describe("ProjectGuide", () => {
     ).toBeTruthy();
     expect(
       screen.getByText(
-        "The catalog lists curated MCP servers. Installing one creates a governed endpoint in front of the vendor's server — the vendor's URL is already known, and nothing upstream changes.",
+        "The catalog lists curated MCP servers. Installing one creates a governed endpoint in front of the vendor's server — the vendor's URL is already known, and nothing changes on the vendor's side.",
       ),
     ).toBeTruthy();
     expect(

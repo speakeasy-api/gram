@@ -80,7 +80,7 @@ func (s ClientBindingServers) Projects(organizationID string) []uuid.UUID {
 	return projects
 }
 
-// Derive recomputes the upstream issuer of the servers the deleted registration
+// Derive recomputes the outbound issuer of the servers the deleted registration
 // reached. It rewrites only that derived column: the writer has already
 // pruned the client's associations and synchronized their typed records, and
 // holds the writer scope of every project in Projects.
@@ -92,7 +92,7 @@ func (s ClientBindingServers) Derive(ctx context.Context, db mcpserversrepo.DBTX
 			OrganizationID:       project.organizationID,
 			ProjectID:            project.projectID,
 		}); err != nil {
-			return fmt.Errorf("derive upstream issuer of servers on the client's issuers: %w", err)
+			return fmt.Errorf("derive outbound issuer of servers on the client's issuers: %w", err)
 		}
 	}
 	return nil

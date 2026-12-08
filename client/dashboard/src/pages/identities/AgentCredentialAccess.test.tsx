@@ -232,7 +232,7 @@ describe("AgentCredentialAccess", () => {
       },
     ];
     setup({ ...agent, permissions: { ...agent.permissions, write: false } });
-    expect(screen.queryByText("Upstream credentials")).toBeNull();
+    expect(screen.queryByText("Credentials")).toBeNull();
     fireEvent.click(
       await screen.findByRole("button", { name: "Block on a connection" }),
     );

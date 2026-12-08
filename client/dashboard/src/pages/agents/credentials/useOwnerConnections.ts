@@ -180,7 +180,7 @@ export function useOwnerConnections(
         anyOne: true,
       };
     }
-    // Hosted servers still use their downstream issuer's registrations.
+    // Hosted servers still use their inbound session issuer's registrations.
     const read = clients[issuerIndex(server)];
     return {
       data: read?.data?.map((client: RemoteSessionClient) => ({

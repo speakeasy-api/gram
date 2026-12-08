@@ -907,7 +907,7 @@ FROM chat_session_links
 WHERE parent_chat_id = @parent_chat_id
   AND kind = @kind;
 -- name: ForceSoftDeleteRemoteSessionIssuerFixture :exec
--- Tombstones a remote session issuer regardless of its clients. Production
+-- Tombstones an outbound session issuer regardless of its clients. Production
 -- deletes refuse while a live client references it, so this is the only way to
 -- build the state the derivation must reject.
 UPDATE remote_session_issuers
@@ -1658,7 +1658,7 @@ WHERE remote_session_clients.id = @id
     OR EXISTS (SELECT 1 FROM projects p WHERE p.id = remote_session_clients.project_id AND p.organization_id = @organization_id));
 
 -- name: ForceRemoteSessionClientCredentialOwnerFixture :execrows
--- Test fixture: sets who owns a client's upstream credential, which no
+-- Test fixture: sets who owns a client's outbound credential, which no
 -- application query changes after creation. A 'self' owner must satisfy
 -- remote_session_clients_credential_owner_check, so the client needs a
 -- confidential token endpoint auth method first.
@@ -1824,7 +1824,7 @@ INSERT INTO remote_session_clients (id, organization_id, remote_session_issuer_i
 VALUES (@id, @organization_id::text, @remote_session_issuer_id, @client_id, @scope::text[], 'client_secret_basic');
 
 -- name: SeedDelegationUserSessionIssuerFixture :exec
--- Trust the delegation client from an organization-scoped user session issuer.
+-- Trust the delegation client from an organization-scoped inbound session issuer.
 INSERT INTO user_session_issuers (organization_id, slug, authn_challenge_mode, session_duration, trusted_remote_session_issuer_id, trusted_remote_session_client_id)
 VALUES (@organization_id, @slug, 'interactive', interval '1 hour', @trusted_remote_session_issuer_id, @trusted_remote_session_client_id);
 
@@ -2321,7 +2321,7 @@ SELECT EXISTS (
 );
 
 -- name: InsertMCPServerRemoteSessionClientFixture :exec
--- Test-only fixture: inserts an MCP server upstream client association with
+-- Test-only fixture: inserts an MCP server outbound client association with
 -- no application checks, so a test can prove the schema itself refuses a
 -- cross-tenant row.
 INSERT INTO mcp_server_remote_session_clients (project_id, organization_id, mcp_server_id, remote_session_client_id, client_attachment_scope)
@@ -2331,7 +2331,7 @@ VALUES (
 );
 
 -- name: StampMCPServerUpstreamClientFixture :execrows
--- Test-only fixture: gives an MCP server an upstream client both ways, setting
+-- Test-only fixture: gives an MCP server an outbound client both ways, setting
 -- mcp_servers.remote_session_issuer_id to the client's provider and adding the
 -- association, so a test survives readers moving from one to the other.
 --
@@ -2373,7 +2373,7 @@ LEFT JOIN remote_session_issuers AS sole
 WHERE s.id = @id;
 
 -- name: ClearMCPServerRemoteSessionClientsFixture :exec
--- Test-only fixture: removes every upstream client association of one MCP
+-- Test-only fixture: removes every outbound client association of one MCP
 -- server, so a table-driven test can set each case's associations afresh.
 DELETE FROM mcp_server_remote_session_clients WHERE mcp_server_id = @mcp_server_id;
 
@@ -2722,7 +2722,7 @@ SELECT value, is_secret FROM environment_entries WHERE environment_id = @environ
 
 -- name: GetLocalEMAWiringFixture :one
 -- Reads what the local seed points the Enterprise Sign-In (ID-JAG) Server's
--- binding at: its resource, the user session issuer's trusted identity
+-- binding at: its resource, the inbound session issuer's trusted identity
 -- provider and client, and the authorization server and its client.
 SELECT b.resource,
        idp.issuer AS identity_provider,

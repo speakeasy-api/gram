@@ -68,10 +68,10 @@ type metaGateContext struct {
 	// the signed-in caller's access instead of stored membership rows.
 	kind           gatewayKind
 	organizationID string
-	// tokens is the upstream token map every member routes from, unless
+	// tokens is the outbound token map every member routes from, unless
 	// projectTokens is set.
 	tokens map[uuid.UUID]remotesessions.UpstreamToken
-	// projectTokens resolves upstream tokens per member project instead of
+	// projectTokens resolves outbound tokens per member project instead of
 	// tokens, for an organization gateway whose members span projects. Read
 	// both through memberTokens.
 	projectTokens *projectTokenCache
@@ -847,7 +847,7 @@ func (s *Service) admitMetaGate(ctx context.Context, w http.ResponseWriter, r *h
 		authentication.skippedUpstreams = skipped
 		gateMemberChoices, err = s.newMemberChoices(ctx, authentication)
 		if err != nil {
-			return ctx, nil, oops.E(oops.CodeUnexpected, err, "load upstream client choices").LogError(ctx, logger)
+			return ctx, nil, oops.E(oops.CodeUnexpected, err, "load Client choices").LogError(ctx, logger)
 		}
 		// Proxied members resolve only their chosen clients. Hosted members
 		// resolve their exact upstream placement on first use. Credentials
@@ -889,7 +889,7 @@ func (s *Service) admitMetaGate(ctx context.Context, w http.ResponseWriter, r *h
 		request:          r,
 		projectID:        mcpEndpoint.ProjectID,
 		metaServerID:     metaServer.ID,
-		// Machine callers use their effective agent's upstream credentials.
+		// Machine callers use their effective agent's outbound credentials.
 		agentID:        gateAgentID,
 		kind:           gw.kind,
 		organizationID: metaServer.OrganizationID,

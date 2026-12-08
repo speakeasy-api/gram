@@ -122,7 +122,7 @@ func (c *memberChoices) decideNewMemberChoices(ctx context.Context, logger *slog
 }
 
 // newMemberChoice decides a server's choice when nobody has to pick: no
-// upstream authentication when the server needs none, or the one client the
+// outbound authentication when the server needs none, or the one client the
 // subject may use that is ready without any action, a personal connection
 // counting once it is live. An identity-provider fallback on that same
 // registration is not a second choice. With several independent clients, or
@@ -146,8 +146,8 @@ func (s *Service) newMemberChoice(ctx context.Context, organizationID string, us
 		}
 	}
 	if len(offered) == 0 {
-		// A server offering no enabled client needs no upstream
-		// authentication, unless it has upstream credentials no auth client
+		// A server offering no enabled client needs no outbound
+		// authentication, unless it has outbound credentials no auth client
 		// records yet; then nothing is decided.
 		return none, unresolved, !rows[0].UpstreamAuthPending, nil
 	}

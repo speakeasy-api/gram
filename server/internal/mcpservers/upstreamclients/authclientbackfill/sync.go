@@ -69,12 +69,12 @@ func lockSource(ctx context.Context, tx pgx.Tx, organizationID, kind string, sou
 //     all its credential headers as copies and offered by each live server on
 //     the source, unless an administrator detached it from that server.
 //   - A source without an Authorization header gets a standalone client only
-//     for servers whose direct route has no upstream OAuth or EMA owner.
+//     for servers whose direct route has no outbound OAuth or EMA owner.
 //   - Every other client derived from the source's headers is retired with its
 //     copies and backfilled links, as are backfilled links from servers no
 //     longer on the source.
 //   - The source's other credential headers, copied onto the auth clients of
-//     the upstream OAuth and EMA clients its servers offer, are brought in
+//     the outbound OAuth and EMA clients its servers offer, are brought in
 //     line too, under the backfill's own ownership rule: a client whose
 //     servers sit on more than one source with credential headers carries
 //     none of them.
@@ -100,13 +100,13 @@ func SyncTunneledSource(ctx context.Context, tx pgx.Tx, organizationID string, s
 	return syncSource(ctx, tx, organizationID, SourceKindTunneled, sourceID)
 }
 
-// SyncServerDerivedCopies brings the credential header copies on the upstream
+// SyncServerDerivedCopies brings the credential header copies on the outbound
 // OAuth and EMA clients the given servers offer in line with the sources those
 // servers sit on now. A server that has just moved between sources, lost its
 // backend or been deleted still names its clients, so the copies of the source
 // it left are retired.
 //
-// EMA copies lock their upstream registration and reload its live servers
+// EMA copies lock their outbound registration and reload its live servers
 // before deciding source ownership. Conditional copy failures abort the caller
 // transaction rather than leaving partially synchronized credentials. Writers
 // changing reach acquire the complete project/source/server scope before their
@@ -162,7 +162,7 @@ func syncSource(ctx context.Context, tx pgx.Tx, organizationID, kind string, sou
 		return err
 	}
 
-	// The servers on the source name the upstream OAuth and EMA clients whose
+	// The servers on the source name the outbound OAuth and EMA clients whose
 	// copies of its other credential headers this write changed. Tombstoned
 	// ones are among them, so a source losing its last server still retires
 	// the copies that server's clients carried.
@@ -195,7 +195,7 @@ func sourceServerIDs(ctx context.Context, q *Queries, organizationID, kind strin
 	}
 }
 
-// syncDerivedCopies re-decides the credential header copies on every upstream
+// syncDerivedCopies re-decides the credential header copies on every outbound
 // OAuth and EMA client the given servers name, using the backfill's own
 // planner so a sync and a run record the same copies. Each client is decided
 // from all of its servers' sources, not just the one being written, because
@@ -207,12 +207,12 @@ func syncDerivedCopies(ctx context.Context, tx pgx.Tx, q *Queries, opts Options,
 	}
 	oauthClients, err := q.ListOAuthClientsOfServers(ctx, ListOAuthClientsOfServersParams{OrganizationID: opts.OrganizationID, McpServerIds: serverIDs})
 	if err != nil {
-		return fmt.Errorf("list upstream OAuth clients of written servers: %w", err)
+		return fmt.Errorf("list outbound OAuth clients of written servers: %w", err)
 	}
 	if len(oauthClients) > 0 {
 		rows, err := q.ListOAuthClientSources(ctx, ListOAuthClientSourcesParams{OrganizationID: opts.OrganizationID, OnlyClientIds: oauthClients})
 		if err != nil {
-			return fmt.Errorf("list sources of written servers' upstream OAuth clients: %w", err)
+			return fmt.Errorf("list sources of written servers' outbound OAuth clients: %w", err)
 		}
 		if err := copyOntoGroupedOAuthClients(ctx, tx, q, opts, report, rows); err != nil {
 			return err
@@ -229,7 +229,7 @@ func syncDerivedCopies(ctx context.Context, tx pgx.Tx, q *Queries, opts Options,
 			// so it carries no source's credentials.
 			authClients, err := q.FindOAuthAuthClients(ctx, FindOAuthAuthClientsParams{OrganizationID: opts.OrganizationID, RemoteSessionClientID: clientID})
 			if err != nil {
-				return fmt.Errorf("find auth clients of upstream OAuth client %s: %w", clientID, err)
+				return fmt.Errorf("find auth clients of outbound OAuth client %s: %w", clientID, err)
 			}
 			for _, authClientID := range authClients {
 				if err := retireClientCopies(ctx, tx, q, opts, report, KindOAuth, authClientID, uuid.NullUUID{UUID: clientID, Valid: true}, uuid.NullUUID{UUID: uuid.Nil, Valid: false}); err != nil {

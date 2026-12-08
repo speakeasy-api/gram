@@ -48,7 +48,7 @@ type TokenEndpoint struct {
 // Issuer is the authorization server's issuer identifier.
 func (e *TokenEndpoint) Issuer() string { return e.issuer }
 
-// IssuerID is the remote session issuer row the endpoint belongs to.
+// IssuerID is the outbound session issuer row the endpoint belongs to.
 func (e *TokenEndpoint) IssuerID() uuid.UUID { return e.issuerID }
 
 // ClientID is the client_id the authorization server knows the client by.
@@ -115,7 +115,7 @@ func (e *TokenEndpoint) Post(ctx context.Context, form url.Values) (TokenRespons
 	return tok, nil
 }
 
-// LoadClientTokenEndpoint binds a remote session client to its issuer's token
+// LoadClientTokenEndpoint binds an outbound session client to its issuer's token
 // endpoint. A missing client is pgx.ErrNoRows; a registration that cannot
 // authenticate is ErrTokenEndpointConfiguration.
 func (m *ChallengeManager) LoadClientTokenEndpoint(ctx context.Context, clientID uuid.UUID) (*TokenEndpoint, error) {

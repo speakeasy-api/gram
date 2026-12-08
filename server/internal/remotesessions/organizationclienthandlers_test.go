@@ -157,7 +157,7 @@ func TestDeleteClient(t *testing.T) {
 
 }
 
-// A server that took its upstream issuer from the deleted client no longer
+// A server that took its outbound issuer from the deleted client no longer
 // names it once the delete commits.
 func TestDeleteClient_RederivesServersWithActualAssociation(t *testing.T) {
 	t.Parallel()
@@ -502,7 +502,7 @@ func TestRemoveClientFromMcpServer_NotAttached(t *testing.T) {
 	requireOopsCode(t, err, oops.CodeNotFound)
 }
 
-// A server that took its upstream issuer from the removed binding no longer
+// A server that took its outbound issuer from the removed binding no longer
 // names it once the removal commits.
 func TestRemoveClientFromMcpServer_RederivesServersOnTheIssuer(t *testing.T) {
 	t.Parallel()

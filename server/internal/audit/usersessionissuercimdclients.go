@@ -32,7 +32,7 @@ func userSessionIssuerCimdClientMetadata(issuerURN urn.UserSessionIssuer, issuer
 		"user_session_issuer_slug": issuerSlug,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("marshal user session issuer cimd client metadata: %w", err)
+		return nil, fmt.Errorf("marshal inbound session issuer cimd client metadata: %w", err)
 	}
 
 	return metadata, nil

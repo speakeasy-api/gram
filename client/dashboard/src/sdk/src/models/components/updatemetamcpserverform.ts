@@ -37,14 +37,14 @@ export type UpdateMetaMcpServerFormNetworkAccessMode = ClosedEnum<
 >;
 
 /**
- * The visibility of a meta MCP server. Disabled refuses traffic; private requires a user session.
+ * The visibility of a meta MCP server. Disabled refuses traffic; private requires an MCP session.
  */
 export const UpdateMetaMcpServerFormVisibility = {
   Disabled: "disabled",
   Private: "private",
 } as const;
 /**
- * The visibility of a meta MCP server. Disabled refuses traffic; private requires a user session.
+ * The visibility of a meta MCP server. Disabled refuses traffic; private requires an MCP session.
  */
 export type UpdateMetaMcpServerFormVisibility = ClosedEnum<
   typeof UpdateMetaMcpServerFormVisibility
@@ -75,11 +75,11 @@ export type UpdateMetaMcpServerForm = {
    */
   networkAccessMode?: UpdateMetaMcpServerFormNetworkAccessMode | undefined;
   /**
-   * The ID of the user session issuer used to authenticate callers. Omit for no issuer.
+   * The ID of the MCP sign-in used to authenticate callers. Omit for no issuer.
    */
   userSessionIssuerId?: string | undefined;
   /**
-   * The visibility of a meta MCP server. Disabled refuses traffic; private requires a user session.
+   * The visibility of a meta MCP server. Disabled refuses traffic; private requires an MCP session.
    */
   visibility?: UpdateMetaMcpServerFormVisibility | undefined;
 };

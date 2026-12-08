@@ -16,7 +16,7 @@ import (
 	productfeaturesrepo "github.com/speakeasy-api/gram/server/internal/productfeatures/repo"
 )
 
-// Moving to another downstream issuer must not add upstream offers.
+// Moving to another inbound issuer must not add outbound offers.
 func TestUpdateMcpServer_IssuerMoveDoesNotInheritOffers(t *testing.T) {
 	t.Parallel()
 
@@ -80,7 +80,7 @@ func TestUpdateMcpServer_IssuerMoveDoesNotInheritOffers(t *testing.T) {
 
 			links, err = q.ListServerAuthClientsFixture(ctx, uuid.MustParse(moved))
 			require.NoError(t, err)
-			require.Empty(t, links, "moving downstream issuer must not inherit an offer")
+			require.Empty(t, links, "moving inbound issuer must not inherit an offer")
 		})
 	}
 }

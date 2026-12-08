@@ -345,7 +345,7 @@ func (s *Service) SetMcpServerUpstreamAuthRequirement(ctx context.Context, paylo
 	}
 	if server.ToolsetID.Valid {
 		if payload.RequiresUpstreamAuth {
-			return nil, oops.E(oops.CodeBadRequest, nil, "Assign an upstream registration to require authentication for this hosted server.").LogWarn(ctx, logger)
+			return nil, oops.E(oops.CodeBadRequest, nil, "Assign a Client to require authentication for this hosted server.").LogWarn(ctx, logger)
 		}
 		return s.setHostedNoUpstream(ctx, logger, authCtx, server.ProjectID, server.ID)
 	}
@@ -415,8 +415,8 @@ func ReadServerAuthenticationStatuses(ctx context.Context, db repo.DBTX, organiz
 	return statuses, nil
 }
 
-// upstreamAuthStatus is a server's upstream authentication status: configured
-// when it offers an enabled auth client, setup_incomplete when it has upstream
+// upstreamAuthStatus is a server's outbound authentication status: configured
+// when it offers an enabled auth client, setup_incomplete when it has outbound
 // credentials and no auth-client link has ever existed, live or detached, and
 // no_auth_required otherwise.
 func upstreamAuthStatus(offersEnabledClient, pending bool) string {

@@ -54,9 +54,9 @@ type Service interface {
 	// agent management access.
 	ListConnectionBlocks(context.Context, *ListConnectionBlocksPayload) (res *ListAgentConnectionBlocksResult, err error)
 	// Block one agent in the caller's organization from the caller's own
-	// connection through an upstream OAuth client, across every auth client
-	// sharing it. Only the connection owner can do this, and it needs no agent
-	// management access. Blocks only; it never grants access.
+	// connection through a Client, across every auth client sharing it. Only the
+	// connection owner can do this, and it needs no agent management access.
+	// Blocks only; it never grants access.
 	BlockAgentOnConnection(context.Context, *BlockAgentOnConnectionPayload) (res *AgentConnectionBlock, err error)
 	// Remove a block the caller wrote on their own connection. Blocks written by
 	// an agent manager are not affected.
@@ -103,8 +103,7 @@ type AgentConnectionBlock struct {
 	ID string
 	// The blocked agent
 	AgentID string
-	// The upstream OAuth client the connection uses; the block covers every auth
-	// client sharing it
+	// The Client the connection uses; the block covers every auth client sharing it
 	RemoteSessionClientID string
 	CreatedAt             string
 }
@@ -173,9 +172,9 @@ type AgentPolicySelector struct {
 	// Personal connection owner filter (mcp:auth and mcp:blocked_auth scopes on
 	// remote_session clients only): a user ID, '*', or '$represented_user'.
 	ConnectionOwner *string
-	// Upstream OAuth client filter (mcp:auth and mcp:blocked_auth scopes on
-	// remote_session clients only). Together with connection_owner it names one
-	// person's connection across every auth client sharing that upstream client.
+	// Client filter (mcp:auth and mcp:blocked_auth scopes on remote_session
+	// clients only). Together with connection_owner it names one person's
+	// connection across every auth client sharing that Client.
 	UpstreamClient *string
 	// Tool disposition filter (MCP scopes only).
 	Disposition *string
@@ -226,7 +225,7 @@ type BlockAgentOnConnectionPayload struct {
 	SessionToken *string
 	// The agent to block; any agent in the caller's organization
 	AgentID string
-	// The upstream OAuth client of the caller's own connection
+	// The Client of the caller's own connection
 	RemoteSessionClientID string
 }
 

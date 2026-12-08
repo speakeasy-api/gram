@@ -139,10 +139,10 @@ var _ = Service("mcpRegistries", func() {
 	})
 
 	Method("getSetupDocs", func() {
-		Description("Get the published setup documentation for an upstream MCP server, located by endpoint URL and/or registry identifier")
+		Description("Get the published setup documentation for the resource behind an MCP server, located by endpoint URL and/or registry identifier")
 
 		Payload(func() {
-			Attribute("server_url", String, "URL of the upstream MCP server endpoint", func() {
+			Attribute("server_url", String, "URL of the MCP server endpoint", func() {
 				Example("https://mcp.box.com")
 			})
 			Attribute("registry_specifier", String, "Registry specifier for the server, as returned by listCatalog (e.g., 'io.example/server')", func() {
@@ -268,7 +268,7 @@ var MCPRegistry = Type("MCPRegistry", func() {
 var MCPSetupGuide = Type("MCPSetupGuide", func() {
 	Meta("struct:pkg:path", "types")
 
-	Description("Published setup documentation for an upstream MCP server")
+	Description("Published setup documentation for the resource behind an MCP server")
 
 	Attribute("slug", String, "Stable identifier of the guide", func() {
 		Example("box")
@@ -286,7 +286,7 @@ var MCPSetupGuide = Type("MCPSetupGuide", func() {
 	Attribute("match_kind", String, "How the lookup matched this guide. The most specific kind, when both lookup keys matched it.", func() {
 		Enum("endpoint", "alias")
 	})
-	Attribute("external_markdown", String, "Markdown instructions for the setup work that happens in the upstream provider")
+	Attribute("external_markdown", String, "Markdown instructions for the setup work that happens at the provider")
 	Attribute("speakeasy_markdown", String, "Markdown instructions for the setup work that happens in Speakeasy")
 
 	Required("slug", "title", "summary", "aliases", "remotes", "match_kind", "external_markdown", "speakeasy_markdown")

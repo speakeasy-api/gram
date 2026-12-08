@@ -19,8 +19,8 @@ import {
 import { providerSourceFingerprint } from "./provider-setup";
 import { invalidateRemoteMcpSourceViews } from "../tabs/settings/sections/sourceInvalidation";
 import { invalidateAllRemoteMcpServerHeaders } from "@gram/client/react-query/remoteMcpServerHeaders";
-import { useServerClientConfiguration } from "@/lib/remote-identity/queries/useServerClientConfiguration";
-import { invalidateIdentityConfiguration } from "@/lib/remote-identity/queries/invalidateIdentityConfiguration";
+import { useServerClientConfiguration } from "@/lib/authorization-servers/queries/useServerClientConfiguration";
+import { invalidateIdentityConfiguration } from "@/lib/authorization-servers/queries/invalidateIdentityConfiguration";
 import { mcpServerVisibilityUpdateForm } from "@/lib/mcp-server-visibility";
 import { useOAuthPopup } from "@/components/sessions/useOAuthPopup";
 import { queryKeyRemoteSessionClient } from "@gram/client/react-query/remoteSessionClient";
@@ -1108,7 +1108,7 @@ export function useProviderConnection(
         } catch {
           fail(
             "save",
-            "Salesforce connection settings may be partially saved. Review the upstream URL and MCP-Instance-URL in identity settings before retrying credentials.",
+            "Salesforce connection settings may be partially saved. Review the Remote URL and MCP-Instance-URL in identity settings before retrying credentials.",
             "settings",
           );
           return;

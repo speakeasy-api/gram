@@ -11,7 +11,7 @@ import { useOrganization } from "@/contexts/Auth";
 import { useFeatureFlag } from "@/hooks/useFeatureFlag";
 import { useRBAC } from "@/hooks/useRBAC";
 import { FEATURE_FLAGS } from "@/lib/featureFlags";
-import { useAllRemoteSessionClients } from "@/lib/remote-identity";
+import { useAllRemoteSessionClients } from "@/lib/authorization-servers";
 import { identityProvidersHref } from "@/pages/org/identity-provider/tabs";
 import { useOrgRoutes } from "@/routes";
 import type { McpServer } from "@gram/client/models/components/mcpserver.js";
@@ -253,8 +253,8 @@ export function IdentityChainingSection({
         <SettingsSection.Body>
           <Alert variant="warning">
             <Text small>
-              Finish configuring the upstream credentials in Identity before
-              setting up Enterprise Managed Authorization.
+              Finish configuring the credentials in Identity before setting up
+              Enterprise Managed Authorization.
             </Text>
           </Alert>
         </SettingsSection.Body>

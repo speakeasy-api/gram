@@ -58,12 +58,12 @@ type devIDPFixture struct {
 	enc         *encryption.Client
 	idpClientID uuid.UUID
 
-	// trustedIssuerID is the remote session issuer external chaining
+	// trustedIssuerID is the trusted identity provider external chaining
 	// exchanges at; resourceIssuerID is the vendor's.
 	trustedIssuerID  uuid.UUID
 	resourceIssuerID uuid.UUID
 
-	// vendorIssuer is the downstream authorization server issuer the
+	// vendorIssuer is the outbound authorization server issuer the
 	// binding names, as a provider policy keys it.
 	vendorIssuer string
 }
@@ -93,7 +93,7 @@ type devIDPOptions struct {
 	// the human at the resource.
 	unassigned bool
 
-	// remoteIssuer, when set, is the issuer Speakeasy records for the downstream
+	// remoteIssuer, when set, is the issuer Speakeasy records for the outbound
 	// authorization server instead of the dev-idp resource server's own, as
 	// with Linear, whose MCP authorization server and Okta resource app differ.
 	remoteIssuer string
@@ -256,7 +256,7 @@ func TestDevIDP_AcquiresAndReusesDownstreamToken(t *testing.T) {
 	require.NotEmpty(t, token.Value())
 	require.WithinDuration(t, time.Now().Add(time.Hour-accessExpirySkew), token.ExpiresAt(), time.Minute)
 
-	// The downstream token is the resource authorization server's own access
+	// The outbound token is the resource authorization server's own access
 	// token for the human, audience-bound to the resource.
 	var claims struct {
 		jwt.Claims
@@ -362,7 +362,7 @@ func TestDevIDP_HeldDelegationClaim(t *testing.T) {
 }
 
 // Okta mints ID-JAGs only for a resource app's Issuer URL, which can differ
-// from the downstream authorization server's issuer (Linear's resource app is
+// from the outbound authorization server's issuer (Linear's resource app is
 // auth.linear.com, its MCP authorization server mcp.linear.app).
 func TestDevIDP_ConfirmedAudienceDiffersFromRemoteIssuer(t *testing.T) {
 	t.Parallel()

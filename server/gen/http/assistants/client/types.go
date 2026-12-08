@@ -130,7 +130,7 @@ type SetExecutionProfileChoiceRequestBody struct {
 	McpServerID string `form:"mcp_server_id" json:"mcp_server_id" xml:"mcp_server_id"`
 	// The auth client to use.
 	AuthClientID *string `form:"auth_client_id,omitempty" json:"auth_client_id,omitempty" xml:"auth_client_id,omitempty"`
-	// Use no upstream authentication.
+	// Use no authentication.
 	NoAuth *bool `form:"no_auth,omitempty" json:"no_auth,omitempty" xml:"no_auth,omitempty"`
 	// Remove the choice so the next turn makes it from the server's configuration.
 	Automatic *bool `form:"automatic,omitempty" json:"automatic,omitempty" xml:"automatic,omitempty"`
@@ -2822,14 +2822,13 @@ type ExecutionProfileServerResponseBody struct {
 	McpServerID *string `form:"mcp_server_id,omitempty" json:"mcp_server_id,omitempty" xml:"mcp_server_id,omitempty"`
 	// Whether the server has a choice.
 	Chosen *bool `form:"chosen,omitempty" json:"chosen,omitempty" xml:"chosen,omitempty"`
-	// The chosen auth client. Absent with a choice means no upstream
-	// authentication.
+	// The chosen auth client. Absent with a choice means no authentication.
 	AuthClientID *string `form:"auth_client_id,omitempty" json:"auth_client_id,omitempty" xml:"auth_client_id,omitempty"`
 	// How the choice was made: admin, issuance, backfill, or automatic for one the
 	// next turn makes on its own.
 	Source *string `form:"source,omitempty" json:"source,omitempty" xml:"source,omitempty"`
-	// Whether the server offers no enabled auth client and has no upstream
-	// credentials left to record as one, so no-auth can be chosen.
+	// Whether the server offers no enabled auth client and has no credentials left
+	// to record as one, so no-auth can be chosen.
 	NoAuthAllowed *bool `form:"no_auth_allowed,omitempty" json:"no_auth_allowed,omitempty" xml:"no_auth_allowed,omitempty"`
 	// Why a server without a choice gets none on its own.
 	GapReason *string `form:"gap_reason,omitempty" json:"gap_reason,omitempty" xml:"gap_reason,omitempty"`

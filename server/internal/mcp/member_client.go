@@ -439,7 +439,7 @@ func (e memberDiscoveryError) Unwrap() error { return e.metaMemberError }
 // memberNoAnswerMessage says why a member call got no answer: its setup stops it, or no reply came.
 func memberNoAnswerMessage(slug string, address guardian.AddressFailure) string {
 	if address == guardian.AddressFine {
-		return fmt.Sprintf("server %q did not answer: upstream unreachable or timed out", slug)
+		return fmt.Sprintf("server %q did not answer: it is unreachable or timed out", slug)
 	}
 	return address.EndUserMessage(fmt.Sprintf("server %q", slug), guardian.OwnAddress)
 }
@@ -557,13 +557,13 @@ func memberClientFailure(ctx context.Context, logger *slog.Logger, rt memberOutc
 	switch {
 	case errors.Is(ctx.Err(), context.Canceled):
 		// The caller went away, so this says nothing about the member.
-		return upstreamFailure(fmt.Sprintf("server %q did not answer: upstream unreachable or timed out", member.slug), false)
+		return upstreamFailure(fmt.Sprintf("server %q did not answer: it is unreachable or timed out", member.slug), false)
 	case ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded):
 		code, _ := remotemcp.UpstreamFailureHappened(0, false, dial.upstreamCredential(), dial.tunneled, "", errors.Join(err, exchangeErr))
 		if memberDeadlineRanOut(ctx, rt, dial, err, exchangeErr) {
 			code = mcpconnectionattempts.CodeProviderUnreachable
 		}
-		return memberConnectionError{dial.upstreamFailed(upstreamFailure(fmt.Sprintf("server %q did not answer: upstream unreachable or timed out", member.slug), false), code), code}
+		return memberConnectionError{dial.upstreamFailed(upstreamFailure(fmt.Sprintf("server %q did not answer: it is unreachable or timed out", member.slug), false), code), code}
 	case errors.Is(err, errMemberResponseTooLarge) || errors.Is(exchangeErr, errMemberResponseTooLarge):
 		return upstreamFailure(fmt.Sprintf("server %q returned a response too large for the meta MCP", member.slug), false)
 	case errors.Is(err, errMemberUnroutable) || errors.Is(exchangeErr, errMemberUnroutable):
@@ -590,7 +590,7 @@ func memberClientFailure(ctx context.Context, logger *slog.Logger, rt memberOutc
 		return memberConnectionError{failure, code}
 	}
 	rpcErr, isRPC := errors.AsType[*jsonrpc.Error](err)
-	message := fmt.Sprintf("server %q upstream call failed with status %d", member.slug, status)
+	message := fmt.Sprintf("server %q call failed with status %d", member.slug, status)
 	if isRPC {
 		message = fmt.Sprintf("server %q rejected the call: %s", member.slug, rpcErr.Message)
 	}

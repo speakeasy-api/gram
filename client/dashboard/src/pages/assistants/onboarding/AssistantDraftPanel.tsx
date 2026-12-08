@@ -24,7 +24,7 @@ import { useState } from "react";
 import { AssistantKitMCPAccess } from "./AssistantKitMCPAccess";
 import { AssistantMCPServersSection } from "./AssistantMCPServersSection";
 import { AssistantIdentitySettings } from "./AssistantIdentitySettings";
-import { AssistantUpstreamCredentials } from "./AssistantUpstreamCredentials";
+import { AssistantCredentials } from "./AssistantCredentials";
 import { AssistantOverviewSettings } from "./AssistantOverviewSettings";
 import { useRBAC } from "@/hooks/useRBAC";
 import { AssistantSkillsSection } from "./AssistantSkillsSection";
@@ -248,10 +248,7 @@ export function AssistantDraftPanel(): JSX.Element {
           >
             <Stack gap={6}>
               <AssistantIdentitySettings key={a.id} assistant={a} />
-              <AssistantUpstreamCredentials
-                assistantId={a.id}
-                canWrite={canWrite}
-              />
+              <AssistantCredentials assistantId={a.id} canWrite={canWrite} />
             </Stack>
           </TabsContent>
 

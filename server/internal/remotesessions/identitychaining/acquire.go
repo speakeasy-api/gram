@@ -103,7 +103,7 @@ func (c *Chainer) exchangeGrant(ctx context.Context, logger *slog.Logger, req Re
 	if outcome := delegationOutcome(err); !outcome.Succeeded() {
 		return none, outcome
 	}
-	// Subject continuity needs the verified upstream subject the assertion
+	// Subject continuity needs the verified identity provider subject the assertion
 	// was retained with; a retained row without one predates that record.
 	if assertion.Subject() == "" || assertion.SessionID() == uuid.Nil {
 		return none, newOutcome(StageDelegation, ReasonReauthenticationRequired, ConfidenceVerified, false)
@@ -181,7 +181,7 @@ func (c *Chainer) validateGrant(ctx context.Context, logger *slog.Logger, verifi
 }
 
 // redeem presents the ID-JAG to the resource authorization server as an RFC
-// 7523 JWT bearer grant. Any downstream refresh token is discarded; expiry
+// 7523 JWT bearer grant. Any outbound refresh token is discarded; expiry
 // renewal re-exchanges instead.
 func (c *Chainer) redeem(ctx context.Context, logger *slog.Logger, resourceAS tokenPoster, grant string, sel selection) (credential, Outcome) {
 	var none credential

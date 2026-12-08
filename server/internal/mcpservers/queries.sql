@@ -108,7 +108,7 @@ FOR UPDATE;
 -- name: GetMCPServerByIDAndOrganizationID :one
 -- Fetch an MCP server by id scoped to an organization via its project's
 -- organization_id. For organization-administrator flows that span projects but
--- must stay within the caller's org (e.g. remote session client detach).
+-- must stay within the caller's org (e.g. outbound session client detach).
 SELECT m.*
 FROM mcp_servers AS m
 JOIN projects AS p ON p.id = m.project_id
@@ -255,7 +255,7 @@ SET
         WHEN @clear_user_session_issuer::boolean THEN NULL
         ELSE COALESCE(sqlc.narg('user_session_issuer_id'), user_session_issuer_id)
     END,
-    -- Detaching the issuer clears the derived remote issuer, which no resync can reach.
+    -- Detaching the issuer clears the derived outbound issuer, which no resync can reach.
     remote_session_issuer_id = CASE
         WHEN @clear_user_session_issuer::boolean THEN NULL
         ELSE remote_session_issuer_id
@@ -276,7 +276,7 @@ RETURNING *;
 
 -- name: SyncHostedMCPServer :one
 -- Projects a toolset's hosting columns onto its canonical wrapper (id = toolset id).
--- Unsetting the issuer clears the derived remote issuer, which no resync can reach.
+-- Unsetting the issuer clears the derived outbound issuer, which no resync can reach.
 UPDATE mcp_servers
 SET
     name = @name,
@@ -626,8 +626,8 @@ WHERE mcp_server_id = @mcp_server_id
 RETURNING *;
 
 -- name: ListMCPServerIDsByUserSessionIssuerID :many
--- Every live MCP server in the project bound to one user session issuer.
--- A user session issuer is not unique per MCP server, so an operation that
+-- Every live MCP server in the project bound to one inbound session issuer.
+-- An inbound session issuer is not unique per MCP server, so an operation that
 -- mutates the issuer's client binding reaches every server listed here.
 SELECT id
 FROM mcp_servers
@@ -696,7 +696,7 @@ WHERE server.id = derived.id
 
 -- name: ListProjectsSharingOrganizationUserSessionIssuers :many
 -- Projects of the organization with a live MCP server on one of the named
--- organization-level user session issuers. Their servers share the issuer's
+-- organization-level inbound session issuers. Their servers share the issuer's
 -- client bindings, so a binding change on it is resynced in each of them.
 SELECT DISTINCT s.project_id
 FROM mcp_servers AS s
@@ -938,7 +938,7 @@ ORDER BY ms.toolset_id, (ms.id = ms.toolset_id) DESC, ms.created_at, ms.id;
 -- Hash stored routing configuration in one tenant-scoped read. Header secrets
 -- remain ciphertext; tool definitions are deliberately outside this boundary.
 --
--- configuration_hash takes the upstream issuer from the column and
+-- configuration_hash takes the outbound issuer from the column and
 -- association_configuration_hash from the server's associations: their one
 -- provider, or null with several or none. jsonb stores its keys sorted, so
 -- adding the issuer to the rest renders the same text as building every key
@@ -946,7 +946,7 @@ ORDER BY ms.toolset_id, (ms.id = ms.toolset_id) DESC, ms.created_at, ms.id;
 --
 -- The typed hashes are what an approval is compared on where typed auth
 -- clients choose upstream authentication: they leave out a proxied server's
--- upstream issuer, which decides nothing there, so resynchronizing it changes
+-- outbound issuer, which decides nothing there, so resynchronizing it changes
 -- nothing an approval covers. A hosted server is still routed by that issuer,
 -- so its typed hashes cover it.
 WITH servers AS (

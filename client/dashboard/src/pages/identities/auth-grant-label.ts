@@ -22,7 +22,7 @@ export type AuthGrantNames = {
     | { name: string; clientType: string; servers: AuthGrantServer[] }
     | undefined;
   /**
-   * An upstream OAuth client by its id: its name, the issuer it is registered
+   * An outbound session client by its id: its name, the issuer it is registered
    * with (for its page) and the servers whose auth clients sign in through it.
    */
   upstreamClient: (
@@ -40,8 +40,8 @@ export type AuthGrantNames = {
 };
 
 /**
- * One piece of a label: words, or a person, upstream OAuth client or servers
- * to link. An upstream client without an issuer has no page to link to.
+ * One piece of a label: words, or a person, outbound session client or servers
+ * to link. An outbound session client without an issuer has no page to link to.
  */
 export type AuthGrantPart =
   | { kind: "text"; text: string }
@@ -86,7 +86,7 @@ function personPart(userId: string, names: AuthGrantNames): AuthGrantPart {
 
 /**
  * A grant on one auth client, still narrowed by the connection owner and the
- * upstream OAuth client it may also name.
+ * outbound session client it may also name.
  */
 function credentialParts(
   resourceId: string,
@@ -96,14 +96,12 @@ function credentialParts(
   upstreamPart: AuthGrantPart | undefined,
 ): AuthGrantPart[] {
   const client = names.client(resourceId);
-  const missing = `credential ${shortId(resourceId)}${names.clientsLoaded ? ", no longer found" : ""}`;
+  const missingId = `${shortId(resourceId)}${names.clientsLoaded ? ", no longer found" : ""}`;
   const credential = client
     ? `${client.name} · ${clientTypeLabel(client.clientType)}`
-    : `upstream ${missing}`;
+    : `credential ${missingId}`;
   const rest: AuthGrantPart[] = [
-    ...(upstreamPart
-      ? [text(" · through upstream client "), upstreamPart]
-      : []),
+    ...(upstreamPart ? [text(" · through Client "), upstreamPart] : []),
     ...(client ? onServers(client.servers, selector) : []),
   ];
   if (owner === REPRESENTED_USER) {
@@ -119,14 +117,14 @@ function credentialParts(
       ...rest,
     ];
   }
-  return [text(client ? credential : `Upstream ${missing}`), ...rest];
+  return [text(client ? credential : `Credential ${missingId}`), ...rest];
 }
 
 /**
- * Which upstream credentials an `mcp:auth` (or `mcp:blocked_auth`) grant
+ * Which outbound credentials an `mcp:auth` (or `mcp:blocked_auth`) grant
  * covers, as words with the people and servers it names kept apart so they
  * can be linked. It reads every dimension the grant narrows by (auth client,
- * client type, connection owner, upstream OAuth client), so a grant on one
+ * client type, connection owner, outbound session client), so a grant on one
  * person's connection never reads like one on every credential. A project
  * narrowing is shown beside it, like any grant.
  */
@@ -141,7 +139,7 @@ export function authGrantParts(
     ? selector.upstreamClient
     : undefined;
   const upstream = upstreamId ? names.upstreamClient(upstreamId) : undefined;
-  // An upstream client that cannot be found any more keeps its short id.
+  // An outbound session client that cannot be found any more keeps its short id.
   const upstreamPart: AuthGrantPart | undefined = upstreamId
     ? {
         kind: "upstream",
@@ -172,9 +170,7 @@ export function authGrantParts(
     }
     if (upstreamPart) {
       return [
-        text(
-          "The connection of the person the agent acts for through upstream client ",
-        ),
+        text("The connection of the person the agent acts for through Client "),
         upstreamPart,
       ];
     }
@@ -192,11 +188,7 @@ export function authGrantParts(
       ];
     }
     if (upstreamPart) {
-      return [
-        person,
-        text("'s connection through upstream client "),
-        upstreamPart,
-      ];
+      return [person, text("'s connection through Client "), upstreamPart];
     }
     return [person, text("'s personal connections")];
   }
@@ -204,10 +196,7 @@ export function authGrantParts(
     return [text("Any personal connection to "), upstreamPart, ...servers];
   }
   if (upstreamPart) {
-    return [
-      text("Any personal connection through upstream client "),
-      upstreamPart,
-    ];
+    return [text("Any personal connection through Client "), upstreamPart];
   }
   if (selector.clientType === "remote_session") {
     return [text("Any personal connection in the organization")];
@@ -219,7 +208,7 @@ export function authGrantParts(
       ),
     ];
   }
-  return [text("Any upstream credential in the organization")];
+  return [text("Any credential in the organization")];
 }
 
 /** The label as plain text, with each linked name in its place. */

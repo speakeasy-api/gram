@@ -1,5 +1,5 @@
-// Package upstreamtokens seals, opens, stores and erases the upstream OAuth
-// tokens and related values Speakeasy stores for remote sessions, trusted
+// Package upstreamtokens seals, opens, stores and erases the outbound OAuth
+// tokens and related values Speakeasy stores for outbound sessions, trusted
 // issuer sessions and EMA credentials.
 //
 // Each value has two stored copies: a *_encrypted column under the platform
@@ -47,14 +47,14 @@ import (
 // The column pairs of the stored values. OrgColumn is bound into every
 // organization-key ciphertext, so it must never change.
 var (
-	// RemoteSessionAccessToken is a remote session's upstream access token.
+	// RemoteSessionAccessToken is an outbound session's outbound access token.
 	RemoteSessionAccessToken = orgencryption.CopyColumns{
 		UseCase:        orgencryption.UseCaseOAuthSessionTokens,
 		PlatformColumn: "remote_sessions.access_token_encrypted",
 		OrgColumn:      "remote_sessions.access_token_org_encrypted",
 	}
 
-	// RemoteSessionRefreshToken is a remote session's upstream refresh token.
+	// RemoteSessionRefreshToken is an outbound session's outbound refresh token.
 	RemoteSessionRefreshToken = orgencryption.CopyColumns{
 		UseCase:        orgencryption.UseCaseOAuthSessionTokens,
 		PlatformColumn: "remote_sessions.refresh_token_encrypted",
@@ -82,7 +82,7 @@ var (
 		OrgColumn:      "trusted_issuer_sessions.refresh_token_org_encrypted",
 	}
 
-	// TrustedIssuerSessionUpstreamSubject is a trusted issuer session's upstream subject.
+	// TrustedIssuerSessionUpstreamSubject is a trusted issuer session's identity provider subject.
 	TrustedIssuerSessionUpstreamSubject = orgencryption.CopyColumns{
 		UseCase:        orgencryption.UseCaseOAuthSessionTokens,
 		PlatformColumn: "trusted_issuer_sessions.upstream_subject_encrypted",
@@ -103,9 +103,9 @@ var (
 // life, so a third consecutive move means something is wrong.
 const maxWriteAttempts = 3
 
-// ErrSessionNotFound means the remote session to write does not exist, is
+// ErrSessionNotFound means the outbound session to write does not exist, is
 // deleted, or belongs to another organization.
-var ErrSessionNotFound = errors.New("upstreamtokens: remote session not found")
+var ErrSessionNotFound = errors.New("upstreamtokens: outbound session not found")
 
 // ErrTrustedIssuerSessionNotFound means the trusted issuer session to write
 // does not exist, is deleted, or belongs to another organization.
@@ -127,7 +127,7 @@ func Has(stored orgencryption.Copies) bool {
 	return (stored.Platform.Valid && stored.Platform.String != "") || (stored.Org.Valid && stored.Org.String != "")
 }
 
-// Tokens is the one seam for stored upstream OAuth tokens.
+// Tokens is the one seam for stored outbound OAuth tokens.
 type Tokens struct {
 	logger   *slog.Logger
 	cipher   *orgencryption.Cipher
@@ -372,7 +372,7 @@ type RemoteSessionTokens struct {
 	KeepRefreshToken bool
 }
 
-// SetRemoteSession stores a remote session's tokens and returns the updated
+// SetRemoteSession stores an outbound session's tokens and returns the updated
 // row. Run it in the transaction of the statement that created or changed the
 // session, which owns every other column, including updated_at.
 // organizationID is the row's organization_id as that statement returned it.
@@ -406,7 +406,7 @@ func (t *Tokens) SetRemoteSession(ctx context.Context, dbtx repo.DBTX, sessionID
 		case errors.Is(err, pgx.ErrNoRows):
 			return false, nil
 		case err != nil:
-			return false, fmt.Errorf("store remote session tokens: %w", err)
+			return false, fmt.Errorf("store outbound session tokens: %w", err)
 		default:
 			return true, nil
 		}
@@ -463,7 +463,7 @@ type TrustedIssuerSessionValues struct {
 	// RefreshToken is the refresh token.
 	RefreshToken *string
 
-	// UpstreamSubject is the upstream subject identifier.
+	// UpstreamSubject is the identity provider subject identifier.
 	UpstreamSubject *string
 
 	// Nonce is the sign-in nonce the refresh family is bound to.

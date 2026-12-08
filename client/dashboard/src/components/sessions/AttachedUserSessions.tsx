@@ -43,15 +43,15 @@ export function AttachedUserSessions({
   if (organization.slug === DEMO_ORG_SLUG)
     return (
       <Text small muted>
-        Upstream account attachments require active organization membership and
-        are unavailable in the shared demo.
+        Connected accounts require active organization membership and are
+        unavailable in the shared demo.
       </Text>
     );
   if (blocked)
     return (
       <Text small muted>
         Use an ordinary Speakeasy session without an RBAC scope override to
-        manage upstream account attachments.
+        manage connected accounts.
       </Text>
     );
   return (

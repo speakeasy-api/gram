@@ -33,7 +33,7 @@ import {
   type AgentCredentialFields,
   type ServiceAccountClientSpec,
   type ServiceAccountFormat,
-} from "@/lib/remote-identity";
+} from "@/lib/authorization-servers";
 import { Label } from "@/components/ui/Label";
 import { Text } from "@/components/ui/Text";
 import { useProjectSlugForRequests, useSdkClient } from "@/contexts/Sdk";
@@ -1493,11 +1493,11 @@ function HeaderValueSections({
   return (
     <div className="flex flex-col gap-3">
       <div>
-        <Label>Upstream headers</Label>
+        <Label>Request headers</Label>
         <Text small muted className="block">
-          Values are stored on the server and sent with every upstream request.
-          You can skip this step — headers can always be configured later in the
-          server's Settings tab.
+          Values are stored on the server and sent with every request to the MCP
+          server. You can skip this step — headers can always be configured
+          later in the server's Settings tab.
         </Text>
       </div>
       <div className="max-h-64 space-y-3 overflow-y-auto">

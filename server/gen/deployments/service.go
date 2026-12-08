@@ -15,7 +15,7 @@ import (
 	"goa.design/goa/v3/security"
 )
 
-// Manages deployments of tools from upstream sources.
+// Manages deployments of tools from their sources.
 type Service interface {
 	// Get a deployment by its ID.
 	GetDeployment(context.Context, *GetDeploymentPayload) (res *GetDeploymentResult, err error)
@@ -112,7 +112,7 @@ type CreateDeploymentPayload struct {
 	// The external ID to refer to the deployment. This can be a git commit hash
 	// for example.
 	ExternalID *string
-	// The upstream URL a deployment can refer to. This can be a github url to a
+	// The source URL a deployment can refer to. This can be a github url to a
 	// commit hash or pull request.
 	ExternalURL     *string
 	Openapiv3Assets []*AddOpenAPIv3DeploymentAssetForm
@@ -150,7 +150,7 @@ type DeploymentSummary struct {
 	Status string
 	// The creation date of the deployment.
 	CreatedAt string
-	// The number of upstream OpenAPI assets.
+	// The number of source OpenAPI assets.
 	Openapiv3AssetCount int64
 	// The number of tools in the deployment generated from OpenAPI documents.
 	Openapiv3ToolCount int64
@@ -307,7 +307,7 @@ type GetDeploymentResult struct {
 	// The external ID to refer to the deployment. This can be a git commit hash
 	// for example.
 	ExternalID *string
-	// The upstream URL a deployment can refer to. This can be a github url to a
+	// The source URL a deployment can refer to. This can be a github url to a
 	// commit hash or pull request.
 	ExternalURL *string
 	// The ID of the deployment that this deployment was cloned from.

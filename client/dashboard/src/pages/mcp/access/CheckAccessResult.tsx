@@ -182,7 +182,7 @@ const APPLIES_TO_LABEL: Record<string, string> = {
 };
 
 /**
- * Which of the server's upstream credentials the person may sign in with.
+ * Which of the server's outbound credentials the person may sign in with.
  * Connecting to the server and signing in upstream are decided separately:
  * someone who can connect but use no credential still cannot reach an
  * upstream that needs sign-in.
@@ -203,15 +203,15 @@ function CredentialsWhy({
   ).length;
   const sentence = !canConnect
     ? usable === 0
-      ? `${memberName} has no credential to sign in upstream with.`
-      : `${memberName} could sign in upstream with ${usable === credentials.length && credentials.length > 1 ? `any of its ${credentials.length} credentials` : usable === 1 && credentials.length === 1 ? "the server's credential" : `${usable} of its ${credentials.length} credentials`}, but cannot connect to the server.`
+      ? `${memberName} has no credential to sign in with.`
+      : `${memberName} could sign in with ${usable === credentials.length && credentials.length > 1 ? `any of its ${credentials.length} credentials` : usable === 1 && credentials.length === 1 ? "the server's credential" : `${usable} of its ${credentials.length} credentials`}, but cannot connect to the server.`
     : usable === 0
       ? canConnect
-        ? `${memberName} can connect but has no credential to sign in upstream with.`
-        : `${memberName} has no credential to sign in upstream with.`
+        ? `${memberName} can connect but has no credential to sign in with.`
+        : `${memberName} has no credential to sign in with.`
       : usable === credentials.length
-        ? `${memberName} can sign in upstream with ${credentials.length === 1 ? "the server's credential" : `any of its ${credentials.length} credentials`}.`
-        : `${memberName} can sign in upstream with ${usable} of its ${credentials.length} credentials.`;
+        ? `${memberName} can sign in with ${credentials.length === 1 ? "the server's credential" : `any of its ${credentials.length} credentials`}.`
+        : `${memberName} can sign in with ${usable} of its ${credentials.length} credentials.`;
   const columns: Column<ExplainedCredentialAccess>[] = [
     {
       key: "credential",

@@ -183,7 +183,7 @@ func TestResolveAccessToken_RefreshUsesClientSecretBasic(t *testing.T) {
 
 // A client that explicitly declares client_secret_basic but has no stored
 // secret is misconfigured: the refresh must fail fast without contacting the
-// upstream token endpoint, rather than sending an unauthenticated request
+// outbound token endpoint, rather than sending an unauthenticated request
 // that draws an opaque 401.
 func TestResolveAccessToken_RefreshMissingSecretForBasicFailsFast(t *testing.T) {
 	t.Parallel()
@@ -194,7 +194,7 @@ func TestResolveAccessToken_RefreshMissingSecretForBasicFailsFast(t *testing.T) 
 	tok, err := mgr.ResolveAccessToken(ctx, remotesessions.RefreshAttribution{}, clientID, subject, "")
 	require.NoError(t, err, "misconfiguration is a no-token signal, not a transport error")
 	require.Empty(t, tok, "no token must be resolved for a misconfigured client")
-	require.Nil(t, spy.form, "the upstream token endpoint must not be contacted")
+	require.Nil(t, spy.form, "the outbound token endpoint must not be contacted")
 }
 
 // A client with no stored token_endpoint_auth_method and no secret resolves

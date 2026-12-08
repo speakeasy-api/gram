@@ -683,7 +683,7 @@ export function CollapsibleNavItem({
 }: {
   item: AppRoute;
   // Display text override, when the group header already supplies the context
-  // the route title spells out (e.g. "Remote Identity Providers" under a
+  // the route title spells out (e.g. "Authorization Servers" under a
   // "Platform Admin" header). Only the label changes: `useNavItem` still keys
   // on the route title, which must stay unique across the sidebar because
   // `registerRef` stores one element per id — two items sharing a title would

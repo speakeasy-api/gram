@@ -39,7 +39,7 @@ import (
 var deviceAgentAuthorizationServerNamespace = uuid.MustParse("6f1c2b8e-4a3d-4e5f-9b7a-1d2c3e4f5a6b")
 
 // deviceAgentAuthorizationServerID is the identifier the device-agent token
-// endpoint uses in place of a user session issuer for organizationID.
+// endpoint uses in place of an inbound session issuer for organizationID.
 func deviceAgentAuthorizationServerID(organizationID string) uuid.UUID {
 	return uuid.NewSHA1(deviceAgentAuthorizationServerNamespace, []byte(organizationID))
 }

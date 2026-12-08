@@ -60,7 +60,7 @@ describe("agentChangeSummary", () => {
       want: "mcp:connect · every server in Default",
     },
     {
-      case: "a grant on every upstream credential in an unknown project",
+      case: "a grant on every credential in an unknown project",
       log: {
         action: "agent:policy_grant_create",
         afterSnapshot: {
@@ -72,7 +72,7 @@ describe("agentChangeSummary", () => {
           },
         },
       },
-      want: "mcp:auth · every upstream credential in project 01234567…",
+      want: "mcp:auth · every credential in project 01234567…",
     },
     {
       case: "an unknown server by its short id",
@@ -114,7 +114,7 @@ describe("agentChangeSummary", () => {
       want: "org:hooks_ingest · the organization",
     },
     {
-      case: "a grant on every upstream credential",
+      case: "a grant on every credential",
       log: {
         action: "agent:policy_grant_create",
         afterSnapshot: {
@@ -122,7 +122,7 @@ describe("agentChangeSummary", () => {
           selector: { resource_kind: "mcp_auth_client", resource_id: "*" },
         },
       },
-      want: "mcp:auth · every upstream credential",
+      want: "mcp:auth · every credential",
     },
     {
       case: "a connection with its upstream account",

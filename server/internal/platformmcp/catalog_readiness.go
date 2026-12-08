@@ -115,7 +115,7 @@ type CatalogReadinessProber interface {
 
 // RemoteMCPReadinessProber is the generic browser-catalogue readiness path. It
 // intentionally has no provider descriptor: source URL, configured headers and
-// attached remote identity provider are all read from the persisted Remote MCP
+// attached outbound session issuer are all read from the persisted Remote MCP
 // resources created during registration.
 type RemoteMCPReadinessProber struct {
 	logger   *slog.Logger

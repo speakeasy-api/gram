@@ -21,7 +21,7 @@ type Service interface {
 	// List issued user_sessions in the caller's project. refresh_token_hash is
 	// never returned.
 	ListUserSessions(context.Context, *ListUserSessionsPayload) (res *ListUserSessionsResult, err error)
-	// List available user session facet values (clients, users, servers) in the
+	// List available MCP session facet values (clients, users, servers) in the
 	// caller's project.
 	ListFacets(context.Context, *ListFacetsPayload) (res *ListUserSessionFacetsResult, err error)
 	// Mint a user_session on behalf of the authenticated dashboard user, bound to
@@ -133,7 +133,7 @@ type MintUserSessionPayload struct {
 // MintUserSessionResult is the result type of the userSessions service
 // mintUserSession method.
 type MintUserSessionResult struct {
-	// The minted user-session JWT. Send as `Authorization: Bearer` on MCP requests
+	// The minted MCP session JWT. Send as `Authorization: Bearer` on MCP requests
 	// to the bound /mcp/{slug} surface.
 	AccessToken string
 	// Lifetime of the access token in seconds.

@@ -1,5 +1,5 @@
 // upstreamrevoke_e2e_test.go drives the RFC 7009 client side against a live
-// dev-idp acting as the upstream authorization server.
+// dev-idp acting as the outbound authorization server.
 //
 // The httptest-based tests in upstreamrevoke_test.go assert what Speakeasy *sends* —
 // a spy records the form and stops there. That leaves the half that actually

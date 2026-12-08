@@ -170,7 +170,7 @@ func (f *fixture) recordPicked(userIssuerID, credentialID uuid.UUID, picks map[u
 }
 
 // recordPickedFrom is recordPicked, deciding as issuance does for an organization
-// enforcing upstream auth when typedOnly is set.
+// enforcing outbound auth when typedOnly is set.
 func (f *fixture) recordPickedFrom(userIssuerID, credentialID uuid.UUID, picks map[uuid.UUID]uuid.UUID, typedOnly bool) int64 {
 	f.t.Helper()
 	servers, clients := []uuid.UUID{}, []uuid.UUID{}
@@ -548,7 +548,7 @@ func TestRecordUpstreamClientSelectionsRecordsTheConsentPick(t *testing.T) {
 
 // A choice naming the server's header client keeps that client once an OAuth
 // client is associated later: only an untyped no-auth choice is replaced. The
-// upstream client choice reads it as no-auth, so it becomes unusable and
+// outbound client choice reads it as no-auth, so it becomes unusable and
 // coverage reports a client choice to reconnect rather than a gap to fill.
 func TestChoiceNamingTheServersHeadersIsKeptWhenAClientIsAssociated(t *testing.T) {
 	t.Parallel()
@@ -572,7 +572,7 @@ func TestChoiceNamingTheServersHeadersIsKeptWhenAClientIsAssociated(t *testing.T
 	require.Equal(t, int64(0), f.record(issuer, credential), "a choice naming an auth client is never replaced")
 	row := f.selection(issuer, credential, server)
 	require.False(t, row.RemoteSessionClientID.Valid)
-	require.True(t, row.NoAuth, "the upstream client choice still reads it as no-auth")
+	require.True(t, row.NoAuth, "the outbound client choice still reads it as no-auth")
 	require.False(t, row.Usable, "the server now has an associated client")
 	require.Equal(t, uuid.NullUUID{UUID: headers, Valid: true}, f.namedAuthClient(credential, server).AuthClientID)
 
@@ -626,7 +626,7 @@ func (f *fixture) namedAuthClient(credentialID, serverID uuid.UUID) GetSelection
 	return row
 }
 
-// enforce turns on upstream auth enforcement for organizationID.
+// enforce turns on outbound auth enforcement for organizationID.
 func (f *fixture) enforce(organizationID string) {
 	f.t.Helper()
 	_, err := productfeaturesrepo.New(f.pool).EnableFeature(f.t.Context(), productfeaturesrepo.EnableFeatureParams{OrganizationID: organizationID, FeatureName: string(productfeatures.FeatureUpstreamAuthEnforced)})
@@ -988,7 +988,7 @@ func TestRecordUpstreamClientSelectionsCapturesTheAuthClient(t *testing.T) {
 
 		f.record(issuer, credential)
 		require.Equal(t, uuid.NullUUID{UUID: authClient, Valid: true}, f.namedAuthClient(credential, server).AuthClientID)
-		require.Equal(t, map[uuid.UUID]uuid.UUID{server: registration}, f.selections(credential), "the upstream client choice is recorded as before")
+		require.Equal(t, map[uuid.UUID]uuid.UUID{server: registration}, f.selections(credential), "the outbound client choice is recorded as before")
 	})
 
 	t.Run("a choice several auth clients could serve is left unmapped", func(t *testing.T) {
@@ -1020,7 +1020,7 @@ func TestRecordUpstreamClientSelectionsCapturesTheAuthClient(t *testing.T) {
 		require.Equal(t, uuid.NullUUID{UUID: headers, Valid: true}, named.AuthClientID)
 		require.False(t, named.NoAuth, "a choice naming a client is never no-auth")
 		row := f.selection(issuer, credential, server)
-		require.True(t, row.NoAuth, "the upstream client choice still reads it as no-auth")
+		require.True(t, row.NoAuth, "the outbound client choice still reads it as no-auth")
 		require.True(t, row.Usable)
 	})
 

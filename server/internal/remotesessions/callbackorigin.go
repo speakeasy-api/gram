@@ -17,7 +17,7 @@ import (
 )
 
 // remoteLoginCallbackPath is the path of the redirect_uri Speakeasy registers with
-// every upstream provider. It is served on every platform host.
+// every outbound provider. It is served on every platform host.
 const remoteLoginCallbackPath = "/" + string(canonicalCallbackRouteBase) + "/remote_login_callback"
 
 // federatedIDPCallbackPathPrefix prefixes the per-client federated IdP redirect_uri.
@@ -26,7 +26,7 @@ const federatedIDPCallbackPathPrefix = "/" + string(canonicalCallbackRouteBase) 
 // legacyProxyCallbackPath is the oauth_proxy_servers-era redirect_uri path.
 const legacyProxyCallbackPath = "/oauth/callback"
 
-// CallbackOrigins decides which origin a remote-session client's outbound OAuth
+// CallbackOrigins decides which origin an outbound session client's outbound OAuth
 // URLs use: its redirect_uri and, for CIMD and private_key_jwt clients, its
 // client metadata document and JWKS URLs. Providers store these URLs when the
 // client is registered, so a client's origin never changes after it is created.

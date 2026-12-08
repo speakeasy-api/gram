@@ -1,4 +1,4 @@
-// Upstream credential choices for sessions issued without a browser: an
+// Outbound credential choices for sessions issued without a browser: an
 // ID-JAG exchange or a workload grant. Each MCP server the session targets
 // gets a choice before the session is written: the one the token request
 // names, otherwise the one the caller's issuance profile names, otherwise
@@ -37,13 +37,13 @@ import (
 )
 
 const (
-	// tokenParamUpstreamAuthClient names one MCP server's upstream credential
+	// tokenParamUpstreamAuthClient names one MCP server's outbound credential
 	// on a token request, as "<mcp_server_id>:<auth_client_id>", or
-	// "<mcp_server_id>:none" for a server that needs no upstream
+	// "<mcp_server_id>:none" for a server that needs no outbound
 	// authentication. It may repeat, once per server.
 	tokenParamUpstreamAuthClient = "upstream_auth_client" //nolint:gosec // a form parameter name, not a credential
 
-	// tokenParamNoAuth is the value naming no upstream authentication.
+	// tokenParamNoAuth is the value naming no outbound authentication.
 	tokenParamNoAuth = "none"
 
 	// tokenErrorSelectionRequired answers a token request for a server that
@@ -64,7 +64,7 @@ const (
 // headlessCaller is who asks for a session without a browser: a client, or a
 // workload subject. It selects the caller's issuance profile.
 type headlessCaller struct {
-	// clientID is the authenticated user session client, when one is.
+	// clientID is the authenticated inbound session client, when one is.
 	clientID uuid.NullUUID
 
 	// workloadIssuerID and workloadSubject name a workload caller.
@@ -80,7 +80,7 @@ type headlessCaller struct {
 }
 
 // headlessChoice is one server's requested or configured choice: a client, or
-// none for no upstream authentication.
+// none for no outbound authentication.
 type headlessChoice struct {
 	clientID uuid.NullUUID
 }
@@ -159,7 +159,7 @@ func (s *Service) headlessAuthClientPicks(ctx context.Context, endpoint *Resolve
 		choice, named := requested[server.id]
 		auth := options[server.id]
 		if auth == nil {
-			err := setupRequired("a server's upstream sign-in is not set up", errChoiceNotSetUp)
+			err := setupRequired("a server's Authorization Server sign-in is not set up", errChoiceNotSetUp)
 			if defers && awaitsConnection(err, named) {
 				deferred = append(deferred, server.id)
 				continue
@@ -259,24 +259,24 @@ func (s *Service) issuanceProfileChoices(ctx context.Context, endpoint *Resolved
 // decideHeadlessChoice validates a named choice for one server, or, with none
 // named, takes the server's only ready credential the subject may use. auth
 // is the server's options with their headless readiness. It returns nil for
-// no upstream authentication.
+// no outbound authentication.
 func decideHeadlessChoice(server consentAuthServer, auth *consentServerAuth, choice headlessChoice, named bool) (*consentAuthClientOption, error) {
 	switch auth.Status {
 	case consentAuthNoAuth:
 		if named && choice.clientID.Valid {
-			return nil, setupRequired("the server needs no upstream authentication, so it takes no credential", errChoiceTakesNoCredential)
+			return nil, setupRequired("the server needs no Authorization Server sign-in, so it takes no credential", errChoiceTakesNoCredential)
 		}
 		return nil, nil
 	case consentAuthSetupIncomplete:
-		return nil, setupRequired("a server's upstream sign-in is not set up", errChoiceNotSetUp)
+		return nil, setupRequired("a server's Authorization Server sign-in is not set up", errChoiceNotSetUp)
 	case consentAuthNoAccess:
-		return nil, accessDenied("you may not use any of a server's upstream credentials", errChoiceNoneAllowed)
+		return nil, accessDenied("you may not use any of a server's credentials", errChoiceNoneAllowed)
 	case consentAuthChoose:
 	}
 
 	if named {
 		if !choice.clientID.Valid {
-			return nil, setupRequired("a server needs upstream authentication, so it needs a credential", errChoiceNeedsCredential)
+			return nil, setupRequired("a server needs Authorization Server sign-in, so it needs a credential", errChoiceNeedsCredential)
 		}
 		for i := range auth.Options {
 			option := &auth.Options[i]
@@ -314,9 +314,9 @@ func decideHeadlessChoice(server consentAuthServer, auth *consentServerAuth, cho
 			return ready[0], nil
 		}
 	}
-	reason := "offers several upstream credentials"
+	reason := "offers several credentials"
 	if len(ready) == 1 {
-		reason = "requires an explicit upstream credential"
+		reason = "requires an explicit credential"
 	}
 	return nil, oops.NewOAuthError(http.StatusBadRequest, tokenErrorSelectionRequired, fmt.Sprintf("server %s %s; name one with %s=%s:<auth_client_id> or configure an issuance profile", server.id, reason, tokenParamUpstreamAuthClient, server.id), errChoiceNotNamed)
 }
@@ -368,7 +368,7 @@ func (s *Service) markSignInsThatCannotStart(ctx context.Context, endpoint *Reso
 	}
 	clients, err := s.remoteChallengeMgr.ListAuthClientRegistrations(ctx, server.projectID, endpoint.OrganizationID, registrations)
 	if err != nil {
-		return fmt.Errorf("check upstream sign-in: %w", err)
+		return fmt.Errorf("check outbound sign-in: %w", err)
 	}
 	startable := make(map[uuid.UUID]bool, len(clients))
 	for _, client := range clients {
@@ -509,7 +509,7 @@ const (
 	// errChoiceNeedsCredential names no credential for a server that needs one.
 	errChoiceNeedsCredential headlessChoiceError = "credential_needed" //nolint:gosec // a reason code, not a credential
 
-	// errChoiceNotSetUp is a server whose upstream sign-in is not set up.
+	// errChoiceNotSetUp is a server whose outbound sign-in is not set up.
 	errChoiceNotSetUp headlessChoiceError = "sign_in_not_set_up"
 
 	// errChoiceNotConnected names a credential the person has not connected, or whose connection expired.

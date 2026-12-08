@@ -64,7 +64,7 @@ const (
 // for the callback. It is never a valid one-time stop id.
 func remoteLoginHopConfirmedID(cookieID string) string { return "confirmed-" + cookieID }
 
-// startRemoteLogin mints the upstream login for parent. A browser-bound challenge
+// startRemoteLogin mints the outbound login for parent. A browser-bound challenge
 // whose remote callback lands on a host other than its proof cookie host
 // first binds the browser on that host; hop reports when the returned URL is
 // that bind stop rather than the upstream authorization URL.

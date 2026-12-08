@@ -1,21 +1,21 @@
 // ChallengeManager drives the per-remote OAuth authn-challenge leg of the
-// MCP user-session flow. Two entry points split by direction:
+// MCP inbound session flow. Two entry points split by direction:
 //
-//   - BuildAuthorizationUrl is called by the user-session consent renderer
+//   - BuildAuthorizationUrl is called by the inbound session consent renderer
 //     (mcp/authnchallenge_consent.go). Given the in-flight parent challenge
 //     and the picked remote_session_client, it mints a RemoteLoginState in
 //     Redis (carrying PKCE + parent binding) and returns the authorize URL
 //     to redirect the user to.
 //   - HandleRemoteLoginCallback is bound to `GET /mcp/remote_login_callback`.
 //     Reads ?code+?state, validates state, exchanges code for tokens at the
-//     upstream token endpoint, encrypts and persists the remote_sessions
+//     outbound token endpoint, encrypts and persists the remote_sessions
 //     row, then redirects back to /mcp/{slug}/connect with the parent
 //     challenge id so the consent page re-renders with this remote ✓.
 //
 // AuthnChallengeState reuse: the parent challenge passed to
 // BuildAuthorizationUrl is the same Redis-backed state minted at
 // /authorize — its ID is the unambiguous binding back to the right /connect
-// render after a user round-trips through the upstream provider. mcp/
+// render after a user round-trips through the outbound provider. mcp/
 // builds a ParentChallenge value from its AuthnChallengeState; this package
 // never imports mcp/.
 
@@ -107,14 +107,14 @@ type HostedPlacement struct {
 	OAuthClientID         string    `json:"oauth_client_id,omitempty"`
 }
 
-// ParentChallenge projects the in-flight user-session AuthnChallengeState
+// ParentChallenge projects the in-flight inbound session AuthnChallengeState
 // into the fields the remote leg needs. mcp/ builds this from its
 // AuthnChallengeState; remotesessions/ never imports mcp/.
 //
 // FinalRedirectURI is set by callers that own their own redirect surface
 // (e.g. the dashboard's issuer-connect endpoint, which bypasses the consent
 // UI). When non-empty, HandleRemoteLoginCallback redirects there after the
-// upstream token exchange instead of bouncing back to
+// outbound token exchange instead of bouncing back to
 // /<RouteBase>/{slug}/connect.
 //
 // RouteBase is the surface the parent challenge was minted under. Drives
@@ -167,7 +167,7 @@ type ParentChallenge struct {
 }
 
 // RemoteLoginState is the per-remote-leg Redis state, keyed by the opaque
-// `state` parameter sent to the upstream provider. ~10 minute TTL — same
+// `state` parameter sent to the outbound provider. ~10 minute TTL — same
 // budget as the parent AuthnChallengeState.
 type RemoteLoginState struct {
 	// TypedAuthorization records the exact typed binding that authorized this login.
@@ -322,16 +322,16 @@ type ChallengeManager struct {
 	origins CallbackOrigins
 
 	// revoker pushes RFC 7009 revocations upstream when the consent screen
-	// disconnects a remote session, so the provider drops the tokens rather
+	// disconnects an outbound session, so the provider drops the tokens rather
 	// than only Speakeasy forgetting them.
 	revoker *UpstreamRevoker
 
-	// authorizeInterceptors adapt the outgoing upstream authorize request to
+	// authorizeInterceptors adapt the outgoing outbound authorize request to
 	// per-provider, non-standard requirements (e.g. Google's offline access).
 	// Injected here rather than via a package-global registry.
 	authorizeInterceptors []interceptors.AuthorizeInterceptor
 
-	// metrics carries the unsampled upstream-authorize census that the PKCE
+	// metrics carries the unsampled outbound authorize census that the PKCE
 	// enforcement decision (AIS-566) reads.
 	metrics *remotesessionmetrics.Authorize
 
@@ -368,7 +368,7 @@ type ChallengeManager struct {
 	// before the authorize redirect is minted.
 	rotator *ClientRotator
 
-	// clientCredentials obtains the upstream credential a self client holds
+	// clientCredentials obtains the outbound credential a self client holds
 	// for itself.
 	clientCredentials ClientCredentialSource
 
@@ -426,9 +426,9 @@ func WithClientSecrets(secrets *clientsecrets.Secrets) ChallengeManagerOption {
 	}
 }
 
-// WithUpstreamTokens installs the process's upstream token seam, which knows the
+// WithUpstreamTokens installs the process's outbound token seam, which knows the
 // organization encryption configured in the process. Without it the manager
-// seals and opens stored upstream tokens as a process without organization
+// seals and opens stored outbound tokens as a process without organization
 // encryption: platform_key works and every other transition state fails
 // closed. Production wiring always passes it.
 func WithUpstreamTokens(tokens *upstreamtokens.Tokens) ChallengeManagerOption {
@@ -437,7 +437,7 @@ func WithUpstreamTokens(tokens *upstreamtokens.Tokens) ChallengeManagerOption {
 	}
 }
 
-// UpstreamTokens is the seam the manager opens and stores upstream tokens
+// UpstreamTokens is the seam the manager opens and stores outbound tokens
 // with, for components built over the same manager.
 func (m *ChallengeManager) UpstreamTokens() *upstreamtokens.Tokens {
 	return m.tokens
@@ -536,7 +536,7 @@ func (s RemoteLoginState) validateHostedPlacementState() error {
 	return nil
 }
 
-// liveHostedPlacement reads the exact placement, including the downstream issuer.
+// liveHostedPlacement reads the exact placement, including the inbound issuer.
 func (s RemoteLoginState) liveHostedPlacement(ctx context.Context, db remotesessions_repo.DBTX) (uuid.UUID, error) {
 	a := s.HostedPlacement
 	id, err := remotesessions_repo.New(db).GetHostedRemoteLoginPlacement(ctx, remotesessions_repo.GetHostedRemoteLoginPlacementParams{
@@ -554,7 +554,7 @@ func (s RemoteLoginState) liveHostedPlacement(ctx context.Context, db remotesess
 
 // validateHostedPlacement verifies the same association, not a detach and
 // reattach with the same registration. With locked=true the caller already
-// holds the project, server, downstream issuer, upstream issuer and client.
+// holds the project, server, inbound issuer, outbound issuer and client.
 // Cleanup paths need not take the server lock, so also lock the association.
 func (s RemoteLoginState) validateHostedPlacement(ctx context.Context, db remotesessions_repo.DBTX, locked bool) error {
 	id, err := s.liveHostedPlacement(ctx, db)
@@ -639,7 +639,7 @@ func (m *ChallengeManager) validateRemoteLoginAuthorization(ctx context.Context,
 	return nil
 }
 
-// validateHostedGateway checks the current downstream issuer and, for a
+// validateHostedGateway checks the current inbound issuer and, for a
 // stored gateway, optionally locks the gateway before the member server.
 func (s RemoteLoginState) validateHostedGateway(ctx context.Context, db remotesessions_repo.DBTX, lock bool) error {
 	if s.RouteBase == mcproute.OrganizationGateway {
@@ -941,7 +941,7 @@ type Client struct {
 	// standing.
 	UpstreamRejectedAt *time.Time
 
-	// CredentialOwner is who the client's upstream credential belongs to. A
+	// CredentialOwner is who the client's outbound credential belongs to. A
 	// CredentialOwnerSelf client is never connected by a subject: it has no
 	// consent card, connect step or authorize redirect.
 	CredentialOwner CredentialOwner
@@ -950,7 +950,7 @@ type Client struct {
 // CanStartSignIn reports whether the client's authorization server can start a browser sign-in.
 func (c Client) CanStartSignIn() bool { return c.AuthorizationEndpoint != "" }
 
-// needsRegistrationRotation reports whether the client's upstream registration
+// needsRegistrationRotation reports whether the client's outbound registration
 // should be replaced before sending a user to the authorize endpoint: the
 // issuer has rejected the client_id, or the secret it issued has expired. A
 // client whose issuer publishes no registration endpoint is never rotated
@@ -1302,7 +1302,7 @@ func (m *ChallengeManager) listClients(
 ) ([]Client, error) {
 	rows, err := m.listRemoteSessionClientRowsForUserSessionIssuer(ctx, projectID, organizationID, userSessionIssuerID, organizationWide)
 	if err != nil {
-		return nil, fmt.Errorf("list remote session clients: %w", err)
+		return nil, fmt.Errorf("list outbound session clients: %w", err)
 	}
 	out := make([]Client, 0, len(rows))
 	noted := make(map[uuid.UUID]bool, len(rows))
@@ -1493,7 +1493,7 @@ func (m *ChallengeManager) remoteSessionStatuses(
 		OrganizationWide:    organizationWide,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list remote session statuses: %w", err)
+		return nil, fmt.Errorf("list outbound session statuses: %w", err)
 	}
 	return m.remoteSessionStates(ctx, rows), nil
 }
@@ -1571,7 +1571,7 @@ func (m *ChallengeManager) remoteSessionStates(ctx context.Context, rows []remot
 	return statuses
 }
 
-var ErrRemoteSessionNotRefreshable = errors.New("remote session has no usable refresh token")
+var ErrRemoteSessionNotRefreshable = errors.New("outbound session has no usable refresh token")
 
 // RefreshRemoteSession performs an explicit consent-screen refresh through the
 // same best-effort single-flight path as lazy and scheduled refreshes.
@@ -1599,7 +1599,7 @@ func (m *ChallengeManager) RefreshRemoteSession(
 		OrganizationID:        organizationID,
 	})
 	if err != nil {
-		return zero, fmt.Errorf("check remote session client binding: %w", err)
+		return zero, fmt.Errorf("check outbound session client binding: %w", err)
 	}
 	if !bound {
 		return zero, ErrRemoteSessionNotRefreshable
@@ -1613,7 +1613,7 @@ func (m *ChallengeManager) RefreshRemoteSession(
 		return zero, ErrRemoteSessionNotRefreshable
 	}
 	if err != nil {
-		return zero, fmt.Errorf("get consent remote session: %w", err)
+		return zero, fmt.Errorf("get consent outbound session: %w", err)
 	}
 	if !hasRefreshToken(session) {
 		return zero, ErrRemoteSessionNotRefreshable
@@ -1641,10 +1641,10 @@ func (m *ChallengeManager) ResourceForClientAtUpstream(ctx context.Context, orga
 
 // DisconnectRemoteSession soft-deletes the subject's remote_session for one
 // client — the consent screen's per-card "Disconnect" — and then asks the
-// upstream authorization server to drop the tokens it still holds.
+// outbound authorization server to drop the tokens it still holds.
 //
 // The user asked to disconnect a provider, so leaving a live refresh token at
-// that provider would defeat the action; the upstream revocation is what makes
+// that provider would defeat the action; the outbound revocation is what makes
 // the disconnect mean something outside Speakeasy. It is best-effort in exactly the
 // way the other revoke paths are: the soft delete has already committed by the
 // time it runs, and a provider that is unreachable or refuses is recorded
@@ -1661,7 +1661,7 @@ func (m *ChallengeManager) DisconnectRemoteSession(ctx context.Context, subject 
 		OrganizationID:        organizationID,
 	})
 	if err != nil {
-		return 0, fmt.Errorf("disconnect remote session: %w", err)
+		return 0, fmt.Errorf("disconnect outbound session: %w", err)
 	}
 
 	for _, row := range disconnected {
@@ -1677,7 +1677,7 @@ func (m *ChallengeManager) DisconnectRemoteSession(ctx context.Context, subject 
 }
 
 // BuildAuthorizationUrl mints a RemoteLoginState (with PKCE S256) for the
-// (parent, client) pair, stores it in Redis, and returns the upstream
+// (parent, client) pair, stores it in Redis, and returns the outbound
 // authorize URL with bound `state` + `code_challenge` query params. The
 // caller is the consent-screen connect action; this is called once per
 // connect click.
@@ -1814,7 +1814,7 @@ func (m *ChallengeManager) mintAuthorization(
 		redirectURI = LegacyProxyCallbackURL(origin)
 	}
 
-	// Parse the upstream authorize URL before the cache write so a malformed
+	// Parse the outbound authorize URL before the cache write so a malformed
 	// endpoint can't leave an orphaned RemoteLoginState in Redis (its key is
 	// keyed on the random stateID — nothing else can reach it to clean up,
 	// it just expires after TTL).
@@ -1970,11 +1970,11 @@ func storeRemoteSessionGrant(ctx context.Context, dbtx remotesessions_repo.DBTX,
 	}
 	sess, err := q.UpsertRemoteSessionGrant(ctx, params)
 	if err != nil {
-		return sess, fmt.Errorf("upsert remote session: %w", err)
+		return sess, fmt.Errorf("upsert outbound session: %w", err)
 	}
 	sess, err = tokens.SetRemoteSession(ctx, dbtx, sess.ID, sess.OrganizationID, issued)
 	if err != nil {
-		return sess, fmt.Errorf("store remote session tokens: %w", err)
+		return sess, fmt.Errorf("store outbound session tokens: %w", err)
 	}
 	return sess, nil
 }
@@ -1996,7 +1996,7 @@ func (m *ChallengeManager) HandleRemoteLoginCallback(w http.ResponseWriter, r *h
 
 // CompleteRemoteLogin exchanges the upstream code, persists the result in
 // remote_sessions, and returns where the browser goes next: the consent page
-// /{route}/{slug}/connect?state={parent_challenge_id}, or the upstream
+// /{route}/{slug}/connect?state={parent_challenge_id}, or the outbound
 // authorize URL again when the login is retried without a resource. It writes
 // nothing itself.
 func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (RemoteLoginResult, error) {
@@ -2177,12 +2177,12 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (RemoteLoginResu
 			t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged)
 		}
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
-		return none, oops.E(oops.CodeUnexpected, err, "load remote session client").LogError(ctx, logger)
+		return none, oops.E(oops.CodeUnexpected, err, "load Client").LogError(ctx, logger)
 	}
 	client := clientRow.RemoteSessionClient
 	if state.HostedPlacement != nil && client.RemoteSessionIssuerID != state.RemoteSessionIssuerID {
 		t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged)
-		return none, oops.E(oops.CodeUnauthorized, ErrTypedAuthorizationChanged, "hosted upstream issuer changed").LogWarn(ctx, logger)
+		return none, oops.E(oops.CodeUnauthorized, ErrTypedAuthorizationChanged, "hosted Authorization Server changed").LogWarn(ctx, logger)
 	}
 	// Retain provider metadata before the exchange. An administrative change
 	// while the token endpoint responds must not reinterpret its granted scopes.
@@ -2208,7 +2208,7 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (RemoteLoginResu
 	authMethod, err := ResolveTokenEndpointAuthMethod(client.TokenEndpointAuthMethod.String, clientSecret)
 	if err != nil {
 		t.Refuse(ctx, mcpconnectionattempts.CodeCredentialMisconfigured)
-		return none, oops.E(oops.CodeUnauthorized, err, "the remote session client is misconfigured").LogError(ctx, logger)
+		return none, oops.E(oops.CodeUnauthorized, err, "the Client is misconfigured").LogError(ctx, logger)
 	}
 
 	// The exchange rides the issuer's binding as it stands now, like every other
@@ -2231,7 +2231,7 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (RemoteLoginResu
 	assertionAudience, err := ResolveTokenEndpointAuthAudience(client.TokenEndpointAuthAudienceFormat.String, assertionIssuer, state.TokenEndpoint)
 	if err != nil && authMethod == TokenEndpointAuthMethodPrivateKeyJWT {
 		t.Refuse(ctx, mcpconnectionattempts.CodeCredentialMisconfigured)
-		return none, oops.E(oops.CodeUnauthorized, err, "the remote session client's assertion audience is misconfigured").LogError(ctx, logger)
+		return none, oops.E(oops.CodeUnauthorized, err, "the Client's assertion audience is misconfigured").LogError(ctx, logger)
 	}
 	// The pair the exchange returns has to be stored, and the code cannot be
 	// redeemed twice, so the organization's key must be able to seal it first:
@@ -2344,7 +2344,7 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (RemoteLoginResu
 	dbtx, err := m.db.Begin(ctx)
 	if err != nil {
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
-		return none, oops.E(oops.CodeUnexpected, err, "begin remote session transaction").LogError(ctx, logger)
+		return none, oops.E(oops.CodeUnexpected, err, "begin Authorization Server session transaction").LogError(ctx, logger)
 	}
 	defer o11y.NoLogDefer(func() error { return dbtx.Rollback(ctx) })
 	txQueries := remotesessions_repo.New(dbtx)
@@ -2400,18 +2400,18 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (RemoteLoginResu
 			return none, oops.E(oops.CodeUnauthorized, nil, "the identity provider this login was started from no longer exists").LogWarn(ctx, logger)
 		}
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
-		return none, oops.E(oops.CodeUnexpected, err, "lock user session issuer for remote session write").LogError(ctx, logger)
+		return none, oops.E(oops.CodeUnexpected, err, "lock MCP sign-in for Authorization Server session write").LogError(ctx, logger)
 	}
 
 	if state.HostedPlacement != nil {
 		_, err := txQueries.LockHostedRemoteLoginUpstreamIssuer(ctx, state.RemoteSessionIssuerID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged)
-			return none, oops.E(oops.CodeUnauthorized, err, "hosted upstream issuer is no longer valid").LogWarn(ctx, logger)
+			return none, oops.E(oops.CodeUnauthorized, err, "hosted Authorization Server is no longer valid").LogWarn(ctx, logger)
 		}
 		if err != nil {
 			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
-			return none, oops.E(oops.CodeUnexpected, err, "lock hosted upstream issuer").LogError(ctx, logger)
+			return none, oops.E(oops.CodeUnexpected, err, "lock hosted Authorization Server").LogError(ctx, logger)
 		}
 	}
 
@@ -2420,7 +2420,7 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (RemoteLoginResu
 	// below rejects the exchange and leaves its upstream revoke armed.
 	if _, err := txQueries.LockRemoteSessionClientForSessionWrite(ctx, state.RemoteSessionClientID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
-		return none, oops.E(oops.CodeUnexpected, err, "lock remote session client").LogError(ctx, logger)
+		return none, oops.E(oops.CodeUnexpected, err, "lock Client").LogError(ctx, logger)
 	}
 
 	if state.HostedPlacement != nil {
@@ -2456,7 +2456,7 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (RemoteLoginResu
 		})
 		if err != nil {
 			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
-			return none, oops.E(oops.CodeUnexpected, err, "recheck remote session client binding").LogError(ctx, logger)
+			return none, oops.E(oops.CodeUnexpected, err, "recheck Client binding").LogError(ctx, logger)
 		}
 		if !bound {
 			t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged)
@@ -2526,12 +2526,12 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (RemoteLoginResu
 			return none, oops.E(oops.CodeUnavailable, err, "the session's tokens cannot be stored right now; try signing in again shortly").LogError(ctx, logger)
 		}
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
-		return none, oops.E(oops.CodeUnexpected, err, "store remote session").LogError(ctx, logger)
+		return none, oops.E(oops.CodeUnexpected, err, "store Authorization Server session").LogError(ctx, logger)
 	}
 
 	if err := dbtx.Commit(ctx); err != nil {
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
-		return none, oops.E(oops.CodeUnexpected, err, "commit remote session").LogError(ctx, logger)
+		return none, oops.E(oops.CodeUnexpected, err, "commit Authorization Server session").LogError(ctx, logger)
 	}
 	stranded = false
 	t.With(mcpconnectionattempts.RemoteSession(storedSession.ID))
@@ -2793,7 +2793,7 @@ func (m *ChallengeManager) retryWithoutResource(r *http.Request, t *mcpconnectio
 	}
 	if err != nil {
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
-		return none, oops.E(oops.CodeUnexpected, err, "load remote session client for retry").LogError(ctx, logger)
+		return none, oops.E(oops.CodeUnexpected, err, "load Client for retry").LogError(ctx, logger)
 	}
 	idx := slices.IndexFunc(clients, func(c Client) bool { return c.ID == state.RemoteSessionClientID })
 	if idx < 0 {
@@ -2832,9 +2832,9 @@ const canonicalCallbackRouteBase = mcproute.MCP
 // HandleLegacyProxyCallback is the shim behind `GET /oauth/callback`, the
 // oauth_proxy_servers-era redirect_uri that clients flagged LegacyCallbackUrl
 // still send upstream. The proxy that once shared this path is gone, so every
-// response here is a remote-session callback: forward the query string (state,
+// response here is an outbound session callback: forward the query string (state,
 // code, error) unchanged to the canonical /mcp/remote_login_callback, where the
-// remote-session flow finishes the exchange.
+// outbound session flow finishes the exchange.
 func (m *ChallengeManager) HandleLegacyProxyCallback(w http.ResponseWriter, r *http.Request) error {
 	// The query carries no client, so forward to the pinned origin. Every
 	// platform host serves the remote-login callback.
@@ -3080,7 +3080,7 @@ func (m *ChallengeManager) identityFromExchange(ctx context.Context, logger *slo
 		case errors.Is(err, errIDTokenVerificationDisabled):
 			return nil, nil, noAccess
 		default:
-			logIdentityFailure(ctx, logger, "upstream id token rejected; session stored without identity", err, attr.SlogOAuthIssuer(issuer.IssuerUrl), attr.SlogRemoteSessionClientID(clientRowID.String()))
+			logIdentityFailure(ctx, logger, "outbound ID token rejected; session stored without identity", err, attr.SlogOAuthIssuer(issuer.IssuerUrl), attr.SlogRemoteSessionClientID(clientRowID.String()))
 			noteUnknownSigningKey(ctx, m.issuerMetadata, issuer, err)
 			// The marker keeps a later verify from taking a weaker identity for this grant.
 			return nil, map[string]interfaceRecord{IdentitySourceIDToken: {Status: interfaceStatusRejected, At: time.Now(), HTTPStatus: 0, Reason: "rejected at exchange"}}, noAccess

@@ -26,7 +26,7 @@ import {
   invalidateMcpServerQueries,
   mcpServerVisibilityUpdateForm,
 } from "@/lib/mcp-server-visibility";
-import { useAgentCredentialFields } from "@/lib/remote-identity";
+import { useAgentCredentialFields } from "@/lib/authorization-servers";
 import { mcpServerRouteParam } from "@/lib/sources";
 import { CatalogLogo } from "@/pages/catalog/CatalogLogo";
 import type { CatalogServer } from "@/pages/catalog/hooks";
@@ -39,7 +39,7 @@ import {
   useRemoteMcpInstallWorkflow,
 } from "@/pages/catalog/useRemoteMcpInstallWorkflow";
 import { CreationIdentityChoice } from "@/pages/mcp/x/tabs/settings/sections/authentication/CreationIdentityChoice";
-import { UpstreamCredentialsSection } from "@/pages/mcp/x/tabs/settings/sections/authentication/UpstreamCredentialsSection";
+import { CredentialsSection } from "@/pages/mcp/x/tabs/settings/sections/authentication/CredentialsSection";
 import type { RemoteMcpCreationIdentity } from "@/pages/sources/remote-mcp/configureCreatedIdentity";
 import { useRoutes } from "@/routes";
 import type { McpServer } from "@gram/client/models/components/mcpserver.js";
@@ -341,8 +341,8 @@ export function CatalogOfficialSheet({
                 ? rbacLoading
                   ? "Checking who can finish sign-in setup."
                   : canManageCredentials
-                    ? `${entryTitle} is added but stays off until people can sign in. Add an upstream credential, then turn the server on.`
-                    : `${entryTitle} is added but needs an organization admin to add its upstream credential.`
+                    ? `${entryTitle} is added but stays off until people can sign in. Add a credential, then turn the server on.`
+                    : `${entryTitle} is added but needs an organization admin to add its credential.`
                 : `Speakeasy adds the catalog version of ${entryTitle} and makes it the official version of ${shadowName}.`}
           </SheetDescription>
         </SheetHeader>
@@ -582,12 +582,12 @@ function SignInSetup({ mcpServerId }: { mcpServerId: string }) {
       </div>
     );
   }
-  return <UpstreamCredentialsSection mcpServer={serverQuery.data} />;
+  return <CredentialsSection mcpServer={serverQuery.data} />;
 }
 
 /**
  * Turns the new server on, then links it. A server people cannot sign in to
- * would fail every call, so an admin sets up an upstream credential first.
+ * would fail every call, so an admin sets up an outbound credential first.
  */
 function TurnOnAndLink({
   mcpServerId,
@@ -649,9 +649,9 @@ function TurnOnAndLink({
       <Text muted small className={failed ? "text-destructive" : undefined}>
         {failed ??
           (unavailable
-            ? "Could not verify upstream sign-in."
+            ? "Could not verify sign-in to the resource behind this server."
             : signInOpen && !checking && canManageCredentials
-              ? "Add or turn on an upstream credential above to enable this server."
+              ? "Add or turn on a credential above to enable this server."
               : "")}
       </Text>
       <Button

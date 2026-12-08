@@ -1,4 +1,4 @@
-import { normalizeScopes } from "@/lib/remote-identity/model/clientConfiguration";
+import { normalizeScopes } from "@/lib/authorization-servers/model/clientConfiguration";
 import type { IdentityChainingPreparation } from "@gram/client/models/components/identitychainingpreparation.js";
 import type { ResourceMetadata } from "@gram/client/models/components/prepareemarequestbody.js";
 import type { ProtectedResourceMetadata } from "@gram/client/models/components/protectedresourcemetadata.js";

@@ -181,7 +181,7 @@ export class OrganizationRemoteSessionClients extends ClientSDK {
    * duplicateClient organizationRemoteSessionClients
    *
    * @remarks
-   * Create a new standalone remote_session_client with a copy of an existing client's configuration in the caller's organization. The copy keeps the source's issuer, project, credential owner, authentication settings, key set, scopes, audience, and callback, and by default reuses its client_id and stored secret, so no secret is re-entered. A client metadata document (CIMD) client gets a new hosted document and client_id. To give the copy its own upstream registration instead, register one through /oauth/proxy-register and pass the returned credentials; this is refused for credential_owner self clients. A private_key_jwt client that is not a CIMD client cannot be duplicated, because the provider knows only the source's key set URL. The source is unchanged and the copy has no user_session_issuer attachments. Clients managed by an identity provider connection cannot be duplicated. Requires org:admin.
+   * Create a new standalone remote_session_client with a copy of an existing client's configuration in the caller's organization. The copy keeps the source's issuer, project, credential owner, authentication settings, key set, scopes, audience, and callback, and by default reuses its client_id and stored secret, so no secret is re-entered. A client metadata document (CIMD) client gets a new hosted document and client_id. To give the copy its own registration at the Authorization Server instead, register one through /oauth/proxy-register and pass the returned credentials; this is refused for credential_owner self clients. A private_key_jwt client that is not a CIMD client cannot be duplicated, because the provider knows only the source's key set URL. The source is unchanged and the copy has no user_session_issuer attachments. Clients managed by an identity provider connection cannot be duplicated. Requires org:admin.
    */
   async duplicate(
     request: DuplicateOrganizationRemoteSessionClientRequest,
@@ -219,7 +219,7 @@ export class OrganizationRemoteSessionClients extends ClientSDK {
    * getClientDelegationStatus organizationRemoteSessionClients
    *
    * @remarks
-   * Read sanitized delegation observations for the current upstream configuration in the last 30 days. Requires org:admin. Never exercises credentials; presence is not proof of future refresh success.
+   * Read sanitized delegation observations for the current authentication configuration in the last 30 days. Requires org:admin. Never exercises credentials; presence is not proof of future refresh success.
    */
   async getDelegationStatus(
     request: GetOrganizationRemoteSessionClientDelegationStatusRequest,

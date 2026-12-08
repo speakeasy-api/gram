@@ -22,7 +22,7 @@ import (
 )
 
 // credential seeds a live user session credential for subject, issued by the
-// fixture's user session issuer. refreshHash selects the class of a user's
+// fixture's inbound session issuer. refreshHash selects the class of a user's
 // session; empty stores none.
 func (f *fixture) credential(subject urn.SessionSubject, refreshHash string) uuid.UUID {
 	f.t.Helper()
@@ -40,7 +40,7 @@ func (f *fixture) credential(subject urn.SessionSubject, refreshHash string) uui
 	return id
 }
 
-// sessionIssuer is the user session issuer the fixture's credentials are
+// sessionIssuer is the inbound session issuer the fixture's credentials are
 // issued by.
 func (f *fixture) sessionIssuer() uuid.UUID {
 	f.t.Helper()
@@ -166,7 +166,7 @@ func TestRun_OAuthChoiceNamesItsRegistrationsClient(t *testing.T) {
 
 	row := f.selection(credential, server)
 	require.Equal(t, uuid.NullUUID{UUID: f.live(TypeRemoteSession)[0].ID, Valid: true}, row.AuthClientID)
-	require.Equal(t, uuid.NullUUID{UUID: registration, Valid: true}, row.RemoteSessionClientID, "the upstream client choice is kept")
+	require.Equal(t, uuid.NullUUID{UUID: registration, Valid: true}, row.RemoteSessionClientID, "the outbound client choice is kept")
 
 	again := f.runTypedSelections(true)
 	require.Zero(t, again.SelectionsMapped, "rerun is idempotent")
@@ -434,7 +434,7 @@ func TestRun_ChoicesAreNotMappedAfterAFailedPhase(t *testing.T) { //nolint:paral
 	require.False(t, f.selection(credential, server).AuthClientID.Valid)
 }
 
-// For an organization enforcing upstream auth, an association neither makes a
+// For an organization enforcing outbound auth, an association neither makes a
 // no-auth choice stale nor rejects an unmapped client choice. The issuer binding,
 // the registration's liveness and the auth clients the server offers still
 // decide.

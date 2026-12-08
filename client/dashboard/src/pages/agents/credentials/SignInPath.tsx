@@ -67,7 +67,7 @@ export function SignInPath({
         <Party
           icon={Server}
           name="MCP servers"
-          role="Upstream"
+          role="Protected resource"
           on={hop === "mcp"}
         />
       </div>

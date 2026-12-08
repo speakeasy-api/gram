@@ -9,7 +9,7 @@ import { Result as SafeParseResult } from "../../types/fp.js";
 import { SDKValidationError } from "../errors/sdkvalidationerror.js";
 
 /**
- * The shared authorization server of a user session issuer, which an external platform exchanges its workload token at.
+ * The shared authorization server of an MCP sign-in, which an external platform exchanges its workload token at.
  */
 export type WorkloadTokenEndpoint = {
   /**
@@ -33,11 +33,11 @@ export type WorkloadTokenEndpoint = {
    */
   tokenEndpoint: string;
   /**
-   * The user session issuer id.
+   * The MCP sign-in id.
    */
   userSessionIssuerId: string;
   /**
-   * The user session issuer slug.
+   * The MCP sign-in slug.
    */
   userSessionIssuerSlug: string;
 };

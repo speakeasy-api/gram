@@ -13,10 +13,8 @@ vi.mock("./authentication/useSelectableUserSessionIssuers", () => ({
     isError: false,
   }),
 }));
-vi.mock("./authentication/UserSessionIssuerField", () => ({
-  UserSessionIssuerField: ({ label }: { label: string }) => (
-    <span>{label}</span>
-  ),
+vi.mock("./authentication/McpSignInField", () => ({
+  McpSignInField: ({ label }: { label: string }) => <span>{label}</span>,
 }));
 
 const mcpServer = {
@@ -43,7 +41,7 @@ describe("RemoteMcpSessionsSection", () => {
     expect(screen.queryByText("Client access")).toBeNull();
   });
 
-  it("can configure downstream sessions before an issuer is selected", () => {
+  it("can configure inbound sessions before an issuer is selected", () => {
     render(
       <RemoteMcpSessionsSection
         mcpServer={{ ...mcpServer, userSessionIssuerId: undefined }}

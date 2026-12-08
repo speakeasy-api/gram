@@ -1424,7 +1424,7 @@ function JourneyGraphic({
           icon: "gateway",
         },
         {
-          zone: "Upstream",
+          zone: "Service",
           name: "linear · vendor server",
           on: "27 tools",
           off: "not picked",

@@ -16,7 +16,7 @@ export class OrganizationAssets extends ClientSDK {
    * uploadOrganizationImage organizationAssets
    *
    * @remarks
-   * Upload an organization-tier image (e.g. a remote identity provider logo). Requires org:admin.
+   * Upload an organization-tier image (e.g. an Authorization Server logo). Requires org:admin.
    */
   async uploadImage(
     request: UploadOrganizationImageRequest,

@@ -1,13 +1,13 @@
-// Package remotesessionmetrics holds the metric instruments for the remote
+// Package remotesessionmetrics holds the metric instruments for the outbound
 // sessions subsystem — the outbound OAuth legs where Speakeasy acts as an OAuth
-// client against a customer's upstream identity provider. The inbound leg,
+// client against a customer's outbound identity provider. The inbound leg,
 // where MCP clients authorize against Speakeasy itself, is instrumented separately
 // in internal/mcp/mcpmetrics.
 //
 // Every instrument here is an unsampled counter rather than a span attribute:
 // traces are sampled at a low fixed rate service-wide, so span attributes can
 // answer "what happened on this failing request" but not census questions
-// like "what share of upstream revocations land". Instruments are named
+// like "what share of outbound revocations land". Instruments are named
 // gram.remote_session.* and carry the issuer URL (attr.OAuthIssuer) as their
 // upstream dimension — recognizable to a platform administrator, unlike a
 // tenant-chosen slug — which stays bounded because issuers are

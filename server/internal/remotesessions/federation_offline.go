@@ -12,7 +12,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 )
 
-// FederatedOfflinePolicy describes only the upstream registration's allowlist.
+// FederatedOfflinePolicy describes only the identity provider registration's allowlist.
 // Its hash deliberately excludes discovery/cache timestamps and raw secrets.
 type FederatedOfflinePolicy struct {
 	ConfigurationHash string
@@ -63,7 +63,7 @@ func normalizedFederatedScopes(scopes []string) []string {
 }
 
 // BuildAuthorizationURLWithOffline retains the existing URL hardening while
-// selecting scopes exclusively from this upstream client's allowlist.
+// selecting scopes exclusively from this identity provider client's allowlist.
 func (p *FederatedProvider) BuildAuthorizationURLWithOffline(callbackURL, state, nonce, verifier string, offline bool) (*url.URL, error) {
 	policy, err := p.OfflinePolicy()
 	if err != nil {

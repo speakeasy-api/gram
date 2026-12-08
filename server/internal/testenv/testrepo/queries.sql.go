@@ -160,7 +160,7 @@ const clearMCPServerRemoteSessionClientsFixture = `-- name: ClearMCPServerRemote
 DELETE FROM mcp_server_remote_session_clients WHERE mcp_server_id = $1
 `
 
-// Test-only fixture: removes every upstream client association of one MCP
+// Test-only fixture: removes every outbound client association of one MCP
 // server, so a table-driven test can set each case's associations afresh.
 func (q *Queries) ClearMCPServerRemoteSessionClientsFixture(ctx context.Context, mcpServerID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, clearMCPServerRemoteSessionClientsFixture, mcpServerID)
@@ -1984,7 +1984,7 @@ type ForceRemoteSessionClientCredentialOwnerFixtureParams struct {
 	OrganizationID  pgtype.Text
 }
 
-// Test fixture: sets who owns a client's upstream credential, which no
+// Test fixture: sets who owns a client's outbound credential, which no
 // application query changes after creation. A 'self' owner must satisfy
 // remote_session_clients_credential_owner_check, so the client needs a
 // confidential token endpoint auth method first.
@@ -2208,7 +2208,7 @@ SET deleted_at = clock_timestamp()
 WHERE id = $1
 `
 
-// Tombstones a remote session issuer regardless of its clients. Production
+// Tombstones an outbound session issuer regardless of its clients. Production
 // deletes refuse while a live client references it, so this is the only way to
 // build the state the derivation must reject.
 func (q *Queries) ForceSoftDeleteRemoteSessionIssuerFixture(ctx context.Context, id uuid.UUID) error {
@@ -2705,7 +2705,7 @@ type GetLocalEMAWiringFixtureRow struct {
 }
 
 // Reads what the local seed points the Enterprise Sign-In (ID-JAG) Server's
-// binding at: its resource, the user session issuer's trusted identity
+// binding at: its resource, the inbound session issuer's trusted identity
 // provider and client, and the authorization server and its client.
 func (q *Queries) GetLocalEMAWiringFixture(ctx context.Context, id uuid.UUID) (GetLocalEMAWiringFixtureRow, error) {
 	row := q.db.QueryRow(ctx, getLocalEMAWiringFixture, id)
@@ -3870,7 +3870,7 @@ type InsertMCPServerRemoteSessionClientFixtureParams struct {
 	RemoteSessionClientID uuid.UUID
 }
 
-// Test-only fixture: inserts an MCP server upstream client association with
+// Test-only fixture: inserts an MCP server outbound client association with
 // no application checks, so a test can prove the schema itself refuses a
 // cross-tenant row.
 func (q *Queries) InsertMCPServerRemoteSessionClientFixture(ctx context.Context, arg InsertMCPServerRemoteSessionClientFixtureParams) error {
@@ -6721,7 +6721,7 @@ type SeedDelegationUserSessionIssuerFixtureParams struct {
 	TrustedRemoteSessionClientID uuid.NullUUID
 }
 
-// Trust the delegation client from an organization-scoped user session issuer.
+// Trust the delegation client from an organization-scoped inbound session issuer.
 func (q *Queries) SeedDelegationUserSessionIssuerFixture(ctx context.Context, arg SeedDelegationUserSessionIssuerFixtureParams) error {
 	_, err := q.db.Exec(ctx, seedDelegationUserSessionIssuerFixture,
 		arg.OrganizationID,
@@ -9505,7 +9505,7 @@ type StampMCPServerUpstreamClientFixtureParams struct {
 	OrganizationID        string
 }
 
-// Test-only fixture: gives an MCP server an upstream client both ways, setting
+// Test-only fixture: gives an MCP server an outbound client both ways, setting
 // mcp_servers.remote_session_issuer_id to the client's provider and adding the
 // association, so a test survives readers moving from one to the other.
 //

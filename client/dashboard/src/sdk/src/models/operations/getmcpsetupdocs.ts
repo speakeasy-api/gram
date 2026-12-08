@@ -22,7 +22,7 @@ export type GetMCPSetupDocsSecurity = {
 
 export type GetMCPSetupDocsRequest = {
   /**
-   * URL of the upstream MCP server endpoint
+   * URL of the MCP server endpoint
    */
   serverUrl?: string | undefined;
   /**

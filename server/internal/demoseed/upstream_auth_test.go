@@ -65,7 +65,7 @@ func TestSeedUpstreamAuthReadyAfterReseed(t *testing.T) {
 // Support triage and revoked Retired documentation bot agents, the Inference
 // summary worker, and the Contractors role, which keeps only its block on the
 // shared token. Each agent attachment grant is bound to the agent's owner and
-// the attachment's upstream client.
+// the attachment's outbound client.
 func expectedSeedAuthGrants() []string {
 	sharedClients := []string{"Static credential", "Shared service token", "Acme Wiki"}
 	var out []string

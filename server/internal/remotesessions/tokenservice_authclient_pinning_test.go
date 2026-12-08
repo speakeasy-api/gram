@@ -230,7 +230,7 @@ func TestResolveAuthClientAccessTokens_PrincipalAPIKeyServesTheAuthorizersConsen
 
 	signIn, err := f.mgr.ResolveClientAccessTokens(keyCtx, remotesessions.RefreshAttribution{}, f.projectID, f.organizationID, f.signInA, authorizer, f.clientID, false)
 	require.NoError(t, err)
-	require.Equal(t, "authorizer-token", signIn[f.issuerID].Token, "a handback to the upstream client choice reads the same connection")
+	require.Equal(t, "authorizer-token", signIn[f.issuerID].Token, "a handback to the outbound client choice reads the same connection")
 
 	_, err = f.mgr.ResolveAuthClientAccessTokens(keyCtx, f.request(urn.NewAgentSubject(uuid.MustParse(agent.ID)), f.clientID))
 	require.ErrorIs(t, err, remotesessions.ErrNoValidToken, "the agent's own subject keeps the attachment path, which has none")

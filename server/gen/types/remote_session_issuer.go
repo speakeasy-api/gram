@@ -27,21 +27,23 @@ type RemoteSessionIssuer struct {
 	// URL of OAuth client setup documentation shown when creating clients.
 	// Manually set, not RFC 8414; null when unset.
 	ClientSetupDocumentationURL *string
-	// Upstream authorization endpoint.
+	// The Authorization Server's authorization endpoint.
 	AuthorizationEndpoint *string
-	// Upstream token endpoint.
+	// The Authorization Server's token endpoint.
 	TokenEndpoint *string
-	// Upstream RFC 7009 revocation endpoint; null when the issuer advertises none.
+	// The Authorization Server's RFC 7009 revocation endpoint; null when the
+	// issuer advertises none.
 	RevocationEndpoint *string
-	// Upstream RFC 7591 registration endpoint; null for issuers without DCR.
+	// The Authorization Server's RFC 7591 registration endpoint; null for issuers
+	// without DCR.
 	RegistrationEndpoint *string
-	// Upstream JWKS URI; null when not advertised.
+	// The Authorization Server's JWKS URI; null when not advertised.
 	JwksURI *string
 	// When Speakeasy last successfully fetched or revalidated the JWK Set. Null
 	// until the first successful refresh.
 	JwksFetchedAt *string
-	// When the persisted JWK Set becomes stale under the upstream cache policy.
-	// Null until the first successful refresh.
+	// When the persisted JWK Set becomes stale under the Authorization Server's
+	// cache policy. Null until the first successful refresh.
 	JwksCacheExpiresAt *string
 	// RFC 8414 service_documentation; developer documentation for the issuer. Null
 	// when not advertised.
@@ -97,8 +99,8 @@ type RemoteSessionIssuer struct {
 	// Whether the issuer includes the RFC 9207 iss parameter in authorization
 	// responses. Null until discovery captures the field.
 	AuthorizationResponseIssParameterSupported *bool
-	// Operator-pinned scope request, sent verbatim on the upstream authorize
-	// redirect in place of the resolved scope set. Null when unset.
+	// Operator-pinned scope request, sent verbatim on the authorize redirect to
+	// the Authorization Server in place of the resolved scope set. Null when unset.
 	ScopeOverride []string `json:"scope_override"`
 	// When true, a login that would otherwise request the authorization server's
 	// whole scopes_supported omits the scope parameter so the server applies its

@@ -36,35 +36,37 @@ type RefreshSessionResponseBody struct {
 	// Resolved email when the subject is a Speakeasy user. Absent for
 	// apikey/anonymous subjects or unresolved users.
 	SubjectEmail *string `form:"subject_email,omitempty" json:"subject_email,omitempty" xml:"subject_email,omitempty"`
-	// Stored email of the account at the upstream provider. Absent when no
-	// upstream identity interface supplied it; never inferred from the Speakeasy
-	// subject.
+	// Stored email of the account at the Authorization Server. Absent when no
+	// identity interface at the Authorization Server supplied it; never inferred
+	// from the Speakeasy subject.
 	UpstreamEmail *string `form:"upstream_email,omitempty" json:"upstream_email,omitempty" xml:"upstream_email,omitempty"`
-	// Stored display name of the account at the upstream provider. Absent when no
-	// upstream identity interface supplied it.
+	// Stored display name of the account at the Authorization Server. Absent when
+	// no identity interface at the Authorization Server supplied it.
 	UpstreamDisplayName *string `form:"upstream_display_name,omitempty" json:"upstream_display_name,omitempty" xml:"upstream_display_name,omitempty"`
-	// The upstream identity interface that supplied the stored account identity,
-	// such as an ID token or userinfo response. Absent when upstream identity is
-	// unknown.
+	// The identity interface at the Authorization Server that supplied the stored
+	// account identity, such as an ID token or userinfo response. Absent when the
+	// account's identity is unknown.
 	IdentitySource *string `form:"identity_source,omitempty" json:"identity_source,omitempty" xml:"identity_source,omitempty"`
 	// The user_session_issuer this session is bound to.
 	UserSessionIssuerID string `form:"user_session_issuer_id" json:"user_session_issuer_id" xml:"user_session_issuer_id"`
 	// The remote_session_client this session was minted against.
 	RemoteSessionClientID string `form:"remote_session_client_id" json:"remote_session_client_id" xml:"remote_session_client_id"`
-	// Upstream access-token expiry. Independent of refresh_expires_at. Omitted
-	// when the upstream reported no expiry, which readers treat as non-expiring.
+	// Access-token expiry. Independent of refresh_expires_at. Omitted when the
+	// Authorization Server reported no expiry, which readers treat as non-expiring.
 	AccessExpiresAt *string `form:"access_expires_at,omitempty" json:"access_expires_at,omitempty" xml:"access_expires_at,omitempty"`
-	// Upstream refresh-token expiry. Null when the session has no refresh token.
+	// Refresh-token expiry. Null when the session has no refresh token.
 	RefreshExpiresAt *string `form:"refresh_expires_at,omitempty" json:"refresh_expires_at,omitempty" xml:"refresh_expires_at,omitempty"`
-	// Upstream authorization deadline. When present, the connection cannot be used
-	// or refreshed after this time even if its tokens have later expiries.
+	// Authorization deadline at the Authorization Server. When present, the
+	// connection cannot be used or refreshed after this time even if its tokens
+	// have later expiries.
 	AuthorizationExpiresAt *string `form:"authorization_expires_at,omitempty" json:"authorization_expires_at,omitempty" xml:"authorization_expires_at,omitempty"`
-	// Last recorded upstream request, accurate to within five minutes. Null means
-	// unknown.
+	// Last recorded use of this connection, accurate to within five minutes. Null
+	// means unknown.
 	LastUsedAt *string `form:"last_used_at,omitempty" json:"last_used_at,omitempty" xml:"last_used_at,omitempty"`
-	// Whether the session holds an upstream refresh token. Gates the 'Refresh now'
-	// action; refresh_expires_at is insufficient because an upstream may issue a
-	// non-expiring refresh token. The token itself is never returned.
+	// Whether the session holds a refresh token from the Authorization Server.
+	// Gates the 'Refresh now' action; refresh_expires_at is insufficient because
+	// an Authorization Server may issue a non-expiring refresh token. The token
+	// itself is never returned.
 	HasRefreshToken bool `form:"has_refresh_token" json:"has_refresh_token" xml:"has_refresh_token"`
 	// Scopes held by this session.
 	Scopes    []string `form:"scopes" json:"scopes" xml:"scopes"`
@@ -853,35 +855,37 @@ type RemoteSessionResponseBody struct {
 	// Resolved email when the subject is a Speakeasy user. Absent for
 	// apikey/anonymous subjects or unresolved users.
 	SubjectEmail *string `form:"subject_email,omitempty" json:"subject_email,omitempty" xml:"subject_email,omitempty"`
-	// Stored email of the account at the upstream provider. Absent when no
-	// upstream identity interface supplied it; never inferred from the Speakeasy
-	// subject.
+	// Stored email of the account at the Authorization Server. Absent when no
+	// identity interface at the Authorization Server supplied it; never inferred
+	// from the Speakeasy subject.
 	UpstreamEmail *string `form:"upstream_email,omitempty" json:"upstream_email,omitempty" xml:"upstream_email,omitempty"`
-	// Stored display name of the account at the upstream provider. Absent when no
-	// upstream identity interface supplied it.
+	// Stored display name of the account at the Authorization Server. Absent when
+	// no identity interface at the Authorization Server supplied it.
 	UpstreamDisplayName *string `form:"upstream_display_name,omitempty" json:"upstream_display_name,omitempty" xml:"upstream_display_name,omitempty"`
-	// The upstream identity interface that supplied the stored account identity,
-	// such as an ID token or userinfo response. Absent when upstream identity is
-	// unknown.
+	// The identity interface at the Authorization Server that supplied the stored
+	// account identity, such as an ID token or userinfo response. Absent when the
+	// account's identity is unknown.
 	IdentitySource *string `form:"identity_source,omitempty" json:"identity_source,omitempty" xml:"identity_source,omitempty"`
 	// The user_session_issuer this session is bound to.
 	UserSessionIssuerID string `form:"user_session_issuer_id" json:"user_session_issuer_id" xml:"user_session_issuer_id"`
 	// The remote_session_client this session was minted against.
 	RemoteSessionClientID string `form:"remote_session_client_id" json:"remote_session_client_id" xml:"remote_session_client_id"`
-	// Upstream access-token expiry. Independent of refresh_expires_at. Omitted
-	// when the upstream reported no expiry, which readers treat as non-expiring.
+	// Access-token expiry. Independent of refresh_expires_at. Omitted when the
+	// Authorization Server reported no expiry, which readers treat as non-expiring.
 	AccessExpiresAt *string `form:"access_expires_at,omitempty" json:"access_expires_at,omitempty" xml:"access_expires_at,omitempty"`
-	// Upstream refresh-token expiry. Null when the session has no refresh token.
+	// Refresh-token expiry. Null when the session has no refresh token.
 	RefreshExpiresAt *string `form:"refresh_expires_at,omitempty" json:"refresh_expires_at,omitempty" xml:"refresh_expires_at,omitempty"`
-	// Upstream authorization deadline. When present, the connection cannot be used
-	// or refreshed after this time even if its tokens have later expiries.
+	// Authorization deadline at the Authorization Server. When present, the
+	// connection cannot be used or refreshed after this time even if its tokens
+	// have later expiries.
 	AuthorizationExpiresAt *string `form:"authorization_expires_at,omitempty" json:"authorization_expires_at,omitempty" xml:"authorization_expires_at,omitempty"`
-	// Last recorded upstream request, accurate to within five minutes. Null means
-	// unknown.
+	// Last recorded use of this connection, accurate to within five minutes. Null
+	// means unknown.
 	LastUsedAt *string `form:"last_used_at,omitempty" json:"last_used_at,omitempty" xml:"last_used_at,omitempty"`
-	// Whether the session holds an upstream refresh token. Gates the 'Refresh now'
-	// action; refresh_expires_at is insufficient because an upstream may issue a
-	// non-expiring refresh token. The token itself is never returned.
+	// Whether the session holds a refresh token from the Authorization Server.
+	// Gates the 'Refresh now' action; refresh_expires_at is insufficient because
+	// an Authorization Server may issue a non-expiring refresh token. The token
+	// itself is never returned.
 	HasRefreshToken bool `form:"has_refresh_token" json:"has_refresh_token" xml:"has_refresh_token"`
 	// Scopes held by this session.
 	Scopes    []string `form:"scopes" json:"scopes" xml:"scopes"`

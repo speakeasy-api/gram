@@ -140,8 +140,8 @@ describe("project routes", () => {
     ]);
   });
 
-  // RemoteSessionClientDetail redirects this retired tab to Overview.
-  it("keeps the retired remote session client settings route", () => {
+  // ClientDetail redirects this retired tab to Overview.
+  it("keeps the retired outbound session client settings route", () => {
     render(
       <MemoryRouter initialEntries={["/org/projects/project"]}>
         <ClientSettingsHref />

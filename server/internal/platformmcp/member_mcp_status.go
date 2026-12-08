@@ -90,13 +90,13 @@ type memberMCPStatusTarget struct {
 	remoteSessionIssuerID uuid.UUID
 	remoteMCPServerID     uuid.NullUUID
 	tunneledMCPServerID   uuid.NullUUID
-	// associatedClients is a proxied server's upstream clients: its
+	// associatedClients is a proxied server's outbound session clients: its
 	// associated ones or, with typed, the registrations its personal and
 	// identity-provider auth clients offer. A hosted server has at most one
 	// exact placement. nil is reserved for the other legacy targets.
 	associatedClients map[uuid.UUID]bool
 
-	// typed reports a proxied server whose organization chooses upstream
+	// typed reports a proxied server whose organization chooses outbound
 	// authentication through typed auth clients, so its status is read as
 	// the auth client resolver serves it, without the sign-in link, the
 	// server's associations or its derived authorization server.
@@ -106,7 +106,7 @@ type memberMCPStatusTarget struct {
 	// caller shares, which a member uses without connecting anything.
 	sharedCredential bool
 
-	// upstreamAuthPending reports upstream credentials no auth client
+	// upstreamAuthPending reports outbound credentials no auth client
 	// records yet, which an administrator has to finish setting up.
 	upstreamAuthPending bool
 	hosted              bool
@@ -294,7 +294,7 @@ func (s *PluginsService) memberConnectionStatus(ctx context.Context, principal P
 		return output, nil
 	}
 	if clients[0].CredentialOwner == remotesessions.CredentialOwnerSelf {
-		// The MCP server presents its own upstream credential for every
+		// The MCP server presents its own outbound credential for every
 		// caller, so the member has nothing to connect.
 		output.State = MCPConnectionStateNotApplicable
 		output.Reason = "upstream_credential_managed"

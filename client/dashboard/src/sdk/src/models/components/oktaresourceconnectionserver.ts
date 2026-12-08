@@ -65,7 +65,7 @@ export const ObservedResult = {
 export type ObservedResult = OpenEnum<typeof ObservedResult>;
 
 /**
- * Derived readiness. not_applicable: see not_applicable_reason; needs_agent: no AI agent recorded on the connection; needs_connection: the agent-to-resource connection has not been confirmed for this server's upstream, or an exchange since confirmation found it missing; broken: confirmed but known not to work, see broken_reason; connected: the administrator confirmed it and no conclusive exchange has run since; verified: an exchange since confirmation succeeded.
+ * Derived readiness. not_applicable: see not_applicable_reason; needs_agent: no AI agent recorded on the connection; needs_connection: the agent-to-resource connection has not been confirmed for the resource behind this server, or an exchange since confirmation found it missing; broken: confirmed but known not to work, see broken_reason; connected: the administrator confirmed it and no conclusive exchange has run since; verified: an exchange since confirmation succeeded.
  */
 export const OktaResourceConnectionServerState = {
   NotApplicable: "not_applicable",
@@ -76,14 +76,14 @@ export const OktaResourceConnectionServerState = {
   Verified: "verified",
 } as const;
 /**
- * Derived readiness. not_applicable: see not_applicable_reason; needs_agent: no AI agent recorded on the connection; needs_connection: the agent-to-resource connection has not been confirmed for this server's upstream, or an exchange since confirmation found it missing; broken: confirmed but known not to work, see broken_reason; connected: the administrator confirmed it and no conclusive exchange has run since; verified: an exchange since confirmation succeeded.
+ * Derived readiness. not_applicable: see not_applicable_reason; needs_agent: no AI agent recorded on the connection; needs_connection: the agent-to-resource connection has not been confirmed for the resource behind this server, or an exchange since confirmation found it missing; broken: confirmed but known not to work, see broken_reason; connected: the administrator confirmed it and no conclusive exchange has run since; verified: an exchange since confirmation succeeded.
  */
 export type OktaResourceConnectionServerState = OpenEnum<
   typeof OktaResourceConnectionServerState
 >;
 
 /**
- * One MCP server and the Okta resource connection recorded for its upstream, with the derived Cross App Access state and the exact values the administrator enters in the identity provider console. Servers that share an upstream resource share one Okta resource connection.
+ * One MCP server and the Okta resource connection recorded for the resource behind it, with the derived Cross App Access state and the exact values the administrator enters in the identity provider console. Servers that share a resource share one Okta resource connection.
  */
 export type OktaResourceConnectionServer = {
   /**
@@ -107,7 +107,7 @@ export type OktaResourceConnectionServer = {
    */
   clientId?: string | undefined;
   /**
-   * When the administrator confirmed the connection for this server's upstream.
+   * When the administrator confirmed the connection for the resource behind this server.
    */
   confirmedAt?: Date | undefined;
   /**
@@ -115,7 +115,7 @@ export type OktaResourceConnectionServer = {
    */
   deepLink?: string | undefined;
   /**
-   * The upstream authorization server ID. Together with the resource indicator, identifies the shared readiness confirmation; independent of the confirmed identity assertion audience.
+   * The Authorization Server ID. Together with the resource indicator, identifies the shared readiness confirmation; independent of the confirmed identity assertion audience.
    */
   issuerId?: string | undefined;
   /**
@@ -135,7 +135,7 @@ export type OktaResourceConnectionServer = {
    */
   observedResult?: ObservedResult | undefined;
   /**
-   * The identity provider app instance the administrator picked for this upstream, when recorded.
+   * The identity provider app instance the administrator picked for this service, when recorded.
    */
   oktaApplicationId?: string | undefined;
   /**
@@ -165,7 +165,7 @@ export type OktaResourceConnectionServer = {
   serverName: string;
   serverSlug: string;
   /**
-   * Derived readiness. not_applicable: see not_applicable_reason; needs_agent: no AI agent recorded on the connection; needs_connection: the agent-to-resource connection has not been confirmed for this server's upstream, or an exchange since confirmation found it missing; broken: confirmed but known not to work, see broken_reason; connected: the administrator confirmed it and no conclusive exchange has run since; verified: an exchange since confirmation succeeded.
+   * Derived readiness. not_applicable: see not_applicable_reason; needs_agent: no AI agent recorded on the connection; needs_connection: the agent-to-resource connection has not been confirmed for the resource behind this server, or an exchange since confirmation found it missing; broken: confirmed but known not to work, see broken_reason; connected: the administrator confirmed it and no conclusive exchange has run since; verified: an exchange since confirmation succeeded.
    */
   state: OktaResourceConnectionServerState;
 };

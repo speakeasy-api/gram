@@ -72,7 +72,7 @@ export type ServerOnBehalfOf =
 
 /**
  * Whom an agent acts for on a server, from the server's listing and the
- * connection assigned to the agent there. A server with no user session
+ * connection assigned to the agent there. A server with no inbound session
  * issuer asks no one to sign in, so whatever credential it has is shared.
  */
 export function serverOnBehalfOf(

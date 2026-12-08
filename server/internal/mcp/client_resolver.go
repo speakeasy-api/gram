@@ -153,7 +153,7 @@ func (s *Service) resolveUserSessionClient(ctx context.Context, logger *slog.Log
 			cachedRow = &existing
 		case errors.Is(err, pgx.ErrNoRows):
 		default:
-			return nil, fmt.Errorf("lookup cimd user session client: %w", err)
+			return nil, fmt.Errorf("lookup cimd inbound session client: %w", err)
 		}
 
 		// Only a CIMD-resolved row is a cache. A secret-bearing DCR row
@@ -217,7 +217,7 @@ func (s *Service) resolveUserSessionClient(ctx context.Context, logger *slog.Log
 				if errors.Is(err, pgx.ErrNoRows) {
 					return nil, pgx.ErrNoRows
 				}
-				return nil, fmt.Errorf("update cimd user session client cache: %w", err)
+				return nil, fmt.Errorf("update cimd inbound session client cache: %w", err)
 			}
 			return &row, nil
 		case cimd.CacheOutcomeRefreshed:
@@ -255,7 +255,7 @@ func (s *Service) resolveUserSessionClient(ctx context.Context, logger *slog.Log
 				if errors.Is(err, pgx.ErrNoRows) {
 					return nil, pgx.ErrNoRows
 				}
-				return nil, fmt.Errorf("upsert cimd user session client: %w", err)
+				return nil, fmt.Errorf("upsert cimd inbound session client: %w", err)
 			}
 			return &row, nil
 		default:
@@ -268,7 +268,7 @@ func (s *Service) resolveUserSessionClient(ctx context.Context, logger *slog.Log
 		ClientID:            clientID,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("lookup user session client: %w", err)
+		return nil, fmt.Errorf("lookup inbound session client: %w", err)
 	}
 	return &row, nil
 }

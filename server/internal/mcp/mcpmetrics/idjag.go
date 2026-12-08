@@ -53,7 +53,7 @@ const (
 	// IDJAGRejectionResourceNotAvailable: the assertion named no resource and
 	// the resolved user lacks access to the server the request chose.
 	IDJAGRejectionResourceNotAvailable IDJAGRejectionReason = "resource_not_available"
-	// IDJAGRejectionUpstreamCredentialChoice: the requested upstream
+	// IDJAGRejectionUpstreamCredentialChoice: the requested outbound
 	// credential choice was refused.
 	IDJAGRejectionUpstreamCredentialChoice IDJAGRejectionReason = "upstream_credential_choice" //nolint:gosec // a metric reason, not a credential
 	// IDJAGRejectionAssertionOther: the validator refused the assertion for

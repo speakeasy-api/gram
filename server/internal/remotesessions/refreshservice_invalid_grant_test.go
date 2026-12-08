@@ -182,7 +182,7 @@ func TestRefreshNow_DubClientAuthFailure_KeepsRefreshGrant(t *testing.T) {
 }
 
 // refreshNowAgainstUpstreamError links a session whose access token has
-// expired, makes the upstream token endpoint answer every refresh with the
+// expired, makes the outbound token endpoint answer every refresh with the
 // given status and body, runs RefreshNow once, and returns the session row as
 // persisted afterwards together with the classified refresh failure and the
 // operator-actionable refresh error inside it.

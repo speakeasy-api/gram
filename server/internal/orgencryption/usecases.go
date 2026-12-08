@@ -18,10 +18,10 @@ const (
 	UseCaseTailscaleGatewayState UseCase = "tailscale-gateway-state"
 
 	// UseCaseOAuthClientSecrets is the use case for the client secrets of
-	// remote session clients, the OAuth clients Speakeasy uses upstream.
+	// outbound session clients, the OAuth clients Speakeasy uses for outbound sign-in.
 	UseCaseOAuthClientSecrets UseCase = "oauth-client-secrets" //nolint:gosec // G101: a use case name, not a credential
 
-	// UseCaseOAuthSessionTokens is the use case for the upstream OAuth tokens
+	// UseCaseOAuthSessionTokens is the use case for the outbound OAuth tokens
 	// and related values Speakeasy stores for remote sessions, trusted issuer
 	// sessions and EMA credentials.
 	UseCaseOAuthSessionTokens UseCase = "oauth-session-tokens" //nolint:gosec // G101: a use case name, not a credential

@@ -71,12 +71,12 @@ export function AttachedUserSessionsPanel(
       ) : props.sessions.length === 0 ? (
         <Text small muted>
           {props.emptyMessage ??
-            "No upstream accounts connected for this server yet. Select Connect account to add one."}
+            "No accounts connected for this server yet. Select Connect account to add one."}
         </Text>
       ) : (
         <>
           <label className="flex flex-col gap-2 text-sm">
-            Your upstream session
+            Your connected account
             <select
               className="rounded-md border bg-background p-2"
               value={session?.id ?? ""}

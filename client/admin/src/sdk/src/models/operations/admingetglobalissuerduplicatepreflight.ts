@@ -6,7 +6,7 @@ import * as z from "zod/v4-mini";
 
 export type AdminGetGlobalIssuerDuplicatePreflightRequest = {
   /**
-   * The upstream issuer URL being entered (e.g. https://login.linear.app). Empty or unparseable returns no matches.
+   * The Authorization Server's issuer URL being entered (e.g. https://login.linear.app). Empty or unparseable returns no matches.
    */
   issuer?: string | undefined;
 };

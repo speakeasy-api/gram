@@ -101,7 +101,7 @@ func (s *Service) BlockAgentOnConnection(ctx context.Context, payload *gen.Block
 	}
 	remoteSessionClientID, err := uuid.Parse(payload.RemoteSessionClientID)
 	if err != nil {
-		return nil, oops.E(oops.CodeBadRequest, err, "invalid upstream client id")
+		return nil, oops.E(oops.CodeBadRequest, err, "invalid client id")
 	}
 
 	var result *gen.AgentConnectionBlock

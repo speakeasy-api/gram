@@ -55,7 +55,7 @@ export type ResetOktaResourceConnectionMutationError =
  * reset oktaResourceConnections
  *
  * @remarks
- * Delete the Okta resource connection for this server's upstream so it, and every server sharing that upstream, shows as pending again. Requires org:admin.
+ * Delete the Okta resource connection for the resource behind this server so it, and every server sharing that service, shows as pending again. Requires org:admin.
  */
 export function useResetOktaResourceConnectionMutation(
   options?: MutationHookOptions<

@@ -126,7 +126,7 @@ func TestHandleIDPCallback_RefusesUnservedOrganization(t *testing.T) {
 }
 
 // TestSharedConsent_RefusesUnservedOrganization verifies that shared
-// authorization server consent GET/POST, remote-session actions, and tool
+// authorization server consent GET/POST, outbound session actions, and tool
 // inventory requests return 404 when the organization is disabled or not
 // whitelisted, writing no consent row or authorization code.
 func TestSharedConsent_RefusesUnservedOrganization(t *testing.T) {

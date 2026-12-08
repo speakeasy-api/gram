@@ -225,7 +225,7 @@ type LocalEMAInsertUserSessionIssuerParams struct {
 // The Enterprise Sign-In (ID-JAG) Server exists only in the local org: it
 // needs the dev-idp and the MCP fixture, which the demo org does not have.
 // Its rows sit in the seeded project (the project delete cascades them away)
-// except its organization sign-in, which the org-scoped user session issuer
+// except its organization sign-in, which the org-scoped inbound session issuer
 // delete removes on every reseed. Its organization sign-in federates through
 // the company provider: its trusted client is the one the caller signs in
 // with, and the ID token it returns is what Speakeasy exchanges for an ID-JAG.
@@ -754,7 +754,7 @@ type LocalUpsertInspectMCPServerParams struct {
 	Visibility          string
 }
 
-// Like DeepWiki, each takes no upstream credential and sits under the shared
+// Like DeepWiki, each takes no outbound credential and sits under the shared
 // workforce issuer, so the local developer connects without a sign-in.
 func (q *Queries) LocalUpsertInspectMCPServer(ctx context.Context, arg LocalUpsertInspectMCPServerParams) error {
 	_, err := q.db.Exec(ctx, localUpsertInspectMCPServer,

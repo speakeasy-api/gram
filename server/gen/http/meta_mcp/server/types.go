@@ -20,8 +20,7 @@ import (
 type CreateMetaMcpServerRequestBody struct {
 	// The display name of the meta MCP server
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
-	// The ID of the user session issuer used to authenticate callers. Omit for no
-	// issuer.
+	// The ID of the MCP sign-in used to authenticate callers. Omit for no issuer.
 	UserSessionIssuerID *string `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
 	// The visibility of the gateway. Defaults to private, which requires callers
 	// to authenticate.
@@ -37,8 +36,7 @@ type UpdateMetaMcpServerRequestBody struct {
 	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
 	// The display name of the meta MCP server
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
-	// The ID of the user session issuer used to authenticate callers. Omit for no
-	// issuer.
+	// The ID of the MCP sign-in used to authenticate callers. Omit for no issuer.
 	UserSessionIssuerID *string `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
 	// The visibility of the gateway. Omit to leave it unchanged.
 	Visibility *string `form:"visibility,omitempty" json:"visibility,omitempty" xml:"visibility,omitempty"`
@@ -86,8 +84,8 @@ type CreateMetaMcpServerResponseBody struct {
 	ProjectID string `form:"project_id" json:"project_id" xml:"project_id"`
 	// The display name of the meta MCP server
 	Name string `form:"name" json:"name" xml:"name"`
-	// The ID of the user session issuer used to authenticate callers. Null when no
-	// issuer is attached.
+	// The ID of the MCP sign-in used to authenticate callers. Null when no issuer
+	// is attached.
 	UserSessionIssuerID *string `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
 	// The visibility of the gateway.
 	Visibility string `form:"visibility" json:"visibility" xml:"visibility"`
@@ -99,7 +97,7 @@ type CreateMetaMcpServerResponseBody struct {
 	Instructions *string `form:"instructions,omitempty" json:"instructions,omitempty" xml:"instructions,omitempty"`
 	// Whether this gateway can select Code Mode. True only when the code runtime
 	// is available, the organization has Code Mode, and the gateway requires
-	// sign-in through a user session issuer.
+	// sign-in through an MCP sign-in.
 	CodeModeEnabled *bool `form:"code_mode_enabled,omitempty" json:"code_mode_enabled,omitempty" xml:"code_mode_enabled,omitempty"`
 	// The effective default discovery mode. Unconfigured connections follow this
 	// value.
@@ -123,8 +121,8 @@ type GetMetaMcpServerResponseBody struct {
 	ProjectID string `form:"project_id" json:"project_id" xml:"project_id"`
 	// The display name of the meta MCP server
 	Name string `form:"name" json:"name" xml:"name"`
-	// The ID of the user session issuer used to authenticate callers. Null when no
-	// issuer is attached.
+	// The ID of the MCP sign-in used to authenticate callers. Null when no issuer
+	// is attached.
 	UserSessionIssuerID *string `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
 	// The visibility of the gateway.
 	Visibility string `form:"visibility" json:"visibility" xml:"visibility"`
@@ -136,7 +134,7 @@ type GetMetaMcpServerResponseBody struct {
 	Instructions *string `form:"instructions,omitempty" json:"instructions,omitempty" xml:"instructions,omitempty"`
 	// Whether this gateway can select Code Mode. True only when the code runtime
 	// is available, the organization has Code Mode, and the gateway requires
-	// sign-in through a user session issuer.
+	// sign-in through an MCP sign-in.
 	CodeModeEnabled *bool `form:"code_mode_enabled,omitempty" json:"code_mode_enabled,omitempty" xml:"code_mode_enabled,omitempty"`
 	// The effective default discovery mode. Unconfigured connections follow this
 	// value.
@@ -166,8 +164,8 @@ type UpdateMetaMcpServerResponseBody struct {
 	ProjectID string `form:"project_id" json:"project_id" xml:"project_id"`
 	// The display name of the meta MCP server
 	Name string `form:"name" json:"name" xml:"name"`
-	// The ID of the user session issuer used to authenticate callers. Null when no
-	// issuer is attached.
+	// The ID of the MCP sign-in used to authenticate callers. Null when no issuer
+	// is attached.
 	UserSessionIssuerID *string `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
 	// The visibility of the gateway.
 	Visibility string `form:"visibility" json:"visibility" xml:"visibility"`
@@ -179,7 +177,7 @@ type UpdateMetaMcpServerResponseBody struct {
 	Instructions *string `form:"instructions,omitempty" json:"instructions,omitempty" xml:"instructions,omitempty"`
 	// Whether this gateway can select Code Mode. True only when the code runtime
 	// is available, the organization has Code Mode, and the gateway requires
-	// sign-in through a user session issuer.
+	// sign-in through an MCP sign-in.
 	CodeModeEnabled *bool `form:"code_mode_enabled,omitempty" json:"code_mode_enabled,omitempty" xml:"code_mode_enabled,omitempty"`
 	// The effective default discovery mode. Unconfigured connections follow this
 	// value.
@@ -1913,8 +1911,8 @@ type MetaMcpServerResponseBody struct {
 	ProjectID string `form:"project_id" json:"project_id" xml:"project_id"`
 	// The display name of the meta MCP server
 	Name string `form:"name" json:"name" xml:"name"`
-	// The ID of the user session issuer used to authenticate callers. Null when no
-	// issuer is attached.
+	// The ID of the MCP sign-in used to authenticate callers. Null when no issuer
+	// is attached.
 	UserSessionIssuerID *string `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
 	// The visibility of the gateway.
 	Visibility string `form:"visibility" json:"visibility" xml:"visibility"`
@@ -1926,7 +1924,7 @@ type MetaMcpServerResponseBody struct {
 	Instructions *string `form:"instructions,omitempty" json:"instructions,omitempty" xml:"instructions,omitempty"`
 	// Whether this gateway can select Code Mode. True only when the code runtime
 	// is available, the organization has Code Mode, and the gateway requires
-	// sign-in through a user session issuer.
+	// sign-in through an MCP sign-in.
 	CodeModeEnabled *bool `form:"code_mode_enabled,omitempty" json:"code_mode_enabled,omitempty" xml:"code_mode_enabled,omitempty"`
 	// The effective default discovery mode. Unconfigured connections follow this
 	// value.

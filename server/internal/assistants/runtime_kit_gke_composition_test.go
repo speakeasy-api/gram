@@ -226,7 +226,7 @@ func TestKitEligibilityUsesSharedProjectGatewayPredicate(t *testing.T) {
 	// Machine-access flag off -> ineligible even before checking issuers.
 	check(nil, false)
 	flags.SetFlag(feature.FlagProjectGatewayMachineAccess, a.OrganizationID, true)
-	// No organization-level user session issuer -> ineligible.
+	// No organization-level inbound session issuer -> ineligible.
 	check(nil, false)
 
 	fixtures := testrepo.New(f.db)

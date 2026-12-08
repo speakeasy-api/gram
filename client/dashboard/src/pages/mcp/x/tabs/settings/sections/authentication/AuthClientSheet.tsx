@@ -602,7 +602,7 @@ function HeadersSection({
   return (
     <section className="space-y-3">
       <div className="space-y-1">
-        <h3 className="text-sm font-medium">Headers sent upstream</h3>
+        <h3 className="text-sm font-medium">Headers sent to the server</h3>
         <Text muted small className="block">
           {client.authClientSource === "admin"
             ? "Secret values are stored encrypted and never shown. Leave a stored secret empty to keep it."

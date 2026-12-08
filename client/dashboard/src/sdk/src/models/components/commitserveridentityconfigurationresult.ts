@@ -101,11 +101,11 @@ export type CommitServerIdentityConfigurationResult = {
    */
   manualSetupRequired: boolean;
   /**
-   * A remote_session_issuer record — upstream Authorization Server identity that Speakeasy speaks OAuth to.
+   * A remote_session_issuer record — an Authorization Server that Speakeasy speaks OAuth to.
    */
   provider?: RemoteSessionIssuer | undefined;
   /**
-   * Organization-relative dashboard path to the Remote Identity Provider detail surface.
+   * Organization-relative dashboard path to the Authorization Server detail surface.
    */
   providerPath?: string | undefined;
   /**

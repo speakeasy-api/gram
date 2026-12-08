@@ -162,7 +162,7 @@ describe("groupConnections", () => {
     }
   });
 
-  it("files a session once per provider even with two upstreams at one issuer", () => {
+  it("files a session once per provider even with two outbound sessions at one issuer", () => {
     // An issuer can have several remote_session_clients attached, so a subject
     // can hold two upstreams that resolve to the same provider. Keyed on the
     // upstream rather than the issuer, that filed the session twice under one

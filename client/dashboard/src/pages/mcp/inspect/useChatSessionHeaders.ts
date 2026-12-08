@@ -9,7 +9,7 @@ const TOKEN_REFRESH_MS = 45 * 60 * 1000;
  * Headers that let the dashboard call a hosted MCP server as the signed-in
  * user, the way the chat does: a short-lived chat session token plus the
  * project. Hosted servers without a sign-in issuer accept these instead of a
- * user-session JWT.
+ * inbound session JWT.
  */
 export function useChatSessionHeaders(enabled: boolean): {
   headers: Record<string, string> | undefined;

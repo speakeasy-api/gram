@@ -91,7 +91,7 @@ vi.mock("@gram/client/react-query/organizationUserSessionIssuers.js", () => ({
     fetchNextPage: () => Promise.resolve(),
   }),
 }));
-vi.mock("@/lib/remote-identity", () => ({
+vi.mock("@/lib/authorization-servers", () => ({
   useRemoteSessionIssuersByIds: () => ({
     items: mocks.issuersState === "success" ? mocks.issuers : [],
     isLoading: mocks.issuersState === "loading",

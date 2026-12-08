@@ -242,7 +242,7 @@ func seedLoggedChainedConsent(t *testing.T, tag string) (context.Context, consen
 
 const (
 	deferredConflictLog = "consent tool inventory waits for identity chaining"
-	realConflictLog     = "connect the upstream service before choosing tools"
+	realConflictLog     = "connect the resource behind this MCP server before choosing tools"
 )
 
 func TestConsentInventory_DeferredConflictLogsAtInfo(t *testing.T) {

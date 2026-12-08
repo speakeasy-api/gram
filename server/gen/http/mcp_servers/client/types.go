@@ -31,9 +31,9 @@ type CreateMcpServerRequestBody struct {
 	// The ID of the tool variations group enabling MCP tool filtering for this
 	// server. Omit to leave filtering disabled.
 	ToolVariationsGroupID *string `form:"tool_variations_group_id,omitempty" json:"tool_variations_group_id,omitempty" xml:"tool_variations_group_id,omitempty"`
-	// The ID of an existing project- or organization-owned user session issuer to
-	// attach. Omit to preserve the legacy create behavior, which mints an issuer
-	// for remote and tunneled backends.
+	// The ID of an existing project- or organization-owned MCP sign-in to attach.
+	// Omit to preserve the legacy create behavior, which mints an issuer for
+	// remote and tunneled backends.
 	UserSessionIssuerID *string `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
 	// The visibility of the server
 	Visibility string `form:"visibility" json:"visibility" xml:"visibility"`
@@ -63,11 +63,11 @@ type UpdateMcpServerRequestBody struct {
 	// server. Omit to disable filtering (cleared to null, consistent with the
 	// full-record replace semantics of the other UUID references).
 	ToolVariationsGroupID *string `form:"tool_variations_group_id,omitempty" json:"tool_variations_group_id,omitempty" xml:"tool_variations_group_id,omitempty"`
-	// The ID of an existing project- or organization-owned user session issuer to
-	// attach. Omit to preserve the current issuer.
+	// The ID of an existing project- or organization-owned MCP sign-in to attach.
+	// Omit to preserve the current issuer.
 	UserSessionIssuerID *string `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
-	// Detach the current user session issuer, so the server no longer requires
-	// user sessions. Must not be true when user_session_issuer_id is set.
+	// Detach the current MCP sign-in, so the server no longer requires MCP
+	// sessions. Must not be true when user_session_issuer_id is set.
 	ClearUserSessionIssuer *bool `form:"clear_user_session_issuer,omitempty" json:"clear_user_session_issuer,omitempty" xml:"clear_user_session_issuer,omitempty"`
 	// The visibility of the server
 	Visibility string `form:"visibility" json:"visibility" xml:"visibility"`
@@ -142,8 +142,8 @@ type CreateMcpServerResponseBody struct {
 	LegacyPlatformSlug *string `form:"legacy_platform_slug,omitempty" json:"legacy_platform_slug,omitempty" xml:"legacy_platform_slug,omitempty"`
 	// The ID of the environment associated with the server
 	EnvironmentID *string `form:"environment_id,omitempty" json:"environment_id,omitempty" xml:"environment_id,omitempty"`
-	// The ID of the user session issuer that gates OAuth-based MCP client
-	// authentication for this server, if any.
+	// The ID of the MCP sign-in that gates OAuth-based MCP client authentication
+	// for this server, if any.
 	UserSessionIssuerID *string `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
 	// The ID of the remote MCP server used as the backend
 	RemoteMcpServerID *string `form:"remote_mcp_server_id,omitempty" json:"remote_mcp_server_id,omitempty" xml:"remote_mcp_server_id,omitempty"`
@@ -175,8 +175,8 @@ type CreateMcpServerResponseBody struct {
 	// Whether any endpoint routes to this server, including one on a custom domain
 	// that is not live yet. Absent when it could not be read.
 	HasEndpoint *bool `form:"has_endpoint,omitempty" json:"has_endpoint,omitempty" xml:"has_endpoint,omitempty"`
-	// When an admin marked the upstream provider's manual setup guide as done.
-	// Absent while it is not done.
+	// When an admin marked the provider's manual setup guide as done. Absent while
+	// it is not done.
 	SetupGuideCompletedAt *string `form:"setup_guide_completed_at,omitempty" json:"setup_guide_completed_at,omitempty" xml:"setup_guide_completed_at,omitempty"`
 	// When the MCP server was created
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
@@ -202,8 +202,8 @@ type GetMcpServerResponseBody struct {
 	LegacyPlatformSlug *string `form:"legacy_platform_slug,omitempty" json:"legacy_platform_slug,omitempty" xml:"legacy_platform_slug,omitempty"`
 	// The ID of the environment associated with the server
 	EnvironmentID *string `form:"environment_id,omitempty" json:"environment_id,omitempty" xml:"environment_id,omitempty"`
-	// The ID of the user session issuer that gates OAuth-based MCP client
-	// authentication for this server, if any.
+	// The ID of the MCP sign-in that gates OAuth-based MCP client authentication
+	// for this server, if any.
 	UserSessionIssuerID *string `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
 	// The ID of the remote MCP server used as the backend
 	RemoteMcpServerID *string `form:"remote_mcp_server_id,omitempty" json:"remote_mcp_server_id,omitempty" xml:"remote_mcp_server_id,omitempty"`
@@ -235,8 +235,8 @@ type GetMcpServerResponseBody struct {
 	// Whether any endpoint routes to this server, including one on a custom domain
 	// that is not live yet. Absent when it could not be read.
 	HasEndpoint *bool `form:"has_endpoint,omitempty" json:"has_endpoint,omitempty" xml:"has_endpoint,omitempty"`
-	// When an admin marked the upstream provider's manual setup guide as done.
-	// Absent while it is not done.
+	// When an admin marked the provider's manual setup guide as done. Absent while
+	// it is not done.
 	SetupGuideCompletedAt *string `form:"setup_guide_completed_at,omitempty" json:"setup_guide_completed_at,omitempty" xml:"setup_guide_completed_at,omitempty"`
 	// When the MCP server was created
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
@@ -274,8 +274,8 @@ type UpdateMcpServerResponseBody struct {
 	LegacyPlatformSlug *string `form:"legacy_platform_slug,omitempty" json:"legacy_platform_slug,omitempty" xml:"legacy_platform_slug,omitempty"`
 	// The ID of the environment associated with the server
 	EnvironmentID *string `form:"environment_id,omitempty" json:"environment_id,omitempty" xml:"environment_id,omitempty"`
-	// The ID of the user session issuer that gates OAuth-based MCP client
-	// authentication for this server, if any.
+	// The ID of the MCP sign-in that gates OAuth-based MCP client authentication
+	// for this server, if any.
 	UserSessionIssuerID *string `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
 	// The ID of the remote MCP server used as the backend
 	RemoteMcpServerID *string `form:"remote_mcp_server_id,omitempty" json:"remote_mcp_server_id,omitempty" xml:"remote_mcp_server_id,omitempty"`
@@ -307,8 +307,8 @@ type UpdateMcpServerResponseBody struct {
 	// Whether any endpoint routes to this server, including one on a custom domain
 	// that is not live yet. Absent when it could not be read.
 	HasEndpoint *bool `form:"has_endpoint,omitempty" json:"has_endpoint,omitempty" xml:"has_endpoint,omitempty"`
-	// When an admin marked the upstream provider's manual setup guide as done.
-	// Absent while it is not done.
+	// When an admin marked the provider's manual setup guide as done. Absent while
+	// it is not done.
 	SetupGuideCompletedAt *string `form:"setup_guide_completed_at,omitempty" json:"setup_guide_completed_at,omitempty" xml:"setup_guide_completed_at,omitempty"`
 	// When the MCP server was created
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
@@ -334,8 +334,8 @@ type SetSetupGuideCompletedResponseBody struct {
 	LegacyPlatformSlug *string `form:"legacy_platform_slug,omitempty" json:"legacy_platform_slug,omitempty" xml:"legacy_platform_slug,omitempty"`
 	// The ID of the environment associated with the server
 	EnvironmentID *string `form:"environment_id,omitempty" json:"environment_id,omitempty" xml:"environment_id,omitempty"`
-	// The ID of the user session issuer that gates OAuth-based MCP client
-	// authentication for this server, if any.
+	// The ID of the MCP sign-in that gates OAuth-based MCP client authentication
+	// for this server, if any.
 	UserSessionIssuerID *string `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
 	// The ID of the remote MCP server used as the backend
 	RemoteMcpServerID *string `form:"remote_mcp_server_id,omitempty" json:"remote_mcp_server_id,omitempty" xml:"remote_mcp_server_id,omitempty"`
@@ -367,8 +367,8 @@ type SetSetupGuideCompletedResponseBody struct {
 	// Whether any endpoint routes to this server, including one on a custom domain
 	// that is not live yet. Absent when it could not be read.
 	HasEndpoint *bool `form:"has_endpoint,omitempty" json:"has_endpoint,omitempty" xml:"has_endpoint,omitempty"`
-	// When an admin marked the upstream provider's manual setup guide as done.
-	// Absent while it is not done.
+	// When an admin marked the provider's manual setup guide as done. Absent while
+	// it is not done.
 	SetupGuideCompletedAt *string `form:"setup_guide_completed_at,omitempty" json:"setup_guide_completed_at,omitempty" xml:"setup_guide_completed_at,omitempty"`
 	// When the MCP server was created
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
@@ -452,12 +452,12 @@ type SetToolMetadataResponseBody struct {
 type GetMcpServerUsageImpactResponseBody struct {
 	// The server's display name, which confirmations ask the operator to type.
 	ServerName *string `form:"server_name,omitempty" json:"server_name,omitempty" xml:"server_name,omitempty"`
-	// Whether the server has a user session issuer. When false nothing is counted:
+	// Whether the server has an MCP sign-in. When false nothing is counted:
 	// callers are not signed in, so their usage is unknown.
 	SignInRequired *bool `form:"sign_in_required,omitempty" json:"sign_in_required,omitempty" xml:"sign_in_required,omitempty"`
-	// Whether the server's user session issuer also serves other MCP servers or
-	// gateways. Connections not bound to this server's address may then be using
-	// one of those instead.
+	// Whether the server's MCP sign-in also serves other MCP servers or gateways.
+	// Connections not bound to this server's address may then be using one of
+	// those instead.
 	SharedSignIn *bool `form:"shared_sign_in,omitempty" json:"shared_sign_in,omitempty" xml:"shared_sign_in,omitempty"`
 	// Unexpired, unrevoked sessions that can reach this server.
 	ActiveConnectionCount *int `form:"active_connection_count,omitempty" json:"active_connection_count,omitempty" xml:"active_connection_count,omitempty"`
@@ -3408,8 +3408,8 @@ type McpServerResponseBody struct {
 	LegacyPlatformSlug *string `form:"legacy_platform_slug,omitempty" json:"legacy_platform_slug,omitempty" xml:"legacy_platform_slug,omitempty"`
 	// The ID of the environment associated with the server
 	EnvironmentID *string `form:"environment_id,omitempty" json:"environment_id,omitempty" xml:"environment_id,omitempty"`
-	// The ID of the user session issuer that gates OAuth-based MCP client
-	// authentication for this server, if any.
+	// The ID of the MCP sign-in that gates OAuth-based MCP client authentication
+	// for this server, if any.
 	UserSessionIssuerID *string `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
 	// The ID of the remote MCP server used as the backend
 	RemoteMcpServerID *string `form:"remote_mcp_server_id,omitempty" json:"remote_mcp_server_id,omitempty" xml:"remote_mcp_server_id,omitempty"`
@@ -3441,8 +3441,8 @@ type McpServerResponseBody struct {
 	// Whether any endpoint routes to this server, including one on a custom domain
 	// that is not live yet. Absent when it could not be read.
 	HasEndpoint *bool `form:"has_endpoint,omitempty" json:"has_endpoint,omitempty" xml:"has_endpoint,omitempty"`
-	// When an admin marked the upstream provider's manual setup guide as done.
-	// Absent while it is not done.
+	// When an admin marked the provider's manual setup guide as done. Absent while
+	// it is not done.
 	SetupGuideCompletedAt *string `form:"setup_guide_completed_at,omitempty" json:"setup_guide_completed_at,omitempty" xml:"setup_guide_completed_at,omitempty"`
 	// When the MCP server was created
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`

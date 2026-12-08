@@ -739,7 +739,7 @@ describe("Provisioning a new agent", () => {
     expect(
       (
         await screen.findAllByText(
-          "mcp:auth on all upstream credentials (narrow them on the agent's Permissions page)",
+          "mcp:auth on all credentials (narrow them on the agent's Permissions page)",
         )
       ).length,
     ).toBeGreaterThan(0);

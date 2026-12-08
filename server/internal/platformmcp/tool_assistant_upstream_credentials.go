@@ -31,7 +31,7 @@ type ChooseAssistantUpstreamCredentialInput struct {
 	ExecutionContext  string `json:"execution_context,omitempty" jsonschema:"user_backed for turns acting for a person, userless for turns acting for nobody; required with confirmed:true"`
 	McpServerID       string `json:"mcp_server_id,omitempty" jsonschema:"MCP server UUID from a preview; required with confirmed:true"`
 	AuthClientID      string `json:"auth_client_id,omitempty" jsonschema:"one of the server's options from a preview"`
-	NoAuth            bool   `json:"no_auth,omitempty" jsonschema:"use no upstream authentication, for a server that needs none"`
+	NoAuth            bool   `json:"no_auth,omitempty" jsonschema:"use no authentication, for a server that needs none"`
 	Automatic         bool   `json:"automatic,omitempty" jsonschema:"remove the choice so the next turn makes it from the server's configuration"`
 	ExpectedVersion   *int64 `json:"expected_version,omitempty" jsonschema:"the profile version from a fresh preview, required with confirmed:true; on conflict preview again and reconfirm"`
 	Confirmed         bool   `json:"confirmed" jsonschema:"false previews every profile; true only after explicit confirmation of this exact assistant, trigger, context, server and choice"`
@@ -130,7 +130,7 @@ func (s *AssistantIdentityService) chooseUpstreamCredential(ctx context.Context,
 	if !input.Confirmed {
 		listed, err := management.ListExecutionProfiles(ctx, &genassistants.ListExecutionProfilesPayload{AssistantID: assistantID.String(), SessionToken: nil, ProjectSlugInput: nil})
 		if err != nil {
-			return zero, fmt.Errorf("read assistant upstream credentials: %w", err)
+			return zero, fmt.Errorf("read assistant outbound credentials: %w", err)
 		}
 		if listed == nil {
 			return zero, ErrUnavailable
@@ -157,7 +157,7 @@ func (s *AssistantIdentityService) chooseUpstreamCredential(ctx context.Context,
 	}
 	profile, err := management.SetExecutionProfileChoice(ctx, payload)
 	if err != nil {
-		return zero, fmt.Errorf("choose assistant upstream credential: %w", err)
+		return zero, fmt.Errorf("choose assistant outbound credential: %w", err)
 	}
 	if profile == nil {
 		return zero, ErrUnavailable
@@ -198,7 +198,7 @@ func registerAssistantUpstreamCredentialTool(reg *Registrar, service *AssistantI
 		Meta: nil, InputSchema: nil, OutputSchema: nil, Icons: nil,
 		Name:        chooseAssistantUpstreamCredentialToolName,
 		Title:       "Choose an Assistant's Credentials",
-		Description: "See and choose which upstream credential one assistant in an exact project uses on each MCP server it reaches, per root trigger and per execution context (user_backed turns act for the person their event identified; userless turns act for nobody). First call with confirmed:false to preview every profile: each server's current choice, a gap_reason when it has none, and its options. Then obtain explicit confirmation of the exact trigger, context, server and choice, and call with confirmed:true, one of auth_client_id, no_auth or automatic, and the previewed version as expected_version. Userless turns can use shared credentials only. Turns already running keep their credential. Choosing grants nothing: each request still checks the turn may use the credential. Requires organization administrator access and assistant:write on the assistant. On conflict preview again and reconfirm; never automatically overwrite. Returns names and ids only, never credential values.",
+		Description: "See and choose which credential one assistant in an exact project uses on each MCP server it reaches, per root trigger and per execution context (user_backed turns act for the person their event identified; userless turns act for nobody). First call with confirmed:false to preview every profile: each server's current choice, a gap_reason when it has none, and its options. Then obtain explicit confirmation of the exact trigger, context, server and choice, and call with confirmed:true, one of auth_client_id, no_auth or automatic, and the previewed version as expected_version. Userless turns can use shared credentials only. Turns already running keep their credential. Choosing grants nothing: each request still checks the turn may use the credential. Requires organization administrator access and assistant:write on the assistant. On conflict preview again and reconfirm; never automatically overwrite. Returns names and ids only, never credential values.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(true), ReadOnlyHint: false, IdempotentHint: false, OpenWorldHint: new(false), Title: ""},
 	}, ToolMeta{Authorization: ExternalAuthorizationOrgAdmin, Audiences: externalOnly, ProjectScope: ProjectScopeExplicit, DiscoveryScopes: nil}, func(ctx context.Context, _ *mcp.CallToolRequest, input ChooseAssistantUpstreamCredentialInput) (*mcp.CallToolResult, ChooseAssistantUpstreamCredentialOutput, error) {
 		return principalToolCall(ctx, assistantUpstreamCredentialToolResult, func(principal Principal) (ChooseAssistantUpstreamCredentialOutput, error) {
@@ -211,7 +211,7 @@ func assistantUpstreamCredentialToolResult(err error) (*mcp.CallToolResult, bool
 	if result, ok := externalAuthorizationToolResult(err); ok {
 		return result, true
 	}
-	result := featureUnavailableResult{Code: unavailableCode, Feature: "assistant_upstream_credentials", Message: "Assistant upstream credentials are temporarily unavailable."}
+	result := featureUnavailableResult{Code: unavailableCode, Feature: "assistant_upstream_credentials", Message: "Assistant credentials are temporarily unavailable."}
 	if errors.Is(err, ErrForbidden) {
 		result.Code, result.Message = "not_found", "That assistant or project is not available to you."
 	} else if shared, ok := errors.AsType[*oops.ShareableError](err); ok {

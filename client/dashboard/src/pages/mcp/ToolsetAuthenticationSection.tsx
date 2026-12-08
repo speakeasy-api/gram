@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/Button";
 import { useState } from "react";
 import { PageSection } from "./PageSection";
 import { ConnectOAuthModal } from "./oauth-wizard";
-import { AttachRemoteIdentityProviderSheet } from "./x/tabs/settings/sections/authentication/AttachRemoteIdentityProviderSheet";
+import { AttachAuthorizationServerSheet } from "./x/tabs/settings/sections/authentication/AttachAuthorizationServerSheet";
 import { AuthenticationSectionBody } from "./x/tabs/settings/sections/authentication/AuthenticationSection";
 import { useToolsetAuthTarget } from "./x/tabs/settings/sections/authentication/authTarget";
 import {
@@ -13,7 +13,7 @@ import {
 } from "./toolsetAuthSurface";
 
 /**
- * User-sessions auth surface for toolset-backed MCP servers: the remote
+ * Inbound session auth surface for toolset-backed MCP servers: the remote
  * server tab's identity-provider config wrapped in this page's section
  * chrome. Covers both the attach state (no issuer yet) and the manage state.
  */
@@ -99,7 +99,7 @@ export function ConvertToUserSessionsButton({
       <Button variant="tertiary" onClick={() => setSheetOpen(true)}>
         <Button.Text>Convert to MCP sign-in</Button.Text>
       </Button>
-      <AttachRemoteIdentityProviderSheet
+      <AttachAuthorizationServerSheet
         open={sheetOpen}
         onOpenChange={setSheetOpen}
         target={target}

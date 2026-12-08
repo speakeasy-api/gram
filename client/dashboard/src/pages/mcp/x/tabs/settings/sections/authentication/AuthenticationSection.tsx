@@ -24,17 +24,17 @@ import { useMemo, useState, type ReactNode } from "react";
 import { InlineEmptyState } from "@/components/inline-empty-state";
 import { AuthRow } from "./AuthRow";
 import { SettingsSection } from "@/components/detail/settings-section";
-import { AttachRemoteIdentityProviderSheet } from "./AttachRemoteIdentityProviderSheet";
+import { AttachAuthorizationServerSheet } from "./AttachAuthorizationServerSheet";
 import { AuthenticationSetupActions } from "./AuthenticationSetupActions";
 import { type AuthTarget, useMcpServerAuthTarget } from "./authTarget";
-import { DeleteRemoteIdentityProviderDialog } from "./DeleteRemoteIdentityProviderDialog";
-import { ModifyRemoteIdentityProviderSheet } from "./ModifyRemoteIdentityProviderSheet";
-import { RemoteIdentityProvidersField } from "./RemoteIdentityProvidersField";
+import { DeleteAuthorizationServerDialog } from "./DeleteAuthorizationServerDialog";
+import { ModifyAuthorizationServerSheet } from "./ModifyAuthorizationServerSheet";
+import { AuthorizationServersField } from "./AuthorizationServersField";
 import { SharedAuthorizationServerField } from "./SharedAuthorizationServerField";
-import { UserSessionIssuerField } from "./UserSessionIssuerField";
+import { McpSignInField } from "./McpSignInField";
 import { useSelectableUserSessionIssuers } from "./useSelectableUserSessionIssuers";
 import { UserIdentitySessionControls } from "./UserIdentitySessionControls";
-import { useRemoteSessionIssuersByIds } from "@/lib/remote-identity";
+import { useRemoteSessionIssuersByIds } from "@/lib/authorization-servers";
 import { SetupStepBanner } from "./SetupStepBanner";
 
 export const MCP_AUTHENTICATION_SECTION_ID = "authentication";
@@ -198,7 +198,7 @@ export function AuthenticationSectionBody({
     );
 
   const registrationField = (
-    <RemoteIdentityProvidersField
+    <AuthorizationServersField
       associatedIssuers={associatedIssuers}
       associations={associations.data?.associations}
       allowAdditionalProviders={false}
@@ -262,7 +262,7 @@ export function AuthenticationSectionBody({
           changes take effect on new connections. */}
       <SettingsSection.Panel>
         <div className="divide-y">
-          <UserSessionIssuerField
+          <McpSignInField
             target={target}
             issuers={effectiveIssuersQuery.issuers}
             isLoading={effectiveIssuersQuery.isLoading}
@@ -273,7 +273,7 @@ export function AuthenticationSectionBody({
       </SettingsSection.Panel>
 
       {serverId && (
-        <AttachRemoteIdentityProviderSheet
+        <AttachAuthorizationServerSheet
           open={sheetOpen}
           onOpenChange={setSheetOpen}
           target={target}
@@ -283,7 +283,7 @@ export function AuthenticationSectionBody({
       )}
 
       {deleteTarget && serverId && (
-        <DeleteRemoteIdentityProviderDialog
+        <DeleteAuthorizationServerDialog
           open={deleteOpen}
           onOpenChange={setDeleteOpen}
           issuer={deleteTarget.issuer}
@@ -294,7 +294,7 @@ export function AuthenticationSectionBody({
       )}
 
       {modifyTarget && serverId && (
-        <ModifyRemoteIdentityProviderSheet
+        <ModifyAuthorizationServerSheet
           open={modifyOpen}
           onOpenChange={setModifyOpen}
           mcpServerId={serverId}
@@ -321,7 +321,7 @@ function IdentityProviderSetupField({
       <InlineEmptyState
         icon="key-round"
         heading="Set up authentication"
-        description="Require MCP clients to authenticate through an upstream identity provider before reaching this server."
+        description="Require MCP clients to authenticate through an identity provider before reaching this server."
         className="py-8"
         action={
           <AuthenticationSetupActions
@@ -379,11 +379,11 @@ function HostedNoUpstreamAction({
     mutation.isSuccess || authentication.data?.status === "no_auth_required";
   return (
     <AuthRow
-      label="Upstream authentication"
+      label="Authorization Server"
       hint={
         noUpstream
-          ? "No upstream authentication required. The server’s user sign-in settings are unchanged."
-          : "Use the authorization server setup action to assign a registration, or confirm that this server does not need upstream authentication. This does not turn off user sign-in."
+          ? "No Authorization Server required. The server’s MCP sign-in settings are unchanged."
+          : "Use the authorization server setup action to assign a registration, or confirm that this server does not need an Authorization Server. This does not turn off MCP sign-in."
       }
     >
       {!noUpstream && (
@@ -402,13 +402,13 @@ function HostedNoUpstreamAction({
             })
           }
         >
-          <Button.Text>No upstream authentication</Button.Text>
+          <Button.Text>No Authorization Server</Button.Text>
         </Button>
       )}
       {mutation.isError && (
         <FieldError>
-          Could not save upstream authentication. Check that no registration is
-          assigned to this server.
+          Could not save the Authorization Server setting. Check that no
+          registration is assigned to this server.
         </FieldError>
       )}
     </AuthRow>

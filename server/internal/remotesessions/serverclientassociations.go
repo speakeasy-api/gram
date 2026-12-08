@@ -71,7 +71,7 @@ func (s *Service) ListServerClientAssociations(ctx context.Context, payload *gen
 			OrganizationWide:    false,
 		})
 		if err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "list clients bound to user session issuer").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeUnexpected, err, "list clients bound to MCP sign-in").LogError(ctx, logger)
 		}
 		ids := make([]uuid.UUID, 0, len(bound))
 		for _, client := range bound {
@@ -181,9 +181,9 @@ func (s *Service) attachServerClient(ctx context.Context, logger *slog.Logger, a
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "remote session client not found").LogWarn(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "Client not found").LogWarn(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get remote session client").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get Client").LogError(ctx, logger)
 	}
 	client := found.RemoteSessionClient
 
@@ -218,7 +218,7 @@ func (s *Service) attachServerClient(ctx context.Context, logger *slog.Logger, a
 	})
 	if !alreadyAssociated {
 		if len(current) > 0 {
-			return nil, oops.E(oops.CodeConflict, nil, "this MCP server already has an upstream client; detach it before attaching another").LogWarn(ctx, logger)
+			return nil, oops.E(oops.CodeConflict, nil, "this MCP server already has a Client; detach it before attaching another").LogWarn(ctx, logger)
 		}
 		if err := refuseClientAtAnotherAddress(ctx, logger, dbtx, organizationID, server, client); err != nil {
 			return nil, err
@@ -242,11 +242,11 @@ func (s *Service) attachServerClient(ctx context.Context, logger *slog.Logger, a
 
 	if server.ToolsetID.Valid {
 		if err := associations.RequireHostedUpstreamAssignment(ctx, upstreamclientsrepo.RequireHostedUpstreamAssignmentParams{ServerID: serverID, ProjectID: projectID}); err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "record hosted upstream requirement").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeUnexpected, err, "record hosted Authorization Server requirement").LogError(ctx, logger)
 		}
 	}
 
-	// Where typed auth clients choose upstream authentication, an explicit
+	// Where typed auth clients choose outbound authentication, an explicit
 	// attach is the undo for a detach that retired the server's link to the
 	// client's backfilled auth client, which the synchronization otherwise
 	// never relinks. That retirement looks like an administrator's own typed
@@ -255,7 +255,7 @@ func (s *Service) attachServerClient(ctx context.Context, logger *slog.Logger, a
 	authClients := authclientsrepo.New(dbtx)
 	enforced, err := authenforcement.ReadEnforced(ctx, dbtx, organizationID)
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "read upstream auth enforcement").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "read Authorization Server sign-in enforcement").LogError(ctx, logger)
 	}
 	undone := []uuid.UUID{}
 	if enforced {
@@ -309,7 +309,7 @@ func (s *Service) attachServerClient(ctx context.Context, logger *slog.Logger, a
 	}
 
 	if !alreadyAssociated {
-		// The server's upstream issuer is derived from its associations, and the
+		// The server's outbound issuer is derived from its associations, and the
 		// writer scope taken above covers this update.
 		if server.UserSessionIssuerID.Valid {
 			if _, err := mcpserversrepo.New(dbtx).ResyncMCPServerRemoteSessionIssuers(ctx, mcpserversrepo.ResyncMCPServerRemoteSessionIssuersParams{
@@ -317,7 +317,7 @@ func (s *Service) attachServerClient(ctx context.Context, logger *slog.Logger, a
 				OrganizationID:       organizationID,
 				ProjectID:            projectID,
 			}); err != nil {
-				return nil, oops.E(oops.CodeUnexpected, err, "resync mcp server upstream issuer").LogError(ctx, logger)
+				return nil, oops.E(oops.CodeUnexpected, err, "resync MCP server Authorization Server").LogError(ctx, logger)
 			}
 		}
 
@@ -369,7 +369,7 @@ func refuseClientAtAnotherAddress(ctx context.Context, logger *slog.Logger, dbtx
 	sessions := repo.New(dbtx)
 	upstreamURL, applies, err := perUserClientAddress(ctx, sessions, server, client)
 	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "get MCP server upstream address").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "get MCP server address").LogError(ctx, logger)
 	}
 	if !applies {
 		return nil
@@ -392,7 +392,7 @@ func refuseClientAtAnotherAddress(ctx context.Context, logger *slog.Logger, dbtx
 // clientAtAnotherAddressMessage is what refusing a client in use at another
 // upstream address reads, whether another server already uses it or would pick
 // it up from a gateway binding.
-const clientAtAnotherAddressMessage = "another MCP server already uses this client at a different upstream address, and a person's sign-in through one client serves only one address. Use a different client"
+const clientAtAnotherAddressMessage = "another MCP server already uses this client at a different address, and a person's sign-in through one client serves only one address. Use a different client"
 
 // perUserClientAddress returns the upstream address a server's sign-ins through
 // a client have to name, and whether one applies: it doesn't for a non-proxied
@@ -494,7 +494,7 @@ func (s *Service) DetachServerClientAssociation(ctx context.Context, payload *ge
 		// The presence of the old placement required credentials. Removing it
 		// must not also opt the server (including a gateway member) out.
 		if err := q.RequireHostedUpstreamAssignment(ctx, upstreamclientsrepo.RequireHostedUpstreamAssignmentParams{ServerID: server.ID, ProjectID: server.ProjectID}); err != nil {
-			return oops.E(oops.CodeUnexpected, err, "preserve hosted upstream authentication requirement").LogError(ctx, logger)
+			return oops.E(oops.CodeUnexpected, err, "preserve hosted Authorization Server sign-in requirement").LogError(ctx, logger)
 		}
 	}
 
@@ -509,7 +509,7 @@ func (s *Service) DetachServerClientAssociation(ctx context.Context, payload *ge
 		return oops.E(oops.CodeUnexpected, err, "sync mcp server auth clients").LogError(ctx, logger)
 	}
 
-	// The server's upstream issuer is derived from its associations, and the
+	// The server's outbound issuer is derived from its associations, and the
 	// writer scope taken above covers this update.
 	if server.UserSessionIssuerID.Valid {
 		if _, err := mcpserversrepo.New(dbtx).ResyncMCPServerRemoteSessionIssuers(ctx, mcpserversrepo.ResyncMCPServerRemoteSessionIssuersParams{
@@ -517,7 +517,7 @@ func (s *Service) DetachServerClientAssociation(ctx context.Context, payload *ge
 			OrganizationID:       authCtx.ActiveOrganizationID,
 			ProjectID:            *authCtx.ProjectID,
 		}); err != nil {
-			return oops.E(oops.CodeUnexpected, err, "resync mcp server upstream issuer").LogError(ctx, logger)
+			return oops.E(oops.CodeUnexpected, err, "resync MCP server Authorization Server").LogError(ctx, logger)
 		}
 	}
 
@@ -549,7 +549,7 @@ func (s *Service) detachDerivedServerOffers(ctx context.Context, dbtx pgx.Tx, au
 	// sufficient, so an independent typed administrator detach stays distinct.
 	enforced, err := authenforcement.ReadEnforced(ctx, dbtx, authCtx.ActiveOrganizationID)
 	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "read upstream auth enforcement")
+		return oops.E(oops.CodeUnexpected, err, "read Authorization Server sign-in enforcement")
 	}
 	if enforced {
 		// Retire only the typed links derived from this association. Keep an

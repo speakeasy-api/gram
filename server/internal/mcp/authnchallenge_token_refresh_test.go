@@ -581,7 +581,7 @@ func TestHandleToken_RefreshRotationKeepsTheCredential(t *testing.T) {
 	require.Equal(t, original.ID, original.CredentialID, "a row minted before credential identities is its own credential")
 	for _, row := range rows[1:] {
 		require.NotEqual(t, original.ID, row.ID)
-		require.Equal(t, original.ID, row.CredentialID, "rotation continues the original credential, so its upstream client choices carry over")
+		require.Equal(t, original.ID, row.CredentialID, "rotation continues the original credential, so its outbound client choices carry over")
 	}
 }
 

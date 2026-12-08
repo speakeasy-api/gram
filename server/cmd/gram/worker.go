@@ -799,7 +799,7 @@ func newWorkerCommand() *cli.Command {
 			}
 
 			// Back-channel OAuth calls (token refresh, revocation) for
-			// tunnel-bound remote session clients ride this transport instead
+			// tunnel-bound outbound session clients ride this transport instead
 			// of dialing from cloud egress. The refresh sweep runs here, so
 			// the worker needs the same tunnel reach as the HTTP server.
 			tunnelHTTPClient := tunnelrouting.NewHTTPClient(

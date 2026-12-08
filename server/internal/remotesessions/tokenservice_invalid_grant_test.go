@@ -55,13 +55,13 @@ func TestResolveAccessToken_InvalidGrantClearsRefreshGrant(t *testing.T) {
 	require.False(t, active.RefreshTokenEncrypted.Valid)
 	require.False(t, active.RefreshExpiresAt.Valid)
 
-	// A second MCP request no longer retries the dead upstream token.
+	// A second MCP request no longer retries the dead outbound token.
 	token, err = env.mgr.ResolveAccessToken(ctx, remotesessions.RefreshAttribution{}, env.clientID, env.subject, "")
 	require.NoError(t, err)
 	require.Empty(t, token)
 	require.EqualValues(t, 1, refreshAttempts.Load())
 
-	// The next upstream OAuth callback repairs the existing row in place and
+	// The next outbound OAuth callback repairs the existing row in place and
 	// preserves its per-session preferences.
 	freshAccess, err := testenv.NewEncryptionClient(t).Encrypt([]byte("fresh-access"))
 	require.NoError(t, err)
@@ -174,5 +174,5 @@ func TestResolveAccessToken_InvalidGrantAdoptsConcurrentRelink(t *testing.T) {
 	require.Equal(t, env.session.ID, active.ID)
 	require.False(t, active.Deleted)
 
-	require.EqualValues(t, 1, refreshAttempts.Load(), "only the lock owner attempts the upstream refresh")
+	require.EqualValues(t, 1, refreshAttempts.Load(), "only the lock owner attempts the outbound refresh")
 }

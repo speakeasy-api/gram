@@ -339,7 +339,7 @@ func TestOnlyTunnelBuildersSelectTunneledHeaderPolicy(t *testing.T) {
 }
 
 // The caller's Authorization authenticates them to Speakeasy, so no configured
-// header may carry it upstream under another name. An upstream credential the
+// header may carry it upstream under another name. An outbound credential the
 // caller supplies in a header of its own still reaches the upstream, even as
 // Authorization.
 func TestServePublic_RemoteEndpoint_DoesNotForwardSpeakeasyBearerFromConfiguredHeader(t *testing.T) {
@@ -376,7 +376,7 @@ func TestServePublic_RemoteEndpoint_DoesNotForwardSpeakeasyBearerFromConfiguredH
 	require.NotEmpty(t, names, "the request must reach the upstream for absence to mean anything")
 	for i, received := range names {
 		require.NotContains(t, received, "X-Token", "the caller's Speakeasy bearer reached the remote upstream")
-		require.Equal(t, "Bearer synthetic-upstream", markers[i]["Authorization"], "the upstream must receive the caller's upstream credential, not the Speakeasy bearer")
+		require.Equal(t, "Bearer synthetic-upstream", markers[i]["Authorization"], "the upstream must receive the caller's outbound credential, not the Speakeasy bearer")
 	}
 }
 

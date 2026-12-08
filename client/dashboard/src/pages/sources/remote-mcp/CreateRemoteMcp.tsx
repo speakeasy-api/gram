@@ -26,16 +26,16 @@ import { SHADOW_MCP_SETUP_PARAMS } from "@/components/shadow-mcp/shadowMCPOffici
 import { useCreateUnproxiedMcpSource } from "../unproxied-mcp/hooks";
 import { useVerifyRemoteMcpUrl } from "./useVerifyRemoteMcpUrl";
 import { VerifyRemoteMcpUrlAlert } from "./VerifyRemoteMcpUrlButton";
-import { UserSessionIssuerSelect } from "@/components/user-session-issuer-select";
+import { McpSignInSelect } from "@/components/mcp-sign-in-select";
 import {
   PROJECT_SPECIFIC_ISSUER_VALUE,
   defaultCreationUserSessionIssuerValue,
-} from "@/components/user-session-issuer-select.utils";
+} from "@/components/mcp-sign-in-select.utils";
 import { useEffectiveUserSessionIssuers } from "@/hooks/useEffectiveUserSessionIssuers";
 import type { RemoteMcpCreationIdentity } from "./configureCreatedIdentity";
 import { MCP_AUTHENTICATION_SECTION_ID } from "@/pages/mcp/x/tabs/settings/sections/authentication/AuthenticationSection";
 import { CreationIdentityChoice } from "@/pages/mcp/x/tabs/settings/sections/authentication/CreationIdentityChoice";
-import { useAgentCredentialFields } from "@/lib/remote-identity";
+import { useAgentCredentialFields } from "@/lib/authorization-servers";
 import { NewServerGuardrailSection } from "@/pages/security/server-guardrails/NewServerGuardrailSection";
 import {
   guardrailFailureMessage,
@@ -398,7 +398,7 @@ function CreateRemoteMcpForm() {
                 <label className="text-sm leading-none font-medium">
                   MCP sign-in
                 </label>
-                <UserSessionIssuerSelect
+                <McpSignInSelect
                   issuers={issuerQuery.organizationIssuers}
                   value={selectedIssuer}
                   onValueChange={setIssuerSelection}

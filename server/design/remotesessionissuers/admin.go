@@ -39,7 +39,7 @@ var ListOrganizationRemoteSessionIssuersResult = Type("ListOrganizationRemoteSes
 // OrganizationIssuerDeletePreflight describes the impact of deleting an issuer so the
 // confirmation dialog can be authoritative.
 var OrganizationIssuerDeletePreflight = Type("OrganizationIssuerDeletePreflight", func() {
-	Description("Authoritative impact summary for deleting a remote_session_issuer: its client, trusted user-session-issuer, and active identity-chaining binding references.")
+	Description("Authoritative impact summary for deleting a remote_session_issuer: its client, trusted MCP sign-in, and active identity-chaining binding references.")
 
 	Attribute("client_count", Int, "Number of non-deleted remote_session_clients registered with this issuer.")
 	Attribute("mcp_server_names", ArrayOf(String), "Display names of MCP servers attached to this issuer's clients.")
@@ -93,9 +93,9 @@ var OrganizationIssuerMigratePreflight = Type("OrganizationIssuerMigratePrefligh
 	Attribute("endpoint_mismatches", ArrayOf(IssuerFieldMismatch), "The authorization-server metadata fields (issuer, token_endpoint, authorization_endpoint) that differ between source and target, with both sides' values. Non-empty blocks the migration.")
 	Attribute("conflicting_mcp_server_names", ArrayOf(String), "Display names of MCP servers where both the source and the target issuer already have a client bound. Non-empty blocks the migration; detach one client per listed server and retry.")
 	Attribute("warnings", ArrayOf(IssuerFieldMismatch), "Non-blocking divergences (oidc, passthrough, scopes_supported), with both sides' values. The target issuer's values become authoritative for the migrated clients.")
-	Attribute("trusted_user_session_issuers", ArrayOf(TrustedUserSessionIssuerReference), "User-session issuers that trust the source and block migration until explicitly unlinked or re-linked.")
+	Attribute("trusted_user_session_issuers", ArrayOf(TrustedUserSessionIssuerReference), "MCP sign-ins that trust the source and block migration until explicitly unlinked or re-linked.")
 	Attribute("ema_binding_count", Int64, "Number of active identity-chaining bindings on the source. Non-zero blocks migration; explicitly unlink these bindings before migration, then prepare new bindings for the target.")
-	Attribute("can_migrate", Boolean, "TRUE when the migration would succeed: no active identity-chaining bindings, endpoint mismatches, conflicting MCP-server bindings, or user-session issuers that trust the source.")
+	Attribute("can_migrate", Boolean, "TRUE when the migration would succeed: no active identity-chaining bindings, endpoint mismatches, conflicting MCP-server bindings, or MCP sign-ins that trust the source.")
 
 	Required("ema_binding_count", "client_count", "mcp_server_names", "endpoint_mismatches", "conflicting_mcp_server_names", "warnings", "trusted_user_session_issuers", "can_migrate")
 })
@@ -146,7 +146,7 @@ var EMAServiceServer = Type("EMAServiceServer", func() {
 	Attribute("last_accepted_at", String, "When the vendor last accepted an assertion for this server from a provider that can vouch now. Omitted when never.", func() {
 		Format(FormatDateTime)
 	})
-	Attribute("sign_in_issuer_id", String, "The remote session issuer the server's sign-in trusts, such as an Okta authorization server: only that issuer can vouch for people on the server. Omitted when the server uses Speakeasy's own sign-in, where only Speakeasy can vouch.", func() {
+	Attribute("sign_in_issuer_id", String, "The identity provider the server's sign-in trusts, such as an Okta authorization server: only that issuer can vouch for people on the server. Omitted when the server uses Speakeasy's own sign-in, where only Speakeasy can vouch.", func() {
 		Format(FormatUUID)
 	})
 	Attribute("sign_in_issuer_name", String, "The display name of sign_in_issuer_id. Omitted with it, or when the issuer has no name.")

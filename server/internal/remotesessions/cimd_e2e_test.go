@@ -1,5 +1,5 @@
 // cimd_e2e_test.go drives the full outbound CIMD round-trip against a live
-// dev-idp acting as the upstream OAuth 2.1 authorization server. Unlike the
+// dev-idp acting as the outbound OAuth 2.1 authorization server. Unlike the
 // httptest-mock tests in cimd_test.go (which only assert what Speakeasy *sends*),
 // this exercises the load-bearing CIMD behavior: the AS dereferences Speakeasy's
 // hosted client metadata document URL and accepts it as the client_id.

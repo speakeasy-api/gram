@@ -472,7 +472,7 @@ func (r *IssuerMetadataRefresher) load(ctx context.Context, candidate IssuerMeta
 		if errors.Is(err, pgx.ErrNoRows) {
 			return zero, remotesessionmetrics.IssuerMetadataRefreshOutcomeConflict, nil
 		}
-		return zero, remotesessionmetrics.IssuerMetadataRefreshOutcomeInternalError, fmt.Errorf("get remote session issuer: %w", err)
+		return zero, remotesessionmetrics.IssuerMetadataRefreshOutcomeInternalError, fmt.Errorf("get outbound session issuer: %w", err)
 	}
 	return existing, "", nil
 }
@@ -575,7 +575,7 @@ func (r *IssuerMetadataRefresher) apply(ctx context.Context, logger *slog.Logger
 
 	txRepo := repo.New(dbtx)
 	if err := txRepo.LockRemoteSessionIssuerForClientBinding(ctx, existing.ID); err != nil {
-		return remotesessionmetrics.IssuerMetadataRefreshOutcomeInternalError, fmt.Errorf("lock remote session issuer configuration: %w", err)
+		return remotesessionmetrics.IssuerMetadataRefreshOutcomeInternalError, fmt.Errorf("lock outbound session issuer configuration: %w", err)
 	}
 
 	locked, err := txRepo.LockRemoteSessionIssuerForMetadataRefresh(ctx, repo.LockRemoteSessionIssuerForMetadataRefreshParams{
@@ -588,7 +588,7 @@ func (r *IssuerMetadataRefresher) apply(ctx context.Context, logger *slog.Logger
 		if errors.Is(err, pgx.ErrNoRows) {
 			return remotesessionmetrics.IssuerMetadataRefreshOutcomeConflict, nil
 		}
-		return remotesessionmetrics.IssuerMetadataRefreshOutcomeInternalError, fmt.Errorf("lock remote session issuer: %w", err)
+		return remotesessionmetrics.IssuerMetadataRefreshOutcomeInternalError, fmt.Errorf("lock outbound session issuer: %w", err)
 	}
 
 	// Any write that landed between the read and this lock, an operator edit or refresh, wins; overwriting it would drop the newer values.
@@ -607,7 +607,7 @@ func (r *IssuerMetadataRefresher) apply(ctx context.Context, logger *slog.Logger
 		if errors.Is(err, pgx.ErrNoRows) {
 			return remotesessionmetrics.IssuerMetadataRefreshOutcomeConflict, nil
 		}
-		return remotesessionmetrics.IssuerMetadataRefreshOutcomeInternalError, fmt.Errorf("write remote session issuer metadata: %w", err)
+		return remotesessionmetrics.IssuerMetadataRefreshOutcomeInternalError, fmt.Errorf("write outbound session issuer metadata: %w", err)
 	}
 	if err := validateTrustedIdentityProviderIssuerClients(ctx, txRepo, updated); err != nil {
 		return remotesessionmetrics.IssuerMetadataRefreshOutcomeInternalError, fmt.Errorf("refreshed metadata would invalidate identity-provider login: %w", err)
@@ -637,7 +637,7 @@ func (r *IssuerMetadataRefresher) apply(ctx context.Context, logger *slog.Logger
 			SnapshotBefore:         before,
 			SnapshotAfter:          after,
 		}); err != nil {
-			return remotesessionmetrics.IssuerMetadataRefreshOutcomeInternalError, fmt.Errorf("log remote session issuer update: %w", err)
+			return remotesessionmetrics.IssuerMetadataRefreshOutcomeInternalError, fmt.Errorf("log outbound session issuer update: %w", err)
 		}
 	}
 
@@ -647,7 +647,7 @@ func (r *IssuerMetadataRefresher) apply(ctx context.Context, logger *slog.Logger
 
 	// A global row, or a project row whose project is gone, has no organization feed to audit into.
 	if organizationID == "" {
-		logger.InfoContext(ctx, "remote session issuer metadata refreshed outside any organization feed",
+		logger.InfoContext(ctx, "outbound session issuer metadata refreshed outside any organization feed",
 			attr.SlogAuditAction("update"),
 			attr.SlogAuditSubject("issuer"),
 			attr.SlogAuditSubjectID(updated.ID.String()),

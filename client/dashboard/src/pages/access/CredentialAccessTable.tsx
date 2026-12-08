@@ -68,7 +68,7 @@ function serverHas(client: CredentialRef, serverId: string | undefined) {
 }
 
 /**
- * Which upstream credentials the holder may use, as a tree: every
+ * Which outbound credentials the holder may use, as a tree: every
  * credential, each kind, each credential. A tick on a wider row reaches every
  * credential under it, now and later; splitting it turns it into one tick per
  * row below, so one can be taken away while the rest stay.
@@ -533,7 +533,7 @@ export function CredentialAccessTable({
   );
   if (bare) return body;
   return (
-    <EditorSection title="Upstream credentials" description={copy.description}>
+    <EditorSection title="Credentials" description={copy.description}>
       {body}
     </EditorSection>
   );

@@ -59,7 +59,7 @@ export type McpServerAuthenticationQueryError =
  * getMcpServerAuthentication authClients
  *
  * @remarks
- * Get how an MCP server authenticates to its upstream: whether authentication is required and which auth clients it offers. Requires org:read.
+ * Get how an MCP server authenticates to the resource behind it: whether authentication is required and which auth clients it offers. Requires org:read.
  */
 export function useMcpServerAuthentication(
   request: GetMcpServerAuthenticationRequest,
@@ -88,7 +88,7 @@ export function useMcpServerAuthentication(
  * getMcpServerAuthentication authClients
  *
  * @remarks
- * Get how an MCP server authenticates to its upstream: whether authentication is required and which auth clients it offers. Requires org:read.
+ * Get how an MCP server authenticates to the resource behind it: whether authentication is required and which auth clients it offers. Requires org:read.
  */
 export function useMcpServerAuthenticationSuspense(
   request: GetMcpServerAuthenticationRequest,

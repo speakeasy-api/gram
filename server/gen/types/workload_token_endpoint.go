@@ -7,12 +7,12 @@
 
 package types
 
-// The shared authorization server of a user session issuer, which an external
+// The shared authorization server of an MCP sign-in, which an external
 // platform exchanges its workload token at.
 type WorkloadTokenEndpoint struct {
-	// The user session issuer id.
+	// The MCP sign-in id.
 	UserSessionIssuerID string
-	// The user session issuer slug.
+	// The MCP sign-in slug.
 	UserSessionIssuerSlug string
 	// The owning project id; empty for an organization-level issuer.
 	ProjectID string

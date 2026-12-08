@@ -37,7 +37,7 @@ import (
 const chainedRefreshResourceIssuer = "https://as.chained-refresh.example.test"
 
 // chainedRefreshFixture is an EMA-only endpoint as identity chaining sees it:
-// an organization-level user session issuer trusting an IdP, a ready binding
+// an organization-level inbound session issuer trusting an IdP, a ready binding
 // naming the endpoint's upstream, the binding's resource client attached with
 // no interactive session, and a human holding a refreshable MCP grant.
 type chainedRefreshFixture struct {

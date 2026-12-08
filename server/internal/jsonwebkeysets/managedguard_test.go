@@ -121,7 +121,7 @@ func TestManagedSet_DeletableOnceConnectionTombstoned(t *testing.T) {
 	// The leftover client still signs with the set; it goes first.
 	err = ti.service.DeleteSet(adminCtx(t, ctx), &gen.DeleteSetPayload{ID: setID, SessionToken: nil})
 	requireOopsCode(t, err, oops.CodeConflict)
-	require.ErrorContains(t, err, "still in use by a remote session client")
+	require.ErrorContains(t, err, "still in use by a Client of an Authorization Server")
 	affected, err := remotesessionsrepo.New(ti.conn).SoftDeleteRemoteSessionClientFixture(ctx, fx.Client.ClientRowID)
 	require.NoError(t, err)
 	require.EqualValues(t, 1, affected)

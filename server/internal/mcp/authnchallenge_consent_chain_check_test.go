@@ -237,7 +237,7 @@ func TestConsentChainCheck_UnknownAllowsAuthorizationWithoutPersonalOAuth(t *tes
 	require.Equal(t, map[string]string{"status": "unknown", "message": "Managed by your identity provider"}, chainCheckResult(t, w))
 	code, page, redirect := render(t, fx)
 	require.Equal(t, http.StatusOK, code)
-	require.Nil(t, redirect, "must not redirect to personal upstream OAuth")
+	require.Nil(t, redirect, "must not redirect to personal outbound OAuth")
 	require.Contains(t, page, `data-consent-enabled="true"`)
 	require.Contains(t, page, "data-connect-fallback > Use your own account </button>")
 	require.NotContains(t, page, "Connect or reconnect a service above to give access.")
@@ -249,6 +249,6 @@ func TestConsentChainCheck_UnknownAllowsAuthorizationWithoutPersonalOAuth(t *tes
 	require.Equal(t, http.StatusSeeOther, approved.Code)
 	location, err := url.Parse(approved.Header().Get("Location"))
 	require.NoError(t, err)
-	require.Equal(t, "example.com", location.Host, "approval returns to the MCP client, not upstream OAuth")
+	require.Equal(t, "example.com", location.Host, "approval returns to the MCP client, not outbound OAuth")
 	require.NotEmpty(t, location.Query().Get("code"))
 }

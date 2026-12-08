@@ -2515,7 +2515,7 @@ type AdminListIssuerRemoteSessionClientsRow struct {
 	IssuerJwksLastErrorAt               pgtype.Timestamptz
 }
 
-// Live registrations with consent provenance under this downstream issuer,
+// Live registrations with consent provenance under this inbound issuer,
 // or used directly for its trusted login. Offered clients are reported by the
 // separate upstream authentication section. Never expose secrets or errors.
 func (q *Queries) AdminListIssuerRemoteSessionClients(ctx context.Context, arg AdminListIssuerRemoteSessionClientsParams) ([]AdminListIssuerRemoteSessionClientsRow, error) {
@@ -3899,7 +3899,7 @@ type AdminListUpstreamOAuthMigrationOrganizationsRow struct {
 }
 
 // The organizations the upstream OAuth migration writes for: those with a
-// live MCP server on a live user session issuer of its own tenant, or a live
+// live MCP server on a live inbound session issuer of its own tenant, or a live
 // proxied server fronted by a gateway issuer. servers counts those servers.
 func (q *Queries) AdminListUpstreamOAuthMigrationOrganizations(ctx context.Context) ([]AdminListUpstreamOAuthMigrationOrganizationsRow, error) {
 	rows, err := q.db.Query(ctx, adminListUpstreamOAuthMigrationOrganizations)
@@ -4241,9 +4241,9 @@ type AdminRemoteSessionStatsRow struct {
 	FirstLinkedAt         pgtype.Timestamptz
 }
 
-// Per client: distinct users with a live upstream session, fresh
+// Per client: distinct users with a live outbound session, fresh
 // authorizations beyond each session's first, and the first link. Scope
-// the stats to this downstream issuer's recorded consent provenance.
+// the stats to this inbound issuer's recorded consent provenance.
 func (q *Queries) AdminRemoteSessionStats(ctx context.Context, arg AdminRemoteSessionStatsParams) ([]AdminRemoteSessionStatsRow, error) {
 	rows, err := q.db.Query(ctx, adminRemoteSessionStats, arg.RemoteSessionClientIds, arg.UserSessionIssuerID)
 	if err != nil {

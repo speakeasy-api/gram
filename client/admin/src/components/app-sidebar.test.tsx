@@ -230,7 +230,7 @@ describe("AppSidebar", () => {
           { label: "Steps", href: "/onboarding-steps" },
           { label: "Use Cases & Playbooks", href: "/onboarding-playbooks" },
           { label: "Hooks rollout", href: "/hooks-rollout" },
-          { label: "Remote Session Issuers", href: "/remote-session-issuers" },
+          { label: "Authorization Servers", href: "/remote-session-issuers" },
           { label: "Assistants", href: "/assistants" },
           {
             label: "Upstream OAuth migration",
@@ -672,10 +672,10 @@ describe("AppSidebar", () => {
   });
 });
 
-it("links the top-level remote session issuer catalog", async () => {
+it("links the top-level outbound session issuer catalog", async () => {
   await renderRouteTree(routeTree, { initialPath: "/organizations" });
   const link = await within(sidebar()).findByRole("link", {
-    name: "Remote Session Issuers",
+    name: "Authorization Servers",
   });
   expect(link.getAttribute("href")).toBe("/remote-session-issuers");
 });

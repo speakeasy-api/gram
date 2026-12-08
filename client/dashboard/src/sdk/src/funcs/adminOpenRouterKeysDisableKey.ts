@@ -42,7 +42,7 @@ import { Result } from "../types/fp.js";
  * disableKey adminOpenRouterKeys
  *
  * @remarks
- * Lock down an organization's platform OpenRouter key, upstream and locally. Requires platform admin.
+ * Lock down an organization's platform OpenRouter key, at OpenRouter and locally. Requires platform admin.
  */
 export function adminOpenRouterKeysDisableKey(
   client: GramCore,

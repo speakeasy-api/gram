@@ -286,7 +286,7 @@ func insertRemoteSession(t *testing.T, ctx context.Context, conn *pgxpool.Pool, 
 }
 
 // seedUser inserts a users row so a `user:<id>` subject URN resolves to a
-// display name and email when listing remote sessions.
+// display name and email when listing outbound sessions.
 func seedUser(t *testing.T, ctx context.Context, conn *pgxpool.Pool, id, email, displayName string) {
 	t.Helper()
 	_, err := usersrepo.New(conn).UpsertUser(ctx, usersrepo.UpsertUserParams{
@@ -333,7 +333,7 @@ func seedOrganizationTierUserSessionIssuer(t *testing.T, ctx context.Context, co
 }
 
 // createTrustedOrganizationTierUserSessionIssuer creates an organization-level
-// user-session issuer whose trust anchor is remoteIssuerID.
+// inbound session issuer whose trust anchor is remoteIssuerID.
 func createTrustedOrganizationTierUserSessionIssuer(t *testing.T, ctx context.Context, conn *pgxpool.Pool, slug string, remoteIssuerID uuid.UUID) uuid.UUID {
 	t.Helper()
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
@@ -429,7 +429,7 @@ func createProject(t *testing.T, ctx context.Context, conn *pgxpool.Pool, slug s
 	return p.ID
 }
 
-// createUserSessionIssuerInProject creates a user session issuer owned by an
+// createUserSessionIssuerInProject creates an inbound session issuer owned by an
 // arbitrary project rather than the one on the auth context.
 func createUserSessionIssuerInProject(t *testing.T, ctx context.Context, conn *pgxpool.Pool, projectID uuid.UUID, slug string) uuid.UUID {
 	t.Helper()
@@ -443,7 +443,7 @@ func createUserSessionIssuerInProject(t *testing.T, ctx context.Context, conn *p
 	return issuer.ID
 }
 
-// createRemoteIssuerInProject creates a remote session issuer owned by an
+// createRemoteIssuerInProject creates an outbound session issuer owned by an
 // arbitrary project rather than the one on the auth context.
 func createRemoteIssuerInProject(t *testing.T, ctx context.Context, conn *pgxpool.Pool, projectID uuid.UUID, slug string) uuid.UUID {
 	t.Helper()
@@ -489,7 +489,7 @@ func createTestImageAsset(t *testing.T, ctx context.Context, conn *pgxpool.Pool)
 }
 
 // seedOrgLevelRemoteIssuer creates an organization-level (cross-project,
-// project_id IS NULL) remote session issuer owned by the supplied organization.
+// project_id IS NULL) outbound session issuer owned by the supplied organization.
 // Org-level issuers are addressed only by id; pass the caller's active org to
 // mint an inherited issuer or a different org to exercise cross-org isolation.
 func seedOrgLevelRemoteIssuer(t *testing.T, ctx context.Context, conn *pgxpool.Pool, organizationID, slug string) uuid.UUID {
@@ -510,7 +510,7 @@ func seedOrgLevelRemoteIssuer(t *testing.T, ctx context.Context, conn *pgxpool.P
 	return issuer.ID
 }
 
-// seedGlobalRemoteIssuer creates a platform (global) remote session issuer:
+// seedGlobalRemoteIssuer creates a platform (global) outbound session issuer:
 // project_id IS NULL AND organization_id IS NULL, the shared catalog partition
 // owned by Speakeasy platform admins. Tenants inherit it read-only and may
 // attach their own clients to it.
@@ -532,7 +532,7 @@ func seedGlobalRemoteIssuer(t *testing.T, ctx context.Context, conn *pgxpool.Poo
 	return issuer.ID
 }
 
-// seedRemoteIssuerWithURL creates a remote session issuer at a chosen tenancy
+// seedRemoteIssuerWithURL creates an outbound session issuer at a chosen tenancy
 // tier carrying a specific upstream URL. The tier-specific seeders above all
 // hardcode their issuer URL, which is exactly the column resolveRemoteSessionIssuer
 // matches on, so resolution tests need to set it per row.
@@ -632,7 +632,7 @@ func placeClientForSignInInProject(t *testing.T, ctx context.Context, conn *pgxp
 }
 
 // seedRemoteClientAtTier creates a remote client with explicit tenancy and
-// binds it to each supplied user-session issuer.
+// binds it to each supplied inbound session issuer.
 func seedRemoteClientAtTier(t *testing.T, ctx context.Context, conn *pgxpool.Pool, projectID uuid.NullUUID, organizationID pgtype.Text, remoteIssuerID uuid.UUID, clientID string, userSessionIssuerIDs ...uuid.UUID) uuid.UUID {
 	t.Helper()
 	q := repo.New(conn)

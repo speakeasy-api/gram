@@ -25,7 +25,7 @@ import (
 )
 
 // FederatedChallenge is server-side, short-lived state, never an identity or a
-// retained credential. The upstream verifier is unrelated to downstream PKCE.
+// retained credential. The identity provider PKCE verifier is unrelated to the inbound client PKCE.
 type FederatedChallenge struct {
 	StartPhase     string    `json:"start_phase"`
 	OrganizationID string    `json:"organization_id"`
@@ -354,7 +354,7 @@ func (s *Service) SetFederatedLoginConsumer(consumer FederatedLoginConsumer) {
 	s.federatedLoginConsumer = consumer
 }
 
-// Only the upstream AICP callback requires HTTPS. Downstream MCP clients retain
+// Only the identity provider callback requires HTTPS. Inbound MCP clients retain
 // their registered redirect policy, including native loopback redirects.
 func federatedCallbackURL(callback string) (*url.URL, error) {
 	target, err := url.Parse(callback)

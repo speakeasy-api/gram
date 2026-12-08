@@ -140,7 +140,7 @@ func TestCreateIssuer_LegacyAPIKeyRefusedAndSessionAdminAllowed(t *testing.T) {
 
 // A project-tier commit refuses a legacy key only on the branch that changes a
 // binding other projects share. Replacing an organization client offered on an
-// organization user session issuer is that branch.
+// organization inbound session issuer is that branch.
 func TestCommitServerIdentityConfiguration_LegacyAPIKeyRefusedOnOrgWideBinding(t *testing.T) {
 	t.Parallel()
 

@@ -74,7 +74,7 @@ var IdentityModel = Type("IdentityModel", func() {
 	})
 
 	Attribute("user_ids", ArrayOf(String), func() {
-		Description("The Speakeasy user ids this identity resolves to, the first being the directory owner. Empty when the subject matches no directory row. Audit logs, chats, user sessions and plugin assignments key on these.")
+		Description("The Speakeasy user ids this identity resolves to, the first being the directory owner. Empty when the subject matches no directory row. Audit logs, chats, MCP sessions and plugin assignments key on these.")
 	})
 	Attribute("emails", ArrayOf(String), func() {
 		Description("Every address the subject is known by — directory email first, then linked AI account emails. Telemetry and cost aggregate over this set.")

@@ -3,7 +3,7 @@ package feature
 import "context"
 
 // UpstreamIssuerFromAssociations reports whether the organization takes its
-// MCP servers' upstream issuer from their client associations. Any
+// MCP servers' outbound issuer from their client associations. Any
 // evaluation failure keeps the column.
 func UpstreamIssuerFromAssociations(ctx context.Context, flags Provider, organizationID string) bool {
 	if flags == nil || organizationID == "" {

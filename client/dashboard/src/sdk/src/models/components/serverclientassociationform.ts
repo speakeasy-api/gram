@@ -6,7 +6,7 @@ import * as z from "zod/v4-mini";
 import { remap as remap$ } from "../../lib/primitives.js";
 
 /**
- * One MCP server and one upstream OAuth client, the pair an association is between.
+ * One MCP server and one Client, the pair an association is between.
  */
 export type ServerClientAssociationForm = {
   /**
@@ -14,7 +14,7 @@ export type ServerClientAssociationForm = {
    */
   mcpServerId: string;
   /**
-   * The remote session client.
+   * The Client.
    */
   remoteSessionClientId: string;
 };

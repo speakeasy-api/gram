@@ -707,9 +707,9 @@ SELECT p.organization_id, m.project_id, m.id AS mcp_server_id, r.id AS remote_mc
       AND req_link.deleted IS FALSE
   )::boolean AS requires_upstream_auth,
   (
-    -- Upstream credentials the auth client records do not cover yet: no
+    -- Outbound credentials the auth client records do not cover yet: no
     -- auth client was ever linked to the server, live or detached, but it
-    -- has a live upstream OAuth client or a credential header on its source.
+    -- has a live outbound session client or a credential header on its source.
     NOT EXISTS (
       SELECT 1
       FROM mcp_server_auth_clients AS pend_link
@@ -811,7 +811,7 @@ LEFT JOIN LATERAL (
   WHERE l.mcp_server_id=m.id AND l.project_id=m.project_id AND l.organization_id=p.organization_id
 ) a ON true
 LEFT JOIN LATERAL (
-  -- Upstream OAuth associations decide upstream_auth_pending.
+  -- Outbound OAuth associations decide upstream_auth_pending.
   SELECT max(GREATEST(updated_at,deleted_at)) AS updated_at,
     string_agg(id::text || updated_at::text || deleted::text, ',' ORDER BY id) AS revision
   FROM mcp_server_remote_session_clients

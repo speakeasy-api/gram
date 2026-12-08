@@ -10,7 +10,7 @@ import (
 )
 
 // ResourceOwnerQuery names one remote-backed server whose resource ownership
-// is asked: the login's user session issuer, its project, and its upstream.
+// is asked: the login's inbound session issuer, its project, and its upstream.
 type ResourceOwnerQuery struct {
 	ServerID            uuid.UUID
 	ProjectID           uuid.UUID
@@ -18,7 +18,7 @@ type ResourceOwnerQuery struct {
 	Upstream            string
 }
 
-// ResourceOwners reports, for every client bound to a login's user session
+// ResourceOwners reports, for every client bound to a login's inbound session
 // issuer, whether a login through it is qualified to upstream's protected
 // resource: the same decision login and the consent card make, for surfaces
 // that hold only a database handle. A client missing from the map does not
@@ -58,7 +58,7 @@ func ResourceOwnersForServers(ctx context.Context, db remotesessions_repo.DBTX, 
 		OrganizationID:       organizationID,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list registrations associated with servers on the user session issuers: %w", err)
+		return nil, fmt.Errorf("list registrations associated with servers on the inbound session issuers: %w", err)
 	}
 	siblings := map[pairKey][]uuid.UUID{}
 	var allClients []uuid.UUID
@@ -83,7 +83,7 @@ func ResourceOwnersForServers(ctx context.Context, db remotesessions_repo.DBTX, 
 }
 
 // ResourceOwnersAmong is ResourceOwners for a caller that already listed the
-// clients bound to the login's user session issuer, as clientIDs.
+// clients bound to the login's inbound session issuer, as clientIDs.
 func ResourceOwnersAmong(ctx context.Context, db remotesessions_repo.DBTX, organizationID string, clientIDs []uuid.UUID, upstream string, fromAssociations bool) (map[uuid.UUID]bool, error) {
 	if len(clientIDs) == 0 {
 		return map[uuid.UUID]bool{}, nil

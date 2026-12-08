@@ -352,7 +352,7 @@ func TestFirstPartyChallengeWithoutRecordedBinding(t *testing.T) {
 	require.Error(t, validateChallengeBrowser(req, bound, true))
 }
 
-// An upstream login started from a first-party consent page completes only in
+// An outbound login started from a first-party consent page completes only in
 // the browser that started the challenge, on either host layout.
 func TestFirstPartyRemoteCallbackRejectsAnotherBrowser(t *testing.T) {
 	t.Parallel()
@@ -446,7 +446,7 @@ func TestFirstPartyConsentMCPRejectsAnotherBrowser(t *testing.T) {
 }
 
 // An organization-owned client's callback is on the organization's platform
-// host, not the IdP callback host, so the upstream sign-in passes the bind and
+// host, not the IdP callback host, so the outbound sign-in passes the bind and
 // confirm hop: bind on the organization host, confirm where the callback
 // cookie is, then the callback checks the organization host's cookie.
 func TestFirstPartyRemoteLoginThroughOrganizationHost(t *testing.T) {

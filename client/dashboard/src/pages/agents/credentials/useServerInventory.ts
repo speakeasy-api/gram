@@ -34,7 +34,7 @@ export interface InventoryServer {
   projectName: string;
   projectSlug: string;
   /**
-   * The server's user session issuer, when it has one. An issuer can be
+   * The server's inbound session issuer, when it has one. An issuer can be
    * shared across the organization, so whether the server asks each person
    * to sign in comes from its own auth clients (see offersPersonalSignIn).
    */

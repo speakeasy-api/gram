@@ -1,7 +1,7 @@
 import { SettingsSection } from "@/components/detail/settings-section";
 import type { McpServer } from "@gram/client/models/components/mcpserver.js";
 import { useMcpServerAuthTarget } from "./authentication/authTarget";
-import { UserSessionIssuerField } from "./authentication/UserSessionIssuerField";
+import { McpSignInField } from "./authentication/McpSignInField";
 import { useSelectableUserSessionIssuers } from "./authentication/useSelectableUserSessionIssuers";
 
 export const MCP_SESSIONS_SECTION_ID = "sessions";
@@ -16,7 +16,7 @@ export function RemoteMcpSessionsSection({
 }): JSX.Element {
   const target = useMcpServerAuthTarget(mcpServer, mcpUrl);
   const selectableIssuers = useSelectableUserSessionIssuers(target);
-  // Downstream sessions remain configurable independently of upstream offers.
+  // Inbound sessions remain configurable independently of outbound offers.
   // The provider's sign-in details and session settings live on its own
   // page in MCP Sign-in, which the picker opens.
   return (
@@ -30,7 +30,7 @@ export function RemoteMcpSessionsSection({
       </SettingsSection.Header>
       <SettingsSection.Panel>
         <div className="divide-y">
-          <UserSessionIssuerField
+          <McpSignInField
             target={target}
             issuers={selectableIssuers.issuers}
             isLoading={selectableIssuers.isLoading}

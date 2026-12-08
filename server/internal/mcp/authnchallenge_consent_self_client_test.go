@@ -19,7 +19,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 )
 
-// markConsentClientSelf makes a consent client hold its upstream credential
+// markConsentClientSelf makes a consent client hold its outbound credential
 // for itself, with the confidential authentication that requires.
 func markConsentClientSelf(t *testing.T, ctx context.Context, conn *pgxpool.Pool, projectID uuid.UUID, orgID string, clientID uuid.UUID) {
 	t.Helper()
@@ -138,7 +138,7 @@ func TestServeConsentAction_RefusesConnectingSelfClient(t *testing.T) {
 	var shareable *oops.ShareableError
 	require.ErrorAs(t, err, &shareable)
 	require.Equal(t, oops.CodeBadRequest, shareable.Code)
-	require.Empty(t, w.Header().Get("Location"), "no upstream authorize redirect for a self client")
+	require.Empty(t, w.Header().Get("Location"), "no outbound authorize redirect for a self client")
 }
 
 // connectAmbiguousClient posts a connect for a subject client attached to two

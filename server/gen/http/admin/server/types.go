@@ -196,16 +196,17 @@ type CreateGlobalIssuerRequestBody struct {
 	// URL of OAuth client setup documentation shown when creating clients.
 	// Manually set, not RFC 8414; rejected unless an absolute http(s) URL.
 	ClientSetupDocumentationURL *string `form:"client_setup_documentation_url,omitempty" json:"client_setup_documentation_url,omitempty" xml:"client_setup_documentation_url,omitempty"`
-	// Upstream authorization endpoint.
+	// The Authorization Server's authorization endpoint.
 	AuthorizationEndpoint *string `form:"authorization_endpoint,omitempty" json:"authorization_endpoint,omitempty" xml:"authorization_endpoint,omitempty"`
-	// Upstream token endpoint.
+	// The Authorization Server's token endpoint.
 	TokenEndpoint *string `form:"token_endpoint,omitempty" json:"token_endpoint,omitempty" xml:"token_endpoint,omitempty"`
-	// Upstream RFC 7009 revocation endpoint; absent for issuers that advertise
-	// none.
+	// The Authorization Server's RFC 7009 revocation endpoint; absent for issuers
+	// that advertise none.
 	RevocationEndpoint *string `form:"revocation_endpoint,omitempty" json:"revocation_endpoint,omitempty" xml:"revocation_endpoint,omitempty"`
-	// Upstream RFC 7591 registration endpoint; absent for issuers without DCR.
+	// The Authorization Server's RFC 7591 registration endpoint; absent for
+	// issuers without DCR.
 	RegistrationEndpoint *string `form:"registration_endpoint,omitempty" json:"registration_endpoint,omitempty" xml:"registration_endpoint,omitempty"`
-	// Upstream JWKS URI.
+	// The Authorization Server's JWKS URI.
 	JwksURI *string `form:"jwks_uri,omitempty" json:"jwks_uri,omitempty" xml:"jwks_uri,omitempty"`
 	// RFC 8414 service_documentation; developer documentation for the issuer.
 	// Discovered from the issuer metadata document; rejected unless an absolute
@@ -269,9 +270,9 @@ type CreateGlobalIssuerRequestBody struct {
 	// Whether the issuer includes the RFC 9207 iss parameter in authorization
 	// responses. Omitting the field stores null ("not captured").
 	AuthorizationResponseIssParameterSupported *bool `form:"authorization_response_iss_parameter_supported,omitempty" json:"authorization_response_iss_parameter_supported,omitempty" xml:"authorization_response_iss_parameter_supported,omitempty"`
-	// Operator-pinned scope request. When set, it is sent verbatim on the upstream
-	// authorize redirect in place of the resolved scope set. Omit or send an empty
-	// array to leave it unset.
+	// Operator-pinned scope request. When set, it is sent verbatim on the
+	// authorize redirect to the Authorization Server in place of the resolved
+	// scope set. Omit or send an empty array to leave it unset.
 	ScopeOverride []string `form:"scope_override,omitempty" json:"scope_override,omitempty" xml:"scope_override,omitempty"`
 	// When true, a login that would otherwise request the authorization server's
 	// whole scopes_supported omits the scope parameter so the server applies its
@@ -302,15 +303,15 @@ type UpdateGlobalIssuerRequestBody struct {
 	// clients. An empty string clears it to NULL; any other value must be an
 	// absolute http(s) URL.
 	ClientSetupDocumentationURL *string `form:"client_setup_documentation_url,omitempty" json:"client_setup_documentation_url,omitempty" xml:"client_setup_documentation_url,omitempty"`
-	// Upstream authorization endpoint.
+	// The Authorization Server's authorization endpoint.
 	AuthorizationEndpoint *string `form:"authorization_endpoint,omitempty" json:"authorization_endpoint,omitempty" xml:"authorization_endpoint,omitempty"`
-	// Upstream token endpoint.
+	// The Authorization Server's token endpoint.
 	TokenEndpoint *string `form:"token_endpoint,omitempty" json:"token_endpoint,omitempty" xml:"token_endpoint,omitempty"`
-	// Upstream RFC 7009 revocation endpoint.
+	// The Authorization Server's RFC 7009 revocation endpoint.
 	RevocationEndpoint *string `form:"revocation_endpoint,omitempty" json:"revocation_endpoint,omitempty" xml:"revocation_endpoint,omitempty"`
-	// Upstream RFC 7591 registration endpoint.
+	// The Authorization Server's RFC 7591 registration endpoint.
 	RegistrationEndpoint *string `form:"registration_endpoint,omitempty" json:"registration_endpoint,omitempty" xml:"registration_endpoint,omitempty"`
-	// Upstream JWKS URI.
+	// The Authorization Server's JWKS URI.
 	JwksURI *string `form:"jwks_uri,omitempty" json:"jwks_uri,omitempty" xml:"jwks_uri,omitempty"`
 	// Set or clear RFC 8414 service_documentation. An empty string clears it to
 	// NULL; any other value must be an absolute http(s) URL.
@@ -980,8 +981,8 @@ type GetOrganizationFeaturesResponseBody struct {
 	// setting, not an organization entitlement: false when the deployment runs
 	// with the disabled Functions provider. Absent from staff admin responses.
 	FunctionsAvailable *bool `form:"functions_available,omitempty" json:"functions_available,omitempty" xml:"functions_available,omitempty"`
-	// Whether upstream auth enforcement is on for the organization. Absent when
-	// the state could not be read. Staff change it through the admin enforcement
+	// Whether auth client enforcement is on for the organization. Absent when the
+	// state could not be read. Staff change it through the admin enforcement
 	// endpoint.
 	UpstreamAuthEnforced *bool `form:"upstream_auth_enforced,omitempty" json:"upstream_auth_enforced,omitempty" xml:"upstream_auth_enforced,omitempty"`
 }
@@ -1054,8 +1055,8 @@ type SetOrganizationFeatureResponseBody struct {
 	// setting, not an organization entitlement: false when the deployment runs
 	// with the disabled Functions provider. Absent from staff admin responses.
 	FunctionsAvailable *bool `form:"functions_available,omitempty" json:"functions_available,omitempty" xml:"functions_available,omitempty"`
-	// Whether upstream auth enforcement is on for the organization. Absent when
-	// the state could not be read. Staff change it through the admin enforcement
+	// Whether auth client enforcement is on for the organization. Absent when the
+	// state could not be read. Staff change it through the admin enforcement
 	// endpoint.
 	UpstreamAuthEnforced *bool `form:"upstream_auth_enforced,omitempty" json:"upstream_auth_enforced,omitempty" xml:"upstream_auth_enforced,omitempty"`
 }
@@ -1972,21 +1973,23 @@ type CreateGlobalIssuerResponseBody struct {
 	// URL of OAuth client setup documentation shown when creating clients.
 	// Manually set, not RFC 8414; null when unset.
 	ClientSetupDocumentationURL *string `form:"client_setup_documentation_url,omitempty" json:"client_setup_documentation_url,omitempty" xml:"client_setup_documentation_url,omitempty"`
-	// Upstream authorization endpoint.
+	// The Authorization Server's authorization endpoint.
 	AuthorizationEndpoint *string `form:"authorization_endpoint,omitempty" json:"authorization_endpoint,omitempty" xml:"authorization_endpoint,omitempty"`
-	// Upstream token endpoint.
+	// The Authorization Server's token endpoint.
 	TokenEndpoint *string `form:"token_endpoint,omitempty" json:"token_endpoint,omitempty" xml:"token_endpoint,omitempty"`
-	// Upstream RFC 7009 revocation endpoint; null when the issuer advertises none.
+	// The Authorization Server's RFC 7009 revocation endpoint; null when the
+	// issuer advertises none.
 	RevocationEndpoint *string `form:"revocation_endpoint,omitempty" json:"revocation_endpoint,omitempty" xml:"revocation_endpoint,omitempty"`
-	// Upstream RFC 7591 registration endpoint; null for issuers without DCR.
+	// The Authorization Server's RFC 7591 registration endpoint; null for issuers
+	// without DCR.
 	RegistrationEndpoint *string `form:"registration_endpoint,omitempty" json:"registration_endpoint,omitempty" xml:"registration_endpoint,omitempty"`
-	// Upstream JWKS URI; null when not advertised.
+	// The Authorization Server's JWKS URI; null when not advertised.
 	JwksURI *string `form:"jwks_uri,omitempty" json:"jwks_uri,omitempty" xml:"jwks_uri,omitempty"`
 	// When Speakeasy last successfully fetched or revalidated the JWK Set. Null
 	// until the first successful refresh.
 	JwksFetchedAt *string `form:"jwks_fetched_at,omitempty" json:"jwks_fetched_at,omitempty" xml:"jwks_fetched_at,omitempty"`
-	// When the persisted JWK Set becomes stale under the upstream cache policy.
-	// Null until the first successful refresh.
+	// When the persisted JWK Set becomes stale under the Authorization Server's
+	// cache policy. Null until the first successful refresh.
 	JwksCacheExpiresAt *string `form:"jwks_cache_expires_at,omitempty" json:"jwks_cache_expires_at,omitempty" xml:"jwks_cache_expires_at,omitempty"`
 	// RFC 8414 service_documentation; developer documentation for the issuer. Null
 	// when not advertised.
@@ -2042,8 +2045,8 @@ type CreateGlobalIssuerResponseBody struct {
 	// Whether the issuer includes the RFC 9207 iss parameter in authorization
 	// responses. Null until discovery captures the field.
 	AuthorizationResponseIssParameterSupported *bool `form:"authorization_response_iss_parameter_supported,omitempty" json:"authorization_response_iss_parameter_supported,omitempty" xml:"authorization_response_iss_parameter_supported,omitempty"`
-	// Operator-pinned scope request, sent verbatim on the upstream authorize
-	// redirect in place of the resolved scope set. Null when unset.
+	// Operator-pinned scope request, sent verbatim on the authorize redirect to
+	// the Authorization Server in place of the resolved scope set. Null when unset.
 	ScopeOverride []string `json:"scope_override"`
 	// When true, a login that would otherwise request the authorization server's
 	// whole scopes_supported omits the scope parameter so the server applies its
@@ -2121,21 +2124,23 @@ type UpdateGlobalIssuerResponseBody struct {
 	// URL of OAuth client setup documentation shown when creating clients.
 	// Manually set, not RFC 8414; null when unset.
 	ClientSetupDocumentationURL *string `form:"client_setup_documentation_url,omitempty" json:"client_setup_documentation_url,omitempty" xml:"client_setup_documentation_url,omitempty"`
-	// Upstream authorization endpoint.
+	// The Authorization Server's authorization endpoint.
 	AuthorizationEndpoint *string `form:"authorization_endpoint,omitempty" json:"authorization_endpoint,omitempty" xml:"authorization_endpoint,omitempty"`
-	// Upstream token endpoint.
+	// The Authorization Server's token endpoint.
 	TokenEndpoint *string `form:"token_endpoint,omitempty" json:"token_endpoint,omitempty" xml:"token_endpoint,omitempty"`
-	// Upstream RFC 7009 revocation endpoint; null when the issuer advertises none.
+	// The Authorization Server's RFC 7009 revocation endpoint; null when the
+	// issuer advertises none.
 	RevocationEndpoint *string `form:"revocation_endpoint,omitempty" json:"revocation_endpoint,omitempty" xml:"revocation_endpoint,omitempty"`
-	// Upstream RFC 7591 registration endpoint; null for issuers without DCR.
+	// The Authorization Server's RFC 7591 registration endpoint; null for issuers
+	// without DCR.
 	RegistrationEndpoint *string `form:"registration_endpoint,omitempty" json:"registration_endpoint,omitempty" xml:"registration_endpoint,omitempty"`
-	// Upstream JWKS URI; null when not advertised.
+	// The Authorization Server's JWKS URI; null when not advertised.
 	JwksURI *string `form:"jwks_uri,omitempty" json:"jwks_uri,omitempty" xml:"jwks_uri,omitempty"`
 	// When Speakeasy last successfully fetched or revalidated the JWK Set. Null
 	// until the first successful refresh.
 	JwksFetchedAt *string `form:"jwks_fetched_at,omitempty" json:"jwks_fetched_at,omitempty" xml:"jwks_fetched_at,omitempty"`
-	// When the persisted JWK Set becomes stale under the upstream cache policy.
-	// Null until the first successful refresh.
+	// When the persisted JWK Set becomes stale under the Authorization Server's
+	// cache policy. Null until the first successful refresh.
 	JwksCacheExpiresAt *string `form:"jwks_cache_expires_at,omitempty" json:"jwks_cache_expires_at,omitempty" xml:"jwks_cache_expires_at,omitempty"`
 	// RFC 8414 service_documentation; developer documentation for the issuer. Null
 	// when not advertised.
@@ -2191,8 +2196,8 @@ type UpdateGlobalIssuerResponseBody struct {
 	// Whether the issuer includes the RFC 9207 iss parameter in authorization
 	// responses. Null until discovery captures the field.
 	AuthorizationResponseIssParameterSupported *bool `form:"authorization_response_iss_parameter_supported,omitempty" json:"authorization_response_iss_parameter_supported,omitempty" xml:"authorization_response_iss_parameter_supported,omitempty"`
-	// Operator-pinned scope request, sent verbatim on the upstream authorize
-	// redirect in place of the resolved scope set. Null when unset.
+	// Operator-pinned scope request, sent verbatim on the authorize redirect to
+	// the Authorization Server in place of the resolved scope set. Null when unset.
 	ScopeOverride []string `json:"scope_override"`
 	// When true, a login that would otherwise request the authorization server's
 	// whole scopes_supported omits the scope parameter so the server applies its
@@ -2213,15 +2218,17 @@ type UpdateGlobalIssuerResponseBody struct {
 type FetchGlobalIssuerMetadataResponseBody struct {
 	// Issuer URL; matches the iss claim.
 	Issuer string `form:"issuer" json:"issuer" xml:"issuer"`
-	// Upstream authorization endpoint.
+	// The Authorization Server's authorization endpoint.
 	AuthorizationEndpoint *string `form:"authorization_endpoint,omitempty" json:"authorization_endpoint,omitempty" xml:"authorization_endpoint,omitempty"`
-	// Upstream token endpoint.
+	// The Authorization Server's token endpoint.
 	TokenEndpoint *string `form:"token_endpoint,omitempty" json:"token_endpoint,omitempty" xml:"token_endpoint,omitempty"`
-	// Upstream RFC 7009 revocation endpoint; null when the issuer advertises none.
+	// The Authorization Server's RFC 7009 revocation endpoint; null when the
+	// issuer advertises none.
 	RevocationEndpoint *string `form:"revocation_endpoint,omitempty" json:"revocation_endpoint,omitempty" xml:"revocation_endpoint,omitempty"`
-	// Upstream RFC 7591 registration endpoint; null for issuers without DCR.
+	// The Authorization Server's RFC 7591 registration endpoint; null for issuers
+	// without DCR.
 	RegistrationEndpoint *string `form:"registration_endpoint,omitempty" json:"registration_endpoint,omitempty" xml:"registration_endpoint,omitempty"`
-	// Upstream JWKS URI; null when not advertised.
+	// The Authorization Server's JWKS URI; null when not advertised.
 	JwksURI *string `form:"jwks_uri,omitempty" json:"jwks_uri,omitempty" xml:"jwks_uri,omitempty"`
 	// RFC 8414 service_documentation; developer documentation for the issuer. Null
 	// when not advertised or when the advertised value is not an absolute http(s)
@@ -2329,8 +2336,8 @@ type GetGlobalIssuerMigratePreflightResponseBody struct {
 	// new bindings for the target.
 	EmaBindingCount int `form:"ema_binding_count" json:"ema_binding_count" xml:"ema_binding_count"`
 	// TRUE when the migration would succeed: no active identity-chaining bindings,
-	// endpoint mismatches, conflicting MCP-server bindings, or user-session
-	// issuers that trust the source.
+	// endpoint mismatches, conflicting MCP-server bindings, or MCP sign-ins that
+	// trust the source.
 	CanMigrate bool `form:"can_migrate" json:"can_migrate" xml:"can_migrate"`
 	// Number of tenant-owned remote_session_clients already registered with the
 	// target issuer, BEFORE this migration. Any non-zero value blocks deleting the
@@ -2571,20 +2578,20 @@ type GetSupportCoverageResponseBody struct {
 type DescribeMcpServerHealthResponseBody struct {
 	Server      *AdminMcpServerHealthServerResponseBody      `form:"server" json:"server" xml:"server"`
 	Correlation *AdminMcpServerHealthCorrelationResponseBody `form:"correlation" json:"correlation" xml:"correlation"`
-	// Legacy authentication in force. Set only when the server has no user session
-	// issuer.
+	// Legacy authentication in force. Set only when the server has no MCP sign-in.
 	LegacyAuth        *string                                            `form:"legacy_auth,omitempty" json:"legacy_auth,omitempty" xml:"legacy_auth,omitempty"`
 	UserSessionIssuer *AdminMcpServerHealthUserSessionIssuerResponseBody `form:"user_session_issuer,omitempty" json:"user_session_issuer,omitempty" xml:"user_session_issuer,omitempty"`
 	// Set only when a remote MCP server backs the server.
 	ResourceScopes *AdminMcpServerResourceScopesResponseBody `form:"resource_scopes,omitempty" json:"resource_scopes,omitempty" xml:"resource_scopes,omitempty"`
-	// How the server reaches its upstream. Omitted for toolset-only servers.
+	// How the server reaches the resource behind it. Omitted for toolset-only
+	// servers.
 	UpstreamAuth *AdminMcpServerHealthUpstreamAuthResponseBody `form:"upstream_auth,omitempty" json:"upstream_auth,omitempty" xml:"upstream_auth,omitempty"`
 }
 
 // SetMcpServerScopePinResponseBody is the type of the "admin" service
 // "setMcpServerScopePin" endpoint HTTP response body.
 type SetMcpServerScopePinResponseBody struct {
-	// The upstream URL the protected resource is keyed by.
+	// The remote URL the protected resource is keyed by.
 	ResourceURL string `form:"resource_url" json:"resource_url" xml:"resource_url"`
 	// Scopes pinned on the resource. Empty when there is no pin.
 	PinnedScopes []string `form:"pinned_scopes" json:"pinned_scopes" xml:"pinned_scopes"`
@@ -2595,10 +2602,10 @@ type SetMcpServerScopePinResponseBody struct {
 	AdvertisedScopes []string `form:"advertised_scopes,omitempty" json:"advertised_scopes,omitempty" xml:"advertised_scopes,omitempty"`
 	// Scopes named by the resource's last WWW-Authenticate challenge.
 	ChallengeScopes []string `form:"challenge_scopes" json:"challenge_scopes" xml:"challenge_scopes"`
-	// Other live MCP servers in the project with the same upstream URL. A pin
+	// Other live MCP servers in the project with the same remote URL. A pin
 	// applies to all of them.
 	SharedServerCount int `form:"shared_server_count" json:"shared_server_count" xml:"shared_server_count"`
-	// Remote session clients bound to the server's user session issuer.
+	// Clients bound to the server's MCP sign-in.
 	Clients []*AdminMcpServerResourceScopeClientResponseBody `form:"clients" json:"clients" xml:"clients"`
 }
 
@@ -3356,14 +3363,14 @@ type GetUpstreamOAuthMigrationStatusResponseBody struct {
 	// Whether the organization has nothing left to write and no server needing
 	// configuration.
 	Migrated bool `form:"migrated" json:"migrated" xml:"migrated"`
-	// MCP servers on a user session issuer that the association backfill decided.
+	// MCP servers on an MCP sign-in that the association backfill decided.
 	Servers int64 `form:"servers" json:"servers" xml:"servers"`
 	// Server to client associations the configuration proves that are not yet
 	// recorded.
 	PendingAssociations int64 `form:"pending_associations" json:"pending_associations" xml:"pending_associations"`
-	// Servers whose upstream OAuth client must be associated by an administrator.
+	// Servers whose Client must be associated by an administrator.
 	UnresolvedServers []*AdminUpstreamOAuthMigrationServerResponseBody `form:"unresolved_servers" json:"unresolved_servers" xml:"unresolved_servers"`
-	// Live user session credentials scanned.
+	// Live MCP session credentials scanned.
 	Credentials int64 `form:"credentials" json:"credentials" xml:"credentials"`
 	// Credential choices the configuration decides that are not yet recorded.
 	PendingSelections int64 `form:"pending_selections" json:"pending_selections" xml:"pending_selections"`
@@ -3376,13 +3383,12 @@ type GetUpstreamOAuthMigrationStatusResponseBody struct {
 	// because no single client is decided for them.
 	ReconnectCredentials int64 `form:"reconnect_credentials" json:"reconnect_credentials" xml:"reconnect_credentials"`
 	// Where the organization stands in recording typed auth clients. Separate from
-	// migrated: it never gates the upstream OAuth cutover. Absent when its check
-	// failed.
+	// migrated: it never gates the Client cutover. Absent when its check failed.
 	AuthClients *AdminUpstreamOAuthMigrationAuthClientsResponseBody `form:"auth_clients,omitempty" json:"auth_clients,omitempty" xml:"auth_clients,omitempty"`
 	// Where the organization stands in recording the auth client choices its
 	// assistants' turns use. Separate from migrated. Absent when its check failed.
 	ExecutionProfiles *AdminUpstreamOAuthMigrationExecutionProfilesResponseBody `form:"execution_profiles,omitempty" json:"execution_profiles,omitempty" xml:"execution_profiles,omitempty"`
-	// Whether upstream auth enforcement is on for the organization, and whether it
+	// Whether auth client enforcement is on for the organization, and whether it
 	// can be turned on.
 	Enforcement *AdminUpstreamAuthEnforcementResponseBody `form:"enforcement,omitempty" json:"enforcement,omitempty" xml:"enforcement,omitempty"`
 }
@@ -3401,8 +3407,8 @@ type RunUpstreamOAuthMigrationResponseBody struct {
 	AuthClientsWritten *int64 `form:"auth_clients_written,omitempty" json:"auth_clients_written,omitempty" xml:"auth_clients_written,omitempty"`
 	// Server to auth client links recorded.
 	AuthClientLinksWritten *int64 `form:"auth_client_links_written,omitempty" json:"auth_client_links_written,omitempty" xml:"auth_client_links_written,omitempty"`
-	// Deprecated: always omitted. Whether a server needs upstream authentication
-	// follows from the auth clients it offers, so no server is marked.
+	// Deprecated: always omitted. Whether a server needs authentication follows
+	// from the auth clients it offers, so no server is marked.
 	ServersMarkedRequiringUpstreamAuth *int64 `form:"servers_marked_requiring_upstream_auth,omitempty" json:"servers_marked_requiring_upstream_auth,omitempty" xml:"servers_marked_requiring_upstream_auth,omitempty"`
 	// Credential choices this run named a typed auth client on.
 	SelectionsMapped *int64 `form:"selections_mapped,omitempty" json:"selections_mapped,omitempty" xml:"selections_mapped,omitempty"`
@@ -3414,9 +3420,9 @@ type RunUpstreamOAuthMigrationResponseBody struct {
 	// backfill grants the rest.
 	AuthPermissionGrantsWritten *int64 `form:"auth_permission_grants_written,omitempty" json:"auth_permission_grants_written,omitempty" xml:"auth_permission_grants_written,omitempty"`
 	// Why recording typed auth clients failed, when it did. For an organization
-	// enforcing upstream auth, the run recorded no credential choices, since those
-	// are decided from the typed auth clients. Otherwise the upstream OAuth
-	// migration itself is unaffected.
+	// enforcing auth clients, the run recorded no credential choices, since those
+	// are decided from the typed auth clients. Otherwise the Client migration
+	// itself is unaffected.
 	AuthClientsError *string `form:"auth_clients_error,omitempty" json:"auth_clients_error,omitempty" xml:"auth_clients_error,omitempty"`
 	// The organization's status after the run.
 	Status *AdminUpstreamOAuthMigrationStatusResponseBody `form:"status" json:"status" xml:"status"`
@@ -3430,14 +3436,14 @@ type EnableUpstreamAuthEnforcementResponseBody struct {
 	// Whether the organization has nothing left to write and no server needing
 	// configuration.
 	Migrated bool `form:"migrated" json:"migrated" xml:"migrated"`
-	// MCP servers on a user session issuer that the association backfill decided.
+	// MCP servers on an MCP sign-in that the association backfill decided.
 	Servers int64 `form:"servers" json:"servers" xml:"servers"`
 	// Server to client associations the configuration proves that are not yet
 	// recorded.
 	PendingAssociations int64 `form:"pending_associations" json:"pending_associations" xml:"pending_associations"`
-	// Servers whose upstream OAuth client must be associated by an administrator.
+	// Servers whose Client must be associated by an administrator.
 	UnresolvedServers []*AdminUpstreamOAuthMigrationServerResponseBody `form:"unresolved_servers" json:"unresolved_servers" xml:"unresolved_servers"`
-	// Live user session credentials scanned.
+	// Live MCP session credentials scanned.
 	Credentials int64 `form:"credentials" json:"credentials" xml:"credentials"`
 	// Credential choices the configuration decides that are not yet recorded.
 	PendingSelections int64 `form:"pending_selections" json:"pending_selections" xml:"pending_selections"`
@@ -3450,13 +3456,12 @@ type EnableUpstreamAuthEnforcementResponseBody struct {
 	// because no single client is decided for them.
 	ReconnectCredentials int64 `form:"reconnect_credentials" json:"reconnect_credentials" xml:"reconnect_credentials"`
 	// Where the organization stands in recording typed auth clients. Separate from
-	// migrated: it never gates the upstream OAuth cutover. Absent when its check
-	// failed.
+	// migrated: it never gates the Client cutover. Absent when its check failed.
 	AuthClients *AdminUpstreamOAuthMigrationAuthClientsResponseBody `form:"auth_clients,omitempty" json:"auth_clients,omitempty" xml:"auth_clients,omitempty"`
 	// Where the organization stands in recording the auth client choices its
 	// assistants' turns use. Separate from migrated. Absent when its check failed.
 	ExecutionProfiles *AdminUpstreamOAuthMigrationExecutionProfilesResponseBody `form:"execution_profiles,omitempty" json:"execution_profiles,omitempty" xml:"execution_profiles,omitempty"`
-	// Whether upstream auth enforcement is on for the organization, and whether it
+	// Whether auth client enforcement is on for the organization, and whether it
 	// can be turned on.
 	Enforcement *AdminUpstreamAuthEnforcementResponseBody `form:"enforcement,omitempty" json:"enforcement,omitempty" xml:"enforcement,omitempty"`
 }
@@ -3469,14 +3474,14 @@ type DisableUpstreamAuthEnforcementResponseBody struct {
 	// Whether the organization has nothing left to write and no server needing
 	// configuration.
 	Migrated bool `form:"migrated" json:"migrated" xml:"migrated"`
-	// MCP servers on a user session issuer that the association backfill decided.
+	// MCP servers on an MCP sign-in that the association backfill decided.
 	Servers int64 `form:"servers" json:"servers" xml:"servers"`
 	// Server to client associations the configuration proves that are not yet
 	// recorded.
 	PendingAssociations int64 `form:"pending_associations" json:"pending_associations" xml:"pending_associations"`
-	// Servers whose upstream OAuth client must be associated by an administrator.
+	// Servers whose Client must be associated by an administrator.
 	UnresolvedServers []*AdminUpstreamOAuthMigrationServerResponseBody `form:"unresolved_servers" json:"unresolved_servers" xml:"unresolved_servers"`
-	// Live user session credentials scanned.
+	// Live MCP session credentials scanned.
 	Credentials int64 `form:"credentials" json:"credentials" xml:"credentials"`
 	// Credential choices the configuration decides that are not yet recorded.
 	PendingSelections int64 `form:"pending_selections" json:"pending_selections" xml:"pending_selections"`
@@ -3489,13 +3494,12 @@ type DisableUpstreamAuthEnforcementResponseBody struct {
 	// because no single client is decided for them.
 	ReconnectCredentials int64 `form:"reconnect_credentials" json:"reconnect_credentials" xml:"reconnect_credentials"`
 	// Where the organization stands in recording typed auth clients. Separate from
-	// migrated: it never gates the upstream OAuth cutover. Absent when its check
-	// failed.
+	// migrated: it never gates the Client cutover. Absent when its check failed.
 	AuthClients *AdminUpstreamOAuthMigrationAuthClientsResponseBody `form:"auth_clients,omitempty" json:"auth_clients,omitempty" xml:"auth_clients,omitempty"`
 	// Where the organization stands in recording the auth client choices its
 	// assistants' turns use. Separate from migrated. Absent when its check failed.
 	ExecutionProfiles *AdminUpstreamOAuthMigrationExecutionProfilesResponseBody `form:"execution_profiles,omitempty" json:"execution_profiles,omitempty" xml:"execution_profiles,omitempty"`
-	// Whether upstream auth enforcement is on for the organization, and whether it
+	// Whether auth client enforcement is on for the organization, and whether it
 	// can be turned on.
 	Enforcement *AdminUpstreamAuthEnforcementResponseBody `form:"enforcement,omitempty" json:"enforcement,omitempty" xml:"enforcement,omitempty"`
 }
@@ -3874,8 +3878,8 @@ type MigrateOrganizationAssistantsToKitResponseBody struct {
 	AlreadyKit int64 `form:"already_kit" json:"already_kit" xml:"already_kit"`
 	// Assistants left on their runtime because they have no usable dedicated agent.
 	NeedsIdentity int64 `form:"needs_identity" json:"needs_identity" xml:"needs_identity"`
-	// Assistants left on their runtime because their project has no shared
-	// user-session issuer.
+	// Assistants left on their runtime because their project has no shared MCP
+	// sign-in.
 	Ineligible int64 `form:"ineligible" json:"ineligible" xml:"ineligible"`
 	// Assistants left on their runtime because they may still be working.
 	Busy int64 `form:"busy" json:"busy" xml:"busy"`
@@ -34033,7 +34037,7 @@ type AdminMcpServerResponseBody struct {
 	Name string `form:"name" json:"name" xml:"name"`
 	// The URL clients connect to. Omitted when the server has no routable address.
 	URL *string `form:"url,omitempty" json:"url,omitempty" xml:"url,omitempty"`
-	// The upstream URL for a remote MCP server. Omitted for other server types.
+	// The URL of a remote MCP server. Omitted for other server types.
 	UpstreamURL *string `form:"upstream_url,omitempty" json:"upstream_url,omitempty" xml:"upstream_url,omitempty"`
 	// The visibility of the server.
 	Visibility string `form:"visibility" json:"visibility" xml:"visibility"`
@@ -34238,8 +34242,8 @@ type EMAProviderOrderResponseBody struct {
 type EMAProviderResponseBody struct {
 	// external or speakeasy.
 	Kind string `form:"kind" json:"kind" xml:"kind"`
-	// The external provider's remote session issuer. Omitted for speakeasy, and in
-	// the organization-wide default order, where an external entry stands for each
+	// The external identity provider. Omitted for speakeasy, and in the
+	// organization-wide default order, where an external entry stands for each
 	// endpoint's own trusted issuer.
 	RemoteSessionIssuerID *string `form:"remote_session_issuer_id,omitempty" json:"remote_session_issuer_id,omitempty" xml:"remote_session_issuer_id,omitempty"`
 	// The organization's internal session issuer, for speakeasy.
@@ -34272,9 +34276,9 @@ type RemoteSessionIssuerDuplicateMatchResponseBody struct {
 	// The matching issuer's display name. Empty when it has none, in which case a
 	// caller should fall back to the slug.
 	Name string `form:"name" json:"name" xml:"name"`
-	// The matching issuer's stored upstream URL. May differ in spelling from the
-	// URL that was looked up, since canonicalization is applied to the supplied
-	// URL only.
+	// The matching issuer's stored issuer URL. May differ in spelling from the URL
+	// that was looked up, since canonicalization is applied to the supplied URL
+	// only.
 	Issuer string `form:"issuer" json:"issuer" xml:"issuer"`
 	// Which tenancy tier owns the match: project-specific, organization-level, or
 	// platform-level.
@@ -34328,21 +34332,23 @@ type RemoteSessionIssuerResponseBody struct {
 	// URL of OAuth client setup documentation shown when creating clients.
 	// Manually set, not RFC 8414; null when unset.
 	ClientSetupDocumentationURL *string `form:"client_setup_documentation_url,omitempty" json:"client_setup_documentation_url,omitempty" xml:"client_setup_documentation_url,omitempty"`
-	// Upstream authorization endpoint.
+	// The Authorization Server's authorization endpoint.
 	AuthorizationEndpoint *string `form:"authorization_endpoint,omitempty" json:"authorization_endpoint,omitempty" xml:"authorization_endpoint,omitempty"`
-	// Upstream token endpoint.
+	// The Authorization Server's token endpoint.
 	TokenEndpoint *string `form:"token_endpoint,omitempty" json:"token_endpoint,omitempty" xml:"token_endpoint,omitempty"`
-	// Upstream RFC 7009 revocation endpoint; null when the issuer advertises none.
+	// The Authorization Server's RFC 7009 revocation endpoint; null when the
+	// issuer advertises none.
 	RevocationEndpoint *string `form:"revocation_endpoint,omitempty" json:"revocation_endpoint,omitempty" xml:"revocation_endpoint,omitempty"`
-	// Upstream RFC 7591 registration endpoint; null for issuers without DCR.
+	// The Authorization Server's RFC 7591 registration endpoint; null for issuers
+	// without DCR.
 	RegistrationEndpoint *string `form:"registration_endpoint,omitempty" json:"registration_endpoint,omitempty" xml:"registration_endpoint,omitempty"`
-	// Upstream JWKS URI; null when not advertised.
+	// The Authorization Server's JWKS URI; null when not advertised.
 	JwksURI *string `form:"jwks_uri,omitempty" json:"jwks_uri,omitempty" xml:"jwks_uri,omitempty"`
 	// When Speakeasy last successfully fetched or revalidated the JWK Set. Null
 	// until the first successful refresh.
 	JwksFetchedAt *string `form:"jwks_fetched_at,omitempty" json:"jwks_fetched_at,omitempty" xml:"jwks_fetched_at,omitempty"`
-	// When the persisted JWK Set becomes stale under the upstream cache policy.
-	// Null until the first successful refresh.
+	// When the persisted JWK Set becomes stale under the Authorization Server's
+	// cache policy. Null until the first successful refresh.
 	JwksCacheExpiresAt *string `form:"jwks_cache_expires_at,omitempty" json:"jwks_cache_expires_at,omitempty" xml:"jwks_cache_expires_at,omitempty"`
 	// RFC 8414 service_documentation; developer documentation for the issuer. Null
 	// when not advertised.
@@ -34398,8 +34404,8 @@ type RemoteSessionIssuerResponseBody struct {
 	// Whether the issuer includes the RFC 9207 iss parameter in authorization
 	// responses. Null until discovery captures the field.
 	AuthorizationResponseIssParameterSupported *bool `form:"authorization_response_iss_parameter_supported,omitempty" json:"authorization_response_iss_parameter_supported,omitempty" xml:"authorization_response_iss_parameter_supported,omitempty"`
-	// Operator-pinned scope request, sent verbatim on the upstream authorize
-	// redirect in place of the resolved scope set. Null when unset.
+	// Operator-pinned scope request, sent verbatim on the authorize redirect to
+	// the Authorization Server in place of the resolved scope set. Null when unset.
 	ScopeOverride []string `json:"scope_override"`
 	// When true, a login that would otherwise request the authorization server's
 	// whole scopes_supported omits the scope parameter so the server applies its
@@ -34636,7 +34642,7 @@ type AdminMcpServerHealthCorrelationResponseBody struct {
 // AdminMcpServerHealthUserSessionIssuerResponseBody is used to define fields
 // on response body types.
 type AdminMcpServerHealthUserSessionIssuerResponseBody struct {
-	// The user session issuer ID.
+	// The MCP sign-in ID.
 	ID string `form:"id" json:"id" xml:"id"`
 	// The issuer slug.
 	Slug string `form:"slug" json:"slug" xml:"slug"`
@@ -34645,7 +34651,7 @@ type AdminMcpServerHealthUserSessionIssuerResponseBody struct {
 	Classification string `form:"classification" json:"classification" xml:"classification"`
 	// How multi-remote authn challenges are presented.
 	AuthnChallengeMode string `form:"authn_challenge_mode" json:"authn_challenge_mode" xml:"authn_challenge_mode"`
-	// How long a user session lasts, in whole hours.
+	// How long an MCP session lasts, in whole hours.
 	SessionDurationHours int64 `form:"session_duration_hours" json:"session_duration_hours" xml:"session_duration_hours"`
 	// Where the row is attached. global is platform-wide.
 	AttachmentScope string `form:"attachment_scope" json:"attachment_scope" xml:"attachment_scope"`
@@ -34672,16 +34678,16 @@ type AdminMcpServerHealthUserSessionIssuerResponseBody struct {
 	OtherServersUsingIssuer []*AdminMcpServerHealthServerRefResponseBody  `form:"other_servers_using_issuer" json:"other_servers_using_issuer" xml:"other_servers_using_issuer"`
 	CreatedAt               string                                        `form:"created_at" json:"created_at" xml:"created_at"`
 	Sessions                *AdminMcpServerHealthUserSessionsResponseBody `form:"sessions" json:"sessions" xml:"sessions"`
-	// Remote session clients attached to the issuer.
+	// Clients attached to the issuer.
 	RemoteSessionClients []*AdminMcpServerHealthRemoteSessionClientResponseBody `form:"remote_session_clients" json:"remote_session_clients" xml:"remote_session_clients"`
 }
 
 // AdminMcpServerHealthTrustedRemoteSessionResponseBody is used to define
 // fields on response body types.
 type AdminMcpServerHealthTrustedRemoteSessionResponseBody struct {
-	// The trusted remote session issuer ID.
+	// The trusted identity provider ID.
 	IssuerID string `form:"issuer_id" json:"issuer_id" xml:"issuer_id"`
-	// The remote session client ID Speakeasy uses with the trusted issuer.
+	// The Client ID Speakeasy uses with the trusted issuer.
 	ClientID string `form:"client_id" json:"client_id" xml:"client_id"`
 }
 
@@ -34712,9 +34718,9 @@ type AdminMcpServerHealthUserSessionsResponseBody struct {
 // AdminMcpServerHealthRemoteSessionClientResponseBody is used to define fields
 // on response body types.
 type AdminMcpServerHealthRemoteSessionClientResponseBody struct {
-	// The remote session client ID.
+	// The Client ID.
 	ID string `form:"id" json:"id" xml:"id"`
-	// How the client was registered upstream.
+	// How the client was registered at the Authorization Server.
 	Registration string `form:"registration" json:"registration" xml:"registration"`
 	// The client's token endpoint auth method. Absent when unset.
 	TokenEndpointAuthMethod *string `form:"token_endpoint_auth_method,omitempty" json:"token_endpoint_auth_method,omitempty" xml:"token_endpoint_auth_method,omitempty"`
@@ -34726,7 +34732,7 @@ type AdminMcpServerHealthRemoteSessionClientResponseBody struct {
 	HasIdentityProviderConnection bool `form:"has_identity_provider_connection" json:"has_identity_provider_connection" xml:"has_identity_provider_connection"`
 	// Where the row is attached. global is platform-wide.
 	AttachmentScope string `form:"attachment_scope" json:"attachment_scope" xml:"attachment_scope"`
-	// When the upstream last rejected the client's credentials.
+	// When the Authorization Server last rejected the client's credentials.
 	UpstreamRejectedAt *string                                              `form:"upstream_rejected_at,omitempty" json:"upstream_rejected_at,omitempty" xml:"upstream_rejected_at,omitempty"`
 	Issuer             *AdminMcpServerHealthRemoteSessionIssuerResponseBody `form:"issuer" json:"issuer" xml:"issuer"`
 	Sessions           *AdminMcpServerHealthRemoteSessionsResponseBody      `form:"sessions" json:"sessions" xml:"sessions"`
@@ -34735,13 +34741,13 @@ type AdminMcpServerHealthRemoteSessionClientResponseBody struct {
 // AdminMcpServerHealthRemoteSessionIssuerResponseBody is used to define fields
 // on response body types.
 type AdminMcpServerHealthRemoteSessionIssuerResponseBody struct {
-	// The remote session issuer ID.
+	// The Authorization Server ID.
 	ID string `form:"id" json:"id" xml:"id"`
 	// The issuer slug.
 	Slug string `form:"slug" json:"slug" xml:"slug"`
 	// Display name of the issuer.
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
-	// The upstream issuer URL.
+	// The Authorization Server's issuer URL.
 	Issuer string `form:"issuer" json:"issuer" xml:"issuer"`
 	// Where the row is attached. global is platform-wide.
 	AttachmentScope string `form:"attachment_scope" json:"attachment_scope" xml:"attachment_scope"`
@@ -34749,7 +34755,8 @@ type AdminMcpServerHealthRemoteSessionIssuerResponseBody struct {
 	Networking string `form:"networking" json:"networking" xml:"networking"`
 	// Whether the issuer is treated as an OpenID Connect provider.
 	Oidc bool `form:"oidc" json:"oidc" xml:"oidc"`
-	// Whether upstream tokens are passed through to the server.
+	// Whether tokens from the Authorization Server are passed through to the
+	// server.
 	Passthrough bool `form:"passthrough" json:"passthrough" xml:"passthrough"`
 	// PKCE support classified from the issuer's advertised code challenge methods.
 	Pkce string `form:"pkce" json:"pkce" xml:"pkce"`
@@ -34772,11 +34779,11 @@ type AdminMcpServerHealthRemoteSessionIssuerResponseBody struct {
 // AdminMcpServerHealthRemoteSessionsResponseBody is used to define fields on
 // response body types.
 type AdminMcpServerHealthRemoteSessionsResponseBody struct {
-	// Distinct users holding a live upstream session.
+	// Distinct users holding a live connection.
 	LinkedSubjects int64 `form:"linked_subjects" json:"linked_subjects" xml:"linked_subjects"`
 	// Fresh authorizations beyond each session's first.
 	Reauthorizations int64 `form:"reauthorizations" json:"reauthorizations" xml:"reauthorizations"`
-	// When the first upstream session was linked.
+	// When the first connection was linked.
 	FirstLinkedAt *string `form:"first_linked_at,omitempty" json:"first_linked_at,omitempty" xml:"first_linked_at,omitempty"`
 	// Live sessions per last validation status: valid, rejected_by_member,
 	// inactive or unknown. Sessions never validated are left out.
@@ -34786,7 +34793,7 @@ type AdminMcpServerHealthRemoteSessionsResponseBody struct {
 // AdminMcpServerResourceScopesResponseBody is used to define fields on
 // response body types.
 type AdminMcpServerResourceScopesResponseBody struct {
-	// The upstream URL the protected resource is keyed by.
+	// The remote URL the protected resource is keyed by.
 	ResourceURL string `form:"resource_url" json:"resource_url" xml:"resource_url"`
 	// Scopes pinned on the resource. Empty when there is no pin.
 	PinnedScopes []string `form:"pinned_scopes" json:"pinned_scopes" xml:"pinned_scopes"`
@@ -34797,17 +34804,17 @@ type AdminMcpServerResourceScopesResponseBody struct {
 	AdvertisedScopes []string `form:"advertised_scopes,omitempty" json:"advertised_scopes,omitempty" xml:"advertised_scopes,omitempty"`
 	// Scopes named by the resource's last WWW-Authenticate challenge.
 	ChallengeScopes []string `form:"challenge_scopes" json:"challenge_scopes" xml:"challenge_scopes"`
-	// Other live MCP servers in the project with the same upstream URL. A pin
+	// Other live MCP servers in the project with the same remote URL. A pin
 	// applies to all of them.
 	SharedServerCount int `form:"shared_server_count" json:"shared_server_count" xml:"shared_server_count"`
-	// Remote session clients bound to the server's user session issuer.
+	// Clients bound to the server's MCP sign-in.
 	Clients []*AdminMcpServerResourceScopeClientResponseBody `form:"clients" json:"clients" xml:"clients"`
 }
 
 // AdminMcpServerResourceScopeClientResponseBody is used to define fields on
 // response body types.
 type AdminMcpServerResourceScopeClientResponseBody struct {
-	// The remote session client ID.
+	// The Client ID.
 	ClientID string `form:"client_id" json:"client_id" xml:"client_id"`
 	// Which source decides the client's requested scopes.
 	ScopeSource string `form:"scope_source" json:"scope_source" xml:"scope_source"`
@@ -34824,11 +34831,11 @@ type AdminMcpServerResourceScopeClientResponseBody struct {
 // response body types.
 type AdminMcpServerHealthUpstreamAuthResponseBody struct {
 	// configured (at least one enabled auth client), setup_incomplete (no auth
-	// client was ever linked to it, live or detached, but it has upstream
-	// credentials that no auth client records yet) or no_auth_required.
+	// client was ever linked to it, live or detached, but it has credentials that
+	// no auth client records yet) or no_auth_required.
 	Status string `form:"status" json:"status" xml:"status"`
-	// Whether the upstream needs authentication: true when the server offers at
-	// least one enabled auth client.
+	// Whether the resource behind the server needs authentication: true when the
+	// server offers at least one enabled auth client.
 	RequiresUpstreamAuth bool                                          `form:"requires_upstream_auth" json:"requires_upstream_auth" xml:"requires_upstream_auth"`
 	AuthClients          []*AdminMcpServerHealthAuthClientResponseBody `form:"auth_clients" json:"auth_clients" xml:"auth_clients"`
 }
@@ -34838,7 +34845,7 @@ type AdminMcpServerHealthUpstreamAuthResponseBody struct {
 type AdminMcpServerHealthAuthClientResponseBody struct {
 	// Auth client id.
 	ID string `form:"id" json:"id" xml:"id"`
-	// How the client authenticates upstream.
+	// How the client authenticates to the resource behind the MCP server.
 	ClientType string `form:"client_type" json:"client_type" xml:"client_type"`
 	// backfill when created from existing configuration, admin when an
 	// administrator created it.
@@ -34849,7 +34856,7 @@ type AdminMcpServerHealthAuthClientResponseBody struct {
 	RemoteSessionClientID *string `form:"remote_session_client_id,omitempty" json:"remote_session_client_id,omitempty" xml:"remote_session_client_id,omitempty"`
 	// Servers offering the client, this one included.
 	ServerCount int `form:"server_count" json:"server_count" xml:"server_count"`
-	// Headers the client sends upstream.
+	// Headers the client sends to the resource behind the MCP server.
 	HeaderCount int `form:"header_count" json:"header_count" xml:"header_count"`
 }
 
@@ -35397,7 +35404,7 @@ type AdminUpstreamOAuthMigrationOrganizationResponseBody struct {
 	Name string `form:"name" json:"name" xml:"name"`
 	// The organization slug.
 	Slug string `form:"slug" json:"slug" xml:"slug"`
-	// Live MCP servers in the organization signed in through a user session issuer.
+	// Live MCP servers in the organization signed in through an MCP sign-in.
 	Servers int64 `form:"servers" json:"servers" xml:"servers"`
 }
 
@@ -35420,8 +35427,8 @@ type AdminUpstreamOAuthMigrationAuthClientsResponseBody struct {
 	// Whether a run is recording typed auth clients for the organization right
 	// now. The other counts are then empty; check again when it finishes.
 	InProgress bool `form:"in_progress" json:"in_progress" xml:"in_progress"`
-	// Deprecated: always 0. Whether a server needs upstream authentication follows
-	// from the auth clients it offers, so no server is marked.
+	// Deprecated: always 0. Whether a server needs authentication follows from the
+	// auth clients it offers, so no server is marked.
 	PendingMarkedServers int64 `form:"pending_marked_servers" json:"pending_marked_servers" xml:"pending_marked_servers"`
 	// Configured identities and server links decided.
 	Associations int64 `form:"associations" json:"associations" xml:"associations"`
@@ -35440,8 +35447,8 @@ type AdminUpstreamOAuthMigrationAuthClientsResponseBody struct {
 	// The configuration counted in unresolved.
 	UnresolvedAssociations []*AdminUpstreamOAuthMigrationUnresolvedAssociationResponseBody `form:"unresolved_associations" json:"unresolved_associations" xml:"unresolved_associations"`
 	// Configuration worth a look that needs no action and does not hold back
-	// complete, such as a server at an identity chaining upstream's origin that
-	// only live discovery could confirm.
+	// complete, such as a server at the origin of a service reached through
+	// identity chaining that only live discovery could confirm.
 	Warnings []*AdminUpstreamOAuthMigrationUnresolvedAssociationResponseBody `form:"warnings" json:"warnings" xml:"warnings"`
 	// The same counts for each kind of configured identity.
 	Kinds []*AdminUpstreamOAuthMigrationAuthClientKindResponseBody `form:"kinds" json:"kinds" xml:"kinds"`
@@ -35458,7 +35465,8 @@ type AdminUpstreamOAuthMigrationAuthClientsResponseBody struct {
 	// so existing callers keep their access.
 	PendingGrants *int64 `form:"pending_grants,omitempty" json:"pending_grants,omitempty" xml:"pending_grants,omitempty"`
 	// Agent attachments whose grants a run does not write while the organization's
-	// upstream selector writes are not allowed. While any wait, complete is false.
+	// credential selector writes are not allowed. While any wait, complete is
+	// false.
 	AttachmentsWaiting *int64 `form:"attachments_waiting,omitempty" json:"attachments_waiting,omitempty" xml:"attachments_waiting,omitempty"`
 	// Credential choice coverage for each credential class.
 	SelectionClasses []*AdminUpstreamOAuthMigrationSelectionClassResponseBody `form:"selection_classes,omitempty" json:"selection_classes,omitempty" xml:"selection_classes,omitempty"`
@@ -35481,21 +35489,21 @@ type AdminUpstreamOAuthMigrationUnresolvedAssociationResponseBody struct {
 	// resource_not_matched, issuer_not_allowed or registration_out_of_reach; for a
 	// warning, server_not_matched.
 	Reason string `form:"reason" json:"reason" xml:"reason"`
-	// The association, source, upstream OAuth client or first binding decided.
+	// The association, source, Client or first binding decided.
 	SubjectID string `form:"subject_id" json:"subject_id" xml:"subject_id"`
-	// The server to upstream OAuth client association ID, for an oauth association.
+	// The server to Client association ID, for an oauth association.
 	AssociationID string `form:"association_id" json:"association_id" xml:"association_id"`
 	// The MCP server ID, when one server is concerned.
 	McpServerID string `form:"mcp_server_id" json:"mcp_server_id" xml:"mcp_server_id"`
 	// The project the configuration belongs to.
 	ProjectID string `form:"project_id" json:"project_id" xml:"project_id"`
-	// The upstream OAuth client ID, for oauth and ema.
+	// The Client ID, for oauth and ema.
 	RemoteSessionClientID string `form:"remote_session_client_id" json:"remote_session_client_id" xml:"remote_session_client_id"`
 	// Every identity chaining binding decided together, for ema.
 	BindingIds []string `form:"binding_ids" json:"binding_ids" xml:"binding_ids"`
-	// The sources concerned, for an upstream OAuth client shared across sources.
+	// The sources concerned, for a Client shared across sources.
 	SourceIds []string `form:"source_ids" json:"source_ids" xml:"source_ids"`
-	// The servers concerned, for an upstream OAuth client shared across sources.
+	// The servers concerned, for a Client shared across sources.
 	ServerIds []string `form:"server_ids" json:"server_ids" xml:"server_ids"`
 	// The auth client already recorded, if any.
 	AuthClientID *string `form:"auth_client_id,omitempty" json:"auth_client_id,omitempty" xml:"auth_client_id,omitempty"`
@@ -35537,8 +35545,7 @@ type AdminUpstreamOAuthMigrationSelectionClassResponseBody struct {
 	// Choices several auth clients could serve. They are never guessed: configure
 	// the server or ask the credential to reconnect.
 	Ambiguous int64 `form:"ambiguous" json:"ambiguous" xml:"ambiguous"`
-	// Choices whose upstream OAuth client has no live, enabled auth client linked
-	// to the server.
+	// Choices whose Client has no live, enabled auth client linked to the server.
 	NoClient int64 `form:"no_client" json:"no_client" xml:"no_client"`
 	// No-auth choices, and choices naming the server's headers, on servers that
 	// now offer an OAuth-backed client; the credential reconnects.
@@ -35576,8 +35583,8 @@ type AdminUpstreamOAuthMigrationExecutionProfilesResponseBody struct {
 	Targets int64 `form:"targets" json:"targets" xml:"targets"`
 	// Profile versions not yet recorded.
 	PendingVersions int64 `form:"pending_versions" json:"pending_versions" xml:"pending_versions"`
-	// Profiles with no version recorded yet, in an organization enforcing upstream
-	// auth. They are not pending: a turn records its own profile when its
+	// Profiles with no version recorded yet, in an organization enforcing auth
+	// clients. They are not pending: a turn records its own profile when its
 	// credential is issued. Zero until enforcement is on, since a run records
 	// every profile before then. Absent when the serving replica predates the
 	// field, which is not a reported zero.
@@ -35595,9 +35602,9 @@ type AdminUpstreamOAuthMigrationExecutionProfileGapResponseBody struct {
 	ExecutionContext string `form:"execution_context" json:"execution_context" xml:"execution_context"`
 	// Why there is no choice: selection_required (several clients could serve it),
 	// personal_requires_user (only a personal client serves it, and the turn has
-	// no user), no_client (no live, enabled auth client carries its upstream OAuth
-	// client) or setup_incomplete (no auth client was ever linked to it, live or
-	// detached, but it has upstream credentials that no auth client records yet).
+	// no user), no_client (no live, enabled auth client carries its Client) or
+	// setup_incomplete (no auth client was ever linked to it, live or detached,
+	// but it has credentials that no auth client records yet).
 	Reason string `form:"reason" json:"reason" xml:"reason"`
 	// Profile and server pairs with no choice for this reason.
 	Servers int64 `form:"servers" json:"servers" xml:"servers"`
@@ -35622,14 +35629,14 @@ type AdminUpstreamOAuthMigrationStatusResponseBody struct {
 	// Whether the organization has nothing left to write and no server needing
 	// configuration.
 	Migrated bool `form:"migrated" json:"migrated" xml:"migrated"`
-	// MCP servers on a user session issuer that the association backfill decided.
+	// MCP servers on an MCP sign-in that the association backfill decided.
 	Servers int64 `form:"servers" json:"servers" xml:"servers"`
 	// Server to client associations the configuration proves that are not yet
 	// recorded.
 	PendingAssociations int64 `form:"pending_associations" json:"pending_associations" xml:"pending_associations"`
-	// Servers whose upstream OAuth client must be associated by an administrator.
+	// Servers whose Client must be associated by an administrator.
 	UnresolvedServers []*AdminUpstreamOAuthMigrationServerResponseBody `form:"unresolved_servers" json:"unresolved_servers" xml:"unresolved_servers"`
-	// Live user session credentials scanned.
+	// Live MCP session credentials scanned.
 	Credentials int64 `form:"credentials" json:"credentials" xml:"credentials"`
 	// Credential choices the configuration decides that are not yet recorded.
 	PendingSelections int64 `form:"pending_selections" json:"pending_selections" xml:"pending_selections"`
@@ -35642,13 +35649,12 @@ type AdminUpstreamOAuthMigrationStatusResponseBody struct {
 	// because no single client is decided for them.
 	ReconnectCredentials int64 `form:"reconnect_credentials" json:"reconnect_credentials" xml:"reconnect_credentials"`
 	// Where the organization stands in recording typed auth clients. Separate from
-	// migrated: it never gates the upstream OAuth cutover. Absent when its check
-	// failed.
+	// migrated: it never gates the Client cutover. Absent when its check failed.
 	AuthClients *AdminUpstreamOAuthMigrationAuthClientsResponseBody `form:"auth_clients,omitempty" json:"auth_clients,omitempty" xml:"auth_clients,omitempty"`
 	// Where the organization stands in recording the auth client choices its
 	// assistants' turns use. Separate from migrated. Absent when its check failed.
 	ExecutionProfiles *AdminUpstreamOAuthMigrationExecutionProfilesResponseBody `form:"execution_profiles,omitempty" json:"execution_profiles,omitempty" xml:"execution_profiles,omitempty"`
-	// Whether upstream auth enforcement is on for the organization, and whether it
+	// Whether auth client enforcement is on for the organization, and whether it
 	// can be turned on.
 	Enforcement *AdminUpstreamAuthEnforcementResponseBody `form:"enforcement,omitempty" json:"enforcement,omitempty" xml:"enforcement,omitempty"`
 }
@@ -35939,10 +35945,9 @@ type AdminAssistantKitMigrationResultResponseBody struct {
 	Name string `form:"name" json:"name" xml:"name"`
 	// switched when the run moved the assistant to Kit, already_kit when it
 	// already ran on Kit, needs_identity when it has no usable dedicated agent,
-	// ineligible when its project has no shared user-session issuer, busy when it
-	// has work in flight or a runtime that may still be finishing a turn, and
-	// failed when the switch failed. Running again retries busy and failed
-	// assistants.
+	// ineligible when its project has no shared MCP sign-in, busy when it has work
+	// in flight or a runtime that may still be finishing a turn, and failed when
+	// the switch failed. Running again retries busy and failed assistants.
 	Outcome string `form:"outcome" json:"outcome" xml:"outcome"`
 }
 

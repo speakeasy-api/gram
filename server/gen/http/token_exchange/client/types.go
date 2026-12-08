@@ -24,8 +24,7 @@ type ExchangeRequestBody struct {
 // endpoint HTTP response body.
 type ExchangeResponseBody struct {
 	// The raw per-user API key (carries the `agent_user` scope). Returned exactly
-	// once; store it securely. Presented as the Gram-Key on downstream user-scoped
-	// endpoints.
+	// once; store it securely. Presented as the Gram-Key on user-scoped endpoints.
 	AccessToken *string `form:"access_token,omitempty" json:"access_token,omitempty" xml:"access_token,omitempty"`
 	// Always empty. The minted key is long-lived and does not refresh; its
 	// lifecycle lever is revocation.

@@ -144,7 +144,7 @@ func TestServePublic_WrapperGovernance_WrapperIssuerGatesToolsetBacked(t *testin
 	require.Equal(t, expected, w.Header().Get("WWW-Authenticate"))
 }
 
-// mintWrapperUserBearer mints a user-session JWT bound to the wrapper's
+// mintWrapperUserBearer mints an inbound session JWT bound to the wrapper's
 // issuer-URN audience and persists its user_sessions row, mirroring what
 // /token emits for a wrapper-resolved endpoint.
 func mintWrapperUserBearer(t *testing.T, ti *testInstance, issuerID uuid.UUID, endpointSlug string, subject urn.SessionSubject) string {

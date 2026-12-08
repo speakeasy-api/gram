@@ -91,7 +91,7 @@ func (f agentIdentityFixture) grant(t *testing.T, scope authz.Scope, selector au
 }
 
 // seedAgentAccessServer adds a remote MCP server whose people sign in through
-// their own user session issuer.
+// their own inbound session issuer.
 func seedAgentAccessServer(t *testing.T, conn *pgxpool.Pool, projectID uuid.UUID, name string) uuid.UUID {
 	t.Helper()
 

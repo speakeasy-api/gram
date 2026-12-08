@@ -4700,7 +4700,7 @@ paths:
         name: AdminMigrateOrganizationAssistantSlack
   /admin/organization.migrateAssistantsToKit:
     post:
-      description: Moves assistants of one organization from the default runtime to Kit. Only an assistant with a usable dedicated agent, a shared user-session issuer in its project, no work in flight, and no runtime still inside its warm window is switched; its previous runtimes are retired and stopped by the runtime janitor. Every other assistant is left unchanged and reported. Idempotent, so it is safe to run again.
+      description: Moves assistants of one organization from the default runtime to Kit. Only an assistant with a usable dedicated agent, a shared MCP sign-in in its project, no work in flight, and no runtime still inside its warm window is switched; its previous runtimes are retired and stopped by the runtime janitor. Every other assistant is left unchanged and reported. Idempotent, so it is safe to run again.
       operationId: adminMigrateOrganizationAssistantsToKit
       requestBody:
         content:
@@ -8618,7 +8618,7 @@ paths:
         name: AdminGetProjectRedeployPreview
   /admin/project.setMcpServerScopePin:
     post:
-      description: Sets or clears the scopes pinned on the protected resource behind a remote-backed MCP server (admin view, no auth scoping). The pin applies to every live server in the project with the same upstream URL. Audited as the staff member.
+      description: Sets or clears the scopes pinned on the protected resource behind a remote-backed MCP server (admin view, no auth scoping). The pin applies to every live server in the project with the same remote URL. Audited as the staff member.
       operationId: adminSetMcpServerScopePin
       requestBody:
         content:
@@ -9801,7 +9801,7 @@ paths:
       x-speakeasy-name-override: deleteGlobalIssuer
   /admin/remote-session-issuers.fetchGlobalIssuerMetadata:
     post:
-      description: Hit an upstream issuer's RFC 8414 .well-known/oauth-authorization-server document and return a draft suitable for createGlobalIssuer. Keyed by issuer URL; no record need exist and nothing is persisted. Requires platform admin.
+      description: Hit an Authorization Server's RFC 8414 .well-known/oauth-authorization-server document and return a draft suitable for createGlobalIssuer. Keyed by issuer URL; no record need exist and nothing is persisted. Requires platform admin.
       operationId: adminFetchGlobalIssuerMetadata
       requestBody:
         content:
@@ -9968,7 +9968,7 @@ paths:
   /admin/remote-session-issuers.getGlobalIssuerDuplicatePreflight:
     get:
       description: |-
-        Report the global remote_session_issuers that already describe an upstream issuer URL, so the catalog create and edit forms can warn before curating a second entry for the same authorization server. Requires platform admin.
+        Report the global remote_session_issuers that already describe an Authorization Server's issuer URL, so the catalog create and edit forms can warn before curating a second entry for the same authorization server. Requires platform admin.
 
         Scoped to the global partition only. Tenant issuers naming the same URL are deliberately not reported here — listGlobalIssuerConvergenceCandidates is the surface for those, and it is keyed on a global issuer that already exists.
 
@@ -9976,11 +9976,11 @@ paths:
       operationId: adminGetGlobalIssuerDuplicatePreflight
       parameters:
         - allowEmptyValue: true
-          description: The upstream issuer URL being entered (e.g. https://login.linear.app). Empty or unparseable returns no matches.
+          description: The Authorization Server's issuer URL being entered (e.g. https://login.linear.app). Empty or unparseable returns no matches.
           in: query
           name: issuer
           schema:
-            description: The upstream issuer URL being entered (e.g. https://login.linear.app). Empty or unparseable returns no matches.
+            description: The Authorization Server's issuer URL being entered (e.g. https://login.linear.app). Empty or unparseable returns no matches.
             type: string
       responses:
         "200":
@@ -10248,7 +10248,7 @@ paths:
         type: cursor
   /admin/remote-session-issuers.listGlobalIssuerConvergenceCandidates:
     get:
-      description: List the organization- and project-level remote_session_issuers that describe the same upstream authorization server as a given global issuer, and so could be consolidated onto it. Matching is by canonical issuer URL, collapsing trailing-slash and default-port spellings. Each candidate carries its owning organization, the number of clients that would move, and the metadata differences that would block or accompany the migration. Requires platform admin.
+      description: List the organization- and project-level remote_session_issuers that describe the same Authorization Server as a given global issuer, and so could be consolidated onto it. Matching is by canonical issuer URL, collapsing trailing-slash and default-port spellings. Each candidate carries its owning organization, the number of clients that would move, and the metadata differences that would block or accompany the migration. Requires platform admin.
       operationId: adminListGlobalIssuerConvergenceCandidates
       parameters:
         - allowEmptyValue: true
@@ -12031,7 +12031,7 @@ paths:
       x-speakeasy-name-override: startTrial
   /admin/upstreamOAuthMigration.disableEnforcement:
     post:
-      description: Retired. Older staff clients can still reach this endpoint, but requests are rejected. Upstream auth enforcement cannot be turned off.
+      description: Retired. Older staff clients can still reach this endpoint, but requests are rejected. Auth client enforcement cannot be turned off.
       operationId: adminDisableUpstreamAuthEnforcement
       requestBody:
         content:
@@ -12106,7 +12106,7 @@ paths:
       x-speakeasy-name-override: disableUpstreamAuthEnforcement
   /admin/upstreamOAuthMigration.enableEnforcement:
     post:
-      description: 'Enables upstream auth enforcement for one organization: its direct proxied servers and assistant turns are served by the typed auth client resolver, and using the chosen auth client requires mcp:auth. Refused unless the organization is migrated, its auth clients are recorded, its default auth permissions are granted, every credential choice that can name an auth client does, and its assistant profiles are recorded. Choices left ambiguous and profile gaps are not blocking: those credentials are asked to reconnect and those turns are refused with the reason. Shadow parity and the cross-organization denial notice are confirmed by the caller, since they are read from telemetry and communication outside the database. Enabled enforcement does not depend on the auth-client-resolver flags.'
+      description: 'Enables auth client enforcement for one organization: its direct proxied servers and assistant turns are served by the typed auth client resolver, and using the chosen auth client requires mcp:auth. Refused unless the organization is migrated, its auth clients are recorded, its default auth permissions are granted, every credential choice that can name an auth client does, and its assistant profiles are recorded. Choices left ambiguous and profile gaps are not blocking: those credentials are asked to reconnect and those turns are refused with the reason. Shadow parity and the cross-organization denial notice are confirmed by the caller, since they are read from telemetry and communication outside the database. Enabled enforcement does not depend on the auth-client-resolver flags.'
       operationId: adminEnableUpstreamAuthEnforcement
       requestBody:
         content:
@@ -12181,7 +12181,7 @@ paths:
       x-speakeasy-name-override: enableUpstreamAuthEnforcement
   /admin/upstreamOAuthMigration.organizations:
     get:
-      description: Lists every organization the upstream OAuth migration applies to, so staff can check and migrate them one by one.
+      description: Lists every organization the Client migration applies to, so staff can check and migrate them one by one.
       operationId: adminListUpstreamOAuthMigrationOrganizations
       responses:
         "200":
@@ -12250,7 +12250,7 @@ paths:
       x-speakeasy-name-override: listUpstreamOAuthMigrationOrganizations
   /admin/upstreamOAuthMigration.run:
     post:
-      description: Retired. Rejects authenticated calls and does not change upstream authentication configuration.
+      description: Retired. Rejects authenticated calls and does not change authentication configuration.
       operationId: adminRunUpstreamOAuthMigration
       requestBody:
         content:
@@ -12325,7 +12325,7 @@ paths:
       x-speakeasy-name-override: runUpstreamOAuthMigration
   /admin/upstreamOAuthMigration.status:
     get:
-      description: Reports typed upstream authentication readiness for one organization without making changes.
+      description: Reports typed auth client readiness for one organization without making changes.
       operationId: adminGetUpstreamOAuthMigrationStatus
       parameters:
         - allowEmptyValue: true
@@ -12917,7 +12917,7 @@ components:
           description: The assistant name.
         outcome:
           type: string
-          description: switched when the run moved the assistant to Kit, already_kit when it already ran on Kit, needs_identity when it has no usable dedicated agent, ineligible when its project has no shared user-session issuer, busy when it has work in flight or a runtime that may still be finishing a turn, and failed when the switch failed. Running again retries busy and failed assistants.
+          description: switched when the run moved the assistant to Kit, already_kit when it already ran on Kit, needs_identity when it has no usable dedicated agent, ineligible when its project has no shared MCP sign-in, busy when it has work in flight or a runtime that may still be finishing a turn, and failed when the switch failed. Running again retries busy and failed assistants.
           enum:
             - switched
             - already_kit
@@ -12952,7 +12952,7 @@ components:
           format: int64
         ineligible:
           type: integer
-          description: Assistants left on their runtime because their project has no shared user-session issuer.
+          description: Assistants left on their runtime because their project has no shared MCP sign-in.
           format: int64
         needs_identity:
           type: integer
@@ -14341,7 +14341,7 @@ components:
             - toolset_only
         upstream_url:
           type: string
-          description: The upstream URL for a remote MCP server. Omitted for other server types.
+          description: The URL of a remote MCP server. Omitted for other server types.
         url:
           type: string
           description: The URL clients connect to. Omitted when the server has no routable address.
@@ -14366,7 +14366,7 @@ components:
           $ref: '#/components/schemas/AdminMcpServerHealthCorrelation'
         legacy_auth:
           type: string
-          description: Legacy authentication in force. Set only when the server has no user session issuer.
+          description: Legacy authentication in force. Set only when the server has no MCP sign-in.
           enum:
             - external_oauth
             - gram_private
@@ -14387,7 +14387,7 @@ components:
       properties:
         client_type:
           type: string
-          description: How the client authenticates upstream.
+          description: How the client authenticates to the resource behind the MCP server.
           enum:
             - remote_session
             - service_account
@@ -14399,7 +14399,7 @@ components:
           description: Whether the client can be used.
         header_count:
           type: integer
-          description: Headers the client sends upstream.
+          description: Headers the client sends to the resource behind the MCP server.
           format: int64
         id:
           type: string
@@ -14419,7 +14419,7 @@ components:
           enum:
             - backfill
             - admin
-      description: One auth client the server offers for reaching its upstream. Never carries its name or header values.
+      description: One auth client the server offers for reaching the resource behind it. Never carries its name or header values.
       required:
         - id
         - client_type
@@ -14460,12 +14460,12 @@ components:
           description: Whether the client is backed by an identity provider connection.
         id:
           type: string
-          description: The remote session client ID.
+          description: The Client ID.
         issuer:
           $ref: '#/components/schemas/AdminMcpServerHealthRemoteSessionIssuer'
         registration:
           type: string
-          description: How the client was registered upstream.
+          description: How the client was registered at the Authorization Server.
           enum:
             - cimd
             - dcr
@@ -14487,9 +14487,9 @@ components:
             - private_key_jwt
         upstream_rejected_at:
           type: string
-          description: When the upstream last rejected the client's credentials.
+          description: When the Authorization Server last rejected the client's credentials.
           format: date-time
-      description: A remote session client attached to the issuer, with its upstream issuer and session counts. Never carries secrets.
+      description: A Client attached to the issuer, with the Authorization Server it is registered with and its session counts. Never carries secrets.
       required:
         - id
         - registration
@@ -14514,10 +14514,10 @@ components:
           description: Whether the issuer accepts a Client ID Metadata Document URL as client_id.
         id:
           type: string
-          description: The remote session issuer ID.
+          description: The Authorization Server ID.
         issuer:
           type: string
-          description: The upstream issuer URL.
+          description: The Authorization Server's issuer URL.
         jwks_last_error_at:
           type: string
           description: Last failed JWK Set fetch.
@@ -14547,7 +14547,7 @@ components:
           description: Whether a login with no other scope source sends no scope instead of the issuer's whole scopes_supported. Absent when unset, which behaves as false.
         passthrough:
           type: boolean
-          description: Whether upstream tokens are passed through to the server.
+          description: Whether tokens from the Authorization Server are passed through to the server.
         pkce:
           type: string
           description: PKCE support classified from the issuer's advertised code challenge methods.
@@ -14564,7 +14564,7 @@ components:
         slug:
           type: string
           description: The issuer slug.
-      description: The upstream authorization server a remote session client is registered with. Error columns are exposed as timestamps only.
+      description: The Authorization Server a client is registered with. Error columns are exposed as timestamps only.
       required:
         - id
         - slug
@@ -14580,11 +14580,11 @@ components:
       properties:
         first_linked_at:
           type: string
-          description: When the first upstream session was linked.
+          description: When the first connection was linked.
           format: date-time
         linked_subjects:
           type: integer
-          description: Distinct users holding a live upstream session.
+          description: Distinct users holding a live connection.
           format: int64
         reauthorizations:
           type: integer
@@ -14596,7 +14596,7 @@ components:
           additionalProperties:
             type: integer
             format: int64
-      description: Upstream sessions brokered through one remote session client, whichever issuer first linked them.
+      description: Connections brokered through one Client, whichever issuer first linked them.
       required:
         - linked_subjects
         - reauthorizations
@@ -14654,10 +14654,10 @@ components:
       properties:
         client_id:
           type: string
-          description: The remote session client ID Speakeasy uses with the trusted issuer.
+          description: The Client ID Speakeasy uses with the trusted issuer.
         issuer_id:
           type: string
-          description: The trusted remote session issuer ID.
+          description: The trusted identity provider ID.
       description: The external authorization server whose assertions the issuer trusts.
       required:
         - issuer_id
@@ -14671,15 +14671,15 @@ components:
             $ref: '#/components/schemas/AdminMcpServerHealthAuthClient'
         requires_upstream_auth:
           type: boolean
-          description: 'Whether the upstream needs authentication: true when the server offers at least one enabled auth client.'
+          description: 'Whether the resource behind the server needs authentication: true when the server offers at least one enabled auth client.'
         status:
           type: string
-          description: configured (at least one enabled auth client), setup_incomplete (no auth client was ever linked to it, live or detached, but it has upstream credentials that no auth client records yet) or no_auth_required.
+          description: configured (at least one enabled auth client), setup_incomplete (no auth client was ever linked to it, live or detached, but it has credentials that no auth client records yet) or no_auth_required.
           enum:
             - configured
             - setup_incomplete
             - no_auth_required
-      description: Whether the server's upstream needs authentication and the auth clients it offers.
+      description: Whether the resource behind the server needs authentication and the auth clients it offers.
       required:
         - status
         - requires_upstream_auth
@@ -14734,7 +14734,7 @@ components:
           description: Whether the stored Dynamic Client Registration admission mode is a value Speakeasy does not recognize. Registration then stays enabled.
         id:
           type: string
-          description: The user session issuer ID.
+          description: The MCP sign-in ID.
         issuer_url_pinned:
           type: boolean
           description: Whether a shared authorization server's issuer URL is pinned, so it stays the same if the deployment's hosts change.
@@ -14747,10 +14747,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/AdminMcpServerHealthRemoteSessionClient'
-          description: Remote session clients attached to the issuer.
+          description: Clients attached to the issuer.
         session_duration_hours:
           type: integer
-          description: How long a user session lasts, in whole hours.
+          description: How long an MCP session lasts, in whole hours.
           format: int64
         sessions:
           $ref: '#/components/schemas/AdminMcpServerHealthUserSessions'
@@ -14762,7 +14762,7 @@ components:
         use_authentication_host:
           type: boolean
           description: Whether the issuer announces the authentication host as its origin.
-      description: The user session issuer that authenticates the server's users.
+      description: The MCP sign-in that authenticates the server's users.
       required:
         - id
         - slug
@@ -14802,7 +14802,7 @@ components:
           type: integer
           description: Sessions whose refresh deadline has not passed.
           format: int64
-      description: User sessions the issuer has minted. A refresh replaces a session row, so last_issued_at includes refreshes. For an organization- or global-attached issuer the counts span every project using the issuer.
+      description: MCP sessions the issuer has minted. A refresh replaces a session row, so last_issued_at includes refreshes. For an organization- or global-attached issuer the counts span every project using the issuer.
       required:
         - distinct_subjects_ever
         - distinct_subjects_in_window
@@ -14812,7 +14812,7 @@ components:
       properties:
         client_id:
           type: string
-          description: The remote session client ID.
+          description: The Client ID.
         pin_would_decide:
           type: boolean
           description: 'Whether a pin, if set, decides this client''s request: the client owns the resource and neither its own scopes nor a challenge outranks the pin.'
@@ -14839,7 +14839,7 @@ components:
           items:
             type: string
           description: Pinned scopes the MCP server does not advertise. They are still requested.
-      description: What a login through one remote session client bound to the server would request now.
+      description: What a login through one Client bound to the server would request now.
       required:
         - client_id
         - scope_source
@@ -14866,7 +14866,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/AdminMcpServerResourceScopeClient'
-          description: Remote session clients bound to the server's user session issuer.
+          description: Clients bound to the server's MCP sign-in.
         pinned_scopes:
           type: array
           items:
@@ -14874,11 +14874,11 @@ components:
           description: Scopes pinned on the resource. Empty when there is no pin.
         resource_url:
           type: string
-          description: The upstream URL the protected resource is keyed by.
+          description: The remote URL the protected resource is keyed by.
           format: uri
         shared_server_count:
           type: integer
-          description: Other live MCP servers in the project with the same upstream URL. A pin applies to all of them.
+          description: Other live MCP servers in the project with the same remote URL. A pin applies to all of them.
           format: int64
       description: The scopes logins through a remote-backed MCP server request, read from the cached protected resource without probing.
       required:
@@ -17108,7 +17108,7 @@ components:
         ready:
           type: boolean
           description: Whether the coverage enforcement needs is in place, so it can be turned on.
-      description: One organization's upstream auth enforcement.
+      description: One organization's auth client enforcement.
       required:
         - enabled
         - ready
@@ -17143,7 +17143,7 @@ components:
           type: integer
           description: Configuration that cannot be recorded without a guess.
           format: int64
-      description: Where one kind of configured upstream identity stands.
+      description: Where one kind of configured identity stands.
       required:
         - kind
         - decided
@@ -17161,7 +17161,7 @@ components:
           format: int64
         attachments_waiting:
           type: integer
-          description: Agent attachments whose grants a run does not write while the organization's upstream selector writes are not allowed. While any wait, complete is false.
+          description: Agent attachments whose grants a run does not write while the organization's credential selector writes are not allowed. While any wait, complete is false.
           format: int64
         complete:
           type: boolean
@@ -17197,7 +17197,7 @@ components:
           format: int64
         pending_marked_servers:
           type: integer
-          description: 'Deprecated: always 0. Whether a server needs upstream authentication follows from the auth clients it offers, so no server is marked.'
+          description: 'Deprecated: always 0. Whether a server needs authentication follows from the auth clients it offers, so no server is marked.'
           format: int64
         pending_retirements:
           type: integer
@@ -17237,8 +17237,8 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/AdminUpstreamOAuthMigrationUnresolvedAssociation'
-          description: Configuration worth a look that needs no action and does not hold back complete, such as a server at an identity chaining upstream's origin that only live discovery could confirm.
-      description: Where one organization stands in recording a typed auth client for every upstream identity its servers are configured with (upstream OAuth clients, source credential headers and identity chaining upstreams), and in retiring backfilled records the configuration no longer yields. Nothing reads these records yet.
+          description: Configuration worth a look that needs no action and does not hold back complete, such as a server at the origin of a service reached through identity chaining that only live discovery could confirm.
+      description: Where one organization stands in recording a typed auth client for every identity its servers are configured with (Clients, source credential headers and identity chaining services), and in retiring backfilled records the configuration no longer yields. Nothing reads these records yet.
       required:
         - complete
         - in_progress
@@ -17261,7 +17261,7 @@ components:
           description: user_backed for turns run for a user the event identified, userless for turns run as the trigger's workload.
         reason:
           type: string
-          description: 'Why there is no choice: selection_required (several clients could serve it), personal_requires_user (only a personal client serves it, and the turn has no user), no_client (no live, enabled auth client carries its upstream OAuth client) or setup_incomplete (no auth client was ever linked to it, live or detached, but it has upstream credentials that no auth client records yet).'
+          description: 'Why there is no choice: selection_required (several clients could serve it), personal_requires_user (only a personal client serves it, and the turn has no user), no_client (no live, enabled auth client carries its Client) or setup_incomplete (no auth client was ever linked to it, live or detached, but it has credentials that no auth client records yet).'
         servers:
           type: integer
           description: Profile and server pairs with no choice for this reason.
@@ -17292,7 +17292,7 @@ components:
           format: int64
         unexercised_versions:
           type: integer
-          description: 'Profiles with no version recorded yet, in an organization enforcing upstream auth. They are not pending: a turn records its own profile when its credential is issued. Zero until enforcement is on, since a run records every profile before then. Absent when the serving replica predates the field, which is not a reported zero.'
+          description: 'Profiles with no version recorded yet, in an organization enforcing auth clients. They are not pending: a turn records its own profile when its credential is issued. Zero until enforcement is on, since a run records every profile before then. Absent when the serving replica predates the field, which is not a reported zero.'
           format: int64
       description: Where one organization stands in recording, for each assistant, trigger and execution context, the versioned auth client choices its turns use.
       required:
@@ -17311,12 +17311,12 @@ components:
           description: The organization name.
         servers:
           type: integer
-          description: Live MCP servers in the organization signed in through a user session issuer.
+          description: Live MCP servers in the organization signed in through an MCP sign-in.
           format: int64
         slug:
           type: string
           description: The organization slug.
-      description: 'An organization the upstream OAuth migration applies to: it has a live MCP server signed in through a user session issuer.'
+      description: 'An organization the Client migration applies to: it has a live MCP server signed in through an MCP sign-in.'
       required:
         - id
         - name
@@ -17349,7 +17349,7 @@ components:
           format: int64
         auth_clients_error:
           type: string
-          description: Why recording typed auth clients failed, when it did. For an organization enforcing upstream auth, the run recorded no credential choices, since those are decided from the typed auth clients. Otherwise the upstream OAuth migration itself is unaffected.
+          description: Why recording typed auth clients failed, when it did. For an organization enforcing auth clients, the run recorded no credential choices, since those are decided from the typed auth clients. Otherwise the Client migration itself is unaffected.
         auth_clients_written:
           type: integer
           description: Typed auth clients recorded.
@@ -17372,7 +17372,7 @@ components:
           format: int64
         servers_marked_requiring_upstream_auth:
           type: integer
-          description: 'Deprecated: always omitted. Whether a server needs upstream authentication follows from the auth clients it offers, so no server is marked.'
+          description: 'Deprecated: always omitted. Whether a server needs authentication follows from the auth clients it offers, so no server is marked.'
           format: int64
         status:
           $ref: '#/components/schemas/AdminUpstreamOAuthMigrationStatus'
@@ -17402,7 +17402,7 @@ components:
           format: int64
         no_client:
           type: integer
-          description: Choices whose upstream OAuth client has no live, enabled auth client linked to the server.
+          description: Choices whose Client has no live, enabled auth client linked to the server.
           format: int64
         pending:
           type: integer
@@ -17475,7 +17475,7 @@ components:
           type: string
           description: The server's project ID.
           format: uuid
-      description: An MCP server whose upstream OAuth client the existing configuration does not prove. An administrator must associate its client before the organization is migrated.
+      description: An MCP server whose Client the existing configuration does not prove. An administrator must associate its client before the organization is migrated.
       required:
         - mcp_server_id
         - project_id
@@ -17490,7 +17490,7 @@ components:
           format: int64
         credentials:
           type: integer
-          description: Live user session credentials scanned.
+          description: Live MCP session credentials scanned.
           format: int64
         enforcement:
           $ref: '#/components/schemas/AdminUpstreamAuthEnforcement'
@@ -17516,14 +17516,14 @@ components:
           format: int64
         servers:
           type: integer
-          description: MCP servers on a user session issuer that the association backfill decided.
+          description: MCP servers on an MCP sign-in that the association backfill decided.
           format: int64
         unresolved_servers:
           type: array
           items:
             $ref: '#/components/schemas/AdminUpstreamOAuthMigrationServer'
-          description: Servers whose upstream OAuth client must be associated by an administrator.
-      description: 'Where one organization stands in the upstream OAuth migration, read from a dry run of its backfills. The organization is migrated when nothing is left to write and no server needs configuring. Credentials that must reconnect do not block it: they are asked to sign in again once serving reads their choices. Typed auth clients are reported separately in auth_clients and never affect migrated.'
+          description: Servers whose Client must be associated by an administrator.
+      description: 'Where one organization stands in the Client migration, read from a dry run of its backfills. The organization is migrated when nothing is left to write and no server needs configuring. Credentials that must reconnect do not block it: they are asked to sign in again once serving reads their choices. Typed auth clients are reported separately in auth_clients and never affect migrated.'
       required:
         - organization_id
         - migrated
@@ -17538,7 +17538,7 @@ components:
       properties:
         association_id:
           type: string
-          description: The server to upstream OAuth client association ID, for an oauth association.
+          description: The server to Client association ID, for an oauth association.
           format: uuid
         auth_client_id:
           type: string
@@ -17566,23 +17566,23 @@ components:
           description: 'Why it cannot be recorded: unknown_owner, type_mismatch, project_mismatch, multiple_authorization_headers, duplicate_header_names, denied_source, mixed_credential_headers, oauth_client_shared_across_sources, ema_client_shared_across_sources, conflicting_scopes, resource_variants, resource_not_matched, issuer_not_allowed or registration_out_of_reach; for a warning, server_not_matched.'
         remote_session_client_id:
           type: string
-          description: The upstream OAuth client ID, for oauth and ema.
+          description: The Client ID, for oauth and ema.
           format: uuid
         server_ids:
           type: array
           items:
             type: string
             format: uuid
-          description: The servers concerned, for an upstream OAuth client shared across sources.
+          description: The servers concerned, for a Client shared across sources.
         source_ids:
           type: array
           items:
             type: string
             format: uuid
-          description: The sources concerned, for an upstream OAuth client shared across sources.
+          description: The sources concerned, for a Client shared across sources.
         subject_id:
           type: string
-          description: The association, source, upstream OAuth client or first binding decided.
+          description: The association, source, Client or first binding decided.
           format: uuid
       description: Configuration the typed auth client backfill cannot record without a guess, and why. ID fields that do not apply to its kind are the nil UUID.
       required:
@@ -17887,7 +17887,7 @@ components:
       properties:
         authorization_endpoint:
           type: string
-          description: Upstream authorization endpoint.
+          description: The Authorization Server's authorization endpoint.
         authorization_grant_profiles_supported:
           type: array
           items:
@@ -17938,7 +17938,7 @@ components:
           description: Issuer URL; matches the iss claim.
         jwks_uri:
           type: string
-          description: Upstream JWKS URI.
+          description: The Authorization Server's JWKS URI.
         logo_asset_id:
           type: string
           description: Optional logo asset id.
@@ -17963,7 +17963,7 @@ components:
           description: When true, the MCP client registers and transacts directly with this issuer. Default false.
         registration_endpoint:
           type: string
-          description: Upstream RFC 7591 registration endpoint; absent for issuers without DCR.
+          description: The Authorization Server's RFC 7591 registration endpoint; absent for issuers without DCR.
         resource_indicator_supported:
           type: boolean
           description: 'Whether the issuer accepts the RFC 8707 resource parameter. Omit to leave it unset: the parameter is then sent, and a login or refresh the issuer answers with invalid_target is retried once without it. Set false to never send it.'
@@ -17974,12 +17974,12 @@ components:
           description: Response types advertised by the issuer.
         revocation_endpoint:
           type: string
-          description: Upstream RFC 7009 revocation endpoint; absent for issuers that advertise none.
+          description: The Authorization Server's RFC 7009 revocation endpoint; absent for issuers that advertise none.
         scope_override:
           type: array
           items:
             type: string
-          description: Operator-pinned scope request. When set, it is sent verbatim on the upstream authorize redirect in place of the resolved scope set. Omit or send an empty array to leave it unset.
+          description: Operator-pinned scope request. When set, it is sent verbatim on the authorize redirect to the Authorization Server in place of the resolved scope set. Omit or send an empty array to leave it unset.
         scopes_supported:
           type: array
           items:
@@ -17993,7 +17993,7 @@ components:
           description: Project-unique slug.
         token_endpoint:
           type: string
-          description: Upstream token endpoint.
+          description: The Authorization Server's token endpoint.
         token_endpoint_auth_methods_supported:
           type: array
           items:
@@ -18122,7 +18122,7 @@ components:
           format: date-time
         remote_session_issuer_id:
           type: string
-          description: The external provider's remote session issuer. Omitted for speakeasy, and in the organization-wide default order, where an external entry stands for each endpoint's own trusted issuer.
+          description: The external identity provider. Omitted for speakeasy, and in the organization-wide default order, where an external entry stands for each endpoint's own trusted issuer.
           format: uuid
         unavailable_reason:
           type: string
@@ -18426,7 +18426,7 @@ components:
           items:
             $ref: '#/components/schemas/IssuerFieldMismatch'
           description: Non-blocking divergences (oidc, passthrough, scopes_supported), with both sides' values. The target issuer's values become authoritative for the migrated clients.
-      description: An organization- or project-level remote_session_issuer that names the same upstream authorization server as a global issuer, and so could be consolidated onto it.
+      description: An organization- or project-level remote_session_issuer that names the same Authorization Server as a global issuer, and so could be consolidated onto it.
       required:
         - issuer
         - organization_id
@@ -18464,7 +18464,7 @@ components:
       properties:
         can_migrate:
           type: boolean
-          description: 'TRUE when the migration would succeed: no active identity-chaining bindings, endpoint mismatches, conflicting MCP-server bindings, or user-session issuers that trust the source.'
+          description: 'TRUE when the migration would succeed: no active identity-chaining bindings, endpoint mismatches, conflicting MCP-server bindings, or MCP sign-ins that trust the source.'
         client_count:
           type: integer
           description: Number of non-deleted remote_session_clients that would be re-pointed from the source issuer to the target issuer.
@@ -18781,7 +18781,7 @@ components:
           description: Whether tool I/O logging is enabled
         upstream_auth_enforced:
           type: boolean
-          description: Whether upstream auth enforcement is on for the organization. Absent when the state could not be read. Staff change it through the admin enforcement endpoint.
+          description: Whether auth client enforcement is on for the organization. Absent when the state could not be read. Staff change it through the admin enforcement endpoint.
       required:
         - logs_enabled
         - tool_io_logs_enabled
@@ -18900,7 +18900,7 @@ components:
       properties:
         authorization_endpoint:
           type: string
-          description: Upstream authorization endpoint.
+          description: The Authorization Server's authorization endpoint.
         authorization_grant_profiles_supported:
           type: array
           items:
@@ -18963,7 +18963,7 @@ components:
           description: Issuer URL; matches the iss claim.
         jwks_cache_expires_at:
           type: string
-          description: When the persisted JWK Set becomes stale under the upstream cache policy. Null until the first successful refresh.
+          description: When the persisted JWK Set becomes stale under the Authorization Server's cache policy. Null until the first successful refresh.
           format: date-time
         jwks_fetched_at:
           type: string
@@ -18971,7 +18971,7 @@ components:
           format: date-time
         jwks_uri:
           type: string
-          description: Upstream JWKS URI; null when not advertised.
+          description: The Authorization Server's JWKS URI; null when not advertised.
         logo_asset_id:
           type: string
           description: Optional logo asset id; null when unset.
@@ -19002,7 +19002,7 @@ components:
           description: The owning project id. Empty for organization-level issuers.
         registration_endpoint:
           type: string
-          description: Upstream RFC 7591 registration endpoint; null for issuers without DCR.
+          description: The Authorization Server's RFC 7591 registration endpoint; null for issuers without DCR.
         resource_indicator_supported:
           type: boolean
           description: Whether the issuer accepts the RFC 8707 resource parameter, as an operator stated it. Null when unset; false omits the parameter on every grant.
@@ -19012,12 +19012,12 @@ components:
             type: string
         revocation_endpoint:
           type: string
-          description: Upstream RFC 7009 revocation endpoint; null when the issuer advertises none.
+          description: The Authorization Server's RFC 7009 revocation endpoint; null when the issuer advertises none.
         scope_override:
           type: array
           items:
             type: string
-          description: Operator-pinned scope request, sent verbatim on the upstream authorize redirect in place of the resolved scope set. Null when unset.
+          description: Operator-pinned scope request, sent verbatim on the authorize redirect to the Authorization Server in place of the resolved scope set. Null when unset.
           nullable: true
         scopes_supported:
           type: array
@@ -19031,7 +19031,7 @@ components:
           description: Project-unique slug.
         token_endpoint:
           type: string
-          description: Upstream token endpoint.
+          description: The Authorization Server's token endpoint.
         token_endpoint_auth_methods_supported:
           type: array
           items:
@@ -19046,7 +19046,7 @@ components:
         userinfo_endpoint:
           type: string
           description: OpenID Connect userinfo endpoint. Null when not advertised or not yet captured by discovery.
-      description: A remote_session_issuer record — upstream Authorization Server identity that Speakeasy speaks OAuth to.
+      description: A remote_session_issuer record — an Authorization Server that Speakeasy speaks OAuth to.
       required:
         - id
         - project_id
@@ -19063,7 +19063,7 @@ components:
       properties:
         authorization_endpoint:
           type: string
-          description: Upstream authorization endpoint.
+          description: The Authorization Server's authorization endpoint.
         authorization_grant_profiles_supported:
           type: array
           items:
@@ -19119,7 +19119,7 @@ components:
           description: Issuer URL; matches the iss claim.
         jwks_uri:
           type: string
-          description: Upstream JWKS URI; null when not advertised.
+          description: The Authorization Server's JWKS URI; null when not advertised.
         oidc:
           type: boolean
           description: When true, may unlock OIDC-aware behaviour.
@@ -19134,7 +19134,7 @@ components:
           description: When true, the MCP client registers and transacts directly with this issuer.
         registration_endpoint:
           type: string
-          description: Upstream RFC 7591 registration endpoint; null for issuers without DCR.
+          description: The Authorization Server's RFC 7591 registration endpoint; null for issuers without DCR.
         resource_indicator_supported:
           type: boolean
           description: Whether the issuer accepts the RFC 8707 resource parameter. Never proposed by discovery, so always null on a draft.
@@ -19144,7 +19144,7 @@ components:
             type: string
         revocation_endpoint:
           type: string
-          description: Upstream RFC 7009 revocation endpoint; null when the issuer advertises none.
+          description: The Authorization Server's RFC 7009 revocation endpoint; null when the issuer advertises none.
         scope_override:
           type: array
           items:
@@ -19160,7 +19160,7 @@ components:
           description: RFC 8414 service_documentation; developer documentation for the issuer. Null when not advertised or when the advertised value is not an absolute http(s) URL.
         token_endpoint:
           type: string
-          description: Upstream token endpoint.
+          description: The Authorization Server's token endpoint.
         token_endpoint_auth_methods_supported:
           type: array
           items:
@@ -19186,7 +19186,7 @@ components:
           format: uuid
         issuer:
           type: string
-          description: The matching issuer's stored upstream URL. May differ in spelling from the URL that was looked up, since canonicalization is applied to the supplied URL only.
+          description: The matching issuer's stored issuer URL. May differ in spelling from the URL that was looked up, since canonicalization is applied to the supplied URL only.
         name:
           type: string
           description: The matching issuer's display name. Empty when it has none, in which case a caller should fall back to the slug.
@@ -19203,7 +19203,7 @@ components:
             - project-specific
             - organization-level
             - platform-level
-      description: An existing remote_session_issuer that already describes the upstream authorization server a caller is about to add.
+      description: An existing remote_session_issuer that already describes the Authorization Server a caller is about to add.
       required:
         - id
         - slug
@@ -19219,7 +19219,7 @@ components:
           items:
             $ref: '#/components/schemas/RemoteSessionIssuerDuplicateMatch'
           description: 'The matching issuers in resolution order: project-specific first, then organization-level, then platform-level, and oldest first within a tier. The first entry is therefore the issuer this caller would resolve the URL to today. Empty when nothing describes the URL yet, and empty when the supplied URL is not a usable issuer identifier. Truncated to a fixed cap, since a warning only has to establish that duplicates exist and name a few.'
-      description: 'Existing remote_session_issuers that already describe an upstream issuer URL. Advisory: a non-empty result never blocks a create or an update.'
+      description: 'Existing remote_session_issuers that already describe an Authorization Server''s issuer URL. Advisory: a non-empty result never blocks a create or an update.'
       required:
         - matches
     RemoteSessionIssuerRefresh:
@@ -19232,7 +19232,7 @@ components:
           description: Warnings describing any RFC 8414 deviations encountered while re-reading the issuer's metadata document. A refresh that returns warnings still persisted its result; deviations severe enough to distrust the document abort the refresh with an error instead.
         issuer:
           $ref: '#/components/schemas/RemoteSessionIssuer'
-      description: 'Result of refreshMetadata: the stored remote_session_issuer as it now stands, plus any warnings raised while re-reading the upstream RFC 8414 document. Distinct from RemoteSessionIssuerDraft, which describes an issuer that may not exist yet and is never persisted.'
+      description: 'Result of refreshMetadata: the stored remote_session_issuer as it now stands, plus any warnings raised while re-reading the Authorization Server''s RFC 8414 document. Distinct from RemoteSessionIssuerDraft, which describes an issuer that may not exist yet and is never persisted.'
       required:
         - issuer
         - discovery_warnings
@@ -20044,7 +20044,7 @@ components:
       properties:
         authorization_endpoint:
           type: string
-          description: Upstream authorization endpoint.
+          description: The Authorization Server's authorization endpoint.
         authorization_grant_profiles_supported:
           type: array
           items:
@@ -20098,7 +20098,7 @@ components:
           description: Issuer URL; matches the iss claim.
         jwks_uri:
           type: string
-          description: Upstream JWKS URI.
+          description: The Authorization Server's JWKS URI.
         logo_asset_id:
           type: string
           description: Set or clear the logo asset id. An empty string clears it to NULL; any other value must be a uuid.
@@ -20120,7 +20120,7 @@ components:
           type: boolean
         registration_endpoint:
           type: string
-          description: Upstream RFC 7591 registration endpoint.
+          description: The Authorization Server's RFC 7591 registration endpoint.
         resource_indicator_supported:
           type: boolean
           description: Whether the issuer accepts the RFC 8707 resource parameter. Omitting the field leaves the stored value unchanged.
@@ -20130,7 +20130,7 @@ components:
             type: string
         revocation_endpoint:
           type: string
-          description: Upstream RFC 7009 revocation endpoint.
+          description: The Authorization Server's RFC 7009 revocation endpoint.
         scope_override:
           type: array
           items:
@@ -20149,7 +20149,7 @@ components:
           description: Rename the slug.
         token_endpoint:
           type: string
-          description: Upstream token endpoint.
+          description: The Authorization Server's token endpoint.
         token_endpoint_auth_methods_supported:
           type: array
           items:

@@ -102,7 +102,7 @@ export function groupTokenEndpoints(
 
 /**
  * The values a platform is pointed at: the token endpoint and issuer of the
- * user session issuer the operator selects, at the organization level or in a
+ * inbound session issuer the operator selects, at the organization level or in a
  * project. Only issuers in shared mode serve one, at /oauth/usi/{id}.
  *
  * A token from a shared authorization server is accepted only by the MCP

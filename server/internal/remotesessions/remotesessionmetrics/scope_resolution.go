@@ -70,7 +70,7 @@ func NewScopeResolution(logger *slog.Logger, meterProvider metric.MeterProvider)
 
 	resolutions, err := meter.Int64Counter(
 		meterScopeResolution,
-		metric.WithDescription("Remote Session login scope requests, by the precedence step that produced them and the resource metadata probe outcome."),
+		metric.WithDescription("Outbound session login scope requests, by the precedence step that produced them and the resource metadata probe outcome."),
 		metric.WithUnit("{login}"),
 	)
 	if err != nil {
@@ -79,7 +79,7 @@ func NewScopeResolution(logger *slog.Logger, meterProvider metric.MeterProvider)
 
 	probeDuration, err := meter.Float64Histogram(
 		meterResourceProbe,
-		metric.WithDescription("Time a Remote Session login spent probing its protected resource's metadata, by probe outcome."),
+		metric.WithDescription("Time an outbound session login spent probing its protected resource's metadata, by probe outcome."),
 		metric.WithUnit("s"),
 		// The login budget is 3s; the upper buckets catch probes that overran it.
 		metric.WithExplicitBucketBoundaries(0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5),

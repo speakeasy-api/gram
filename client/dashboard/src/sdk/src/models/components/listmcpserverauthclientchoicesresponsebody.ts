@@ -15,7 +15,7 @@ import {
 } from "./authclientchoice.js";
 
 /**
- * configured when the server offers at least one enabled auth client; setup_incomplete when no auth client was ever linked to it, live or detached, but it has a live upstream OAuth client or a credential header on its source that no auth client records yet; no_auth_required otherwise.
+ * configured when the server offers at least one enabled auth client; setup_incomplete when no auth client was ever linked to it, live or detached, but it has a live Client or a credential header on its source that no auth client records yet; no_auth_required otherwise.
  */
 export const ListMcpServerAuthClientChoicesResponseBodyStatus = {
   Configured: "configured",
@@ -23,7 +23,7 @@ export const ListMcpServerAuthClientChoicesResponseBodyStatus = {
   NoAuthRequired: "no_auth_required",
 } as const;
 /**
- * configured when the server offers at least one enabled auth client; setup_incomplete when no auth client was ever linked to it, live or detached, but it has a live upstream OAuth client or a credential header on its source that no auth client records yet; no_auth_required otherwise.
+ * configured when the server offers at least one enabled auth client; setup_incomplete when no auth client was ever linked to it, live or detached, but it has a live Client or a credential header on its source that no auth client records yet; no_auth_required otherwise.
  */
 export type ListMcpServerAuthClientChoicesResponseBodyStatus = OpenEnum<
   typeof ListMcpServerAuthClientChoicesResponseBodyStatus
@@ -35,11 +35,11 @@ export type ListMcpServerAuthClientChoicesResponseBody = {
    */
   choices: Array<AuthClientChoice>;
   /**
-   * Whether the upstream needs authentication: true when the server offers at least one enabled auth client.
+   * Whether the resource behind the server needs authentication: true when the server offers at least one enabled auth client.
    */
   requiresUpstreamAuth: boolean;
   /**
-   * configured when the server offers at least one enabled auth client; setup_incomplete when no auth client was ever linked to it, live or detached, but it has a live upstream OAuth client or a credential header on its source that no auth client records yet; no_auth_required otherwise.
+   * configured when the server offers at least one enabled auth client; setup_incomplete when no auth client was ever linked to it, live or detached, but it has a live Client or a credential header on its source that no auth client records yet; no_auth_required otherwise.
    */
   status: ListMcpServerAuthClientChoicesResponseBodyStatus;
 };

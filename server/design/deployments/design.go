@@ -9,7 +9,7 @@ import (
 )
 
 var _ = Service("deployments", func() {
-	Description("Manages deployments of tools from upstream sources.")
+	Description("Manages deployments of tools from their sources.")
 
 	Security(security.ByKey, security.ProjectSlug, func() {
 		Scope("producer")
@@ -292,7 +292,7 @@ var DeploymentSummary = Type("DeploymentSummary", func() {
 		Format(FormatDateTime)
 	})
 	Attribute("openapiv3_asset_count", Int64, func() {
-		Description("The number of upstream OpenAPI assets.")
+		Description("The number of source OpenAPI assets.")
 	})
 	Attribute("openapiv3_tool_count", Int64, func() {
 		Description("The number of tools in the deployment generated from OpenAPI documents.")
@@ -339,7 +339,7 @@ var CreateDeploymentForm = Type("CreateDeploymentForm", func() {
 		Example("bc5f4a555e933e6861d12edba4c2d87ef6caf8e6")
 	})
 	Attribute("external_url", String, func() {
-		Description("The upstream URL a deployment can refer to. This can be a github url to a commit hash or pull request.")
+		Description("The source URL a deployment can refer to. This can be a github url to a commit hash or pull request.")
 	})
 
 	Attribute("openapiv3_assets", ArrayOf(AddOpenAPIv3DeploymentAssetForm))

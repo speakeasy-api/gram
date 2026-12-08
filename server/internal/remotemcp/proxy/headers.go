@@ -134,7 +134,7 @@ const tunnelHeaderPrefix = "x-gram-tunnel-"
 // upstream and never used as the source of a configured header.
 //
 // Authorization is not listed: the copy already drops it, a configured header
-// may still send an upstream credential under that name, and
+// may still send an outbound credential under that name, and
 // [IsDeniedPassThroughSource] refuses it as a source.
 func IsProtectedInboundHeader(name string) bool {
 	if mcpauthz.ReservedHeader(name) {
@@ -419,7 +419,7 @@ func (p *Proxy) applyRemoteConfiguredHeaders(ctx context.Context, userReq *http.
 		if isUnownedHeader(h.Name) {
 			continue
 		}
-		// A resolved upstream token owns Authorization. The configured row it
+		// A resolved outbound token owns Authorization. The configured row it
 		// shadows is not sent, so it cannot impose a requirement of its own.
 		if p.AuthorizationOverride != "" && headerKey(h.Name) == "authorization" {
 			continue

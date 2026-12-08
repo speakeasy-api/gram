@@ -17,7 +17,7 @@ import {
 } from "./remotesessionissuer.js";
 
 /**
- * An organization- or project-level remote_session_issuer that names the same upstream authorization server as a global issuer, and so could be consolidated onto it.
+ * An organization- or project-level remote_session_issuer that names the same Authorization Server as a global issuer, and so could be consolidated onto it.
  */
 export type IssuerConvergenceCandidate = {
   /**
@@ -29,7 +29,7 @@ export type IssuerConvergenceCandidate = {
    */
   endpointMismatches: Array<IssuerFieldMismatch>;
   /**
-   * A remote_session_issuer record — upstream Authorization Server identity that Speakeasy speaks OAuth to.
+   * A remote_session_issuer record — an Authorization Server that Speakeasy speaks OAuth to.
    */
   issuer: RemoteSessionIssuer;
   /**

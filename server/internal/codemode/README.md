@@ -22,7 +22,7 @@ changed since admission.
 The MCP package's bridge uses the existing hosted, remote and tunneled member
 dispatchers and the connection's consent tool selection. It refreshes grants, preserves the
 admitted permission boundary, and requires a live gate refresher for endpoint
-binding, session expiry/revocation, policy and upstream credentials. A missing
+binding, session expiry/revocation, policy and outbound credentials. A missing
 refresher fails closed. New member identities cannot join an admitted execution.
 Changed connection policy ends the run; a new execution can use the new policy.
 
@@ -33,7 +33,7 @@ project, credential or destination supplied by a runner. The host API itself doe
 not register a public MCP tool or provision a sandbox.
 
 Code Mode is only for signed-in callers. The management API refuses Code Mode
-on a gateway without a user session issuer, so a Code Mode gateway always
+on a gateway without an inbound session issuer, so a Code Mode gateway always
 requires sign-in. Serving backs this up for rows written outside the API: an
 unauthenticated gate is served Progressive, and `execute` refuses an
 unauthenticated caller before any admission, ownership record or runner.
@@ -498,7 +498,7 @@ connection results include `checked_at` and an authentication state of
 `connected`, `reauth_required`, `unreachable`, or `unknown`. Transient failures
 must not be presented as a successful login or a need to reauthenticate.
 
-Verification may resolve or refresh the caller's upstream credential, but does
+Verification may resolve or refresh the caller's outbound credential, but does
 not call business tools, grant consent, or replace the frozen tool catalogue.
 After following a `connect()` URL, start a fresh execution and verify before
 continuing. A successful connection check does not override `consent=required`.

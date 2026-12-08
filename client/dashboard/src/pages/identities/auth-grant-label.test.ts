@@ -67,12 +67,12 @@ describe("authGrantParts", () => {
     {
       case: "an unrestricted grant",
       fields: {},
-      want: "Any upstream credential in the organization",
+      want: "Any credential in the organization",
     },
     {
       case: "a wildcard connection owner as unrestricted",
       fields: { connectionOwner: "*" },
-      want: "Any upstream credential in the organization",
+      want: "Any credential in the organization",
     },
     {
       case: "one credential by name and type, with the servers it serves",
@@ -97,7 +97,7 @@ describe("authGrantParts", () => {
     {
       case: "one credential through one upstream client",
       fields: { resourceId: "client-grain", upstreamClient: "upstream-grain" },
-      want: "Grain sign-in · Each person's own account · through upstream client Grain · on Grain",
+      want: "Grain sign-in · Each person's own account · through Client Grain · on Grain",
     },
     {
       case: "one person's connection to a credential that is gone",
@@ -105,7 +105,7 @@ describe("authGrantParts", () => {
         resourceId: "63990be4-0000-4000-8000-000000000000",
         connectionOwner: "user-ada",
       },
-      want: "Ada Lovelace's connection to upstream credential 63990be4…, no longer found",
+      want: "Ada Lovelace's connection to credential 63990be4…, no longer found",
     },
     {
       case: "an upstream client's servers narrowed to another project",
@@ -115,7 +115,7 @@ describe("authGrantParts", () => {
     {
       case: "a credential that is gone",
       fields: { resourceId: "63990be4-0000-4000-8000-000000000000" },
-      want: "Upstream credential 63990be4…, no longer found",
+      want: "Credential 63990be4…, no longer found",
     },
     {
       case: "the represented user's own connections",
@@ -144,12 +144,12 @@ describe("authGrantParts", () => {
       want: "Ada Lovelace's personal connections",
     },
     {
-      case: "an unknown person and upstream client by short ids",
+      case: "an unknown person and outbound session client by short ids",
       fields: {
         connectionOwner: "d265f01b-0000-4000-8000-000000000000",
         upstreamClient: "01a10332-0000-4000-8000-000000000000",
       },
-      want: "User d265f01b…'s connection through upstream client 01a10332…",
+      want: "User d265f01b…'s connection through Client 01a10332…",
     },
     {
       case: "everyone's connections to one upstream",
@@ -175,7 +175,7 @@ describe("authGrantParts", () => {
       selector({ resourceId: "63990be4-0000-4000-8000-000000000000" }),
       { ...names, clientsLoaded: false },
     );
-    expect(authGrantText(parts)).toBe("Upstream credential 63990be4…");
+    expect(authGrantText(parts)).toBe("Credential 63990be4…");
   });
 
   it("keeps the person in a grant on one credential so it can be linked", () => {
@@ -212,7 +212,7 @@ describe("authGrantParts", () => {
     expect(parts.at(-1)).toEqual({ kind: "servers", servers: [grainServer] });
   });
 
-  it("still links a person and an upstream client it cannot name", () => {
+  it("still links a person and an outbound session client it cannot name", () => {
     const parts = authGrantParts(
       selector({
         connectionOwner: "d265f01b-0000-4000-8000-000000000000",
@@ -256,7 +256,7 @@ describe("authGrantRank", () => {
     expect(
       ordered.map((grant) => authGrantText(authGrantParts(grant, names))),
     ).toEqual([
-      "Any upstream credential in the organization",
+      "Any credential in the organization",
       "Any personal connection in the organization",
       "Any personal connection in the organization",
       "Any personal connection to Grain · on Grain",

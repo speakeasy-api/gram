@@ -14,7 +14,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 )
 
-// ClientFactory hands out one memoized Client per remote session client,
+// ClientFactory hands out one memoized Client per outbound session client,
 // rebuilt whenever its Config changes. Callers must not cache instances
 // themselves; call Client on every use so Forget and Config changes take effect.
 type ClientFactory interface {

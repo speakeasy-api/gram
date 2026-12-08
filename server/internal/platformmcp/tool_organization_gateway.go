@@ -134,7 +134,7 @@ func (s *OrganizationGatewayService) get(ctx context.Context, principal Principa
 // organizationGatewayIssuer is the issuer a served organization gateway signs
 // users in through, and its URL; both are empty when no gateway is served.
 type organizationGatewayIssuer struct {
-	// IssuerID is the gateway's user session issuer.
+	// IssuerID is the gateway's inbound session issuer.
 	IssuerID string
 
 	// URL is the gateway's MCP URL.

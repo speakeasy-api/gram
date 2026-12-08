@@ -71,12 +71,12 @@ var errIssuerMCPServersSessionNotShared = errors.New("issuer-wide token presente
 // so the rejection is not labeled a bad credential.
 var errIssuerGateIssuerLookup = errors.New("load issuer of resource-bound session")
 
-// sharedAuthorizationServer is the OAuth authorization server a user session
+// sharedAuthorizationServer is the OAuth authorization server an inbound session
 // issuer in shared mode serves for all of its MCP servers. Unlike a
 // per-endpoint authorization server, its identity depends neither on the MCP
 // server a request is for nor on the host the request arrived on.
 type sharedAuthorizationServer struct {
-	// issuerID is the user session issuer the authorization server belongs to.
+	// issuerID is the inbound session issuer the authorization server belongs to.
 	issuerID uuid.UUID
 
 	// issuer is the RFC 8414 issuer identifier: the issuer's pinned issuer
@@ -187,7 +187,7 @@ func (s *Service) sharedAuthorizationServerHosts() authserver.Hosts {
 }
 
 // issuerIDJAGConfigured reports whether an issuer accepts the ID-JAG grant:
-// an organization issuer with an explicit trust link to an upstream issuer.
+// an organization issuer with an explicit trust link to an inbound identity provider.
 func issuerIDJAGConfigured(issuer usersessions_repo.UserSessionIssuer) bool {
 	return !issuer.ProjectID.Valid && issuer.OrganizationID.Valid && issuer.TrustedRemoteSessionIssuerID.Valid
 }
@@ -283,7 +283,7 @@ func (s *Service) sharedIssuerForRequest(r *http.Request) (*sharedIssuer, error)
 	case errors.Is(err, pgx.ErrNoRows):
 		return nil, notFound
 	case err != nil:
-		return nil, oops.E(oops.CodeUnexpected, err, "load user session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "load MCP sign-in").LogError(ctx, logger)
 	}
 	if !authserver.IssuerInSharedMode(row.UserSessionIssuer) {
 		return nil, notFound

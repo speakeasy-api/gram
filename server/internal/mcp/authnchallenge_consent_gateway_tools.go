@@ -141,7 +141,7 @@ func (s *Service) captureGatewayConsentInventory(r *http.Request, endpoint *Reso
 }
 
 // enumerateGatewayConsentInventory resolves the gateway's tools as the
-// consenting subject's session will see them: the subject's upstream
+// consenting subject's session will see them: the subject's outbound
 // credentials, RBAC, and member visibility all apply, with no tool selection.
 // Only members with complete successful discovery become eligible for
 // approval; the outcomes explain every excluded member.

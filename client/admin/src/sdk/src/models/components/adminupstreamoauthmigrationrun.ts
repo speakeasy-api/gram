@@ -29,7 +29,7 @@ export type AdminUpstreamOAuthMigrationRun = {
    */
   authClientLinksWritten?: number | undefined;
   /**
-   * Why recording typed auth clients failed, when it did. For an organization enforcing upstream auth, the run recorded no credential choices, since those are decided from the typed auth clients. Otherwise the upstream OAuth migration itself is unaffected.
+   * Why recording typed auth clients failed, when it did. For an organization enforcing auth clients, the run recorded no credential choices, since those are decided from the typed auth clients. Otherwise the Client migration itself is unaffected.
    */
   authClientsError?: string | undefined;
   /**
@@ -53,11 +53,11 @@ export type AdminUpstreamOAuthMigrationRun = {
    */
   selectionsWritten: number;
   /**
-   * Deprecated: always omitted. Whether a server needs upstream authentication follows from the auth clients it offers, so no server is marked.
+   * Deprecated: always omitted. Whether a server needs authentication follows from the auth clients it offers, so no server is marked.
    */
   serversMarkedRequiringUpstreamAuth?: number | undefined;
   /**
-   * Where one organization stands in the upstream OAuth migration, read from a dry run of its backfills. The organization is migrated when nothing is left to write and no server needs configuring. Credentials that must reconnect do not block it: they are asked to sign in again once serving reads their choices. Typed auth clients are reported separately in auth_clients and never affect migrated.
+   * Where one organization stands in the Client migration, read from a dry run of its backfills. The organization is migrated when nothing is left to write and no server needs configuring. Credentials that must reconnect do not block it: they are asked to sign in again once serving reads their choices. Typed auth clients are reported separately in auth_clients and never affect migrated.
    */
   status: AdminUpstreamOAuthMigrationStatus;
 };

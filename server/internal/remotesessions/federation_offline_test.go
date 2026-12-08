@@ -125,7 +125,7 @@ func TestFederatedClientAllowlistIgnoresIssuerScopeOverride(t *testing.T) {
 	fixture := federatedFixture(t)
 	fixture.issuer.ScopeOverride = []string{"downstream:admin"}
 	provider, err := newFederatedProvider(fixture.organizationID, fixture.issuer, fixture.client, fixture.metadata)
-	require.NoError(t, err, "issuer override cannot reject valid upstream client scopes")
+	require.NoError(t, err, "issuer override cannot reject valid outbound client scopes")
 	target, err := provider.BuildAuthorizationURL("https://gram.example.test/callback", "state", "nonce", strings.Repeat("a", 43))
 	require.NoError(t, err)
 	require.Equal(t, "openid email profile", target.Query().Get("scope"))

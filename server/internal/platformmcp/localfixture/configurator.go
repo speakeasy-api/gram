@@ -279,7 +279,7 @@ func (c *ClientConfigurator) createOrReuseClient(ctx context.Context, request pl
 		return fmt.Errorf("lock local fixture client: %w", err)
 	}
 	if _, err := queries.GetUserSessionIssuerForProject(ctx, remotesessionsrepo.GetUserSessionIssuerForProjectParams{ID: request.UserSessionIssuerID, ProjectID: request.ProjectID, OrganizationID: request.OrganizationID}); err != nil {
-		return fmt.Errorf("validate local fixture user-session issuer: %w", err)
+		return fmt.Errorf("validate local fixture inbound session issuer: %w", err)
 	}
 	client, err := queries.GetLocalFixtureOrganizationRemoteSessionClient(ctx, remotesessionsrepo.GetLocalFixtureOrganizationRemoteSessionClientParams{OrganizationID: conv.ToPGText(request.OrganizationID), RemoteSessionIssuerID: issuerID})
 	switch {
@@ -339,7 +339,7 @@ func (c *ClientConfigurator) attachClient(ctx context.Context, request platformm
 		return fmt.Errorf("lock local fixture client attachment: %w", err)
 	}
 	if _, err := queries.GetUserSessionIssuerForProject(ctx, remotesessionsrepo.GetUserSessionIssuerForProjectParams{ID: request.UserSessionIssuerID, ProjectID: request.ProjectID, OrganizationID: request.OrganizationID}); err != nil {
-		return fmt.Errorf("validate local fixture user-session issuer: %w", err)
+		return fmt.Errorf("validate local fixture inbound session issuer: %w", err)
 	}
 	if err := requireNoCompetingFixtureBinding(ctx, queries, request, issuerID, clientID); err != nil {
 		return err

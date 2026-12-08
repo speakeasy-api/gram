@@ -41,7 +41,7 @@ export type UpdateMcpServerFormVisibility = ClosedEnum<
  */
 export type UpdateMcpServerForm = {
   /**
-   * Detach the current user session issuer, so the server no longer requires user sessions. Must not be true when user_session_issuer_id is set.
+   * Detach the current MCP sign-in, so the server no longer requires MCP sessions. Must not be true when user_session_issuer_id is set.
    */
   clearUserSessionIssuer?: boolean | undefined;
   /**
@@ -81,7 +81,7 @@ export type UpdateMcpServerForm = {
    */
   unproxiedMcpServerId?: string | undefined;
   /**
-   * The ID of an existing project- or organization-owned user session issuer to attach. Omit to preserve the current issuer.
+   * The ID of an existing project- or organization-owned MCP sign-in to attach. Omit to preserve the current issuer.
    */
   userSessionIssuerId?: string | undefined;
   /**

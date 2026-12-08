@@ -40,7 +40,7 @@ func (s *Service) requireIssuerOwnerWrite(ctx context.Context, authCtx *contextv
 	}
 
 	if authCtx.APIKeyID != "" {
-		return oops.E(oops.CodeForbidden, nil, "clients of an organization user session issuer can only be managed from a user session")
+		return oops.E(oops.CodeForbidden, nil, "clients of an organization MCP sign-in can only be managed by a signed-in user, not an API key")
 	}
 	return s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Admin())
 }
@@ -100,9 +100,9 @@ func (s *Service) CreateUserSessionClient(ctx context.Context, payload *gen.Crea
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "user session issuer not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "MCP sign-in not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get user session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get MCP sign-in").LogError(ctx, logger)
 	}
 
 	if err := s.requireIssuerOwnerWrite(ctx, authCtx, issuer); err != nil {
@@ -176,9 +176,9 @@ func (s *Service) CreateUserSessionClient(ctx context.Context, payload *gen.Crea
 		// The insert re-reads the issuer under lock, so an issuer deleted
 		// since the read above lands here rather than on a tombstone.
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "user session issuer not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "MCP sign-in not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "create user session client").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "create MCP sign-in client").LogError(ctx, logger)
 	}
 
 	view := mv.BuildUserSessionClientView(row, 0)
@@ -199,7 +199,7 @@ func (s *Service) CreateUserSessionClient(ctx context.Context, payload *gen.Crea
 		ClientName:                     row.ClientName,
 		UserSessionClientSnapshotAfter: view,
 	}); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "log user session client creation").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "log MCP sign-in client creation").LogError(ctx, logger)
 	}
 
 	if err := dbtx.Commit(ctx); err != nil {
@@ -240,9 +240,9 @@ func (s *Service) UpdateUserSessionClientRedirectURIs(ctx context.Context, paylo
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "user session client not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "MCP sign-in client not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get user session client").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get MCP sign-in client").LogError(ctx, logger)
 	}
 
 	issuer, err := queries.GetUserSessionIssuerByID(ctx, repo.GetUserSessionIssuerByIDParams{
@@ -252,9 +252,9 @@ func (s *Service) UpdateUserSessionClientRedirectURIs(ctx context.Context, paylo
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "user session issuer not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "MCP sign-in not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get user session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get MCP sign-in").LogError(ctx, logger)
 	}
 
 	if err := s.requireIssuerOwnerWrite(ctx, authCtx, issuer); err != nil {
@@ -280,7 +280,7 @@ func (s *Service) UpdateUserSessionClientRedirectURIs(ctx context.Context, paylo
 
 	counts, err := activeSessionCounts(ctx, queries, []uuid.UUID{before.ID})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "count active user sessions").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "count active MCP sessions").LogError(ctx, logger)
 	}
 
 	dbtx, err := s.db.Begin(ctx)
@@ -315,9 +315,9 @@ func (s *Service) UpdateUserSessionClientRedirectURIs(ctx context.Context, paylo
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			// Revoked between the read and this write.
-			return nil, oops.E(oops.CodeNotFound, err, "user session client not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "MCP sign-in client not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "update user session client redirect uris").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "update MCP sign-in client redirect uris").LogError(ctx, logger)
 	}
 
 	beforeView := mv.BuildUserSessionClientView(before, counts[before.ID])
@@ -340,7 +340,7 @@ func (s *Service) UpdateUserSessionClientRedirectURIs(ctx context.Context, paylo
 		UserSessionClientSnapshotBefore: beforeView,
 		UserSessionClientSnapshotAfter:  afterView,
 	}); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "log user session client redirect uri update").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "log MCP sign-in client redirect uri update").LogError(ctx, logger)
 	}
 
 	if err := dbtx.Commit(ctx); err != nil {

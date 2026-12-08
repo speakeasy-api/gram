@@ -59,7 +59,7 @@ const (
 // storing a credential or a failure for waitBudget.
 var errWaitExpired = errors.New("clientcredentials: concurrent grant did not finish")
 
-// Minter obtains upstream credentials with the client credentials grant,
+// Minter obtains outbound credentials with the client credentials grant,
 // cached across replicas. It is safe for concurrent use.
 type Minter struct {
 	// logger is the component logger.

@@ -76,7 +76,7 @@ func TestDelegationResetKeepsInvalidatedDownstreamTokenClosed(t *testing.T) {
 			session, err := store.load(ctx, b)
 			require.NoError(t, err)
 
-			// A downstream token is minted at T1.
+			// An outbound token is minted at T1.
 			_, err = q.PlantEMACredentialFixture(ctx, repo.PlantEMACredentialFixtureParams{
 				OrganizationID: pgtype.Text{String: b.OrganizationID, Valid: true}, ProjectID: uuid.NullUUID{UUID: project, Valid: true},
 				UserSessionIssuerID: uuid.NullUUID{UUID: usi.ID, Valid: true}, RemoteSessionIssuerID: uuid.NullUUID{UUID: b.IssuerID, Valid: true},
@@ -103,7 +103,7 @@ func TestDelegationResetKeepsInvalidatedDownstreamTokenClosed(t *testing.T) {
 				p.client.ClientSecretGeneration++
 				require.NotEqual(t, before, p.DelegationConfigurationHash())
 			} else {
-				// A refresh hits a configuration failure, then a different upstream
+				// A refresh hits a configuration failure, then a different outbound
 				// subject mapped to the same person signs in.
 				s.refreshIdentity = func(context.Context, *FederatedProvider, string, string, string) (*FederatedRefreshResult, error) {
 					return nil, &FederatedRefreshError{Kind: FederatedRefreshConfiguration}

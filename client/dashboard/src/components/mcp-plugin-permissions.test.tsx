@@ -169,8 +169,8 @@ vi.mock("@/pages/mcp/x/tabs/tunnelStatus", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/pages/mcp/x/tabs/tunnelStatus")>()),
   useTunneledMcpConnections: state.tunnelConnections,
 }));
-vi.mock("@/lib/remote-identity", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/remote-identity")>()),
+vi.mock("@/lib/authorization-servers", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/authorization-servers")>()),
   useAllRemoteSessionClients: () => ({
     items: [],
     isLoading: false,
@@ -515,11 +515,15 @@ describe("remote MCP server readiness from typed offers", () => {
   }
 
   it.each([
-    ["configured", "true", "Credentials are set up for the upstream service."],
+    [
+      "configured",
+      "true",
+      "Credentials are set up for the resource behind this MCP server.",
+    ],
     [
       "setup_incomplete",
       "false",
-      "Add a credential so Speakeasy can sign in to the upstream service.",
+      "Add a credential so Speakeasy can sign in to the resource behind this MCP server.",
     ],
   ])("reads %s from the credentials status", (status, ready, description) => {
     state.mcpServer = remote;

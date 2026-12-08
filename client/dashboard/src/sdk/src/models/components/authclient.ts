@@ -19,7 +19,7 @@ import {
 } from "./authclientserver.js";
 
 /**
- * How the client authenticates upstream.
+ * How the client authenticates to the resource behind the MCP server.
  */
 export const AuthClientClientType = {
   RemoteSession: "remote_session",
@@ -30,7 +30,7 @@ export const AuthClientClientType = {
   SlackApp: "slack_app",
 } as const;
 /**
- * How the client authenticates upstream.
+ * How the client authenticates to the resource behind the MCP server.
  */
 export type AuthClientClientType = OpenEnum<typeof AuthClientClientType>;
 
@@ -41,11 +41,11 @@ export const AuthClientSource = {
 export type AuthClientSource = OpenEnum<typeof AuthClientSource>;
 
 /**
- * A configured way for Speakeasy to authenticate to an upstream MCP server. Who may use it is controlled by mcp:auth grants on the client, never by who configured it. Auth clients are typed auth configuration: they take effect only where typed auth client resolution is enforced, which is being rolled out in stages. Elsewhere, including in shadow mode, an MCP server's existing upstream configuration keeps serving requests.
+ * A configured way for Speakeasy to authenticate to the resource behind an MCP server. Who may use it is controlled by mcp:auth grants on the client, never by who configured it. Auth clients are typed auth configuration: they take effect only where typed auth client resolution is enforced, which is being rolled out in stages. Elsewhere, including in shadow mode, an MCP server's existing authentication configuration keeps serving requests.
  */
 export type AuthClient = {
   /**
-   * How the client authenticates upstream.
+   * How the client authenticates to the resource behind the MCP server.
    */
   clientType: AuthClientClientType;
   /**
@@ -53,11 +53,11 @@ export type AuthClient = {
    */
   createdAt: Date;
   /**
-   * Whether the client is enabled. Where typed auth client resolution is enforced, a disabled client is never selected or resolved. Disabling revokes no upstream credentials, and elsewhere, including in shadow mode, an MCP server's existing upstream configuration keeps serving.
+   * Whether the client is enabled. Where typed auth client resolution is enforced, a disabled client is never selected or resolved. Disabling revokes no credentials, and elsewhere, including in shadow mode, an MCP server's existing authentication configuration keeps serving.
    */
   enabled: boolean;
   /**
-   * The headers the client sends upstream.
+   * The headers the client sends to the resource behind the MCP server.
    */
   headers: Array<AuthClientHeader>;
   /**
@@ -81,7 +81,7 @@ export type AuthClient = {
    */
   remoteSessionClientId?: string | undefined;
   /**
-   * The MCP servers that offer the client. Where typed auth client resolution is enforced, changing or disabling the client changes upstream behavior on every one of them.
+   * The MCP servers that offer the client. Where typed auth client resolution is enforced, changing or disabling the client changes behavior toward the resource behind the MCP server on every one of them.
    */
   servers: Array<AuthClientServer>;
   authClientSource: AuthClientSource;

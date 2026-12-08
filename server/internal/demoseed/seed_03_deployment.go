@@ -189,7 +189,7 @@ func (s *seeder) seedDeploymentConnections(ctx context.Context) error {
 		ProjectID:      proj,
 		OrganizationID: org,
 	}); err != nil {
-		return fmt.Errorf("insert demo user session issuer: %w", err)
+		return fmt.Errorf("insert demo inbound session issuer: %w", err)
 	}
 
 	// Advertised capability and an administrator-declared registration are
@@ -214,7 +214,7 @@ func (s *seeder) seedDeploymentConnections(ctx context.Context) error {
 		return fmt.Errorf("insert demo identity chaining client: %w", err)
 	}
 
-	// A client that holds its upstream credential for itself (credential_owner
+	// A client that holds its outbound credential for itself (credential_owner
 	// self): Speakeasy obtains one access token with the client_credentials
 	// grant and it is shared by every caller, so nobody connects an account.
 	// Shaped like a Jamf Pro API client, the same tenant as the MDM fixture:
@@ -290,7 +290,7 @@ func (s *seeder) seedDeploymentConnections(ctx context.Context) error {
 			IssuedAgo:               c.issuedAgo,
 			TokenEndpointAuthMethod: c.authMethod,
 		}); err != nil {
-			return fmt.Errorf("insert demo user session client %s: %w", c.clientID, err)
+			return fmt.Errorf("insert demo inbound session client %s: %w", c.clientID, err)
 		}
 	}
 

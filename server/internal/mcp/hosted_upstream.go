@@ -58,7 +58,7 @@ func (s *Service) hostedRegistration(ctx context.Context, org string, projectID,
 }
 
 // An explicit no-upstream decision is authoritative. A hosted server with no
-// downstream issuer can also have no hosted sign-in configured. An undecided
+// inbound issuer can also have no hosted sign-in configured. An undecided
 // server with a sign-in must not silently degrade to no upstream assignment.
 func hostedAssignmentRequired(required pgtype.Bool, hasSignIn bool) bool {
 	if required.Valid {
@@ -74,10 +74,10 @@ func (s *Service) hostedSignInClients(ctx context.Context, org string, projectID
 	}
 	clients, err := s.remoteChallengeMgr.ListAuthClientRegistrations(ctx, projectID, org, []uuid.UUID{id})
 	if err != nil {
-		return nil, fmt.Errorf("load hosted upstream registration: %w", err)
+		return nil, fmt.Errorf("load hosted outbound registration: %w", err)
 	}
 	if len(clients) != 1 {
-		return nil, fmt.Errorf("%w: hosted upstream registration is unavailable", remotesessions.ErrRemoteSessionMisconfigured)
+		return nil, fmt.Errorf("%w: hosted outbound registration is unavailable", remotesessions.ErrRemoteSessionMisconfigured)
 	}
 	return clients, nil
 }
@@ -88,13 +88,13 @@ func (s *Service) hostedUpstreamTokens(ctx context.Context, attribution remotese
 		return nil, err
 	}
 	if issuerID == uuid.Nil {
-		return nil, fmt.Errorf("%w: hosted upstream registration has no downstream sign-in", remotesessions.ErrRemoteSessionMisconfigured)
+		return nil, fmt.Errorf("%w: hosted outbound registration has no inbound sign-in", remotesessions.ErrRemoteSessionMisconfigured)
 	}
 	tokens, err := s.remoteChallengeMgr.ResolveHostedRegistrationAccessTokens(ctx, remotesessions.AuthClientTokenRequest{
 		ProjectID: projectID, OrganizationID: org, UserSessionIssuerID: issuerID, Subject: subject, RegistrationID: id, SkipUnusable: skipUnusable, Attribution: attribution,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("resolve exact hosted upstream registration: %w", err)
+		return nil, fmt.Errorf("resolve exact hosted outbound registration: %w", err)
 	}
 	for issuer, token := range tokens {
 		if token.RemoteSessionClientID != id || token.Resource != "" {
@@ -133,9 +133,9 @@ func (s *Service) hostedConsentRegistrations(ctx context.Context, endpoint *Reso
 	return registrations, nil
 }
 
-var errHostedConsentSetupIncomplete = errors.New("hosted upstream authentication setup is incomplete")
+var errHostedConsentSetupIncomplete = errors.New("hosted outbound authentication setup is incomplete")
 
-const hostedSetupNotice = "An administrator must finish upstream authentication setup for this server."
+const hostedSetupNotice = "An administrator must finish Authorization Server setup for this server."
 
 // hostedConsentSetupIncomplete is the consent gate for incomplete hosted setup. A single
 // reachable registration needs sign-in even when stored intent is NULL. This

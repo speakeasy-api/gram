@@ -434,7 +434,7 @@ func (s *Service) serveRegister(w http.ResponseWriter, r *http.Request, target r
 		if errors.Is(err, pgx.ErrNoRows) {
 			return oops.E(oops.CodeNotFound, err, "user_session_issuer not found").LogError(ctx, failureLogger)
 		}
-		return oops.E(oops.CodeUnexpected, err, "failed to create user session client").LogError(ctx, failureLogger)
+		return oops.E(oops.CodeUnexpected, err, "failed to create MCP sign-in client").LogError(ctx, failureLogger)
 	}
 
 	// A usable client exists from here on, so the request counts as

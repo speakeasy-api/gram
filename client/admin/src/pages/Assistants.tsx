@@ -320,7 +320,7 @@ export function AssistantsPage(): JSX.Element {
       <p className="text-muted-foreground -mt-3 text-sm">
         Bulk actions include all eligible organizations, even when the table is
         filtered. Kit eligibility is rechecked during migration; busy assistants
-        or projects without a shared user-session issuer are skipped.
+        or projects without a shared MCP sign-in are skipped.
       </p>
       {(discovering || organizations.isPending) && (
         <p role="status" className="flex items-center gap-2 text-sm">

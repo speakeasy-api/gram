@@ -59,7 +59,7 @@ export type GetMCPSetupDocsQueryError =
  * getSetupDocs mcpRegistries
  *
  * @remarks
- * Get the published setup documentation for an upstream MCP server, located by endpoint URL and/or registry identifier
+ * Get the published setup documentation for the resource behind an MCP server, located by endpoint URL and/or registry identifier
  */
 export function useGetMCPSetupDocs(
   request?: GetMCPSetupDocsRequest | undefined,
@@ -85,7 +85,7 @@ export function useGetMCPSetupDocs(
  * getSetupDocs mcpRegistries
  *
  * @remarks
- * Get the published setup documentation for an upstream MCP server, located by endpoint URL and/or registry identifier
+ * Get the published setup documentation for the resource behind an MCP server, located by endpoint URL and/or registry identifier
  */
 export function useGetMCPSetupDocsSuspense(
   request?: GetMCPSetupDocsRequest | undefined,

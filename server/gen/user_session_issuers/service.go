@@ -16,7 +16,7 @@ import (
 )
 
 // Manage user_session_issuer records — Speakeasy-side authorization-server
-// configuration that issues user sessions for an MCP server.
+// configuration that issues MCP sessions for an MCP server.
 type Service interface {
 	// Create a new user_session_issuer.
 	CreateUserSessionIssuer(context.Context, *CreateUserSessionIssuerPayload) (res *types.UserSessionIssuer, err error)
@@ -76,7 +76,7 @@ type CreateUserSessionIssuerPayload struct {
 	Slug string
 	// How multi-remote authn challenges are presented: chain | interactive.
 	AuthnChallengeMode string
-	// Maximum issued user session lifetime, in hours.
+	// Maximum issued MCP session lifetime, in hours.
 	SessionDurationHours int
 	// Restrict OAuth client redirects to at most 100 exact hostnames or IP
 	// addresses. Do not include a scheme, port, path, or wildcard. An empty list
@@ -158,7 +158,7 @@ type UpdateUserSessionIssuerPayload struct {
 	Slug *string
 	// chain | interactive.
 	AuthnChallengeMode *string
-	// Maximum issued user session lifetime, in hours.
+	// Maximum issued MCP session lifetime, in hours.
 	SessionDurationHours *int
 	// Restrict OAuth client redirects to at most 100 exact hostnames or IP
 	// addresses. Omit to leave unchanged; pass an empty array to remove the

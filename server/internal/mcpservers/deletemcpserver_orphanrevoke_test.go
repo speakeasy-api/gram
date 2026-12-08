@@ -114,7 +114,7 @@ func TestDeleteMcpServer_RevokesOrphanedClientSessions(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	// The grant records its downstream issuer directly; no issuer-client pair is needed.
+	// The grant records its inbound issuer directly; no issuer-client pair is needed.
 
 	accessEnc, err := enc.Encrypt([]byte("orphan-revoke-access"))
 	require.NoError(t, err)

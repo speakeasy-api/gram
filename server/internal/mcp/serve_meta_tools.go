@@ -621,15 +621,15 @@ func (s *Service) buildMemberDispatch(
 			errors.Is(err, remotesessions.ErrStoredSignInUnreadable), errors.Is(err, remotesessions.ErrRemoteSessionUnavailable):
 			err = metaMemberClientCredentialError(member, err)
 		case errors.Is(err, remotesessions.ErrRemoteSessionMisconfigured), errors.Is(err, remotesessions.ErrChosenClientUnbound):
-			err = &metaMemberError{message: fmt.Sprintf("server %q has no usable upstream configuration", member.slug)}
+			err = &metaMemberError{message: fmt.Sprintf("server %q has no usable Authorization Server configuration", member.slug)}
 		case errors.Is(err, remotesessions.ErrNoValidToken):
-			err = &metaMemberError{message: fmt.Sprintf("server %q needs an upstream connection", member.slug)}
+			err = &metaMemberError{message: fmt.Sprintf("server %q needs an Authorization Server connection", member.slug)}
 		}
 		return nil, hostingstate.NotHosted(), nil, withMemberConnectLink(err, member, gate.memberCallerURL(member))
 	}
 	tokenInputs, err := appendRemoteSessionTokenInputs(nil, qualified)
 	if err != nil {
-		return nil, hostingstate.NotHosted(), nil, oops.E(oops.CodeUnexpected, err, "resolve upstream tokens for meta MCP member").LogError(ctx, logger)
+		return nil, hostingstate.NotHosted(), nil, oops.E(oops.CodeUnexpected, err, "resolve Authorization Server tokens for meta MCP member").LogError(ctx, logger)
 	}
 
 	var environment string

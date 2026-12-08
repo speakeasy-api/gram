@@ -92,7 +92,7 @@ export class RemoteSessions extends ClientSDK {
    * attachBinding remoteSessions
    *
    * @remarks
-   * Manage exact remote session attachments for an agent. Reads require agent authorization or write permission. Changes require an ordinary human session and agent write permission. Attachment requires ownership of the upstream session; editors can remove any assignment. Never returns credentials.
+   * Manage exact remote session attachments for an agent. Reads require agent authorization or write permission. Changes require an ordinary human session and agent write permission. Attachment requires ownership of the connection; editors can remove any assignment. Never returns credentials.
    */
   async attachBinding(
     request: AttachBindingRequest,
@@ -111,7 +111,7 @@ export class RemoteSessions extends ClientSDK {
    * attachServerClientAssociation remoteSessions
    *
    * @remarks
-   * Associate one MCP server with a reachable upstream OAuth client. The association identifies the server's exact registration without requiring or creating a user session issuer binding. A server may have only one registration, and a per-user client cannot be shared by proxied servers at different upstream addresses. Attaching to a hosted server records that upstream authentication is required. When upstream auth enforcement is on, attaching can restore the derived auth client link removed by a previous detach. Requires mcp:write on the server.
+   * Associate one MCP server with a reachable Client. The association identifies the server's exact registration without requiring or creating an MCP sign-in binding. A server may have only one registration, and a per-user client cannot be shared by proxied servers at different service addresses. Attaching to a hosted server records that authentication is required. When auth client enforcement is on, attaching can restore the derived auth client link removed by a previous detach. Requires mcp:write on the server.
    */
   async attachServerClientAssociation(
     request: AttachServerClientAssociationRequest,
@@ -149,7 +149,7 @@ export class RemoteSessions extends ClientSDK {
    * commitServerIdentityConfiguration remoteSessions
    *
    * @remarks
-   * Atomically configure identity for a Remote MCP-backed MCP server. The complete plan selects or creates a project Remote Identity Provider and offers an existing client, creates a manual client, or automatically prefers CIMD over DCR. Requires mcp:write on the target and any servers explicitly named for replacement. Creating a provider or client also requires project:write. The commit changes server offers, not issuer-client bindings. Unsupported automatic registration returns manual_setup_required without changing local state.
+   * Atomically configure identity for a Remote MCP-backed MCP server. The complete plan selects or creates a project Authorization Server and offers an existing client, creates a manual client, or automatically prefers CIMD over DCR. Requires mcp:write on the target and any servers explicitly named for replacement. Creating a provider or client also requires project:write. The commit changes server offers, not issuer-client bindings. Unsupported automatic registration returns manual_setup_required without changing local state.
    */
   async commitServerIdentityConfiguration(
     request: CommitServerIdentityConfigurationRequest,
@@ -206,7 +206,7 @@ export class RemoteSessions extends ClientSDK {
    * detachBinding remoteSessions
    *
    * @remarks
-   * Manage exact remote session attachments for an agent. Reads require agent authorization or write permission. Changes require an ordinary human session and agent write permission. Attachment requires ownership of the upstream session; editors can remove any assignment. Never returns credentials.
+   * Manage exact remote session attachments for an agent. Reads require agent authorization or write permission. Changes require an ordinary human session and agent write permission. Attachment requires ownership of the connection; editors can remove any assignment. Never returns credentials.
    */
   async detachBinding(
     request: DetachBindingRequest,
@@ -225,7 +225,7 @@ export class RemoteSessions extends ClientSDK {
    * detachServerClientAssociation remoteSessions
    *
    * @remarks
-   * Remove one MCP server's association with an upstream OAuth client. The client, its issuer bindings, and its associations with other servers are untouched. Derived auth client links are synchronized; administrator-owned typed links are untouched. A hosted server that requires upstream authentication remains configured to require it and needs a replacement registration before it can use upstream OAuth. Requires mcp:write on the server.
+   * Remove one MCP server's association with a Client. The client, its issuer bindings, and its associations with other servers are untouched. Derived auth client links are synchronized; administrator-owned typed links are untouched. A hosted server that requires authentication remains configured to require it and needs a replacement registration before it can sign in at the Authorization Server. Requires mcp:write on the server.
    */
   async detachServerClientAssociation(
     request: DetachServerClientAssociationRequest,
@@ -244,7 +244,7 @@ export class RemoteSessions extends ClientSDK {
    * getServerIdentityImpact remoteSessions
    *
    * @remarks
-   * Preview which other MCP servers and gateways a client binding change on a user session issuer would affect, across every project in the organization for an organization-level issuer. Each server's upstream authorization server is derived from the clients it can see (its own project's and organization-level ones), so a server is listed when that derivation changes (repoint or clear) or when a client it uses is replaced (resignin). A gateway is listed when a client it can see is unbound (client_removed). The target server is excluded. A change the commit would refuse, such as one that touches an organization-level client on an organization-level issuer, is refused here too. Requires mcp:write on mcp_server_id when given, otherwise project:write. Servers the caller cannot read are counted in hidden_server_count and never named.
+   * Preview which other MCP servers and gateways a client binding change on an MCP sign-in would affect, across every project in the organization for an organization-level issuer. Each server's Authorization Server is derived from the clients it can see (its own project's and organization-level ones), so a server is listed when that derivation changes (repoint or clear) or when a client it uses is replaced (resignin). A gateway is listed when a client it can see is unbound (client_removed). The target server is excluded. A change the commit would refuse, such as one that touches an organization-level client on an organization-level issuer, is refused here too. Requires mcp:write on mcp_server_id when given, otherwise project:write. Servers the caller cannot read are counted in hidden_server_count and never named.
    */
   async getServerIdentityImpact(
     request: GetServerIdentityImpactRequest,
@@ -282,7 +282,7 @@ export class RemoteSessions extends ClientSDK {
    * listBindings remoteSessions
    *
    * @remarks
-   * Manage exact remote session attachments for an agent. Reads require agent authorization or write permission. Changes require an ordinary human session and agent write permission. Attachment requires ownership of the upstream session; editors can remove any assignment. Never returns credentials.
+   * Manage exact remote session attachments for an agent. Reads require agent authorization or write permission. Changes require an ordinary human session and agent write permission. Attachment requires ownership of the connection; editors can remove any assignment. Never returns credentials.
    */
   async listBindings(
     request: ListBindingsRequest,
@@ -301,7 +301,7 @@ export class RemoteSessions extends ClientSDK {
    * listServerClientAssociations remoteSessions
    *
    * @remarks
-   * List the upstream OAuth clients an MCP server is associated with. An association is a per-server configuration fact: one client can serve several servers, and server_count reports how many live servers share each client, since editing or rotating a shared client changes every one of them. Hosted servers use this placement to select the upstream registration; a downstream sign-in issuer does not select a registration for a hosted server. Requires mcp:read on the server.
+   * List the Clients an MCP server is associated with. An association is a per-server configuration fact: one client can serve several servers, and server_count reports how many live servers share each client, since editing or rotating a shared client changes every one of them. Hosted servers use this placement to select their registration at the Authorization Server; their MCP sign-in does not select a registration for a hosted server. Requires mcp:read on the server.
    */
   async listServerClientAssociations(
     request: ListServerClientAssociationsRequest,

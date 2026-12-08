@@ -3,7 +3,7 @@ import { Combobox } from "@/components/ui/Combobox";
 import { FieldError } from "@/components/ui/Field";
 import { Label } from "@/components/ui/Label";
 import { Text } from "@/components/ui/Text";
-import { IssuerLogo, RadioRows } from "@/lib/remote-identity";
+import { IssuerLogo, RadioRows } from "@/lib/authorization-servers";
 import { useAllAuthClients } from "@/lib/useAllAuthClients";
 import { useRoutes } from "@/routes";
 import {
@@ -292,7 +292,7 @@ export function PersonalSignInFields({
                 {signIns.showAll
                   ? "Showing every sign-in, including ones for other services. "
                   : f.templates.length > 0
-                    ? `Showing sign-ins for ${signIns.upstreamIssuers}, as named by the upstream. `
+                    ? `Showing sign-ins for ${signIns.upstreamIssuers}, as named by the resource behind this server. `
                     : ""}
                 <button
                   type="button"

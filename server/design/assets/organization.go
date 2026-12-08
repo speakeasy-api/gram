@@ -16,12 +16,12 @@ import (
 // through the existing public assets.serveImage endpoint, which looks assets
 // up by id alone.
 var _ = Service("organizationAssets", func() {
-	Description("Manages organization-tier assets — files owned by an organization rather than a single project, such as remote identity provider logos.")
+	Description("Manages organization-tier assets — files owned by an organization rather than a single project, such as Authorization Server logos.")
 	Security(security.Session)
 	shared.DeclareErrorResponses()
 
 	Method("uploadOrganizationImage", func() {
-		Description("Upload an organization-tier image (e.g. a remote identity provider logo). Requires org:admin.")
+		Description("Upload an organization-tier image (e.g. an Authorization Server logo). Requires org:admin.")
 
 		Payload(UploadOrganizationImageForm)
 

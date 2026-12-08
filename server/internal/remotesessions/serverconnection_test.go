@@ -187,7 +187,7 @@ func TestSetupSaveRefusesSharedIdentityEvenWithWriteAccess(t *testing.T) {
 	result, err := ti.service.CommitServerIdentityConfiguration(ctx, payload)
 	require.Nil(t, result)
 	requireOopsCode(t, err, oops.CodeConflict)
-	require.Contains(t, err.Error(), "dedicated User Identity issuer")
+	require.Contains(t, err.Error(), "dedicated MCP sign-in")
 	clients, err := repo.New(ti.conn).ListRemoteSessionClientsForUserSessionIssuer(ctx, repo.ListRemoteSessionClientsForUserSessionIssuerParams{ProjectID: conv.ToNullUUID(projectIDFromContext(t, ctx)), OrganizationID: conv.ToPGText(activeOrganizationID(t, ctx)), UserSessionIssuerID: issuer})
 	require.NoError(t, err)
 	require.Empty(t, clients)

@@ -90,7 +90,7 @@ export function formatTunneledMcpDisplay(server: {
 }
 
 // formatRemoteSessionIssuerDisplay picks the render-time primary label for a
-// remote session issuer (remote identity provider): a non-empty display name
+// outbound session issuer (an Authorization Server): a non-empty display name
 // wins, otherwise the protocol-stripped issuer URL. Centralized so the table,
 // sheets, and any issuer cards stay in sync.
 export function formatRemoteSessionIssuerDisplay(issuer: {
@@ -100,7 +100,7 @@ export function formatRemoteSessionIssuerDisplay(issuer: {
   return formatRemoteMcpDisplay({ name: issuer.name, url: issuer.issuer });
 }
 
-// A remote identity provider or session client belongs to one of three tenancy
+// An outbound session issuer or client belongs to one of three tenancy
 // tiers, derived from which owning ids it carries. The API serializes an absent
 // owner as an empty string, so a falsy check is the tier test.
 //

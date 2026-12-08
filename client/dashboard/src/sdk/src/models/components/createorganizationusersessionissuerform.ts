@@ -31,7 +31,7 @@ export type CreateOrganizationUserSessionIssuerForm = {
    */
   authnChallengeMode: AuthnChallengeMode;
   /**
-   * Maximum issued user session lifetime, in hours.
+   * Maximum issued MCP session lifetime, in hours.
    */
   sessionDurationHours: number;
   /**

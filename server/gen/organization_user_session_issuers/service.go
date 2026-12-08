@@ -61,9 +61,9 @@ type Service interface {
 	// Report the impact, blockers, and configuration warnings for consolidating
 	// one user_session_issuer onto another. When no hard blocker is present, it
 	// runs the consolidation in a transaction it rolls back and reports how each
-	// affected MCP server's upstream OAuth clients would change. That run takes
-	// the same locks a consolidation does, and returns 409 when another writer
-	// holds them for too long. Requires org:admin.
+	// affected MCP server's Clients would change. That run takes the same locks a
+	// consolidation does, and returns 409 when another writer holds them for too
+	// long. Requires org:admin.
 	GetIssuerMigratePreflight(context.Context, *GetIssuerMigratePreflightPayload) (res *OrganizationUserSessionIssuerMigratePreflight, err error)
 	// Consolidate a source user_session_issuer onto a target issuer, preserving
 	// clients, sessions, attachments, and remote-session credentials before
@@ -134,7 +134,7 @@ type CreateIssuerPayload struct {
 	Slug string
 	// How multi-remote authn challenges are presented: chain | interactive.
 	AuthnChallengeMode string
-	// Maximum issued user session lifetime, in hours.
+	// Maximum issued MCP session lifetime, in hours.
 	SessionDurationHours int
 	// Restrict OAuth client redirects to at most 100 exact hostnames or IP
 	// addresses. Do not include a scheme, port, path, or wildcard. An empty list
@@ -302,7 +302,7 @@ type MigrateOrganizationUserSessionIssuerResult struct {
 	Issuer *types.UserSessionIssuer
 	// Clients re-pointed to the target.
 	ClientsMigrated int
-	// User sessions re-pointed to the target.
+	// MCP sessions re-pointed to the target.
 	SessionsMigrated int
 	// Consents normalized to the target scope.
 	ConsentsMigrated int
@@ -312,8 +312,8 @@ type MigrateOrganizationUserSessionIssuerResult struct {
 	RemoteSessionsMigrated int
 	// True when the source issuer was soft-deleted.
 	SourceDeleted bool
-	// How consolidation changed each affected MCP server's upstream OAuth clients,
-	// read in its transaction just before it committed.
+	// How consolidation changed each affected MCP server's Clients, read in its
+	// transaction just before it committed.
 	ServerImpacts []*UserSessionIssuerMigrationServerImpact
 	// Clients the source bound that consolidation did not carry to the target.
 	DroppedClientLinks []*UserSessionIssuerMigrationClient
@@ -357,9 +357,9 @@ type OrganizationUserSessionIssuerDeletePreflight struct {
 type OrganizationUserSessionIssuerMigratePreflight struct {
 	// Clients that would move.
 	ClientCount int
-	// User sessions that would move.
+	// MCP sessions that would move.
 	SessionCount int
-	// User-session consents that would move.
+	// MCP session consents that would move.
 	ConsentCount int
 	// Custom CIMD allowlist entries that would move or merge.
 	CimdClientCount int
@@ -411,9 +411,9 @@ type OrganizationUserSessionIssuerMigratePreflight struct {
 	// server_impacts and dropped_client_links. False when a hard blocker stopped
 	// it, in which case both are empty.
 	ImpactPreviewed bool
-	// The MCP servers whose upstream OAuth clients consolidation would change, and
-	// those it would pin. A server whose clients do not change and that is not
-	// pinned is not listed.
+	// The MCP servers whose Clients consolidation would change, and those it would
+	// pin. A server whose clients do not change and that is not pinned is not
+	// listed.
 	ServerImpacts []*UserSessionIssuerMigrationServerImpact
 	// Clients the source binds that consolidation would not carry to the target
 	// because nothing signs in through them afterwards. A deleted client is never
@@ -470,7 +470,7 @@ type UpdateIssuerPayload struct {
 	Slug *string
 	// chain | interactive.
 	AuthnChallengeMode *string
-	// Maximum issued user session lifetime, in hours.
+	// Maximum issued MCP session lifetime, in hours.
 	SessionDurationHours *int
 	// Restrict OAuth client redirects to at most 100 exact hostnames or IP
 	// addresses. Omit to leave unchanged; pass an empty array to remove the
@@ -538,9 +538,9 @@ type UserSessionIssuerMcpServer struct {
 	ProjectName string
 }
 
-// An upstream OAuth client (remote session client) in a consolidation preview.
+// A Client in a consolidation preview.
 type UserSessionIssuerMigrationClient struct {
-	// The remote session client.
+	// The Client.
 	RemoteSessionClientID string
 	// The client's OAuth client_id at its provider.
 	ClientID string
@@ -554,11 +554,11 @@ type UserSessionIssuerMigrationImpactReason string
 // How a consolidation's change to one MCP server ranks.
 type UserSessionIssuerMigrationImpactSeverity string
 
-// How consolidation changes the upstream OAuth clients one MCP server uses. A
-// server's clients are the ones its callers must have connected: on an
-// organization enforcing upstream auth, the clients its auth clients offer;
-// otherwise, for a server on a user session issuer, the clients serving
-// requires of it, and for any other server, its associated clients.
+// How consolidation changes the Clients one MCP server uses. A server's
+// clients are the ones its callers must have connected: on an organization
+// enforcing auth clients, the clients its auth clients offer; otherwise, for a
+// server on an MCP sign-in, the clients serving requires of it, and for any
+// other server, its associated clients.
 type UserSessionIssuerMigrationServerImpact struct {
 	// The MCP server.
 	McpServerID string
@@ -575,10 +575,10 @@ type UserSessionIssuerMigrationServerImpact struct {
 	ImpactSeverity UserSessionIssuerMigrationImpactSeverity
 	// Why the server is listed. multiple_clients_for_provider (blocker): it would
 	// use two or more clients of one provider. provider_not_in_metadata (blocker):
-	// it would gain a client whose provider its upstream's protected resource
-	// metadata does not list. gains_client: it uses no client today and would use
-	// some. loses_client: it would use none. changes_provider: the providers it
-	// uses would change. changes_clients: the same providers, different clients.
+	// it would gain a client whose provider its protected resource metadata does
+	// not list. gains_client: it uses no client today and would use some.
+	// loses_client: it would use none. changes_provider: the providers it uses
+	// would change. changes_clients: the same providers, different clients.
 	// pinned: consolidation associates it with the clients its current
 	// configuration proves it uses, so they stay its own after the move.
 	Reasons []UserSessionIssuerMigrationImpactReason
@@ -586,14 +586,13 @@ type UserSessionIssuerMigrationServerImpact struct {
 	ClientsBefore []*UserSessionIssuerMigrationClient
 	// The clients the server would use after consolidation.
 	ClientsAfter []*UserSessionIssuerMigrationClient
-	// Remote session clients consolidation associates with the server before the
-	// move.
+	// Clients consolidation associates with the server before the move.
 	PinnedClientIds []string
-	// True for a hosted server on an organization not enforcing upstream auth,
-	// which uses every OAuth client its user session issuer binds rather than the
-	// ones associated with it. Changing its clients then means changing that
-	// issuer's bindings; when enforcement is on, its clients are its auth clients'
-	// offers instead and this is false.
+	// True for a hosted server on an organization not enforcing auth clients,
+	// which uses every OAuth client its MCP sign-in binds rather than the ones
+	// associated with it. Changing its clients then means changing that issuer's
+	// bindings; when enforcement is on, its clients are its auth clients' offers
+	// instead and this is false.
 	Hosted bool
 }
 

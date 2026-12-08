@@ -24,7 +24,7 @@ import (
 )
 
 // offerRegistration has serverID offer registrationID through a personal auth
-// client an administrator added. It writes no user session issuer link.
+// client an administrator added. It writes no inbound session issuer link.
 func offerRegistration(t *testing.T, ctx context.Context, conn *pgxpool.Pool, organizationID string, projectID, serverID, registrationID uuid.UUID) uuid.UUID {
 	t.Helper()
 	q := authclientbackfill.New(conn)
@@ -47,7 +47,7 @@ func offerRegistration(t *testing.T, ctx context.Context, conn *pgxpool.Pool, or
 }
 
 // A registration an administrator adds to a server as a personal auth client
-// has no user session issuer link. Its connect must still name the server's
+// has no inbound session issuer link. Its connect must still name the server's
 // upstream as the resource, which only the offer can supply.
 func TestResourceForClientAtUpstream_OfferedRegistrationWithoutASignInLink(t *testing.T) {
 	t.Parallel()
@@ -275,7 +275,7 @@ func TestResourceForClientAtUpstream_OfferDecidesOverAssociation(t *testing.T) {
 }
 
 // Disconnecting a registration a server offers must end the grant and tell the
-// provider, with no user session issuer link to reach it through.
+// provider, with no inbound session issuer link to reach it through.
 func TestDisconnectAuthClientRemoteSession_RevokesUpstreamWithoutASignInLink(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestService(t)

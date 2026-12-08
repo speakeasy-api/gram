@@ -104,7 +104,7 @@ const (
 	// BlockTags collects optional labels for the access rule.
 	BlockTags BlockType = "tags"
 
-	// BlockComputedStatus picks the user session issuer whose computed values
+	// BlockComputedStatus picks the inbound session issuer whose computed values
 	// are shown, or says why there are none.
 	BlockComputedStatus BlockType = "computed_status"
 

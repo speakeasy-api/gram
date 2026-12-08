@@ -29,7 +29,7 @@ export type AdminUpstreamOAuthMigrationSelectionClass = {
    */
   noAuth: number;
   /**
-   * Choices whose upstream OAuth client has no live, enabled auth client linked to the server.
+   * Choices whose Client has no live, enabled auth client linked to the server.
    */
   noClient: number;
   /**

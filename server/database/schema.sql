@@ -4211,8 +4211,8 @@ COMMENT ON COLUMN tunneled_mcp_servers.deleted_at IS 'Soft-delete timestamp for 
 COMMENT ON COLUMN tunneled_mcp_servers.deleted IS 'Generated soft-delete flag derived from deleted_at and used by partial indexes.
 @access: confidential';
 
--- Remote Session Issuers are references to external authorization servers
--- that will mint tokens that can be passed on behalf of a Gram session to an
+-- Remote session issuers (outbound session issuers) are references to external authorization servers
+-- that will mint tokens that can be passed on behalf of a Speakeasy session to an
 -- MCP backend
 CREATE TABLE IF NOT EXISTS remote_session_issuers (
   id uuid NOT NULL DEFAULT generate_uuidv7(),
@@ -4499,8 +4499,8 @@ WHERE internal_session_issuer_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS remote_session_issuers_attachment_scope_key
 ON remote_session_issuers (id, issuer, attachment_scope);
 
--- Remote Session Clients are records of Gram's client registrations with
--- upstream authorization servers
+-- Remote session clients (outbound session clients) are records of Speakeasy's client registrations with
+-- outbound authorization servers
 CREATE TABLE IF NOT EXISTS remote_session_clients (
   id uuid NOT NULL DEFAULT generate_uuidv7(),
   project_id uuid,
@@ -4681,7 +4681,7 @@ CREATE TABLE IF NOT EXISTS remote_session_clients (
       AND client_id = client_id_metadata_uri
     )
   ),
-  -- Structural rules for a client that owns its upstream credential: it must
+  -- Structural rules for a client that owns its outbound credential: it must
   -- be project or organization scoped (no platform-global shared credential),
   -- must not publish a CIMD document or use the legacy callback, and must
   -- authenticate at the token endpoint with an explicit method other than
@@ -4978,7 +4978,7 @@ COMMENT ON COLUMN okta_application_reconcile_runs.updated_at IS '@access: confid
 CREATE INDEX IF NOT EXISTS okta_application_reconcile_runs_connection_started_at_idx
 ON okta_application_reconcile_runs (organization_id, identity_provider_connection_id, started_at DESC);
 
--- User Session Issuers house configuration for when Gram acts as an Authorization Server for MCP Clients
+-- User session issuers (inbound session issuers) house configuration for when Speakeasy acts as an Authorization Server for MCP Clients
 -- See: https://datatracker.ietf.org/doc/html/rfc8414
 CREATE TABLE IF NOT EXISTS user_session_issuers (
   id uuid NOT NULL DEFAULT generate_uuidv7(),
@@ -5854,7 +5854,7 @@ ON trigger_workload_bindings (assistant_binding_ref_organization_id, assistant_b
 CREATE INDEX IF NOT EXISTS trigger_workload_bindings_issuer_ref_idx
 ON trigger_workload_bindings (workload_issuer_ref_organization_id, workload_issuer_ref_project_id, workload_issuer_id);
 
--- User Session Clients are MCP Clients that have registered themselves with Speakeasy
+-- User session clients (inbound session clients) are MCP Clients that have registered themselves with Speakeasy
 -- See: https://datatracker.ietf.org/doc/html/rfc6749#section-1.1
 CREATE TABLE IF NOT EXISTS user_session_clients (
   id uuid NOT NULL DEFAULT generate_uuidv7(),
@@ -6827,13 +6827,13 @@ CREATE TABLE IF NOT EXISTS remote_sessions (
   -- Automated keepalive claim time. Kept separate from updated_at because
   -- updated_at is both the refresh-token CAS version and the 24-hour due clock.
   last_refresh_attempt_at timestamptz,
-  -- Last time this upstream token was used to serve a proxied call, as opposed
+  -- Last time this outbound token was used to serve a proxied call, as opposed
   -- to being refreshed. Distinct from last_refresh_attempt_at (keepalive) and
   -- updated_at (refresh-token CAS version): only this column reports that the
   -- brokered connection carried real traffic.
   last_used_at timestamptz,
 
-  -- Who the upstream token belongs to at the provider, as learned from a
+  -- Who the outbound token belongs to at the provider, as learned from a
   -- session-enrichment interface (an ID token, userinfo, introspection, a
   -- verified JWT access token, or the token response itself). All nullable:
   -- NULL means no interface has told Gram yet. identity_source names the
@@ -10554,7 +10554,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS auth_permission_provisions_org_principal_scope
 ON auth_permission_provisions (organization_id, principal_urn, scope, selectors);
 
 -- Agents a connection owner blocked from their own connection: one row per
--- agent, owner and upstream OAuth client, recording that the mcp:blocked_auth
+-- agent, owner and outbound session client, recording that the mcp:blocked_auth
 -- grant for it was written under the owner's authority. The owner can remove
 -- only blocks recorded here, and never one an agent manager has since written
 -- the same grant for.
@@ -10699,7 +10699,7 @@ ON audit_logs (organization_id, subject_id, seq DESC);
 
 -- security_audit_logs records security activity that is not a configuration
 -- decision: machine access such as a runtime admitting its own workload
--- identity on every start, and session events such as upstream token
+-- identity on every start, and session events such as outbound token
 -- refreshes. These happen far more often than configuration changes, so they
 -- are kept out of audit_logs, which holds only changes a person or the
 -- Speakeasy team made to an organization's configuration. The columns mirror
@@ -11196,10 +11196,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS mcp_servers_project_id_builtin_backend_key
 ON mcp_servers (project_id, builtin_backend)
 WHERE builtin_backend IS NOT NULL AND deleted IS FALSE;
 
--- Upstream OAuth clients an MCP server is configured to use. Many-to-many:
+-- Outbound session clients an MCP server is configured to use. Many-to-many:
 -- one client can serve several servers, and one server can offer several
--- clients. Each client keeps its single remote session issuer, so the
--- association, not a server-level issuer field, names the upstream path.
+-- clients. Each client keeps its single outbound session issuer, so the
+-- association, not a server-level issuer field, names the outbound path.
 -- Detaching a server removes only its row; the client and its other
 -- associations are untouched. Associating a client grants no access.
 CREATE TABLE IF NOT EXISTS mcp_server_remote_session_clients (
@@ -11387,10 +11387,10 @@ ON mcp_server_auth_clients (auth_client_id);
 CREATE INDEX IF NOT EXISTS mcp_server_auth_clients_project_id_idx
 ON mcp_server_auth_clients (project_id);
 
--- The upstream OAuth client one inbound credential uses for one MCP server,
+-- The outbound session client one inbound credential uses for one MCP server,
 -- or an explicit choice that the server needs none. It is chosen when the
 -- credential is issued and kept for the credential's lifetime: refreshing the
--- credential, or the upstream token, never changes it, and nothing pins a
+-- credential, or the outbound token, never changes it, and nothing pins a
 -- token or grant generation. A missing row is not a choice; serving treats it
 -- as a gap rather than inferring one.
 --
@@ -11583,9 +11583,9 @@ ON execution_selection_profile_versions (profile_id, version);
 CREATE INDEX IF NOT EXISTS execution_selection_profile_versions_project_id_idx
 ON execution_selection_profile_versions (project_id);
 
--- Which upstream credential a headless caller's session uses on each MCP
+-- Which outbound credential a headless caller's session uses on each MCP
 -- server, for callers that cannot pick one in a browser: a standard
--- jwt-bearer client, or a workload subject, signing in through one user
+-- jwt-bearer client, or a workload subject, signing in through one inbound
 -- session issuer. The choices themselves are upstream_client_selections rows
 -- of credential_kind 'issuance_profile' naming this row; issuance copies the
 -- ones that validate onto the new session. A profile grants nothing: issuance
@@ -11593,7 +11593,7 @@ ON execution_selection_profile_versions (project_id);
 CREATE TABLE IF NOT EXISTS issuance_selection_profiles (
   id uuid NOT NULL DEFAULT generate_uuidv7(),
   organization_id TEXT NOT NULL,
-  -- The user session issuer's project; NULL for an organization issuer.
+  -- The inbound session issuer's project; NULL for an organization issuer.
   project_id uuid,
   user_session_issuer_id uuid NOT NULL,
   -- Exactly one of a client, or a workload issuer and subject, is set;

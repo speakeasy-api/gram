@@ -726,7 +726,7 @@ webhooks:
                 required: true
     audit_log.assistant_execution_profile_event_v1:
         post:
-            description: Emitted when the upstream credentials an assistant's turns use are changed
+            description: Emitted when the credentials an assistant's turns use to reach MCP servers are changed
             operationId: audit_log.assistant_execution_profile_event_v1
             requestBody:
                 content:
@@ -2526,7 +2526,7 @@ webhooks:
                 required: true
     audit_log.issuance_selection_profile_event_v1:
         post:
-            description: Emitted when the upstream credentials a headless caller's sessions use are configured
+            description: Emitted when the credentials a headless caller's sessions use to reach MCP servers are configured
             operationId: audit_log.issuance_selection_profile_event_v1
             requestBody:
                 content:
@@ -4686,7 +4686,7 @@ webhooks:
                 required: true
     audit_log.remote_session_client_event_v1:
         post:
-            description: Emitted when changes to remote session clients are made
+            description: Emitted when changes to Clients of Authorization Servers are made
             operationId: audit_log.remote_session_client_event_v1
             requestBody:
                 content:
@@ -4806,7 +4806,7 @@ webhooks:
                 required: true
     audit_log.remote_session_issuer_event_v1:
         post:
-            description: Emitted when changes to remote session issuers are made
+            description: Emitted when changes to Authorization Servers are made
             operationId: audit_log.remote_session_issuer_event_v1
             requestBody:
                 content:
@@ -6006,7 +6006,7 @@ webhooks:
                 required: true
     audit_log.user_session_client_event_v1:
         post:
-            description: Emitted when changes to user session clients are made
+            description: Emitted when changes to clients registered with MCP sign-in are made
             operationId: audit_log.user_session_client_event_v1
             requestBody:
                 content:
@@ -6186,7 +6186,7 @@ webhooks:
                 required: true
     audit_log.user_session_issuer_cimd_client_event_v1:
         post:
-            description: Emitted when the CIMD client URLs a user session issuer admits are changed
+            description: Emitted when the CIMD client URLs an MCP sign-in configuration admits are changed
             operationId: audit_log.user_session_issuer_cimd_client_event_v1
             requestBody:
                 content:
@@ -6246,7 +6246,7 @@ webhooks:
                 required: true
     audit_log.user_session_issuer_event_v1:
         post:
-            description: Emitted when changes to user session issuers are made
+            description: Emitted when changes to MCP sign-in configurations are made
             operationId: audit_log.user_session_issuer_event_v1
             requestBody:
                 content:

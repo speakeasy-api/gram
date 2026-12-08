@@ -297,7 +297,7 @@ func seedMetaMemberWithUpstream(
 	return server.ID
 }
 
-// insertQualifiedRemoteSessionToken plants a stored upstream token carrying
+// insertQualifiedRemoteSessionToken plants a stored outbound token carrying
 // an RFC 8707 resource, the qualified form the meta MCP's strict router
 // selects by.
 func insertQualifiedRemoteSessionToken(
@@ -335,7 +335,7 @@ type metaServingChoice struct {
 	clientID       uuid.UUID // nil means explicit no-auth
 }
 
-// mintMetaIssuerBearer mints and persists a user-session bearer for an
+// mintMetaIssuerBearer mints and persists an inbound session bearer for an
 // issuer-gated meta endpoint.
 func mintMetaIssuerBearer(t *testing.T, ti *testInstance, metaSlug string, issuerID uuid.UUID, subject urn.SessionSubject, choices ...metaServingChoice) string {
 	t.Helper()
@@ -409,7 +409,7 @@ func TestServePublic_MetaEndpoint_ExecuteTool_ForwardsEachMembersOwnBearer(t *te
 	memberA := seedMetaMemberWithUpstream(t, ctx, ti.conn, projectID, meta.ID, "Member A", "member-a", 0, upstreamA.url)
 	memberB := seedMetaMemberWithUpstream(t, ctx, ti.conn, projectID, meta.ID, "Member B", "member-b", 1, upstreamB.url)
 
-	// One client per upstream authorization server, both bound to the
+	// One client per outbound authorization server, both bound to the
 	// meta MCP's shared issuer — the shape meta MCP consent produces.
 	clientA := createConsentRemoteClient(t, ctx, ti.conn, projectID, orgID, "meta-cred-a", "")
 	clientB := createConsentRemoteClient(t, ctx, ti.conn, projectID, orgID, "meta-cred-b", "")

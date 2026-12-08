@@ -42,7 +42,7 @@ import { Result } from "../types/fp.js";
  * createUserSessionClient userSessionClients
  *
  * @remarks
- * Register a confidential client against a user-session issuer on an operator's behalf, for a client that cannot register itself. Speakeasy mints the client_id and client_secret; the secret is returned once and only its hash is stored. Requires project:write on the issuer's project, or org:admin for an organization-owned issuer.
+ * Register a confidential client against an MCP sign-in on an operator's behalf, for a client that cannot register itself. Speakeasy mints the client_id and client_secret; the secret is returned once and only its hash is stored. Requires project:write on the issuer's project, or org:admin for an organization-owned issuer.
  */
 export function userSessionClientsCreate(
   client: GramCore,

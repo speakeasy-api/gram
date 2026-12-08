@@ -1,4 +1,4 @@
-// upstreamhttp.go selects the HTTP transport for calls to an upstream
+// upstreamhttp.go selects the HTTP transport for calls to an outbound
 // authorization server. Issuers without a tunnel binding dial directly;
 // issuers with one route every request through that tunnel.
 

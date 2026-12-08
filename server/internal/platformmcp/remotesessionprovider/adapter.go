@@ -57,7 +57,7 @@ type Descriptor struct {
 
 // Adapter resolves one reviewed provider authorization and probes only its
 // configured Streamable HTTP endpoint.
-// ProviderClientConfigurator ensures the reviewed remote-session client exists
+// ProviderClientConfigurator ensures the reviewed outbound session client exists
 // before a setup handoff is consumed. Implementations own their persistence and
 // provider registration behavior; the adapter stays responsible only for the
 // shared authorization and readiness paths.
@@ -132,7 +132,7 @@ func (a *Adapter) PreflightSetup(ctx context.Context, request platformmcp.Provid
 func (a *Adapter) reviewedClient(ctx context.Context, request platformmcp.ProviderSetupRequest, descriptor Descriptor) (remotesessions.Client, error) {
 	clients, err := a.sessions.ListClients(ctx, request.ProjectID, request.OrganizationID, request.UserSessionIssuerID)
 	if err != nil {
-		return remotesessions.Client{}, fmt.Errorf("list reviewed remote-session clients: %w", err)
+		return remotesessions.Client{}, fmt.Errorf("list reviewed outbound session clients: %w", err)
 	}
 	var match remotesessions.Client
 	for _, client := range clients {
@@ -140,7 +140,7 @@ func (a *Adapter) reviewedClient(ctx context.Context, request platformmcp.Provid
 			continue
 		}
 		if match.ID != uuid.Nil {
-			return remotesessions.Client{}, fmt.Errorf("%w: multiple reviewed remote-session clients", platformmcp.ErrProviderAdapterUnavailable)
+			return remotesessions.Client{}, fmt.Errorf("%w: multiple reviewed outbound session clients", platformmcp.ErrProviderAdapterUnavailable)
 		}
 		match = client
 	}
@@ -166,9 +166,9 @@ func (a *Adapter) BeginSetup(ctx context.Context, request platformmcp.ProviderSe
 		return platformmcp.ProviderSetupResult{}, err
 	}
 	if client.CredentialOwner == remotesessions.CredentialOwnerSelf {
-		// The provider client holds its own upstream credential, so there is
+		// The provider client holds its own outbound credential, so there is
 		// no member authorization to begin.
-		return platformmcp.ProviderSetupResult{}, fmt.Errorf("%w: reviewed provider client holds its own upstream credential", platformmcp.ErrProviderAdapterUnavailable)
+		return platformmcp.ProviderSetupResult{}, fmt.Errorf("%w: reviewed provider client holds its own outbound credential", platformmcp.ErrProviderAdapterUnavailable)
 	}
 	subject := urn.NewUserSubject(request.UserID)
 	authorizationURL, err := a.sessions.BuildAuthorizationUrl(ctx, remotesessions.ParentChallenge{

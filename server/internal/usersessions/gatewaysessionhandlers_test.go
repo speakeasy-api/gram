@@ -396,7 +396,7 @@ func TestGatewaySessionsProjectGateway(t *testing.T) {
 	var actual []string
 	for _, session := range result.Items {
 		actual = append(actual, session.ID)
-		require.Len(t, session.Upstreams, 1, "only the project's upstream accounts are listed")
+		require.Len(t, session.Upstreams, 1, "only the project's outbound accounts are listed")
 	}
 	require.ElementsMatch(t, []string{projectSession, issuerSession}, actual)
 

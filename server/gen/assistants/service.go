@@ -52,18 +52,17 @@ type Service interface {
 	// Get the project's built-in Project Assistant, provisioning it on first
 	// access. Idempotent — safe to call on every sidebar open.
 	EnsureManagedAssistant(context.Context, *EnsureManagedAssistantPayload) (res *types.Assistant, err error)
-	// List the upstream credentials an assistant's turns use on each MCP server it
-	// reaches, per root trigger and per whether the turn acts for a user. Each
-	// server shows its current choice, or why it has none, and the credentials
-	// that can be chosen. Requires assistant read access.
+	// List the credentials an assistant's turns use on each MCP server it reaches,
+	// per root trigger and per whether the turn acts for a user. Each server shows
+	// its current choice, or why it has none, and the credentials that can be
+	// chosen. Requires assistant read access.
 	ListExecutionProfiles(context.Context, *ListExecutionProfilesPayload) (res *ListExecutionProfilesResult, err error)
-	// Choose the upstream credential an assistant's turns use on one MCP server,
-	// for one root trigger and execution context: an auth client, no upstream
-	// authentication, or back to the choice the next turn makes on its own. Turns
-	// already running keep their choice; later turns use the new one. Turns that
-	// act for nobody can use shared credentials only. Choosing grants nothing:
-	// each request checks the turn may use the credential. Requires assistant
-	// write access.
+	// Choose the credential an assistant's turns use on one MCP server, for one
+	// root trigger and execution context: an auth client, no authentication, or
+	// back to the choice the next turn makes on its own. Turns already running
+	// keep their choice; later turns use the new one. Turns that act for nobody
+	// can use shared credentials only. Choosing grants nothing: each request
+	// checks the turn may use the credential. Requires assistant write access.
 	SetExecutionProfileChoice(context.Context, *SetExecutionProfileChoicePayload) (res *AssistantExecutionProfile, err error)
 }
 
@@ -199,14 +198,13 @@ type ExecutionProfileServer struct {
 	McpServerID string
 	// Whether the server has a choice.
 	Chosen bool
-	// The chosen auth client. Absent with a choice means no upstream
-	// authentication.
+	// The chosen auth client. Absent with a choice means no authentication.
 	AuthClientID *string
 	// How the choice was made: admin, issuance, backfill, or automatic for one the
 	// next turn makes on its own.
 	Source *ExecutionProfileChoiceSource
-	// Whether the server offers no enabled auth client and has no upstream
-	// credentials left to record as one, so no-auth can be chosen.
+	// Whether the server offers no enabled auth client and has no credentials left
+	// to record as one, so no-auth can be chosen.
 	NoAuthAllowed bool
 	// Why a server without a choice gets none on its own.
 	GapReason *string
@@ -351,7 +349,7 @@ type SetExecutionProfileChoicePayload struct {
 	McpServerID string
 	// The auth client to use.
 	AuthClientID *string
-	// Use no upstream authentication.
+	// Use no authentication.
 	NoAuth *bool
 	// Remove the choice so the next turn makes it from the server's configuration.
 	Automatic *bool

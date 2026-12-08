@@ -1,4 +1,4 @@
-// Token request handling for the user-session OAuth Authorization Server
+// Token request handling for the inbound session OAuth Authorization Server
 // surface. Defines the RFC 6749 §4.1.3 (authorization_code) and §6
 // (refresh_token) request shapes and the validation rules
 // /mcp/{slug}/token enforces on each. Errors are reported as the shared

@@ -19,7 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Dashboard first-party OAuth creates a personal upstream grant without an
+// Dashboard first-party OAuth creates a personal outbound grant without an
 // inbound human runtime session. An agent attachment alone keeps it eligible,
 // but only while its exact grant, owner, tenant and configuration remain live.
 func TestRemoteSessionSweeps_AttachmentReachParity(t *testing.T) {

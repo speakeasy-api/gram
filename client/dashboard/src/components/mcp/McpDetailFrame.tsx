@@ -240,12 +240,12 @@ function HeaderControls({
   if (chrome.identity) {
     rows.push({
       key: "identity",
-      label: "Upstream auth",
+      label: "Service sign-in",
       control: (
         <Link
           to={chrome.identity.href}
           state={HIGHLIGHT_STATE}
-          aria-label={`Upstream auth: ${chrome.identity.label}. ${chrome.identity.opens ?? "Open authentication settings"}`}
+          aria-label={`Service sign-in: ${chrome.identity.label}. ${chrome.identity.opens ?? "Open authentication settings"}`}
           className={DETAIL_HEADER_CONTROL_BUTTON}
         >
           {chrome.identity.tone ? (

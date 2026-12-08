@@ -1,9 +1,9 @@
 // The organization gateway MCP surface: one URL per organization, signed in
-// to through the organization's own user session issuer, whose members are
+// to through the organization's own inbound session issuer, whose members are
 // every server in the organization the signed-in user can reach. It has no
 // stored row and reuses the meta-server runtime wholesale; what is particular
 // to it is how the organization and its issuer
-// are found and that upstream credentials resolve per member project.
+// are found and that outbound credentials resolve per member project.
 
 package mcp
 
@@ -397,7 +397,7 @@ func (s *Service) organizationGatewayRows(ctx context.Context, organization orgs
 // gatewayAvailability is orggateway.Availability or one of its variants.
 type gatewayAvailability func(context.Context, usersessionsrepo.DBTX, orgsrepo.OrganizationMetadatum) (uuid.UUID, orggateway.Unavailability, error)
 
-// projectTokenCache resolves a derived gateway's upstream credentials on
+// projectTokenCache resolves a derived gateway's outbound credentials on
 // first use and keeps them for the rest of the request, whose organization,
 // sign-in and subject are fixed. Hosted members and proxied members with
 // associations resolve by exact member; the remaining members use their project.
@@ -407,7 +407,7 @@ type gatewayAvailability func(context.Context, usersessionsrepo.DBTX, orgsrepo.O
 // for one authorization server, and a member's credential is decided by its
 // associations, not by which clients happen to share its issuer.
 //
-// Remote session clients are bound per project: two projects may each bind
+// Outbound session clients are bound per project: two projects may each bind
 // their own client for one authorization server to the same organization
 // issuer, so one organization-wide token map could not say which client's
 // token belongs to which member. Resolving per project gives a member with no
@@ -472,7 +472,7 @@ func resolvesByAssociation(member metaMember) bool {
 	return member.backend == metaMemberBackendProxied && len(member.associatedClients) > 0
 }
 
-// newOrganizationGatewayTokens resolves upstream credentials for the
+// newOrganizationGatewayTokens resolves outbound credentials for the
 // authenticated subject the way a member's own endpoint would: partially,
 // so a member whose provider is not connected degrades on its own. Stored
 // gateways also use this cache for exact hosted placements.
@@ -483,7 +483,7 @@ func (s *Service) newOrganizationGatewayTokens(ctx context.Context, r *http.Requ
 		resolve: func(ctx context.Context, projectID uuid.UUID) (map[uuid.UUID]remotesessions.UpstreamToken, error) {
 			tokens, err := s.remoteChallengeMgr.ResolveAvailableAccessTokens(ctx, remotesessions.RefreshIn(connectionScope(endpoint, requestApp(ctx, catalog))).NotingSkips(skipped).FromRequest(r), projectID, endpoint.OrganizationID, endpoint.UserSessionIssuerID, subject)
 			if err != nil {
-				return nil, oops.E(oops.CodeUnexpected, err, "resolve remote session").LogError(ctx, s.logger)
+				return nil, oops.E(oops.CodeUnexpected, err, "resolve Authorization Server session").LogError(ctx, s.logger)
 			}
 			return tokens, nil
 		},
@@ -497,7 +497,7 @@ func (s *Service) newOrganizationGatewayTokens(ctx context.Context, r *http.Requ
 			}
 			tokens, err := s.remoteChallengeMgr.ResolveAssociatedAccessTokens(ctx, remotesessions.RefreshIn(connectionScope(endpoint, requestApp(ctx, catalog))).NotingSkips(skipped).FromRequest(r), member.projectID, endpoint.OrganizationID, endpoint.UserSessionIssuerID, subject, member.associatedClients, true)
 			if err != nil {
-				return nil, oops.E(oops.CodeUnexpected, err, "resolve member remote session").LogError(ctx, s.logger)
+				return nil, oops.E(oops.CodeUnexpected, err, "resolve member Authorization Server session").LogError(ctx, s.logger)
 			}
 			return tokens, nil
 		},
@@ -507,7 +507,7 @@ func (s *Service) newOrganizationGatewayTokens(ctx context.Context, r *http.Requ
 	}
 }
 
-// memberTokens is the upstream token map a member's dispatch routes from. A
+// memberTokens is the outbound token map a member's dispatch routes from. A
 // failure to resolve one project's credentials degrades that project's
 // members alone, as any other member failure does; the cache has already
 // logged the cause.
@@ -539,7 +539,7 @@ func (g *metaGateContext) memberTokens(ctx context.Context, member metaMember) (
 	return tokens, nil
 }
 
-// listEndpointClients lists the remote session clients an endpoint's consent
+// listEndpointClients lists the outbound session clients an endpoint's consent
 // covers: its project's own, or, for an organization gateway, the clients
 // behind the servers the challenge's subject can reach through it.
 //
@@ -670,7 +670,7 @@ func (s *Service) listSignInClients(ctx context.Context, endpoint *ResolvedMcpEn
 	}
 	clients, err := s.remoteChallengeMgr.ListClients(ctx, endpoint.ProjectID, endpoint.OrganizationID, endpoint.UserSessionIssuerID)
 	if err != nil {
-		return nil, fmt.Errorf("list remote session clients: %w", err)
+		return nil, fmt.Errorf("list outbound session clients: %w", err)
 	}
 	if len(clients) == 0 {
 		return clients, nil
@@ -730,19 +730,19 @@ func clientServesSignInMember(ctx context.Context, client remotesessions.Client,
 	})
 }
 
-// endpointRemoteSessionStatuses is the subject's remote session state on
+// endpointRemoteSessionStatuses is the subject's outbound session state on
 // every client listEndpointClients returns.
 func (s *Service) endpointRemoteSessionStatuses(ctx context.Context, subject urn.SessionSubject, endpoint *ResolvedMcpEndpoint) (map[uuid.UUID]remotesessions.RemoteSessionState, error) {
 	if endpoint.IsOrganizationGateway() {
 		statuses, err := s.remoteChallengeMgr.OrganizationRemoteSessionStatuses(ctx, subject, endpoint.OrganizationID, endpoint.UserSessionIssuerID)
 		if err != nil {
-			return nil, fmt.Errorf("list organization remote session statuses: %w", err)
+			return nil, fmt.Errorf("list organization outbound session statuses: %w", err)
 		}
 		return statuses, nil
 	}
 	statuses, err := s.remoteChallengeMgr.RemoteSessionStatuses(ctx, subject, endpoint.ProjectID, endpoint.OrganizationID, endpoint.UserSessionIssuerID)
 	if err != nil {
-		return nil, fmt.Errorf("list remote session statuses: %w", err)
+		return nil, fmt.Errorf("list outbound session statuses: %w", err)
 	}
 	return statuses, nil
 }
@@ -758,7 +758,7 @@ func (e *ResolvedMcpEndpoint) clientProjectID(client remotesessions.Client) uuid
 	return e.ProjectID
 }
 
-// clientTokenProjectIDs are the projects a client's upstream tokens may
+// clientTokenProjectIDs are the projects a client's outbound tokens may
 // resolve under, in the order to try them. Tokens resolve within one
 // project's bindings; on an organization gateway that is the client's own
 // project, or, for an organization-level client that belongs to none, each
@@ -784,7 +784,7 @@ func (s *Service) clientTokenProjectIDs(ctx context.Context, endpoint *ResolvedM
 		RemoteSessionClientID: client.ID,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list organization MCP servers for remote session client: %w", err)
+		return nil, fmt.Errorf("list organization MCP servers for outbound session client: %w", err)
 	}
 	surface := requestNetworkSurface(ctx)
 	projectIDs := make([]uuid.UUID, 0, len(rows))

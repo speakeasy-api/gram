@@ -59,7 +59,7 @@ export type OrganizationRemoteSessionClientDelegationStatusQueryError =
  * getClientDelegationStatus organizationRemoteSessionClients
  *
  * @remarks
- * Read sanitized delegation observations for the current upstream configuration in the last 30 days. Requires org:admin. Never exercises credentials; presence is not proof of future refresh success.
+ * Read sanitized delegation observations for the current authentication configuration in the last 30 days. Requires org:admin. Never exercises credentials; presence is not proof of future refresh success.
  */
 export function useOrganizationRemoteSessionClientDelegationStatus(
   request: GetOrganizationRemoteSessionClientDelegationStatusRequest,
@@ -90,7 +90,7 @@ export function useOrganizationRemoteSessionClientDelegationStatus(
  * getClientDelegationStatus organizationRemoteSessionClients
  *
  * @remarks
- * Read sanitized delegation observations for the current upstream configuration in the last 30 days. Requires org:admin. Never exercises credentials; presence is not proof of future refresh success.
+ * Read sanitized delegation observations for the current authentication configuration in the last 30 days. Requires org:admin. Never exercises credentials; presence is not proof of future refresh success.
  */
 export function useOrganizationRemoteSessionClientDelegationStatusSuspense(
   request: GetOrganizationRemoteSessionClientDelegationStatusRequest,

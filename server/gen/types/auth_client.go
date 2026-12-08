@@ -15,7 +15,7 @@ type AuthClient struct {
 	// The project the client belongs to. Omitted for a client shared across the
 	// organization's projects.
 	ProjectID *string
-	// How the client authenticates upstream.
+	// How the client authenticates to the resource behind the MCP server.
 	ClientType string
 	// backfill when the client was created from existing configuration, admin when
 	// an administrator created it.
@@ -24,8 +24,8 @@ type AuthClient struct {
 	Name string
 	// Whether the client is enabled. Where typed auth client resolution is
 	// enforced, a disabled client is never selected or resolved. Disabling revokes
-	// no upstream credentials, and elsewhere, including in shadow mode, an MCP
-	// server's existing upstream configuration keeps serving.
+	// no credentials, and elsewhere, including in shadow mode, an MCP server's
+	// existing authentication configuration keeps serving.
 	Enabled bool
 	// The OAuth registration behind remote_session, service_account and ema
 	// clients.
@@ -33,11 +33,11 @@ type AuthClient struct {
 	// Whether each caller uses their own connection through the client. A grant on
 	// a personal client never lets one user use another user's connection.
 	Personal bool
-	// The headers the client sends upstream.
+	// The headers the client sends to the resource behind the MCP server.
 	Headers []*AuthClientHeader
 	// The MCP servers that offer the client. Where typed auth client resolution is
-	// enforced, changing or disabling the client changes upstream behavior on
-	// every one of them.
+	// enforced, changing or disabling the client changes behavior toward the
+	// resource behind the MCP server on every one of them.
 	Servers []*AuthClientServer
 	// When the client was created.
 	CreatedAt string

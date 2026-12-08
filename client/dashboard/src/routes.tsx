@@ -511,13 +511,13 @@ const ROUTE_STRUCTURE = {
         },
       },
       clientDetail: {
-        title: "Remote Session Client",
+        title: "Client",
         url: ":issuerId/clients/:clientId",
         subPages: {
           overview: { title: "Overview", url: "overview" },
           mcpServers: { title: "MCP Servers", url: "mcp-servers" },
           sessions: { title: "Sessions", url: "sessions" },
-          // Merged into Overview; RemoteSessionClientDetail redirects it there.
+          // Merged into Overview; ClientDetail redirects it there.
           settings: {
             title: "Settings",
             url: "settings",

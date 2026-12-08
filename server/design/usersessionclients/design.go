@@ -8,7 +8,7 @@ import (
 )
 
 var _ = Service("userSessionClients", func() {
-	Description("Operator management of MCP clients registered against a user-session issuer (user_session_clients). Registrations are written by /mcp/{slug}/register (RFC 7591 DCR), resolved from a Client ID Metadata Document on /mcp/{slug}/authorize (CIMD), or created by an operator through createUserSessionClient; client_id_metadata_uri distinguishes CIMD clients from the rest.")
+	Description("Operator management of MCP clients registered against an MCP sign-in (user_session_clients). Registrations are written by /mcp/{slug}/register (RFC 7591 DCR), resolved from a Client ID Metadata Document on /mcp/{slug}/authorize (CIMD), or created by an operator through createUserSessionClient; client_id_metadata_uri distinguishes CIMD clients from the rest.")
 	Security(security.Session, security.ProjectSlug)
 	Security(security.ByKey, security.ProjectSlug, func() {
 		Scope("producer")
@@ -16,7 +16,7 @@ var _ = Service("userSessionClients", func() {
 	shared.DeclareErrorResponses()
 
 	Method("createUserSessionClient", func() {
-		Description("Register a confidential client against a user-session issuer on an operator's behalf, for a client that cannot register itself. Speakeasy mints the client_id and client_secret; the secret is returned once and only its hash is stored. Requires project:write on the issuer's project, or org:admin for an organization-owned issuer.")
+		Description("Register a confidential client against an MCP sign-in on an operator's behalf, for a client that cannot register itself. Speakeasy mints the client_id and client_secret; the secret is returned once and only its hash is stored. Requires project:write on the issuer's project, or org:admin for an organization-owned issuer.")
 
 		Payload(func() {
 			Attribute("user_session_issuer_id", String, "The issuer the client signs in through.", func() {
@@ -211,7 +211,7 @@ var _ = Service("userSessionClients", func() {
 var UserSessionClient = Type("UserSessionClient", func() {
 	Meta("struct:pkg:path", "types")
 
-	Description("An MCP client registered against a user-session issuer. client_secret_hash is never returned.")
+	Description("An MCP client registered against an MCP sign-in. client_secret_hash is never returned.")
 
 	Attribute("id", String, "The user_session_client id.", func() {
 		Format(FormatUUID)

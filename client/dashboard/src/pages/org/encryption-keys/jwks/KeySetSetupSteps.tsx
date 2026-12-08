@@ -13,7 +13,7 @@ import {
   AvailabilityBadge,
   RadioRows,
   StepMarker,
-} from "@/lib/remote-identity";
+} from "@/lib/authorization-servers";
 import { cn } from "@/lib/utils";
 import type { JSONWebKeySet } from "@gram/client/models/components/jsonwebkeyset.js";
 import type { VerifyKmsKeyResult } from "@gram/client/models/components/verifykmskeyresult.js";

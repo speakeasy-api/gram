@@ -466,8 +466,8 @@ type UserSessionResponseBody struct {
 	// that. Null means the session has not been used since the column was
 	// introduced — unknown, not never.
 	LastUsedAt *string `form:"last_used_at,omitempty" json:"last_used_at,omitempty" xml:"last_used_at,omitempty"`
-	// The upstream providers Speakeasy holds tokens for on this session's subject,
-	// through the same issuer. Empty when the session reaches only
+	// The Authorization Servers Speakeasy holds tokens for on this session's
+	// subject, through the same issuer. Empty when the session reaches only
 	// Speakeasy-native tools. A session can have several: an issuer may have more
 	// than one remote_session_client attached.
 	Upstreams []*UserSessionUpstreamResponseBody `form:"upstreams,omitempty" json:"upstreams,omitempty" xml:"upstreams,omitempty"`
@@ -486,27 +486,29 @@ type UserSessionUpstreamResponseBody struct {
 	RemoteSessionClientID *string `form:"remote_session_client_id,omitempty" json:"remote_session_client_id,omitempty" xml:"remote_session_client_id,omitempty"`
 	// The remote_session_issuer the client belongs to.
 	RemoteSessionIssuerID *string `form:"remote_session_issuer_id,omitempty" json:"remote_session_issuer_id,omitempty" xml:"remote_session_issuer_id,omitempty"`
-	// Display slug of the upstream provider, e.g. 'mcp.linear.app'.
+	// Display slug of the Authorization Server, e.g. 'mcp.linear.app'.
 	IssuerSlug *string `form:"issuer_slug,omitempty" json:"issuer_slug,omitempty" xml:"issuer_slug,omitempty"`
-	// Upstream access-token expiry. Null when the upstream issued a non-expiring
-	// token.
+	// Access-token expiry. Null when the Authorization Server issued a
+	// non-expiring token.
 	AccessExpiresAt *string `form:"access_expires_at,omitempty" json:"access_expires_at,omitempty" xml:"access_expires_at,omitempty"`
-	// Upstream refresh-token expiry. Null when the session holds no refresh token
-	// or the upstream issued a non-expiring one.
+	// Refresh-token expiry. Null when the session holds no refresh token or the
+	// Authorization Server issued a non-expiring one.
 	RefreshExpiresAt *string `form:"refresh_expires_at,omitempty" json:"refresh_expires_at,omitempty" xml:"refresh_expires_at,omitempty"`
-	// Absolute upstream authorization deadline. Unlike refresh_expires_at,
-	// exchanging a token does not extend this.
+	// Absolute authorization deadline at the Authorization Server. Unlike
+	// refresh_expires_at, exchanging a token does not extend this.
 	AuthorizationExpiresAt *string `form:"authorization_expires_at,omitempty" json:"authorization_expires_at,omitempty" xml:"authorization_expires_at,omitempty"`
 	// Whether a refresh grant is held. Gates 'refresh now'; refresh_expires_at is
-	// insufficient because an upstream may issue a non-expiring refresh token.
+	// insufficient because an Authorization Server may issue a non-expiring
+	// refresh token.
 	HasRefreshToken *bool `form:"has_refresh_token,omitempty" json:"has_refresh_token,omitempty" xml:"has_refresh_token,omitempty"`
 	// Deprecated compatibility field for already-open clients; always true.
 	// Automatic connection refresh is always on and has no setting.
 	AutoRefresh *bool `form:"auto_refresh,omitempty" json:"auto_refresh,omitempty" xml:"auto_refresh,omitempty"`
-	// When this upstream token was last spent on a proxied call. Same five-minute
-	// resolution as the inbound leg, so the two are directly comparable.
+	// When this connection's token was last spent on a proxied call. Same
+	// five-minute resolution as the inbound leg, so the two are directly
+	// comparable.
 	LastUsedAt *string `form:"last_used_at,omitempty" json:"last_used_at,omitempty" xml:"last_used_at,omitempty"`
-	// Scopes held by this upstream session.
+	// Scopes held by this connection.
 	Scopes []string `form:"scopes,omitempty" json:"scopes,omitempty" xml:"scopes,omitempty"`
 }
 

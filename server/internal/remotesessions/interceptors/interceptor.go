@@ -1,4 +1,4 @@
-// Package interceptors adapts the outgoing upstream authorize request to a
+// Package interceptors adapts the outgoing outbound authorize request to a
 // provider's non-standard requirements before the user is redirected to it.
 //
 // Each interceptor is a per-provider rule: it Matches an issuer and, on match,
@@ -15,7 +15,7 @@ import (
 	"net/url"
 )
 
-// AuthorizeInterceptor adapts an upstream authorize request to a provider's
+// AuthorizeInterceptor adapts an outbound authorize request to a provider's
 // non-standard requirements. Selected per-issuer via Match (mirrors the
 // backend-selection Match in externalmcp); on match, ModifyAuthorize mutates the
 // authorize query params in place. Holds its own logger, like the

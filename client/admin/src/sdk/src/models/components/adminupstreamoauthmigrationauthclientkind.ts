@@ -9,7 +9,7 @@ import { Result as SafeParseResult } from "../../types/fp.js";
 import { SDKValidationError } from "../errors/sdkvalidationerror.js";
 
 /**
- * Where one kind of configured upstream identity stands.
+ * Where one kind of configured identity stands.
  */
 export type AdminUpstreamOAuthMigrationAuthClientKind = {
   /**

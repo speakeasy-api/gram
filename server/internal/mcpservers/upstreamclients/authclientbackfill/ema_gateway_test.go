@@ -10,14 +10,14 @@ import (
 )
 
 // The organization and project gateways sign users in through the
-// organization's sole organization-level user session issuer and chain each
+// organization's sole organization-level inbound session issuer and chain each
 // member in its own project, so a binding for that issuer reaches the
 // project's servers through the gateways whatever issuer they gate direct
 // requests with.
 
 const gatewayResource = "https://mcp.vendor.example.com/mcp"
 
-// organizationIssuer seeds an organization-level user session issuer.
+// organizationIssuer seeds an organization-level inbound session issuer.
 func (f *fixture) organizationIssuer() uuid.UUID {
 	f.t.Helper()
 	id := uuid.New()

@@ -120,7 +120,7 @@ func (s *Service) claimingMetaMembersForValidation(ctx context.Context, endpoint
 			RemoteSessionClientID: client.ID,
 		})
 		if err != nil {
-			return nil, false, fmt.Errorf("list organization MCP servers for remote session client: %w", err)
+			return nil, false, fmt.Errorf("list organization MCP servers for outbound session client: %w", err)
 		}
 		// Only servers the gateway serves on this surface claim, as only they
 		// are members of it here.
@@ -141,7 +141,7 @@ func (s *Service) claimingMetaMembersForValidation(ctx context.Context, endpoint
 			RemoteSessionClientID: client.ID,
 		})
 		if err != nil {
-			return nil, false, fmt.Errorf("list meta MCP members for remote session client: %w", err)
+			return nil, false, fmt.Errorf("list meta MCP members for outbound session client: %w", err)
 		}
 		rows = storedRows
 	}

@@ -785,7 +785,7 @@ func (m *ChallengeManager) EnrichRemoteSession(ctx context.Context, ref RemoteSe
 		return none, nil
 	}
 	if err != nil {
-		return none, fmt.Errorf("load remote session for enrichment: %w", err)
+		return none, fmt.Errorf("load outbound session for enrichment: %w", err)
 	}
 	client, err := q.GetRemoteSessionClientWithIssuerByID(ctx, sess.RemoteSessionClientID)
 	if err != nil {
@@ -924,7 +924,7 @@ func (m *ChallengeManager) EnrichRemoteSession(ctx context.Context, ref RemoteSe
 		ExpectedUpdatedAt:     sess.UpdatedAt,
 	})
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return none, fmt.Errorf("persist remote session enrichment: %w", err)
+		return none, fmt.Errorf("persist outbound session enrichment: %w", err)
 	}
 	return UpstreamVerification{Inactive: introspection.ok() && !introspection.active}, nil
 }

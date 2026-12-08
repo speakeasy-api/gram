@@ -148,7 +148,7 @@ type mintSessionParams struct {
 	CredentialID  uuid.NullUUID
 	Subject       urn.SessionSubject
 	ToolSelection []byte
-	// UpstreamClientPicks is the consent page's upstream client pick per MCP
+	// UpstreamClientPicks is the consent page's outbound client pick per MCP
 	// server, recorded as a new credential's choices.
 	UpstreamClientPicks map[uuid.UUID]uuid.UUID
 	// AuthClientPicks is the typed auth client picked per MCP server, recorded
@@ -498,7 +498,7 @@ func (s *Service) authenticateTokenClient(
 			s.rejectTokenClient(ctx, logger, r, endpoint, grantType, clientID, presentedAuthMethod, "unknown_client_id", mcpmetrics.IDJAGRejectionClientInvalid)
 			return nil, writeInvalidClientError(ctx, w, r, logger, clientAuthFailureDescription)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "lookup user session client").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "lookup MCP sign-in client").LogError(ctx, logger)
 	}
 	// The `disabled` admission mode is an off switch, so it applies to the
 	// token leg too: an operator who turns CIMD off for an issuer expects
@@ -725,7 +725,7 @@ func (s *Service) handleTokenJWTBearerGrant(
 		return oops.E(oops.CodeUnexpected, err, "authorize ID-JAG subject").LogError(ctx, logger)
 	}
 
-	// Inbound EMA establishes who the session is for, never which upstream
+	// Inbound EMA establishes who the session is for, never which outbound
 	// credential it uses: that is decided like any headless caller's.
 	requested, err := parseRequestedAuthClients(r.PostForm[tokenParamUpstreamAuthClient])
 	if err != nil {
@@ -742,7 +742,7 @@ func (s *Service) handleTokenJWTBearerGrant(
 			return err
 		}
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
-		return oops.E(oops.CodeUnexpected, err, "decide upstream credentials").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "decide credentials").LogError(ctx, logger)
 	}
 
 	dbtx, err := s.db.Begin(ctx)
@@ -1047,7 +1047,7 @@ func (s *Service) handleTokenAuthorizationCodeGrant(
 				return oops.NewOAuthError(http.StatusBadRequest, oautherr.CodeInvalidGrant, "authorization issuer is no longer available", err)
 			}
 			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
-			return oops.E(oops.CodeUnavailable, err, "lock user session issuer for session admission")
+			return oops.E(oops.CodeUnavailable, err, "lock MCP sign-in for session admission")
 		}
 		if _, err := remotesessions_repo.New(admissionTx).LockPrincipalRemoteSessionBindings(ctx, remotesessions_repo.LockPrincipalRemoteSessionBindingsParams{
 			ProjectID: endpoint.ProjectID, OrganizationID: endpoint.OrganizationID,
@@ -1137,7 +1137,7 @@ func (s *Service) handleTokenAuthorizationCodeGrant(
 		return oops.E(oops.CodeUnexpected, err, "select session issuance policy").LogError(ctx, logger)
 	}
 
-	// The session row and its upstream client choices commit together, so a
+	// The session row and its outbound client choices commit together, so a
 	// failed choice write never leaves a live credential without them.
 	if admissionTx == nil {
 		admissionTx, err = s.db.Begin(ctx)
@@ -1507,7 +1507,7 @@ func (s *Service) rotateRefreshToken(
 			tracker.Continue()
 			return true, writeTokenError(ctx, w, logger, http.StatusServiceUnavailable, "temporarily_unavailable", "the identity provider changed during rotation; retry")
 		}
-		return true, oops.E(oops.CodeUnexpected, err, "lock user session issuer for refresh token rotation").LogError(ctx, logger)
+		return true, oops.E(oops.CodeUnexpected, err, "lock MCP sign-in for refresh token rotation").LogError(ctx, logger)
 	}
 	// Client revocation locks the registration before sweeping its sessions.
 	// Take the same lock order before claiming the old refresh token.
@@ -1798,7 +1798,7 @@ func (s *Service) rotateRefreshToken(
 }
 
 // refreshNeedsUpstreamReconnect reports whether a session's refresh should be
-// refused because a required upstream remote session needs reconnecting. A new
+// refused because a required upstream outbound session needs reconnecting. A new
 // access token would only hit the same invalid_token from the MCP runtime,
 // while invalid_grant sends the client through the consent page that
 // reconnects the upstream. It fails open (meta MCP endpoints, check errors)
@@ -1809,7 +1809,7 @@ func (s *Service) rotateRefreshToken(
 // choices: a missing or unusable one is refused, as the runtime would refuse
 // it, and a no-auth one needs no upstream. For a person, a chosen client needs
 // reconnecting only when its own stored grant does; sibling clients on the
-// user session issuer never decide. Other endpoints keep the person's
+// inbound session issuer never decide. Other endpoints keep the person's
 // issuer-wide check.
 //
 // When identity chaining owns the upstream, refresh follows the runtime, which
@@ -1848,7 +1848,7 @@ func (s *Service) refreshNeedsUpstreamReconnect(ctx context.Context, logger *slo
 			Subject: subject, RegistrationID: registrationID, SkipUnusable: false, Attribution: remotesessions.RefreshAttribution{},
 		})
 		if err != nil {
-			logger.WarnContext(ctx, "check hosted upstream grant before refresh", attr.SlogError(err))
+			logger.WarnContext(ctx, "check hosted outbound grant before refresh", attr.SlogError(err))
 			return upstreamRefreshCheckFailed
 		}
 		return upstreamRefreshOf(reconnect)
@@ -1881,7 +1881,7 @@ func (s *Service) refreshNeedsUpstreamReconnect(ctx context.Context, logger *slo
 		}
 		reconnect, err := s.remoteChallengeMgr.RemoteSessionsNeedReconnect(ctx, endpoint.ProjectID, endpoint.OrganizationID, endpoint.UserSessionIssuerID, subject)
 		if err != nil {
-			logger.WarnContext(ctx, "check upstream remote sessions before refresh", attr.SlogError(err))
+			logger.WarnContext(ctx, "check upstream outbound sessions before refresh", attr.SlogError(err))
 			return upstreamRefreshCheckFailed
 		}
 		return upstreamRefreshOf(reconnect)
@@ -1895,14 +1895,14 @@ func (s *Service) refreshNeedsUpstreamReconnect(ctx context.Context, logger *slo
 		case errors.Is(err, errUpstreamSelectionMissing), errors.Is(err, errUpstreamSelectionUnusable):
 			return upstreamRefreshReconnect
 		case err != nil:
-			logger.WarnContext(ctx, "load upstream client choice before refresh", attr.SlogError(err))
+			logger.WarnContext(ctx, "load outbound client choice before refresh", attr.SlogError(err))
 			return upstreamRefreshCheckFailed
 		case choice.noAuth(), !reauthorizes:
 			return upstreamRefreshServed
 		}
 		reconnect, err = s.remoteChallengeMgr.ClientNeedsReconnect(ctx, endpoint.ProjectID, endpoint.OrganizationID, endpoint.UserSessionIssuerID, subject, choice.clientID.UUID)
 		if err != nil {
-			logger.WarnContext(ctx, "check chosen upstream remote session before refresh", attr.SlogError(err))
+			logger.WarnContext(ctx, "check chosen upstream outbound session before refresh", attr.SlogError(err))
 			return upstreamRefreshCheckFailed
 		}
 	}
@@ -2433,7 +2433,7 @@ type sessionIssuance struct {
 
 	// CredentialID is the credential a rotated session continues. Unset
 	// starts a new credential, identified by the new row's own id, whose
-	// upstream client choices are recorded at issuance.
+	// outbound client choices are recorded at issuance.
 	CredentialID uuid.NullUUID
 
 	// AuthorizationExpiresAt carries a rotated authorization's deadline
@@ -2448,7 +2448,7 @@ type sessionIssuance struct {
 	// re-signing for another origin.
 	Replayable bool
 
-	// UpstreamClientPicks is the consent page's upstream client pick per MCP
+	// UpstreamClientPicks is the consent page's outbound client pick per MCP
 	// server, recorded with a new credential's choices.
 	UpstreamClientPicks map[uuid.UUID]uuid.UUID
 	// AuthClientPicks is the typed auth client picked per MCP server, recorded
@@ -2482,7 +2482,7 @@ func (s *Service) issueSession(
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil, oops.NewOAuthError(http.StatusBadRequest, oautherr.CodeInvalidGrant, "authorization issuer is no longer available", err)
 			}
-			return nil, oops.E(oops.CodeUnexpected, err, "lookup user session issuer").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeUnexpected, err, "lookup MCP sign-in").LogError(ctx, logger)
 		}
 		maxLifetime, ok := conv.PGIntervalToDuration(issuer.SessionDuration)
 		if !ok {
@@ -2573,7 +2573,7 @@ func (s *Service) issueSession(
 			// does not identify which authorization condition was lost.
 			return nil, oops.NewOAuthError(http.StatusBadRequest, oautherr.CodeInvalidGrant, "authorization is no longer available; start authorization again", err)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "persist user session").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "persist MCP session").LogError(ctx, logger)
 	}
 	// A rotated session keeps the choices its credential already has.
 	if !issuance.CredentialID.Valid {
@@ -2610,7 +2610,7 @@ func (s *Service) issueSession(
 			}
 		}
 		if _, err := queries.RecordIssuedAuthClientChoices(ctx, picks); err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "record upstream client selections").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeUnexpected, err, "record Client selections").LogError(ctx, logger)
 		}
 	}
 

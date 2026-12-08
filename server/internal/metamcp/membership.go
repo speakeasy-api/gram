@@ -90,7 +90,7 @@ func (w GatewayWriter) CreateGateway(ctx context.Context, tx pgx.Tx, actor Actor
 			if errors.Is(err, pgx.ErrNoRows) {
 				return repo.MetaMcpServer{}, ErrIssuerNotInProject
 			}
-			return repo.MetaMcpServer{}, fmt.Errorf("lock user session issuer: %w", err)
+			return repo.MetaMcpServer{}, fmt.Errorf("lock inbound session issuer: %w", err)
 		}
 	} else {
 		// A gateway without sign-in serves everyone anonymously, which hides
@@ -150,11 +150,11 @@ func (w GatewayWriter) LockGateway(ctx context.Context, tx pgx.Tx, actor Actor, 
 	return meta, nil
 }
 
-// LockMemberRemovalScope takes the project's upstream client writer scope a
+// LockMemberRemovalScope takes the project's outbound client writer scope a
 // transaction that removes members needs, ahead of every row lock it takes.
 func LockMemberRemovalScope(ctx context.Context, tx pgx.Tx, actor Actor) error {
 	if err := authclientbackfill.LockEMAWriterScope(ctx, tx, actor.OrganizationID, []uuid.UUID{actor.ProjectID}); err != nil {
-		return fmt.Errorf("lock upstream client writer scope: %w", err)
+		return fmt.Errorf("lock outbound client writer scope: %w", err)
 	}
 	return nil
 }
@@ -251,7 +251,7 @@ func (w GatewayWriter) AddMember(ctx context.Context, tx pgx.Tx, actor Actor, me
 }
 
 // RemoveMember removes one membership of a gateway. The member's own offers
-// remain in place. The caller holds the project's upstream client
+// remain in place. The caller holds the project's outbound client
 // writer scope, LockMemberRemovalScope, from before its first row lock.
 func (w GatewayWriter) RemoveMember(ctx context.Context, tx pgx.Tx, actor Actor, meta repo.MetaMcpServer, memberID uuid.UUID) (repo.MetaMcpServerMember, error) {
 	txRepo := repo.New(tx)

@@ -35,7 +35,7 @@ const (
 type consentRouting struct {
 	backend  consentBackend
 	upstream string // the single proxied server's upstream
-	// members claiming each client's grant, keyed by remote session client,
+	// members claiming each client's grant, keyed by outbound session client,
 	// meta only.
 	members       map[uuid.UUID][]metamcprepo.ListMetaMCPMembersForRemoteSessionClientRow
 	hostedClients map[uuid.UUID]bool

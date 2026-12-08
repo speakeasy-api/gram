@@ -304,7 +304,7 @@ open their effective assignments; the dropdown always offers compact member sear
       exchange, such as Example OAuth's hosted MCP fixture.
     - Seed rationale: four identities cover active, suspended and revoked
       states; the two active release agents have exact project/server-scoped
-      Example OAuth grants and share one human-owned upstream session (a
+      Example OAuth grants and share one human-owned outbound session (a
       live MCP fixture token in every org). API keys
       remain empty and the agent credential session is expired. Confirm the
       release agents' policy views show their scoped grant; the other two
@@ -393,7 +393,7 @@ open their effective assignments; the dropdown always offers compact member sear
     Custom Headers directly after the Identity controls. In Postgres, of the two
     only the Example OAuth row in `mcp_servers` has `remote_session_issuer_id` set, to the
     MCP Fixture OAuth provider, and the one client bound to Example OAuth's
-    user session issuer (`remote-identity-client-linear`, the main CIMD
+    inbound session issuer (`remote-identity-client-linear`, the main CIMD
     client) sits under that same provider, so the stamp matches what
     `ResyncMCPServerRemoteSessionIssuers` would derive. Example OAuth offers one
     OAuth client, "Fixture OAuth sign-in", plus the "Shared service token"
@@ -518,7 +518,7 @@ open their effective assignments; the dropdown always offers compact member sear
 
 24. **Identity-chaining registration evidence**
     - Run `mise run seed` twice in an isolated local stack. In its `default`
-      project, open **Remote Identity Providers → Identity chaining example**.
+      project, open **Authorization Servers → Identity chaining example**.
       The Overview must render `https://authorization.example.com` and
       JWT-bearer under **Identity Provider Details → Grant Types**, without an
       error boundary. This is issuer capability, not a client's grant evidence.
@@ -596,7 +596,7 @@ open their effective assignments; the dropdown always offers compact member sear
     `mcp:read` and `mcp:write` carry the note that they also connect. Edit
     **Read-only Tools**: All servers is chosen with a Read-Only Tools badge.
     Save stays disabled on each until something is edited.
-29. **Self remote session client**
+29. **Self outbound session client**
     - Run `mise run seed` twice. In the `default` project, open **Remote
       Identity Providers → Jamf Pro**. The Overview must render the issuer
       `https://<org-slug>.jamfcloud.example` and its `/api/oauth/token` token
@@ -612,7 +612,7 @@ open their effective assignments; the dropdown always offers compact member sear
       management API response instead: the client's `credential_owner` is
       `self` and `grant_types` is `client_credentials`. Do not describe these
       fields as rendered UI.
-    - The client must have no user session issuer binding and no MCP server
+    - The client must have no inbound session issuer binding and no MCP server
       that uses it. Do not bind it to a server to populate a page: its secret
       is an invalid ciphertext, so any request would fail with the
       administrator misconfiguration error.
@@ -680,7 +680,7 @@ open their effective assignments; the dropdown always offers compact member sear
         dev-idp (the company identity provider); the consent page shows the
         service as handled by enterprise sign-in, with nothing to connect.
         After **Give access**, `whoami` returns the developer's email with
-        `auth: ema`: Speakeasy got the upstream token through the ID-JAG
+        `auth: ema`: Speakeasy got the outbound token through the ID-JAG
         exchange. The fixture serves `/rpc/demoseed/mcp/ema` only when
         `GRAM_DEVIDP_EXTERNAL_URL` is set.
       - `linear` and `notion` (each needs your own vendor account and internet

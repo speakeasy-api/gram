@@ -79,7 +79,7 @@ func (m *ChallengeManager) resolveCallerUpstreamToken(ctx context.Context, attri
 	}
 	// The auth client check already decided the agent's own mcp:auth against
 	// the authorizer as the connection's owner, for a typed client or a
-	// handback to the upstream client choice; the key then reads exactly that
+	// handback to the outbound client choice; the key then reads exactly that
 	// user's connection, never an attachment or the agent's own.
 	if authorizer, ok := principalAPIKeyAuthorizer(ctx, caller); ok {
 		return m.resolveAuthorizerUpstreamToken(ctx, attribution, lookup, projectID, organizationID, userSessionIssuerID, clientID, resource, authorizer)
@@ -110,7 +110,7 @@ func (m *ChallengeManager) resolveCallerUpstreamToken(ctx context.Context, attri
 		return zero, nil
 	}
 	if err != nil {
-		return zero, fmt.Errorf("get principal remote session binding: %w", err)
+		return zero, fmt.Errorf("get principal outbound session binding: %w", err)
 	}
 	if source.SubjectUrn.Kind != urn.SessionSubjectKindUser {
 		return zero, nil
@@ -126,7 +126,7 @@ func (m *ChallengeManager) resolveCallerUpstreamToken(ctx context.Context, attri
 		return zero, nil
 	}
 	if err != nil {
-		return zero, fmt.Errorf("recheck principal remote session binding: %w", err)
+		return zero, fmt.Errorf("recheck principal outbound session binding: %w", err)
 	}
 	if current.ID != source.ID || current.GrantGeneration != source.GrantGeneration {
 		return zero, nil
@@ -207,7 +207,7 @@ func (m *ChallengeManager) resolveAuthorizerUpstreamToken(ctx context.Context, a
 
 // workloadCredentialOwner resolves live assignment and owner eligibility using
 // the same admission snapshot as workload authorization. Provenance cached on
-// the context is not sufficient after a blocking upstream refresh.
+// the context is not sufficient after a blocking outbound refresh.
 func (m *ChallengeManager) workloadCredentialOwner(ctx context.Context, projectID uuid.UUID, organizationID string, caller urn.SessionSubject) (authz.WorkloadSessionAdmission, error) {
 	var zero authz.WorkloadSessionAdmission
 	auth, ok := contextvalues.GetAuthContext(ctx)

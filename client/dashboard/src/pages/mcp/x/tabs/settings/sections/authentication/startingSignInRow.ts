@@ -1,6 +1,6 @@
 import { serverLabel } from "@/lib/auth-clients";
-import { scopeLabels } from "@/lib/remote-identity/model/scopePrefix";
-import { remoteSessionClientShortId } from "@/pages/remote-identity-providers/clientDisplay";
+import { scopeLabels } from "@/lib/authorization-servers/model/scopePrefix";
+import { remoteSessionClientShortId } from "@/pages/authorization-servers/clientDisplay";
 import type { AuthClient } from "@gram/client/models/components/authclient.js";
 import type { RemoteSessionClient } from "@gram/client/models/components/remotesessionclient.js";
 

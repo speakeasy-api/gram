@@ -29,7 +29,7 @@ import (
 	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
 
-// InboundEMAUserIssuerManagement is the organization user session issuer
+// InboundEMAUserIssuerManagement is the organization inbound session issuer
 // management API. Calling it keeps its authorization, validation, locking and
 // audit for every trust change.
 type InboundEMAUserIssuerManagement interface {
@@ -38,8 +38,9 @@ type InboundEMAUserIssuerManagement interface {
 	UpdateIssuerIfTrusting(ctx context.Context, payload *orgusergen.UpdateIssuerPayload, expectedTrustedRemoteSessionIssuerID string) (*types.UserSessionIssuer, error)
 }
 
-// InboundEMARemoteIssuerManagement is the organization remote session issuer
-// management API: metadata discovery, duplicate lookup, reads and creation.
+// InboundEMARemoteIssuerManagement is the management API for the organization
+// issuer records inbound EMA trusts as identity providers: metadata discovery,
+// duplicate lookup, reads and creation.
 type InboundEMARemoteIssuerManagement interface {
 	FetchIssuerMetadata(context.Context, *orgremotegen.FetchIssuerMetadataPayload) (*types.RemoteSessionIssuerDraft, error)
 	GetIssuerDuplicatePreflight(context.Context, *orgremotegen.GetIssuerDuplicatePreflightPayload) (*types.RemoteSessionIssuerDuplicatePreflight, error)
@@ -112,10 +113,10 @@ type InboundEMAIdentityProvider struct {
 	Tier string `json:"tier,omitempty" jsonschema:"organization for a record this organization owns; platform for a Speakeasy catalog record"`
 }
 
-// InboundEMAIssuer is one organization-level user session issuer's inbound
+// InboundEMAIssuer is one organization-level inbound session issuer's inbound
 // enterprise-managed authorization state.
 type InboundEMAIssuer struct {
-	// UserSessionIssuerID is the organization-level user session issuer.
+	// UserSessionIssuerID is the organization-level inbound session issuer.
 	UserSessionIssuerID string `json:"user_session_issuer_id"`
 
 	// Slug is the issuer's slug.
@@ -182,7 +183,7 @@ type GetInboundEMATrustOutput struct {
 	// OrganizationID is the caller's organization.
 	OrganizationID string `json:"organization_id"`
 
-	// Issuers are the organization-level user session issuers.
+	// Issuers are the organization-level inbound session issuers.
 	Issuers []InboundEMAIssuer `json:"issuers"`
 
 	// Truncated reports more issuers than were listed.
@@ -210,7 +211,7 @@ type InboundEMAClient struct {
 // TrustInboundEMAIdentityProviderInput names the issuer and identity provider.
 type TrustInboundEMAIdentityProviderInput struct {
 	// UserSessionIssuerID is the exact organization-level issuer to change.
-	UserSessionIssuerID string `json:"user_session_issuer_id" jsonschema:"exact organization-level user session issuer UUID from get_inbound_ema_trust"`
+	UserSessionIssuerID string `json:"user_session_issuer_id" jsonschema:"exact organization-level MCP sign-in UUID from get_inbound_ema_trust"`
 
 	// IssuerURL is the identity provider's issuer URL.
 	IssuerURL string `json:"issuer_url" jsonschema:"the identity provider's issuer URL, for example the Okta org or authorization server URL; its metadata must publish jwks_uri"`
@@ -268,7 +269,7 @@ type TrustInboundEMAIdentityProviderOutput struct {
 // UntrustInboundEMAIdentityProviderInput names the issuer.
 type UntrustInboundEMAIdentityProviderInput struct {
 	// UserSessionIssuerID is the exact organization-level issuer to change.
-	UserSessionIssuerID string `json:"user_session_issuer_id" jsonschema:"exact organization-level user session issuer UUID from get_inbound_ema_trust"`
+	UserSessionIssuerID string `json:"user_session_issuer_id" jsonschema:"exact organization-level MCP sign-in UUID from get_inbound_ema_trust"`
 
 	// ExpectedTrustedRemoteSessionIssuerID is the trust the preview read.
 	ExpectedTrustedRemoteSessionIssuerID string `json:"expected_trusted_remote_session_issuer_id,omitempty" jsonschema:"on confirmed=true, the expected_trusted_remote_session_issuer_id the preview returned. A different current value is refused as a conflict"`
@@ -341,7 +342,7 @@ func (s *InboundEMATrustService) Get(ctx context.Context, catalog *aivendors.Sna
 	}
 	listed, err := s.users.ListIssuers(ctx, &orgusergen.ListIssuersPayload{Tier: new("organization"), Limit: new(inboundEMAIssuerListLimit)})
 	if err != nil {
-		return GetInboundEMATrustOutput{}, fmt.Errorf("list organization user session issuers: %w", err)
+		return GetInboundEMATrustOutput{}, fmt.Errorf("list organization inbound session issuers: %w", err)
 	}
 	gateway, err := s.organizationGateway(ctx, principal)
 	if err != nil {
@@ -565,11 +566,11 @@ func (s *InboundEMATrustService) Untrust(ctx context.Context, principal Principa
 func (s *InboundEMATrustService) organizationIssuer(ctx context.Context, rawID string) (*types.UserSessionIssuer, error) {
 	id, err := uuid.Parse(strings.TrimSpace(rawID))
 	if err != nil || id == uuid.Nil {
-		return nil, inboundEMARefuse(inboundEMARefusalInvalidRequest, "Provide an exact user session issuer UUID from get_inbound_ema_trust.")
+		return nil, inboundEMARefuse(inboundEMARefusalInvalidRequest, "Provide an exact MCP sign-in UUID from get_inbound_ema_trust.")
 	}
 	issuer, err := s.users.GetIssuer(ctx, &orgusergen.GetIssuerPayload{ID: id.String()})
 	if err != nil {
-		return nil, inboundEMAManagementError("read user session issuer", err)
+		return nil, inboundEMAManagementError("read inbound session issuer", err)
 	}
 	if issuer.ProjectID != "" {
 		return nil, inboundEMARefuse(inboundEMARefusalNotOrganizationLevel, "Only organization-level issuers accept ID-JAGs. Choose an issuer listed by get_inbound_ema_trust.")
@@ -671,7 +672,7 @@ func (s *InboundEMATrustService) committedIssuerState(ctx context.Context, princ
 	committed, err := s.organizationIssuer(ctx, written.ID)
 	issuerUnavailable := err != nil
 	if err != nil {
-		s.logUnreadable(ctx, principal.OrganizationID, "read user session issuer", err)
+		s.logUnreadable(ctx, principal.OrganizationID, "read inbound session issuer", err)
 		committed = written
 	}
 	return s.issuerState(ctx, principal.OrganizationID, committed, gateway), committed, issuerUnavailable
@@ -778,7 +779,7 @@ func inboundEMAManagementError(what string, err error) error {
 
 func inboundEMAReadNextStep(output GetInboundEMATrustOutput) string {
 	if len(output.Issuers) == 0 {
-		return "This organization has no organization-level user session issuer. Create one with a shared authorization server in the dashboard first."
+		return "This organization has no organization-level MCP sign-in. Create one with a shared authorization server in the dashboard first."
 	}
 	var unread strings.Builder
 	for _, issuer := range output.Issuers {
@@ -886,7 +887,7 @@ func inboundEMAPresetClients(catalog *aivendors.Snapshot) []InboundEMAClient {
 func (s *InboundEMATrustService) customClientURLs(ctx context.Context, organizationID, rawIssuerID string) ([]string, bool, error) {
 	issuerID, err := uuid.Parse(rawIssuerID)
 	if err != nil {
-		return nil, false, fmt.Errorf("parse user session issuer id: %w", err)
+		return nil, false, fmt.Errorf("parse inbound session issuer id: %w", err)
 	}
 	rows, err := usersessionsrepo.New(s.db).ListOrganizationUserSessionIssuerCimdClientsByIssuerID(ctx, usersessionsrepo.ListOrganizationUserSessionIssuerCimdClientsByIssuerIDParams{
 		OrganizationID:      organizationID,

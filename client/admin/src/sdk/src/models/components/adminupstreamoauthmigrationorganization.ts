@@ -8,7 +8,7 @@ import { Result as SafeParseResult } from "../../types/fp.js";
 import { SDKValidationError } from "../errors/sdkvalidationerror.js";
 
 /**
- * An organization the upstream OAuth migration applies to: it has a live MCP server signed in through a user session issuer.
+ * An organization the Client migration applies to: it has a live MCP server signed in through an MCP sign-in.
  */
 export type AdminUpstreamOAuthMigrationOrganization = {
   /**
@@ -20,7 +20,7 @@ export type AdminUpstreamOAuthMigrationOrganization = {
    */
   name: string;
   /**
-   * Live MCP servers in the organization signed in through a user session issuer.
+   * Live MCP servers in the organization signed in through an MCP sign-in.
    */
   servers: number;
   /**

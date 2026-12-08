@@ -102,7 +102,7 @@ export class AdminRemoteSessions extends ClientSDK {
    * createGlobalClient adminRemoteSessions
    *
    * @remarks
-   * Register a global remote_session_client under an existing global remote_session_issuer. Caller supplies client_id and optional client_secret obtained out-of-band from the upstream issuer. Requires platform admin.
+   * Register a global remote_session_client under an existing global remote_session_issuer. Caller supplies client_id and optional client_secret obtained out-of-band from the Authorization Server. Requires platform admin.
    */
   async createGlobalClient(
     request: CreateGlobalRemoteSessionClientRequest,
@@ -178,7 +178,7 @@ export class AdminRemoteSessions extends ClientSDK {
    * fetchGlobalIssuerMetadata adminRemoteSessions
    *
    * @remarks
-   * Hit an upstream issuer's RFC 8414 .well-known/oauth-authorization-server document and return a draft suitable for createGlobalIssuer. Keyed by issuer URL; no record need exist and nothing is persisted. Requires platform admin.
+   * Hit an Authorization Server's RFC 8414 .well-known/oauth-authorization-server document and return a draft suitable for createGlobalIssuer. Keyed by issuer URL; no record need exist and nothing is persisted. Requires platform admin.
    */
   async fetchGlobalIssuerMetadata(
     request: FetchGlobalRemoteSessionIssuerMetadataRequest,
@@ -235,7 +235,7 @@ export class AdminRemoteSessions extends ClientSDK {
    * getGlobalIssuerDuplicatePreflight adminRemoteSessions
    *
    * @remarks
-   * Report the global remote_session_issuers that already describe an upstream issuer URL, so the catalog create and edit forms can warn before curating a second entry for the same authorization server. Requires platform admin.
+   * Report the global remote_session_issuers that already describe an Authorization Server's issuer URL, so the catalog create and edit forms can warn before curating a second entry for the same authorization server. Requires platform admin.
    *
    * Scoped to the global partition only. Tenant issuers naming the same URL are deliberately not reported here — listGlobalIssuerConvergenceCandidates is the surface for those, and it is keyed on a global issuer that already exists.
    *
@@ -300,7 +300,7 @@ export class AdminRemoteSessions extends ClientSDK {
    * listGlobalIssuerConvergenceCandidates adminRemoteSessions
    *
    * @remarks
-   * List the organization- and project-level remote_session_issuers that describe the same upstream authorization server as a given global issuer, and so could be consolidated onto it. Matching is by canonical issuer URL, collapsing trailing-slash and default-port spellings. Each candidate carries its owning organization, the number of clients that would move, and the metadata differences that would block or accompany the migration. Requires platform admin.
+   * List the organization- and project-level remote_session_issuers that describe the same Authorization Server as a given global issuer, and so could be consolidated onto it. Matching is by canonical issuer URL, collapsing trailing-slash and default-port spellings. Each candidate carries its owning organization, the number of clients that would move, and the metadata differences that would block or accompany the migration. Requires platform admin.
    */
   async listGlobalIssuerConvergenceCandidates(
     request: ListGlobalRemoteSessionIssuerConvergenceCandidatesRequest,

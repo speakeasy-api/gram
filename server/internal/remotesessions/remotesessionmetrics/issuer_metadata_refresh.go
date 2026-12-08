@@ -79,7 +79,7 @@ func NewIssuerMetadataRefresh(logger *slog.Logger, meterProvider metric.MeterPro
 
 	attempts, err := meter.Int64Counter(
 		meterIssuerMetadataRefresh,
-		metric.WithDescription("RFC 8414 metadata refreshes triggered by Remote Session issuer use or upstream drift, by outcome, reason, and issuer."),
+		metric.WithDescription("RFC 8414 metadata refreshes triggered by outbound session issuer use or upstream drift, by outcome, reason, and issuer."),
 		metric.WithUnit("{attempt}"),
 	)
 	if err != nil {

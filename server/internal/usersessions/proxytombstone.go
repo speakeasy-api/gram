@@ -14,7 +14,7 @@ import (
 )
 
 // attachRetiredProxy mounts the tombstone for the retired OAuth proxy token
-// endpoint. It lives here, alongside the user-session issuer endpoints, because
+// endpoint. It lives here, alongside the inbound session issuer endpoints, because
 // that is where the clients it turns away go next: the tombstone exists to move
 // them onto the user_session_issuer their MCP server migrated to.
 //

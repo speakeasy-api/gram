@@ -147,11 +147,11 @@ export function DeleteSetDialog({
       impact={{
         summary: blocked
           ? blockingCount === 1
-            ? "1 remote session client still signs with this set. Detach it there before deleting."
-            : `${blockingCount} remote session clients still sign with this set. Detach it from each before deleting.`
+            ? "1 Client still signs with this set. Detach it there before deleting."
+            : `${blockingCount} Clients still sign with this set. Detach it from each before deleting.`
           : preflightFailed
-            ? "Could not check which remote session clients reference this set. Deleting is still refused by the server if any do."
-            : "No remote session clients reference this set.",
+            ? "Could not check which Clients reference this set. Deleting is still refused by the server if any do."
+            : "No Clients reference this set.",
         mcpServerNames: preflight?.clientIds,
         namesLabel: "Clients signing with this set:",
         isLoading: preflightPending,

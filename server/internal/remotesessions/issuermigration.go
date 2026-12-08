@@ -21,7 +21,7 @@ import (
 )
 
 // Issuer migration (AIS-290) consolidates two remote_session_issuers that
-// describe the same upstream authorization server. It re-points every active
+// describe the same outbound authorization server. It re-points every active
 // remote_session_client off the source issuer and onto the target, then
 // soft-deletes the source.
 //
@@ -313,7 +313,7 @@ func pgTextEqual(a, b pgtype.Text) bool {
 }
 
 // issuerURLsCanonicallyEqual reports whether two issuer identifiers name the
-// same upstream authorization server, collapsing the trailing-slash and
+// same outbound authorization server, collapsing the trailing-slash and
 // default-port spellings that issuerurl.Parse treats as equivalent.
 //
 // A value that does not parse as an issuer identifier is only ever equal to an
@@ -454,7 +454,7 @@ func buildMigratePreflight(ctx context.Context, r *repo.Queries, source, target 
 	for _, row := range conflictRows {
 		label := orgDisplayName(conv.FromPGText[string](row.McpServerName), row.McpServerUrl)
 		if strings.TrimSpace(label) == "" {
-			label = fmt.Sprintf("user session issuer %s", row.UserSessionIssuerID)
+			label = fmt.Sprintf("MCP sign-in %s", row.UserSessionIssuerID)
 		}
 		conflicts = append(conflicts, label)
 	}
@@ -463,7 +463,7 @@ func buildMigratePreflight(ctx context.Context, r *repo.Queries, source, target 
 
 	trustedCount, err := r.CountTrustedUserSessionIssuersByRemoteSessionIssuerID(ctx, source.ID)
 	if err != nil {
-		return migratePreflight{}, fmt.Errorf("count user session issuers that trust source issuer: %w", err)
+		return migratePreflight{}, fmt.Errorf("count inbound session issuers that trust source issuer: %w", err)
 	}
 
 	trustedRows, err := r.ListOrganizationTrustedUserSessionIssuersByRemoteSessionIssuerID(ctx, repo.ListOrganizationTrustedUserSessionIssuersByRemoteSessionIssuerIDParams{
@@ -471,7 +471,7 @@ func buildMigratePreflight(ctx context.Context, r *repo.Queries, source, target 
 		OrganizationID:        conv.FromPGTextOrEmpty[string](source.OrganizationID),
 	})
 	if err != nil {
-		return migratePreflight{}, fmt.Errorf("list user session issuers that trust source issuer: %w", err)
+		return migratePreflight{}, fmt.Errorf("list inbound session issuers that trust source issuer: %w", err)
 	}
 	trusted := make([]trustedUserSessionIssuerReference, 0, len(trustedRows))
 	for _, row := range trustedRows {
@@ -480,7 +480,7 @@ func buildMigratePreflight(ctx context.Context, r *repo.Queries, source, target 
 
 	trustedClientCount, err := r.CountTrustedUserSessionIssuersForRemoteSessionIssuerClients(ctx, source.ID)
 	if err != nil {
-		return migratePreflight{}, fmt.Errorf("count user session issuers that trust source issuer clients: %w", err)
+		return migratePreflight{}, fmt.Errorf("count inbound session issuers that trust source issuer clients: %w", err)
 	}
 
 	return migratePreflight{
@@ -506,7 +506,7 @@ func lockIssuersForMigration(ctx context.Context, r *repo.Queries, issuerIDs ...
 
 	for _, id := range ordered {
 		if err := r.LockRemoteSessionIssuerForClientBinding(ctx, id); err != nil {
-			return fmt.Errorf("lock remote session issuer %s for client binding: %w", id, err)
+			return fmt.Errorf("lock outbound session issuer %s for client binding: %w", id, err)
 		}
 	}
 
@@ -524,7 +524,7 @@ func lockIssuersForMigration(ctx context.Context, r *repo.Queries, issuerIDs ...
 // endpoint in place, and the binding-conflict check
 // is the only thing enforcing the at-most-one-client-per-(user_session_issuer,
 // remote_session_issuer) invariant, which no database constraint expresses.
-// Trusted user-session-issuer references must be explicitly unlinked or
+// Trusted inbound session-issuer references must be explicitly unlinked or
 // re-linked rather than silently following a migration. EMA bindings likewise
 // require explicit unlinking before migration. A surface that drifted
 // on any guard would not merely behave differently, it would be less safe.
@@ -539,7 +539,7 @@ func runIssuerMigration(ctx context.Context, r *repo.Queries, logger *slog.Logge
 
 	preflight, err := buildMigratePreflight(ctx, r, source, target)
 	if err != nil {
-		return 0, oops.E(oops.CodeUnexpected, err, "build remote session issuer migrate preflight").LogError(ctx, logger)
+		return 0, oops.E(oops.CodeUnexpected, err, "build Authorization Server migrate preflight").LogError(ctx, logger)
 	}
 
 	// Names the fields without their values, unlike the preflight the admin
@@ -555,12 +555,12 @@ func runIssuerMigration(ctx context.Context, r *repo.Queries, logger *slog.Logge
 	}
 
 	if preflight.trustedUserSessionIssuerCount > 0 {
-		return 0, oops.E(oops.CodeConflict, nil, "source remote session issuer is trusted by active user session issuers; unlink or re-link them before migrating").LogError(ctx, logger)
+		return 0, oops.E(oops.CodeConflict, nil, "source Authorization Server is trusted by active MCP sign-ins; unlink or re-link them before migrating").LogError(ctx, logger)
 	}
 
 	// The per-client federated redirect URI is what binds a login response to one issuer (RFC 9700 4.4.2); moving a trusted client would re-point it.
 	if preflight.trustedClientCount > 0 {
-		return 0, oops.E(oops.CodeConflict, nil, "a client of the source remote session issuer is a user session issuer's trusted sign-in client; its sign-in callback identifies this issuer, so unlink it before migrating").LogError(ctx, logger)
+		return 0, oops.E(oops.CodeConflict, nil, "a client of the source Authorization Server is an MCP sign-in's trusted sign-in client; its sign-in callback identifies this issuer, so unlink it before migrating").LogError(ctx, logger)
 	}
 
 	clientsMigrated, err := r.UpdateRemoteSessionClientsToRemoteSessionIssuer(ctx, repo.UpdateRemoteSessionClientsToRemoteSessionIssuerParams{
@@ -568,7 +568,7 @@ func runIssuerMigration(ctx context.Context, r *repo.Queries, logger *slog.Logge
 		SourceIssuerID: source.ID,
 	})
 	if err != nil {
-		return 0, oops.E(oops.CodeUnexpected, err, "repoint remote session clients to target issuer").LogError(ctx, logger)
+		return 0, oops.E(oops.CodeUnexpected, err, "repoint Clients to target issuer").LogError(ctx, logger)
 	}
 
 	return clientsMigrated, nil

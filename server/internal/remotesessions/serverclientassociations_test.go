@@ -74,7 +74,7 @@ func recordTypedClients(t *testing.T, ctx context.Context, conn *pgxpool.Pool, o
 	require.NoError(t, tx.Commit(ctx))
 }
 
-// enforceUpstreamAuth turns on the organization's upstream auth enforcement,
+// enforceUpstreamAuth turns on the organization's outbound auth enforcement,
 // the state in which its servers are served from typed auth clients.
 func enforceUpstreamAuth(t *testing.T, ctx context.Context, conn *pgxpool.Pool, organizationID string) {
 	t.Helper()

@@ -34,7 +34,7 @@ export type ScopeSource = OpenEnum<typeof ScopeSource>;
  */
 export type RemoteMcpServerClientScopes = {
   /**
-   * The remote session client's ID.
+   * The Client's ID.
    */
   clientId: string;
   /**

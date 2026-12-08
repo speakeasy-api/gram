@@ -220,17 +220,17 @@ func (s *seeder) orgPurge(ctx context.Context) error {
 		// EMA provider orders reference issuers without cascading, retired rows
 		// too.
 		{"delete remote session ema providers", func() error { return s.q.OrgDeleteRemoteSessionEMAProviders(ctx, org) }},
-		{"delete remote session clients", func() error {
+		{"delete outbound session clients", func() error {
 			return s.q.OrgDeleteRemoteSessionClients(ctx, repo.OrgDeleteRemoteSessionClientsParams{ProjectID: proj, OrgID: org})
 		}},
-		{"delete remote session issuers", func() error {
+		{"delete outbound session issuers", func() error {
 			return s.q.OrgDeleteRemoteSessionIssuers(ctx, repo.OrgDeleteRemoteSessionIssuersParams{ProjectID: proj, OrgID: org})
 		}},
 		{"delete mcp servers", func() error { return s.q.OrgDeleteMCPServers(ctx, org) }},
 		{"delete remote protected resources", func() error { return s.q.OrgDeleteRemoteProtectedResources(ctx, proj) }},
 		{"delete meta mcp servers", func() error { return s.q.OrgDeleteMetaMCPServers(ctx, org) }},
 		// meta_mcp_servers RESTRICTs its issuer, so issuers clear after it.
-		{"delete user session issuers", func() error {
+		{"delete inbound session issuers", func() error {
 			return s.q.OrgDeleteUserSessionIssuers(ctx, repo.OrgDeleteUserSessionIssuersParams{ProjectID: proj, OrgID: org})
 		}},
 		{"delete external oauth server metadata", func() error {

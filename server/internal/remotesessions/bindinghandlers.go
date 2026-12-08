@@ -88,7 +88,7 @@ func (s *Service) beginBindingOperation(ctx context.Context, principal, issuer s
 	}
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "begin remote session attachment operation")
+		return nil, oops.E(oops.CodeUnexpected, err, "begin Authorization Server session attachment operation")
 	}
 	if err := s.bindingAuthorizer(ctx, tx, principalID, write); err != nil {
 		_ = tx.Rollback(ctx)
@@ -118,7 +118,7 @@ func (s *Service) ListBindings(ctx context.Context, payload *gen.ListBindingsPay
 		ProjectID: op.projectID, OrganizationID: op.organizationID, PrincipalID: op.principalID, UserSessionIssuerID: op.issuerID,
 	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "list remote session attachments")
+		return nil, oops.E(oops.CodeUnexpected, err, "list Authorization Server session attachments")
 	}
 	sources, err := op.queries.ListEligiblePrincipalRemoteSessionBindings(ctx, repo.ListEligiblePrincipalRemoteSessionBindingsParams{
 		ProjectID: op.projectID, OrganizationID: op.organizationID, PrincipalID: op.principalID, UserSessionIssuerID: op.issuerID,
@@ -217,7 +217,7 @@ func (s *Service) AttachBinding(ctx context.Context, payload *gen.AttachBindingP
 		return nil, oops.E(oops.CodeConflict, err, "attachment unavailable or client already attached; detach before replacing")
 	}
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "attach remote session")
+		return nil, oops.E(oops.CodeUnexpected, err, "attach Authorization Server session")
 	}
 	if row.GrantGeneration != generation || row.RemoteSessionClientID != clientID {
 		return nil, oops.E(oops.CodeConflict, nil, "session changed while attaching; retry")
@@ -226,7 +226,7 @@ func (s *Service) AttachBinding(ctx context.Context, payload *gen.AttachBindingP
 		return nil, err
 	}
 	if err := op.tx.Commit(ctx); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "commit remote session attachment")
+		return nil, oops.E(oops.CodeUnexpected, err, "commit Authorization Server session attachment")
 	}
 	view := bindingView(row.ID, row.PrincipalID, row.UserSessionIssuerID, row.RemoteSessionClientID, row.RemoteSessionID)
 	view.RemoteSession = sessionView
@@ -250,13 +250,13 @@ func (s *Service) DetachBinding(ctx context.Context, payload *gen.DetachBindingP
 		return nil
 	}
 	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "detach remote session")
+		return oops.E(oops.CodeUnexpected, err, "detach Authorization Server session")
 	}
 	if err := s.logBinding(ctx, op, audit.ActionRemoteSessionDetach, audit.ActionAgentConnectionDetach, id, row.RemoteSessionID, row.RemoteSessionClientID, row.GrantGeneration, row.UpstreamAccount); err != nil {
 		return err
 	}
 	if err := op.tx.Commit(ctx); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "commit remote session detachment")
+		return oops.E(oops.CodeUnexpected, err, "commit Authorization Server session detachment")
 	}
 	return nil
 }
@@ -287,7 +287,7 @@ func (s *Service) logBinding(ctx context.Context, op *bindingOperation, action, 
 		RemoteSessionURN: urn.NewRemoteSession(sessionID),
 		Metadata:         audit.RemoteSessionBindingMetadata{BindingID: bindingID, PrincipalID: op.principalID, UserSessionIssuerID: op.issuerID, RemoteSessionClientID: clientID, GrantGeneration: generation},
 	}); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "log remote session binding")
+		return oops.E(oops.CodeUnexpected, err, "log Authorization Server session binding")
 	}
 	agentName, err := op.queries.GetBindingAgentName(ctx, repo.GetBindingAgentNameParams{ID: op.principalID, OrganizationID: op.organizationID})
 	if err != nil {

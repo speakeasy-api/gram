@@ -21,7 +21,7 @@ import {
  */
 export type OrganizationIssuerMigratePreflight = {
   /**
-   * TRUE when the migration would succeed: no active identity-chaining bindings, endpoint mismatches, conflicting MCP-server bindings, or user-session issuers that trust the source.
+   * TRUE when the migration would succeed: no active identity-chaining bindings, endpoint mismatches, conflicting MCP-server bindings, or MCP sign-ins that trust the source.
    */
   canMigrate: boolean;
   /**
@@ -45,7 +45,7 @@ export type OrganizationIssuerMigratePreflight = {
    */
   mcpServerNames: Array<string>;
   /**
-   * User-session issuers that trust the source and block migration until explicitly unlinked or re-linked.
+   * MCP sign-ins that trust the source and block migration until explicitly unlinked or re-linked.
    */
   trustedUserSessionIssuers: Array<TrustedUserSessionIssuerReference>;
   /**

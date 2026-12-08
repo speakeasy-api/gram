@@ -454,7 +454,7 @@ func (s *RegistrationService) dashboardSettingsURL(ctx context.Context, principa
 }
 
 // DashboardAuthorization is where a user signs in to an MCP server's
-// upstream provider after it is attached.
+// outbound session issuer after it is attached.
 type DashboardAuthorization struct {
 	// URL is the MCP server's Inspect page, which owns the visible
 	// Connect/Authorize action.

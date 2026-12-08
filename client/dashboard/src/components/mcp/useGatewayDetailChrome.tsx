@@ -1,5 +1,5 @@
 import { useProject } from "@/contexts/Auth";
-import { AUTHORIZATION_SERVERS_FIELD_ID } from "@/pages/mcp/x/tabs/settings/sections/authentication/RemoteIdentityProvidersField";
+import { AUTHORIZATION_SERVERS_FIELD_ID } from "@/pages/mcp/x/tabs/settings/sections/authentication/AuthorizationServersField";
 import { useRBAC } from "@/hooks/useRBAC";
 import { useSkillsOverMcpEnabled } from "@/pages/skills/use-skills-over-mcp";
 import { useResolvedMcpServerUrl } from "@/hooks/useToolsetUrl";
@@ -187,7 +187,7 @@ export function useGatewayDetailChrome(): McpDetailChrome | null {
           key: "authentication",
           label: "Sign-in",
           description: metaMcpServer.userSessionIssuerId
-            ? "User sessions are configured for this gateway."
+            ? "MCP sessions are configured for this gateway."
             : "Anyone who knows the URL can connect. Add an issuer to require sign-in.",
           ready: !!metaMcpServer.userSessionIssuerId,
           // Anonymous gateways are supported, so sign-in is a choice, not a

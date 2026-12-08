@@ -2,7 +2,7 @@ import { SettingsSection } from "@/components/detail/settings-section";
 import { TechnicalDetails } from "@/components/technical-details";
 import { useTelemetry } from "@/contexts/Telemetry";
 import { useRBAC } from "@/hooks/useRBAC";
-import { RadioRows } from "@/lib/remote-identity/components/RadioRows";
+import { RadioRows } from "@/lib/authorization-servers/components/RadioRows";
 import type { Toolset } from "@/lib/toolTypes";
 import { invalidateAllToolset } from "@gram/client/react-query/toolset.js";
 import { useUpdateToolsetMutation } from "@gram/client/react-query/updateToolset.js";

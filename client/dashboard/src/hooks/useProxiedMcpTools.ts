@@ -98,9 +98,9 @@ export interface UseProxiedMcpToolsResult {
 
 export interface UseProxiedMcpToolsOptions {
   /**
-   * Extra request headers for the MCP connection — e.g. the user-session JWT
+   * Extra request headers for the MCP connection — e.g. the inbound session JWT
    * (`Authorization: Bearer …`) the runtime gateway uses to resolve the
-   * dashboard user's stored upstream credentials.
+   * dashboard user's stored outbound credentials.
    */
   headers?: Record<string, string>;
   /**
@@ -128,7 +128,7 @@ export interface UseProxiedMcpToolsOptions {
 /**
  * Connects to a Speakeasy-proxied MCP endpoint and lists its tools.
  *
- * Issuer-gated servers need a user-session JWT passed via `options.headers`
+ * Issuer-gated servers need an inbound session JWT passed via `options.headers`
  * (minted by useUserSessionToken); without it they surface as
  * `needsAuth`.
  */

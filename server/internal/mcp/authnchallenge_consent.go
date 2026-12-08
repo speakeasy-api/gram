@@ -287,7 +287,7 @@ type consentTemplateData struct {
 	// servers, or, on one server's connect page, narrows RemoteSessionCards
 	// to that server's services. Nil for every other endpoint.
 	Gateway *gatewayConsentView
-	// UpstreamAuth is the direct server's upstream credential choice, where
+	// UpstreamAuth is the direct server's outbound credential choice, where
 	// typed auth client resolution is enforced. Nil elsewhere, where the
 	// service cards decide.
 	UpstreamAuth *consentServerAuth
@@ -306,7 +306,7 @@ type sessionDurationOption struct {
 
 // remoteSessionCard is the per-remote view rendered by the {{range}} block
 // in the consent template. Connect/Disconnect are POST actions
-// against the non-consuming consent action endpoint, so no upstream
+// against the non-consuming consent action endpoint, so no outbound
 // authorize URL is prebuilt here.
 //
 // Connected, Expired and Unroutable are mutually exclusive and reflect the
@@ -597,10 +597,10 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				t.Refuse(ctx, mcpconnectionattempts.CodeUnknownClientID)
-				return oops.E(oops.CodeBadRequest, err, "user session client revoked").LogWarn(ctx, logger)
+				return oops.E(oops.CodeBadRequest, err, "MCP sign-in client revoked").LogWarn(ctx, logger)
 			}
 			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
-			return oops.E(oops.CodeUnexpected, err, "lookup user session client").LogError(ctx, logger)
+			return oops.E(oops.CodeUnexpected, err, "lookup MCP sign-in client").LogError(ctx, logger)
 		}
 		clientRowID = client.ID
 		clientName = client.ClientName
@@ -655,7 +655,7 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 	cards, err := s.buildRemoteSessionCards(ctx, endpoint, challengeState)
 	if err != nil {
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
-		return oops.E(oops.CodeUnexpected, err, "build remote session cards").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "build Authorization Server session cards").LogError(ctx, logger)
 	}
 	validationDeadlineMS := int64(0)
 	if deadlineMS, parseErr := strconv.ParseInt(r.URL.Query().Get("verifying_until"), 10, 64); parseErr == nil {
@@ -755,7 +755,7 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 	upstreamAuth, err := s.directConsentAuthChoice(ctx, endpoint, challengeState, cards, uuid.Nil)
 	if err != nil {
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
-		return oops.E(oops.CodeUnavailable, err, "read upstream credential choices").LogError(ctx, logger)
+		return oops.E(oops.CodeUnavailable, err, "read credential choices").LogError(ctx, logger)
 	}
 
 	connectedCardCount := 0
@@ -885,7 +885,7 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 	var approvalError *consentApprovalError
 	var consentProblem mcpconnectionattempts.Happened
 	if gateway != nil && gateway.Focus == nil && gateway.onlyIncompleteHostedMembers() {
-		approvalError = &consentApprovalError{Message: "An administrator must finish upstream authentication setup for the gateway's hosted servers.", ActionURL: "", ActionLabel: ""}
+		approvalError = &consentApprovalError{Message: "An administrator must finish Authorization Server setup for the gateway's hosted servers.", ActionURL: "", ActionLabel: ""}
 		consentProblem = mcpconnectionattempts.CodeUpstreamSignInNotSetUp
 		showToolsIsland = false
 	}
@@ -1280,7 +1280,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 
 	// The RFC 9207 `iss` both branches below emit, resolved once so the deny
 	// and success responses cannot disagree. It hangs off the origin the
-	// challenge was minted under, not this request's: the remote-session
+	// challenge was minted under, not this request's: the outbound session
 	// return leg re-enters consent on the platform origin, so a POST carrying
 	// a custom-domain context can still be completing a flow the client
 	// recorded under a different origin (or vice versa).
@@ -1395,7 +1395,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 		return oops.E(oops.CodeBadRequest, nil, "agent approval action and selection do not match").LogError(ctx, logger)
 	}
 	// The credential the grant mints is the selected agent's for an agent
-	// approval, so its upstream client picks are judged by the agent's own
+	// approval, so its outbound client picks are judged by the agent's own
 	// connections.
 	pickState := challengeState
 	if selectedAgentID != "" {
@@ -1525,10 +1525,10 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 		s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageConsent)
 		if errors.Is(err, pgx.ErrNoRows) {
 			t.Refuse(ctx, mcpconnectionattempts.CodeUnknownClientID)
-			return oops.E(oops.CodeBadRequest, err, "user session client revoked").LogWarn(ctx, logger)
+			return oops.E(oops.CodeBadRequest, err, "MCP sign-in client revoked").LogWarn(ctx, logger)
 		}
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
-		return oops.E(oops.CodeUnexpected, err, "lookup user session client").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "lookup MCP sign-in client").LogError(ctx, logger)
 	}
 
 	// Capture private live authority while the challenge remains retryable. A
@@ -1576,7 +1576,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 	cards, err := s.buildRemoteSessionCards(ctx, endpoint, pickState)
 	if err != nil {
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
-		return oops.E(oops.CodeUnavailable, err, "build remote session cards").LogError(ctx, logger)
+		return oops.E(oops.CodeUnavailable, err, "build Authorization Server session cards").LogError(ctx, logger)
 	}
 	upstreamPicks := inventoryUpstreamPicks(boundInventory)
 	if upstreamPicks == nil {
@@ -1600,7 +1600,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 			return oops.E(oops.CodeFailedPrecondition, err, "The credential you chose can no longer be used. Reload this page to choose again.").LogWarn(ctx, logger)
 		}
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
-		return oops.E(oops.CodeUnavailable, err, "read upstream credential choice").LogError(ctx, logger)
+		return oops.E(oops.CodeUnavailable, err, "read credential choice").LogError(ctx, logger)
 	}
 
 	if err := s.validateDirectConsentInventory(ctx, endpoint, boundInventory, authClientPicks); err != nil {
@@ -1774,7 +1774,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 	if err := s.userSessionGrantCache.Store(ctx, grant); err != nil {
 		s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageConsent)
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
-		return oops.E(oops.CodeUnexpected, err, "store user session grant").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "store MCP session grant").LogError(ctx, logger)
 	}
 
 	// Best-effort cleanup runs before the final policy read so it adds no
@@ -2328,7 +2328,7 @@ func (o *resourceDisplayOwner) ownsOrFallsBack(ctx context.Context, logger *slog
 // buildRemoteSessionCards loads every remote_session_client linked to the
 // endpoint's user_session_issuer and materialises a card per client. Each
 // card carries a connected/disconnected state (read from remote_sessions
-// for the stamped subject) plus the upstream authorize URL minted by the
+// for the stamped subject) plus the outbound authorize URL minted by the
 // ChallengeManager. Mints fresh per-card Redis state on every render —
 // the 10-min TTL keeps abandoned states from piling up.
 func (s *Service) buildRemoteSessionCards(
@@ -2338,7 +2338,7 @@ func (s *Service) buildRemoteSessionCards(
 ) ([]remoteSessionCard, error) {
 	clients, typed, err := s.listEndpointClientsAndRegistrations(ctx, endpoint, challengeState)
 	if err != nil {
-		return nil, fmt.Errorf("list remote session clients: %w", err)
+		return nil, fmt.Errorf("list outbound session clients: %w", err)
 	}
 	clients = subjectConnectedClients(clients)
 	if len(clients) == 0 {
@@ -2554,9 +2554,9 @@ func pluralize(value int, singular string) string {
 	return singular + "s"
 }
 
-// maybeAutoConnect sends the subject straight to the sole unlinked upstream
+// maybeAutoConnect sends the subject straight to the sole unlinked outbound
 // provider, reporting whether it wrote a redirect. It is a no-op unless there
-// is exactly one remote-session card, that card is unlinked, and this
+// is exactly one outbound session card, that card is unlinked, and this
 // challenge has not auto-connected before.
 //
 // The latch is persisted BEFORE redirecting and is never cleared, so every
@@ -2579,7 +2579,7 @@ func (s *Service) maybeAutoConnect(
 
 	bound, err := s.listEndpointClients(ctx, endpoint, challengeState)
 	if err != nil {
-		return false, oops.E(oops.CodeUnexpected, err, "list remote session clients").LogError(ctx, logger)
+		return false, oops.E(oops.CodeUnexpected, err, "list Clients").LogError(ctx, logger)
 	}
 	clients := subjectConnectedClients(bound)
 	var client *remotesessions.Client
@@ -2597,7 +2597,7 @@ func (s *Service) maybeAutoConnect(
 	// is an infinite bounce between this page and the provider.
 	//
 	// CompareAndSwap rather than Store, for two reasons. Concurrent GETs would
-	// both read AutoConnectDone=false and both start an upstream login; only
+	// both read AutoConnectDone=false and both start an outbound login; only
 	// the swap winner may redirect. And a plain Store would recreate a
 	// challenge that the approve POST's GetAndDelete had already consumed,
 	// handing a replayed approval a live state to mint a second grant against.

@@ -50,7 +50,7 @@ type AuthClientTokenRequest struct {
 // ResolveAuthClientAccessTokens resolves the caller's credential for the
 // registration an auth client resolved to, with the per-client behavior of
 // ResolveClientAccessTokens but without requiring the registration to be
-// linked to the endpoint's user session issuer. The registration and its
+// linked to the endpoint's inbound session issuer. The registration and its
 // issuer must be live and within the project's or organization's reach;
 // otherwise it returns ErrChosenClientUnbound. A consent serves only when it
 // came through a sign-in of the server's organization: a project registration
@@ -120,7 +120,7 @@ func (m *ChallengeManager) HostedRegistrationNeedsReconnect(ctx context.Context,
 
 // AuthClientNeedsReconnect is RemoteSessionsNeedReconnect for the one
 // registration an auth client resolved to, judged from stored state alone and
-// without the user session issuer link. A registration that is gone or out of
+// without the inbound session issuer link. A registration that is gone or out of
 // reach needs reconnecting.
 func (m *ChallengeManager) AuthClientNeedsReconnect(ctx context.Context, req AuthClientTokenRequest) (bool, error) {
 	if req.ProjectID == uuid.Nil || req.OrganizationID == "" || req.RegistrationID == uuid.Nil || req.Subject.IsZero() {
@@ -157,7 +157,7 @@ func (m *ChallengeManager) AuthClientNeedsReconnect(ctx context.Context, req Aut
 
 // ListAuthClientRegistrations returns the registrations among ids that the
 // auth client resolver can serve in the project: live, with a live issuer, and
-// within the project's or organization's reach, whether or not a user session
+// within the project's or organization's reach, whether or not an inbound session
 // issuer links them. Registrations out of reach are left out.
 func (m *ChallengeManager) ListAuthClientRegistrations(ctx context.Context, projectID uuid.UUID, organizationID string, ids []uuid.UUID) ([]Client, error) {
 	if len(ids) == 0 {
@@ -193,7 +193,7 @@ func (m *ChallengeManager) AuthClientRemoteSessionStatuses(ctx context.Context, 
 		RemoteSessionClientIds: clientIDs,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list remote session statuses in tenant: %w", err)
+		return nil, fmt.Errorf("list outbound session statuses in tenant: %w", err)
 	}
 	states := make([]remotesessions_repo.ListRemoteSessionStatusesForSubjectRow, 0, len(rows))
 	for _, row := range rows {
@@ -203,7 +203,7 @@ func (m *ChallengeManager) AuthClientRemoteSessionStatuses(ctx context.Context, 
 }
 
 // DisconnectAuthClientRemoteSession is DisconnectRemoteSession for a
-// registration a server offers through an auth client, which no user session
+// registration a server offers through an auth client, which no inbound session
 // issuer need link. The caller has checked that offer, which authorizes the
 // registration in place of the link; the subject's own grant is then reached
 // only within the project's or organization's reach, and only when its consent
@@ -222,7 +222,7 @@ func (m *ChallengeManager) DisconnectAuthClientRemoteSession(ctx context.Context
 		OrganizationID:        organizationID,
 	})
 	if err != nil {
-		return 0, fmt.Errorf("disconnect remote session in tenant: %w", err)
+		return 0, fmt.Errorf("disconnect outbound session in tenant: %w", err)
 	}
 
 	for _, row := range disconnected {
@@ -239,7 +239,7 @@ func (m *ChallengeManager) DisconnectAuthClientRemoteSession(ctx context.Context
 
 // RefreshAuthClientRemoteSession is RefreshRemoteSession for a registration a
 // server offers through an auth client, authorized by that offer instead of a
-// user session issuer link. A registration that is gone or out of the
+// inbound session issuer link. A registration that is gone or out of the
 // project's reach, and a grant consented in another organization, fail closed
 // with ErrRemoteSessionNotRefreshable.
 func (m *ChallengeManager) RefreshAuthClientRemoteSession(ctx context.Context, attribution RefreshAttribution, subject urn.SessionSubject, projectID uuid.UUID, organizationID string, registrationID uuid.UUID) (RefreshResult, error) {
@@ -258,7 +258,7 @@ func (m *ChallengeManager) RefreshAuthClientRemoteSession(ctx context.Context, a
 		return zero, ErrRemoteSessionNotRefreshable
 	}
 	if err != nil {
-		return zero, fmt.Errorf("get consent remote session in tenant: %w", err)
+		return zero, fmt.Errorf("get consent outbound session in tenant: %w", err)
 	}
 	if !hasRefreshToken(session) {
 		return zero, ErrRemoteSessionNotRefreshable
@@ -290,7 +290,7 @@ func attachedCaller(ctx context.Context, subject urn.SessionSubject) (bool, erro
 }
 
 // AttachedConnection is the stored connection an agent attachment serves for
-// one registration: the exact remote session row and the user who owns it.
+// one registration: the exact outbound session row and the user who owns it.
 type AttachedConnection struct {
 	RemoteSessionID uuid.UUID
 	OwnerUserID     string
@@ -330,7 +330,7 @@ func (m *ChallengeManager) AuthClientAttachedConnection(ctx context.Context, req
 	case errors.Is(err, pgx.ErrNoRows):
 		return zero, false, nil
 	case err != nil:
-		return zero, false, fmt.Errorf("get principal remote session binding: %w", err)
+		return zero, false, fmt.Errorf("get principal outbound session binding: %w", err)
 	}
 	if source.SubjectUrn.Kind != urn.SessionSubjectKindUser || source.SubjectUrn.ID == "" {
 		return zero, false, nil
@@ -354,7 +354,7 @@ func (m *ChallengeManager) reachableClient(ctx context.Context, projectID uuid.U
 }
 
 // tenantUserRemoteSession selects a user's own session for clientID in the
-// tenant: through the user session issuer link, or, for the auth client
+// tenant: through the inbound session issuer link, or, for the auth client
 // resolver, through any sign-in of the server's project or organization.
 func tenantUserRemoteSession(ctx context.Context, q *remotesessions_repo.Queries, lookup tokenLookup, subject urn.SessionSubject, clientID, projectID uuid.UUID, organizationID string, userSessionIssuerID uuid.UUID) (remotesessions_repo.RemoteSession, error) {
 	if lookup == lookupAuthClient {
@@ -365,7 +365,7 @@ func tenantUserRemoteSession(ctx context.Context, q *remotesessions_repo.Queries
 			RemoteSessionClientID: clientID,
 		})
 		if err != nil {
-			return sess, fmt.Errorf("get tenant user remote session for client: %w", err)
+			return sess, fmt.Errorf("get tenant user outbound session for client: %w", err)
 		}
 		return sess, nil
 	}
@@ -377,7 +377,7 @@ func tenantUserRemoteSession(ctx context.Context, q *remotesessions_repo.Queries
 		UserSessionIssuerID:   userSessionIssuerID,
 	})
 	if err != nil {
-		return sess, fmt.Errorf("get tenant user remote session: %w", err)
+		return sess, fmt.Errorf("get tenant user outbound session: %w", err)
 	}
 	return sess, nil
 }

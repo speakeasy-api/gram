@@ -186,7 +186,7 @@ func ResolveOAuthServerMetadataFromToolset(
 			return nil, nil
 		}
 
-		// The captured upstream document's `issuer` identifies the upstream
+		// The captured upstream document's `issuer` identifies the outbound
 		// authorization server, but Speakeasy re-serves that document from its own
 		// `/.well-known/oauth-authorization-server/...` URL. RFC 8414 §3.3
 		// requires the served `issuer` to equal the issuer identifier the
@@ -213,7 +213,7 @@ func ResolveOAuthServerMetadataFromToolset(
 
 // rewriteMetadataIssuer returns raw with its top-level "issuer" field set to
 // issuer, leaving every other field untouched. Used to reconcile a captured
-// upstream OAuth authorization-server metadata document with the Speakeasy URL it
+// outbound OAuth authorization-server metadata document with the Speakeasy URL it
 // is re-served from (RFC 8414 §3.3). Preserving the raw form of every other
 // field keeps upstream-specific extensions (e.g. userinfo/introspection
 // endpoints, claims_supported) that Speakeasy's typed structs do not model.

@@ -71,7 +71,7 @@ export type CreateMcpServerForm = {
    */
   unproxiedMcpServerId?: string | undefined;
   /**
-   * The ID of an existing project- or organization-owned user session issuer to attach. Omit to preserve the legacy create behavior, which mints an issuer for remote and tunneled backends.
+   * The ID of an existing project- or organization-owned MCP sign-in to attach. Omit to preserve the legacy create behavior, which mints an issuer for remote and tunneled backends.
    */
   userSessionIssuerId?: string | undefined;
   /**

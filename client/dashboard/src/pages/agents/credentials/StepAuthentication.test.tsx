@@ -109,7 +109,7 @@ it("links incomplete typed setup to the owning server's Sign-in settings", () =>
   );
   fireEvent.click(
     screen.getByRole("button", {
-      name: /Example server.*Upstream setup required/,
+      name: /Example server.*Credential setup required/,
     }),
   );
   expect(
@@ -326,7 +326,7 @@ describe("the credential the agent's keys use", () => {
 
 describe("create connection reauthentication", () => {
   it.each(["ready", "ended", "missing"] as const)(
-    "targets the known upstream client for %s connections",
+    "targets the known outbound session client for %s connections",
     (status) => {
       const popup = {
         location: { href: "" },

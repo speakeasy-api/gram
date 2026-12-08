@@ -225,7 +225,7 @@ func Attach(mux goahttp.Muxer, service *Service) {
 	adminrssrv.Mount(mux, adminrssrv.New(adminEndpoints, mux, goahttp.RequestDecoder, goahttp.ResponseEncoder, nil, nil))
 
 	// Upstream Dynamic Client Registration helper. A raw handler (not a Goa
-	// method) so the dashboard can register a client against an upstream
+	// method) so the dashboard can register a client against an outbound
 	// provider's registration_endpoint without hitting it from the browser
 	// (CORS), and so the SSRF gate on the outbound call runs through
 	// guardianPolicy. Relocated here from the retired oauth proxy serving path;

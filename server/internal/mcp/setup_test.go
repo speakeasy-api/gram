@@ -170,7 +170,7 @@ type testInstance struct {
 	productFeatures  *productfeatures.Client
 	efficacySignaler *background.ThrottledSignaler
 	// clientCredentials serves self clients from the production minter;
-	// tests replace it to control the upstream credential.
+	// tests replace it to control the outbound credential.
 	clientCredentials *testClientCredentials
 	toolCallRecords   *toolCallRecorder
 	// remoteProxyManager builds the service's remote and tunnel proxies; tests

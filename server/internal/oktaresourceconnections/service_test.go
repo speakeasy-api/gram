@@ -170,7 +170,7 @@ func TestConfirmAndReset(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, si.authCtx.UserID, record.ActorID)
 
-	// The administrator-confirmed Okta audience may differ from the upstream issuer.
+	// The administrator-confirmed Okta audience may differ from the outbound issuer.
 	require.Equal(t, "connected", rowA.State)
 	require.Nil(t, rowA.BrokenReason)
 	require.False(t, rowA.Pending)

@@ -76,7 +76,7 @@ func TestRecordNewMemberChoices(t *testing.T) {
 	require.NoError(t, f.q.SetAuthClientEnabledFixture(ctx, authclientbackfill.SetAuthClientEnabledFixtureParams{Enabled: false, ID: staticClient()}))
 	join(noAuth)
 
-	// An upstream OAuth client no auth client records yet.
+	// An outbound OAuth client no auth client records yet.
 	pending, _ := f.server()
 	f.serverID = pending
 	f.attach()
@@ -107,7 +107,7 @@ func TestRecordNewMemberChoices(t *testing.T) {
 	_, err = selection(ambiguous)
 	require.Error(t, err, "a new member with several ready clients is left for the person to choose")
 	_, err = selection(pending)
-	require.Error(t, err, "a new member whose upstream credentials no auth client records yet is never recorded as no-auth")
+	require.Error(t, err, "a new member whose outbound credentials no auth client records yet is never recorded as no-auth")
 	_, err = selection(considered)
 	require.Error(t, err, "a member present at issuance is not a new addition")
 

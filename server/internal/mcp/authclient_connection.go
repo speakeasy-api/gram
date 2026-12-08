@@ -26,7 +26,7 @@ type attachedConnectionLookup interface {
 type authClientConnectionOwner struct {
 	// owner is the user who owns the connection, empty when there is none.
 	owner string
-	// attachedSession is the exact remote session an attachment serves, set
+	// attachedSession is the exact outbound session an attachment serves, set
 	// only for an attached agent.
 	attachedSession uuid.UUID
 	// authorizer marks an unattached principal-backed agent key served by its
@@ -177,7 +177,7 @@ func tokenSubject(ctx context.Context, subject urn.SessionSubject, authorizerOwn
 	return connectionSubject(ctx, subject)
 }
 
-// handbackSubject is whose connection serves a handback to the upstream
+// handbackSubject is whose connection serves a handback to the outbound
 // client choice: the authorizer an unattached agent key's permit was decided
 // for, otherwise subject unchanged.
 func handbackSubject(subject urn.SessionSubject, authorizerOwner string) urn.SessionSubject {
@@ -187,7 +187,7 @@ func handbackSubject(subject urn.SessionSubject, authorizerOwner string) urn.Ses
 	return subject
 }
 
-// upstreamTokenSource resolves a caller's upstream tokens for serving.
+// upstreamTokenSource resolves a caller's outbound tokens for serving.
 type upstreamTokenSource interface {
 	ResolveAuthClientAccessTokens(ctx context.Context, req remotesessions.AuthClientTokenRequest) (map[uuid.UUID]remotesessions.UpstreamToken, error)
 	ResolveClientAccessTokens(ctx context.Context, attribution remotesessions.RefreshAttribution, projectID uuid.UUID, organizationID string, userSessionIssuerID uuid.UUID, subject urn.SessionSubject, remoteSessionClientID uuid.UUID, skipUnusable bool) (map[uuid.UUID]remotesessions.UpstreamToken, error)

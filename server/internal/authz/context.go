@@ -237,7 +237,7 @@ func loadedGrantAuthorization(grants []Grant) grantAuthorization {
 // instead: the attachment is the owner's consent, so every policy the agent is
 // admitted under decides the use as it would the represented user's own
 // connection. Each policy still bounds which auth clients, projects and
-// upstream clients the agent may use, and any block on the connection still
+// outbound clients the agent may use, and any block on the connection still
 // applies.
 func (a grantAuthorization) bind(check Check) Check {
 	if !check.isAuthClientCheck() {

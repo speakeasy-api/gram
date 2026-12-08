@@ -33,14 +33,14 @@ func remoteSessionIssuerMethods() {
 	})
 	Method("getGlobalIssuerDuplicatePreflight", func() {
 		declareUnavailable()
-		Description("Report the global remote_session_issuers that already describe an upstream issuer URL, so the catalog create and edit forms can warn before curating a second entry for the same authorization server. Requires platform admin.\n\nScoped to the global partition only. Tenant issuers naming the same URL are deliberately not reported here — listGlobalIssuerConvergenceCandidates is the surface for those, and it is keyed on a global issuer that already exists.\n\nThe global tier is unique on slug but not on issuer, so nothing prevents a duplicate catalog entry and this warning is the only thing that will catch one. Advisory all the same: it never blocks the write. Matching uses the same canonicalization as the tenant-facing preflights, and an unparseable URL returns no matches rather than an error.")
+		Description("Report the global remote_session_issuers that already describe an Authorization Server's issuer URL, so the catalog create and edit forms can warn before curating a second entry for the same authorization server. Requires platform admin.\n\nScoped to the global partition only. Tenant issuers naming the same URL are deliberately not reported here — listGlobalIssuerConvergenceCandidates is the surface for those, and it is keyed on a global issuer that already exists.\n\nThe global tier is unique on slug but not on issuer, so nothing prevents a duplicate catalog entry and this warning is the only thing that will catch one. Advisory all the same: it never blocks the write. Matching uses the same canonicalization as the tenant-facing preflights, and an unparseable URL returns no matches rather than an error.")
 
 		Payload(func() {
 			// Not Required: Goa cannot tell an absent query parameter from an
 			// empty one, so requiring it would turn a blank form field into a
 			// 400 at the transport decoder, contradicting the empty-match
 			// contract below before the handler ever runs.
-			Attribute("issuer", String, "The upstream issuer URL being entered (e.g. https://login.linear.app). Empty or unparseable returns no matches.")
+			Attribute("issuer", String, "The Authorization Server's issuer URL being entered (e.g. https://login.linear.app). Empty or unparseable returns no matches.")
 			security.AdminAuthPayload()
 		})
 
@@ -153,7 +153,7 @@ func remoteSessionIssuerMethods() {
 	})
 	Method("fetchGlobalIssuerMetadata", func() {
 		declareUnavailable()
-		Description("Hit an upstream issuer's RFC 8414 .well-known/oauth-authorization-server document and return a draft suitable for createGlobalIssuer. Keyed by issuer URL; no record need exist and nothing is persisted. Requires platform admin.")
+		Description("Hit an Authorization Server's RFC 8414 .well-known/oauth-authorization-server document and return a draft suitable for createGlobalIssuer. Keyed by issuer URL; no record need exist and nothing is persisted. Requires platform admin.")
 
 		Payload(func() {
 			Attribute("issuer", String, "Issuer URL to fetch metadata for (e.g. https://login.linear.com).")
@@ -199,7 +199,7 @@ func remoteSessionIssuerMethods() {
 	})
 	Method("listGlobalIssuerConvergenceCandidates", func() {
 		declareUnavailable()
-		Description("List the organization- and project-level remote_session_issuers that describe the same upstream authorization server as a given global issuer, and so could be consolidated onto it. Matching is by canonical issuer URL, collapsing trailing-slash and default-port spellings. Each candidate carries its owning organization, the number of clients that would move, and the metadata differences that would block or accompany the migration. Requires platform admin.")
+		Description("List the organization- and project-level remote_session_issuers that describe the same Authorization Server as a given global issuer, and so could be consolidated onto it. Matching is by canonical issuer URL, collapsing trailing-slash and default-port spellings. Each candidate carries its owning organization, the number of clients that would move, and the metadata differences that would block or accompany the migration. Requires platform admin.")
 
 		Payload(func() {
 			Attribute("target_id", String, "The global remote_session_issuer that candidates would be consolidated onto.", func() {

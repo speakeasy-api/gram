@@ -21,7 +21,7 @@ type UserSessionIssuer struct {
 	Slug string
 	// chain | interactive.
 	AuthnChallengeMode string
-	// Maximum issued user session lifetime, in hours.
+	// Maximum issued MCP session lifetime, in hours.
 	SessionDurationHours int
 	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
 	// list adds no restriction.

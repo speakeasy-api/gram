@@ -119,7 +119,7 @@ func (f idJAGGatewayFixture) personalClient(t *testing.T, ctx context.Context, s
 	return registration, client.ID
 }
 
-// connect stores the subject's upstream token for registration, as finishing
+// connect stores the subject's outbound token for registration, as finishing
 // its connect page would.
 func (f idJAGGatewayFixture) connect(t *testing.T, ctx context.Context, registration uuid.UUID, token, resource string) {
 	t.Helper()
@@ -243,7 +243,7 @@ func TestIDJAGGatewayNamedChoiceForIncompleteMemberIsRefused(t *testing.T) {
 	incompleteID := seedMetaMemberWithUpstream(t, ctx, f.ti.conn, f.projectID, meta.ID, "Incomplete", "incomplete", 1, incompleteUpstream.url)
 	connected, _ := f.personalClient(t, ctx, connectedID)
 	f.connect(t, ctx, connected, "token-connected", connectedUpstream.url)
-	// An upstream OAuth client that no auth client offers yet.
+	// An outbound OAuth client that no auth client offers yet.
 	registration := createConsentRemoteClient(t, ctx, f.ti.conn, f.projectID, f.orgID, "incomplete-"+uuid.NewString()[:8], "")
 	require.NoError(t, testrepo.New(f.ti.conn).InsertMCPServerRemoteSessionClientFixture(ctx, testrepo.InsertMCPServerRemoteSessionClientFixtureParams{ProjectID: f.projectID, OrganizationID: f.orgID, McpServerID: incompleteID, RemoteSessionClientID: registration}))
 	seedUserMCPConnectGrant(t, ctx, f.ti.conn, f.orgID, mockidp.MockUserID, incompleteID.String())
@@ -381,7 +381,7 @@ func TestIDJAGSingleServerRefusalsWithoutConnectLink(t *testing.T) {
 				return nil
 			},
 			want: func(uuid.UUID) string {
-				return `{"error":"setup_required","error_description":"a server's upstream sign-in is not set up"}`
+				return `{"error":"setup_required","error_description":"a server's Authorization Server sign-in is not set up"}`
 			},
 			code: mcpconnectionattempts.CodeUpstreamSignInNotSetUp,
 		},
@@ -395,14 +395,14 @@ func TestIDJAGSingleServerRefusalsWithoutConnectLink(t *testing.T) {
 				return nil
 			},
 			want: func(serverID uuid.UUID) string {
-				return `{"error":"selection_required","error_description":"server ` + serverID.String() + ` offers several upstream credentials; name one with upstream_auth_client=` + serverID.String() + `:<auth_client_id> or configure an issuance profile"}`
+				return `{"error":"selection_required","error_description":"server ` + serverID.String() + ` offers several credentials; name one with upstream_auth_client=` + serverID.String() + `:<auth_client_id> or configure an issuance profile"}`
 			},
 			code: mcpconnectionattempts.CodeUpstreamCredentialNotChosen,
 		},
 		"named credential not set up": {
 			setup: func(t *testing.T, ctx context.Context, f idJAGGatewayFixture, serverID uuid.UUID, resource string) url.Values {
 				t.Helper()
-				// A shared service account with no upstream registration yet.
+				// A shared service account with no outbound registration yet.
 				clients := authclientsrepo.New(f.ti.conn)
 				client, err := clients.CreateAuthClient(ctx, authclientsrepo.CreateAuthClientParams{OrganizationID: f.orgID, ProjectID: conv.ToNullUUID(f.projectID), Name: "Unfinished sign-in", ClientType: authz.AuthClientTypeServiceAccount, RemoteSessionClientID: uuid.NullUUID{UUID: uuid.Nil, Valid: false}, ClientAttachmentScope: pgtype.Text{String: "", Valid: false}})
 				require.NoError(t, err)

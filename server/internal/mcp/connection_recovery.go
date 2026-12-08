@@ -38,7 +38,7 @@ const (
 	connectionRecoveryRoute = "/mcp/connection_recovery/{token}"
 	connectionRecoveryPath  = "/mcp/connection_recovery/"
 
-	// connectionRecoveryDonePath is where the upstream login returns once the
+	// connectionRecoveryDonePath is where the outbound login returns once the
 	// connection is stored.
 	connectionRecoveryDonePath = "/mcp/connection_recovery_done"
 )
@@ -261,7 +261,7 @@ func (s *Service) memberConnectionRecoveryError(ctx context.Context, gate metaGa
 // user must be the person it was issued for, still a member of the
 // organization and still allowed to use the client; a person who may not
 // sees "No access" and no way to connect. Only then is the link used up and
-// the upstream login started for that person.
+// the outbound login started for that person.
 func (s *Service) HandleConnectionRecovery(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	if origin, ok := requestorigin.FromContext(ctx); ok && origin.Surface != requestorigin.SurfacePlatform {
@@ -495,7 +495,7 @@ func (s *Service) validateConnectionRecoveryBrowser(r *http.Request, login conne
 	return nil
 }
 
-// verifyConnectionRecoveryCompletion runs when the upstream login of a
+// verifyConnectionRecoveryCompletion runs when the outbound login of a
 // connection link returns, before its connection is stored: the browser must
 // still be signed in as the person the link named, and that person must still
 // be allowed to use the client. It reports false for a login that is not a
@@ -683,7 +683,7 @@ var (
 	}
 	connectionRecoveryUnavailablePage = connectionRecoveryPage{
 		Title:   "This connection is no longer available",
-		Message: "Ask an organization administrator to check the server's upstream credentials.",
+		Message: "Ask an organization administrator to check the server's credentials.",
 	}
 )
 

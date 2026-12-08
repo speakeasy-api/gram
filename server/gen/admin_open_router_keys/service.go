@@ -22,11 +22,11 @@ type Service interface {
 	// Fetch an organization's live credit usage from OpenRouter for one key.
 	// Requires platform admin.
 	GetKeyUsage(context.Context, *GetKeyUsagePayload) (res *GetKeyUsageResult, err error)
-	// Lock down an organization's platform OpenRouter key, upstream and locally.
-	// Requires platform admin.
+	// Lock down an organization's platform OpenRouter key, at OpenRouter and
+	// locally. Requires platform admin.
 	DisableKey(context.Context, *DisableKeyPayload) (res *AdminOpenRouterKey, err error)
-	// Reinstate a disabled platform OpenRouter key, upstream and locally, keeping
-	// its recorded credit ceiling. Requires platform admin.
+	// Reinstate a disabled platform OpenRouter key, at OpenRouter and locally,
+	// keeping its recorded credit ceiling. Requires platform admin.
 	EnableKey(context.Context, *EnableKeyPayload) (res *AdminOpenRouterKey, err error)
 }
 
@@ -63,12 +63,12 @@ type AdminOpenRouterKey struct {
 	OrganizationSlug string
 	// The organization's Speakeasy account type (e.g. free, pro, enterprise).
 	GramAccountType string
-	// Which upstream key this row provisions: 'chat' pays for customer-facing
+	// Which OpenRouter key this row provisions: 'chat' pays for customer-facing
 	// completions, 'internal' pays for platform-initiated LLM usage.
 	KeyType string
 	// Monthly credit ceiling last mirrored from OpenRouter.
 	MonthlyCredits int64
-	// Whether the key is locked down (refused locally and disabled upstream).
+	// Whether the key is locked down (refused locally and disabled at OpenRouter).
 	Disabled bool
 	// Administrative view of every reason currently disabling the key. Values are
 	// open-ended for forward compatibility.
@@ -115,7 +115,7 @@ type GetKeyUsageResult struct {
 	CreditsUsed float64
 	// Monthly credit ceiling recorded locally.
 	MonthlyCredits int64
-	// Monthly limit as configured upstream; absent when OpenRouter reports an
+	// Monthly limit as configured at OpenRouter; absent when OpenRouter reports an
 	// unlimited key.
 	UpstreamLimit *int64
 }

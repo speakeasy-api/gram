@@ -30,14 +30,14 @@ import {
 } from "./adminmcpserverresourcescopes.js";
 
 /**
- * Legacy authentication in force. Set only when the server has no user session issuer.
+ * Legacy authentication in force. Set only when the server has no MCP sign-in.
  */
 export const LegacyAuth = {
   ExternalOauth: "external_oauth",
   GramPrivate: "gram_private",
 } as const;
 /**
- * Legacy authentication in force. Set only when the server has no user session issuer.
+ * Legacy authentication in force. Set only when the server has no MCP sign-in.
  */
 export type LegacyAuth = ClosedEnum<typeof LegacyAuth>;
 
@@ -50,7 +50,7 @@ export type AdminMcpServerHealth = {
    */
   correlation: AdminMcpServerHealthCorrelation;
   /**
-   * Legacy authentication in force. Set only when the server has no user session issuer.
+   * Legacy authentication in force. Set only when the server has no MCP sign-in.
    */
   legacyAuth?: LegacyAuth | undefined;
   /**
@@ -62,11 +62,11 @@ export type AdminMcpServerHealth = {
    */
   server: AdminMcpServerHealthServer;
   /**
-   * Whether the server's upstream needs authentication and the auth clients it offers.
+   * Whether the resource behind the server needs authentication and the auth clients it offers.
    */
   upstreamAuth?: AdminMcpServerHealthUpstreamAuth | undefined;
   /**
-   * The user session issuer that authenticates the server's users.
+   * The MCP sign-in that authenticates the server's users.
    */
   userSessionIssuer?: AdminMcpServerHealthUserSessionIssuer | undefined;
 };

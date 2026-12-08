@@ -195,7 +195,7 @@ WHERE id = @id::uuid AND organization_id = @organization_id::text AND project_id
 -- The Enterprise Sign-In (ID-JAG) Server exists only in the local org: it
 -- needs the dev-idp and the MCP fixture, which the demo org does not have.
 -- Its rows sit in the seeded project (the project delete cascades them away)
--- except its organization sign-in, which the org-scoped user session issuer
+-- except its organization sign-in, which the org-scoped inbound session issuer
 -- delete removes on every reseed. Its organization sign-in federates through
 -- the company provider: its trusted client is the one the caller signs in
 -- with, and the ID token it returns is what Speakeasy exchanges for an ID-JAG.
@@ -317,7 +317,7 @@ ON CONFLICT (id) DO UPDATE
       deleted_at = NULL, updated_at = clock_timestamp();
 
 -- name: LocalUpsertInspectMCPServer :exec
--- Like DeepWiki, each takes no upstream credential and sits under the shared
+-- Like DeepWiki, each takes no outbound credential and sits under the shared
 -- workforce issuer, so the local developer connects without a sign-in.
 INSERT INTO mcp_servers (id, project_id, name, slug, remote_mcp_server_id,
                          user_session_issuer_id, visibility)

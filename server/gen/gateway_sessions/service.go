@@ -18,7 +18,7 @@ import (
 // Sessions authorized for a project gateway or the Organization Gateway.
 // Issuer-scoped sessions may authorize several endpoints; resource-bound
 // sessions are restricted to the selected endpoint. Server filters describe
-// configured upstream associations, not historical usage.
+// configured Client associations, not historical usage.
 type Service interface {
 	// ListGatewaySessions implements listGatewaySessions.
 	ListGatewaySessions(context.Context, *ListGatewaySessionsPayload) (res *GatewaySessionsResult, err error)
@@ -96,9 +96,10 @@ type ListGatewaySessionsPayload struct {
 	ApikeyToken  *string
 	// Case-insensitive literal search by subject URN, name, or email.
 	Search *string
-	// Filter by an upstream account associated with this member server.
+	// Filter by an account at an Authorization Server associated with this member
+	// server.
 	ServerID *string
-	// Filter by upstream provider issuer.
+	// Filter by Authorization Server.
 	ProviderID *string
 	// Inbound authorization status.
 	Status string

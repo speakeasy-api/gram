@@ -1,5 +1,5 @@
 import { Text } from "@/components/ui/Text";
-import { ProxyRegistrationError } from "@/lib/proxyRegisterUpstreamClient";
+import { ProxyRegistrationError } from "@/lib/proxyRegisterOutboundClient";
 import { Alert } from "@/components/ui/Alert";
 import { Stack } from "@/components/ui/Stack";
 import { useEffect, useRef } from "react";

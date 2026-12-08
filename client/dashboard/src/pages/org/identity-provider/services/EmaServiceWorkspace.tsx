@@ -15,7 +15,7 @@ import { useFeatureFlag } from "@/hooks/useFeatureFlag";
 import { useRBAC } from "@/hooks/useRBAC";
 import { DEMO_ORG_SLUG } from "@/lib/demo";
 import { FEATURE_FLAGS } from "@/lib/featureFlags";
-import { useRemoteSessionIssuersByIds } from "@/lib/remote-identity";
+import { useRemoteSessionIssuersByIds } from "@/lib/authorization-servers";
 import { useOrganizationUserSessionIssuersInfinite } from "@gram/client/react-query/organizationUserSessionIssuers.js";
 
 import { SESSION_SECURITY } from "../identityProviderQueries";

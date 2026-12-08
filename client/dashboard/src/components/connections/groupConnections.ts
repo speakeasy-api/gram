@@ -131,7 +131,7 @@ function groupKeysFor(
     case "provider": {
       const upstreams = session.upstreams ?? [];
       if (upstreams.length === 0) {
-        return [{ key: "__none__", label: "No upstream provider" }];
+        return [{ key: "__none__", label: "No Authorization Server" }];
       }
       // Deduplicated on issuer: one issuer can have several
       // remote_session_clients attached, so a subject may hold two upstreams
@@ -242,7 +242,7 @@ export function groupConnections(
         group.attentionCount += 1;
       }
       // Anything not already revoked can be revoked, needs_reauth included:
-      // a connection whose upstream grant died is exactly the one an admin
+      // a connection whose outbound grant died is exactly the one an admin
       // most wants to cut off, and excluding it left those rows with no
       // action at all.
       if (state !== "revoked") {
@@ -337,9 +337,9 @@ export function connectionGroupSummary(group: ConnectionGroup): string {
 }
 
 /**
- * The upstream providers this group's subject holds tokens for.
+ * The outbound session issuers this group's subject holds tokens for.
  *
- * Deduplicated by remote session, because remote_sessions are keyed on
+ * Deduplicated by outbound session, because remote_sessions are keyed on
  * (subject_urn, user_session_issuer_id) rather than on an individual
  * user_session: every client a person connects through reports the same
  * upstreams. Listing them per connection would claim each client routes to

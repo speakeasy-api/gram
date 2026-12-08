@@ -22,7 +22,7 @@ export const MIGRATION_ACTIONS: Record<
   kit: {
     label: "Move to Kit",
     description:
-      "Switch eligible assistants to the Kit runtime. A usable agent identity, a shared user-session issuer, and an idle assistant are required. Busy or ineligible assistants are skipped and reported. This does not migrate identities or bypass safety checks.",
+      "Switch eligible assistants to the Kit runtime. A usable agent identity, a shared MCP sign-in, and an idle assistant are required. Busy or ineligible assistants are skipped and reported. This does not migrate identities or bypass safety checks.",
   },
 };
 

@@ -46,7 +46,7 @@ import { IdentityPanel, IdentityPanelEmpty } from "./IdentityPanel";
 import { useAgentPolicyGrants } from "./useAgentPolicyGrants";
 
 /**
- * Which upstream credentials this agent may use. An agent manager sets that
+ * Which outbound credentials this agent may use. An agent manager sets that
  * the same way a role does; anyone can block the agent from their own
  * connections, which needs no say over the agent.
  */
@@ -157,7 +157,7 @@ function ManagerCredentials({ agent }: { agent: ManagedAgent }): JSX.Element {
 
   return (
     <IdentityPanel
-      title="Upstream credentials"
+      title="Credentials"
       action={
         dirty ? (
           <div className="flex items-center gap-2">
@@ -260,7 +260,7 @@ function OwnConnectionBlocks({
     throwOnError: false,
     retry: false,
   });
-  // One connection per upstream OAuth client; a person reconnecting keeps it.
+  // One connection per outbound session client; a person reconnecting keeps it.
   const connections = new Map<string, string>();
   for (const session of sessions.data ?? []) {
     if (connections.has(session.remoteSessionClientId)) continue;

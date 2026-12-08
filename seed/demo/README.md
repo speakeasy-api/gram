@@ -30,9 +30,9 @@ This directory holds the authoring docs:
 ## Exact upstream-session attachment fixture
 
 The shared seed writes two active release agents with one fictional human owner.
-Both reference the same exact upstream session through
+Both reference the same exact outbound session through
 `principal_remote_session_bindings`; the requesting Example OAuth server session's issuer is
-linked to its upstream client. This is intentionally inert: `.invalid` issuer,
+linked to its outbound client. This is intentionally inert: `.invalid` issuer,
 invalid ciphertext, no refresh token, and auto-refresh off. No real credentials
 or external account IDs are included. Deterministic `gram-demo-attachment-*`
 IDs come from `seeder.det`, which namespaces them by `Spec.NameSeed`. Cleanup runs before
@@ -171,7 +171,7 @@ needs and the shared demo org must never have:
   `oauth` (authorization code at the fixture) and `apiKey` (an Authorization
   header), as alternatives (`security: [{oauth: []}, {apiKey: []}]`); the seed fills in the
   deployment's fixture URL when it uploads it. Speakeasy lets a hosted server
-  use one auth method, and the OpenAPI Server uses the upstream OAuth one: it
+  use one auth method, and the OpenAPI Server uses the outbound OAuth one: it
   needs no Speakeasy sign-in, and its tools forward the caller's fixture
   token to the API stub.
 

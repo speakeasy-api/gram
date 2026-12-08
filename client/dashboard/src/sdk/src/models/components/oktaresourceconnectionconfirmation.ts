@@ -14,11 +14,11 @@ export type OktaResourceConnectionConfirmation = {
    */
   audience: string;
   /**
-   * Server whose upstream was connected.
+   * Server whose service was connected.
    */
   mcpServerId: string;
   /**
-   * The identity provider app instance picked for this upstream, from the applications snapshot.
+   * The identity provider app instance picked for this service, from the applications snapshot.
    */
   oktaApplicationId?: string | undefined;
 };

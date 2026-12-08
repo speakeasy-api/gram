@@ -25,10 +25,10 @@ vi.mock("./sections/authentication/AuthenticationSection", () => ({
       <h2>Sign-in method</h2>
     ),
 }));
-vi.mock("./sections/authentication/UpstreamCredentialsSection", () => ({
+vi.mock("./sections/authentication/CredentialsSection", () => ({
   UPSTREAM_CREDENTIALS_SECTION_ID: "upstream-credentials",
-  UpstreamCredentialsSection: () => (
-    <h2 data-testid="upstream-credentials-section">Upstream credentials</h2>
+  CredentialsSection: () => (
+    <h2 data-testid="upstream-credentials-section">Credentials</h2>
   ),
 }));
 
@@ -234,7 +234,7 @@ describe("SettingsTab", () => {
       // server has no Access area.
       General: ["Availability", "General"],
       Plugins: ["Plugins"],
-      "Sign-in": ["Upstream credentials", "MCP sign-in", "Identity chaining"],
+      "Sign-in": ["Credentials", "MCP sign-in", "Identity chaining"],
       Connection: ["Server URL", "Remote URL", "Network Access"],
       Tools: ["Tool Filtering"],
       "Danger zone": ["Danger Zone"],
@@ -251,7 +251,7 @@ describe("SettingsTab", () => {
       Plugins: ["Plugins"],
       "Sign-in": [
         "Sign-in method",
-        "Upstream credentials",
+        "Credentials",
         "Resource Identifier",
         "Caller Identity",
       ],
@@ -307,14 +307,14 @@ const remoteServer = () =>
     userSessionIssuerId: "issuer-1",
   });
 
-describe("SettingsTab typed upstream identity", () => {
+describe("SettingsTab typed outbound identity", () => {
   it("shows typed credentials and keeps sessions on a proxied server", () => {
     const mcpServer = remoteServer();
     expect(renderSettings(mcpServer)).toEqual([
       "Availability",
       "General",
       "Plugins",
-      "Upstream credentials",
+      "Credentials",
       "MCP sign-in",
       "Identity chaining",
       "Server URL",
@@ -325,7 +325,7 @@ describe("SettingsTab typed upstream identity", () => {
     ]);
     expect(screen.getByTestId("upstream-credentials-section")).toBeTruthy();
     expect(screen.queryByTestId("legacy-identity-section")).toBeNull();
-    // The legacy anchor resolves to upstream credentials, not downstream sessions.
+    // The legacy anchor resolves to outbound credentials, not inbound sessions.
     const upstream = document.getElementById("authentication");
     const sessions = screen.getByRole("heading", { name: "MCP sign-in" });
     expect(
@@ -335,7 +335,7 @@ describe("SettingsTab typed upstream identity", () => {
     expect(sessions.getAttribute("data-server-id")).toBe(mcpServer.id);
   });
 
-  it("keeps tunneled caller authentication alongside upstream credentials", () => {
+  it("keeps tunneled caller authentication alongside outbound credentials", () => {
     const headings = renderSettings(
       server({ tunneledMcpServerId: "tunneled-source-1" }),
     );
@@ -346,12 +346,12 @@ describe("SettingsTab typed upstream identity", () => {
       "Public Rate Limits",
       "Plugins",
       "Sign-in method",
-      "Upstream credentials",
+      "Credentials",
     ]);
     expect(screen.getByTestId("upstream-credentials-section")).toBeTruthy();
   });
 
-  it("never offers upstream identity on unproxied or toolset-backed servers", () => {
+  it("never offers outbound identity on unproxied or toolset-backed servers", () => {
     expect(
       renderSettings(server({ unproxiedMcpServerId: "unproxied-source-1" })),
     ).toEqual([
@@ -369,6 +369,6 @@ describe("SettingsTab typed upstream identity", () => {
           toolsetId: "toolset-1",
         }),
       ),
-    ).not.toContain("Upstream credentials");
+    ).not.toContain("Credentials");
   });
 });

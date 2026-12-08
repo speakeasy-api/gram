@@ -49,7 +49,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/usersessions/cimd"
 )
 
-// Service implements the user-session and gateway-session Goa services. Separate design
+// Service implements the inbound session and gateway-session Goa services. Separate design
 // packages keep the management-API surface logically grouped while a single
 // Service struct lets handlers share dependencies.
 type Service struct {
@@ -64,7 +64,7 @@ type Service struct {
 	authz             *authz.Engine
 	chatSessions      TokenRevoker
 	audit             *audit.Logger
-	// signer mints the user-session JWT returned by mintUserSession. Same
+	// signer mints the inbound session JWT returned by mintUserSession. Same
 	// signer the /mcp/{slug}/token handler uses, so the resulting JWTs
 	// validate through the runtime gateway by the existing user-session
 	// path with no special casing.
@@ -93,7 +93,7 @@ type Service struct {
 	// attribute is tenant-driven at whatever rate the caller chooses.
 	cimdResolver *cimd.Resolver
 
-	// revoker cascades a user-session revoke into the subject's upstream
+	// revoker cascades an inbound session revoke into the subject's outbound
 	// grants. A revoked session whose provider tokens keep working is only
 	// half a revocation, so the two are driven together.
 	revoker *remotesessions.UpstreamRevoker

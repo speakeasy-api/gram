@@ -16,7 +16,7 @@ import (
 )
 
 // A credential source's non-Authorization headers are copied onto the auth
-// client of the upstream OAuth client its servers offer, and the serving path
+// client of the outbound OAuth client its servers offer, and the serving path
 // sends those copies: it loads them by auth client id and organization alone
 // and revalidates no source ownership. Associating a client with a server on a
 // second source therefore invalidates the copies the first source left, and
@@ -56,7 +56,7 @@ func sourceBackedTarget(t *testing.T, ctx context.Context, ti *testInstance, slu
 }
 
 // seedAuxiliaryHeader puts a secret credential header other than Authorization
-// on a remote source. Only these are copied onto an upstream client.
+// on a remote source. Only these are copied onto an outbound client.
 func seedAuxiliaryHeader(t *testing.T, ctx context.Context, ti *testInstance, sourceID uuid.UUID, name string) {
 	t.Helper()
 
@@ -71,7 +71,7 @@ func seedAuxiliaryHeader(t *testing.T, ctx context.Context, ti *testInstance, so
 }
 
 // seedDerivedAuthClient records the auth client the backfill derives from an
-// upstream OAuth client, carrying the copy it took while the client reached one
+// outbound OAuth client, carrying the copy it took while the client reached one
 // source alone. This is the state a later association write invalidates.
 func seedDerivedAuthClient(t *testing.T, ctx context.Context, ti *testInstance, oauthClientID uuid.UUID, headerName string) uuid.UUID {
 	t.Helper()

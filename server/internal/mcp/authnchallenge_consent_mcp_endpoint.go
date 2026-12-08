@@ -169,9 +169,9 @@ func (s *Service) ServeConsentMCP(w http.ResponseWriter, r *http.Request, endpoi
 	}
 	if _, err := s.resolveUserSessionClient(ctx, logger, endpoint, s.aiCatalog.SnapshotFor(ctx), challengeState.ClientID, lookupClientOnly); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return oops.E(oops.CodeBadRequest, err, "user session client revoked").LogWarn(ctx, logger)
+			return oops.E(oops.CodeBadRequest, err, "MCP sign-in client revoked").LogWarn(ctx, logger)
 		}
-		return oops.E(oops.CodeUnexpected, err, "lookup user session client").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "lookup MCP sign-in client").LogError(ctx, logger)
 	}
 
 	var serverRow *mcpservers_repo.McpServer
@@ -441,7 +441,7 @@ func (s *Service) serveConsentProxiedMCP(
 		if errors.Is(err, remotesessions.ErrNoValidToken) {
 			return s.consentNoUpstreamTokenError(ctx, logger, endpoint, challengeState, err)
 		}
-		return oops.E(oops.CodeUnexpected, err, "resolve upstream tokens for consent transport").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "resolve Authorization Server tokens for consent transport").LogError(ctx, logger)
 	}
 	var upstreamToken remotesessions.UpstreamToken
 	if !chain {
@@ -450,9 +450,9 @@ func (s *Service) serveConsentProxiedMCP(
 		switch {
 		case errors.As(err, &routeErr):
 			// routeUpstreamToken already logged the structured detail.
-			return oops.E(oops.CodeFailedPrecondition, err, "this MCP server's upstream credentials are not configured unambiguously")
+			return oops.E(oops.CodeFailedPrecondition, err, "this MCP server's credentials are not configured unambiguously")
 		case err != nil:
-			return oops.E(oops.CodeUnexpected, err, "resolve upstream token for consent transport").LogError(ctx, logger)
+			return oops.E(oops.CodeUnexpected, err, "resolve Authorization Server token for consent transport").LogError(ctx, logger)
 		}
 	}
 
@@ -588,7 +588,7 @@ func (s *Service) serveConsentProxiedMCP(
 
 // consentInventoryDeferred is the page's rule for loading tools only after
 // approval: every service is reachable only by identity chaining, which has
-// no upstream token before the grant exists, and no chain check has been
+// no outbound token before the grant exists, and no chain check has been
 // refused yet. A stored restrictive selection keeps blocking instead, since
 // deferring would replace it with all tools.
 func consentInventoryDeferred(cards []remoteSessionCard, hasPrefill bool) bool {
@@ -959,9 +959,9 @@ func consentJSONRPCID(id json.RawMessage) json.RawMessage {
 	return id
 }
 
-// consentNoUpstreamTokenError is the conflict a consent transport answers when no upstream credential is available yet.
+// consentNoUpstreamTokenError is the conflict a consent transport answers when no outbound credential is available yet.
 func (s *Service) consentNoUpstreamTokenError(ctx context.Context, logger *slog.Logger, endpoint *ResolvedMcpEndpoint, challengeState AuthnChallengeState, err error) error {
-	conflict := oops.E(oops.CodeConflict, err, "connect the upstream service before choosing tools")
+	conflict := oops.E(oops.CodeConflict, err, "connect the resource behind this MCP server before choosing tools")
 	if s.consentTransportDeferred(ctx, logger, endpoint, challengeState) {
 		// Expected before approval: chaining mints the token afterwards.
 		logger.InfoContext(ctx, "consent tool inventory waits for identity chaining", attr.SlogConsentInventoryDeferred(true))

@@ -65,7 +65,7 @@ type seededMetaMember struct {
 }
 
 // createMetaMember attaches a remote-backed member to metaServerID, carrying
-// both its own user session issuer and the remote session issuer its upstream
+// both its own inbound session issuer and the outbound session issuer its upstream
 // authenticates against — the pair the dropped exclusivity CHECK forbade.
 func createMetaMember(t *testing.T, ctx context.Context, conn *pgxpool.Pool, projectID, metaServerID uuid.UUID, slug, serverURL string, remoteIssuerID uuid.NullUUID, sortOrder int32) seededMetaMember {
 	t.Helper()
@@ -796,7 +796,7 @@ func TestServeConsentAction_MetaMCPConnectRequiresATypedOfferAfterRestamp(t *tes
 	// Unstamped on purpose: only the resync may write the column here.
 	member := createMetaMember(t, ctx, fx.ti.conn, projectID, metaServerID, "aim87-composed-member", "https://aim87-composed.example.com/mcp", uuid.NullUUID{}, 0)
 
-	// The gateway's connecting registration shares the member's upstream provider.
+	// The gateway's connecting registration shares the member's outbound provider.
 	gatewayClientID := createConsentRemoteClient(t, ctx, fx.ti.conn, projectID, orgID, "aim87-composed", "")
 	rsiID := clientRemoteIssuerID(t, ctx, fx.ti.conn, projectID, orgID, gatewayClientID)
 
@@ -842,7 +842,7 @@ func TestServeConsentAction_MetaMCPConnectRequiresATypedOfferAfterRestamp(t *tes
 	// alone must not qualify the registration for browser consent.
 	require.NoError(t, authclientbackfill.New(fx.ti.conn).SoftDeleteServerAuthClientLinksFixture(ctx, member.mcpServerID))
 	err = requireConnectActionFailsClosed(t, fx, gatewayClientID, oops.CodeBadRequest)
-	require.ErrorContains(t, err, "unknown remote session client for this MCP server")
+	require.ErrorContains(t, err, "unknown Client for this MCP server")
 
 	require.NoError(t, authclientbackfill.New(fx.ti.conn).SeedServerAuthClientLinkFixture(ctx, authclientbackfill.SeedServerAuthClientLinkFixtureParams{
 		OrganizationID: orgID, ProjectID: projectID, McpServerID: member.mcpServerID, AuthClientID: authClientID, Source: "admin",

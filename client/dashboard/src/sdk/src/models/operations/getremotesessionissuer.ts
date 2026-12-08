@@ -30,7 +30,7 @@ export type GetRemoteSessionIssuerRequest = {
    */
   slug?: string | undefined;
   /**
-   * The upstream issuer URL (e.g. https://login.linear.app). Returns the issuer this project would use for that URL, or 404 when none describes it.
+   * The Authorization Server's issuer URL (e.g. https://login.linear.app). Returns the issuer this project would use for that URL, or 404 when none describes it.
    */
   issuer?: string | undefined;
   /**

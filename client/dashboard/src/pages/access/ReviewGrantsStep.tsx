@@ -44,7 +44,7 @@ export function ReviewGrantsStep({
 }: {
   added: AddedPermission[];
   removedKinds?: Disposition[];
-  /** What the save changes about which upstream credentials can be used. */
+  /** What the save changes about which outbound credentials can be used. */
   credentialChanges?: CredentialChangeLine[];
   newHolders?: NewHolders | null;
   /** Who is affected, e.g. "6 members hold this role today." */
@@ -92,7 +92,7 @@ export function ReviewGrantsStep({
       {credentialChanges.length > 0 && (
         <div className="space-y-1.5">
           <Text muted small>
-            Upstream credentials · {credentialChanges.length}
+            Credentials · {credentialChanges.length}
           </Text>
           <ul className="border-border divide-border divide-y border">
             {credentialChanges.map((change) => (

@@ -1788,7 +1788,7 @@ func TestServeInstallPage_PrivateOnlyEndpointNotFoundPublicly(t *testing.T) {
 }
 
 // metaEndpointFixtureOptions configures seedMetaBackedEndpoint. Zero values
-// mean a private gateway with no user session issuer.
+// mean a private gateway with no inbound session issuer.
 type metaEndpointFixtureOptions struct {
 	visibility          string
 	userSessionIssuerID uuid.NullUUID
@@ -2144,7 +2144,7 @@ func TestServeInstallPage_PrivateMetaBackedEndpoint_NetworkIngressAdmission(t *t
 }
 
 // TestServeInstallPage_MetaBackedEndpoint_IssuerGatedShowsOAuthSteps verifies
-// that a gateway with a user session issuer renders the OAuth instructions.
+// that a gateway with an inbound session issuer renders the OAuth instructions.
 func TestServeInstallPage_MetaBackedEndpoint_IssuerGatedShowsOAuthSteps(t *testing.T) {
 	t.Parallel()
 	ctx, testInstance := newTestMCPMetadataService(t)

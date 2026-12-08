@@ -99,7 +99,7 @@ type gatewayServer struct {
 	cause        mcpconnectionattempts.Code
 	upstreamHost string
 
-	// Auth is the server's upstream credential choice, where typed auth
+	// Auth is the server's outbound credential choice, where typed auth
 	// client resolution is enforced.
 	Auth *consentServerAuth
 }
@@ -611,7 +611,7 @@ func gatewayServerConnectURL(endpointRoot string, serverSlug string) string {
 // in through no service. Where the typed auth client resolver judged the
 // member under enforcement, the service is the registration its choice names.
 // A choice that cannot serve still links, since consent can offer another,
-// unless the server needs no upstream authentication or the choice is a stale
+// unless the server needs no outbound authentication or the choice is a stale
 // no-auth one, which only a new consent replaces. The authorization server
 // derived for the member decides nothing there.
 func (g metaGateContext) memberConnectURL(member metaMember) string {

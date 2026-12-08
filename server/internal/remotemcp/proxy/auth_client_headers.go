@@ -1,6 +1,6 @@
 package proxy
 
-// IsCredentialHeader reports whether a server header carries upstream
+// IsCredentialHeader reports whether a server header carries outbound
 // credential material: Authorization, a secret value, or a value forwarded
 // from the caller's request. Under the typed auth client resolver these
 // belong to the selected client, never to the server.

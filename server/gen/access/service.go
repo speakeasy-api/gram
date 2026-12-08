@@ -104,11 +104,11 @@ type Service interface {
 	// policy-bypass state. Requires an authenticated session authorized for
 	// org:admin on the active organization.
 	GetShadowMCPInventoryServer(context.Context, *GetShadowMCPInventoryServerPayload) (res *ShadowMCPInventoryServer, err error)
-	// Find the Shadow MCP servers in use whose upstream URL matches one of the
-	// given URLs, for example the endpoints of a server about to be added from the
-	// catalog. URLs match when they name the same upstream (case, default ports
-	// and a trailing slash are ignored). Requires an authenticated session
-	// authorized for org:admin on the active organization.
+	// Find the Shadow MCP servers in use whose remote URL matches one of the given
+	// URLs, for example the endpoints of a server about to be added from the
+	// catalog. URLs match when they name the same service (case, default ports and
+	// a trailing slash are ignored). Requires an authenticated session authorized
+	// for org:admin on the active organization.
 	FindShadowMCPInventoryServers(context.Context, *FindShadowMCPInventoryServersPayload) (res *FindShadowMCPInventoryServersResult, err error)
 	// Update or clear the administrator-defined display name for one
 	// project-scoped Shadow MCP inventory server URL.
@@ -930,9 +930,9 @@ type ExplainResourceAccessResult struct {
 	Visibility string
 	// The decision for use, view and manage, in that order.
 	Levels []*ExplainedAccessLevel
-	// For each upstream credential the server offers, whether the member may use
-	// it. A caller needs both use access to the server and one usable credential
-	// to reach an upstream that requires sign-in.
+	// For each credential the server offers, whether the member may use it. A
+	// caller needs both use access to the server and one usable credential to
+	// reach a service that requires sign-in.
 	Credentials []*ExplainedCredentialAccess
 }
 
@@ -1038,7 +1038,7 @@ type ExplainedCredentialRule struct {
 // service findShadowMCPInventoryServers method.
 type FindShadowMCPInventoryServersPayload struct {
 	ProjectID string
-	// The upstream URLs to look for.
+	// The remote URLs to look for.
 	ServerUrls   []string
 	SessionToken *string
 }
@@ -1741,9 +1741,9 @@ type Selector struct {
 	// remote_session clients only). A user ID, '*', or '$represented_user' for the
 	// user the request acts for. Never lets a caller use another user's connection.
 	ConnectionOwner *string
-	// Upstream OAuth client filter (mcp:auth and mcp:blocked_auth on
-	// remote_session clients only). Together with connection_owner it names one
-	// person's connection across every auth client sharing that upstream client.
+	// Client filter (mcp:auth and mcp:blocked_auth on remote_session clients
+	// only). Together with connection_owner it names one person's connection
+	// across every auth client sharing that Client.
 	UpstreamClient *string
 	// Tool disposition filter (MCP scopes only).
 	Disposition *string
@@ -1979,7 +1979,7 @@ type ShadowMCPInventoryServer struct {
 	// is official, direct use is blocked wherever a Shadow MCP policy applies, and
 	// the block points agents here.
 	OfficialServer *ShadowMCPOfficialServer
-	// A project MCP server that proxies to the same upstream URL, offered as the
+	// A project MCP server that proxies to the same remote URL, offered as the
 	// server to make official. Present only while no official server is set.
 	SuggestedOfficialServer *ShadowMCPSuggestedOfficialServer
 	// True when an administrator chose to keep using the Shadow MCP server
@@ -1987,7 +1987,7 @@ type ShadowMCPInventoryServer struct {
 	OfficialServerDeclined *bool
 }
 
-// A Shadow MCP server in use whose upstream URL matches one of the URLs looked
+// A Shadow MCP server in use whose remote URL matches one of the URLs looked
 // up.
 type ShadowMCPInventoryServerMatch struct {
 	// The URL that was looked up, exactly as given.
@@ -2054,7 +2054,7 @@ type ShadowMCPOfficialServer struct {
 	DirectAccessAllowed *bool
 }
 
-// A project MCP server that already serves a Shadow MCP server's upstream URL
+// A project MCP server that already serves a Shadow MCP server's remote URL
 // and can be made its official version.
 type ShadowMCPSuggestedOfficialServer struct {
 	McpServerID string

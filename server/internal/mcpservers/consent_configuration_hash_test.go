@@ -14,7 +14,7 @@ import (
 // every existing consent on deploy. A change here needs a versioned
 // transition that accepts the previous hash, not just a new golden value.
 //
-// The query builds every key but the upstream issuer once and merges the
+// The query builds every key but the outbound issuer once and merges the
 // issuer in for each source. jsonb stores keys sorted, so the merged object
 // renders exactly as building all the keys together did.
 func TestConsentConfigurationHashCompositionIsPinned(t *testing.T) {

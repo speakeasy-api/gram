@@ -25,7 +25,7 @@ export const CredentialKind = {
 export type CredentialKind = OpenEnum<typeof CredentialKind>;
 
 /**
- * An MCP client registered against a user-session issuer. client_secret_hash is never returned.
+ * An MCP client registered against an MCP sign-in. client_secret_hash is never returned.
  */
 export type UserSessionClient = {
   /**

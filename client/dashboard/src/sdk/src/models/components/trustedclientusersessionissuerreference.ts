@@ -8,7 +8,7 @@ import { Result as SafeParseResult } from "../../types/fp.js";
 import { SDKValidationError } from "../errors/sdkvalidationerror.js";
 
 /**
- * An organization-owned user-session issuer that uses this client for identity-provider login.
+ * An organization-owned MCP sign-in that uses this client for identity-provider login.
  */
 export type TrustedClientUserSessionIssuerReference = {
   /**

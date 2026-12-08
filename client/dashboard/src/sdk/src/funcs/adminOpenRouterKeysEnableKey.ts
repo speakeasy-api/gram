@@ -42,7 +42,7 @@ import { Result } from "../types/fp.js";
  * enableKey adminOpenRouterKeys
  *
  * @remarks
- * Reinstate a disabled platform OpenRouter key, upstream and locally, keeping its recorded credit ceiling. Requires platform admin.
+ * Reinstate a disabled platform OpenRouter key, at OpenRouter and locally, keeping its recorded credit ceiling. Requires platform admin.
  */
 export function adminOpenRouterKeysEnableKey(
   client: GramCore,

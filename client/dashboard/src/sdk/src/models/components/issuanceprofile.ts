@@ -13,7 +13,7 @@ import {
 } from "./issuanceprofilechoice.js";
 
 /**
- * The upstream credentials a headless caller's sessions use: an OAuth client or a workload subject that cannot choose in a browser. Each new session gets the choices that still validate; a token request may name its own instead.
+ * The credentials a headless caller's sessions use: an OAuth client or a workload subject that cannot choose in a browser. Each new session gets the choices that still validate; a token request may name its own instead.
  */
 export type IssuanceProfile = {
   /**

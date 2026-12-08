@@ -23,9 +23,10 @@ type Service interface {
 	// Create a global remote_session_issuer (project_id NULL, organization_id
 	// NULL). Requires platform admin.
 	CreateGlobalIssuer(context.Context, *CreateGlobalIssuerPayload) (res *types.RemoteSessionIssuer, err error)
-	// Report the global remote_session_issuers that already describe an upstream
-	// issuer URL, so the catalog create and edit forms can warn before curating a
-	// second entry for the same authorization server. Requires platform admin.
+	// Report the global remote_session_issuers that already describe an
+	// Authorization Server's issuer URL, so the catalog create and edit forms can
+	// warn before curating a second entry for the same authorization server.
+	// Requires platform admin.
 
 	// Scoped to the global partition only. Tenant issuers naming the same URL are
 	// deliberately not reported here — listGlobalIssuerConvergenceCandidates is
@@ -47,9 +48,10 @@ type Service interface {
 	// Soft-delete a global remote_session_issuer. Blocked when any global
 	// remote_session_clients still reference it. Requires platform admin.
 	DeleteGlobalIssuer(context.Context, *DeleteGlobalIssuerPayload) (err error)
-	// Hit an upstream issuer's RFC 8414 .well-known/oauth-authorization-server
-	// document and return a draft suitable for createGlobalIssuer. Keyed by issuer
-	// URL; no record need exist and nothing is persisted. Requires platform admin.
+	// Hit an Authorization Server's RFC 8414
+	// .well-known/oauth-authorization-server document and return a draft suitable
+	// for createGlobalIssuer. Keyed by issuer URL; no record need exist and
+	// nothing is persisted. Requires platform admin.
 	FetchGlobalIssuerMetadata(context.Context, *FetchGlobalIssuerMetadataPayload) (res *types.RemoteSessionIssuerDraft, err error)
 	// Re-fetch an existing global remote_session_issuer's RFC 8414 metadata
 	// document and persist the discovered values. Keyed by issuer id. Only RFC
@@ -60,7 +62,7 @@ type Service interface {
 	RefreshGlobalIssuerMetadata(context.Context, *RefreshGlobalIssuerMetadataPayload) (res *types.RemoteSessionIssuerRefresh, err error)
 	// Register a global remote_session_client under an existing global
 	// remote_session_issuer. Caller supplies client_id and optional client_secret
-	// obtained out-of-band from the upstream issuer. Requires platform admin.
+	// obtained out-of-band from the Authorization Server. Requires platform admin.
 	CreateGlobalClient(context.Context, *CreateGlobalClientPayload) (res *types.RemoteSessionClient, err error)
 	// List the global remote_session_clients registered with a global
 	// remote_session_issuer. Requires platform admin.
@@ -74,8 +76,8 @@ type Service interface {
 	// minted against it. Requires platform admin.
 	DeleteGlobalClient(context.Context, *DeleteGlobalClientPayload) (err error)
 	// List the organization- and project-level remote_session_issuers that
-	// describe the same upstream authorization server as a given global issuer,
-	// and so could be consolidated onto it. Matching is by canonical issuer URL,
+	// describe the same Authorization Server as a given global issuer, and so
+	// could be consolidated onto it. Matching is by canonical issuer URL,
 	// collapsing trailing-slash and default-port spellings. Each candidate carries
 	// its owning organization, the number of clients that would move, and the
 	// metadata differences that would block or accompany the migration. Requires
@@ -133,11 +135,10 @@ type CreateGlobalClientPayload struct {
 	// How the client authenticates at the issuer's token endpoint. Omit to default
 	// to client_secret_basic.
 	TokenEndpointAuthMethod *string
-	// Explicit upstream OAuth scopes the dance should request for this client.
-	// Omit to fall back to the issuer's scopes_supported.
+	// Explicit OAuth scopes the dance should request for this client. Omit to fall
+	// back to the issuer's scopes_supported.
 	Scope []string
-	// Optional upstream OAuth audience to send on the authorize redirect and token
-	// exchange.
+	// Optional OAuth audience to send on the authorize redirect and token exchange.
 	Audience *string
 }
 
@@ -157,16 +158,17 @@ type CreateGlobalIssuerPayload struct {
 	// URL of OAuth client setup documentation shown when creating clients.
 	// Manually set, not RFC 8414; rejected unless an absolute http(s) URL.
 	ClientSetupDocumentationURL *string
-	// Upstream authorization endpoint.
+	// The Authorization Server's authorization endpoint.
 	AuthorizationEndpoint *string
-	// Upstream token endpoint.
+	// The Authorization Server's token endpoint.
 	TokenEndpoint *string
-	// Upstream RFC 7009 revocation endpoint; absent for issuers that advertise
-	// none.
+	// The Authorization Server's RFC 7009 revocation endpoint; absent for issuers
+	// that advertise none.
 	RevocationEndpoint *string
-	// Upstream RFC 7591 registration endpoint; absent for issuers without DCR.
+	// The Authorization Server's RFC 7591 registration endpoint; absent for
+	// issuers without DCR.
 	RegistrationEndpoint *string
-	// Upstream JWKS URI.
+	// The Authorization Server's JWKS URI.
 	JwksURI *string
 	// RFC 8414 service_documentation; developer documentation for the issuer.
 	// Discovered from the issuer metadata document; rejected unless an absolute
@@ -230,9 +232,9 @@ type CreateGlobalIssuerPayload struct {
 	// Whether the issuer includes the RFC 9207 iss parameter in authorization
 	// responses. Omitting the field stores null ("not captured").
 	AuthorizationResponseIssParameterSupported *bool
-	// Operator-pinned scope request. When set, it is sent verbatim on the upstream
-	// authorize redirect in place of the resolved scope set. Omit or send an empty
-	// array to leave it unset.
+	// Operator-pinned scope request. When set, it is sent verbatim on the
+	// authorize redirect to the Authorization Server in place of the resolved
+	// scope set. Omit or send an empty array to leave it unset.
 	ScopeOverride []string
 	// When true, a login that would otherwise request the authorization server's
 	// whole scopes_supported omits the scope parameter so the server applies its
@@ -280,8 +282,8 @@ type GetGlobalClientPayload struct {
 // GetGlobalIssuerDuplicatePreflightPayload is the payload type of the
 // adminRemoteSessions service getGlobalIssuerDuplicatePreflight method.
 type GetGlobalIssuerDuplicatePreflightPayload struct {
-	// The upstream issuer URL being entered (e.g. https://login.linear.app). Empty
-	// or unparseable returns no matches.
+	// The Authorization Server's issuer URL being entered (e.g.
+	// https://login.linear.app). Empty or unparseable returns no matches.
 	Issuer       *string
 	SessionToken *string
 }
@@ -328,8 +330,8 @@ type GlobalRemoteSessionIssuer struct {
 }
 
 // An organization- or project-level remote_session_issuer that names the same
-// upstream authorization server as a global issuer, and so could be
-// consolidated onto it.
+// Authorization Server as a global issuer, and so could be consolidated onto
+// it.
 type IssuerConvergenceCandidate struct {
 	// The candidate tenant remote_session_issuer.
 	Issuer *types.RemoteSessionIssuer
@@ -380,8 +382,8 @@ type IssuerMigratePreflight struct {
 	// new bindings for the target.
 	EmaBindingCount int
 	// TRUE when the migration would succeed: no active identity-chaining bindings,
-	// endpoint mismatches, conflicting MCP-server bindings, or user-session
-	// issuers that trust the source.
+	// endpoint mismatches, conflicting MCP-server bindings, or MCP sign-ins that
+	// trust the source.
 	CanMigrate bool
 	// Number of tenant-owned remote_session_clients already registered with the
 	// target issuer, BEFORE this migration. Any non-zero value blocks deleting the
@@ -490,11 +492,10 @@ type UpdateGlobalClientPayload struct {
 	ClientSecret *string
 	// Change how the client authenticates at the issuer's token endpoint.
 	TokenEndpointAuthMethod *string
-	// Replace the explicit upstream OAuth scopes for this client. Omit to leave
-	// unchanged.
+	// Replace the explicit OAuth scopes for this client. Omit to leave unchanged.
 	Scope []string
-	// Replace the upstream OAuth audience sent for this client. Pass an empty
-	// string to clear it. Omit to leave unchanged.
+	// Replace the OAuth audience sent for this client. Pass an empty string to
+	// clear it. Omit to leave unchanged.
 	Audience *string
 }
 
@@ -517,15 +518,15 @@ type UpdateGlobalIssuerPayload struct {
 	// clients. An empty string clears it to NULL; any other value must be an
 	// absolute http(s) URL.
 	ClientSetupDocumentationURL *string
-	// Upstream authorization endpoint.
+	// The Authorization Server's authorization endpoint.
 	AuthorizationEndpoint *string
-	// Upstream token endpoint.
+	// The Authorization Server's token endpoint.
 	TokenEndpoint *string
-	// Upstream RFC 7009 revocation endpoint.
+	// The Authorization Server's RFC 7009 revocation endpoint.
 	RevocationEndpoint *string
-	// Upstream RFC 7591 registration endpoint.
+	// The Authorization Server's RFC 7591 registration endpoint.
 	RegistrationEndpoint *string
-	// Upstream JWKS URI.
+	// The Authorization Server's JWKS URI.
 	JwksURI *string
 	// Set or clear RFC 8414 service_documentation. An empty string clears it to
 	// NULL; any other value must be an absolute http(s) URL.

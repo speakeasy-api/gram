@@ -206,11 +206,11 @@ type ServersInsertAttachmentClientParams struct {
 // Inert upstream account, owned by the human on the Example OAuth server session 6. Both
 // active release agents share that human owner. The explicit client link
 // makes this exact session reachable from the requesting session's issuer.
-// The client sits under the Example OAuth server's own remote identity provider: every client
-// bound to one user session issuer must share a remote issuer, or the
+// The client sits under the Example OAuth server's own outbound session issuer: every client
+// bound to one inbound session issuer must share an outbound issuer, or the
 // mcp_servers.remote_session_issuer_id derivation above would come out NULL.
 // Reserved example endpoints and no refresh token keep this display fixture
-// from becoming a usable upstream credential while its dummy access token,
+// from becoming a usable outbound credential while its dummy access token,
 // encrypted at seed time, reads as connected. A held re-check lease keeps the
 // idle re-check from presenting it anywhere.
 func (q *Queries) ServersInsertAttachmentClient(ctx context.Context, arg ServersInsertAttachmentClientParams) error {
@@ -921,7 +921,7 @@ type ServersInsertExecutionProfileParams struct {
 	ExecutionContext  string
 }
 
-// The upstream credential an administrator chose for an assistant's turns
+// The outbound credential an administrator chose for an assistant's turns
 // under one root trigger and execution context, as version 1 of its profile.
 func (q *Queries) ServersInsertExecutionProfile(ctx context.Context, arg ServersInsertExecutionProfileParams) error {
 	_, err := q.db.Exec(ctx, serversInsertExecutionProfile,
@@ -2020,9 +2020,9 @@ type ServersInsertServerClientAssociationParams struct {
 	RemoteSessionClientID uuid.UUID
 }
 
-// One server's upstream OAuth client association. The app records it when
+// One server's outbound session client association. The app records it when
 // User Identity is configured on the server, or when the server is the only
-// consumer of its user session issuer; the seed writes it directly.
+// consumer of its inbound session issuer; the seed writes it directly.
 func (q *Queries) ServersInsertServerClientAssociation(ctx context.Context, arg ServersInsertServerClientAssociationParams) error {
 	_, err := q.db.Exec(ctx, serversInsertServerClientAssociation,
 		arg.ID,
@@ -2448,7 +2448,7 @@ type ServersInsertValidatedSessionParams struct {
 	DaysAgo               int32
 }
 
-// Upstream sessions on the Example OAuth server's CIMD client, one per last-validation outcome
+// Outbound sessions on the Example OAuth server's CIMD client, one per last-validation outcome
 // plus one never validated, so the admin server health page shows every
 // validation state. Written with a dummy token and a held re-check lease; the
 // fixture servers phase (fixture_servers.go) swaps in MCP fixture tokens and
@@ -2671,7 +2671,7 @@ type ServersStampRemoteSessionIssuerParams struct {
 // mcp_servers.remote_session_issuer_id is denormalized from a server's client
 // associations, and the app recomputes it after the commit that writes them
 // (ResyncMCPServerRemoteSessionIssuers). Seeding them in SQL never goes through
-// that path, so stamp what the resync would derive. Left NULL, upstream token
+// that path, so stamp what the resync would derive. Left NULL, outbound token
 // routing fails closed and the server reads as having no identity.
 func (q *Queries) ServersStampRemoteSessionIssuer(ctx context.Context, arg ServersStampRemoteSessionIssuerParams) error {
 	_, err := q.db.Exec(ctx, serversStampRemoteSessionIssuer, arg.RemoteSessionIssuerID, arg.McpServerID, arg.ProjectID)

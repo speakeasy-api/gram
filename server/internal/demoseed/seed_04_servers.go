@@ -26,7 +26,7 @@ type serversUserSession struct {
 	createdAgo       string
 }
 
-// serversValidatedSession is one upstream session on the Example OAuth server's CIMD client.
+// serversValidatedSession is one outbound session on the Example OAuth server's CIMD client.
 // status "" is the never-validated session (NULL validation_status).
 type serversValidatedSession struct {
 	n               int32
@@ -72,7 +72,7 @@ func (s *seeder) seedServers(ctx context.Context) error {
 		GatewayID:     s.det("issuer-gateway"),
 		CodeGatewayID: s.det("issuer-code-gateway"),
 	}); err != nil {
-		return fmt.Errorf("insert demo user session issuers: %w", err)
+		return fmt.Errorf("insert demo inbound session issuers: %w", err)
 	}
 
 	if err := s.q.ServersInsertMCPServers(ctx, repo.ServersInsertMCPServersParams{
@@ -167,7 +167,7 @@ func (s *seeder) seedServers(ctx context.Context) error {
 		ProjectID: proj,
 		OrgID:     org,
 	}); err != nil {
-		return fmt.Errorf("insert demo linear remote session issuer: %w", err)
+		return fmt.Errorf("insert demo linear outbound session issuer: %w", err)
 	}
 	if err := s.q.ServersInsertLinearRemoteSessionClient(ctx, repo.ServersInsertLinearRemoteSessionClientParams{
 		ID:                    s.det("remote-identity-client-linear"),
@@ -176,14 +176,14 @@ func (s *seeder) seedServers(ctx context.Context) error {
 		RemoteSessionIssuerID: s.det("remote-identity-provider-linear"),
 		ClientID:              "https://clients.example.com/" + s.name("linear") + ".json",
 	}); err != nil {
-		return fmt.Errorf("insert demo linear remote session client: %w", err)
+		return fmt.Errorf("insert demo linear outbound session client: %w", err)
 	}
 	if err := s.q.ServersStampRemoteSessionIssuer(ctx, repo.ServersStampRemoteSessionIssuerParams{
 		RemoteSessionIssuerID: s.det("remote-identity-provider-linear"),
 		McpServerID:           s.det("mcpserver-linear"),
 		ProjectID:             proj,
 	}); err != nil {
-		return fmt.Errorf("stamp demo linear remote session issuer: %w", err)
+		return fmt.Errorf("stamp demo linear outbound session issuer: %w", err)
 	}
 	if err := s.q.ServersInsertServerClientAssociation(ctx, repo.ServersInsertServerClientAssociationParams{
 		ID:                    s.det("server-client-association-linear"),
@@ -313,7 +313,7 @@ func (s *seeder) seedServers(ctx context.Context) error {
 		GatewayClientID: s.det("usc-gateway"),
 		GatewayIssuerID: s.det("issuer-gateway"),
 	}); err != nil {
-		return fmt.Errorf("insert demo user session clients: %w", err)
+		return fmt.Errorf("insert demo inbound session clients: %w", err)
 	}
 
 	if err := s.q.ServersInsertOrganizationGatewayClient(ctx, repo.ServersInsertOrganizationGatewayClientParams{
@@ -377,7 +377,7 @@ func (s *seeder) seedServers(ctx context.Context) error {
 		return fmt.Errorf("insert demo attachment client: %w", err)
 	}
 	// The legacy callback client above stays unbound: Speakeasy allows one
-	// client per (user session issuer, remote issuer) pair, and the Example OAuth server's main
+	// client per (inbound session issuer, outbound issuer) pair, and the Example OAuth server's main
 	// client already holds that pair. Exact-session attachments use the main
 	// client, so the Example OAuth server offers one OAuth client.
 	if err := s.seedAuthClients(ctx); err != nil {
@@ -431,7 +431,7 @@ func (s *seeder) seedServers(ctx context.Context) error {
 			AuthClientID:          typedChoice(c.server),
 			Source:                upstreamclients.SelectionSourceIssuance,
 		}); err != nil {
-			return fmt.Errorf("insert demo upstream client choice for session %d on %s: %w", c.session, c.server, err)
+			return fmt.Errorf("insert demo outbound client choice for session %d on %s: %w", c.session, c.server, err)
 		}
 	}
 	// Organization authorizations include Example OAuth, Example Shared
@@ -440,7 +440,7 @@ func (s *seeder) seedServers(ctx context.Context) error {
 	// Server's). An organization sign-in reaches
 	// every server in the organization, including one with a sign-in of its own.
 	for i := 1; i <= 3; i++ {
-		// Support Tools ("shadow-official") has no upstream client, so the
+		// Support Tools ("shadow-official") has no outbound client, so the
 		// choice there is no-auth, as on Example Shared Credential.
 		for _, server := range []string{"linear", "slack", "ema-wiki", "linear-app", "notion-app", "shadow-official"} {
 			client := uuid.NullUUID{UUID: uuid.Nil, Valid: false}
@@ -838,7 +838,7 @@ func (s *seeder) seedServersEMAWiki(ctx context.Context) error {
 		McpServerID:           s.det("mcpserver-ema-wiki"),
 		ProjectID:             proj,
 	}); err != nil {
-		return fmt.Errorf("stamp demo acme wiki remote session issuer: %w", err)
+		return fmt.Errorf("stamp demo acme wiki outbound session issuer: %w", err)
 	}
 	if err := s.q.ServersInsertEMAWikiProtectedResource(ctx, repo.ServersInsertEMAWikiProtectedResourceParams{
 		ID:        s.det("protected-resource-ema-wiki"),
@@ -883,7 +883,7 @@ func (s *seeder) seedServersShadowOfficial(ctx context.Context) error {
 		ProjectID: proj,
 		OrgID:     s.orgID(),
 	}); err != nil {
-		return fmt.Errorf("insert demo shadow official user session issuer: %w", err)
+		return fmt.Errorf("insert demo shadow official inbound session issuer: %w", err)
 	}
 	if err := s.q.ServersInsertShadowOfficialMCPServer(ctx, repo.ServersInsertShadowOfficialMCPServerParams{
 		ID:        s.det("mcpserver-shadow-official"),

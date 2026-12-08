@@ -1,12 +1,12 @@
 // challenge_synthetic_expiry_test.go is the regression guard for AIS-115:
-// when an upstream token response omits expires_in, Speakeasy must store
+// when an outbound token response omits expires_in, Speakeasy must store
 // access_expires_at as NULL — "no known expiry" — rather than fabricating a
 // now+1h deadline. NULL always means "the provider did not report an access
 // expiry." The request path serves that token as-is regardless of whether a
 // refresh grant was also issued; scheduled auto-refresh owns refresh-grant
 // keepalive separately.
 //
-// Pure mock: an httptest server stands in for the upstream token endpoint, so
+// Pure mock: an httptest server stands in for the outbound token endpoint, so
 // no dev-idp round-trip is needed. The flow is BuildAuthorizationUrl (which
 // mints + stores the RemoteLoginState) → HandleRemoteLoginCallback (which
 // exchanges the code against the mock and persists the row).
@@ -165,7 +165,7 @@ func TestRemoteLoginCallback_StandardRefreshExpirationFields(t *testing.T) {
 }
 
 // syntheticExpiryEnv is the materialized state after a remote-login round trip
-// against a mock upstream token endpoint.
+// against a mock outbound token endpoint.
 type syntheticExpiryEnv struct {
 	mgr *remotesessions.ChallengeManager
 
@@ -190,7 +190,7 @@ type syntheticExpiryEnv struct {
 	mcpServerID uuid.NullUUID
 	subject     urn.SessionSubject
 	session     repo.RemoteSession
-	// authURL is the upstream authorize redirect BuildAuthorizationUrl minted
+	// authURL is the outbound authorize redirect BuildAuthorizationUrl minted
 	// for the login, so a test can assert on its query parameters.
 	authURL string
 	// parentID is the original consent challenge to resume after callback.
@@ -217,7 +217,7 @@ type syntheticOrgEncryption struct {
 }
 
 // callback drives HandleRemoteLoginCallback with the given query string, as
-// the upstream provider's redirect would.
+// the outbound provider's redirect would.
 func (env syntheticExpiryEnv) callback(t *testing.T, rawQuery string) (*httptest.ResponseRecorder, error) {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, "/mcp/remote_login_callback?"+rawQuery, nil)
@@ -465,7 +465,7 @@ func withIssuerMetadataFetchedAt(at time.Time) syntheticLoginOption {
 	return func(o *syntheticLoginOptions) { o.issuerMetadataFetchedAt = at }
 }
 
-// newSyntheticExpiryEnv wires a ChallengeManager to a mock upstream token
+// newSyntheticExpiryEnv wires a ChallengeManager to a mock outbound token
 // endpoint (tokenHandler) and drives BuildAuthorizationUrl →
 // HandleRemoteLoginCallback, returning the request context plus the persisted
 // remote_sessions row and the handles needed to resolve it. slugSuffix keeps

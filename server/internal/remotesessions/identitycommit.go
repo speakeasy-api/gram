@@ -1,6 +1,6 @@
-// identitycommit.go configures a Remote Identity Provider for a user session
+// identitycommit.go configures an outbound session issuer for an inbound session
 // issuer: the provider, the client that talks to it, and the binding between
-// that client and the user session issuer. Every flow that does this runs the
+// that client and the inbound session issuer. Every flow that does this runs the
 // same steps on an IdentityCommit the IdentityCommitter prepares from an
 // IdentityPlan:
 //
@@ -8,7 +8,7 @@
 //	commit.Preflight(ctx)     // every refusal the writes enforce, as plain reads
 //	commit.Register(ctx)      // link, manual, Client ID Metadata Document or DCR
 //	tx := commit.Begin(ctx)   // the caller may take its own locks on tx.DB()
-//	commit.Lock(ctx, tx)      // user session issuer, then the stored provider
+//	commit.Lock(ctx, tx)      // inbound session issuer, then the stored provider
 //	commit.Bind(ctx, tx, reg) // provider, replaced or reused clients, client, binding
 //	commit.Commit(ctx, tx)    // commit, then restamp the MCP servers on the issuer
 //
@@ -86,13 +86,13 @@ var (
 const OrgWideBindingMessage = "this MCP server shares its sign-in client with MCP servers in other projects; changing it needs organization admin access"
 
 const (
-	agentBindingsOnReplacedClientMessage = "agents are still bound to this MCP server through its current client; unlink them before changing its Remote Identity Provider"
+	agentBindingsOnReplacedClientMessage = "agents are still bound to this MCP server through its current client; unlink them before changing its Authorization Server"
 	identityChainingBindingsMessage      = "active identity-chaining bindings reference this configuration; explicitly unlink them before changing or deleting it"
-	ambiguousCurrentProviderMessage      = "this MCP server's user session issuer is bound to more than one Remote Identity Provider; remove the extra clients from the Remote Identity Provider settings before changing it"
-	clientTakenMessage                   = "a remote session client is already bound to this user session issuer for the same remote session issuer"
-	providerClientInUseMessage           = "this Remote Identity Provider already has a client on this server's User Identity issuer, and each issuer keeps one client per provider. Use the existing client instead"
+	ambiguousCurrentProviderMessage      = "this MCP server's MCP sign-in is bound to more than one Authorization Server; remove the extra clients from the Authorization Server settings before changing it"
+	clientTakenMessage                   = "a Client is already bound to this MCP sign-in for the same Authorization Server"
+	providerClientInUseMessage           = "this Authorization Server already has a client on this server's MCP sign-in, and each MCP sign-in keeps one client per Authorization Server. Use the existing client instead"
 	replacementNotConfirmedMessage       = "the MCP servers using this client changed; review them and save again"
-	replacementReadsBindingsMessage      = "a gateway or a server that is not directly Remote MCP-backed shares this User Identity issuer and may use this client, so it cannot be replaced from here. Assign this server a dedicated issuer instead"
+	replacementReadsBindingsMessage      = "a gateway or a server that is not directly Remote MCP-backed shares this MCP sign-in and may use this client, so it cannot be replaced from here. Assign this server a dedicated issuer instead"
 	replacementOtherProjectMessage       = "an MCP server in another project uses this client, so it cannot be replaced from here. Assign this server a dedicated issuer instead"
 )
 
@@ -128,7 +128,7 @@ func identityRefusal(kind error, cause error, message string) *IdentityError {
 }
 
 // IdentityCommitter prepares identity commits. It is stateless and shared by
-// every flow that configures a Remote Identity Provider.
+// every flow that configures an outbound session issuer.
 type IdentityCommitter struct {
 	logger    *slog.Logger
 	db        *pgxpool.Pool
@@ -184,7 +184,7 @@ type IdentityScope struct {
 	ActorIsPlatformAdmin bool
 
 	// ActorIsOrganizationAdmin gates linking and unlinking organization-owned
-	// clients on an organization-level user session issuer, which every
+	// clients on an organization-level inbound session issuer, which every
 	// project's servers on that issuer share.
 	ActorIsOrganizationAdmin bool
 }
@@ -195,7 +195,7 @@ type IdentityPlan struct {
 	// Scope is the tenant and actor.
 	Scope IdentityScope
 
-	// UserSessionIssuerID is the downstream sign-in issuer being configured.
+	// UserSessionIssuerID is the inbound session issuer being configured.
 	UserSessionIssuerID uuid.UUID
 
 	// MCPServerID is the MCP server being configured, which Bind associates
@@ -210,7 +210,7 @@ type IdentityPlan struct {
 	// Client is LinkClient, ManualClient or RegisterClient.
 	Client ClientChoice
 
-	// Bound is what happens to clients already bound to the user session
+	// Bound is what happens to clients already bound to the inbound session
 	// issuer: ReplaceBound, ReuseBound, or OfferNewClient.
 	Bound BoundPolicy
 
@@ -231,7 +231,7 @@ type ClientReplacement struct {
 	ServerIDs []uuid.UUID
 }
 
-// ProviderChoice is the Remote Identity Provider a plan configures.
+// ProviderChoice is the outbound session issuer a plan configures.
 type ProviderChoice struct {
 	id     uuid.UUID
 	create *repo.CreateRemoteSessionIssuerParams
@@ -366,7 +366,7 @@ type ClientCredentials struct {
 	Audience *string
 
 	// TemplateClientID, when valid, is a stored client of the plan's provider
-	// with the same ClientID whose upstream registration the new client
+	// with the same ClientID whose outbound registration the new client
 	// reuses: its stored secret, unless ClientSecret is set, and the callback
 	// that registration lists. The template is only read.
 	TemplateClientID uuid.NullUUID
@@ -483,7 +483,7 @@ func (c *IdentityCommitter) Prepare(plan IdentityPlan) *IdentityCommit {
 }
 
 // Preflight applies every refusal the commit's writes enforce, as plain reads,
-// so a plan that cannot land is refused before Register makes an upstream
+// so a plan that cannot land is refused before Register makes an outbound
 // client. The writes repeat each check under their locks.
 func (c *IdentityCommit) Preflight(ctx context.Context) error {
 	q := repo.New(c.committer.db)
@@ -493,10 +493,10 @@ func (c *IdentityCommit) Preflight(ctx context.Context) error {
 		OrganizationID: c.plan.Scope.OrganizationID,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return identityRefusal(ErrIdentityNotFound, err, "user session issuer not found")
+		return identityRefusal(ErrIdentityNotFound, err, "MCP sign-in not found")
 	}
 	if err != nil {
-		return fmt.Errorf("get user session issuer: %w", err)
+		return fmt.Errorf("get inbound session issuer: %w", err)
 	}
 	c.userIssuerOrgLevel = !issuer.ProjectID.Valid
 
@@ -504,7 +504,7 @@ func (c *IdentityCommit) Preflight(ctx context.Context) error {
 		if _, err := q.GetRemoteSessionIssuerBySlug(ctx, repo.GetRemoteSessionIssuerBySlugParams{Slug: create.Slug, ProjectID: create.ProjectID}); err == nil {
 			return identityRefusal(ErrIdentityConflict, nil, "an issuer with this slug already exists")
 		} else if !errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("check remote session issuer slug: %w", err)
+			return fmt.Errorf("check outbound session issuer slug: %w", err)
 		}
 	} else if err := c.readProvider(ctx, q); err != nil {
 		return err
@@ -572,7 +572,7 @@ func (c *IdentityCommit) Preflight(ctx context.Context) error {
 			case 1:
 				c.reusable = true
 			default:
-				return identityRefusal(ErrIdentityInvariant, nil, "more than one client is bound to this user session issuer for the same Remote Identity Provider")
+				return identityRefusal(ErrIdentityInvariant, nil, "more than one client is bound to this MCP sign-in for the same Authorization Server")
 			}
 		}
 	}
@@ -589,10 +589,10 @@ func (c *IdentityCommit) preflightLinkedClient(ctx context.Context, q *repo.Quer
 		ID:             c.plan.Client.linkID,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return identityRefusal(ErrIdentityNotFound, err, "remote session client not found")
+		return identityRefusal(ErrIdentityNotFound, err, "Client not found")
 	}
 	if err != nil {
-		return fmt.Errorf("get remote session client: %w", err)
+		return fmt.Errorf("get outbound session client: %w", err)
 	}
 	if existing.RemoteSessionClient.RemoteSessionIssuerID != c.provider.ID {
 		return identityRefusal(ErrIdentityInvalid, nil, "existing client does not belong to the selected provider")
@@ -630,10 +630,10 @@ func (c *IdentityCommit) readProvider(ctx context.Context, q *repo.Queries) erro
 		IncludeGlobal:         true,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return identityRefusal(ErrIdentityNotFound, err, "Remote Identity Provider not found")
+		return identityRefusal(ErrIdentityNotFound, err, "Authorization Server not found")
 	}
 	if err != nil {
-		return fmt.Errorf("get Remote Identity Provider: %w", err)
+		return fmt.Errorf("get outbound session issuer: %w", err)
 	}
 	c.provider = provider
 	return nil
@@ -886,7 +886,7 @@ func (c *IdentityCommit) recordOrphanedRegistration(ctx context.Context) {
 	registration.RecordPostRegistrationCommitFailure(ctx, c.committer.telemetry, registration.MethodDCR)
 }
 
-// Lock serializes the commit's binding writes: the user session issuer first,
+// Lock serializes the commit's binding writes: the inbound session issuer first,
 // as every client attachment path does, then a stored provider's
 // client-binding lock and row. A caller that locks an MCP server row must do
 // so before Lock, matching MCP server update and deletion. The locked provider
@@ -900,7 +900,7 @@ func (c *IdentityCommit) Lock(ctx context.Context, tx *IdentityTx) error {
 	}
 	err := lockUserSessionIssuers(ctx, tx.tx, tx.q, c.plan.Scope.ProjectID, c.plan.Scope.OrganizationID, []uuid.UUID{c.plan.UserSessionIssuerID})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return identityRefusal(ErrIdentityNotFound, err, "user session issuer not found")
+		return identityRefusal(ErrIdentityNotFound, err, "MCP sign-in not found")
 	}
 	if err != nil {
 		return err
@@ -911,19 +911,19 @@ func (c *IdentityCommit) Lock(ctx context.Context, tx *IdentityTx) error {
 		OrganizationID: c.plan.Scope.OrganizationID,
 	})
 	if err != nil {
-		return fmt.Errorf("get locked user session issuer: %w", err)
+		return fmt.Errorf("get locked inbound session issuer: %w", err)
 	}
 	c.userIssuerOrgLevel = !issuer.ProjectID.Valid
-	// The user session issuer row comes before any client row, the order
+	// The inbound session issuer row comes before any client row, the order
 	// identity-chaining preparation and client detach use.
 	if _, err := tx.q.LockProjectUserIssuerForDetach(ctx, repo.LockProjectUserIssuerForDetachParams{
 		ID:             c.plan.UserSessionIssuerID,
 		ProjectID:      c.plan.Scope.ProjectID,
 		OrganizationID: c.plan.Scope.OrganizationID,
 	}); errors.Is(err, pgx.ErrNoRows) {
-		return identityRefusal(ErrIdentityNotFound, err, "user session issuer not found")
+		return identityRefusal(ErrIdentityNotFound, err, "MCP sign-in not found")
 	} else if err != nil {
-		return fmt.Errorf("lock user session issuer row: %w", err)
+		return fmt.Errorf("lock inbound session issuer row: %w", err)
 	}
 
 	if c.plan.Provider.create == nil {
@@ -959,7 +959,7 @@ func (c *IdentityCommit) lockMovedServers(ctx context.Context, tx *IdentityTx) e
 // uses, so a concurrent provider edit cannot deadlock against this commit.
 func (c *IdentityCommit) lockProvider(ctx context.Context, tx *IdentityTx) error {
 	if err := tx.q.LockRemoteSessionIssuerForClientBinding(ctx, c.plan.Provider.id); err != nil {
-		return fmt.Errorf("lock remote session issuer for client binding: %w", err)
+		return fmt.Errorf("lock outbound session issuer for client binding: %w", err)
 	}
 	current, err := tx.q.GetRemoteSessionIssuerByIDForConfigurationCommit(ctx, repo.GetRemoteSessionIssuerByIDForConfigurationCommitParams{
 		ID:                    c.plan.Provider.id,
@@ -969,21 +969,21 @@ func (c *IdentityCommit) lockProvider(ctx context.Context, tx *IdentityTx) error
 		IncludeGlobal:         true,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return identityRefusal(ErrIdentityNotFound, err, "Remote Identity Provider not found")
+		return identityRefusal(ErrIdentityNotFound, err, "Authorization Server not found")
 	}
 	if err != nil {
-		return fmt.Errorf("lock remote session issuer: %w", err)
+		return fmt.Errorf("lock outbound session issuer: %w", err)
 	}
 	// Register read the provider before this lock; refuse if what it
 	// registered against, or how it reached the provider, has since changed.
 	switch c.registration.Method {
 	case RegistrationDCR:
 		if current.RegistrationEndpoint != c.provider.RegistrationEndpoint || current.TunneledMcpServerID != c.provider.TunneledMcpServerID {
-			return identityRefusal(ErrIdentityConflict, nil, "Remote Identity Provider changed while registering the client")
+			return identityRefusal(ErrIdentityConflict, nil, "Authorization Server changed while registering the client")
 		}
 	case RegistrationCIMD:
 		if preflightCIMDIssuer(current) != nil {
-			return identityRefusal(ErrIdentityConflict, nil, "Remote Identity Provider changed while preparing the client")
+			return identityRefusal(ErrIdentityConflict, nil, "Authorization Server changed while preparing the client")
 		}
 	case RegistrationLinked, RegistrationManual, RegistrationReused:
 	}
@@ -1091,7 +1091,7 @@ func (c *IdentityCommit) Bind(ctx context.Context, tx *IdentityTx, reg Registrat
 			RemoteSessionClientID: client.ID,
 		})
 		if err != nil {
-			return fmt.Errorf("read reused remote session client bindings: %w", err)
+			return fmt.Errorf("read reused outbound session client bindings: %w", err)
 		}
 	} else {
 		var err error
@@ -1103,7 +1103,7 @@ func (c *IdentityCommit) Bind(ctx context.Context, tx *IdentityTx, reg Registrat
 		case RegistrationManual, RegistrationDCR:
 			client, err = c.createClient(ctx, tx, reg.credentials)
 		case RegistrationReused:
-			err = identityRefusal(ErrIdentityConflict, nil, "the Remote Identity Provider's client changed while preparing the request; retry")
+			err = identityRefusal(ErrIdentityConflict, nil, "the Authorization Server's client changed while preparing the request; retry")
 		default:
 			err = fmt.Errorf("identity commit: unknown registration method %q", reg.Method)
 		}
@@ -1190,7 +1190,7 @@ func (c *IdentityCommit) offerClient(ctx context.Context, tx *IdentityTx, server
 		RemoteSessionClientID: client.ID, McpServerID: serverID,
 	})
 	if err != nil {
-		return fmt.Errorf("associate mcp server with remote session client: %w", err)
+		return fmt.Errorf("associate mcp server with outbound session client: %w", err)
 	}
 	if associated == 0 {
 		return identityRefusal(ErrIdentityConflict, nil, "the MCP server or its client changed while saving; retry")
@@ -1211,9 +1211,9 @@ func (c *IdentityCommit) offerClient(ctx context.Context, tx *IdentityTx, server
 }
 
 // Commit commits, then restamps mcp_servers.remote_session_issuer_id for the
-// user session issuer. The restamp is best effort and runs after the commit,
+// inbound session issuer. The restamp is best effort and runs after the commit,
 // like every other client binding write: restamping inside the transaction
-// would write MCP server rows while holding the user session issuer lock, the
+// would write MCP server rows while holding the inbound session issuer lock, the
 // reverse of MCP server update and deletion, which lock the server row first,
 // so the two could deadlock. A failed restamp is logged and leaves a stale
 // value the next resync heals.
@@ -1229,12 +1229,11 @@ func (c *IdentityCommit) Commit(ctx context.Context, tx *IdentityTx) (IdentityRe
 	return c.result, nil
 }
 
-// replacedClients picks, from the clients bound to the user session issuer,
-// the ones a commit for providerID unbinds. The server's current Remote
-// Identity Provider comes from those live bindings, not the best-effort
+// replacedClients picks, from the clients bound to the inbound session issuer,
+// the ones a commit for providerID unbinds. The server's current outbound session issuer comes from those live bindings, not the best-effort
 // mcp_servers.remote_session_issuer_id copy, which can be NULL or stale: it is
 // the one provider other than providerID with a bound client, or providerID
-// itself when no other has one. Its clients are replaced, except keep. A user
+// itself when no other has one. Its clients are replaced, except keep. An inbound
 // session issuer may bind distinct clients for distinct providers, so two or
 // more other providers leave the replacement ambiguous and are refused, as is
 // a client of providerID other than keep that would stay bound beside the new
@@ -1324,7 +1323,7 @@ type boundClientsDecision struct {
 }
 
 // decideBoundClients decides what changing one MCP server to the plan's client
-// does to the clients bound to its user session issuer. A binding is shared by
+// does to the clients bound to its inbound session issuer. A binding is shared by
 // every consumer of the issuer, so the server's current clients come from its
 // own associations, and no client another consumer uses is ever unbound.
 //
@@ -1381,7 +1380,7 @@ func decideBoundClients(ctx context.Context, q *repo.Queries, req boundClientsRe
 		OrganizationID:      req.OrganizationID,
 	})
 	if err != nil {
-		return decision, fmt.Errorf("describe user session issuer consumers: %w", err)
+		return decision, fmt.Errorf("describe inbound session issuer consumers: %w", err)
 	}
 	use := make(map[uuid.UUID]repo.DescribeBoundClientUseRow, len(uses))
 	for _, row := range uses {
@@ -1397,7 +1396,7 @@ func decideBoundClients(ctx context.Context, q *repo.Queries, req boundClientsRe
 	}
 
 	if countProviderClients(req.Bound, req.ProviderID) > 1 {
-		return decision, identityRefusal(ErrIdentityInvariant, nil, "more than one client is bound to this user session issuer for the same Remote Identity Provider")
+		return decision, identityRefusal(ErrIdentityInvariant, nil, "more than one client is bound to this MCP sign-in for the same Authorization Server")
 	}
 	var detachProvider uuid.UUID
 	for _, client := range req.Bound {
@@ -1636,7 +1635,7 @@ func (c *IdentityCommit) createProvider(ctx context.Context, tx *IdentityTx, par
 		if isRemoteSessionIssuerSlugConflict(err) {
 			return identityRefusal(ErrIdentityConflict, err, "an issuer with this slug already exists")
 		}
-		return fmt.Errorf("create remote session issuer: %w", err)
+		return fmt.Errorf("create outbound session issuer: %w", err)
 	}
 	if err := c.committer.audit.LogRemoteSessionIssuerCreate(ctx, tx.tx, audit.LogRemoteSessionIssuerCreateEvent{
 		OrganizationID:         c.plan.Scope.OrganizationID,
@@ -1649,17 +1648,17 @@ func (c *IdentityCommit) createProvider(ctx context.Context, tx *IdentityTx, par
 		IssuerURL:              provider.Issuer,
 		Name:                   conv.FromPGText[string](provider.Name),
 	}); err != nil {
-		return fmt.Errorf("audit remote session issuer creation: %w", err)
+		return fmt.Errorf("audit outbound session issuer creation: %w", err)
 	}
 	if err := tx.q.LockRemoteSessionIssuerForClientBinding(ctx, provider.ID); err != nil {
-		return fmt.Errorf("lock remote session issuer for client binding: %w", err)
+		return fmt.Errorf("lock outbound session issuer for client binding: %w", err)
 	}
 	c.provider = provider
 	return nil
 }
 
 // offeredClients reads the registration offers for the target server, not the
-// downstream issuer's historical bindings. Preflight and Bind use the same
+// inbound session issuer's historical bindings. Preflight and Bind use the same
 // offer set, with Bind running under the server writer scope.
 func (c *IdentityCommit) offeredClients(ctx context.Context, q *repo.Queries) ([]repo.RemoteSessionClient, error) {
 	return listIdentityOffers(ctx, q, c.plan.Scope, c.plan.MCPServerID)
@@ -1702,7 +1701,7 @@ func (c *IdentityCommit) releaseReplacedClient(ctx context.Context, tx *Identity
 	if _, err := tx.q.LockEMAClient(ctx, repo.LockEMAClientParams{
 		ID: client.ID, ProjectID: client.ProjectID, OrganizationID: conv.ToPGText(c.plan.Scope.OrganizationID),
 	}); err != nil {
-		return fmt.Errorf("lock replaced remote session client: %w", err)
+		return fmt.Errorf("lock replaced outbound session client: %w", err)
 	}
 	if err := refuseLiveAgentBindings(ctx, tx.q, c.plan.Scope, client.ID, c.plan.UserSessionIssuerID); err != nil {
 		return err
@@ -1715,7 +1714,7 @@ func (c *IdentityCommit) releaseReplacedClient(ctx context.Context, tx *Identity
 
 // refuseIdentityChainingBindings refuses to unbind a client that active
 // identity-chaining bindings reference. An organization-owned client can carry
-// a shared organization user session issuer link, so every project using it
+// a shared organization inbound session issuer link, so every project using it
 // is checked.
 func refuseIdentityChainingBindings(ctx context.Context, q *repo.Queries, scope IdentityScope, client repo.RemoteSessionClient, userIssuerID uuid.UUID) error {
 	projectID := scope.ProjectID
@@ -1737,7 +1736,7 @@ func refuseIdentityChainingBindings(ctx context.Context, q *repo.Queries, scope 
 	return nil
 }
 
-// linkClient loads the plan's stored client and the user session issuers it is
+// linkClient loads the plan's stored client and the inbound session issuers it is
 // already bound to.
 func (c *IdentityCommit) linkClient(ctx context.Context, tx *IdentityTx) (repo.RemoteSessionClient, []uuid.UUID, error) {
 	existing, err := tx.q.GetRemoteSessionClientByID(ctx, repo.GetRemoteSessionClientByIDParams{
@@ -1746,10 +1745,10 @@ func (c *IdentityCommit) linkClient(ctx context.Context, tx *IdentityTx) (repo.R
 		ID:             c.plan.Client.linkID,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return repo.RemoteSessionClient{}, nil, identityRefusal(ErrIdentityNotFound, err, "remote session client not found")
+		return repo.RemoteSessionClient{}, nil, identityRefusal(ErrIdentityNotFound, err, "Client not found")
 	}
 	if err != nil {
-		return repo.RemoteSessionClient{}, nil, fmt.Errorf("get remote session client: %w", err)
+		return repo.RemoteSessionClient{}, nil, fmt.Errorf("get outbound session client: %w", err)
 	}
 	if existing.RemoteSessionClient.RemoteSessionIssuerID != c.provider.ID {
 		return repo.RemoteSessionClient{}, nil, identityRefusal(ErrIdentityConflict, nil, "existing client no longer belongs to the selected provider")
@@ -1890,7 +1889,7 @@ func (c *IdentityCommit) storeResourceDisplay(ctx context.Context, tx *IdentityT
 }
 
 func (c *IdentityCommit) auditClientCreate(ctx context.Context, tx *IdentityTx, client repo.RemoteSessionClient) error {
-	// The new client carries no user session issuer links.
+	// The new client carries no inbound session issuer links.
 	snapshot, err := mv.BuildRemoteSessionClientView(client, nil)
 	if err != nil {
 		return fmt.Errorf("build created client view: %w", err)

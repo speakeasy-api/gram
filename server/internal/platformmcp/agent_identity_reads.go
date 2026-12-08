@@ -238,7 +238,7 @@ type AgentCheckGroup struct {
 	ResourceID string `json:"resource_id"`
 
 	// ResourceName is the MCP server's name when the resource is one, or
-	// for an auth client (upstream credential) check, the name of the server
+	// for an auth client (outbound credential) check, the name of the server
 	// it was used for.
 	ResourceName string `json:"resource_name,omitempty"`
 
@@ -542,7 +542,7 @@ func (s *AgentIdentityReadService) mcpNames(ctx context.Context, organizationID 
 }
 
 // agentCredentialReader reads an agent's connection assignments once per
-// project and user session issuer, which servers can share.
+// project and inbound session issuer, which servers can share.
 type agentCredentialReader struct {
 	db             *pgxpool.Pool
 	tokens         *upstreamtokens.Tokens

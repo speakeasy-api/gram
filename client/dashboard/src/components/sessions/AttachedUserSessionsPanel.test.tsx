@@ -39,7 +39,7 @@ function choose() {
 }
 
 describe("AttachedUserSessionsPanel", () => {
-  it("opens the upstream connect flow without displaying credentials", () => {
+  it("opens the outbound connect flow without displaying credentials", () => {
     const open = vi.spyOn(window, "open").mockImplementation(() => null);
     render(<AttachedUserSessionsPanel {...defaults} />);
     fireEvent.click(screen.getByRole("button", { name: "Connect account" }));
@@ -119,6 +119,6 @@ describe("AttachedUserSessionsPanel", () => {
     rerender(<AttachedUserSessionsPanel {...defaults} isError />);
     expect(screen.getByRole("alert").textContent).toContain("Could not load");
     rerender(<AttachedUserSessionsPanel {...defaults} sessions={[]} />);
-    expect(screen.getByText(/No upstream accounts/)).toBeTruthy();
+    expect(screen.getByText(/No accounts connected/)).toBeTruthy();
   });
 });

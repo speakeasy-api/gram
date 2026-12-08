@@ -12,7 +12,7 @@ import (
 )
 
 // emaUpstream is one identity chaining upstream: the ready bindings that name
-// one upstream issuer, registration and resource in the organization.
+// one outbound issuer, registration and resource in the organization.
 type emaUpstream struct {
 	issuerID uuid.UUID
 	clientID uuid.UUID
@@ -60,7 +60,7 @@ func (p *emaPlan) reachesDirectly(serverID uuid.UUID) bool {
 
 // runEMA groups the organization's ready, client-bound identity chaining
 // bindings into one ema client per upstream, offered by every server the
-// bindings reach as the runtime matches them. The bindings' user session
+// bindings reach as the runtime matches them. The bindings' inbound session
 // issuer is not carried over: it is inbound only. It records its decisions in
 // plan for the header phase and the warnings after it.
 func runEMA(ctx context.Context, tx pgx.Tx, opts Options, report *Report, want *expected, plan *emaPlan) error {
@@ -168,7 +168,7 @@ func reachedServers(ctx context.Context, q *Queries, organizationID string, bind
 }
 
 // reportUnmatchedServers warns, once per server, of each same-origin server a
-// group's bindings could cover that has no other upstream identity: its
+// group's bindings could cover that has no other outbound identity: its
 // metadata may name the group's resource, as the runtime's origin fallback
 // allows, but only live discovery can confirm that. It never holds the run
 // back.

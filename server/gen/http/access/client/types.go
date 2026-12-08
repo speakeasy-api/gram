@@ -615,7 +615,7 @@ type GetShadowMCPInventoryServerResponseBody struct {
 	// is official, direct use is blocked wherever a Shadow MCP policy applies, and
 	// the block points agents here.
 	OfficialServer *ShadowMCPOfficialServerResponseBody `form:"official_server,omitempty" json:"official_server,omitempty" xml:"official_server,omitempty"`
-	// A project MCP server that proxies to the same upstream URL, offered as the
+	// A project MCP server that proxies to the same remote URL, offered as the
 	// server to make official. Present only while no official server is set.
 	SuggestedOfficialServer *ShadowMCPSuggestedOfficialServerResponseBody `form:"suggested_official_server,omitempty" json:"suggested_official_server,omitempty" xml:"suggested_official_server,omitempty"`
 	// True when an administrator chose to keep using the Shadow MCP server
@@ -745,9 +745,9 @@ type ExplainResourceAccessResponseBody struct {
 	Visibility *string `form:"visibility,omitempty" json:"visibility,omitempty" xml:"visibility,omitempty"`
 	// The decision for use, view and manage, in that order.
 	Levels []*ExplainedAccessLevelResponseBody `form:"levels,omitempty" json:"levels,omitempty" xml:"levels,omitempty"`
-	// For each upstream credential the server offers, whether the member may use
-	// it. A caller needs both use access to the server and one usable credential
-	// to reach an upstream that requires sign-in.
+	// For each credential the server offers, whether the member may use it. A
+	// caller needs both use access to the server and one usable credential to
+	// reach a service that requires sign-in.
 	Credentials []*ExplainedCredentialAccessResponseBody `form:"credentials,omitempty" json:"credentials,omitempty" xml:"credentials,omitempty"`
 }
 
@@ -10355,9 +10355,9 @@ type SelectorResponseBody struct {
 	// remote_session clients only). A user ID, '*', or '$represented_user' for the
 	// user the request acts for. Never lets a caller use another user's connection.
 	ConnectionOwner *string `form:"connection_owner,omitempty" json:"connection_owner,omitempty" xml:"connection_owner,omitempty"`
-	// Upstream OAuth client filter (mcp:auth and mcp:blocked_auth on
-	// remote_session clients only). Together with connection_owner it names one
-	// person's connection across every auth client sharing that upstream client.
+	// Client filter (mcp:auth and mcp:blocked_auth on remote_session clients
+	// only). Together with connection_owner it names one person's connection
+	// across every auth client sharing that Client.
 	UpstreamClient *string `form:"upstream_client,omitempty" json:"upstream_client,omitempty" xml:"upstream_client,omitempty"`
 	// Tool disposition filter (MCP scopes only).
 	Disposition *string `form:"disposition,omitempty" json:"disposition,omitempty" xml:"disposition,omitempty"`
@@ -10393,9 +10393,9 @@ type SelectorRequestBody struct {
 	// remote_session clients only). A user ID, '*', or '$represented_user' for the
 	// user the request acts for. Never lets a caller use another user's connection.
 	ConnectionOwner *string `form:"connection_owner,omitempty" json:"connection_owner,omitempty" xml:"connection_owner,omitempty"`
-	// Upstream OAuth client filter (mcp:auth and mcp:blocked_auth on
-	// remote_session clients only). Together with connection_owner it names one
-	// person's connection across every auth client sharing that upstream client.
+	// Client filter (mcp:auth and mcp:blocked_auth on remote_session clients
+	// only). Together with connection_owner it names one person's connection
+	// across every auth client sharing that Client.
 	UpstreamClient *string `form:"upstream_client,omitempty" json:"upstream_client,omitempty" xml:"upstream_client,omitempty"`
 	// Tool disposition filter (MCP scopes only).
 	Disposition *string `form:"disposition,omitempty" json:"disposition,omitempty" xml:"disposition,omitempty"`
@@ -10820,7 +10820,7 @@ type ShadowMCPInventoryServerResponseBody struct {
 	// is official, direct use is blocked wherever a Shadow MCP policy applies, and
 	// the block points agents here.
 	OfficialServer *ShadowMCPOfficialServerResponseBody `form:"official_server,omitempty" json:"official_server,omitempty" xml:"official_server,omitempty"`
-	// A project MCP server that proxies to the same upstream URL, offered as the
+	// A project MCP server that proxies to the same remote URL, offered as the
 	// server to make official. Present only while no official server is set.
 	SuggestedOfficialServer *ShadowMCPSuggestedOfficialServerResponseBody `form:"suggested_official_server,omitempty" json:"suggested_official_server,omitempty" xml:"suggested_official_server,omitempty"`
 	// True when an administrator chose to keep using the Shadow MCP server

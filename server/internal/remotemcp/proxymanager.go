@@ -268,7 +268,7 @@ func (f *ProxyManager) ShutdownDrain() *shutdowndrain.Drain {
 // log lines.
 //
 // upstreamAuth is the Authorization header value to forward upstream
-// (typically the user-session JWT collected by the issuer gate); the proxy
+// (typically the inbound session JWT collected by the issuer gate); the proxy
 // always drops the incoming Authorization header and only sends an
 // upstream Authorization when this is non-empty.
 //

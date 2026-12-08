@@ -33,7 +33,7 @@ func TestHostedConsentSetupPresentation(t *testing.T) {
 		{name: "undecided with one placement", placements: 1},
 		{name: "undecided with a deleted registration", placements: 1, invalidClient: true, incomplete: true},
 		{name: "undecided with ambiguous placements", placements: 2, incomplete: true},
-		{name: "downstream sign-in only", stored: pgtype.Bool{Bool: false, Valid: true}},
+		{name: "inbound sign-in only", stored: pgtype.Bool{Bool: false, Valid: true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -76,13 +76,13 @@ func TestHostedConsentSetupPresentation(t *testing.T) {
 				require.NoError(t, afterErr)
 			}
 			if tc.incomplete {
-				require.Contains(t, page, "An administrator must finish upstream authentication setup")
+				require.Contains(t, page, "An administrator must finish Authorization Server setup")
 				require.NotContains(t, page, "consent-approve-button")
 				w, err := postApproveResult(t, ctx, fx)
-				require.ErrorContains(t, err, "An administrator must finish upstream authentication setup")
+				require.ErrorContains(t, err, "An administrator must finish Authorization Server setup")
 				require.Empty(t, w.Header().Get("Location"))
 			} else if tc.placements == 1 {
-				require.NotContains(t, page, "An administrator must finish upstream authentication setup")
+				require.NotContains(t, page, "An administrator must finish Authorization Server setup")
 				if code == http.StatusSeeOther {
 					require.NotNil(t, location)
 					require.Equal(t, assignedIssuerURL+"/authorize", location.Scheme+"://"+location.Host+location.Path)
@@ -109,11 +109,11 @@ func TestGatewayHostedSetupNoticeDoesNotAdmitMissingPlacement(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/mcp/"+fx.endpoint.Slug+"/connect?"+query.Encode(), nil)
 	w := httptest.NewRecorder()
 	require.NoError(t, fx.ti.service.ServeConsent(w, req.WithContext(ctx), fx.endpoint))
-	require.Contains(t, w.Body.String(), "An administrator must finish upstream authentication setup")
+	require.Contains(t, w.Body.String(), "An administrator must finish Authorization Server setup")
 	require.NotContains(t, w.Body.String(), "consent-approve-button")
 
 	approval, err := postApproveResult(t, ctx, fx)
-	require.ErrorContains(t, err, "An administrator must finish upstream authentication setup")
+	require.ErrorContains(t, err, "An administrator must finish Authorization Server setup")
 	require.Empty(t, approval.Header().Get("Location"))
 
 	form := url.Values{"state": {fx.stateID}, "csrf_token": {"csrf-token"}, "action": {"approve_agent"}, "agent_id": {uuid.NewString()}, "tool_filtering": {"off"}}
@@ -121,6 +121,6 @@ func TestGatewayHostedSetupNoticeDoesNotAdmitMissingPlacement(t *testing.T) {
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w = httptest.NewRecorder()
 	err = fx.ti.service.ServeConsent(w, req.WithContext(ctx), fx.endpoint)
-	require.ErrorContains(t, err, "An administrator must finish upstream authentication setup")
+	require.ErrorContains(t, err, "An administrator must finish Authorization Server setup")
 	require.Empty(t, w.Header().Get("Location"))
 }

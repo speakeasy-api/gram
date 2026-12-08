@@ -38,7 +38,7 @@ func TestRefreshRecord_PinsInstrumentAndDimensions(t *testing.T) {
 	)
 
 	sum, ok := got.Data.(metricdata.Sum[int64])
-	require.True(t, ok, "upstream refresh instrument must be an int64 counter")
+	require.True(t, ok, "outbound refresh instrument must be an int64 counter")
 	require.Len(t, sum.DataPoints, 1)
 	require.Equal(t, int64(1), sum.DataPoints[0].Value)
 }

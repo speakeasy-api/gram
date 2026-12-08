@@ -426,7 +426,7 @@ export class Access extends ClientSDK {
    * findShadowMCPInventoryServers access
    *
    * @remarks
-   * Find the Shadow MCP servers in use whose upstream URL matches one of the given URLs, for example the endpoints of a server about to be added from the catalog. URLs match when they name the same upstream (case, default ports and a trailing slash are ignored). Requires an authenticated session authorized for org:admin on the active organization.
+   * Find the Shadow MCP servers in use whose remote URL matches one of the given URLs, for example the endpoints of a server about to be added from the catalog. URLs match when they name the same service (case, default ports and a trailing slash are ignored). Requires an authenticated session authorized for org:admin on the active organization.
    */
   async findShadowMCPInventoryServers(
     request: FindShadowMCPInventoryServersRequest,

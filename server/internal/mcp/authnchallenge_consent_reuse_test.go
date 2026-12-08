@@ -387,7 +387,7 @@ func TestSharedConsentPerEndpointApprovalSupersedesEvidence(t *testing.T) {
 	require.NotContains(t, next.page(t, ctx, ti), `id="consent-reuse"`)
 }
 
-// Where typed auth clients choose a proxied server's upstream authentication,
+// Where typed auth clients choose a proxied server's outbound authentication,
 // resynchronizing its derived authorization server changes nothing the saved
 // approval covers, so the approval is reused. Elsewhere it is a configuration
 // change that asks again.

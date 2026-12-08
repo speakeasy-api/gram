@@ -35,7 +35,7 @@ type ExternalOAuthToolsetOpts struct {
 	// IsPublic makes the canonical server public. Default false (private).
 	IsPublic bool
 	// Metadata is RFC 8414 compliant JSON. If nil, a minimal default is used.
-	// Callers that want to wire the toolset to a live upstream OAuth server
+	// Callers that want to wire the toolset to a live outbound OAuth server
 	// (e.g. dev-idp via devidptest) should pass the bytes returned by the
 	// server's metadata helper here (e.g. inst.OAuth21Metadata(t)).
 	Metadata []byte

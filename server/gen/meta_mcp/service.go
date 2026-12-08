@@ -88,8 +88,7 @@ type CreateMetaMcpServerPayload struct {
 	ProjectSlugInput *string
 	// The display name of the meta MCP server
 	Name string
-	// The ID of the user session issuer used to authenticate callers. Omit for no
-	// issuer.
+	// The ID of the MCP sign-in used to authenticate callers. Omit for no issuer.
 	UserSessionIssuerID *string
 	// The visibility of the gateway. Defaults to private, which requires callers
 	// to authenticate.
@@ -180,8 +179,7 @@ type UpdateMetaMcpServerPayload struct {
 	ID string
 	// The display name of the meta MCP server
 	Name string
-	// The ID of the user session issuer used to authenticate callers. Omit for no
-	// issuer.
+	// The ID of the MCP sign-in used to authenticate callers. Omit for no issuer.
 	UserSessionIssuerID *string
 	// The visibility of the gateway. Omit to leave it unchanged.
 	Visibility *types.MetaMcpServerVisibility

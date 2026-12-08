@@ -253,7 +253,7 @@ var _ = Service("metaMcp", func() {
 })
 
 var MetaMcpServerVisibility = Type("MetaMcpServerVisibility", String, func() {
-	Description("The visibility of a meta MCP server. Disabled refuses traffic; private requires a user session.")
+	Description("The visibility of a meta MCP server. Disabled refuses traffic; private requires an MCP session.")
 	Enum("disabled", "private")
 	Meta("struct:pkg:path", "types")
 })
@@ -265,7 +265,7 @@ var CreateMetaMcpServerForm = Type("CreateMetaMcpServerForm", func() {
 		MinLength(1)
 		MaxLength(100)
 	})
-	Attribute("user_session_issuer_id", String, "The ID of the user session issuer used to authenticate callers. Omit for no issuer.", func() {
+	Attribute("user_session_issuer_id", String, "The ID of the MCP sign-in used to authenticate callers. Omit for no issuer.", func() {
 		Format(FormatUUID)
 	})
 	Attribute("visibility", MetaMcpServerVisibility, "The visibility of the gateway. Defaults to private, which requires callers to authenticate.")
@@ -284,7 +284,7 @@ var UpdateMetaMcpServerForm = Type("UpdateMetaMcpServerForm", func() {
 		MinLength(1)
 		MaxLength(100)
 	})
-	Attribute("user_session_issuer_id", String, "The ID of the user session issuer used to authenticate callers. Omit for no issuer.", func() {
+	Attribute("user_session_issuer_id", String, "The ID of the MCP sign-in used to authenticate callers. Omit for no issuer.", func() {
 		Format(FormatUUID)
 	})
 	Attribute("visibility", MetaMcpServerVisibility, "The visibility of the gateway. Omit to leave it unchanged.")
@@ -309,13 +309,13 @@ var MetaMcpServer = Type("MetaMcpServer", func() {
 		Format(FormatUUID)
 	})
 	Attribute("name", String, "The display name of the meta MCP server")
-	Attribute("user_session_issuer_id", String, "The ID of the user session issuer used to authenticate callers. Null when no issuer is attached.", func() {
+	Attribute("user_session_issuer_id", String, "The ID of the MCP sign-in used to authenticate callers. Null when no issuer is attached.", func() {
 		Format(FormatUUID)
 	})
 	Attribute("visibility", MetaMcpServerVisibility, "The visibility of the gateway.")
 	Attribute("network_access_mode", shared.NetworkAccessMode, "The effective allowed network surfaces. Existing NULL rows are public_only.")
 	Attribute("instructions", String, "Operator-authored server instructions returned in the gateway's MCP initialize response. Null when the gateway serves Speakeasy's built-in instructions.")
-	Attribute("code_mode_enabled", Boolean, "Whether this gateway can select Code Mode. True only when the code runtime is available, the organization has Code Mode, and the gateway requires sign-in through a user session issuer.")
+	Attribute("code_mode_enabled", Boolean, "Whether this gateway can select Code Mode. True only when the code runtime is available, the organization has Code Mode, and the gateway requires sign-in through an MCP sign-in.")
 	Attribute("discovery_mode", String, "The effective default discovery mode. Unconfigured connections follow this value.", func() { Enum("progressive", "direct", "code_mode") })
 
 	Attribute("created_at", String, func() {

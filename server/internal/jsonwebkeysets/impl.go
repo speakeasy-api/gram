@@ -442,7 +442,7 @@ func (s *Service) DeleteSet(ctx context.Context, payload *gensvc.DeleteSetPayloa
 		return oops.E(oops.CodeUnexpected, err, "error checking key set references").LogError(ctx, logger)
 	}
 	if referencing > 0 {
-		return oops.E(oops.CodeConflict, nil, "key set is still in use by a remote session client; detach it there first")
+		return oops.E(oops.CodeConflict, nil, "key set is still in use by a Client of an Authorization Server; detach it there first")
 	}
 
 	withdrawn, err := q.CascadeSoftDeleteJsonWebKeys(ctx, repo.CascadeSoftDeleteJsonWebKeysParams{

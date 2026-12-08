@@ -62,7 +62,7 @@ var ListOrganizationMcpServersResult = Type("ListOrganizationMcpServersResult", 
 // TrustedClientUserSessionIssuerReference identifies an organization-owned
 // user-session issuer that uses a client for identity-provider login.
 var TrustedClientUserSessionIssuerReference = Type("TrustedClientUserSessionIssuerReference", func() {
-	Description("An organization-owned user-session issuer that uses this client for identity-provider login.")
+	Description("An organization-owned MCP sign-in that uses this client for identity-provider login.")
 
 	Attribute("id", String, "The user_session_issuer id.", func() {
 		Format(FormatUUID)
@@ -78,7 +78,7 @@ var OrganizationClientDeletePreflight = Type("OrganizationClientDeletePreflight"
 
 	Attribute("session_count", Int, "Number of non-deleted remote_sessions minted against this client.")
 	Attribute("mcp_server_names", ArrayOf(String), "Display names of MCP servers this client is attached to.")
-	Attribute("trusted_user_session_issuers", ArrayOf(TrustedClientUserSessionIssuerReference), "Organization-owned user-session issuers that use this client for identity-provider login and block deletion.")
+	Attribute("trusted_user_session_issuers", ArrayOf(TrustedClientUserSessionIssuerReference), "Organization-owned MCP sign-ins that use this client for identity-provider login and block deletion.")
 	Attribute("can_delete", Boolean, "Whether the client can be deleted now.")
 	Attribute("blocking_reason", String, "Stable reason deletion is blocked. Present when can_delete is false.", func() {
 		Enum("identity_provider_login", "identity_chaining")
@@ -116,9 +116,9 @@ var CreateOrganizationRemoteSessionClientForm = Type("CreateOrganizationRemoteSe
 	Attribute("token_endpoint_auth_audience_format", String, "Identifier used as the aud claim in private_key_jwt assertions. Omit to use the issuer identifier; token_endpoint is available for providers that require the token endpoint URL.", tokenEndpointAuthAudienceFormatEnum)
 	createKeySetAttribute()
 	Attribute("scope", ArrayOf(String), func() {
-		ScopeAttribute("Explicit upstream OAuth scopes the dance should request for this client. Omit to fall back to the issuer's scopes_supported.")
+		ScopeAttribute("Explicit OAuth scopes the dance should request for this client. Omit to fall back to the issuer's scopes_supported.")
 	})
-	Attribute("audience", String, "Optional upstream OAuth audience to send on the authorize redirect and token exchange.", AudienceAttribute)
+	Attribute("audience", String, "Optional OAuth audience to send on the authorize redirect and token exchange.", AudienceAttribute)
 	credentialOwnerAttribute()
 	RegistrationProvenanceAttributes()
 	Required("remote_session_issuer_id", "client_id")
@@ -128,12 +128,12 @@ var CreateOrganizationRemoteSessionClientForm = Type("CreateOrganizationRemoteSe
 // the fields after it replace the copied credentials with a fresh registration;
 // the rest of the configuration always comes from the source.
 var DuplicateOrganizationRemoteSessionClientForm = Type("DuplicateOrganizationRemoteSessionClientForm", func() {
-	Description("Form for an org admin to duplicate a remote_session_client. Omit client_id to copy the source's client_id and stored secret; supply it, with the rest of a Dynamic Client Registration response, to give the copy its own upstream registration.")
+	Description("Form for an org admin to duplicate a remote_session_client. Omit client_id to copy the source's client_id and stored secret; supply it, with the rest of a Dynamic Client Registration response, to give the copy its own registration at the Authorization Server.")
 
 	Attribute("id", String, "The remote_session_client id to duplicate.", func() {
 		Format(FormatUUID)
 	})
-	Attribute("client_id", String, "client_id of a fresh upstream registration, e.g. from /oauth/proxy-register. Omit to copy the source's client_id and secret.")
+	Attribute("client_id", String, "client_id of a fresh registration at the Authorization Server, e.g. from /oauth/proxy-register. Omit to copy the source's client_id and secret.")
 	Attribute("client_secret", String, "client_secret of the fresh registration. Only with client_id. Speakeasy encrypts before persisting; the plaintext is never returned.")
 	Attribute("token_endpoint_auth_method", String, "How the fresh registration authenticates at the issuer's token endpoint. Only with client_id; omit to keep the source's method.", func() {
 		Enum("client_secret_basic", "client_secret_post", "none")
@@ -155,9 +155,9 @@ var CreateCimdOrganizationRemoteSessionClientForm = Type("CreateCimdOrganization
 		Format(FormatUUID)
 	})
 	Attribute("scope", ArrayOf(String), func() {
-		ScopeAttribute("Explicit upstream OAuth scopes the dance should request for this client. Omit to fall back to the issuer's scopes_supported.")
+		ScopeAttribute("Explicit OAuth scopes the dance should request for this client. Omit to fall back to the issuer's scopes_supported.")
 	})
-	Attribute("audience", String, "Optional upstream OAuth audience to send on the authorize redirect and token exchange.", AudienceAttribute)
+	Attribute("audience", String, "Optional OAuth audience to send on the authorize redirect and token exchange.", AudienceAttribute)
 
 	Required("remote_session_issuer_id")
 })

@@ -7,13 +7,14 @@
 
 package types
 
-// A shared upstream credential a caller can choose for a credential of their
-// own, such as an agent key.
+// A shared credential a caller can choose for a credential of their own, such
+// as an agent key.
 type AuthClientChoice struct {
 	// The auth client id.
 	ID string
 	// The client's name.
 	Name string
-	// How the client authenticates upstream. Only shared types are offered.
+	// How the client authenticates to the resource behind the MCP server. Only
+	// shared types are offered.
 	ClientType string
 }

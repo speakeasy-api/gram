@@ -7,7 +7,7 @@ import { buildIdentityProviderConnectionQuery } from "@gram/client/react-query/i
 import { buildOrganizationRemoteSessionIssuerEMAServicesQuery } from "@gram/client/react-query/organizationRemoteSessionIssuerEMAServices.core.js";
 import { useOrganization } from "@/contexts/Auth";
 import { pluralize } from "@/lib/format";
-import { useRemoteSessionIssuersByIds } from "@/lib/remote-identity";
+import { useRemoteSessionIssuersByIds } from "@/lib/authorization-servers";
 
 import { SESSION_SECURITY } from "../identityProviderQueries";
 import { useEnterpriseIssuer } from "../useEnterpriseIssuer";

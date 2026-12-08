@@ -158,7 +158,7 @@ func TestHeadlessAuthClientPicks(t *testing.T) {
 	t.Run("incomplete setup is told apart from a missing choice", func(t *testing.T) {
 		t.Parallel()
 		f, endpoint, caller := setup(t)
-		// An upstream OAuth client no auth client records yet.
+		// An outbound OAuth client no auth client records yet.
 		f.attach()
 		_, _, _, err := f.service.headlessAuthClientPicks(t.Context(), endpoint, user, caller, nil)
 		requireOAuthCode(t, err, tokenErrorSetupRequired, "upstream credentials with nothing offered")
@@ -176,7 +176,7 @@ func TestHeadlessAuthClientPicks(t *testing.T) {
 
 		w := httptest.NewRecorder()
 		oops.OAuthErrHandle(testenv.NewLogger(t), func(http.ResponseWriter, *http.Request) error { return err }).ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/token", nil))
-		require.JSONEq(t, `{"error":"setup_required","error_description":"a server's upstream sign-in is not set up"}`, w.Body.String())
+		require.JSONEq(t, `{"error":"setup_required","error_description":"a server's Authorization Server sign-in is not set up"}`, w.Body.String())
 	})
 }
 

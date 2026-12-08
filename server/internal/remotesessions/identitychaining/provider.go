@@ -161,7 +161,7 @@ type externalSource struct {
 	// c exchanges and redeems; nil on a Governor, which never issues.
 	c *Chainer
 
-	// issuer is the provider's remote session issuer; Nil means the
+	// issuer is the provider's outbound session issuer; Nil means the
 	// endpoint's trusted issuer, whichever it is.
 	issuer uuid.UUID
 }

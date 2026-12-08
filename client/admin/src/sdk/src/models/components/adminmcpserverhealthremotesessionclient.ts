@@ -33,7 +33,7 @@ export type AdminMcpServerHealthRemoteSessionClientAttachmentScope = ClosedEnum<
 >;
 
 /**
- * How the client was registered upstream.
+ * How the client was registered at the Authorization Server.
  */
 export const Registration = {
   Cimd: "cimd",
@@ -41,7 +41,7 @@ export const Registration = {
   Static: "static",
 } as const;
 /**
- * How the client was registered upstream.
+ * How the client was registered at the Authorization Server.
  */
 export type Registration = ClosedEnum<typeof Registration>;
 
@@ -62,7 +62,7 @@ export type TokenEndpointAuthMethod = ClosedEnum<
 >;
 
 /**
- * A remote session client attached to the issuer, with its upstream issuer and session counts. Never carries secrets.
+ * A Client attached to the issuer, with the Authorization Server it is registered with and its session counts. Never carries secrets.
  */
 export type AdminMcpServerHealthRemoteSessionClient = {
   /**
@@ -78,15 +78,15 @@ export type AdminMcpServerHealthRemoteSessionClient = {
    */
   hasIdentityProviderConnection: boolean;
   /**
-   * The remote session client ID.
+   * The Client ID.
    */
   id: string;
   /**
-   * The upstream authorization server a remote session client is registered with. Error columns are exposed as timestamps only.
+   * The Authorization Server a client is registered with. Error columns are exposed as timestamps only.
    */
   issuer: AdminMcpServerHealthRemoteSessionIssuer;
   /**
-   * How the client was registered upstream.
+   * How the client was registered at the Authorization Server.
    */
   registration: Registration;
   /**
@@ -94,7 +94,7 @@ export type AdminMcpServerHealthRemoteSessionClient = {
    */
   scope: Array<string>;
   /**
-   * Upstream sessions brokered through one remote session client, whichever issuer first linked them.
+   * Connections brokered through one Client, whichever issuer first linked them.
    */
   sessions: AdminMcpServerHealthRemoteSessions;
   /**
@@ -102,7 +102,7 @@ export type AdminMcpServerHealthRemoteSessionClient = {
    */
   tokenEndpointAuthMethod?: TokenEndpointAuthMethod | undefined;
   /**
-   * When the upstream last rejected the client's credentials.
+   * When the Authorization Server last rejected the client's credentials.
    */
   upstreamRejectedAt?: Date | undefined;
 };

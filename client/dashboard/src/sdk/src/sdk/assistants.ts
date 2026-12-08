@@ -229,7 +229,7 @@ export class Assistants extends ClientSDK {
    * listExecutionProfiles assistants
    *
    * @remarks
-   * List the upstream credentials an assistant's turns use on each MCP server it reaches, per root trigger and per whether the turn acts for a user. Each server shows its current choice, or why it has none, and the credentials that can be chosen. Requires assistant read access.
+   * List the credentials an assistant's turns use on each MCP server it reaches, per root trigger and per whether the turn acts for a user. Each server shows its current choice, or why it has none, and the credentials that can be chosen. Requires assistant read access.
    */
   async listExecutionProfiles(
     request: ListAssistantExecutionProfilesRequest,
@@ -267,7 +267,7 @@ export class Assistants extends ClientSDK {
    * setExecutionProfileChoice assistants
    *
    * @remarks
-   * Choose the upstream credential an assistant's turns use on one MCP server, for one root trigger and execution context: an auth client, no upstream authentication, or back to the choice the next turn makes on its own. Turns already running keep their choice; later turns use the new one. Turns that act for nobody can use shared credentials only. Choosing grants nothing: each request checks the turn may use the credential. Requires assistant write access.
+   * Choose the credential an assistant's turns use on one MCP server, for one root trigger and execution context: an auth client, no authentication, or back to the choice the next turn makes on its own. Turns already running keep their choice; later turns use the new one. Turns that act for nobody can use shared credentials only. Choosing grants nothing: each request checks the turn may use the credential. Requires assistant write access.
    */
   async setExecutionProfileChoice(
     request: SetAssistantExecutionProfileChoiceRequest,

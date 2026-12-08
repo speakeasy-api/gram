@@ -4,7 +4,7 @@ import {
   CreationIdentityChoice,
   type CreationIdentityMode,
 } from "./CreationIdentityChoice";
-import type { AgentCredentialFields } from "@/lib/remote-identity";
+import type { AgentCredentialFields } from "@/lib/authorization-servers";
 
 function credential(
   overrides: Partial<AgentCredentialFields> = {},

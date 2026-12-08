@@ -7,7 +7,8 @@
 
 package types
 
-// A header an auth client sends upstream. Stored values are never returned.
+// A header an auth client sends to the resource behind the MCP server. Stored
+// values are never returned.
 type AuthClientHeader struct {
 	// The header name.
 	Name string

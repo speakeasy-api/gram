@@ -55,7 +55,7 @@ export interface RemoteMcpToolConnection {
   /** Speakeasy's stored annotations for the server's tools. */
   metadataByTool: ToolMetadataByName;
   loading: boolean;
-  /** The listing was refused for missing or expired upstream credentials. */
+  /** The listing was refused for missing or expired outbound credentials. */
   needsAuth: boolean;
   isError: boolean;
   isIssuerGated: boolean;

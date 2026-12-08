@@ -1,10 +1,10 @@
 // migrateissuer_test.go covers MigrateIssuer and GetIssuerMigratePreflight —
-// consolidating two remote_session_issuers that describe the same upstream
+// consolidating two remote_session_issuers that describe the same outbound
 // authorization server by re-pointing the source's clients onto the target and
 // soft-deleting the source.
 //
 // The load-bearing test is TestMigrateIssuer_PreservesRemoteSessionWithoutReauth:
-// it proves an already-authenticated subject's upstream token still resolves
+// it proves an already-authenticated subject's outbound token still resolves
 // after a migration, which is the entire reason the endpoint re-points clients
 // instead of deleting and re-creating them.
 

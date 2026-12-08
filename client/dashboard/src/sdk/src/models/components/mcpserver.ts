@@ -97,7 +97,7 @@ export type McpServer = {
    */
   remoteMcpServerId?: string | undefined;
   /**
-   * When an admin marked the upstream provider's manual setup guide as done. Absent while it is not done.
+   * When an admin marked the provider's manual setup guide as done. Absent while it is not done.
    */
   setupGuideCompletedAt?: Date | undefined;
   /**
@@ -129,7 +129,7 @@ export type McpServer = {
    */
   updatedAt: Date;
   /**
-   * The ID of the user session issuer that gates OAuth-based MCP client authentication for this server, if any.
+   * The ID of the MCP sign-in that gates OAuth-based MCP client authentication for this server, if any.
    */
   userSessionIssuerId?: string | undefined;
   /**

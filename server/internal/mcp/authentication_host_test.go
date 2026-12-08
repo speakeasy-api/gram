@@ -284,7 +284,7 @@ func TestAuthenticationHost_ResourceStaysOnMCPHost(t *testing.T) {
 	require.Contains(t, w.Body.String(), "invalid_target")
 }
 
-// authenticationHostIDJAGUpstreamIssuer is the upstream identity provider that
+// authenticationHostIDJAGUpstreamIssuer is the outbound identity provider that
 // signs ID-JAG assertions in the authentication host tests.
 const authenticationHostIDJAGUpstreamIssuer = "https://identity.example.test"
 
@@ -805,7 +805,7 @@ func authorizeOnAuthenticationHost(t *testing.T, ctx context.Context, ti *testIn
 	return stored, authorized.Result().Cookies()
 }
 
-// A remote session connect from the consent page on the authentication host
+// An outbound session connect from the consent page on the authentication host
 // returns there, not to the MCP host the resource lives on.
 func TestAuthenticationHost_RemoteConnectReturnsToAuthenticationHostConsent(t *testing.T) {
 	t.Parallel()
@@ -933,7 +933,7 @@ func completeAuthenticationHostFederatedLogin(t *testing.T, ctx context.Context,
 	require.Equal(t, http.StatusOK, rendered.Code, rendered.Body.String())
 }
 
-// federatedAuthorizeQuery is the downstream client's authorization request in
+// federatedAuthorizeQuery is the inbound client's authorization request in
 // the federated login tests.
 func federatedAuthorizeQuery(f *federationLoginFixture) url.Values {
 	return url.Values{"response_type": {"code"}, "client_id": {f.downstreamClientID}, "redirect_uri": {"http://127.0.0.1/callback"}, "state": {"downstream-state"}, "code_challenge": {"downstream-pkce"}, "code_challenge_method": {"S256"}}

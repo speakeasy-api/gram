@@ -23,7 +23,7 @@ type RemoteMcpToolsSectionProps = {
   mcpUrl: string | undefined;
   /** True while the server address / endpoints are still resolving. */
   isResolvingUrl: boolean;
-  /** The mcp_server id, used to mint the user-session JWT. */
+  /** The mcp_server id, used to mint the inbound session JWT. */
   mcpServerId: string | undefined;
   /**
    * The server's user_session_issuer id, if it has one. Doubles as the

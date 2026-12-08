@@ -17,7 +17,7 @@ func TestPrepareEMARejectsNilClientSelection(t *testing.T) {
 		UserSessionIssuerID: in.UserSessionIssuerID.String(), RemoteSessionIssuerID: in.RemoteSessionIssuerID.String(),
 		Resource: in.Resource, ClientID: conv.PtrEmpty(uuid.Nil.String()), Mechanism: "dcr",
 	})
-	require.ErrorContains(t, err, "invalid remote session client id")
+	require.ErrorContains(t, err, "invalid Client id")
 	require.Nil(t, result)
 }
 

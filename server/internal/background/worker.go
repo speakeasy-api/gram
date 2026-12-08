@@ -108,12 +108,12 @@ type WorkerOptions struct {
 	DB               *pgxpool.Pool
 	EncryptionClient *encryption.Client
 
-	// ClientSecrets opens remote session client secrets over the process's
+	// ClientSecrets opens outbound session client secrets over the process's
 	// organization encryption. Nil opens them as a process without
 	// organization encryption.
 	ClientSecrets *clientsecrets.Secrets
 
-	// UpstreamTokens opens and stores upstream OAuth tokens over the process's
+	// UpstreamTokens opens and stores outbound OAuth tokens over the process's
 	// organization encryption. Nil handles them as a process without
 	// organization encryption.
 	UpstreamTokens *upstreamtokens.Tokens
