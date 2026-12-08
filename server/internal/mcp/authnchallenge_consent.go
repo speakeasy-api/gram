@@ -553,7 +553,7 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 		return consentChallengeCacheError(ctx, logger, err)
 	}
 	if challengeState.FirstParty {
-		defer func() { retErr = s.firstPartyBrowserError(retErr) }()
+		defer func() { retErr = s.firstPartyBrowserError(retErr, challengeState.connectionPopup()) }()
 	}
 	if err := validateChallengeBrowser(r, challengeState, false); err != nil {
 		return s.consentBrowserError(r, endpoint, challengeState, err)
@@ -1151,7 +1151,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 		return consentChallengeCacheError(ctx, logger, err)
 	}
 	if challengeState.FirstParty {
-		defer func() { retErr = s.firstPartyBrowserError(retErr) }()
+		defer func() { retErr = s.firstPartyBrowserError(retErr, challengeState.connectionPopup()) }()
 	}
 	if err := validateChallengeBrowser(r, challengeState, false); err != nil {
 		return s.consentBrowserError(r, endpoint, challengeState, err)
@@ -1360,7 +1360,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 		}
 		if lockedDown {
 			t.Refuse(ctx, mcpconnectionattempts.CodeCustomDomainRequired)
-			return oops.E(oops.CodeForbidden, nil, "Start authorization from this gateway's custom domain to approve access.")
+			return fmt.Errorf("approve consent: %w", oops.WithBrowserReason(oops.E(oops.CodeForbidden, nil, "Start authorization from this gateway's custom domain to approve access."), oauthui.ReasonWrongServer))
 		}
 	}
 
@@ -1372,7 +1372,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 		}
 		if incomplete {
 			t.Refuse(ctx, mcpconnectionattempts.CodeUpstreamSignInNotSetUp)
-			return oops.E(oops.CodeForbidden, nil, hostedSetupNotice).LogWarn(ctx, logger)
+			return fmt.Errorf("approve consent: %w", oops.WithBrowserReason(oops.E(oops.CodeForbidden, nil, hostedSetupNotice).LogWarn(ctx, logger), oauthui.ReasonSignInSetup))
 		}
 	}
 	if (action == "approve" || action == "approve_agent") && endpoint.MetaMcpServerID.Valid {
@@ -1383,7 +1383,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 		}
 		if view.onlyIncompleteHostedMembers() {
 			t.Refuse(ctx, mcpconnectionattempts.CodeUpstreamSignInNotSetUp)
-			return oops.E(oops.CodeForbidden, nil, hostedSetupNotice).LogWarn(ctx, logger)
+			return fmt.Errorf("approve consent: %w", oops.WithBrowserReason(oops.E(oops.CodeForbidden, nil, hostedSetupNotice).LogWarn(ctx, logger), oauthui.ReasonSignInSetup))
 		}
 	}
 	selectedAgentID := strings.TrimSpace(r.PostForm.Get("agent_id"))
@@ -1402,7 +1402,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 		selectedAgent, err := s.authorizeConsentAgent(ctx, challengeState, endpoint, selectedAgentID)
 		if err != nil {
 			t.Refuse(ctx, accessHappened(err))
-			return consentAgentAuthorizationError(err, "selected agent is not eligible").LogWarn(ctx, logger)
+			return accessRefusal(err, consentAgentAuthorizationError(err, "selected agent is not eligible").LogWarn(ctx, logger))
 		}
 		// Keep the challenge retryable while the human connects and attaches
 		// required services. Human-owned tokens alone do not authorize an agent.
@@ -1691,7 +1691,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 		if ferr != nil {
 			t.Refuse(ctx, accessHappened(ferr))
 			s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageConsent)
-			return consumedConsentAgentAuthorizationError(ferr).LogWarn(ctx, logger)
+			return accessRefusal(ferr, consumedConsentAgentAuthorizationError(ferr).LogWarn(ctx, logger))
 		}
 		policyEndpoint = finalEndpoint
 	}

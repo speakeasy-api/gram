@@ -2,11 +2,13 @@ package remotesessions_test
 
 import (
 	"fmt"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -210,6 +212,54 @@ func TestRemoteLoginCallback_ProviderOutagePage(t *testing.T) {
 			require.Contains(t, page.Body.String(), "Try connecting again shortly")
 			require.NotContains(t, page.Body.String(), "problem on our side")
 			require.NotContains(t, page.Body.String(), "allowed to connect")
+		})
+	}
+}
+
+// Failures a fresh sign-in can clear say to try again, never that the client isn't allowed or that signing in won't help.
+func TestRemoteLoginCallback_RetryableRefusalPage(t *testing.T) {
+	t.Parallel()
+
+	answering := func(status int, body string) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(body))
+		}
+	}
+	for _, tc := range []struct {
+		name    string
+		handler http.HandlerFunc
+		opts    []syntheticLoginOption
+	}{
+		{name: "invalid_grant", handler: answering(http.StatusBadRequest, `{"error":"invalid_grant"}`)},
+		{name: "invalid_client", handler: answering(http.StatusUnauthorized, `{"error":"invalid_client"}`)},
+		{name: "bare 401", handler: answering(http.StatusUnauthorized, ``)},
+		{name: "invalid_request under 503", handler: answering(http.StatusServiceUnavailable, `{"error":"invalid_request"}`)},
+		{name: "invalid_target under 503 without a resource to drop", handler: answering(http.StatusServiceUnavailable, `{"error":"invalid_target"}`)},
+		{name: "callback without iss", handler: scopelessToken, opts: []syntheticLoginOption{withIssParameterSupported(true)}},
+		{name: "bare 400", handler: answering(http.StatusBadRequest, ``)},
+		{name: "no access token under 200", handler: answering(http.StatusOK, `{"token_type":"Bearer"}`)},
+		{name: "unrenewable token", handler: answering(http.StatusOK, `{"access_token":"`+mintJWTAccessToken(t, time.Now().Add(-time.Minute))+`","token_type":"Bearer"}`)},
+		{name: "login_required", handler: answering(http.StatusOK, `{"access_token":"unused"}`), opts: []syntheticLoginOption{withCallbackQuery(func(q url.Values) {
+			q.Del("code")
+			q.Set("error", "login_required")
+		})}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, _, _, err := driveSyntheticLogin(t, "retryable-"+uuid.NewString()[:8], tc.handler, tc.opts...)
+			require.Error(t, err)
+			page := httptest.NewRecorder()
+			oops.BrowserErrHandle(testenv.NewLogger(t), func(http.ResponseWriter, *http.Request) error { return err }).ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/callback", nil))
+			text := html.UnescapeString(strings.Join(strings.Fields(page.Body.String()), " "))
+			require.Equal(t, http.StatusUnauthorized, page.Code, "the status is unchanged")
+			require.Contains(t, text, "The connection could not be completed.")
+			require.Contains(t, text, "Try connecting again from your MCP client.")
+			require.NotContains(t, text, "isn't allowed")
+			require.NotContains(t, text, "won't help")
+			require.NotContains(t, text, "problem on our side")
 		})
 	}
 }

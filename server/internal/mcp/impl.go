@@ -1020,6 +1020,9 @@ func (s *Service) HandleRemoteLoginCallback(w http.ResponseWriter, r *http.Reque
 	result, err := s.remoteChallengeMgr.CompleteRemoteLogin(r)
 	if err != nil {
 		remotesessions.TagExternalOutage(w, err)
+		if remotesessions.IsConnectionPopupFailure(err) {
+			return s.firstPartyBrowserError(err, true)
+		}
 		return err //nolint:wrapcheck // the manager's errors already carry the response
 	}
 	if result.Grant != nil {

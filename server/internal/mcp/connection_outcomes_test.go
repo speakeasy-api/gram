@@ -31,6 +31,7 @@ import (
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	upstreamclientsrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/repo"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
+	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/identitychaining"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -258,6 +259,36 @@ func TestConnectionOutcome_AuthorizeAdmissionDenied(t *testing.T) {
 	row := rec.RequireEnded(mcpconnectionattempts.StepInboundAuthorize, mcpconnectionattempts.CodeCIMDAdmissionDenied)
 	require.Equal(t, string(mcpconnectionattempts.OutcomeBlocked), row.Outcome)
 	require.Equal(t, mcpconnectionattempts.AppOtherMetadataURL.String(), row.AppKey)
+}
+
+// A dashboard sign-in by an account the organization hasn't provisioned asks an administrator for access.
+func TestConnectionOutcome_FirstPartyNotAMemberPage(t *testing.T) {
+	t.Parallel()
+
+	mock := memberMock()
+	mock.hasAccessOK = false
+	ctx, ti := newTestMCPServiceWithIdentityResolver(t, mock)
+	rec := recordConnections(t, ti)
+	challengeID := seedIDPCallbackChallenge(t, ctx, ti)
+	state, err := ti.authnChallengeCache.Get(ctx, "authnChallenge:"+challengeID)
+	require.NoError(t, err)
+	state.FlowID = uuid.NewString()
+	state.FirstParty = true
+	require.NoError(t, ti.authnChallengeCache.Store(ctx, state))
+
+	req := httptest.NewRequest(http.MethodGet, "/mcp/idp_callback?"+url.Values{"state": {challengeID}, "code": {"c"}}.Encode(), nil).WithContext(ctx)
+	w := httptest.NewRecorder()
+	oops.BrowserErrHandle(ti.logger, func(w http.ResponseWriter, r *http.Request) error {
+		return ti.service.HandleIDPCallback(w, r)
+	}).ServeHTTP(w, req)
+
+	rec.RequireEnded(mcpconnectionattempts.StepInboundSignIn, mcpconnectionattempts.CodeNotOrgMember)
+	require.Equal(t, http.StatusForbidden, w.Code, "the status is unchanged")
+	page := strings.ReplaceAll(strings.Join(strings.Fields(w.Body.String()), " "), "&#39;", "'")
+	require.Contains(t, page, "You don't have access to")
+	require.Contains(t, page, "Ask your IT administrators for access. Share the technical details below with them.")
+	require.Contains(t, page, "Your account is not provisioned for this organization. Contact your administrator")
+	require.NotContains(t, page, "isn't allowed")
 }
 
 func TestConnectionOutcome_SignIn(t *testing.T) {

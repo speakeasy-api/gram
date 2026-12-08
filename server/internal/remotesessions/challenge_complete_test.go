@@ -1,6 +1,7 @@
 package remotesessions_test
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 )
 
@@ -38,6 +40,32 @@ func TestCompleteRemoteLogin_ReturnsTheCommittedGrant(t *testing.T) {
 	require.Equal(t, fx.parent.UserSessionIssuerID, result.Grant.UserSessionIssuerID)
 	require.Equal(t, fx.clients[0].ID, result.Grant.RemoteSessionClientID)
 	require.Equal(t, *fx.parent.Subject, result.Grant.Subject)
+}
+
+// A failed callback says whether the dashboard started it, keeping its status.
+func TestCompleteRemoteLogin_MarksConnectionPopupFailures(t *testing.T) {
+	t.Parallel()
+
+	for _, popup := range []bool{true, false} {
+		t.Run(fmt.Sprintf("popup=%t", popup), func(t *testing.T) {
+			t.Parallel()
+			var spy upstreamSpy
+			ctx, fx := setupResourceDanceFixture(t, "https://mcp.example.com/mcp", "set", &spy)
+			fx.parent.ConnectionPopup = popup
+			authURL, err := fx.mgr.BuildAuthorizationUrl(ctx, fx.parent, fx.clients[0])
+			require.NoError(t, err)
+			parsed, err := url.Parse(authURL)
+			require.NoError(t, err)
+
+			req := httptest.NewRequest(http.MethodGet, "/mcp/remote_login_callback?error=invalid_client&state="+url.QueryEscape(parsed.Query().Get("state")), nil)
+			_, err = fx.mgr.CompleteRemoteLogin(req.WithContext(ctx))
+			require.Error(t, err)
+			require.Equal(t, popup, remotesessions.IsConnectionPopupFailure(err))
+			var failure *oops.ShareableError
+			require.ErrorAs(t, err, &failure)
+			require.Equal(t, http.StatusUnauthorized, failure.HTTPStatus(ctx))
+		})
+	}
 }
 
 // A login started from a gateway server's connect page returns to that page.

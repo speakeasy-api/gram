@@ -21,6 +21,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/networkingress"
 	"github.com/speakeasy-api/gram/server/internal/oautherr"
+	"github.com/speakeasy-api/gram/server/internal/oauthui"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
@@ -67,7 +68,7 @@ func TestExchangeToBlockedAddressIsNotProviderFailure(t *testing.T) {
 
 	page := httptest.NewRecorder()
 	oops.BrowserErrHandle(testenv.NewLogger(t), func(http.ResponseWriter, *http.Request) error {
-		return exchangeFailureAnswer(t.Context(), testenv.NewLogger(t), err, false, func() string { return "idp.example.com" })
+		return exchangeFailureAnswer(t.Context(), testenv.NewLogger(t), err, exchangeHappened(err, false), false, func() string { return "idp.example.com" })
 	}).ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/mcp/remote_login_callback", nil))
 	text := strings.Join(strings.Fields(page.Body.String()), " ")
 	require.Equal(t, http.StatusBadGateway, page.Code, "the status is unchanged")
@@ -99,7 +100,7 @@ func TestExchangeToMissingAddressNamesItOnlyInTechnicalDetails(t *testing.T) {
 
 	page := httptest.NewRecorder()
 	oops.BrowserErrHandle(testenv.NewLogger(t), func(http.ResponseWriter, *http.Request) error {
-		return exchangeFailureAnswer(t.Context(), testenv.NewLogger(t), err, false, func() string { return "idp.example.com" })
+		return exchangeFailureAnswer(t.Context(), testenv.NewLogger(t), err, exchangeHappened(err, false), false, func() string { return "idp.example.com" })
 	}).ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/mcp/remote_login_callback", nil))
 	text := html.UnescapeString(strings.Join(strings.Fields(page.Body.String()), " "))
 	require.Equal(t, http.StatusBadGateway, page.Code)
@@ -224,6 +225,101 @@ func TestTypedAuthorizationProvenance(t *testing.T) {
 	}
 }
 
+func TestTypedAuthorizationReason(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		err  error
+		want oauthui.Reason
+	}{
+		{"no access", ErrTypedAuthorizationDenied, oauthui.ReasonNoServerAccess},
+		{"ambiguous setup", ErrTypedAuthorizationConfiguration, oauthui.ReasonDefault},
+		{"invalid stored authorization", ErrTypedAuthorizationInvalid, oauthui.ReasonInternal},
+		{"connection changed", ErrTypedAuthorizationChanged, oauthui.ReasonDefault},
+		{"not a typed refusal", errors.New("admit remote login subject: blocked"), oauthui.ReasonDefault},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, tc.want, TypedAuthorizationReason(fmt.Errorf("validator: %w", tc.err)))
+		})
+	}
+}
+
+// The page says signing in again won't help only when the provider refused the sign-in setup itself.
+func TestExchangeRefusalPage(t *testing.T) {
+	t.Parallel()
+
+	oauth := func(status int, code string) error {
+		return &tokenEndpointError{statusCode: status, tunnelError: "", err: oautherr.RFC6749Error{Code: code}}
+	}
+	for _, tc := range []struct {
+		name     string
+		err      error
+		recorded mcpconnectionattempts.Code
+		setup    bool
+	}{
+		{"invalid_request", oauth(http.StatusBadRequest, oautherr.CodeInvalidRequest), mcpconnectionattempts.CodeSignInProviderError, true},
+		{"unsupported_grant_type", oauth(http.StatusBadRequest, oautherr.CodeUnsupportedGrantType), mcpconnectionattempts.CodeSignInProviderError, true},
+		{"invalid_scope", oauth(http.StatusBadRequest, oautherr.CodeInvalidScope), mcpconnectionattempts.CodeProviderOAuthInvalidScope, true},
+		{"request configuration", &tokenExchangeRequestError{err: errors.New("bad url")}, mcpconnectionattempts.CodeCredentialMisconfigured, true},
+		{"invalid_request under 503", oauth(http.StatusServiceUnavailable, oautherr.CodeInvalidRequest), mcpconnectionattempts.CodeSignInProviderError, false},
+		{"invalid_request under 429", oauth(http.StatusTooManyRequests, oautherr.CodeInvalidRequest), mcpconnectionattempts.CodeSignInProviderError, false},
+		{"invalid_client", oauth(http.StatusUnauthorized, oautherr.CodeInvalidClient), mcpconnectionattempts.CodeProviderOAuthInvalidClient, false},
+		{"bare 401", oauth(http.StatusUnauthorized, ""), mcpconnectionattempts.CodeProviderOAuthInvalidClient, false},
+		{"invalid_grant", oauth(http.StatusBadRequest, oautherr.CodeInvalidGrant), mcpconnectionattempts.CodeProviderOAuthInvalidGrant, false},
+		{"access_denied", oauth(http.StatusBadRequest, oautherr.CodeAccessDenied), mcpconnectionattempts.CodeProviderDenied, false},
+		{"bare 400", oauth(http.StatusBadRequest, ""), mcpconnectionattempts.CodeSignInProviderError, false},
+		{"invalid_scope under 429", oauth(http.StatusTooManyRequests, oautherr.CodeInvalidScope), mcpconnectionattempts.CodeProviderOAuthInvalidScope, false},
+		{"unauthorized_client under 503", oauth(http.StatusServiceUnavailable, oautherr.CodeUnauthorizedClient), mcpconnectionattempts.CodeProviderOAuthInvalidScope, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			recorded := exchangeHappened(tc.err, false)
+			require.Equal(t, tc.recorded, recorded)
+			page := httptest.NewRecorder()
+			oops.BrowserErrHandle(testenv.NewLogger(t), func(http.ResponseWriter, *http.Request) error {
+				return exchangeFailureAnswer(t.Context(), testenv.NewLogger(t), tc.err, recorded, false, func() string { return "idp.example.com" })
+			}).ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/mcp/remote_login_callback", nil))
+			text := html.UnescapeString(strings.Join(strings.Fields(page.Body.String()), " "))
+			require.Equal(t, http.StatusUnauthorized, page.Code, "the status is unchanged")
+			require.NotContains(t, text, "isn't allowed")
+			if tc.setup {
+				require.Contains(t, text, "Your MCP client couldn't connect to this MCP server because the server's sign-in setup needs fixing. This isn't something you did.")
+				require.Contains(t, text, "Signing in again won't help. Ask your IT administrators to fix this server's sign-in setup. Share the technical details below with them.")
+				return
+			}
+			require.Contains(t, text, "Try connecting again from your MCP client.")
+			require.NotContains(t, text, "won't help")
+		})
+	}
+}
+
+// At the authorize callback there is no status: the provider's code alone decides, as recorded.
+func TestAuthorizeRefusalReason(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		code     string
+		recorded mcpconnectionattempts.Code
+		want     oauthui.Reason
+	}{
+		{oautherr.CodeInvalidRequest, mcpconnectionattempts.CodeSignInProviderError, oauthui.ReasonSignInSetup},
+		{oautherr.CodeUnsupportedResponseType, mcpconnectionattempts.CodeSignInProviderError, oauthui.ReasonSignInSetup},
+		{oautherr.CodeInvalidScope, mcpconnectionattempts.CodeProviderOAuthInvalidScope, oauthui.ReasonSignInSetup},
+		{oautherr.CodeUnauthorizedClient, mcpconnectionattempts.CodeProviderOAuthInvalidScope, oauthui.ReasonSignInSetup},
+		{oautherr.CodeInvalidClient, mcpconnectionattempts.CodeProviderOAuthInvalidClient, oauthui.ReasonDefault},
+		{oautherr.CodeAccessDenied, mcpconnectionattempts.CodeSignInProviderError, oauthui.ReasonDefault},
+		{"vendor_specific", mcpconnectionattempts.CodeSignInProviderError, oauthui.ReasonDefault},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			t.Parallel()
+			recorded := providerErrorHappened(tc.code)
+			require.Equal(t, tc.recorded, recorded)
+			require.Equal(t, tc.want, refusalReason(recorded, tc.code, 0))
+		})
+	}
+}
+
 // A signing failure whose cause looks like a missing address is still ours, not the provider's.
 func TestExchangeSigningFailureIsNotAnAddress(t *testing.T) {
 	t.Parallel()
@@ -232,7 +328,7 @@ func TestExchangeSigningFailureIsNotAnAddress(t *testing.T) {
 	require.Equal(t, mcpconnectionattempts.CodeInternalError, exchangeHappened(err, false))
 	page := httptest.NewRecorder()
 	oops.BrowserErrHandle(testenv.NewLogger(t), func(http.ResponseWriter, *http.Request) error {
-		return exchangeFailureAnswer(t.Context(), testenv.NewLogger(t), err, false, func() string { return "idp.example.com" })
+		return exchangeFailureAnswer(t.Context(), testenv.NewLogger(t), err, exchangeHappened(err, false), false, func() string { return "idp.example.com" })
 	}).ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/mcp/remote_login_callback", nil))
 	text := html.UnescapeString(strings.Join(strings.Fields(page.Body.String()), " "))
 	require.NotContains(t, text, "sign-in address")

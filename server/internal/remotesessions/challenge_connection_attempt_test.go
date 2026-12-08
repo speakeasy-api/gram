@@ -2,9 +2,11 @@ package remotesessions_test
 
 import (
 	"context"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +18,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/mcpconnectionattemptstest"
 	"github.com/speakeasy-api/gram/server/internal/oautherr"
+	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
@@ -432,11 +435,19 @@ func TestCompleteRemoteLogin_LocalSetupAndProviderRefusals(t *testing.T) {
 		require.Error(t, callback(ctx, fx, "code=c&state="+url.QueryEscape(login)))
 		rowFor(t, rec, mcpconnectionattempts.CodeCredentialMisconfigured)
 	})
-	t.Run("invalid_request from the provider is its error", func(t *testing.T) {
+	t.Run("invalid_request from the provider is its error, and the page asks an administrator", func(t *testing.T) {
 		t.Parallel()
 		ctx, fx, rec, login := begin(t, "attempt-invalid-request", nil)
-		require.Error(t, callback(ctx, fx, "error=invalid_request&state="+url.QueryEscape(login)))
+		err := callback(ctx, fx, "error=invalid_request&state="+url.QueryEscape(login))
+		require.Error(t, err)
 		require.Equal(t, "invalid_request", rowFor(t, rec, mcpconnectionattempts.CodeSignInProviderError).SubReason)
+
+		page := httptest.NewRecorder()
+		oops.BrowserErrHandle(testenv.NewLogger(t), func(http.ResponseWriter, *http.Request) error { return err }).ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/mcp/remote_login_callback", nil))
+		text := html.UnescapeString(strings.Join(strings.Fields(page.Body.String()), " "))
+		require.Equal(t, http.StatusUnauthorized, page.Code)
+		require.Contains(t, text, "because the server's sign-in setup needs fixing.")
+		require.Contains(t, text, "Signing in again won't help.")
 	})
 	t.Run("an unnamed 4xx from the token endpoint is the provider's error", func(t *testing.T) {
 		t.Parallel()

@@ -26,7 +26,7 @@ import (
 // ServeFirstPartyConnect — the dashboard's entry point for linking an
 // issuer-gated server's upstream sessions.
 func (s *Service) HandleFirstPartyConnect(w http.ResponseWriter, r *http.Request) (retErr error) {
-	defer func() { retErr = s.firstPartyBrowserError(retErr) }()
+	defer func() { retErr = s.firstPartyBrowserError(retErr, connectionPopupRequest(r)) }()
 	ctx := r.Context()
 	mcpSlug := chi.URLParam(r, "mcpSlug")
 	if mcpSlug == "" {
@@ -62,7 +62,7 @@ func (s *Service) HandleFirstPartyConnect(w http.ResponseWriter, r *http.Request
 // when a server cannot be reached without the user's sign-in. A code_reconnect
 // ticket pins the user and server and takes precedence over the server parameter.
 func (s *Service) ServeFirstPartyConnect(w http.ResponseWriter, r *http.Request, endpoint *ResolvedMcpEndpoint) (retErr error) {
-	defer func() { retErr = s.firstPartyBrowserError(retErr) }()
+	defer func() { retErr = s.firstPartyBrowserError(retErr, connectionPopupRequest(r)) }()
 	if s.redirectToAuthorizationServer(w, r, endpoint) {
 		return nil
 	}
@@ -268,12 +268,17 @@ func (s *Service) SetBindingRefreshAttempts(attempts *remotesessions.BindingRefr
 }
 
 // firstPartyBrowserError offers a dashboard recovery action only for a known
-// first-party entry point or a challenge loaded from trusted flow state.
-func (s *Service) firstPartyBrowserError(err error) error {
+// first-party entry point or a challenge loaded from trusted flow state. A
+// popup the dashboard watches gets none: navigating it would strand the
+// dashboard's next attempt, so the person closes it instead.
+func (s *Service) firstPartyBrowserError(err error, popup bool) error {
 	if err == nil {
 		return nil
 	}
 	err = oops.WithBrowserClient(err, "Speakeasy dashboard")
+	if popup {
+		return fmt.Errorf("recover dashboard connection: %w", oops.WithBrowserPopup(err))
+	}
 	if s.siteURL == nil {
 		return fmt.Errorf("recover dashboard connection: %w", err)
 	}
@@ -281,4 +286,15 @@ func (s *Service) firstPartyBrowserError(err error) error {
 		URL:   s.siteURL.JoinPath("@self").String(),
 		Label: "Return to dashboard",
 	}))
+}
+
+// connectionPopupRequest reports a dashboard reconnect popup by the parameters only it sends.
+func connectionPopupRequest(r *http.Request) bool {
+	query := r.URL.Query()
+	return query.Get("binding_refresh_attempt") != "" || query.Get("reauthenticate_client_id") != ""
+}
+
+// connectionPopup reports a challenge running in a reconnect popup the dashboard watches.
+func (s AuthnChallengeState) connectionPopup() bool {
+	return s.FirstParty && (s.BindingRefreshAttemptID != "" || s.ReauthenticateClientID != uuid.Nil)
 }

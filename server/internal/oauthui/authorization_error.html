@@ -69,6 +69,15 @@ consent page shows, so the person recognizes the flow they started. */ -}}
             {{else if eq .Kind "wrong-server"}}
             {{template "Client" .}} is set up with an address that doesn't match
             {{template "server" .}}. The connection could not be completed.
+            {{else if eq .Kind "no-server-access"}}
+            You don't have access to {{template "server" .}}.
+            {{else if eq .Kind "connection-not-allowed"}}
+            {{template "Client" .}} couldn't connect to {{template "server" .}}
+            because this connection isn't allowed.
+            {{else if eq .Kind "sign-in-setup"}}
+            {{template "Client" .}} couldn't connect to {{template "server" .}}
+            because the server's sign-in setup needs fixing. This isn't something
+            you did.
             {{else if eq .Kind "not-allowed"}}
             {{template "Client" .}} isn't allowed to connect to
             {{template "server" .}}.
@@ -148,8 +157,14 @@ consent page shows, so the person recognizes the flow they started. */ -}}
           Check the MCP server URL in {{template "client" .}}'s settings, or ask
           your IT administrators for the correct one. If the URL is correct,
           share the technical details below with them.
+          {{else if eq .Kind "sign-in-setup"}}
+          Signing in again won't help. Ask your IT administrators to fix this
+          server's sign-in setup. Share the technical details below with them.
           {{else if eq .Kind "not-allowed"}}
           Ask your IT administrators if you need access, and share the technical
+          details below with them.
+          {{else if eq .Kind "connection-not-allowed"}}
+          Ask your IT administrators if you need access. Share the technical
           details below with them.
           {{else if eq .Kind "provider-unavailable"}}
           Try connecting again shortly. You don't need to change anything.
@@ -164,7 +179,7 @@ consent page shows, so the person recognizes the flow they started. */ -}}
           {{else if eq .Kind "check-unavailable"}}
           Try again shortly. If it keeps happening, share the technical details
           below with Speakeasy support.
-          {{else if eq .Kind "check-not-allowed"}}
+          {{else if or (eq .Kind "no-server-access") (eq .Kind "check-not-allowed")}}
           Ask your IT administrators for access. Share the technical details
           below with them.
           {{else if eq .Kind "sign-in-failed"}}
@@ -181,6 +196,13 @@ consent page shows, so the person recognizes the flow they started. */ -}}
           {{else if or (eq .Kind "sign-in-address") (eq .Kind "sign-in-address-missing")}}
           Ask your IT administrators to fix this server's sign-in address. Share
           the technical details below with them.
+          {{else if .Popup}}
+          Close this tab and try again from the Speakeasy dashboard. If it still
+          fails, share the technical details below with your IT administrators.
+          {{else if .Recovery}}
+          Use the button below to return to {{template "client" .}} and try
+          again. If it still fails, share the technical details below with your
+          IT administrators.
           {{else}}
           Try connecting again from {{template "client" .}}. If it still fails,
           share the technical details below with your IT administrators.
@@ -309,8 +331,12 @@ consent page shows, so the person recognizes the flow they started. */ -}}
           </div>
         </details>
 
+        {{- $adminFix := or (eq .Kind "no-server-access") (eq .Kind "sign-in-setup") (eq .Kind "connection-not-allowed")}}
         {{if .Recovery}}
         <div class="flex flex-col gap-4 px-6 py-6 sm:px-8">
+          {{if $adminFix}}
+          <p class="text-sm text-muted-foreground">You can close this tab.</p>
+          {{end}}
           <a
             href="{{.Recovery.URL}}"
             rel="noreferrer"
@@ -336,6 +362,8 @@ consent page shows, so the person recognizes the flow they started. */ -}}
             class="bg-card interact:bg-accent inline-flex min-h-10 w-full items-center justify-center border px-6 py-2 text-center text-sm break-all sm:w-fit"
             >Return to {{.Destination}}</a
           >
+          {{else if or $adminFix .Popup}}
+          <p class="text-sm text-muted-foreground">You can close this tab.</p>
           {{else}}
           <p class="text-sm text-muted-foreground">
             You can close this tab and start again from {{template "client" .}}.
