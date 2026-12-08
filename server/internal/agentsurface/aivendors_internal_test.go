@@ -26,7 +26,7 @@ func TestEveryHookSourceIdentifiesAnAIVendorsProduct(t *testing.T) {
 		if unplacedSources[source] {
 			continue
 		}
-		_, ok := aivendors.Identify(source)
+		_, ok := aivendors.CompiledSnapshot().Identify(source)
 		require.True(t, ok, "hook source %q identifies no aivendors product", source)
 	}
 }

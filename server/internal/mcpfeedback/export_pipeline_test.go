@@ -19,6 +19,7 @@ import (
 
 	otelv1 "github.com/speakeasy-api/gram/infra/gen/gram/otel/v1"
 	"github.com/speakeasy-api/gram/infra/pkg/gcp"
+	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
@@ -122,7 +123,7 @@ func relayQueuedRecords(t *testing.T, ctx context.Context, ti *testInstance) {
 		normalized = append(normalized, record)
 	}).Return(gcp.NewSuccessPublishResult()).Maybe()
 
-	transform := otelsvc.NewLogTransformHandler(testenv.NewLogger(t), testenv.NewMeterProvider(t), publisher, ti.conn, cache.NoopCache)
+	transform := otelsvc.NewLogTransformHandler(testenv.NewLogger(t), testenv.NewMeterProvider(t), publisher, ti.conn, cache.NoopCache, aivendorstest.NewStore())
 	for _, queued := range queuedFor(t, ctx, ti, logRecordTopic) {
 		inbound := new(otelv1.InboundLogRecord)
 		require.NoError(t, proto.Unmarshal(queued.Message, inbound))

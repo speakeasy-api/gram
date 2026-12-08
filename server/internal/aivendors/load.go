@@ -33,10 +33,19 @@ var errRejected = errors.New("AI catalog rejected")
 // blocks on them no longer apply, so it is logged as an error.
 var errRemovedTruncated = errors.New("removed AI catalog documents exceed the cap")
 
+// errSharedReportedName marks a clientInfo name another product already claims;
+// the catalog still loads and attribution picks that product: an alias first,
+// else the product with the lower id.
+var errSharedReportedName = errors.New("AI catalog reported name shared by two products")
+
 // logSkipped reports one skipped row, at error level when blocks stop applying.
 func logSkipped(ctx context.Context, logger *slog.Logger, row error) {
 	if errors.Is(row, errRemovedTruncated) {
 		logger.ErrorContext(ctx, "skip AI catalog row", attr.SlogError(row))
+		return
+	}
+	if errors.Is(row, errSharedReportedName) {
+		logger.WarnContext(ctx, "AI catalog reported name shared by two products", attr.SlogError(row))
 		return
 	}
 	logger.WarnContext(ctx, "skip AI catalog row", attr.SlogError(row))
@@ -183,6 +192,7 @@ func read(ctx context.Context, q *repo.Queries, validate func(*Snapshot) error, 
 		products[i].Documents = append(products[i].Documents, Document{URL: d.Url, DisplayName: d.DisplayName, Enabled: d.Enabled, Pattern: d.IsPattern})
 	}
 	snapshot = NewSnapshot(products)
+	skipped = append(skipped, sharedReportedNames(snapshot)...)
 	snapshot.keepRemoved(removed)
 	if truncated {
 		snapshot.markRemovedTruncated()
@@ -266,10 +276,14 @@ func (s *Store) refresh(ctx context.Context, db *pgxpool.Pool, logger *slog.Logg
 		return err
 	}
 	s.confirmed.Store(time.Now().UnixNano())
-	if s.Snapshot().builtIn {
+	current := s.Snapshot()
+	if current.builtIn {
 		logger.InfoContext(ctx, "AI catalog loaded from the database; the built-in catalog is no longer served")
 	}
 	s.Publish(next)
+	if !current.builtIn && s.Snapshot() != current {
+		logger.InfoContext(ctx, "AI catalog changed; serving the new revision", attr.SlogAICatalogProducts(len(next.products)), attr.SlogAICatalogDocuments(len(next.presets)))
+	}
 	return nil
 }
 
@@ -378,4 +392,32 @@ func refreshRecovered(ctx context.Context, refresh func(context.Context) error) 
 		}
 	}()
 	return refresh(ctx)
+}
+
+// sharedReportedNames reports each clientInfo name whose key another product
+// already claims, through an alias or an earlier clientInfo name, naming the
+// product Identify gives it to.
+func sharedReportedNames(s *Snapshot) []error {
+	owners := map[string]string{}
+	for key, identity := range aliasIdentities() {
+		owners[key] = identity.ProductID
+	}
+	var shared []error
+	for _, p := range s.products {
+		for _, name := range p.ClientInfoNames {
+			key := ReportedNameKey(name)
+			if key == "" {
+				continue
+			}
+			owner, taken := owners[key]
+			if !taken {
+				owners[key] = p.ID
+				continue
+			}
+			if owner != p.ID {
+				shared = append(shared, fmt.Errorf("%w: %q of %s matches %s, which attribution picks", errSharedReportedName, name, p.ID, owner))
+			}
+		}
+	}
+	return shared
 }

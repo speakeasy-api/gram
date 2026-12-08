@@ -608,3 +608,34 @@ func TestLoadFlattensNestedArrays(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, []string{"nested-a", "nested-b"}, target.Signatures.Binaries)
 }
+
+// A database seeded with the built-in catalog attributes every reported name
+// exactly as the built-in catalog does, so telemetry written for an unchanged
+// catalog keeps its values.
+func TestSeededCatalogIdentifiesEveryReportedNameAsTheBuiltInCatalog(t *testing.T) {
+	t.Parallel()
+	db, err := infra.CloneTestDatabase(t, "testdb")
+	require.NoError(t, err)
+	require.NoError(t, catalogseed.EnsureCatalog(t.Context(), db))
+	loaded, err := aivendors.Load(t.Context(), db, testenv.NewLogger(t), aitargets.ValidateCatalog)
+	require.NoError(t, err)
+	require.False(t, loaded.BuiltIn())
+	compiled := aivendors.CompiledSnapshot()
+
+	names := []string{"", " ", "claude", "some-new-agent"}
+	for _, product := range aivendors.Products() {
+		for _, alias := range product.Aliases {
+			names = append(names, alias.Name)
+		}
+		names = append(names, product.ClientInfoNames...)
+	}
+	for _, name := range slices.Clone(names) {
+		names = append(names, strings.ToUpper(name), strings.ReplaceAll(name, "-", " "), strings.ReplaceAll(name, "-", ""), name+" (via mcp-remote 0.1.0)")
+	}
+	for _, name := range names {
+		want, wantOK := compiled.Identify(name)
+		got, gotOK := loaded.Identify(name)
+		require.Equal(t, wantOK, gotOK, name)
+		require.Equal(t, want, got, name)
+	}
+}

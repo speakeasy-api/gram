@@ -16,6 +16,7 @@ import (
 	otelv1 "github.com/speakeasy-api/gram/infra/gen/gram/otel/v1"
 	"github.com/speakeasy-api/gram/infra/pkg/gcp"
 	gen "github.com/speakeasy-api/gram/server/gen/hooks"
+	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	otelsvc "github.com/speakeasy-api/gram/server/internal/otel"
@@ -81,7 +82,7 @@ func teeTestPayload(idempotencyKey string) *gen.IngestPayload {
 func teeAgentAttributes(t *testing.T, record *otelv1.InboundLogRecord) map[attribute.Key]attribute.Value {
 	t.Helper()
 	out := map[attribute.Key]attribute.Value{}
-	for _, enricher := range enrich.LogAgentAttributes() {
+	for _, enricher := range enrich.LogAgentAttributes(aivendorstest.NewStore()) {
 		attrs, err := enricher.Enrich(t.Context(), record)
 		require.NoError(t, err)
 		for _, kv := range attrs {

@@ -28,13 +28,14 @@ type Engine struct {
 }
 
 // NewEngine binds the default catalog's lookups to their loaders over db and
-// runs plans on ch; a lookup without a loader is a programming error.
-func NewEngine(db *pgxpool.Pool, ch Querier) (*Engine, error) {
+// the AI catalog, and runs plans on ch; a lookup without a loader is a
+// programming error.
+func NewEngine(db *pgxpool.Pool, ch Querier, aiCatalog *aivendors.Store) (*Engine, error) {
 	catalog, err := Default.WithLoaders(map[string]LookupLoader{
 		MCPServerDisplayNamesLookup: mcpServerDisplayNames(hooksRepo.New(db)),
 		AgentNamesLookup:            agentNames(agentsRepo.New(db)),
-		ProductFamiliesLookup:       productAttribute(aivendors.Product.FamilyID),
-		ProductVendorsLookup:        productAttribute(func(p aivendors.Product) string { return p.VendorKey }),
+		ProductFamiliesLookup:       productFamilies(aiCatalog),
+		ProductVendorsLookup:        productVendors(aiCatalog),
 		RiskPolicyNamesLookup:       riskPolicyNames(riskRepo.New(db)),
 		RiskPolicySeveritiesLookup:  riskPolicySeverities(riskRepo.New(db)),
 	})
@@ -165,15 +166,23 @@ func agentNames(agents *agentsRepo.Queries) LookupLoader {
 	}
 }
 
-// productAttribute maps every catalog product id to one of its attributes; the catalog is compiled in, so the tenant is unused.
-func productAttribute(attribute func(aivendors.Product) string) LookupLoader {
-	products := aivendors.Products()
-	values := make(map[string]string, len(products))
-	for _, product := range products {
-		values[product.ID] = attribute(product)
+// productVendors maps every product id the served AI catalog or the built-in
+// list knows to its vendor; the catalog is global, so the tenant is unused.
+func productVendors(aiCatalog *aivendors.Store) LookupLoader {
+	return func(ctx context.Context, _ Tenant) (map[string]string, error) {
+		return aiCatalog.SnapshotFor(ctx).VendorKeys(), nil
 	}
-	return func(context.Context, Tenant) (map[string]string, error) {
-		return values, nil
+}
+
+// productFamilies maps the same product ids to their families.
+func productFamilies(aiCatalog *aivendors.Store) LookupLoader {
+	return func(ctx context.Context, _ Tenant) (map[string]string, error) {
+		vendors := aiCatalog.SnapshotFor(ctx).VendorKeys()
+		families := make(map[string]string, len(vendors))
+		for id := range vendors {
+			families[id] = aivendors.FamilyOf(id)
+		}
+		return families, nil
 	}
 }
 

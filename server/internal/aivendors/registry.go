@@ -14,6 +14,12 @@ package aivendors
 //
 // Declaration order is listing order; the most specific matching wildcard
 // decides attribution regardless of order.
+//
+// A product's catalog data (clientInfo names, documents, signatures) is frozen
+// once seeded: the seed only inserts, and this list is served only as the
+// fallback. Change an existing product in the admin catalog or with a data
+// migration; add new products here. Aliases and families stay in code.
+// TestSeededEntriesAreFrozen enforces this.
 var registry = []Product{
 	// Verified 2026-07. Claude Code selects CIMD when the AS advertises
 	// client_id_metadata_document_supported AND "none" among its

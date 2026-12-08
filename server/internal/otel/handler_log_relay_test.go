@@ -23,6 +23,7 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/dataexports"
@@ -785,7 +786,7 @@ func TestLogRelayHandlerDoesNotDeliverForgedConnectionLogs(t *testing.T) {
 		require.True(t, ok)
 		normalized = record
 	}).Return(gcp.NewSuccessPublishResult()).Once()
-	transform := NewLogTransformHandler(testenv.NewLogger(t), testenv.NewMeterProvider(t), publisher, db, cache.NoopCache)
+	transform := NewLogTransformHandler(testenv.NewLogger(t), testenv.NewMeterProvider(t), publisher, db, cache.NoopCache, aivendorstest.NewStore())
 	require.NoError(t, transform.Handle(t.Context(), inbound[0], gcp.MessageMetadata{}))
 	require.NotNil(t, normalized)
 

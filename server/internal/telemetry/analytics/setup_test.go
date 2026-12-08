@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
+	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/authztest"
 	"github.com/speakeasy-api/gram/server/internal/billing"
@@ -101,7 +102,7 @@ func newTestService(t *testing.T) (context.Context, *testInstance) {
 	authzEngine := authz.NewEngine(logger, conn, authztest.ChallengeLoggingAlwaysDisabled, workos.NewStubClient())
 
 	return ctx, &testInstance{
-		service:        NewService(logger, tracerProvider, conn, chConn, sessionManager, authzEngine, nil),
+		service:        NewService(logger, tracerProvider, conn, chConn, aivendorstest.NewStore(), sessionManager, authzEngine, nil),
 		ch:             chConn,
 		db:             conn,
 		organizationID: authCtx.ActiveOrganizationID,

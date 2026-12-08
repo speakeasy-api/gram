@@ -1,0 +1,7 @@
+---
+"server": minor
+---
+
+Telemetry attribution of AI clients now follows the AI client catalog staff edit: a change to a product's reported names reaches new telemetry within about a minute. Staff can move a reported name from one product to another; a name that matches another product's alias is still refused, and so is a name with no letters or digits. Reported names match case-folded with spaces, underscores and hyphens removed, and every spelling of a name resolves to one product and client. Analytics shows a vendor for products staff add. The `streams` process now reads the AI client catalog from the database at start and does not start if that read fails; an empty or invalid catalog still falls back to the built-in one.
+
+Identity is resolved when a record is processed, so a backlog is attributed with the catalog current then, and processes can disagree for about a minute after an edit. Gateway blocks match by sign-in document while telemetry identifies by reported name, so a reported name pointed at a different product than the client's document makes the two disagree. Stored rows keep the product id they were written with; rolling back after staff moved names leaves rows with ids the old code shows as raw ids. A changed catalog revision is logged on each refresh that serves it, and a reported name two products share is logged as a warning. Built-in products are frozen once seeded: change an existing product in the admin catalog.

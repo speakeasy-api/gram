@@ -2,7 +2,10 @@
 // snapshots shared by CIMD admission, device scanning, and gateway attribution.
 package aivendors
 
-import "slices"
+import (
+	"slices"
+	"sync"
+)
 
 // Category classifies a product. Mirrors aitargets.Category, duplicated rather
 // than imported to keep this package a leaf.
@@ -114,13 +117,25 @@ func (p Product) SpeaksCIMD() bool {
 	return hasEnabledDocument(p)
 }
 
-// FamilyID is the product's family, or its own ID when it declares none.
-func (p Product) FamilyID() string {
-	if p.Family == "" {
-		return p.ID
+// FamilyOf is the compiled family of the product with id, or id when the
+// registry declares none, so a product added in the database is its own family.
+func FamilyOf(id string) string {
+	if family, ok := families()[id]; ok {
+		return family
 	}
-	return p.Family
+	return id
 }
+
+// families maps the id of every product that declares a family to it.
+var families = sync.OnceValue(func() map[string]string {
+	out := map[string]string{}
+	for _, product := range registry {
+		if product.Family != "" {
+			out[product.ID] = product.Family
+		}
+	}
+	return out
+})
 
 // IsScanned reports whether device agents probe for this product.
 func (p Product) IsScanned() bool {
@@ -133,18 +148,6 @@ func Products() []Product {
 	out := make([]Product, 0, len(registry))
 	for _, product := range registry {
 		out = append(out, product.clone())
-	}
-	return out
-}
-
-// ScanProducts returns the products device agents probe for, in declaration
-// order.
-func ScanProducts() []Product {
-	out := make([]Product, 0, len(registry))
-	for _, product := range registry {
-		if product.IsScanned() {
-			out = append(out, product.clone())
-		}
 	}
 	return out
 }
@@ -179,42 +182,6 @@ type GatewayMatchers struct {
 	ClientIDs []string
 }
 
-// GatewayMatchersFor derives the matchers for one product. A vendor key is
-// claimed only when the vendor publishes a single product: blocking Codex by
-// `openai` would silently take ChatGPT with it. Deriving that rather than
-// remembering it is the point — the hand-written matchers this replaced got
-// OpenAI right and Anthropic wrong.
-func GatewayMatchersFor(product Product) GatewayMatchers {
-	matchers := GatewayMatchers{VendorKeys: nil, ClientIDs: nil}
-	if !product.SpeaksCIMD() {
-		return matchers
-	}
-	// The key is also only worth claiming when some document is enabled: with
-	// none, no catalog entry can admit the product, so the key would report a
-	// target as enforceable that the gateway can never resolve.
-	if soleProductForVendor(product.VendorKey) && hasEnabledDocument(product) {
-		matchers.VendorKeys = []string{product.VendorKey}
-	}
-	for _, document := range product.Documents {
-		if !document.Enabled {
-			continue
-		}
-		matchers.ClientIDs = append(matchers.ClientIDs, document.URL)
-	}
-	return matchers
-}
-
-// soleProductForVendor reports whether exactly one product carries the key.
-func soleProductForVendor(vendorKey string) bool {
-	count := 0
-	for _, product := range registry {
-		if product.VendorKey == vendorKey {
-			count++
-		}
-	}
-	return count == 1
-}
-
 func (p Product) clone() Product {
 	out := p
 	out.Signatures = Signatures{
@@ -235,24 +202,6 @@ func hasEnabledDocument(product Product) bool {
 	for _, document := range product.Documents {
 		if document.Enabled {
 			return true
-		}
-	}
-	return false
-}
-
-// BlockableVendorKey reports whether a vendor key names something the gateway
-// could actually resolve a caller to: a vendor the registry knows, publishing
-// exactly one product, with at least one admitted document. It is the same
-// rule GatewayMatchersFor applies to a built-in, exported so an organization
-// writing its own matcher is held to it too — otherwise a custom target
-// claiming `anthropic` would block every Anthropic product at once.
-func BlockableVendorKey(vendorKey string) bool {
-	if !soleProductForVendor(vendorKey) {
-		return false
-	}
-	for _, product := range registry {
-		if product.VendorKey == vendorKey {
-			return product.SpeaksCIMD() && hasEnabledDocument(product)
 		}
 	}
 	return false

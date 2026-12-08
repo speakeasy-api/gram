@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
 	"github.com/speakeasy-api/gram/server/internal/sigint/chrepo"
 	"github.com/speakeasy-api/gram/server/internal/sigint/readings"
 	signalquery "github.com/speakeasy-api/gram/server/internal/telemetry/analytics/signals"
@@ -60,7 +61,7 @@ func TestSignalCanonicalQueriesResolveAttemptsBeforeFiltering(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	require.EqualValues(t, 1, rows[0]["evaluated_sessions"])
-	engine, err := NewEngine(nil, conn)
+	engine, err := NewEngine(nil, conn, aivendorstest.NewStore())
 	require.NoError(t, err)
 	selection.GroupBy = []signalquery.Dimension{{Attribute: "department"}}
 	result, err := engine.SignalQuery(t.Context(), Tenant{OrganizationID: org, ProjectID: project.String()}, Window{FromUnixNano: now.Add(-2 * time.Hour).UnixNano(), ToUnixNano: now.UnixNano()}, "minute", selection)
@@ -122,7 +123,7 @@ func TestSignalScopeRetentionAndModeRules(t *testing.T) {
 	ordered.ID, ordered.SensorID, ordered.ResultType = uuid.New(), orderedSensor, "score"
 	ordered.Probabilities = []chrepo.ProbabilityRow{{SignalID: signal, SignalSlug: "low", Probability: 0.3}, {SignalID: uuid.New(), SignalSlug: "high", Probability: 0.7}}
 	require.NoError(t, chrepo.New(conn).InsertReadings(t.Context(), []chrepo.ReadingRow{base, boundary, expired, historical, manual, ordered}))
-	engine, err := NewEngine(nil, conn)
+	engine, err := NewEngine(nil, conn, aivendorstest.NewStore())
 	require.NoError(t, err)
 	tenant := Tenant{OrganizationID: org, ProjectID: project.String()}
 	window := Window{FromUnixNano: from.UnixNano(), ToUnixNano: now.UnixNano()}

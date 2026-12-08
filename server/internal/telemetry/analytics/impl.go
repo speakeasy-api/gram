@@ -13,6 +13,7 @@ import (
 
 	gen "github.com/speakeasy-api/gram/server/gen/analytics"
 	srv "github.com/speakeasy-api/gram/server/gen/http/analytics/server"
+	"github.com/speakeasy-api/gram/server/internal/aivendors"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/auth"
 	"github.com/speakeasy-api/gram/server/internal/auth/sessions"
@@ -43,9 +44,9 @@ type SignalFeatures interface {
 var _ gen.Service = (*Service)(nil)
 var _ gen.Auther = (*Service)(nil)
 
-func NewService(logger *slog.Logger, tracerProvider trace.TracerProvider, db *pgxpool.Pool, ch Querier, sessions *sessions.Manager, authzEngine *authz.Engine, signalFeatures SignalFeatures) *Service {
+func NewService(logger *slog.Logger, tracerProvider trace.TracerProvider, db *pgxpool.Pool, ch Querier, aiCatalog *aivendors.Store, sessions *sessions.Manager, authzEngine *authz.Engine, signalFeatures SignalFeatures) *Service {
 	logger = logger.With(attr.SlogComponent("analytics"))
-	engine, err := NewEngine(db, ch)
+	engine, err := NewEngine(db, ch, aiCatalog)
 	if err != nil {
 		panic(err)
 	}

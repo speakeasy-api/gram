@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/feature"
@@ -76,7 +77,7 @@ func TestAnalyticsToolsAnswerFromClickHouse(t *testing.T) {
 	require.NoError(t, err)
 	principal, project := seedRegistrationLifecycle(t, ctx, conn)
 
-	engine, err := analytics.NewEngine(conn, chConn)
+	engine, err := analytics.NewEngine(conn, chConn, aivendorstest.NewStore())
 	require.NoError(t, err)
 	flags := &feature.InMemory{}
 	flags.SetFlag(feature.FlagExplore, principal.OrganizationID, true)
@@ -201,7 +202,7 @@ func TestAnalyticsToolsFollowTheExploreFlag(t *testing.T) {
 	require.NoError(t, err)
 	principal, project := seedRegistrationLifecycle(t, ctx, conn)
 
-	engine, err := analytics.NewEngine(conn, chConn)
+	engine, err := analytics.NewEngine(conn, chConn, aivendorstest.NewStore())
 	require.NoError(t, err)
 	flags := &feature.InMemory{}
 	authzEngine := authz.NewEngine(testenv.NewLogger(t), conn, func(context.Context, string) (bool, error) { return false, nil }, nil)

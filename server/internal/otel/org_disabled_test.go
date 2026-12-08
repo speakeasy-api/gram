@@ -15,6 +15,7 @@ import (
 	otelv1 "github.com/speakeasy-api/gram/infra/gen/gram/otel/v1"
 	"github.com/speakeasy-api/gram/infra/pkg/gcp"
 	adminrepo "github.com/speakeasy-api/gram/server/internal/admin/repo"
+	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
@@ -76,7 +77,7 @@ func TestTransformHandlersDropDisabledOrganizations(t *testing.T) {
 	createOrgFixture(t, db, disabledOrgID, true)
 
 	logPub := gcp.NewMockPublisher[*otelv1.LogRecord]()
-	logs := NewLogTransformHandler(testenv.NewLogger(t), testenv.NewMeterProvider(t), logPub, db, cache.NoopCache)
+	logs := NewLogTransformHandler(testenv.NewLogger(t), testenv.NewMeterProvider(t), logPub, db, cache.NoopCache, aivendorstest.NewStore())
 	err := logs.Handle(ctx, (&otelv1.InboundLogRecord_builder{
 		RecordId: new("record-id"),
 		Provenance: (&otelv1.InboundLogRecord_Provenance_builder{
@@ -88,7 +89,7 @@ func TestTransformHandlersDropDisabledOrganizations(t *testing.T) {
 	logPub.AssertNotCalled(t, "Publish", mock.Anything, mock.Anything)
 
 	spanPub := gcp.NewMockPublisher[*otelv1.Span]()
-	spans := NewSpanTransformHandler(testenv.NewLogger(t), testenv.NewMeterProvider(t), spanPub, db, cache.NoopCache)
+	spans := NewSpanTransformHandler(testenv.NewLogger(t), testenv.NewMeterProvider(t), spanPub, db, cache.NoopCache, aivendorstest.NewStore())
 	err = spans.Handle(ctx, (&otelv1.InboundSpan_builder{
 		Provenance: (&otelv1.InboundSpan_Provenance_builder{
 			OrganizationId: new(disabledOrgID),
@@ -131,7 +132,7 @@ func TestLogTransformHandlerRedeliversWhenOrganizationLookupFails(t *testing.T) 
 	t.Parallel()
 
 	publisher := gcp.NewMockPublisher[*otelv1.LogRecord]()
-	handler := NewLogTransformHandler(testenv.NewLogger(t), testenv.NewMeterProvider(t), publisher, failingDB{}, cache.NoopCache)
+	handler := NewLogTransformHandler(testenv.NewLogger(t), testenv.NewMeterProvider(t), publisher, failingDB{}, cache.NoopCache, aivendorstest.NewStore())
 	err := handler.Handle(t.Context(), (&otelv1.InboundLogRecord_builder{
 		RecordId: new("record-id"),
 		Provenance: (&otelv1.InboundLogRecord_Provenance_builder{

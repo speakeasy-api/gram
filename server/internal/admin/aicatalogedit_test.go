@@ -196,11 +196,12 @@ func TestCreateAIProduct_RejectsInvalidInput(t *testing.T) {
 		"version key without signals": {edit: func(p *gen.CreateAIProductPayload) {
 			p.Category, p.BundleIds, p.Binaries, p.ConfigDirs, p.ProcessNames, p.VersionPlistKey = nil, []string{}, []string{}, []string{}, []string{}, new("CFBundleVersion")
 		}, code: oops.CodeBadRequest},
-		"repeated command":        {edit: func(p *gen.CreateAIProductPayload) { p.Binaries = []string{"tool", " tool "} }, code: oops.CodeBadRequest},
-		"blank reported name":     {edit: func(p *gen.CreateAIProductPayload) { p.ClientInfoNames = []string{" "} }, code: oops.CodeBadRequest},
-		"name of another product": {edit: func(p *gen.CreateAIProductPayload) { p.ClientInfoNames = []string{"zz_other   CLIENT"} }, code: oops.CodeConflict},
-		"built-in reported name":  {edit: func(p *gen.CreateAIProductPayload) { p.ClientInfoNames = []string{"Claude_Code"} }, code: oops.CodeConflict},
-		"built-in alias":          {edit: func(p *gen.CreateAIProductPayload) { p.ClientInfoNames = []string{"Claude Desktop"} }, code: oops.CodeConflict},
+		"repeated command":                 {edit: func(p *gen.CreateAIProductPayload) { p.Binaries = []string{"tool", " tool "} }, code: oops.CodeBadRequest},
+		"blank reported name":              {edit: func(p *gen.CreateAIProductPayload) { p.ClientInfoNames = []string{" "} }, code: oops.CodeBadRequest},
+		"reported name of separators only": {edit: func(p *gen.CreateAIProductPayload) { p.ClientInfoNames = []string{"- _ -"} }, code: oops.CodeBadRequest},
+		"name of another product":          {edit: func(p *gen.CreateAIProductPayload) { p.ClientInfoNames = []string{"zz_other   CLIENT"} }, code: oops.CodeConflict},
+		"built-in reported name":           {edit: func(p *gen.CreateAIProductPayload) { p.ClientInfoNames = []string{"Claude_Code"} }, code: oops.CodeConflict},
+		"built-in alias":                   {edit: func(p *gen.CreateAIProductPayload) { p.ClientInfoNames = []string{"Claude Desktop"} }, code: oops.CodeConflict},
 		"relayed name of another product": {edit: func(p *gen.CreateAIProductPayload) {
 			p.ClientInfoNames = []string{"Zz Other Client (via mcp-remote 0.1.2)"}
 		}, code: oops.CodeConflict},
@@ -528,6 +529,31 @@ func TestBuiltInReportedNamesDoNotConflict(t *testing.T) {
 	for _, product := range snapshot.Products() {
 		require.NoError(t, reportedNameConflict(snapshot, product), product.ID)
 	}
+}
+
+func TestReportedNameConflict_FollowsTheEditedCatalog(t *testing.T) {
+	t.Parallel()
+	moved := aivendors.Product{ID: "example-agent", VendorKey: "example", DisplayName: "Example Agent", ClientInfoNames: []string{"aider"}}
+	snapshot := aivendors.NewSnapshot([]aivendors.Product{
+		{ID: "aider", VendorKey: "aider", DisplayName: "Aider", ClientInfoNames: nil},
+		moved,
+	})
+	require.NoError(t, reportedNameConflict(snapshot, moved), "a clientInfo name the built-in list gives another product can move")
+	identity, ok := snapshot.Identify("Aider")
+	require.True(t, ok)
+	require.Equal(t, "example-agent", identity.ProductID, "attribution follows the moved name")
+
+	aliased := aivendors.Product{ID: "example-agent", VendorKey: "example", DisplayName: "Example Agent", ClientInfoNames: []string{"claude-code-desktop"}}
+	require.ErrorContains(t, reportedNameConflict(aivendors.NewSnapshot([]aivendors.Product{aliased}), aliased), "alias of claude-code")
+
+	unspaced := aivendors.Product{ID: "example-agent", VendorKey: "example", DisplayName: "Example Agent", ClientInfoNames: []string{"Claude CodeDesktop"}}
+	require.ErrorContains(t, reportedNameConflict(aivendors.NewSnapshot([]aivendors.Product{unspaced}), unspaced), "alias of claude-code", "an alias matching only the unspaced spelling")
+
+	first := aivendors.Product{ID: "first-agent", VendorKey: "first", DisplayName: "First Agent", ClientInfoNames: []string{"shared-agent-name"}}
+	second := aivendors.Product{ID: "second-agent", VendorKey: "second", DisplayName: "Second Agent", ClientInfoNames: []string{"Shared Agent Name"}}
+	snapshot = aivendors.NewSnapshot([]aivendors.Product{first, second})
+	require.ErrorContains(t, reportedNameConflict(snapshot, second), "a reported name of First Agent")
+	require.NoError(t, reportedNameConflict(aivendors.NewSnapshot([]aivendors.Product{first}), first))
 }
 
 // seedOrganizationTarget saves an organization's own scan target through the

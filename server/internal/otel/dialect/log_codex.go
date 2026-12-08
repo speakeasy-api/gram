@@ -86,12 +86,12 @@ func (CodexLog) Surface(*otelv1.InboundLogRecord) (string, string, error) {
 
 // Identity is Codex, with the client its service.name implies: the Rust CLI
 // and exec runs report their own names.
-func (CodexLog) Identity(record *otelv1.InboundLogRecord) (string, aivendors.Identity, error) {
+func (CodexLog) Identity(catalog *aivendors.Snapshot, record *otelv1.InboundLogRecord) (string, aivendors.Identity, error) {
 	serviceKey, serviceName := getLogResourceAttr(record, serviceNameKey)
-	if identity, ok := aivendors.Identify(serviceName); ok && identity.ProductID == codexSurface {
+	if identity, ok := catalog.Identify(serviceName); ok && identity.ProductID == codexSurface {
 		return serviceKey, identity, nil
 	}
-	identity, _ := aivendors.Identify(codexSurface)
+	identity, _ := catalog.Identify(codexSurface)
 	return scopeNameKey, identity, nil
 }
 

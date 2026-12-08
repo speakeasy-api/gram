@@ -10,6 +10,7 @@ import (
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/google/uuid"
+	"github.com/speakeasy-api/gram/server/internal/aivendors"
 	"github.com/speakeasy-api/gram/server/internal/telemetry/analytics"
 	"github.com/speakeasy-api/gram/server/internal/telemetry/analytics/signals"
 	"golang.org/x/sync/errgroup"
@@ -93,7 +94,7 @@ func (w windowOracle) check(row analytics.Row) error {
 }
 
 func extendedBench(ctx context.Context, conn clickhouse.Conn, f benchFixture, iterations, concurrency int, record func(result) error) error {
-	engine, err := analytics.NewEngine(nil, conn)
+	engine, err := analytics.NewEngine(nil, conn, aivendors.NewStore(aivendors.NewSnapshot(nil)))
 	if err != nil {
 		return fmt.Errorf("construct benchmark engine: %w", err)
 	}

@@ -68,10 +68,10 @@ func (ClaudeCodeSpan) Surface(*otelv1.InboundSpan) (string, string, error) {
 	return scopeNameKey, claudeCodeSurface, nil
 }
 
-func (ClaudeCodeSpan) Identity(span *otelv1.InboundSpan) (string, aivendors.Identity, error) {
+func (ClaudeCodeSpan) Identity(catalog *aivendors.Snapshot, span *otelv1.InboundSpan) (string, aivendors.Identity, error) {
 	serviceKey, serviceName := getSpanResourceAttr(span, serviceNameKey)
 	terminalKey, terminal := getOneAttr(span, claudeCodeTerminalTypeKey)
-	key, identity := claudeCodeIdentity(serviceKey, serviceName, terminalKey, terminal)
+	key, identity := claudeCodeIdentity(catalog, serviceKey, serviceName, terminalKey, terminal)
 	return key, identity, nil
 }
 

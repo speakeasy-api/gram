@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	otelv1 "github.com/speakeasy-api/gram/infra/gen/gram/otel/v1"
+	"github.com/speakeasy-api/gram/server/internal/aivendors"
 	"github.com/speakeasy-api/gram/server/internal/genaiconv"
 	"github.com/stretchr/testify/require"
 )
@@ -112,7 +113,7 @@ func TestClaudeCodeLogIdentityReadsTheTerminal(t *testing.T) {
 				Attributes: attributes,
 			}).Build()
 
-			key, identity, err := ClaudeCodeLog{}.Identity(record)
+			key, identity, err := ClaudeCodeLog{}.Identity(aivendors.CompiledSnapshot(), record)
 			require.NoError(t, err)
 			require.Equal(t, tt.wantKey, key)
 			require.Equal(t, "claude-code", identity.ProductID)

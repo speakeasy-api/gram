@@ -81,6 +81,11 @@ func newAIProductDefinition(displayName string, category *string, bundleIDs, bin
 		}
 		*list.out = cleaned
 	}
+	for _, name := range def.clientInfoNames {
+		if aivendors.ReportedNameKey(name) == "" {
+			return def, oops.E(oops.CodeBadRequest, nil, "Reported name %q has no letters or digits.", name)
+		}
+	}
 
 	scanned := len(def.bundleIDs)+len(def.binaries)+len(def.configDirs)+len(def.processNames) > 0
 	if scanned && !def.category.Valid {
@@ -1237,23 +1242,25 @@ func validateEditedAIProduct(snapshot *aivendors.Snapshot, id string) error {
 }
 
 // reportedNameConflict refuses a reported name that folds to another
-// product's, or to a built-in alias of another product, since attribution
-// could then name either.
+// product's, or to an alias of another product, since attribution could then
+// name either.
 func reportedNameConflict(snapshot *aivendors.Snapshot, product aivendors.Product) error {
 	for _, name := range product.ClientInfoNames {
-		if identity, ok := aivendors.Identify(name); ok && identity.ProductID != product.ID {
-			return oops.E(oops.CodeConflict, nil, "Reported name %q matches a name the built-in list gives %s.", name, identity.ProductID)
-		}
-		keys := aivendors.ReportedNameKeys(name)
+		key := aivendors.ReportedNameKey(name)
 		for _, other := range snapshot.Products() {
 			if other.ID == product.ID {
 				continue
 			}
 			for _, otherName := range other.ClientInfoNames {
-				if slices.ContainsFunc(aivendors.ReportedNameKeys(otherName), func(key string) bool { return slices.Contains(keys, key) }) {
+				if aivendors.ReportedNameKey(otherName) == key {
 					return oops.E(oops.CodeConflict, nil, "Reported name %q matches %q, a reported name of %s.", name, otherName, other.DisplayName)
 				}
 			}
+		}
+		// The loop above rules out other products' clientInfo names, so any
+		// other owner of the name is an alias.
+		if identity, ok := snapshot.Identify(name); ok && identity.ProductID != product.ID {
+			return oops.E(oops.CodeConflict, nil, "Reported name %q matches an alias of %s.", name, identity.ProductID)
 		}
 	}
 	return nil

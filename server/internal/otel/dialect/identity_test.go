@@ -40,31 +40,31 @@ func TestEveryDialectIdentityIsAnAIVendorsProduct(t *testing.T) {
 		identity func() (string, aivendors.Identity, error)
 	}{
 		{name: "it names claude code on a log", identity: func() (string, aivendors.Identity, error) {
-			return ClaudeCodeLog{}.Identity(logRecord("com.anthropic.claude_code.events"))
+			return ClaudeCodeLog{}.Identity(aivendors.CompiledSnapshot(), logRecord("com.anthropic.claude_code.events"))
 		}},
 		{name: "it names codex on a log", identity: func() (string, aivendors.Identity, error) {
-			return CodexLog{}.Identity(logRecord("codex_otel"))
+			return CodexLog{}.Identity(aivendors.CompiledSnapshot(), logRecord("codex_otel"))
 		}},
 		{name: "it names claude code in the desktop app on a log", identity: func() (string, aivendors.Identity, error) {
-			return ClaudeCodeLog{}.Identity(serviceLog("com.anthropic.claude_code.events", "claude-code-desktop"))
+			return ClaudeCodeLog{}.Identity(aivendors.CompiledSnapshot(), serviceLog("com.anthropic.claude_code.events", "claude-code-desktop"))
 		}},
 		{name: "it names cowork on a log", identity: func() (string, aivendors.Identity, error) {
-			return ClaudeCodeLog{}.Identity(serviceLog("com.anthropic.claude_code.events", "cowork"))
+			return ClaudeCodeLog{}.Identity(aivendors.CompiledSnapshot(), serviceLog("com.anthropic.claude_code.events", "cowork"))
 		}},
 		{name: "it names the codex cli on a log", identity: func() (string, aivendors.Identity, error) {
-			return CodexLog{}.Identity(serviceLog("codex_otel", "codex_cli_rs"))
+			return CodexLog{}.Identity(aivendors.CompiledSnapshot(), serviceLog("codex_otel", "codex_cli_rs"))
 		}},
 		{name: "it names the codex app server on a log", identity: func() (string, aivendors.Identity, error) {
-			return CodexLog{}.Identity(serviceLog("codex_otel", "codex-app-server"))
+			return CodexLog{}.Identity(aivendors.CompiledSnapshot(), serviceLog("codex_otel", "codex-app-server"))
 		}},
 		{name: "it names claude code on a span", identity: func() (string, aivendors.Identity, error) {
-			return ClaudeCodeSpan{}.Identity(span)
+			return ClaudeCodeSpan{}.Identity(aivendors.CompiledSnapshot(), span)
 		}},
 		{name: "it names the hook source's product", identity: func() (string, aivendors.Identity, error) {
-			return HookLog{SemconvLog: SemconvLog{}}.Identity(logRecord(HooksLogScope, logDialectStringAttribute(hookSourceKey, "cowork")))
+			return HookLog{SemconvLog: SemconvLog{}}.Identity(aivendors.CompiledSnapshot(), logRecord(HooksLogScope, logDialectStringAttribute(hookSourceKey, "cowork")))
 		}},
 		{name: "it names the MCP client's product", identity: func() (string, aivendors.Identity, error) {
-			return GatewayLog{SemconvLog: SemconvLog{}}.Identity(logRecord(GatewayLogScope, logDialectStringAttribute(gatewayMCPClientNameKey, "cursor-vscode")))
+			return GatewayLog{SemconvLog: SemconvLog{}}.Identity(aivendors.CompiledSnapshot(), logRecord(GatewayLogScope, logDialectStringAttribute(gatewayMCPClientNameKey, "cursor-vscode")))
 		}},
 	}
 
@@ -103,12 +103,12 @@ func TestHookAndGatewayIdentityIsEmptyForAnUnknownName(t *testing.T) {
 		},
 	}).Build()
 
-	key, identity, err := HookLog{SemconvLog: SemconvLog{}}.Identity(record)
+	key, identity, err := HookLog{SemconvLog: SemconvLog{}}.Identity(aivendors.CompiledSnapshot(), record)
 	require.NoError(t, err)
 	require.Empty(t, key, "an unknown hook source states no identity")
 	require.Empty(t, identity.ProductID)
 
-	key, identity, err = GatewayLog{SemconvLog: SemconvLog{}}.Identity(record)
+	key, identity, err = GatewayLog{SemconvLog: SemconvLog{}}.Identity(aivendors.CompiledSnapshot(), record)
 	require.NoError(t, err)
 	require.Empty(t, key, "an unknown MCP client states no identity")
 	require.Empty(t, identity.ProductID)

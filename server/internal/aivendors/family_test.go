@@ -8,13 +8,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/aivendors"
 )
 
-func TestFamilyID(t *testing.T) {
+func TestFamilyOf(t *testing.T) {
 	t.Parallel()
-
-	families := map[string]string{}
-	for _, product := range aivendors.Products() {
-		families[product.ID] = product.FamilyID()
-	}
 
 	tests := []struct {
 		name    string
@@ -25,13 +20,14 @@ func TestFamilyID(t *testing.T) {
 		{name: "it groups claude chat into the claude family", product: "claude", family: "claude"},
 		{name: "it groups cowork into the claude family", product: "cowork", family: "claude"},
 		{name: "it makes a product with no family its own", product: "codex", family: "codex"},
+		{name: "it makes a product the registry does not know its own", product: "added-in-the-database", family: "added-in-the-database"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			require.Equal(t, tt.family, families[tt.product])
+			require.Equal(t, tt.family, aivendors.FamilyOf(tt.product))
 		})
 	}
 }

@@ -30,7 +30,7 @@ func (NilLog) ResponseID(*otelv1.InboundLogRecord) (string, string, error) {
 
 func (NilLog) Provider(*otelv1.InboundLogRecord) (string, string, error) { return "", "", nil }
 func (NilLog) Surface(*otelv1.InboundLogRecord) (string, string, error)  { return "", "", nil }
-func (NilLog) Identity(*otelv1.InboundLogRecord) (string, aivendors.Identity, error) {
+func (NilLog) Identity(*aivendors.Snapshot, *otelv1.InboundLogRecord) (string, aivendors.Identity, error) {
 	return "", aivendors.Identity{ProductID: "", Client: aivendors.ClientUnknown}, nil
 }
 func (NilLog) EventName(*otelv1.InboundLogRecord) (string, string, error)       { return "", "", nil }

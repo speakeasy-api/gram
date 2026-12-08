@@ -4,7 +4,7 @@
 // hook_source is not a controlled vocabulary: adapters report it verbatim and
 // spell the same product several ways.
 //
-// Deprecated: use aivendors.Identify, which names the aivendors product and
+// Deprecated: use aivendors.Snapshot.Identify, which names the aivendors product and
 // the client a reported name implies.
 package agentsurface
 

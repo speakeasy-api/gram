@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	gen "github.com/speakeasy-api/gram/server/gen/analytics"
+	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/authztest"
 	"github.com/speakeasy-api/gram/server/internal/conv"
@@ -136,7 +137,7 @@ func TestSignalAPIUsesSharedMeasurementAndDefinitionContracts(t *testing.T) {
 func TestSignalManualValueDiscoveryRejectsInconsistentRuns(t *testing.T) {
 	t.Parallel()
 	conn := newTestClickhouse(t)
-	engine, err := NewEngine(nil, conn)
+	engine, err := NewEngine(nil, conn, aivendorstest.NewStore())
 	require.NoError(t, err)
 	now := time.Now().UTC().Truncate(time.Second)
 	project, sensor, run := uuid.New(), uuid.New(), uuid.New()
