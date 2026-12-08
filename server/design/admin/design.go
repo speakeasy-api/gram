@@ -1601,7 +1601,6 @@ var _ = Service("admin", func() {
 	mcpAuthBackfillMethods()
 	mcpConnectBackfillMethods()
 	secretBackfillMethods()
-	riskResultsPlaintextMethods()
 	projectRedeployMethods()
 	customDomainMethods()
 	platformExternalCredentialMethods()

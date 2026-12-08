@@ -484,14 +484,6 @@ type Client struct {
 	// requests to the runRunnerKeyOrganizationBackfill endpoint.
 	RunRunnerKeyOrganizationBackfillDoer goahttp.Doer
 
-	// GetRiskResultsPlaintextCleanup Doer is the HTTP client used to make requests
-	// to the getRiskResultsPlaintextCleanup endpoint.
-	GetRiskResultsPlaintextCleanupDoer goahttp.Doer
-
-	// RunRiskResultsPlaintextCleanup Doer is the HTTP client used to make requests
-	// to the runRiskResultsPlaintextCleanup endpoint.
-	RunRiskResultsPlaintextCleanupDoer goahttp.Doer
-
 	// GetProjectRedeployPreview Doer is the HTTP client used to make requests to
 	// the getProjectRedeployPreview endpoint.
 	GetProjectRedeployPreviewDoer goahttp.Doer
@@ -777,8 +769,6 @@ func NewClient(
 		GetSecretBackfillsDoer:                         doer,
 		RunMarketplaceTokenBackfillDoer:                doer,
 		RunRunnerKeyOrganizationBackfillDoer:           doer,
-		GetRiskResultsPlaintextCleanupDoer:             doer,
-		RunRiskResultsPlaintextCleanupDoer:             doer,
 		GetProjectRedeployPreviewDoer:                  doer,
 		RedeployProjectDoer:                            doer,
 		ListCustomDomainsDoer:                          doer,
@@ -3632,54 +3622,6 @@ func (c *Client) RunRunnerKeyOrganizationBackfill() goa.Endpoint {
 		resp, err := c.RunRunnerKeyOrganizationBackfillDoer.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("admin", "runRunnerKeyOrganizationBackfill", err)
-		}
-		return decodeResponse(resp)
-	}
-}
-
-// GetRiskResultsPlaintextCleanup returns an endpoint that makes HTTP requests
-// to the admin service getRiskResultsPlaintextCleanup server.
-func (c *Client) GetRiskResultsPlaintextCleanup() goa.Endpoint {
-	var (
-		encodeRequest  = EncodeGetRiskResultsPlaintextCleanupRequest(c.encoder)
-		decodeResponse = DecodeGetRiskResultsPlaintextCleanupResponse(c.decoder, c.RestoreResponseBody)
-	)
-	return func(ctx context.Context, v any) (any, error) {
-		req, err := c.BuildGetRiskResultsPlaintextCleanupRequest(ctx, v)
-		if err != nil {
-			return nil, err
-		}
-		err = encodeRequest(req, v)
-		if err != nil {
-			return nil, err
-		}
-		resp, err := c.GetRiskResultsPlaintextCleanupDoer.Do(req)
-		if err != nil {
-			return nil, goahttp.ErrRequestError("admin", "getRiskResultsPlaintextCleanup", err)
-		}
-		return decodeResponse(resp)
-	}
-}
-
-// RunRiskResultsPlaintextCleanup returns an endpoint that makes HTTP requests
-// to the admin service runRiskResultsPlaintextCleanup server.
-func (c *Client) RunRiskResultsPlaintextCleanup() goa.Endpoint {
-	var (
-		encodeRequest  = EncodeRunRiskResultsPlaintextCleanupRequest(c.encoder)
-		decodeResponse = DecodeRunRiskResultsPlaintextCleanupResponse(c.decoder, c.RestoreResponseBody)
-	)
-	return func(ctx context.Context, v any) (any, error) {
-		req, err := c.BuildRunRiskResultsPlaintextCleanupRequest(ctx, v)
-		if err != nil {
-			return nil, err
-		}
-		err = encodeRequest(req, v)
-		if err != nil {
-			return nil, err
-		}
-		resp, err := c.RunRiskResultsPlaintextCleanupDoer.Do(req)
-		if err != nil {
-			return nil, goahttp.ErrRequestError("admin", "runRiskResultsPlaintextCleanup", err)
 		}
 		return decodeResponse(resp)
 	}

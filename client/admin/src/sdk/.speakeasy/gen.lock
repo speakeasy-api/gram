@@ -96,7 +96,6 @@ trackedFiles:
   src/funcs/adminGetRegistryEntry.ts: {}
   src/funcs/adminGetRegistryOktaCandidates.ts: {}
   src/funcs/adminGetRegistryPromotionCandidate.ts: {}
-  src/funcs/adminGetRiskResultsPlaintextCleanup.ts: {}
   src/funcs/adminGetSecretBackfills.ts: {}
   src/funcs/adminGetSelfServeStatus.ts: {}
   src/funcs/adminGetSession.ts: {}
@@ -155,7 +154,6 @@ trackedFiles:
   src/funcs/adminRollbackOrganizationEncryption.ts: {}
   src/funcs/adminRunMarketplaceTokenBackfill.ts: {}
   src/funcs/adminRunOrganizationEncryption.ts: {}
-  src/funcs/adminRunRiskResultsPlaintextCleanup.ts: {}
   src/funcs/adminRunRunnerKeyOrganizationBackfill.ts: {}
   src/funcs/adminRunTailscaleOAuthMigrationStep.ts: {}
   src/funcs/adminRunUpstreamOAuthMigration.ts: {}
@@ -344,8 +342,6 @@ trackedFiles:
   src/models/components/adminregistrysummary.ts: {}
   src/models/components/adminresolvedorganization.ts: {}
   src/models/components/adminresolveorganizationsresult.ts: {}
-  src/models/components/adminriskresultsplaintextcleanup.ts: {}
-  src/models/components/adminriskresultsplaintextcleanuprun.ts: {}
   src/models/components/adminrunnerkeyorganizationbackfill.ts: {}
   src/models/components/adminsecretbackfillorganization.ts: {}
   src/models/components/adminsecretbackfills.ts: {}
@@ -449,7 +445,6 @@ trackedFiles:
   src/models/components/rollbackorganizationencryptionrequestbody.ts: {}
   src/models/components/runmarketplacetokenbackfillrequestbody.ts: {}
   src/models/components/runorganizationencryptionrequestbody.ts: {}
-  src/models/components/runriskresultsplaintextcleanuprequestbody.ts: {}
   src/models/components/runrunnerkeyorganizationbackfillrequestbody.ts: {}
   src/models/components/runtailscaleoauthmigrationsteprequestbody.ts: {}
   src/models/components/runupstreamoauthmigrationrequestbody.ts: {}
@@ -634,8 +629,6 @@ trackedFiles:
   src/react-query/adminGetRegistryOktaCandidates.core.ts: {}
   src/react-query/adminGetRegistryOktaCandidates.ts: {}
   src/react-query/adminGetRegistryPromotionCandidate.ts: {}
-  src/react-query/adminGetRiskResultsPlaintextCleanup.core.ts: {}
-  src/react-query/adminGetRiskResultsPlaintextCleanup.ts: {}
   src/react-query/adminGetSecretBackfills.core.ts: {}
   src/react-query/adminGetSecretBackfills.ts: {}
   src/react-query/adminGetSelfServeStatus.core.ts: {}
@@ -741,7 +734,6 @@ trackedFiles:
   src/react-query/adminRollbackOrganizationEncryption.ts: {}
   src/react-query/adminRunMarketplaceTokenBackfill.ts: {}
   src/react-query/adminRunOrganizationEncryption.ts: {}
-  src/react-query/adminRunRiskResultsPlaintextCleanup.ts: {}
   src/react-query/adminRunRunnerKeyOrganizationBackfill.ts: {}
   src/react-query/adminRunTailscaleOAuthMigrationStep.ts: {}
   src/react-query/adminRunUpstreamOAuthMigration.ts: {}
@@ -1612,15 +1604,6 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
-  adminGetRiskResultsPlaintextCleanup:
-    speakeasy-default-admin-get-risk-results-plaintext-cleanup:
-      responses:
-        "200":
-          application/json: {"account_emails": 906628, "plaintext": 442542, "shadow_mcp_locations": 750987}
-        "400":
-          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
-        "500":
-          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
   adminGetSecretBackfills:
     speakeasy-default-admin-get-secret-backfills:
       responses:
@@ -2319,17 +2302,6 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
-  adminRunRiskResultsPlaintextCleanup:
-    speakeasy-default-admin-run-risk-results-plaintext-cleanup:
-      requestBody:
-        application/json: {}
-      responses:
-        "200":
-          application/json: {"scanned": 604082, "scrubbed": 5460}
-        "400":
-          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
-        "500":
-          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
   adminRunRunnerKeyOrganizationBackfill:
     speakeasy-default-admin-run-runner-key-organization-backfill:
       requestBody:

@@ -138,8 +138,6 @@ type Server struct {
 	GetSecretBackfills                         http.Handler
 	RunMarketplaceTokenBackfill                http.Handler
 	RunRunnerKeyOrganizationBackfill           http.Handler
-	GetRiskResultsPlaintextCleanup             http.Handler
-	RunRiskResultsPlaintextCleanup             http.Handler
 	GetProjectRedeployPreview                  http.Handler
 	RedeployProject                            http.Handler
 	ListCustomDomains                          http.Handler
@@ -323,8 +321,6 @@ func New(
 			{"GetSecretBackfills", "GET", "/admin/secretBackfills.get"},
 			{"RunMarketplaceTokenBackfill", "POST", "/admin/secretBackfills.runMarketplaceTokens"},
 			{"RunRunnerKeyOrganizationBackfill", "POST", "/admin/secretBackfills.runRunnerKeyOrganizations"},
-			{"GetRiskResultsPlaintextCleanup", "GET", "/admin/secretBackfills.getRiskResultsPlaintext"},
-			{"RunRiskResultsPlaintextCleanup", "POST", "/admin/secretBackfills.runRiskResultsPlaintext"},
 			{"GetProjectRedeployPreview", "GET", "/admin/project.redeployPreview"},
 			{"RedeployProject", "POST", "/admin/project.redeploy"},
 			{"ListCustomDomains", "GET", "/admin/customDomains.list"},
@@ -480,8 +476,6 @@ func New(
 		GetSecretBackfills:                         NewGetSecretBackfillsHandler(e.GetSecretBackfills, mux, decoder, encoder, errhandler, formatter),
 		RunMarketplaceTokenBackfill:                NewRunMarketplaceTokenBackfillHandler(e.RunMarketplaceTokenBackfill, mux, decoder, encoder, errhandler, formatter),
 		RunRunnerKeyOrganizationBackfill:           NewRunRunnerKeyOrganizationBackfillHandler(e.RunRunnerKeyOrganizationBackfill, mux, decoder, encoder, errhandler, formatter),
-		GetRiskResultsPlaintextCleanup:             NewGetRiskResultsPlaintextCleanupHandler(e.GetRiskResultsPlaintextCleanup, mux, decoder, encoder, errhandler, formatter),
-		RunRiskResultsPlaintextCleanup:             NewRunRiskResultsPlaintextCleanupHandler(e.RunRiskResultsPlaintextCleanup, mux, decoder, encoder, errhandler, formatter),
 		GetProjectRedeployPreview:                  NewGetProjectRedeployPreviewHandler(e.GetProjectRedeployPreview, mux, decoder, encoder, errhandler, formatter),
 		RedeployProject:                            NewRedeployProjectHandler(e.RedeployProject, mux, decoder, encoder, errhandler, formatter),
 		ListCustomDomains:                          NewListCustomDomainsHandler(e.ListCustomDomains, mux, decoder, encoder, errhandler, formatter),
@@ -644,8 +638,6 @@ func (s *Server) Use(m func(http.Handler) http.Handler) {
 	s.GetSecretBackfills = m(s.GetSecretBackfills)
 	s.RunMarketplaceTokenBackfill = m(s.RunMarketplaceTokenBackfill)
 	s.RunRunnerKeyOrganizationBackfill = m(s.RunRunnerKeyOrganizationBackfill)
-	s.GetRiskResultsPlaintextCleanup = m(s.GetRiskResultsPlaintextCleanup)
-	s.RunRiskResultsPlaintextCleanup = m(s.RunRiskResultsPlaintextCleanup)
 	s.GetProjectRedeployPreview = m(s.GetProjectRedeployPreview)
 	s.RedeployProject = m(s.RedeployProject)
 	s.ListCustomDomains = m(s.ListCustomDomains)
@@ -807,8 +799,6 @@ func Mount(mux goahttp.Muxer, h *Server) {
 	MountGetSecretBackfillsHandler(mux, h.GetSecretBackfills)
 	MountRunMarketplaceTokenBackfillHandler(mux, h.RunMarketplaceTokenBackfill)
 	MountRunRunnerKeyOrganizationBackfillHandler(mux, h.RunRunnerKeyOrganizationBackfill)
-	MountGetRiskResultsPlaintextCleanupHandler(mux, h.GetRiskResultsPlaintextCleanup)
-	MountRunRiskResultsPlaintextCleanupHandler(mux, h.RunRiskResultsPlaintextCleanup)
 	MountGetProjectRedeployPreviewHandler(mux, h.GetProjectRedeployPreview)
 	MountRedeployProjectHandler(mux, h.RedeployProject)
 	MountListCustomDomainsHandler(mux, h.ListCustomDomains)
@@ -7122,114 +7112,6 @@ func NewRunRunnerKeyOrganizationBackfillHandler(
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
 		ctx = context.WithValue(ctx, goa.MethodKey, "runRunnerKeyOrganizationBackfill")
-		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
-		payload, err := decodeRequest(r)
-		if err != nil {
-			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
-				errhandler(ctx, w, err)
-			}
-			return
-		}
-		res, err := endpoint(ctx, payload)
-		if err != nil {
-			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
-				errhandler(ctx, w, err)
-			}
-			return
-		}
-		if err := encodeResponse(ctx, w, res); err != nil {
-			if errhandler != nil {
-				errhandler(ctx, w, err)
-			}
-		}
-	})
-}
-
-// MountGetRiskResultsPlaintextCleanupHandler configures the mux to serve the
-// "admin" service "getRiskResultsPlaintextCleanup" endpoint.
-func MountGetRiskResultsPlaintextCleanupHandler(mux goahttp.Muxer, h http.Handler) {
-	f, ok := h.(http.HandlerFunc)
-	if !ok {
-		f = func(w http.ResponseWriter, r *http.Request) {
-			h.ServeHTTP(w, r)
-		}
-	}
-	mux.Handle("GET", "/admin/secretBackfills.getRiskResultsPlaintext", f)
-}
-
-// NewGetRiskResultsPlaintextCleanupHandler creates a HTTP handler which loads
-// the HTTP request and calls the "admin" service
-// "getRiskResultsPlaintextCleanup" endpoint.
-func NewGetRiskResultsPlaintextCleanupHandler(
-	endpoint goa.Endpoint,
-	mux goahttp.Muxer,
-	decoder func(*http.Request) goahttp.Decoder,
-	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
-	errhandler func(context.Context, http.ResponseWriter, error),
-	formatter func(ctx context.Context, err error) goahttp.Statuser,
-) http.Handler {
-	var (
-		decodeRequest  = DecodeGetRiskResultsPlaintextCleanupRequest(mux, decoder)
-		encodeResponse = EncodeGetRiskResultsPlaintextCleanupResponse(encoder)
-		encodeError    = EncodeGetRiskResultsPlaintextCleanupError(encoder, formatter)
-	)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
-		ctx = context.WithValue(ctx, goa.MethodKey, "getRiskResultsPlaintextCleanup")
-		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
-		payload, err := decodeRequest(r)
-		if err != nil {
-			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
-				errhandler(ctx, w, err)
-			}
-			return
-		}
-		res, err := endpoint(ctx, payload)
-		if err != nil {
-			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
-				errhandler(ctx, w, err)
-			}
-			return
-		}
-		if err := encodeResponse(ctx, w, res); err != nil {
-			if errhandler != nil {
-				errhandler(ctx, w, err)
-			}
-		}
-	})
-}
-
-// MountRunRiskResultsPlaintextCleanupHandler configures the mux to serve the
-// "admin" service "runRiskResultsPlaintextCleanup" endpoint.
-func MountRunRiskResultsPlaintextCleanupHandler(mux goahttp.Muxer, h http.Handler) {
-	f, ok := h.(http.HandlerFunc)
-	if !ok {
-		f = func(w http.ResponseWriter, r *http.Request) {
-			h.ServeHTTP(w, r)
-		}
-	}
-	mux.Handle("POST", "/admin/secretBackfills.runRiskResultsPlaintext", f)
-}
-
-// NewRunRiskResultsPlaintextCleanupHandler creates a HTTP handler which loads
-// the HTTP request and calls the "admin" service
-// "runRiskResultsPlaintextCleanup" endpoint.
-func NewRunRiskResultsPlaintextCleanupHandler(
-	endpoint goa.Endpoint,
-	mux goahttp.Muxer,
-	decoder func(*http.Request) goahttp.Decoder,
-	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
-	errhandler func(context.Context, http.ResponseWriter, error),
-	formatter func(ctx context.Context, err error) goahttp.Statuser,
-) http.Handler {
-	var (
-		decodeRequest  = DecodeRunRiskResultsPlaintextCleanupRequest(mux, decoder)
-		encodeResponse = EncodeRunRiskResultsPlaintextCleanupResponse(encoder)
-		encodeError    = EncodeRunRiskResultsPlaintextCleanupError(encoder, formatter)
-	)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
-		ctx = context.WithValue(ctx, goa.MethodKey, "runRiskResultsPlaintextCleanup")
 		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
 		payload, err := decodeRequest(r)
 		if err != nil {

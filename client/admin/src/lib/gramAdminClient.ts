@@ -51,10 +51,6 @@ import { buildAdminRunRunnerKeyOrganizationBackfillMutation } from "@gram/admin-
 import type { AdminMarketplaceTokenBackfill } from "@gram/admin-client/models/components/adminmarketplacetokenbackfill";
 import type { AdminRunnerKeyOrganizationBackfill } from "@gram/admin-client/models/components/adminrunnerkeyorganizationbackfill";
 import type { AdminSecretBackfills } from "@gram/admin-client/models/components/adminsecretbackfills";
-import { buildAdminGetRiskResultsPlaintextCleanupQuery } from "@gram/admin-client/react-query/adminGetRiskResultsPlaintextCleanup.core";
-import { buildAdminRunRiskResultsPlaintextCleanupMutation } from "@gram/admin-client/react-query/adminRunRiskResultsPlaintextCleanup";
-import type { AdminRiskResultsPlaintextCleanup } from "@gram/admin-client/models/components/adminriskresultsplaintextcleanup";
-import type { AdminRiskResultsPlaintextCleanupRun } from "@gram/admin-client/models/components/adminriskresultsplaintextcleanuprun";
 import { buildAdminGetOrganizationEncryptionQuery } from "@gram/admin-client/react-query/adminGetOrganizationEncryption.core";
 import { buildAdminListOrganizationEncryptionTransitionsQuery } from "@gram/admin-client/react-query/adminListOrganizationEncryptionTransitions.core";
 import { buildAdminEnrollOrganizationEncryptionMutation } from "@gram/admin-client/react-query/adminEnrollOrganizationEncryption";
@@ -1223,40 +1219,6 @@ export function runRunnerKeyOrganizationBackfill(
   return redirecting(
     generatedRunRunnerKeyOrganizationBackfillMutation.mutationFn({
       request: { organizationId },
-    }),
-  );
-}
-
-export function riskResultsPlaintextCleanupQuery(): UseQueryOptions<AdminRiskResultsPlaintextCleanup> {
-  const generated = buildAdminGetRiskResultsPlaintextCleanupQuery(
-    redirectingClient,
-    { retries: { strategy: "none" } },
-  );
-  return queryOptions({
-    ...generated,
-    queryFn: (context) => redirecting(generated.queryFn(context)),
-    retry: false,
-    // The count reads the whole table, so only an explicit refresh, a
-    // cleanup, or a stale remount recounts it.
-    staleTime: 5 * 60 * 1000,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-  });
-}
-
-const generatedRunRiskResultsPlaintextCleanupMutation =
-  buildAdminRunRiskResultsPlaintextCleanupMutation(redirectingClient, {
-    retries: { strategy: "none" },
-  });
-
-// Runs one bounded call. Without an id, the walk starts from the beginning of
-// the table.
-export function runRiskResultsPlaintextCleanup(
-  afterId?: string,
-): Promise<AdminRiskResultsPlaintextCleanupRun> {
-  return redirecting(
-    generatedRunRiskResultsPlaintextCleanupMutation.mutationFn({
-      request: { afterId },
     }),
   );
 }

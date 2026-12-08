@@ -66,7 +66,6 @@ import { adminGetProjectRedeployPreview } from "../funcs/adminGetProjectRedeploy
 import { adminGetRegistryEntry } from "../funcs/adminGetRegistryEntry.js";
 import { adminGetRegistryOktaCandidates } from "../funcs/adminGetRegistryOktaCandidates.js";
 import { adminGetRegistryPromotionCandidate } from "../funcs/adminGetRegistryPromotionCandidate.js";
-import { adminGetRiskResultsPlaintextCleanup } from "../funcs/adminGetRiskResultsPlaintextCleanup.js";
 import { adminGetSecretBackfills } from "../funcs/adminGetSecretBackfills.js";
 import { adminGetSelfServeStatus } from "../funcs/adminGetSelfServeStatus.js";
 import { adminGetSession } from "../funcs/adminGetSession.js";
@@ -125,7 +124,6 @@ import { adminRetryRegistryPromotionDocs } from "../funcs/adminRetryRegistryProm
 import { adminRollbackOrganizationEncryption } from "../funcs/adminRollbackOrganizationEncryption.js";
 import { adminRunMarketplaceTokenBackfill } from "../funcs/adminRunMarketplaceTokenBackfill.js";
 import { adminRunOrganizationEncryption } from "../funcs/adminRunOrganizationEncryption.js";
-import { adminRunRiskResultsPlaintextCleanup } from "../funcs/adminRunRiskResultsPlaintextCleanup.js";
 import { adminRunRunnerKeyOrganizationBackfill } from "../funcs/adminRunRunnerKeyOrganizationBackfill.js";
 import { adminRunTailscaleOAuthMigrationStep } from "../funcs/adminRunTailscaleOAuthMigrationStep.js";
 import { adminRunUpstreamOAuthMigration } from "../funcs/adminRunUpstreamOAuthMigration.js";
@@ -222,8 +220,6 @@ import { AdminRegistryPage } from "../models/components/adminregistrypage.js";
 import { AdminRegistryPromotionCandidate } from "../models/components/adminregistrypromotioncandidate.js";
 import { AdminRegistryPromotionCandidates } from "../models/components/adminregistrypromotioncandidates.js";
 import { AdminResolveOrganizationsResult } from "../models/components/adminresolveorganizationsresult.js";
-import { AdminRiskResultsPlaintextCleanup } from "../models/components/adminriskresultsplaintextcleanup.js";
-import { AdminRiskResultsPlaintextCleanupRun } from "../models/components/adminriskresultsplaintextcleanuprun.js";
 import { AdminRunnerKeyOrganizationBackfill } from "../models/components/adminrunnerkeyorganizationbackfill.js";
 import { AdminSecretBackfills } from "../models/components/adminsecretbackfills.js";
 import { AdminSelfServeStatus } from "../models/components/adminselfservestatus.js";
@@ -302,7 +298,6 @@ import { RiskIDRequestBody } from "../models/components/riskidrequestbody.js";
 import { RollbackOrganizationEncryptionRequestBody } from "../models/components/rollbackorganizationencryptionrequestbody.js";
 import { RunMarketplaceTokenBackfillRequestBody } from "../models/components/runmarketplacetokenbackfillrequestbody.js";
 import { RunOrganizationEncryptionRequestBody } from "../models/components/runorganizationencryptionrequestbody.js";
-import { RunRiskResultsPlaintextCleanupRequestBody } from "../models/components/runriskresultsplaintextcleanuprequestbody.js";
 import { RunRunnerKeyOrganizationBackfillRequestBody } from "../models/components/runrunnerkeyorganizationbackfillrequestbody.js";
 import { RunTailscaleOAuthMigrationStepRequestBody } from "../models/components/runtailscaleoauthmigrationsteprequestbody.js";
 import { RunUpstreamOAuthMigrationRequestBody } from "../models/components/runupstreamoauthmigrationrequestbody.js";
@@ -2524,21 +2519,6 @@ export class Admin extends ClientSDK {
   }
 
   /**
-   * getRiskResultsPlaintextCleanup admin
-   *
-   * @remarks
-   * Previews the risk results plaintext cleanup: counts what is left to clean across the whole table. Writes nothing.
-   */
-  async getRiskResultsPlaintextCleanup(
-    options?: RequestOptions,
-  ): Promise<AdminRiskResultsPlaintextCleanup> {
-    return unwrapAsync(adminGetRiskResultsPlaintextCleanup(
-      this,
-      options,
-    ));
-  }
-
-  /**
    * runMarketplaceTokenBackfill admin
    *
    * @remarks
@@ -2549,23 +2529,6 @@ export class Admin extends ClientSDK {
     options?: RequestOptions,
   ): Promise<AdminMarketplaceTokenBackfill> {
     return unwrapAsync(adminRunMarketplaceTokenBackfill(
-      this,
-      request,
-      options,
-    ));
-  }
-
-  /**
-   * runRiskResultsPlaintextCleanup admin
-   *
-   * @remarks
-   * Applies the risk results plaintext cleanup to every organization for a bounded time: clears match and spans and rewrites affected descriptions, walking risk_results in id order one page per statement. Each page commits on its own. Call again with the returned next_after_id until it is absent. There is no undo. Safe to run again. Refused while another call of it is in progress.
-   */
-  async runRiskResultsPlaintextCleanup(
-    request: RunRiskResultsPlaintextCleanupRequestBody,
-    options?: RequestOptions,
-  ): Promise<AdminRiskResultsPlaintextCleanupRun> {
-    return unwrapAsync(adminRunRiskResultsPlaintextCleanup(
       this,
       request,
       options,

@@ -134,8 +134,6 @@ type Endpoints struct {
 	GetSecretBackfills                         goa.Endpoint
 	RunMarketplaceTokenBackfill                goa.Endpoint
 	RunRunnerKeyOrganizationBackfill           goa.Endpoint
-	GetRiskResultsPlaintextCleanup             goa.Endpoint
-	RunRiskResultsPlaintextCleanup             goa.Endpoint
 	GetProjectRedeployPreview                  goa.Endpoint
 	RedeployProject                            goa.Endpoint
 	ListCustomDomains                          goa.Endpoint
@@ -315,8 +313,6 @@ func NewEndpoints(s Service) *Endpoints {
 		GetSecretBackfills:                         NewGetSecretBackfillsEndpoint(s, a.APIKeyAuth),
 		RunMarketplaceTokenBackfill:                NewRunMarketplaceTokenBackfillEndpoint(s, a.APIKeyAuth),
 		RunRunnerKeyOrganizationBackfill:           NewRunRunnerKeyOrganizationBackfillEndpoint(s, a.APIKeyAuth),
-		GetRiskResultsPlaintextCleanup:             NewGetRiskResultsPlaintextCleanupEndpoint(s, a.APIKeyAuth),
-		RunRiskResultsPlaintextCleanup:             NewRunRiskResultsPlaintextCleanupEndpoint(s, a.APIKeyAuth),
 		GetProjectRedeployPreview:                  NewGetProjectRedeployPreviewEndpoint(s, a.APIKeyAuth),
 		RedeployProject:                            NewRedeployProjectEndpoint(s, a.APIKeyAuth),
 		ListCustomDomains:                          NewListCustomDomainsEndpoint(s, a.APIKeyAuth),
@@ -476,8 +472,6 @@ func (e *Endpoints) Use(m func(goa.Endpoint) goa.Endpoint) {
 	e.GetSecretBackfills = m(e.GetSecretBackfills)
 	e.RunMarketplaceTokenBackfill = m(e.RunMarketplaceTokenBackfill)
 	e.RunRunnerKeyOrganizationBackfill = m(e.RunRunnerKeyOrganizationBackfill)
-	e.GetRiskResultsPlaintextCleanup = m(e.GetRiskResultsPlaintextCleanup)
-	e.RunRiskResultsPlaintextCleanup = m(e.RunRiskResultsPlaintextCleanup)
 	e.GetProjectRedeployPreview = m(e.GetProjectRedeployPreview)
 	e.RedeployProject = m(e.RedeployProject)
 	e.ListCustomDomains = m(e.ListCustomDomains)
@@ -3168,52 +3162,6 @@ func NewRunRunnerKeyOrganizationBackfillEndpoint(s Service, authAPIKeyFn securit
 			return nil, err
 		}
 		return s.RunRunnerKeyOrganizationBackfill(ctx, p)
-	}
-}
-
-// NewGetRiskResultsPlaintextCleanupEndpoint returns an endpoint function that
-// calls the method "getRiskResultsPlaintextCleanup" of service "admin".
-func NewGetRiskResultsPlaintextCleanupEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
-	return func(ctx context.Context, req any) (any, error) {
-		p := req.(*GetRiskResultsPlaintextCleanupPayload)
-		var err error
-		sc := security.APIKeyScheme{
-			Name:           "admin_auth",
-			Scopes:         []string{},
-			RequiredScopes: []string{},
-		}
-		var key string
-		if p.AdminSessionToken != nil {
-			key = *p.AdminSessionToken
-		}
-		ctx, err = authAPIKeyFn(ctx, key, &sc)
-		if err != nil {
-			return nil, err
-		}
-		return s.GetRiskResultsPlaintextCleanup(ctx, p)
-	}
-}
-
-// NewRunRiskResultsPlaintextCleanupEndpoint returns an endpoint function that
-// calls the method "runRiskResultsPlaintextCleanup" of service "admin".
-func NewRunRiskResultsPlaintextCleanupEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
-	return func(ctx context.Context, req any) (any, error) {
-		p := req.(*RunRiskResultsPlaintextCleanupPayload)
-		var err error
-		sc := security.APIKeyScheme{
-			Name:           "admin_auth",
-			Scopes:         []string{},
-			RequiredScopes: []string{},
-		}
-		var key string
-		if p.AdminSessionToken != nil {
-			key = *p.AdminSessionToken
-		}
-		ctx, err = authAPIKeyFn(ctx, key, &sc)
-		if err != nil {
-			return nil, err
-		}
-		return s.RunRiskResultsPlaintextCleanup(ctx, p)
 	}
 }
 

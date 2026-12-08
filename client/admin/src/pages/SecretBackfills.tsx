@@ -1,14 +1,9 @@
-import { useCallback, useRef, useState, type JSX, type ReactNode } from "react";
-import {
-  useQuery,
-  useQueryClient,
-  type UseQueryResult,
-} from "@tanstack/react-query";
+import { useState, type JSX, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Loader2Icon, RefreshCwIcon } from "lucide-react";
 import { toast } from "sonner";
 
-import type { AdminRiskResultsPlaintextCleanup } from "@gram/admin-client/models/components/adminriskresultsplaintextcleanup";
 import type { AdminMarketplaceTokenBackfill } from "@gram/admin-client/models/components/adminmarketplacetokenbackfill";
 import type { AdminRunnerKeyOrganizationBackfill } from "@gram/admin-client/models/components/adminrunnerkeyorganizationbackfill";
 import type { AdminSecretBackfillOrganization } from "@gram/admin-client/models/components/adminsecretbackfillorganization";
@@ -27,17 +22,12 @@ import {
 } from "@/components/ui/table";
 import { errorMessage } from "@/lib/gramAdminApi";
 import {
-  riskResultsPlaintextCleanupQuery,
   runMarketplaceTokenBackfill,
-  runRiskResultsPlaintextCleanup,
   runRunnerKeyOrganizationBackfill,
   secretBackfillsQuery,
 } from "@/lib/gramAdminClient";
 
-type Backfill =
-  | "marketplaceTokens"
-  | "runnerKeyOrganizations"
-  | "riskResultsPlaintext";
+type Backfill = "marketplaceTokens" | "runnerKeyOrganizations";
 
 // A run covers one organization, or every organization when organizationId is
 // undefined.
@@ -52,16 +42,6 @@ function plural(n: number, one: string, many: string): string {
 
 function marketplaceSummary(run: AdminMarketplaceTokenBackfill): string {
   return `Moved ${plural(run.moved, "token", "tokens")} and gave ${plural(run.attributed, "connection", "connections")} an organization.`;
-}
-
-type RiskResultsProgress = { scanned: number; scrubbed: number };
-
-function riskResultsSummary(progress: RiskResultsProgress): string {
-  return `Updated ${plural(progress.scrubbed, "finding", "findings")} of ${plural(progress.scanned, "finding", "findings")} read.`;
-}
-
-function riskResultsLeft(counts: AdminRiskResultsPlaintextCleanup): number {
-  return counts.plaintext + counts.shadowMcpLocations + counts.accountEmails;
 }
 
 function runnerKeySummary(run: AdminRunnerKeyOrganizationBackfill): string {
@@ -80,16 +60,9 @@ export function SecretBackfillsPage(): JSX.Element {
   const client = useQueryClient();
   const [confirm, confirmDialog] = useConfirmDialog();
   const backfills = useQuery(secretBackfillsQuery());
-  const riskResults = useQuery(riskResultsPlaintextCleanupQuery());
   const [running, setRunning] = useState<Running | null>(null);
   const [lastRun, setLastRun] = useState<Partial<Record<Backfill, string>>>({});
   const [filter, setFilter] = useState("");
-  const [riskProgress, setRiskProgress] = useState<RiskResultsProgress | null>(
-    null,
-  );
-  // Where a stopped cleanup continues from. Undefined starts from the
-  // beginning of the table.
-  const [riskResumeAfter, setRiskResumeAfter] = useState<string | undefined>();
 
   const data = backfills.data;
   const fingerprint = data?.platformKeyFingerprint;
@@ -101,21 +74,6 @@ export function SecretBackfillsPage(): JSX.Element {
       queryKey: secretBackfillsQuery().queryKey,
     });
   }
-
-  // The risk count reads the whole table, so only a risk cleanup or an
-  // explicit refresh recounts it.
-  function refreshRiskResults() {
-    void client.invalidateQueries({
-      queryKey: riskResultsPlaintextCleanupQuery().queryKey,
-    });
-  }
-
-  // Leaving the page stops the cleanup loop after its in-flight request. The
-  // ref callback runs synchronously on detach, ahead of any queued continuation.
-  const mounted = useRef(true);
-  const trackMounted = useCallback((node: HTMLDivElement | null) => {
-    mounted.current = node !== null;
-  }, []);
 
   function isRunning(backfill: Backfill, organizationId: string | undefined) {
     return (
@@ -210,55 +168,6 @@ export function SecretBackfillsPage(): JSX.Element {
     }
   }
 
-  async function applyRiskResultsPlaintext(
-    counts: AdminRiskResultsPlaintextCleanup,
-  ) {
-    const resuming = riskResumeAfter !== undefined;
-    const ok = await confirm({
-      title: "Delete the matched text from every risk finding?",
-      description: `Clears the matched text from ${plural(counts.plaintext, "finding", "findings")}, removes the server URL or command from ${plural(counts.shadowMcpLocations, "shadow MCP description", "shadow MCP descriptions")}, and removes the email from ${plural(counts.accountEmails, "account description", "account descriptions")}, across every organization. There is no undo. Only apply once no image that still writes matched text is running or is a rollback target. The page keeps working through the table until it reaches the end, so keep it open.${resuming ? " It continues from where the last run stopped." : ""}`,
-      confirmLabel: "Delete",
-    });
-    if (!ok) return;
-    setRunning({ backfill: "riskResultsPlaintext", organizationId: undefined });
-    const progress: RiskResultsProgress = { scanned: 0, scrubbed: 0 };
-    setRiskProgress({ ...progress });
-    let after = riskResumeAfter;
-    try {
-      do {
-        const run = await runRiskResultsPlaintextCleanup(after);
-        if (!mounted.current) return;
-        progress.scanned += run.scanned;
-        progress.scrubbed += run.scrubbed;
-        setRiskProgress({ ...progress });
-        after = run.nextAfterId;
-        setRiskResumeAfter(after);
-      } while (after !== undefined);
-      const summary = riskResultsSummary(progress);
-      setLastRun((current) => ({ ...current, riskResultsPlaintext: summary }));
-      toast.success(`${summary} Check that the counts are now 0.`);
-    } catch (e) {
-      if (!mounted.current) return;
-      // The failed request may have committed pages this page never heard
-      // about, so the summary covers confirmed requests only.
-      const summary = riskResultsSummary(progress);
-      setLastRun((current) => ({
-        ...current,
-        riskResultsPlaintext: `Stopped. Confirmed before it stopped: ${summary}`,
-      }));
-      toast.error(
-        `${errorMessage(e)} The pages it finished are saved, and a request that lost its connection may still be finishing. Refresh the counts, then apply again to continue from the last confirmed point.`,
-      );
-    } finally {
-      // A remounted page shares the query, so recount even after leaving.
-      refreshRiskResults();
-      if (mounted.current) {
-        setRiskProgress(null);
-        setRunning(null);
-      }
-    }
-  }
-
   const needle = filter.trim().toLowerCase();
   const organizations = (data?.organizations ?? []).filter(
     (organization) =>
@@ -269,45 +178,27 @@ export function SecretBackfillsPage(): JSX.Element {
   );
 
   return (
-    <div ref={trackMounted} className="space-y-6 p-6">
+    <div className="space-y-6 p-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold">Secret backfills</h1>
           <p className="text-muted-foreground max-w-3xl">
-            One-off fixes for secrets and sensitive text saved before the code
-            that protects them shipped. Each card shows what applying it would
-            change right now. Apply one organization at a time from the table
-            below, or to every organization from a card. Applying is safe to
-            repeat. Temporary: this page goes away once all three are done in
-            every environment.
+            One-off fixes for secrets saved before their encryption code
+            shipped. Each card shows what applying it would change right now.
+            Apply one organization at a time from the table below, or to every
+            organization from a card. Applying is safe to repeat. Temporary:
+            this page goes away once both are done in every environment.
           </p>
         </div>
         <Button
           variant="outline"
           size="sm"
-          disabled={
-            backfills.isFetching || riskResults.isFetching || running !== null
-          }
-          onClick={() => {
-            void backfills.refetch();
-            void riskResults.refetch();
-          }}
+          disabled={backfills.isFetching || running !== null}
+          onClick={() => void backfills.refetch()}
         >
           <RefreshCwIcon className="size-4" />
           Refresh
         </Button>
-      </div>
-
-      <div className="grid gap-4 lg:grid-cols-2">
-        <RiskResultsPlaintextCard
-          query={riskResults}
-          lastRun={lastRun.riskResultsPlaintext}
-          progress={riskProgress}
-          resuming={riskResumeAfter !== undefined}
-          busy={isRunning("riskResultsPlaintext", undefined)}
-          disabled={running !== null}
-          onApply={(counts) => void applyRiskResultsPlaintext(counts)}
-        />
       </div>
 
       {backfills.isLoading ? (
@@ -577,91 +468,6 @@ function OrganizationRow({
   );
 }
 
-function RiskResultsPlaintextCard({
-  query,
-  lastRun,
-  progress,
-  resuming,
-  busy,
-  disabled,
-  onApply,
-}: {
-  query: UseQueryResult<AdminRiskResultsPlaintextCleanup>;
-  lastRun: string | undefined;
-  progress: RiskResultsProgress | null;
-  resuming: boolean;
-  busy: boolean;
-  disabled: boolean;
-  onApply: (counts: AdminRiskResultsPlaintextCleanup) => void;
-}): JSX.Element {
-  const title = "Risk results plaintext";
-  const description =
-    "Deletes the matched text risk findings still store, the server URL or command in shadow MCP descriptions, and the email in account descriptions. Every organization at once.";
-  const counts = query.data;
-  const countError = query.error ? (
-    <div className="flex flex-wrap items-center gap-3">
-      <p className="text-destructive text-sm">
-        {counts
-          ? `Couldn't refresh the counts, so they may be out of date: ${errorMessage(query.error)}`
-          : errorMessage(query.error)}
-      </p>
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={query.isFetching}
-        onClick={() => void query.refetch()}
-      >
-        Retry
-      </Button>
-    </div>
-  ) : null;
-  if (!counts) {
-    return (
-      <section className="flex flex-col gap-4 rounded-lg border p-4">
-        <div className="space-y-1">
-          <h2 className="text-lg font-semibold">{title}</h2>
-          <p className="text-muted-foreground text-sm">{description}</p>
-        </div>
-        {countError ?? (
-          <div className="text-muted-foreground flex items-center gap-2 text-sm">
-            <Loader2Icon className="size-4 animate-spin" /> Counting findings
-          </div>
-        )}
-      </section>
-    );
-  }
-  return (
-    <BackfillCard
-      title={title}
-      description={description}
-      status={riskResultsLeft(counts) > 0 ? "todo" : "done"}
-      counts={[
-        ["Findings with matched text", counts.plaintext],
-        [
-          "Shadow MCP descriptions with a URL or command",
-          counts.shadowMcpLocations,
-        ],
-        ["Account descriptions with an email", counts.accountEmails],
-      ]}
-      lastRun={lastRun}
-      busy={busy}
-      disabled={disabled}
-      applyLabel={resuming ? "Continue cleanup" : "Apply to all findings"}
-      onApply={() => onApply(counts)}
-    >
-      {countError}
-      {progress && (
-        <p className="text-sm" role="status">
-          Working: {riskResultsSummary(progress)} Keep this page open.
-        </p>
-      )}
-      <p className="text-muted-foreground text-sm">
-        There is no undo. All three counts reach 0 once it's done.
-      </p>
-    </BackfillCard>
-  );
-}
-
 // "attention" means applying has nothing left to do, but some rows still lack
 // what the backfill gives, so it isn't finished.
 type BackfillStatus = "todo" | "attention" | "done";
@@ -680,7 +486,6 @@ function BackfillCard({
   lastRun,
   busy,
   disabled,
-  applyLabel = "Apply to all organizations",
   onApply,
   children,
 }: {
@@ -691,7 +496,6 @@ function BackfillCard({
   lastRun: string | undefined;
   busy: boolean;
   disabled: boolean;
-  applyLabel?: string;
   onApply: () => void;
   children?: ReactNode;
 }): JSX.Element {
@@ -727,7 +531,7 @@ function BackfillCard({
           onClick={onApply}
         >
           {busy && <Loader2Icon className="size-4 animate-spin" />}
-          {nothingToApply ? "Nothing to apply" : applyLabel}
+          {nothingToApply ? "Nothing to apply" : "Apply to all organizations"}
         </Button>
         {lastRun && (
           <span className="text-muted-foreground text-sm">

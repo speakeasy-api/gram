@@ -114,7 +114,6 @@ admin.getProjectRedeployPreview | admin_auth | none
 admin.getRegistryEntry | admin_auth | none
 admin.getRegistryOktaCandidates | admin_auth | none
 admin.getRegistryPromotionCandidate | admin_auth | none
-admin.getRiskResultsPlaintextCleanup | admin_auth | none
 admin.getSecretBackfills | admin_auth | none
 admin.getSelfServeStatus | admin_auth | none
 admin.getSession | admin_auth | none
@@ -175,7 +174,6 @@ admin.retryRegistryPromotionDocs | admin_auth | none
 admin.rollbackOrganizationEncryption | admin_auth | none
 admin.runMarketplaceTokenBackfill | admin_auth | none
 admin.runOrganizationEncryption | admin_auth | none
-admin.runRiskResultsPlaintextCleanup | admin_auth | none
 admin.runRunnerKeyOrganizationBackfill | admin_auth | none
 admin.runTailscaleOAuthMigrationStep | admin_auth | none
 admin.runUpstreamOAuthMigration | admin_auth | none

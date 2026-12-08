@@ -31,7 +31,6 @@ guide documents the flags, output, and recovery.
 | `remote_sessions.organization_id` from each session's client                | [REMOTE_SESSIONS_ORGANIZATION_BACKFILL.md](./REMOTE_SESSIONS_ORGANIZATION_BACKFILL.md)   |
 | Plaintext plugin marketplace tokens moved to their hash and sealed copy     | [MARKETPLACE_TOKENS_BACKFILL.md](./MARKETPLACE_TOKENS_BACKFILL.md)                       |
 | `functions_access.organization_id` from each runner key's project           | [FUNCTIONS_ACCESS_ORGANIZATION_BACKFILL.md](./FUNCTIONS_ACCESS_ORGANIZATION_BACKFILL.md) |
-| Matched text deleted from `risk_results`                                    | [RISK_RESULTS_PLAINTEXT_CLEANUP.md](./RISK_RESULTS_PLAINTEXT_CLEANUP.md)                 |
 
 The rest of this document covers the pipeline.
 

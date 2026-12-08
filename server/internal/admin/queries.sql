@@ -1889,12 +1889,6 @@ RETURNING id, url;
 -- when another run holds it. The lock is released when the transaction ends.
 SELECT pg_try_advisory_xact_lock(hashtextextended('secret-backfill:' || @backfill::text, 0)) AS locked;
 
--- name: AdminTryLockSecretBackfillSession :one
--- Takes the same lock as AdminTryLockSecretBackfill for the whole session, for
--- a run that commits on the same connection. Closing the connection releases
--- it.
-SELECT pg_try_advisory_lock(hashtextextended('secret-backfill:' || @backfill::text, 0)) AS locked;
-
 -- name: AdminListAssistantSlackMigrationTargets :many
 -- Every live assistant in live projects of an organization, with its live bound
 -- dedicated agent ID when present. Locked in assistant ID order so concurrent

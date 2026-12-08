@@ -618,8 +618,6 @@ func Attach(mux goahttp.Muxer, service *Service) {
 	server.GetSecretBackfills = service.preauthorizeAdmin(server.GetSecretBackfills)
 	server.RunMarketplaceTokenBackfill = service.strictAdminJSON(server.RunMarketplaceTokenBackfill, func() any { return new(adminserver.RunMarketplaceTokenBackfillRequestBody) })
 	server.RunRunnerKeyOrganizationBackfill = service.strictAdminJSON(server.RunRunnerKeyOrganizationBackfill, func() any { return new(adminserver.RunRunnerKeyOrganizationBackfillRequestBody) })
-	server.GetRiskResultsPlaintextCleanup = service.preauthorizeAdmin(server.GetRiskResultsPlaintextCleanup)
-	server.RunRiskResultsPlaintextCleanup = service.strictAdminJSON(server.RunRiskResultsPlaintextCleanup, func() any { return new(adminserver.RunRiskResultsPlaintextCleanupRequestBody) })
 	server.GetOrganizationEncryption = service.preauthorizeAdmin(server.GetOrganizationEncryption)
 	server.ListOrganizationEncryptionTransitions = service.preauthorizeAdmin(server.ListOrganizationEncryptionTransitions)
 	server.EnrollOrganizationEncryption = service.strictAdminJSON(server.EnrollOrganizationEncryption, func() any { return new(adminserver.EnrollOrganizationEncryptionRequestBody) })
