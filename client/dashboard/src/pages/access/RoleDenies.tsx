@@ -181,12 +181,17 @@ export function ExplicitDenies({
     const view = views.get(mcpRowKey(deny.row));
     if (!view) return "a removed server";
     if (deny.row.kind === "all") return "all servers";
-    return deny.row.kind === "project"
-      ? `every server in ${view.name}`
-      : view.name;
+    if (deny.row.kind === "project") return `every server in ${view.name}`;
+    // A gateway and a server can share a name.
+    return view.server?.gateway ? `${view.name} gateway` : view.name;
   };
-  const serverName = (serverId: string) =>
-    views.get(mcpRowKey({ kind: "server", serverId, projectId: "" }))?.name;
+  const serverName = (serverId: string) => {
+    const view = views.get(
+      mcpRowKey({ kind: "server", serverId, projectId: "" }),
+    );
+    if (!view) return undefined;
+    return view.server?.gateway ? `${view.name} gateway` : view.name;
+  };
   const remove = (deny: RoleDeny) => {
     switch (deny.kind) {
       case "mcp-row":

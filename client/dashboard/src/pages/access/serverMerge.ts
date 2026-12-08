@@ -49,6 +49,11 @@ export interface Server {
    * individually permissioned and stay a non-selectable row.
    */
   remoteBacked: boolean;
+  /**
+   * A gateway, granted by its own id. It has no tool list: each server it
+   * fronts keeps its own tool grants.
+   */
+  gateway?: boolean;
 }
 
 export interface ServerGroup {
@@ -128,4 +133,47 @@ export function mergeMcpServersIntoGroups(
   }
 
   return Array.from(byProject.values()).filter((g) => g.servers.length > 0);
+}
+
+/** The subset of the MetaMcpServer SDK type the gateway merge reads. */
+export interface GatewayRow {
+  id: string;
+  projectId: string;
+  name: string;
+}
+
+/**
+ * Adds each project's gateways after its servers, so a role can grant a
+ * gateway the way its Team access tab does. Does not mutate the input groups.
+ */
+export function mergeGatewaysIntoGroups(
+  groups: ServerGroup[],
+  gateways: GatewayRow[],
+  projectNames: Map<string, string>,
+): ServerGroup[] {
+  const byProject = new Map(
+    groups.map((g) => [g.projectId, { ...g, servers: [...g.servers] }]),
+  );
+  for (const row of gateways) {
+    let group = byProject.get(row.projectId);
+    if (!group) {
+      group = {
+        projectId: row.projectId,
+        projectName: projectNames.get(row.projectId) ?? "Unknown",
+        servers: [],
+      };
+      byProject.set(row.projectId, group);
+    }
+    group.servers.push({
+      id: row.id,
+      name: row.name,
+      slug: "",
+      mcpSlug: undefined,
+      tools: [],
+      dynamicTools: false,
+      remoteBacked: false,
+      gateway: true,
+    });
+  }
+  return Array.from(byProject.values());
 }

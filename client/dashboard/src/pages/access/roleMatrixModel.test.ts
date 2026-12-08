@@ -32,6 +32,7 @@ import {
   clearMcp,
   excludeMcpRow,
   clearPlatform,
+  mcpRowViews,
   limitMcpUse,
   mcpBlockedTools,
   mcpRowDenied,
@@ -709,5 +710,41 @@ describe("editing without losing rules", () => {
     const after = unblockPlatformScope(grants, "project:write" as Scope);
     expect(platformBlock(after, "project:write")).toBeNull();
     expect(platformBlock(after, "project:read")).toBe("some");
+  });
+});
+
+describe("gateways in the server rows", () => {
+  it("counts a project's servers without its gateways and labels each gateway", () => {
+    const server = {
+      id: "server_one",
+      name: "Linear",
+      slug: "linear",
+      tools: [],
+      dynamicTools: false,
+      remoteBacked: false,
+    };
+    const gateway = {
+      ...server,
+      id: "gateway_one",
+      name: "Team",
+      slug: "",
+      gateway: true,
+    };
+    const views = mcpRowViews(
+      [
+        {
+          projectId: "project_one",
+          projectName: "Default",
+          servers: [server, gateway],
+        },
+      ],
+      [],
+    );
+    expect(views.map((view) => [view.name, view.detail])).toEqual([
+      ["All servers", "Including servers added later"],
+      ["Default", "1 server"],
+      ["Linear", "linear"],
+      ["Team", "Gateway"],
+    ]);
   });
 });

@@ -46,6 +46,7 @@ import {
   platformAreas,
   removeOtherMcpRule,
   roleDenies,
+  viewOnlyRows,
   setMcpAllow,
   setMcpBlock,
   setMcpRowBlocked,
@@ -129,14 +130,16 @@ export function RoleAccessMatrix({
     () => mcpRowViews(inventory.groups, projects),
     [inventory.groups, projects],
   );
+  const viewOnly = useMemo(() => viewOnlyRows(rowViews), [rowViews]);
   const denies = useMemo(
     () =>
       roleDenies(
         grants,
         inventory.settled ? rowViews.map((view) => view.row) : null,
         areas,
+        viewOnly,
       ),
-    [grants, inventory.settled, rowViews, areas],
+    [grants, inventory.settled, rowViews, areas, viewOnly],
   );
 
   return (
@@ -218,8 +221,21 @@ function MatrixSkeleton(): JSX.Element {
 
 // ─── MCP servers ────────────────────────────────────────────────────────────
 
+/** A grid line: a row with levels, or the heading of a project's gateways. */
+type GridEntry =
+  | { kind: "row"; view: McpRowView }
+  | { kind: "gateways"; projectId: string; count: number };
+
 function rowName(view: McpRowView): string {
-  return view.row.kind === "all" ? "all servers" : view.name;
+  if (view.row.kind === "all") return "all servers";
+  // A gateway and a server can share a name.
+  return view.server?.gateway ? `${view.name} gateway` : view.name;
+}
+
+/** A gateway also matches the name of the group it sits in. */
+function searchText(view: McpRowView): string {
+  const group = view.server?.gateway ? " Gateways" : "";
+  return `${view.name} ${view.detail ?? ""}${group}`;
 }
 
 /** Where a deny on this row applies, as the deny dialog words it. */
@@ -230,7 +246,7 @@ function rowWhere(view: McpRowView): string {
     case "project":
       return `every server in ${view.name}`;
     case "server":
-      return view.name;
+      return rowName(view);
   }
 }
 
@@ -317,6 +333,10 @@ function McpMatrix({
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
+  /** Projects whose Gateways group is open; gateways fold apart from servers. */
+  const [expandedGateways, setExpandedGateways] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   /** Servers whose tools are unfolded under them. */
   const [openServers, setOpenServers] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -400,27 +420,75 @@ function McpMatrix({
       const shown = new Set(
         showAllProjects ? projectIds : projectIds.slice(0, PROJECT_CLIP),
       );
-      return rowViews.filter((view) =>
-        view.row.kind === "server"
-          ? shown.has(view.row.projectId) && expanded.has(view.row.projectId)
-          : view.row.kind === "project" && shown.has(view.row.projectId),
-      );
+      return rowViews.filter((view) => {
+        if (view.row.kind === "project") return shown.has(view.row.projectId);
+        if (view.row.kind !== "server") return false;
+        const open = view.server?.gateway ? expandedGateways : expanded;
+        return shown.has(view.row.projectId) && open.has(view.row.projectId);
+      });
     }
     const matches = new Set(
       rowViews
         .filter(
           (view) =>
-            view.row.kind === "server" &&
-            fuzzyMatch(query, `${view.name} ${view.detail ?? ""}`),
+            view.row.kind === "server" && fuzzyMatch(query, searchText(view)),
         )
         .map((view) => (view.row as { projectId: string }).projectId),
     );
     return rowViews.filter((view) => {
       if (view.row.kind === "all") return false;
       if (view.row.kind === "project") return matches.has(view.row.projectId);
-      return fuzzyMatch(query, `${view.name} ${view.detail ?? ""}`);
+      return fuzzyMatch(query, searchText(view));
     });
-  }, [rowViews, query, expanded, showAllProjects, projectIds]);
+  }, [
+    rowViews,
+    query,
+    expanded,
+    expandedGateways,
+    showAllProjects,
+    projectIds,
+  ]);
+
+  // Each project's gateways sit in their own group after its servers. The
+  // group has no levels of its own: a project row's levels reach both.
+  const gatewayCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const view of rowViews) {
+      if (view.row.kind === "server" && view.server?.gateway) {
+        const { projectId } = view.row;
+        counts.set(projectId, (counts.get(projectId) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [rowViews]);
+  const gridEntries = useMemo((): GridEntry[] => {
+    const entries: GridEntry[] = [];
+    const headed = new Set<string>();
+    const head = (projectId: string) => {
+      if (headed.has(projectId)) return;
+      headed.add(projectId);
+      entries.push({
+        kind: "gateways",
+        projectId,
+        count: gatewayCounts.get(projectId) ?? 0,
+      });
+    };
+    visibleRows.forEach((view, index) => {
+      const { row } = view;
+      if (row.kind === "server" && view.server?.gateway) head(row.projectId);
+      entries.push({ kind: "row", view });
+      // A folded group still shows its heading, after the project's last row.
+      const projectId = row.kind === "all" ? undefined : row.projectId;
+      const next = visibleRows[index + 1]?.row;
+      const leavingProject =
+        projectId !== undefined &&
+        (!next || next.kind === "all" || next.projectId !== projectId);
+      if (leavingProject && !query && gatewayCounts.has(projectId)) {
+        head(projectId);
+      }
+    });
+    return entries;
+  }, [visibleRows, gatewayCounts, query]);
 
   // Blocks are listed with the role's other denies; only grants the grid has
   // no cell for are left to list here.
@@ -430,6 +498,7 @@ function McpMatrix({
         ? otherMcpRules(
             grants,
             rowViews.map((view) => view.row),
+            viewOnlyRows(rowViews),
           ).filter((rule) => !rule.blocked)
         : [],
     [grants, rowViews, inventory.settled],
@@ -655,6 +724,7 @@ function McpMatrix({
       );
     }
     const { row } = view;
+    if (view.server?.gateway) return null;
     const access = toolAccess(view);
     // The tick is "every tool". Connect from a wider row can still be
     // narrowed on a server, which splits the wider row (splitMcpToolLimit).
@@ -679,29 +749,40 @@ function McpMatrix({
           reason={reason}
           narrowable
           label={`All tools on ${rowName(view)}`}
-          onToggle={() => {
-            // A project that gets Connect from every server: split that
-            // grant to leave the project out, keeping its Connect ticked.
-            if (every && row.kind === "project" && access.connect !== "own") {
-              setNoTools(row, true);
-              onChange((prev) => excludeMcpRow(prev, row, "use", matrixRows));
-              return;
-            }
-            // Connect stays ticked; the tools are then picked one by
-            // one under the server.
-            setNoTools(row, every);
-            if (every && row.kind === "server") {
-              setOpenServers((prev) => new Set(prev).add(row.serverId));
-            }
-            onChange((prev) =>
-              limitMcpUse(
-                prev,
-                row,
-                every ? { kind: "tools", tools: [] } : { kind: "all" },
-                serverRows,
-              ),
-            );
-          }}
+          // Splitting an inherited grant needs every server it covers.
+          onToggle={
+            access.connect !== "own" && !inventory.settled
+              ? undefined
+              : () => {
+                  // A project that gets Connect from every server: split that
+                  // grant to leave the project out, keeping its Connect ticked.
+                  if (
+                    every &&
+                    row.kind === "project" &&
+                    access.connect !== "own"
+                  ) {
+                    setNoTools(row, true);
+                    onChange((prev) =>
+                      excludeMcpRow(prev, row, "use", splitRows("use")),
+                    );
+                    return;
+                  }
+                  // Connect stays ticked; the tools are then picked one by
+                  // one under the server.
+                  setNoTools(row, every);
+                  if (every && row.kind === "server") {
+                    setOpenServers((prev) => new Set(prev).add(row.serverId));
+                  }
+                  onChange((prev) =>
+                    limitMcpUse(
+                      prev,
+                      row,
+                      every ? { kind: "tools", tools: [] } : { kind: "all" },
+                      serverRows,
+                    ),
+                  );
+                }
+          }
         />
         <span
           className={cn("truncate", !every && "text-muted-foreground")}
@@ -716,7 +797,7 @@ function McpMatrix({
   const rowActions = (view: McpRowView): Action[] => {
     const { row } = view;
     const actions: Action[] = [];
-    if (row.kind === "server") {
+    if (row.kind === "server" && !view.server?.gateway) {
       const open = openServers.has(row.serverId);
       actions.push({
         label: open ? "Hide tools" : "Choose tools…",
@@ -751,11 +832,21 @@ function McpMatrix({
   };
 
   const matrixRows = rowViews.map((view) => view.row);
-  const serverRows = rowViews.flatMap((view) =>
-    view.row.kind === "server" ? [view.row] : [],
+  // Splitting Connect must not hand out grants on gateways, which Connect never
+  // checks. Manage stays on them: it is checked when changing a gateway's
+  // members, and it carries the View the wider rule gave.
+  const rowsBelowGateways = rowViews
+    .filter((view) => !view.server?.gateway)
+    .map((view) => view.row);
+  const splitRows = (level: Level) =>
+    level === "use" ? rowsBelowGateways : matrixRows;
+  const serverRows = rowsBelowGateways.flatMap((row) =>
+    row.kind === "server" ? [row] : [],
   );
 
-  const serverViews = rowViews.filter((view) => view.row.kind === "server");
+  const serverViews = rowViews.filter(
+    (view) => view.row.kind === "server" && !view.server?.gateway,
+  );
   const reachable = serverViews.filter(
     (view) =>
       !deniedOn(view) &&
@@ -858,8 +949,43 @@ function McpMatrix({
               </tr>
             </thead>
             <tbody className="divide-border divide-y">
-              {visibleRows.map((view) => {
+              {gridEntries.map((line) => {
+                if (line.kind === "gateways") {
+                  return (
+                    <tr key={`gateways:${line.projectId}`}>
+                      <th
+                        scope="row"
+                        className="py-2 pr-2 pl-4 text-left font-normal"
+                      >
+                        <RowToggle
+                          name="Gateways"
+                          label={`Gateways in ${
+                            projects.find((p) => p.id === line.projectId)
+                              ?.name ?? "a removed project"
+                          }`}
+                          detail={
+                            line.count === 1
+                              ? "1 gateway"
+                              : `${line.count} gateways`
+                          }
+                          strong
+                          open={!!query || expandedGateways.has(line.projectId)}
+                          disabled={!!query}
+                          onToggle={() =>
+                            toggleIn(setExpandedGateways, line.projectId)
+                          }
+                        />
+                      </th>
+                      <td colSpan={COLUMN_COUNT - 1} />
+                    </tr>
+                  );
+                }
+                const { view } = line;
                 const { row } = view;
+
+                // A gateway is only seen through its own id: Connect, tools
+                // and Manage are checked on its servers and its project.
+                const gateway = !!view.server?.gateway;
                 const denied = deniedOn(view);
                 const actions = rowActions(view);
                 const open =
@@ -890,7 +1016,7 @@ function McpMatrix({
                               toggleIn(setExpanded, row.projectId)
                             }
                           />
-                        ) : row.kind === "server" ? (
+                        ) : row.kind === "server" && !gateway ? (
                           <RowToggle
                             name={view.name}
                             label={`${open ? "Hide" : "Show"} tools of ${view.name}`}
@@ -912,6 +1038,12 @@ function McpMatrix({
                         )}
                       </th>
                       {LEVELS.map((level) => {
+                        // Connect is checked on the member servers, so a
+                        // gateway's own Connect or Manage rule is listed under
+                        // Other rules or the denies, with its qualifiers.
+                        if (gateway && level !== "view") {
+                          return <td key={level} className={TD} />;
+                        }
                         const { state, reason, locked, handedDown } = cellState(
                           view,
                           level,
@@ -924,7 +1056,7 @@ function McpMatrix({
                               label={`${LEVEL_LABEL[level]} ${rowName(view)}`}
                               narrowable={handedDown}
                               onToggle={
-                                locked
+                                locked || (handedDown && !inventory.settled)
                                   ? undefined
                                   : handedDown
                                     ? () =>
@@ -933,7 +1065,7 @@ function McpMatrix({
                                             prev,
                                             row,
                                             level,
-                                            matrixRows,
+                                            splitRows(level),
                                           ),
                                         )
                                     : () => toggleCell(view, level, state)
@@ -946,7 +1078,7 @@ function McpMatrix({
                         {toolsCell(view)}
                       </td>
                       <td className="truncate py-2 pr-2 pl-2 text-left">
-                        {row.kind === "server" && credentials && (
+                        {row.kind === "server" && !gateway && credentials && (
                           <CredentialsCell
                             summary={credentials}
                             serverId={row.serverId}
@@ -1260,6 +1392,13 @@ function ServerToolRows({
   );
 }
 
+function otherRuleServerName(
+  server: ServerWithProject["server"] | undefined,
+): string {
+  if (!server) return "a removed server";
+  return server.gateway ? `${server.name} gateway` : server.name;
+}
+
 function describeOtherRule(
   rule: OtherMcpRule,
   serverIndex: Map<string, ServerWithProject>,
@@ -1274,7 +1413,7 @@ function describeOtherRule(
       ? project
         ? `every server in ${project}`
         : "every server"
-      : (serverIndex.get(s.resourceId)?.server.name ?? "a removed server");
+      : otherRuleServerName(serverIndex.get(s.resourceId)?.server);
   const parts = [where];
   if (s.tool) parts.push(`the ${s.tool} tool`);
   if (s.disposition) {

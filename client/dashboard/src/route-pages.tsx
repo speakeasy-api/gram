@@ -66,6 +66,7 @@ import SignUp from "./pages/login/SignUp";
 import { LogsRoot } from "./pages/logs/Logs";
 import { MCPPage, MCPRoot } from "./pages/mcp/MCP";
 import AddMcpServer, { AddMcpServerRoot } from "./pages/mcp/add/AddMcpServer";
+import { withServerCreation } from "./pages/mcp/add/withServerCreation";
 import CreateFromSource from "./pages/mcp/add/CreateFromSource";
 import { RedirectToDeployments } from "./pages/mcp/add/LegacyRedirects";
 import Sources, { SourcesRoot } from "./pages/mcp/sources/Sources";
@@ -312,13 +313,13 @@ const ROUTE_PAGES: PageTree<RouteStructure> = {
         indexComponent: AddMcpServer,
         subPages: {
           remote: {
-            component: CreateRemoteMcp,
+            component: withServerCreation(CreateRemoteMcp),
           },
           tunneled: {
-            component: CreateTunneledMcp,
+            component: withServerCreation(CreateTunneledMcp),
           },
           fromSource: {
-            component: CreateFromSource,
+            component: withServerCreation(CreateFromSource),
           },
           openapi: {
             component: UploadOpenAPI,

@@ -74,6 +74,7 @@ import {
   mcpRowViews,
   platformAreas,
   roleDenies,
+  viewOnlyRows,
 } from "./roleMatrixModel";
 import { RoleTemplatePicker } from "./RoleTemplatePicker";
 import { roleTemplates, type RoleTemplate } from "./roleTemplates";
@@ -378,7 +379,7 @@ export function CreateRoleDialog({
     [scopeDefinitions],
   );
 
-  const mcpInventory = useOrgMcpServers(open);
+  const mcpInventory = useOrgMcpServers(open, { includeGateways: true });
   const authClients = useAllAuthClients({ enabled: open });
   // The server whose credentials the credentials table is narrowed to, after
   // its cell in the server grid was clicked.
@@ -621,17 +622,15 @@ export function CreateRoleDialog({
 
   // Every deny the role stores, counted for the footer: a deny set far up
   // the page is still in view where the role is saved.
-  const denyCount = useMemo(
-    () =>
-      roleDenies(
-        grants,
-        mcpInventory.settled
-          ? mcpRowViews(mcpInventory.groups, projectList).map((v) => v.row)
-          : null,
-        platformAreas(userVisibleScopeDefinitions),
-      ).length,
-    [grants, mcpInventory, projectList, userVisibleScopeDefinitions],
-  );
+  const denyCount = useMemo(() => {
+    const views = mcpRowViews(mcpInventory.groups, projectList);
+    return roleDenies(
+      grants,
+      mcpInventory.settled ? views.map((v) => v.row) : null,
+      platformAreas(userVisibleScopeDefinitions),
+      viewOnlyRows(views),
+    ).length;
+  }, [grants, mcpInventory, projectList, userVisibleScopeDefinitions]);
 
   const mcpDenyUncounted =
     !mcpInventory.settled &&

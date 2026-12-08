@@ -6,6 +6,16 @@ import { useOrgMcpServers } from "./useOrgMcpServers";
 const mocks = vi.hoisted(() => ({
   toolsets: {} as Record<string, unknown>,
   mcpServers: {} as Record<string, unknown>,
+  gatewayLists: [] as Record<string, unknown>[],
+}));
+vi.mock("@/contexts/Sdk", () => ({ useSdkClient: () => ({}) }));
+vi.mock("@gram/client/react-query/metaMcpServers.js", () => ({
+  buildMetaMcpServersQuery: () => ({ queryKey: [], queryFn: vi.fn() }),
+}));
+vi.mock("@tanstack/react-query", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-query")>()),
+  useQueries: ({ combine }: { combine: (results: unknown[]) => unknown }) =>
+    combine(mocks.gatewayLists),
 }));
 vi.mock("@/contexts/Auth", () => ({
   useOrganization: () => ({
@@ -45,7 +55,16 @@ function half(overrides: Record<string, unknown>) {
   };
 }
 
-afterEach(() => vi.clearAllMocks());
+const gateway = {
+  id: "gateway_one",
+  projectId: "project_one",
+  name: "Gateway one",
+};
+
+afterEach(() => {
+  vi.clearAllMocks();
+  mocks.gatewayLists = [];
+});
 
 describe("org MCP server inventory", () => {
   it("publishes rows only once both halves succeed", () => {
@@ -124,5 +143,50 @@ describe("org MCP server inventory", () => {
     expect(result.current.groups).toEqual([]);
     expect(result.current.settled).toBe(false);
     expect(result.current.isError).toBe(false);
+  });
+  it("lists each project's gateways after its servers when asked", () => {
+    mocks.toolsets = half({ data: { toolsets: [toolset] }, isSuccess: true });
+    mocks.mcpServers = half({ data: { mcpServers: [] }, isSuccess: true });
+    mocks.gatewayLists = [
+      half({ data: { metaMcpServers: [gateway] }, isSuccess: true }),
+    ];
+    const { result } = renderHook(() =>
+      useOrgMcpServers(true, { includeGateways: true }),
+    );
+    expect(result.current.settled).toBe(true);
+    expect(
+      result.current.groups.flatMap((group) =>
+        group.servers.map((server) => [server.id, server.gateway ?? false]),
+      ),
+    ).toEqual([
+      ["server_one", false],
+      ["gateway_one", true],
+    ]);
+  });
+  it("leaves gateways out unless asked", () => {
+    mocks.toolsets = half({ data: { toolsets: [toolset] }, isSuccess: true });
+    mocks.mcpServers = half({ data: { mcpServers: [] }, isSuccess: true });
+    mocks.gatewayLists = [
+      half({ data: { metaMcpServers: [gateway] }, isSuccess: true }),
+    ];
+    const { result } = renderHook(() => useOrgMcpServers(true));
+    expect(
+      result.current.groups.flatMap((group) =>
+        group.servers.map((server) => server.id),
+      ),
+    ).toEqual(["server_one"]);
+  });
+  it("withholds the whole inventory when a project's gateway list fails", () => {
+    mocks.toolsets = half({ data: { toolsets: [toolset] }, isSuccess: true });
+    mocks.mcpServers = half({ data: { mcpServers: [] }, isSuccess: true });
+    mocks.gatewayLists = [half({ isError: true })];
+    const { result } = renderHook(() =>
+      useOrgMcpServers(true, { includeGateways: true }),
+    );
+    expect(result.current.groups).toEqual([]);
+    expect(result.current.settled).toBe(false);
+    expect(result.current.isError).toBe(true);
+    result.current.refetch();
+    expect(mocks.gatewayLists[0]?.refetch).toHaveBeenCalledTimes(1);
   });
 });

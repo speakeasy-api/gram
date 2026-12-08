@@ -206,6 +206,7 @@ export function indexServers(
 
 /** The short handle shown under a server's name: its MCP slug when it has one. */
 export function serverHandle(server: Server): string {
+  if (server.gateway) return "Gateway";
   return server.mcpSlug ?? server.slug;
 }
 

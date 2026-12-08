@@ -26,6 +26,8 @@ import { DotTable } from "@/components/ui/DotTable";
 import { Text } from "@/components/ui/Text";
 import { useViewMode } from "@/components/ui/ViewToggle/use-view-mode";
 import { useProject } from "@/contexts/Auth";
+import * as authz from "@/lib/authz.gen";
+import { RequireScope } from "@/components/require-scope";
 import { useListTools } from "@/hooks/toolTypes";
 import type { Tool } from "@/lib/toolTypes";
 import { useRoutes } from "@/routes";
@@ -162,11 +164,16 @@ export default function Sources(): JSX.Element {
         <>
           <DeploymentErrorsButton failedDeploymentId={failedDeploymentId} />
           {/* h-10 matches the toolbar's own controls, as on the servers tab. */}
-          <Button variant="primary" className="h-10" asChild>
-            <routes.mcp.add.fromSource.Link>
-              <Button.Text>Build a server</Button.Text>
-            </routes.mcp.add.fromSource.Link>
-          </Button>
+          <RequireScope
+            check={authz.mcpServers(project.id).write()}
+            level="component"
+          >
+            <Button variant="primary" className="h-10" asChild>
+              <routes.mcp.add.fromSource.Link>
+                <Button.Text>Build a server</Button.Text>
+              </routes.mcp.add.fromSource.Link>
+            </Button>
+          </RequireScope>
         </>
       }
       search={{
