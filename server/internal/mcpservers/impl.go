@@ -242,7 +242,7 @@ func (s *Service) CreateMcpServer(ctx context.Context, payload *gen.CreateMcpSer
 			return nil, oops.E(oops.CodeInvalid, err, "invalid mcp server").LogError(ctx, logger)
 		}
 		if errors.Is(err, usersessionbindings.ErrNotFound) {
-			return nil, oops.E(oops.CodeNotFound, err, "user session issuer not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "MCP sign-in not found").LogError(ctx, logger)
 		}
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation {
@@ -932,9 +932,9 @@ func (s *Service) UpdateMcpServer(ctx context.Context, payload *gen.UpdateMcpSer
 	case issuerID.Valid:
 		if _, err := usersessionbindings.ValidateAndLock(ctx, dbtx, issuerID.UUID, *authCtx.ProjectID, authCtx.ActiveOrganizationID); err != nil {
 			if errors.Is(err, usersessionbindings.ErrNotFound) {
-				return nil, oops.E(oops.CodeNotFound, err, "user session issuer not found").LogError(ctx, logger)
+				return nil, oops.E(oops.CodeNotFound, err, "MCP sign-in not found").LogError(ctx, logger)
 			}
-			return nil, oops.E(oops.CodeUnexpected, err, "validate user session issuer").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeUnexpected, err, "validate inbound session issuer").LogError(ctx, logger)
 		}
 	case ((ids.RemoteMcpServerID.Valid && ids.RemoteMcpServerID != existing.RemoteMcpServerID) || (ids.TunneledMcpServerID.Valid && ids.TunneledMcpServerID != existing.TunneledMcpServerID)) && !existing.UserSessionIssuerID.Valid:
 		issuerID, err = serverissuer.Mint(ctx, dbtx, authCtx.ActiveOrganizationID, *authCtx.ProjectID, slug)
@@ -987,7 +987,7 @@ func (s *Service) UpdateMcpServer(ctx context.Context, payload *gen.UpdateMcpSer
 			return nil, oops.E(oops.CodeUnexpected, err, "sync source auth clients").LogError(ctx, logger)
 		}
 		// The sources only name their own servers, so a server that has just
-		// left one is reached through itself: its upstream OAuth and EMA
+		// left one is reached through itself: its outbound OAuth and EMA
 		// clients must stop carrying the headers of the source it left.
 		if err := authclientbackfill.SyncServerDerivedCopies(ctx, dbtx, authCtx.ActiveOrganizationID, updated.ID); err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "sync mcp server auth client headers").LogError(ctx, logger)
@@ -1263,7 +1263,7 @@ func (s *Service) DeleteMcpServer(ctx context.Context, payload *gen.DeleteMcpSer
 	if err := syncCredentialSources(ctx, dbtx, authCtx.ActiveOrganizationID, deletedSources); err != nil {
 		return oops.E(oops.CodeUnexpected, err, "sync source auth clients").LogError(ctx, logger)
 	}
-	// The deleted server's own upstream OAuth and EMA clients may have been
+	// The deleted server's own outbound OAuth and EMA clients may have been
 	// the only ones on its source, or may now serve another source's servers
 	// alone: either way their header copies are re-decided from itself.
 	if err := authclientbackfill.SyncEMAServers(ctx, dbtx, authCtx.ActiveOrganizationID, []uuid.UUID{deleted.ID}); err != nil {
@@ -1275,7 +1275,7 @@ func (s *Service) DeleteMcpServer(ctx context.Context, payload *gen.DeleteMcpSer
 	// The deleted server's associations, and any the cascaded issuer served,
 	// go with it, and so do the typed links derived from them.
 	if err := upstreamclients.ReconcileInLockedTransaction(ctx, dbtx, authCtx.ActiveOrganizationID, *authCtx.ProjectID, nil); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "prune deleted server upstream clients").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "prune deleted server outbound clients").LogError(ctx, logger)
 	}
 
 	if err := s.audit.LogMcpServerDelete(ctx, dbtx, audit.LogMcpServerDeleteEvent{

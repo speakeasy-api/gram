@@ -354,7 +354,9 @@ describe("ConsentToolsApp", () => {
       inventoryDeferred: true,
       prefill: { annotations: [], tools: ["get_thing"] },
     });
-    await screen.findByText("The upstream service is not connected.");
+    await screen.findByText(
+      "The resource behind this MCP server is not connected.",
+    );
     expect(button.disabled).toBe(true);
     expect(formFieldValues("tool_filtering")).toEqual([]);
   });
@@ -390,7 +392,9 @@ describe("ConsentToolsApp", () => {
   it("keeps a not-connected inventory blocking when nothing is chained", async () => {
     connect.mockRejectedValue(new StreamableHTTPError(409, "not connected"));
     const { button } = renderApp();
-    await screen.findByText("The upstream service is not connected.");
+    await screen.findByText(
+      "The resource behind this MCP server is not connected.",
+    );
     expect(button.disabled).toBe(true);
     expect(formFieldValues("tool_filtering")).toEqual([]);
   });
@@ -977,7 +981,7 @@ describe("gateway consent catalogs", () => {
     expect(formFieldValues("tool_inventory_id")).toEqual([]);
   });
 
-  it("uses the captured gateway inventory without an upstream session", async () => {
+  it("uses the captured gateway inventory without an outbound session", async () => {
     renderApp({
       gateway: true,
       gatewayInventory: {

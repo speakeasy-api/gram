@@ -12,6 +12,11 @@ func ListWorkloadIdentitiesPath() string {
 	return "/rpc/workloadIdentities.list"
 }
 
+// AgentSignInWorkloadIdentitiesPath returns the URL path to the workloadIdentities service agentSignIn HTTP endpoint.
+func AgentSignInWorkloadIdentitiesPath() string {
+	return "/rpc/workloadIdentities.agentSignIn"
+}
+
 // ListPlatformsWorkloadIdentitiesPath returns the URL path to the workloadIdentities service listPlatforms HTTP endpoint.
 func ListPlatformsWorkloadIdentitiesPath() string {
 	return "/rpc/workloadIdentities.listPlatforms"

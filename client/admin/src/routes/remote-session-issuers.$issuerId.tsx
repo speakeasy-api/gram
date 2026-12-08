@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { IssuerDetail } from "@/pages/remote-session-issuers/IssuerDetail";
+import { IssuerDetail } from "@/pages/authorization-servers/IssuerDetail";
 import { adminGetGlobalIssuerQuery } from "@/lib/gramAdminClient";
 export const Route = createFileRoute("/remote-session-issuers/$issuerId")({
   component: IssuerDetail,

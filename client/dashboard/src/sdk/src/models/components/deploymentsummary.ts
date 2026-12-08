@@ -34,7 +34,7 @@ export type DeploymentSummary = {
    */
   id: string;
   /**
-   * The number of upstream OpenAPI assets.
+   * The number of source OpenAPI assets.
    */
   openapiv3AssetCount: number;
   /**

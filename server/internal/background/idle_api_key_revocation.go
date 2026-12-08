@@ -63,11 +63,12 @@ func (a *Activities) RevokeIdleAPIKeys(ctx context.Context) (keys.IdleAPIKeyRevo
 		Flags:                a.features,
 		Logger:               a.logger,
 		InternalOrganization: a.staffOrg,
-		Billing:              a.billingRepo,
 		PageSize:             idleAPIKeyRevocationPageSize,
 		TimeBudget:           idleAPIKeyRevocationTimeBudget,
 		ReportBudget:         idleAPIKeyRevocationReportBudget,
 		Now:                  time.Now,
+		// The workflow result carries the report, so it stays a count.
+		ListRevokedKeys: false,
 	}.Run(ctx)
 	a.logger.InfoContext(ctx, "idle api key revocation run finished",
 		attr.SlogIdleAPIKeysRevoked(report.Revoked),

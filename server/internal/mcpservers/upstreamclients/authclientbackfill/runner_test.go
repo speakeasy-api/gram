@@ -38,7 +38,7 @@ type fixture struct {
 	q         *Queries
 	orgID     string
 	projectID uuid.UUID
-	// sessionIssuerID is the user session issuer of seeded credentials, set
+	// sessionIssuerID is the inbound session issuer of seeded credentials, set
 	// on first use.
 	sessionIssuerID uuid.UUID
 }
@@ -574,7 +574,7 @@ func TestLinkAuthClientToServer_RechecksIssuer(t *testing.T) {
 	require.Empty(t, f.links(server))
 }
 
-// Whether a server needs upstream authentication follows from the auth
+// Whether a server needs outbound authentication follows from the auth
 // clients it offers, so the backfill leaves the stored requirement alone.
 func TestRun_NeverWritesTheStoredRequirement(t *testing.T) {
 	t.Parallel()

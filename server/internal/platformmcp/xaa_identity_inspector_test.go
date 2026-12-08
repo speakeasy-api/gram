@@ -38,7 +38,7 @@ type xaaInspectorFixture struct {
 }
 
 // seedXAAInspectorFixture builds a direct remote server stamped with issuer A,
-// a second issuer B in the project, and an organization sign-in issuer whose
+// a second issuer B in the project, and an organization inbound session issuer whose
 // trusted client records callbackBase.
 func seedXAAInspectorFixture(t *testing.T, ctx context.Context, conn *pgxpool.Pool, callbackBase pgtype.Text) xaaInspectorFixture {
 	t.Helper()
@@ -303,7 +303,7 @@ func TestXAAIdentityInspectorExplainsANonRoutableServer(t *testing.T) {
 		issuer   uuid.UUID
 		resource string
 	}{
-		"no upstream issuer": {issuer: uuid.Nil, resource: "https://upstream.example.test/mcp"},
+		"no outbound issuer": {issuer: uuid.Nil, resource: "https://upstream.example.test/mcp"},
 		"no resource":        {issuer: f.issuerA, resource: ""},
 	} {
 		chaining, _, err := inspector.Inspect(ctx, f.organizationID, f.projectID, f.serverID, call.issuer, call.resource)

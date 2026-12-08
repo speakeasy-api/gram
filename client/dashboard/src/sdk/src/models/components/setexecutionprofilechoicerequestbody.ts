@@ -46,7 +46,7 @@ export type SetExecutionProfileChoiceRequestBody = {
    */
   mcpServerId: string;
   /**
-   * Use no upstream authentication.
+   * Use no authentication.
    */
   noAuth?: boolean | undefined;
   /**

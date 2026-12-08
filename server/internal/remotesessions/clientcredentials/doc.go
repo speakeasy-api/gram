@@ -1,4 +1,4 @@
-// Package clientcredentials obtains the upstream credential a remote session
+// Package clientcredentials obtains the outbound credential an outbound session
 // client holds for itself, rather than for a session subject, with the OAuth
 // 2.0 client credentials grant (RFC 6749 §4.4).
 //

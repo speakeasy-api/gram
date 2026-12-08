@@ -9,7 +9,7 @@ import { Result as SafeParseResult } from "../../types/fp.js";
 import { SDKValidationError } from "../errors/sdkvalidationerror.js";
 
 /**
- * An MCP server whose upstream OAuth client the existing configuration does not prove. An administrator must associate its client before the organization is migrated.
+ * An MCP server whose Client the existing configuration does not prove. An administrator must associate its client before the organization is migrated.
  */
 export type AdminUpstreamOAuthMigrationServer = {
   /**

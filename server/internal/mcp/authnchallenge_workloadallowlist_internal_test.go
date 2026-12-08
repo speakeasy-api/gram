@@ -215,7 +215,7 @@ func TestWorkloadIssuerAdmission_FlightIsNotSharedAcrossTenancies(t *testing.T) 
 	require.EqualValues(t, 2, lookup.calls.Load(), "a second tenancy must be resolved on its own, not from the first's miss")
 }
 
-// One user session issuer can back endpoints in different projects: the
+// One inbound session issuer can back endpoints in different projects: the
 // mcp_servers foreign key to it carries no project pinning, unlike
 // meta_mcp_servers' composite one. Since the lookup resolves under the
 // project, a miss recorded for one must not deny a project-tier trusted

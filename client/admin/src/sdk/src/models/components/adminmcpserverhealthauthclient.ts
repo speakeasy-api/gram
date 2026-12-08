@@ -10,7 +10,7 @@ import { Result as SafeParseResult } from "../../types/fp.js";
 import { SDKValidationError } from "../errors/sdkvalidationerror.js";
 
 /**
- * How the client authenticates upstream.
+ * How the client authenticates to the resource behind the MCP server.
  */
 export const ClientType = {
   RemoteSession: "remote_session",
@@ -20,7 +20,7 @@ export const ClientType = {
   Ema: "ema",
 } as const;
 /**
- * How the client authenticates upstream.
+ * How the client authenticates to the resource behind the MCP server.
  */
 export type ClientType = ClosedEnum<typeof ClientType>;
 
@@ -39,11 +39,11 @@ export type AdminMcpServerHealthAuthClientSource = ClosedEnum<
 >;
 
 /**
- * One auth client the server offers for reaching its upstream. Never carries its name or header values.
+ * One auth client the server offers for reaching the resource behind it. Never carries its name or header values.
  */
 export type AdminMcpServerHealthAuthClient = {
   /**
-   * How the client authenticates upstream.
+   * How the client authenticates to the resource behind the MCP server.
    */
   clientType: ClientType;
   /**
@@ -51,7 +51,7 @@ export type AdminMcpServerHealthAuthClient = {
    */
   enabled: boolean;
   /**
-   * Headers the client sends upstream.
+   * Headers the client sends to the resource behind the MCP server.
    */
   headerCount: number;
   /**

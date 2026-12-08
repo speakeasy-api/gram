@@ -22,6 +22,7 @@ import (
 	gen "github.com/speakeasy-api/gram/server/gen/hooks"
 	srv "github.com/speakeasy-api/gram/server/gen/http/hooks/server"
 	"github.com/speakeasy-api/gram/server/internal/attr"
+	"github.com/speakeasy-api/gram/server/internal/auth"
 	"github.com/speakeasy-api/gram/server/internal/chat"
 	chatRepo "github.com/speakeasy-api/gram/server/internal/chat/repo"
 	"github.com/speakeasy-api/gram/server/internal/claudetag"
@@ -243,6 +244,9 @@ func (s *Service) authenticateIngest(ctx context.Context, authorization, apikeyT
 		if err != nil {
 			if errors.Is(err, errAgentHooksDenied) {
 				return ctx, oops.E(oops.CodeForbidden, err, "forbidden")
+			}
+			if message, ok := auth.InactiveAPIKeyMessage(err); ok {
+				return ctx, oops.E(oops.CodeUnauthorized, err, "%s", message)
 			}
 			return ctx, oops.E(oops.CodeUnauthorized, err, "unauthorized")
 		}

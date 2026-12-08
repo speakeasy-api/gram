@@ -56,8 +56,8 @@ import {
 } from "./sections/UpstreamUrlSection";
 import {
   UPSTREAM_CREDENTIALS_SECTION_ID,
-  UpstreamCredentialsSection,
-} from "./sections/authentication/UpstreamCredentialsSection";
+  CredentialsSection,
+} from "./sections/authentication/CredentialsSection";
 import { DangerZoneSection } from "./sections/DangerZoneSection";
 import { RestartSetupSection } from "./sections/RestartSetupSection";
 import { guidedSetupStatus } from "@/pages/mcp/x/setup/provider-setup";
@@ -132,7 +132,8 @@ export function SettingsTab({
   const { hasScope } = useRBAC();
   const canWritePlugins = usePluginWriteAccess();
   const canWriteToolset =
-    !!hostedToolset && hasScope("mcp:write", hostedToolset.id);
+    !!hostedToolset &&
+    hasScope("mcp:write", hostedToolset.id, mcpServer.projectId);
 
   // The source rows behind this server. Each section edits the source
   // directly, so they are fetched once here rather than per section.
@@ -339,6 +340,7 @@ export function SettingsTab({
                 <ServerInstructionsSection
                   mcpServerId={mcpServer.id}
                   writeResourceId={hostedToolset.id}
+                  projectId={mcpServer.projectId}
                   name={mcpServer.name || hostedToolset.name}
                   tools={hostedToolset.tools}
                 />
@@ -376,7 +378,7 @@ export function SettingsTab({
                 <div id={MCP_AUTHENTICATION_SECTION_ID} className="space-y-4">
                   <ReadinessIssueFrame anchorId={MCP_AUTHENTICATION_SECTION_ID}>
                     <SetupStepBanner mcpServer={mcpServer} />
-                    <UpstreamCredentialsSection
+                    <CredentialsSection
                       key={mcpServer.id}
                       mcpServer={mcpServer}
                     />
@@ -479,10 +481,7 @@ export function SettingsTab({
             <>
               <AuthenticationSection mcpServer={mcpServer} mcpUrl={mcpUrl} />
               {mcpServer.tunneledMcpServerId && !mcpServer.toolsetId ? (
-                <UpstreamCredentialsSection
-                  key={mcpServer.id}
-                  mcpServer={mcpServer}
-                />
+                <CredentialsSection key={mcpServer.id} mcpServer={mcpServer} />
               ) : null}
               {tunneledMcpServer ? (
                 <Fragment key={tunneledMcpServer.id}>

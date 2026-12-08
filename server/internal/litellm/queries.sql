@@ -60,13 +60,16 @@ WHERE id = @id
   AND deleted IS FALSE
 FOR UPDATE;
 
--- name: GetActiveLiteLLMInstanceIDByAPIKey :one
+-- name: GetLiteLLMInstanceIDByAPIKey :one
+-- Telemetry attribution only. Retired instances are included: a key that was
+-- revoked (with or without its instance) can no longer authenticate, so any
+-- telemetry still being processed for it was accepted before the cutoff and
+-- belongs to that instance. api_key_id is unique per tenant across all rows.
 SELECT id
 FROM litellm_instances
 WHERE organization_id = @organization_id
   AND project_id = @project_id
-  AND api_key_id = @api_key_id
-  AND deleted IS FALSE;
+  AND api_key_id = @api_key_id;
 
 -- name: RotateLiteLLMInstanceKey :one
 UPDATE litellm_instances
@@ -161,3 +164,27 @@ WHERE organization_id = @organization_id
       AND (reported_litellm_version_at IS NULL OR @reported_version_observed_at::timestamptz > reported_litellm_version_at)
     )
   );
+
+-- name: RetireLiteLLMInstancesByAPIKeyIDs :many
+-- Staff API key revocation retires every live instance whose credential it
+-- revoked, so an instance never outlives its key: the dashboard then shows it
+-- as retired, and its name is free for a replacement instance.
+UPDATE litellm_instances
+SET deleted_at = clock_timestamp()
+  , updated_at = clock_timestamp()
+WHERE api_key_id = ANY(@api_key_ids::uuid[])
+  AND deleted IS FALSE
+RETURNING *;
+
+-- name: LockLiteLLMInstancesForStaffRevocation :many
+-- Staff revocation locks the live instances of the keys the operator selected
+-- before it locks the keys themselves, in instance-ID order, matching the
+-- instance-then-key order of customer rotation and retirement so the two can
+-- never deadlock. Only selected keys' instances are locked: an unselected key
+-- is never revoked, so its instance is never written.
+SELECT li.id
+FROM litellm_instances li
+WHERE li.deleted IS FALSE
+  AND li.api_key_id = ANY(@api_key_ids::uuid[])
+ORDER BY li.id
+FOR UPDATE OF li;

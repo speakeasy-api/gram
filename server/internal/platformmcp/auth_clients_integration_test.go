@@ -123,7 +123,7 @@ func TestPlatformMCPReportsUpstreamAuthClients(t *testing.T) {
 			AuthClientID: shared.String(), Name: "Operations service account", ClientType: authz.AuthClientTypeServiceAccount, Access: "allowed",
 		}}, byRole["Operations"], "%s: a role with only an auth client rule is reported and personal clients are not", visibility)
 		require.Equal(t, "blocked", byRole["Contractors"][0].Access, "%s: a block with no grant is reported as blocked", visibility)
-		require.NotContains(t, byRole, "Narrowed", "%s: a grant narrowed to one upstream client does not cover the shared client", visibility)
+		require.NotContains(t, byRole, "Narrowed", "%s: a grant narrowed to one outbound session client does not cover the shared client", visibility)
 		for _, role := range output.Roles {
 			require.NotContains(t, []string{"Operations", "Contractors", "Narrowed"}, role.Name, "%s: credential rules alone do not give a role server coverage", visibility)
 		}

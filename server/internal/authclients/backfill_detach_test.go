@@ -15,7 +15,7 @@ import (
 )
 
 // An administrator's detach outlives the backfill: rerunning it must not
-// relink the server from the upstream OAuth association it was derived from,
+// relink the server from the outbound OAuth association it was derived from,
 // and must leave the client's other servers and the association itself alone.
 func TestDetachedBackfilledOAuthClientStaysDetachedAcrossBackfillRuns(t *testing.T) {
 	t.Parallel()
@@ -91,7 +91,7 @@ func TestDetachedBackfilledOAuthClientStaysDetachedAcrossBackfillRuns(t *testing
 	require.NoError(t, err)
 	require.Equal(t, []string{second.id.String()}, serverIDs(after), "the detach holds and the other server keeps the client")
 
-	// The detach changes only the typed link: both upstream OAuth
+	// The detach changes only the typed link: both outbound OAuth
 	// associations it was derived from stay live.
 	associations, err := fixtures.ListAuthClientBackfillCandidates(ctx, authclientbackfill.ListAuthClientBackfillCandidatesParams{
 		Cursor:         uuid.Nil,

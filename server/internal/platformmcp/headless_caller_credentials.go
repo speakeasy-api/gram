@@ -28,7 +28,7 @@ type ChooseMCPHeadlessCallerCredentialInput struct {
 	WorkloadIssuerID    string `json:"workload_issuer_id,omitempty" jsonschema:"the workload issuer of a workload caller"`
 	WorkloadSubject     string `json:"workload_subject,omitempty" jsonschema:"the exact workload subject of a workload caller"`
 	AuthClientID        string `json:"auth_client_id,omitempty" jsonschema:"credential the server reports in upstream_authentication; workloads can use shared credentials only"`
-	NoAuth              bool   `json:"no_auth,omitempty" jsonschema:"use no upstream authentication, for a server that needs none"`
+	NoAuth              bool   `json:"no_auth,omitempty" jsonschema:"use no authentication, for a server that needs none"`
 	Remove              bool   `json:"remove,omitempty" jsonschema:"remove the caller's choice for this server"`
 	Name                string `json:"name,omitempty" jsonschema:"name for a caller that has no profile yet"`
 	Confirmed           bool   `json:"confirmed" jsonschema:"false previews the server's credentials and every caller's choice; true only after the user confirms this exact caller, server and choice"`

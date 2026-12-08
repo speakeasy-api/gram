@@ -1299,7 +1299,7 @@ func TestRefreshIssuerMetadata_OrganizationLevelIssuer(t *testing.T) {
 }
 
 // ...and project-specific rows in the same organization, which is why the
-// Remote Identity Providers page needs only this one endpoint for both tables.
+// Outbound session issuers page needs only this one endpoint for both tables.
 func TestRefreshIssuerMetadata_ProjectSpecificIssuer(t *testing.T) {
 	t.Parallel()
 

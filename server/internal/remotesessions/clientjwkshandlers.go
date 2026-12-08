@@ -66,11 +66,11 @@ func (s *Service) requireKeySetEntitlement(ctx context.Context, logger *slog.Log
 // skips its check entirely while organization_id is NULL.
 func requireKeySetEligibleClient(ctx context.Context, logger *slog.Logger, client repo.RemoteSessionClient, organizationID string) error {
 	if !client.OrganizationID.Valid || client.OrganizationID.String == "" {
-		return oops.E(oops.CodeFailedPrecondition, nil, "this remote session client has no owning organization, so it cannot hold a key set")
+		return oops.E(oops.CodeFailedPrecondition, nil, "this Client has no owning organization, so it cannot hold a key set")
 	}
 
 	if client.OrganizationID.String != organizationID {
-		return oops.E(oops.CodeNotFound, nil, "remote session client not found").LogError(ctx, logger)
+		return oops.E(oops.CodeNotFound, nil, "Client not found").LogError(ctx, logger)
 	}
 
 	return nil
@@ -209,9 +209,9 @@ func (s *Service) mutateProjectClientKeySet(ctx context.Context, logger *slog.Lo
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "remote session client not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "Client not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get remote session client").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get Client").LogError(ctx, logger)
 	}
 
 	settled, err := s.settleClientKeySet(ctx, logger, dbtx, txRepo, authCtx, existing.RemoteSessionClient, existing.UserSessionIssuerIds, target, func(ctx context.Context) (repo.RemoteSessionClient, error) {
@@ -299,9 +299,9 @@ func (s *Service) mutateOrganizationClientKeySet(ctx context.Context, logger *sl
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "remote session client not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "Client not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get organization admin remote session client").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get organization admin Client").LogError(ctx, logger)
 	}
 
 	if err := idpmanagedresources.RequireUnmanaged(existing.RemoteSessionClient.IdentityProviderConnectionID, "this remote session client"); err != nil {
@@ -339,7 +339,7 @@ func (s *Service) settleClientKeySet(
 	if sameKeySet(existing.JsonWebKeySetID, target) {
 		view, err := s.clientView(existing, userSessionIssuerIDs)
 		if err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "build remote session client view").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeUnexpected, err, "build Client view").LogError(ctx, logger)
 		}
 		return view, nil
 	}
@@ -366,14 +366,14 @@ func (s *Service) settleClientKeySet(
 	updated, err := write(ctx)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "remote session client not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "Client not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "set remote session client json web key set").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "set Client json web key set").LogError(ctx, logger)
 	}
 
 	view, err := s.clientView(updated, userSessionIssuerIDs)
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "build remote session client view").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "build Client view").LogError(ctx, logger)
 	}
 
 	// On a detach the recorded set is the one that was removed, so the entry
@@ -400,7 +400,7 @@ func (s *Service) settleClientKeySet(
 	}
 
 	if err := logKeySetChange(ctx, dbtx, event); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "log remote session client key set change").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "log Client key set change").LogError(ctx, logger)
 	}
 
 	if err := dbtx.Commit(ctx); err != nil {

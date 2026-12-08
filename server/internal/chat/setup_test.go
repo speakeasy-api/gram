@@ -97,7 +97,7 @@ func newTestChatServiceWithOptions(t *testing.T, completionClient openrouter.Com
 		Name:        "Test Org",
 		Slug:        orgID,
 		WorkosID:    pgtype.Text{},
-		Whitelisted: pgtype.Bool{},
+		Whitelisted: pgtype.Bool{Bool: true, Valid: true},
 	})
 	require.NoError(t, err)
 

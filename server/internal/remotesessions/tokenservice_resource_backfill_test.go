@@ -313,7 +313,7 @@ func TestResolveAccessTokens_RefreshingRequestCarriesBackfilledResource(t *testi
 }
 
 // seedRemoteMCPServerForIssuer binds one remote MCP server at mcpURL to the
-// user session issuer so FallbackResourceForClient derives it unambiguously.
+// inbound session issuer so FallbackResourceForClient derives it unambiguously.
 func seedRemoteMCPServerForIssuer(t *testing.T, ctx context.Context, ti *testInstance, userIssuerID uuid.UUID, slug, mcpURL string) uuid.UUID {
 	t.Helper()
 

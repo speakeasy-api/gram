@@ -487,7 +487,7 @@ func TestConnectionCatalogCachedDiscoveryNeverContactsUpstream(t *testing.T) {
 				require.NotContains(t, result, `"isError":true`)
 			}
 			require.Equal(t, before, upstream.requests.Load(), "discovery must issue zero upstream requests")
-			require.Zero(t, tokenRequests.Load(), "discovery must never refresh upstream credentials")
+			require.Zero(t, tokenRequests.Load(), "discovery must never refresh outbound credentials")
 			upstream.future.Store(true)
 			switch tc.discovery {
 			case metamcp.DiscoveryModeDirect:

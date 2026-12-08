@@ -115,7 +115,7 @@ func routeMetaMemberToken(tokens map[uuid.UUID]remotesessions.UpstreamToken, mem
 		}
 		if member.remoteSessionIssuerID.Valid {
 			if entry, ok := tokens[member.remoteSessionIssuerID.UUID]; ok && entry.CredentialOwner == remotesessions.CredentialOwnerSelf {
-				return none, &metaMemberError{message: fmt.Sprintf("server %q has an upstream credential issued for a different resource; contact the MCP server administrator", member.slug)}
+				return none, &metaMemberError{message: fmt.Sprintf("server %q has a credential issued for a different resource; contact the MCP server administrator", member.slug)}
 			}
 		}
 		return none, nil
@@ -127,7 +127,7 @@ func routeMetaMemberToken(tokens map[uuid.UUID]remotesessions.UpstreamToken, mem
 	default:
 		// Several credentials claim the same upstream, so forwarding any one
 		// would be a guess. Name the duplication rather than the symptom.
-		return none, fmt.Errorf("%w: %w", errAmbiguousMemberCredential, &metaMemberError{message: fmt.Sprintf("server %q has %d upstream credentials recorded for the same upstream, so none can be chosen; disconnect the duplicates from this gateway's sign-in and reconnect once", member.slug, found)})
+		return none, fmt.Errorf("%w: %w", errAmbiguousMemberCredential, &metaMemberError{message: fmt.Sprintf("server %q has %d credentials recorded for the same Authorization Server, so none can be chosen; disconnect the duplicates from this gateway's sign-in and reconnect once", member.slug, found)})
 	}
 }
 
@@ -255,10 +255,10 @@ func memberAuthFailure(member metaMember, dial memberDial, status int, keySent, 
 	// refuses the member first (agentUnroutedError).
 	case agent && dial.anonymous && !dial.oauthSignIn:
 		return memberCredentialError{serverCredentialMissing(member.slug)}
-	// A 403 to a credential the upstream accepted is the upstream account's
+	// A 403 to a credential the upstream accepted is the outbound account's
 	// permissions. Signing in again as the same account does not change them.
 	case agent && fix.url != "" && status == http.StatusForbidden:
-		return memberCredentialError{&metaMemberError{message: fmt.Sprintf("server %q answered 403 Forbidden: the upstream account this agent's connection signs in as may not do this, and signing in again as the same account does not change that. Ask %s to check which account it connects with at %s, or to get that account access upstream, then retry", member.slug, agentEditors, fix.url)}}
+		return memberCredentialError{&metaMemberError{message: fmt.Sprintf("server %q answered 403 Forbidden: the account this agent's connection signs in as may not do this, and signing in again as the same account does not change that. Ask %s to check which account it connects with at %s, or to get that account access upstream, then retry", member.slug, agentEditors, fix.url)}}
 	case agent && fix.url != "":
 		return memberCredentialError{&metaMemberError{message: fmt.Sprintf("server %q rejected this agent's connection, so it needs re-authentication. %s", member.slug, fix.askEditorToReconnect())}}
 	case dial.anonymous && page != "":
@@ -508,7 +508,7 @@ func (s *Service) dialMetaMember(
 // enforced mcp:connect for private members with the same key
 // authorizeProxyBackendAccess uses; per-tool RBAC for private members
 // attaches inside the proxy build. Uncounted, so probes can use it; a
-// dispatch sets countParity to also compare the member's upstream issuer
+// dispatch sets countParity to also compare the member's outbound issuer
 // sources.
 func (s *Service) routeMetaMember(
 	ctx context.Context,

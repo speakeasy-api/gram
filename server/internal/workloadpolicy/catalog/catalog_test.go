@@ -69,6 +69,24 @@ func TestEmbeddedClaudeTagPinsOneOrganization(t *testing.T) {
 	require.True(t, claudeTag.Subject.Wildcard)
 }
 
+// The organization ID in a Claude Tag token starts with "org_". Claude's
+// general organization settings show a UUID for the same organization, and a
+// rule written with it admits nothing.
+func TestEmbeddedClaudeTagOrganizationIDIsTheTokenForm(t *testing.T) {
+	t.Parallel()
+
+	claudeTag := embeddedPlatform(t, "claude-tag")
+	require.Len(t, claudeTag.Variables, 1)
+	orgID := claudeTag.Variables[0]
+	require.Equal(t, "org_id", orgID.Key)
+	pattern := regexp.MustCompile("^(?:" + orgID.Pattern + ")$")
+
+	require.True(t, pattern.MatchString("org_01Hx7rQkPzT9sN3mVbJw2eYd"))
+	require.False(t, pattern.MatchString("00000000-0000-0000-0000-000000000000"), "a UUID is not the ID a token carries")
+	require.False(t, pattern.MatchString("org_"))
+	require.False(t, pattern.MatchString("org_01Hx/agent"), `"/" would extend the stem past the organization segment`)
+}
+
 func TestEmbeddedGKEPinsOneClusterAndServiceAccount(t *testing.T) {
 	t.Parallel()
 

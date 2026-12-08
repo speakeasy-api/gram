@@ -114,9 +114,9 @@ func (s *Service) writeHostedServer(ctx context.Context, toolsetID uuid.UUID, ch
 	if change.UserSessionIssuerID.Valid {
 		if _, err := usersessionbindings.ValidateAndLock(ctx, dbtx, change.UserSessionIssuerID.UUID, *authCtx.ProjectID, authCtx.ActiveOrganizationID); err != nil {
 			if errors.Is(err, usersessionbindings.ErrNotFound) {
-				return mcpserversrepo.McpServer{}, oops.E(oops.CodeNotFound, err, "user session issuer not found").LogWarn(ctx, logger)
+				return mcpserversrepo.McpServer{}, oops.E(oops.CodeNotFound, err, "MCP sign-in not found").LogWarn(ctx, logger)
 			}
-			return mcpserversrepo.McpServer{}, oops.E(oops.CodeUnexpected, err, "validate user session issuer").LogError(ctx, logger)
+			return mcpserversrepo.McpServer{}, oops.E(oops.CodeUnexpected, err, "validate inbound session issuer").LogError(ctx, logger)
 		}
 	}
 	if change.ToolVariationsGroupID != nil && change.ToolVariationsGroupID.Valid {
@@ -377,7 +377,7 @@ func applyHostedServerChange(ctx context.Context, tx pgx.Tx, auditLogger *audit.
 			}
 		}
 		if err := remotesessions.RestampMCPServerRemoteSessionIssuers(ctx, tx, toolset.OrganizationID, toolset.ProjectID, touched); err != nil {
-			return hostedServerWrite{}, oops.E(oops.CodeUnexpected, err, "restamp hosted MCP remote session issuer")
+			return hostedServerWrite{}, oops.E(oops.CodeUnexpected, err, "restamp hosted MCP outbound session issuer")
 		}
 		result.After, err = servers.GetMCPServerByIDAndProjectID(ctx, mcpserversrepo.GetMCPServerByIDAndProjectIDParams{ID: canonical.ID, ProjectID: canonical.ProjectID})
 		if err != nil {

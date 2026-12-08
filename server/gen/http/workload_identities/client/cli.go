@@ -46,6 +46,45 @@ func BuildListPayload(workloadIdentitiesListSessionToken string, workloadIdentit
 	return v, nil
 }
 
+// BuildAgentSignInPayload builds the payload for the workloadIdentities
+// agentSignIn endpoint from CLI flags.
+func BuildAgentSignInPayload(workloadIdentitiesAgentSignInAgentID string, workloadIdentitiesAgentSignInSessionToken string, workloadIdentitiesAgentSignInApikeyToken string, workloadIdentitiesAgentSignInProjectSlugInput string) (*workloadidentities.AgentSignInPayload, error) {
+	var err error
+	var agentID string
+	{
+		agentID = workloadIdentitiesAgentSignInAgentID
+		err = goa.MergeErrors(err, goa.ValidateFormat("agent_id", agentID, goa.FormatUUID))
+		if err != nil {
+			return nil, err
+		}
+	}
+	var sessionToken *string
+	{
+		if workloadIdentitiesAgentSignInSessionToken != "" {
+			sessionToken = &workloadIdentitiesAgentSignInSessionToken
+		}
+	}
+	var apikeyToken *string
+	{
+		if workloadIdentitiesAgentSignInApikeyToken != "" {
+			apikeyToken = &workloadIdentitiesAgentSignInApikeyToken
+		}
+	}
+	var projectSlugInput *string
+	{
+		if workloadIdentitiesAgentSignInProjectSlugInput != "" {
+			projectSlugInput = &workloadIdentitiesAgentSignInProjectSlugInput
+		}
+	}
+	v := &workloadidentities.AgentSignInPayload{}
+	v.AgentID = agentID
+	v.SessionToken = sessionToken
+	v.ApikeyToken = apikeyToken
+	v.ProjectSlugInput = projectSlugInput
+
+	return v, nil
+}
+
 // BuildListPlatformsPayload builds the payload for the workloadIdentities
 // listPlatforms endpoint from CLI flags.
 func BuildListPlatformsPayload(workloadIdentitiesListPlatformsSessionToken string, workloadIdentitiesListPlatformsApikeyToken string, workloadIdentitiesListPlatformsProjectSlugInput string) (*workloadidentities.ListPlatformsPayload, error) {
@@ -336,9 +375,12 @@ func BuildAdmitSubjectPayload(workloadIdentitiesAdmitSubjectBody string, workloa
 	{
 		err = json.Unmarshal([]byte(workloadIdentitiesAdmitSubjectBody), &body)
 		if err != nil {
-			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"agent_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"issuer\": \"https://example.com/foo\",\n      \"match_kind\": \"wildcard\",\n      \"name\": \"aa\",\n      \"project_scoped\": false,\n      \"subject\": \"abc123\",\n      \"tags\": [\n         \"abc123\"\n      ]\n   }'")
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"agent_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"issuer\": \"https://example.com/foo\",\n      \"issuer_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"match_kind\": \"wildcard\",\n      \"name\": \"aa\",\n      \"project_scoped\": false,\n      \"subject\": \"abc123\",\n      \"tags\": [\n         \"abc123\"\n      ]\n   }'")
 		}
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.issuer", body.Issuer, goa.FormatURI))
+		if body.IssuerID != nil {
+			err = goa.MergeErrors(err, goa.ValidateFormat("body.issuer_id", *body.IssuerID, goa.FormatUUID))
+		}
 		if !(body.MatchKind == "exact" || body.MatchKind == "wildcard") {
 			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.match_kind", body.MatchKind, []any{"exact", "wildcard"}))
 		}
@@ -372,6 +414,7 @@ func BuildAdmitSubjectPayload(workloadIdentitiesAdmitSubjectBody string, workloa
 	}
 	v := &workloadidentities.AdmitSubjectPayload{
 		Issuer:        body.Issuer,
+		IssuerID:      body.IssuerID,
 		Subject:       body.Subject,
 		MatchKind:     body.MatchKind,
 		Name:          body.Name,

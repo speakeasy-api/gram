@@ -25,7 +25,7 @@ export type RemoteMcpServerScopes = {
    */
   advertisedScopesKnown: boolean;
   /**
-   * Whether the caller may change the pin: write access to this server and every server in the project with the same upstream URL.
+   * Whether the caller may change the pin: write access to this server and every server in the project with the same remote URL.
    */
   canPin: boolean;
   /**
@@ -33,7 +33,7 @@ export type RemoteMcpServerScopes = {
    */
   challengeScopes: Array<string>;
   /**
-   * One entry per client bound to the server's user session issuer.
+   * One entry per client bound to the server's MCP sign-in.
    */
   clients: Array<RemoteMcpServerClientScopes>;
   /**
@@ -41,15 +41,15 @@ export type RemoteMcpServerScopes = {
    */
   discoveryEnabled: boolean;
   /**
-   * The operator's scope pin on the protected resource, shared by servers with the same upstream URL; empty when unset.
+   * The operator's scope pin on the protected resource, shared by servers with the same remote URL; empty when unset.
    */
   pinnedScopes: Array<string>;
   /**
-   * The protected resource: the server's upstream URL.
+   * The protected resource: the URL of the resource behind the server.
    */
   resourceUrl: string;
   /**
-   * How many other live MCP servers in the project share this upstream URL, and so this pin.
+   * How many other live MCP servers in the project share this remote URL, and so this pin.
    */
   sharedServerCount: number;
 };

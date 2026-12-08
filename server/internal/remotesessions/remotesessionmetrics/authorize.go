@@ -11,8 +11,8 @@ import (
 
 const meterUpstreamAuthorize = "gram.remote_session.upstream_authorize"
 
-// Authorize holds the upstream-authorize instrument: an unsampled census of
-// authorize-URL attempts against upstream identity providers, one count per
+// Authorize holds the outbound authorize instrument: an unsampled census of
+// authorize-URL attempts against outbound identity providers, one count per
 // flow the consent screen tries to send a user out on.
 //
 // Attempts, not completed builds, on purpose: it records at
@@ -31,7 +31,7 @@ func NewAuthorize(logger *slog.Logger, meterProvider metric.MeterProvider) *Auth
 
 	flows, err := meter.Int64Counter(
 		meterUpstreamAuthorize,
-		metric.WithDescription("Upstream authorize URL attempts for Remote Session OAuth flows, by the issuer's advertised PKCE support."),
+		metric.WithDescription("Outbound authorize URL attempts for outbound session OAuth flows, by the issuer's advertised PKCE support."),
 		metric.WithUnit("{flow}"),
 	)
 	if err != nil {

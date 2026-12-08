@@ -113,7 +113,7 @@ func TestPrincipalCredentialsUseActingUserOrWorkloadOwnerUpstreamSessions(t *tes
 		require.Equal(t, "private-"+user, tokens[upstream.ID].Token, "each credential uses its own authorizer's session")
 		actor, ok := contextvalues.AuthenticatedActor(callers[user])
 		require.True(t, ok)
-		require.Equal(t, urn.PrincipalTypeAgent, actor.Type, "the agent acts; only the upstream session is the user's")
+		require.Equal(t, urn.PrincipalTypeAgent, actor.Type, "the agent acts; only the outbound session is the user's")
 	}
 
 	workload := authenticate(sourceKindCron, `{}`)
@@ -123,7 +123,7 @@ func TestPrincipalCredentialsUseActingUserOrWorkloadOwnerUpstreamSessions(t *tes
 	credential, ok := principalcredential.FromContext(workload)
 	require.True(t, ok)
 	require.Equal(t, urn.PrincipalTypeWorkload, credential.Credential.Principal.Type)
-	require.Empty(t, credential.Credential.AuthorizerUserID, "using the owner's upstream session does not impersonate the owner")
+	require.Empty(t, credential.Credential.AuthorizerUserID, "using the owner's outbound session does not impersonate the owner")
 	actor, ok := contextvalues.AuthenticatedActor(workload)
 	require.True(t, ok)
 	require.Equal(t, urn.PrincipalTypeWorkload, actor.Type)

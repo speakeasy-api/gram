@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/speakeasy-api/gram/server/internal/mcp/metamcp"
 	endpointrepo "github.com/speakeasy-api/gram/server/internal/mcpendpoints/repo"
 	metamcprepo "github.com/speakeasy-api/gram/server/internal/metamcp/repo"
 	metavisibility "github.com/speakeasy-api/gram/server/internal/metamcp/visibility"
@@ -40,6 +41,25 @@ type metaGateway struct {
 // from stored membership rows.
 func (k gatewayKind) derived() bool {
 	return k == gatewayKindOrganization || k == gatewayKindProject
+}
+
+// admitsMachineCallers reports whether agents and workloads may enter a
+// gateway of this kind. The organization-wide gateway serves people only, each
+// with the servers their own access reaches; machine callers use project or
+// stored gateways instead.
+func (k gatewayKind) admitsMachineCallers() bool {
+	return k == gatewayKindStored || k == gatewayKindProject
+}
+
+// derivedGatewayDiscoveryMode is the discovery mode a derived gateway offers
+// connections that do not choose one. A derived gateway has no stored row to
+// hold an operator's default.
+const derivedGatewayDiscoveryMode = metamcp.DiscoveryModeProgressive
+
+// isGateway reports whether the endpoint serves a gateway of any kind rather
+// than a single server or toolset.
+func (e *ResolvedMcpEndpoint) isGateway() bool {
+	return e.MetaMcpServerID.Valid || e.IsOrganizationGateway()
 }
 
 // gatewayKind is the kind of gateway the endpoint serves: derived when it is

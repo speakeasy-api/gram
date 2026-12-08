@@ -396,7 +396,7 @@ func TestMCPBlockedAuthOnOneConnectionCoversEveryClientSharingItsUpstream(t *tes
 	}{
 		"blocked client":                      {check("client_a", authUpstreamU, sessionUserID), false},
 		"another client on the same upstream": {check("client_b", authUpstreamU, sessionUserID), false},
-		"another upstream client":             {check("client_a", "upstream_v", sessionUserID), true},
+		"another outbound client":             {check("client_a", "upstream_v", sessionUserID), true},
 		"another owner's connection":          {check("client_a", authUpstreamU, "user_other"), true},
 	} {
 		allowed, err := GrantsAuthorize(grants, tc.check)

@@ -12,8 +12,8 @@ var emaProviderKind = func() {
 var EMAProviderInput = Type("EMAProviderInput", func() {
 	Meta("struct:pkg:path", "types")
 	Description("One EMA provider allowed to issue ID-JAGs for a vendor.")
-	Attribute("kind", String, "external is an organization-level remote session issuer that exchanges the user's identity for an ID-JAG, such as an Okta authorization server; speakeasy is the organization's internal session issuer.", emaProviderKind)
-	Attribute("remote_session_issuer_id", String, "Required for external, omitted for speakeasy: an organization-level issuer that an organization user session issuer trusts.", func() {
+	Attribute("kind", String, "external is an organization-level identity provider that exchanges the user's identity for an ID-JAG, such as an Okta authorization server; speakeasy is the organization's internal session issuer.", emaProviderKind)
+	Attribute("remote_session_issuer_id", String, "Required for external, omitted for speakeasy: an organization-level issuer that an organization MCP sign-in trusts.", func() {
 		Format(FormatUUID)
 	})
 	Required("kind")
@@ -24,7 +24,7 @@ var EMAProvider = Type("EMAProvider", func() {
 	Meta("struct:pkg:path", "types")
 	Description("One EMA provider a vendor accepts.")
 	Attribute("kind", String, "external or speakeasy.", emaProviderKind)
-	Attribute("remote_session_issuer_id", String, "The external provider's remote session issuer. Omitted for speakeasy, and in the organization-wide default order, where an external entry stands for each endpoint's own trusted issuer.", func() {
+	Attribute("remote_session_issuer_id", String, "The external identity provider. Omitted for speakeasy, and in the organization-wide default order, where an external entry stands for each endpoint's own trusted issuer.", func() {
 		Format(FormatUUID)
 	})
 	Attribute("internal_session_issuer_id", String, "The organization's internal session issuer, for speakeasy.", func() {

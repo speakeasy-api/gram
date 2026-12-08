@@ -25,7 +25,7 @@ import {
 } from "./adminupstreamoauthmigrationunresolvedassociation.js";
 
 /**
- * Where one organization stands in recording a typed auth client for every upstream identity its servers are configured with (upstream OAuth clients, source credential headers and identity chaining upstreams), and in retiring backfilled records the configuration no longer yields. Nothing reads these records yet.
+ * Where one organization stands in recording a typed auth client for every identity its servers are configured with (Clients, source credential headers and identity chaining services), and in retiring backfilled records the configuration no longer yields. Nothing reads these records yet.
  */
 export type AdminUpstreamOAuthMigrationAuthClients = {
   /**
@@ -33,7 +33,7 @@ export type AdminUpstreamOAuthMigrationAuthClients = {
    */
   associations: number;
   /**
-   * Agent attachments whose grants a run does not write while the organization's upstream selector writes are not allowed. While any wait, complete is false.
+   * Agent attachments whose grants a run does not write while the organization's credential selector writes are not allowed. While any wait, complete is false.
    */
   attachmentsWaiting?: number | undefined;
   /**
@@ -69,7 +69,7 @@ export type AdminUpstreamOAuthMigrationAuthClients = {
    */
   pendingLinks: number;
   /**
-   * Deprecated: always 0. Whether a server needs upstream authentication follows from the auth clients it offers, so no server is marked.
+   * Deprecated: always 0. Whether a server needs authentication follows from the auth clients it offers, so no server is marked.
    */
   pendingMarkedServers: number;
   /**
@@ -109,7 +109,7 @@ export type AdminUpstreamOAuthMigrationAuthClients = {
     AdminUpstreamOAuthMigrationUnresolvedAssociation
   >;
   /**
-   * Configuration worth a look that needs no action and does not hold back complete, such as a server at an identity chaining upstream's origin that only live discovery could confirm.
+   * Configuration worth a look that needs no action and does not hold back complete, such as a server at the origin of a service reached through identity chaining that only live discovery could confirm.
    */
   warnings: Array<AdminUpstreamOAuthMigrationUnresolvedAssociation>;
 };

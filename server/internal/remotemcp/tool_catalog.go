@@ -244,7 +244,7 @@ func (c *toolCatalogSync) callDisposition(ctx context.Context, call *proxy.Tools
 }
 
 // toolCatalogRefreshKey scopes shared lookups and cooldowns to one caller on one
-// server, because a lookup runs with that caller's upstream credential. Assistants,
+// server, because a lookup runs with that caller's outbound credential. Assistants,
 // device agents and principal credentials have no user id, so the authenticated
 // actor comes first.
 func toolCatalogRefreshKey(ctx context.Context, mcpServerID string) string {

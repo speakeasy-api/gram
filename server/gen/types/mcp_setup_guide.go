@@ -7,7 +7,7 @@
 
 package types
 
-// Published setup documentation for an upstream MCP server
+// Published setup documentation for the resource behind an MCP server
 type MCPSetupGuide struct {
 	// Stable identifier of the guide
 	Slug string
@@ -29,8 +29,7 @@ type MCPSetupGuide struct {
 	// How the lookup matched this guide. The most specific kind, when both lookup
 	// keys matched it.
 	MatchKind string
-	// Markdown instructions for the setup work that happens in the upstream
-	// provider
+	// Markdown instructions for the setup work that happens at the provider
 	ExternalMarkdown string
 	// Markdown instructions for the setup work that happens in Speakeasy
 	SpeakeasyMarkdown string

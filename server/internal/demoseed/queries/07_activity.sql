@@ -157,6 +157,24 @@ VALUES (@id, @organization_id, @project_id::uuid, @actor_id, 'agent',
         @action, @subject_id, 'workload_admission', @subject_display_name::text,
         'system', now() - @age::interval);
 
+-- A CI workload signing in as the agent it acts for, recorded in the security
+-- log the way the token endpoint records it: the agent is the actor, the
+-- workload the subject, and the issuer that vouched for it is in metadata.
+-- name: ActivityInsertWorkloadSignInAuditLog :exec
+INSERT INTO security_audit_logs (id, organization_id, project_id, actor_id, actor_type,
+                                 actor_display_name, action, subject_id, subject_type,
+                                 subject_display_name, metadata, created_at)
+VALUES (@id, @organization_id, @project_id::uuid, @actor_id, 'agent',
+        (SELECT agents.name FROM agents
+         WHERE agents.organization_id = @organization_id AND agents.id::text = @actor_id),
+        'workload:sign_in', @subject_id, 'workload', @subject::text,
+        jsonb_build_object(
+          'issuer', @issuer::text,
+          'workload_issuer_id', @workload_issuer_id::text,
+          'subject', @subject::text
+        ),
+        now() - @age::interval);
+
 -- Killswitch mutation rows carry a bounded after snapshot plus their replay
 -- operation.
 -- name: ActivityInsertKillswitchAuditLog :exec

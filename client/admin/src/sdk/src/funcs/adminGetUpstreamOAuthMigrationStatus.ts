@@ -40,7 +40,7 @@ import { Result } from "../types/fp.js";
  * getUpstreamOAuthMigrationStatus admin
  *
  * @remarks
- * Reports typed upstream authentication readiness for one organization without making changes.
+ * Reports typed auth client readiness for one organization without making changes.
  */
 export function adminGetUpstreamOAuthMigrationStatus(
   client: GramCore,

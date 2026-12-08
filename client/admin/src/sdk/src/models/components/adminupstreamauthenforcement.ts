@@ -8,7 +8,7 @@ import { Result as SafeParseResult } from "../../types/fp.js";
 import { SDKValidationError } from "../errors/sdkvalidationerror.js";
 
 /**
- * One organization's upstream auth enforcement.
+ * One organization's auth client enforcement.
  */
 export type AdminUpstreamAuthEnforcement = {
   /**

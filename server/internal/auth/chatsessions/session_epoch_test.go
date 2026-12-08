@@ -40,7 +40,7 @@ func TestManagerAuthorize_SessionEpoch(t *testing.T) {
 			t.Parallel()
 
 			ctx := t.Context()
-			mgr, sessionManager := newTestManager(t)
+			mgr, sessionManager, _ := newTestManager(t)
 			claims := testClaims()
 			claims.UserID = uuid.NewString()
 			claims.SessionID = tc.sessionID
@@ -70,7 +70,7 @@ func TestManagerAuthorize_SignOutEverywhere(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	mgr, sessionManager := newTestManager(t)
+	mgr, sessionManager, _ := newTestManager(t)
 	claims := testClaims()
 	claims.UserID = uuid.NewString()
 	claims.SessionID = new(uuid.NewString())
@@ -121,7 +121,7 @@ func TestManagerAuthorize_SessionEpochUnavailable(t *testing.T) {
 	require.NoError(t, err)
 
 	lookupErr := errors.New("session epoch unavailable")
-	mgr := chatsessions.NewManager(testenv.NewLogger(t), redisClient, "test-jwt-secret", failingSessionEpochChecker{err: lookupErr})
+	mgr := chatsessions.NewManager(testenv.NewLogger(t), nil, redisClient, "test-jwt-secret", failingSessionEpochChecker{err: lookupErr})
 	claims := testClaims()
 	claims.SessionID = new(uuid.NewString())
 	token, _, err := mgr.GenerateToken(ctx, claims, "https://example.com", 3600)
@@ -159,9 +159,13 @@ func TestManagerAuthorize_NonDashboardTokensSkipSessionEpoch(t *testing.T) {
 			redisClient, err := infra.NewRedisClient(t, 0)
 			require.NoError(t, err)
 
-			mgr := chatsessions.NewManager(testenv.NewLogger(t), redisClient, "test-jwt-secret", failingSessionEpochChecker{err: errors.New("must not query dashboard epoch")})
+			db := newAuthorityDatabase(t)
+			mgr := chatsessions.NewManager(testenv.NewLogger(t), db, redisClient, "test-jwt-secret", failingSessionEpochChecker{err: errors.New("must not query dashboard epoch")})
 			claims := testClaims()
 			claims.UserID, claims.APIKeyID, claims.SessionID = tc.userID, tc.apiKeyID, tc.sessionID
+			if tc.apiKeyID != "" {
+				claims.APIKeyID = authorityKey(t, db).String()
+			}
 			token, _, err := mgr.GenerateToken(t.Context(), claims, "https://example.com", 3600)
 			require.NoError(t, err)
 
@@ -177,7 +181,7 @@ func TestManagerAuthorize_MissingSessionEpochChecker(t *testing.T) {
 	redisClient, err := infra.NewRedisClient(t, 0)
 	require.NoError(t, err)
 
-	mgr := chatsessions.NewManager(testenv.NewLogger(t), redisClient, "test-jwt-secret", nil)
+	mgr := chatsessions.NewManager(testenv.NewLogger(t), nil, redisClient, "test-jwt-secret", nil)
 	token, _, err := mgr.GenerateToken(t.Context(), testClaims(), "https://example.com", 3600)
 	require.NoError(t, err)
 

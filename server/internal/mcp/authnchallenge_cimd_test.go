@@ -1,5 +1,5 @@
 // Integration tests for inbound CIMD (Client ID Metadata Documents) on the
-// user-session OAuth surface: a URL-shaped client_id presented to
+// inbound session OAuth surface: a URL-shaped client_id presented to
 // /mcp/{slug}/authorize is resolved by fetching the metadata document from
 // an httptest TLS server.
 

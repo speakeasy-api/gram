@@ -428,21 +428,21 @@ function IssuerCard({ health }: { health: AdminMcpServerHealth }): JSX.Element {
     const clients = issuer.remoteSessionClients.length;
     return (
       <StatCard
-        label="User session issuer"
+        label="MCP Sign-in"
         value="Configured"
         badge={
           <Badge variant="outline" className={badgeTone.success}>
             {CHALLENGE_MODE_LABELS[issuer.authnChallengeMode]}
           </Badge>
         }
-        detail={`${durationLabel(issuer.sessionDurationHours)} sessions · ${clients === 1 ? "1 upstream client" : `${clients} upstream clients`}`}
+        detail={`${durationLabel(issuer.sessionDurationHours)} sessions · ${clients === 1 ? "1 Client" : `${clients} Clients`}`}
       />
     );
   }
   const legacy = health.legacyAuth;
   return (
     <StatCard
-      label="User session issuer"
+      label="MCP Sign-in"
       value="None"
       badge={
         legacy && (
@@ -499,18 +499,13 @@ function UpstreamCard({
   const clients = issuer?.remoteSessionClients ?? [];
   if (clients.length === 0) {
     return (
-      <StatCard
-        label="Upstream accounts linked"
-        value="—"
-        muted
-        detail="No remote session clients"
-      />
+      <StatCard label="Accounts linked" value="—" muted detail="No Clients" />
     );
   }
   const accounts = linkedAccounts(clients);
   return (
     <StatCard
-      label="Upstream accounts linked"
+      label="Accounts linked"
       value={accounts.linked}
       badge={
         accounts.invalid > 0 && (
@@ -971,7 +966,7 @@ function IssuerPanel({
     <section className={CARD} aria-labelledby="user-session-issuer">
       <div className={CARD_HEAD}>
         <h2 id="user-session-issuer" className={CARD_TITLE}>
-          User session issuer
+          MCP Sign-in
         </h2>
         <span className={cn(MONO, MUTED)}>{issuer.slug}</span>
       </div>
@@ -1129,7 +1124,7 @@ function LogsCard({
             title="Login challenge logs"
             description={
               issuers.length > 0
-                ? "OAuth flow, issuer gate and token exchange logs for this server's sign-ins. The issuer terms also match other servers that sign in through the same upstream issuer."
+                ? "OAuth flow, issuer gate and token exchange logs for this server's sign-ins. The issuer terms also match other servers that sign in through the same Authorization Server."
                 : "OAuth flow, issuer gate and token exchange logs for this server's sign-ins"
             }
             query={loginQuery}
@@ -1137,7 +1132,8 @@ function LogsCard({
         )}
         {!urlSlug && !loginQuery && (
           <p className={cn(MUTED, "px-5 py-3.5 text-sm")}>
-            This server has no URL slug or upstream issuer to filter logs by.
+            This server has no URL slug or Authorization Server to filter logs
+            by.
           </p>
         )}
       </div>
@@ -1338,7 +1334,7 @@ function RemoteClient({
       <div className="flex flex-col gap-2.5 px-5 py-4 lg:border-r">
         <div className="flex items-center gap-2">
           <ColumnTitle>Client</ColumnTitle>
-          <CopyValue label="remote session client id" value={client.id} />
+          <CopyValue label="Client id" value={client.id} />
         </div>
         <KeyValues className={CLIENT_KV}>
           <KeyValue label="Registration">
@@ -1368,7 +1364,7 @@ function RemoteClient({
           <KeyValue label="Scope">
             {SCOPE_LABELS[client.attachmentScope]}
           </KeyValue>
-          <KeyValue label="Upstream rejected">
+          <KeyValue label="Rejected by Authorization Server">
             {client.upstreamRejectedAt ? (
               <ErrorAt at={client.upstreamRejectedAt} />
             ) : (
@@ -1495,10 +1491,10 @@ function RemoteClients({
     <section className={CARD} aria-labelledby="remote-session-clients">
       <div className={CARD_HEAD}>
         <h2 id="remote-session-clients" className={CARD_TITLE}>
-          Remote session clients
+          Clients
         </h2>
         <span className={cn(MUTED, "text-xs")}>
-          Each client and the upstream issuer it signs in to
+          Each client and the Authorization Server it signs in to
         </span>
       </div>
       <ul>

@@ -883,6 +883,8 @@ export type AdminOrganizationMember = {
 
 export type ListOrganizationMembersResult = {
   members: AdminOrganizationMember[];
+  /** True when the organization has more members than the list holds. */
+  truncated: boolean;
 };
 
 export function listOrganizationMembers(
@@ -1251,6 +1253,95 @@ export function listUserOrganizations(
 ): Promise<AdminListUserOrganizationsResult> {
   return gramAdminFetch(
     `/admin/users.organizations.list?${toSearchParams(params)}`,
+    { signal },
+  );
+}
+
+// Staff API key revocation. Both calls are POSTs so a full key value never
+// lands in a URL or an access log.
+export type ApiKeyRevocationScope = "key" | "project" | "organization";
+
+export type AdminRevocableAPIKey = {
+  id: string;
+  organization_id: string;
+  /** True when the owning organization is the Speakeasy staff organization. */
+  organization_internal: boolean;
+  project_id?: string;
+  project_name?: string;
+  project_slug?: string;
+  name: string;
+  key_prefix: string;
+  scopes: string[];
+  kind: "legacy" | "agent";
+  /** The live LiteLLM instance this key belongs to. Revoking the key retires it. */
+  litellm_instance_name?: string;
+  created_by_email?: string;
+  created_at: string;
+  last_accessed_at?: string;
+  expires_at?: string;
+};
+
+export type AdminAPIKeyRevocationPreview = { keys: AdminRevocableAPIKey[] };
+
+export type AdminAPIKeyRevocationResult = {
+  revoked_count: number;
+  revoked_keys: AdminRevocableAPIKey[];
+};
+
+export function previewAPIKeyRevocation(
+  scope: ApiKeyRevocationScope,
+  values: string[],
+): Promise<AdminAPIKeyRevocationPreview> {
+  return gramAdminMutation<AdminAPIKeyRevocationPreview>(
+    "/admin/apiKeys.revocationPreview",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ scope, values }),
+    },
+  );
+}
+
+export function revokeAPIKeys(
+  scope: ApiKeyRevocationScope,
+  values: string[],
+  keyIds: string[],
+): Promise<AdminAPIKeyRevocationResult> {
+  return gramAdminMutation<AdminAPIKeyRevocationResult>(
+    "/admin/apiKeys.revoke",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ scope, values, key_ids: keyIds }),
+    },
+  );
+}
+
+/** A project or organization a staff revocation can name. */
+export type AdminAPIKeyRevocationTarget = {
+  /** Project ID or organization ID, matching the search scope. */
+  id: string;
+  name: string;
+  slug: string;
+  /** The project's organization, or the organization itself. */
+  organization_id: string;
+  organization_name: string;
+  organization_slug: string;
+  /** True when that organization is the Speakeasy staff organization. */
+  internal: boolean;
+  /** Live keys a revocation of this target would match. */
+  live_key_count: number;
+};
+
+export function searchAPIKeyRevocationTargets(
+  scope: Exclude<ApiKeyRevocationScope, "key">,
+  q: string,
+  signal?: AbortSignal,
+  limit = 20,
+): Promise<{ targets: AdminAPIKeyRevocationTarget[] }> {
+  const qs = toSearchParams({ scope, q: q.trim() || undefined, limit });
+  return gramAdminFetch<{ targets: AdminAPIKeyRevocationTarget[] }>(
+    `/admin/apiKeys.revocationTargets?${qs}`,
     { signal },
   );
 }

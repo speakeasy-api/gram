@@ -11,7 +11,7 @@ import type {
   InvalidateQueryFilters,
   QueryClient,
 } from "@tanstack/react-query";
-import { resetAllProtectedResourceMetadata } from "@/lib/remote-identity";
+import { resetAllProtectedResourceMetadata } from "@/lib/authorization-servers";
 
 // A source edit has two consumers: the per-id query the settings sections and
 // sidebar read from, and the project-wide list the sources shelf reads from.

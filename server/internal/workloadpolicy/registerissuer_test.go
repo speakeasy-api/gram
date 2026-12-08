@@ -15,7 +15,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oops"
 )
 
-func registerAnthropic(t *testing.T, ctx context.Context, ti *testInstance, allowWildcard bool) *gen.WorkloadIdentityPolicy {
+func registerAnthropic(t *testing.T, ctx context.Context, ti *testInstance, allowWildcard bool) *gen.RegisteredWorkloadIssuerPolicy {
 	t.Helper()
 
 	policy, err := ti.service.RegisterIssuer(ctx, &gen.RegisterIssuerPayload{
@@ -321,7 +321,7 @@ func TestRegisterIssuer_RendersNoDescriptionAsEmpty(t *testing.T) {
 	require.Empty(t, policy.Issuers[0].Description)
 }
 
-func registerWithTags(ctx context.Context, ti *testInstance, tags []string) (*gen.WorkloadIdentityPolicy, error) {
+func registerWithTags(ctx context.Context, ti *testInstance, tags []string) (*gen.RegisteredWorkloadIssuerPolicy, error) {
 	policy, err := ti.service.RegisterIssuer(ctx, &gen.RegisterIssuerPayload{
 		SessionToken:           nil,
 		ApikeyToken:            nil,
@@ -408,7 +408,7 @@ func TestRegisterIssuer_RefusesANameWithANulCharacter(t *testing.T) {
 	requireOopsCode(t, err, oops.CodeInvalid)
 }
 
-func registerWithDescription(ctx context.Context, ti *testInstance, description string) (*gen.WorkloadIdentityPolicy, error) {
+func registerWithDescription(ctx context.Context, ti *testInstance, description string) (*gen.RegisteredWorkloadIssuerPolicy, error) {
 	policy, err := ti.service.RegisterIssuer(ctx, &gen.RegisterIssuerPayload{
 		SessionToken:           nil,
 		ApikeyToken:            nil,
@@ -457,10 +457,10 @@ func TestRegisterIssuer_AssertionReuseOptIn(t *testing.T) {
 				AllowAssertionReuse: new(enabled),
 			})
 			require.NoError(t, err)
-			require.Equal(t, enabled, onlyIssuer(t, policy).AllowAssertionReuse)
+			require.Equal(t, enabled, onlyIssuer(t, policy.Issuers).AllowAssertionReuse)
 			listed, err := ti.service.List(ctx, &gen.ListPayload{})
 			require.NoError(t, err)
-			require.Equal(t, enabled, onlyIssuer(t, listed).AllowAssertionReuse)
+			require.Equal(t, enabled, onlyIssuer(t, listed.Issuers).AllowAssertionReuse)
 		})
 	}
 }

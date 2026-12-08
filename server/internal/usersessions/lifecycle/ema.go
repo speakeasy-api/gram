@@ -33,9 +33,9 @@ func LockUserIssuer(ctx context.Context, tx pgx.Tx, organizationID string, proje
 	// Hold both until the configuration mutation commits.
 	if _, err := remotesessionsrepo.New(tx).LockEMAUserIssuer(ctx, remotesessionsrepo.LockEMAUserIssuerParams{ID: id, ProjectID: conv.ToNullUUID(projectID), OrganizationID: conv.ToPGText(organizationID)}); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return oops.E(oops.CodeNotFound, err, "user session issuer not found")
+			return oops.E(oops.CodeNotFound, err, "MCP sign-in not found")
 		}
-		return oops.E(oops.CodeUnexpected, err, "lock user session issuer scope")
+		return oops.E(oops.CodeUnexpected, err, "lock MCP sign-in scope")
 	}
 	return nil
 }
@@ -65,9 +65,9 @@ func GuardServerIssuerEMABindings(ctx context.Context, tx pgx.Tx, organizationID
 	issuer, err := repo.New(tx).GetUserSessionIssuerByID(ctx, repo.GetUserSessionIssuerByIDParams{ID: id, ProjectID: serverProjectID, OrganizationID: organizationID})
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
-		return oops.E(oops.CodeNotFound, err, "user session issuer not found")
+		return oops.E(oops.CodeNotFound, err, "MCP sign-in not found")
 	case err != nil:
-		return oops.E(oops.CodeUnexpected, err, "load user session issuer")
+		return oops.E(oops.CodeUnexpected, err, "load MCP sign-in")
 	}
 	ownerProjectID := uuid.Nil
 	if issuer.ProjectID.Valid {
@@ -96,10 +96,10 @@ func verifyUserIssuerEMAScope(ctx context.Context, q *repo.Queries, organization
 		_, err = q.GetOrganizationUserSessionIssuerByID(ctx, repo.GetOrganizationUserSessionIssuerByIDParams{ID: id, OrganizationID: organizationID})
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
-		return oops.E(oops.CodeNotFound, err, "user session issuer not found")
+		return oops.E(oops.CodeNotFound, err, "MCP sign-in not found")
 	}
 	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "verify user session issuer ownership")
+		return oops.E(oops.CodeUnexpected, err, "verify MCP sign-in ownership")
 	}
 	return nil
 }

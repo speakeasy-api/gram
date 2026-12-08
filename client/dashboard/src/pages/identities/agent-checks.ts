@@ -18,7 +18,7 @@ export type CheckGroup = {
    */
   toolListFilter: boolean;
   /**
-   * For an auth client (upstream credential) check, the MCP server it was
+   * For an auth client (outbound credential) check, the MCP server it was
    * used on. One client serves several servers, so each gets its own group.
    */
   serverId?: string;
@@ -28,7 +28,7 @@ export type CheckGroup = {
   latest: Date;
 };
 
-/** The resource kind of an auth client (upstream credential) check. */
+/** The resource kind of an auth client (outbound credential) check. */
 const AUTH_CLIENT_KIND = "mcp_auth_client";
 
 /** Where a refused auth client check records the server it was used on. */

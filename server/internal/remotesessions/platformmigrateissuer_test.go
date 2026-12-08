@@ -93,7 +93,7 @@ func seedIssuerWithEndpoints(t *testing.T, ctx context.Context, conn *pgxpool.Po
 }
 
 // TestMigrateToGlobalIssuer_PreservesRemoteSessionWithoutReauth is the acceptance
-// test for AIS-335: an existing remote_session keeps resolving its upstream
+// test for AIS-335: an existing remote_session keeps resolving its outbound
 // access token after its client is re-pointed from an organization-level issuer
 // onto a platform issuer, so no user re-authenticates across the tier crossing.
 func TestMigrateToGlobalIssuer_PreservesRemoteSessionWithoutReauth(t *testing.T) {

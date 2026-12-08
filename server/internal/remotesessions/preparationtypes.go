@@ -34,7 +34,7 @@ const (
 	preparationEligible                           string = "eligible"
 )
 
-// Identity-chaining preparation records downstream client registration readiness.
+// Identity-chaining preparation records outbound client registration readiness.
 // It is distinct from issuer management and interactive OAuth authorization.
 
 // PreparationResourceMetadata contains optional caller-declared consistency hints

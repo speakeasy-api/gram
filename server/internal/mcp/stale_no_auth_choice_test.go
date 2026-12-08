@@ -712,7 +712,7 @@ func TestStaleNoAuthDirectServerKeepsReconnectChallenge(t *testing.T) {
 }
 
 // An administrator detached the only auth client a server offered, leaving the
-// association it was copied from. Under enforcement the server needs no upstream
+// association it was copied from. Under enforcement the server needs no outbound
 // authentication, so a session recorded from typed state reaches the upstream.
 // One recorded from the association, as a stale read of the enforcement state
 // would, names no auth client and fails closed until it reconnects.

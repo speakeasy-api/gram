@@ -12,12 +12,12 @@ package types
 type McpServerUsageImpact struct {
 	// The server's display name, which confirmations ask the operator to type.
 	ServerName string
-	// Whether the server has a user session issuer. When false nothing is counted:
+	// Whether the server has an MCP sign-in. When false nothing is counted:
 	// callers are not signed in, so their usage is unknown.
 	SignInRequired bool
-	// Whether the server's user session issuer also serves other MCP servers or
-	// gateways. Connections not bound to this server's address may then be using
-	// one of those instead.
+	// Whether the server's MCP sign-in also serves other MCP servers or gateways.
+	// Connections not bound to this server's address may then be using one of
+	// those instead.
 	SharedSignIn bool
 	// Unexpired, unrevoked sessions that can reach this server.
 	ActiveConnectionCount int

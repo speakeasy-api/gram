@@ -126,7 +126,7 @@ type RotateClientRegistrationParams struct {
 	// Trigger names why the rotation runs.
 	Trigger RotationTrigger
 
-	// ExpectedClientID is the upstream client_id the caller decided to
+	// ExpectedClientID is the outbound client_id the caller decided to
 	// replace. Automatic triggers set it: a login that decided on a snapshot
 	// and then waited for the lease may find the row already repaired by the
 	// caller that held it, and must adopt that repair rather than replace the
@@ -161,9 +161,9 @@ type RotateClientRegistrationParams struct {
 }
 
 // ClientRotator re-registers a remote_session_client with its issuer in
-// place. The row keeps its id, so the user session issuer bindings, MCP server
-// attachments, and key set links that reference it survive; only the upstream
-// client_id, secret, and their issuer-reported stamps change. Every remote
+// place. The row keeps its id, so the inbound session issuer bindings, MCP server
+// attachments, and key set links that reference it survive; only the outbound
+// client_id, secret, and their issuer-reported stamps change. Every outbound
 // session minted against the old client_id is revoked, because the issuer
 // binds grants to the client that obtained them and the replacement cannot
 // redeem them.
@@ -216,7 +216,7 @@ func NewClientRotator(logger *slog.Logger, db *pgxpool.Pool, enc *encryption.Cli
 	}
 }
 
-// Rotate replaces the client's upstream registration and returns the updated
+// Rotate replaces the client's outbound registration and returns the updated
 // row. The replacement is registered at the registration endpoint the client's
 // issuer publishes, as discovery last refreshed it, so the endpoint stays
 // current across issuer metadata changes. Automatic callers adopt a replacement
@@ -258,7 +258,7 @@ func (r *ClientRotator) Rotate(ctx context.Context, params RotateClientRegistrat
 	// returning issuer ownership alone would not validate a stale binding.
 	initial, err := repo.New(r.db).GetRemoteSessionClientForRotation(ctx, params.ClientID)
 	if err != nil {
-		return zero, fmt.Errorf("load remote session client for rotation: %w", err)
+		return zero, fmt.Errorf("load outbound session client for rotation: %w", err)
 	}
 	// A self client's credentials are provisioned by an administrator, and
 	// its upstream rejection marker records a refused client credentials
@@ -343,7 +343,7 @@ func (r *ClientRotator) Rotate(ctx context.Context, params RotateClientRegistrat
 
 	row, err := q.GetRemoteSessionClientForRotation(ctx, params.ClientID)
 	if err != nil {
-		return zero, fmt.Errorf("reload remote session client under issuer rotation lock: %w", err)
+		return zero, fmt.Errorf("reload outbound session client under issuer rotation lock: %w", err)
 	}
 	if row.RemoteSessionClient.RemoteSessionIssuerID != lockedIssuerID {
 		return zero, ErrRotationSnapshotChanged
@@ -500,7 +500,7 @@ func (r *ClientRotator) Rotate(ctx context.Context, params RotateClientRegistrat
 	// so a link either validates the replacement or is visible to the
 	// resulting-state validation below.
 	if err := txRepo.LockRemoteSessionIssuerForClientBinding(ctx, current.RemoteSessionIssuerID); err != nil {
-		return zero, fmt.Errorf("lock remote session issuer for client rotation: %w", err)
+		return zero, fmt.Errorf("lock outbound session issuer for client rotation: %w", err)
 	}
 
 	auditOrganizationID := conv.Default(params.OrganizationID, current.OrganizationID.String)
@@ -548,7 +548,7 @@ func (r *ClientRotator) Rotate(ctx context.Context, params RotateClientRegistrat
 		if errors.Is(err, clientsecrets.ErrClientNotFound) {
 			return zero, ErrRotationSnapshotChanged
 		}
-		logger.ErrorContext(ctx, "store re-registered client secret; the new upstream registration is abandoned", attr.SlogOAuthClientID(registered.ClientID), attr.SlogError(err))
+		logger.ErrorContext(ctx, "store re-registered client secret; the new outbound registration is abandoned", attr.SlogOAuthClientID(registered.ClientID), attr.SlogError(err))
 		return zero, fmt.Errorf("store re-registered client secret: %w", err)
 	}
 
@@ -575,7 +575,7 @@ func (r *ClientRotator) Rotate(ctx context.Context, params RotateClientRegistrat
 
 	cascaded, err := txRepo.SoftDeleteRemoteSessionsByClientID(ctx, updated.ID)
 	if err != nil {
-		return zero, fmt.Errorf("revoke remote sessions of the replaced client: %w", err)
+		return zero, fmt.Errorf("revoke outbound sessions of the replaced client: %w", err)
 	}
 
 	afterView, err := mv.BuildRemoteSessionClientView(updated, issuerIDs)
@@ -613,7 +613,7 @@ func (r *ClientRotator) Rotate(ctx context.Context, params RotateClientRegistrat
 	// best-effort terms as a delete: post-commit, bounded, never surfaced.
 	r.revoker.RevokeAllDetached(ctx, revokedCredentials(cascaded))
 
-	logger.InfoContext(ctx, "replaced the client registration with the issuer; remote sessions minted against the old client were revoked",
+	logger.InfoContext(ctx, "replaced the client registration with the issuer; outbound sessions minted against the old client were revoked",
 		attr.SlogDBUpdatedRowsCount(int64(len(cascaded))),
 	)
 	return updated, nil
@@ -654,7 +654,7 @@ func (r *ClientRotator) awaitRotation(ctx context.Context, clientID uuid.UUID, s
 	for {
 		row, err := q.GetRemoteSessionClientForRotation(ctx, clientID)
 		if err != nil {
-			return zero, fmt.Errorf("poll remote session client during rotation: %w", err)
+			return zero, fmt.Errorf("poll outbound session client during rotation: %w", err)
 		}
 		current := row.RemoteSessionClient
 		if current.ClientID != staleClientID || !rotationTriggerApplies(current, trigger, time.Now()) {
@@ -770,7 +770,7 @@ func (r *ClientRotator) upstreamRecognizesClient(ctx context.Context, db repo.DB
 	}
 }
 
-// rotateRejectedRegistration replaces the client's upstream registration when
+// rotateRejectedRegistration replaces the client's outbound registration when
 // the issuer has stopped recognizing it, returning the client to send to the
 // authorize endpoint. Any failure leaves the client as it was: the login then
 // fails at the issuer exactly as it would have without this step, and the

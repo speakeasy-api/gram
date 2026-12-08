@@ -1,5 +1,5 @@
 // Canonical Speakeasy session-token primitives live in sessiontokens. This package
-// retains aliases while the hosted user-session management API migrates.
+// retains aliases while the hosted inbound session management API migrates.
 package usersessions
 
 import (

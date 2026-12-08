@@ -2,6 +2,9 @@ import { useFunctionsAvailable } from "@/hooks/useFunctionsAvailability";
 import { InputDialog } from "@/components/input-dialog";
 import { SettingsPage, SettingsSection } from "@/components/page-templates";
 import { Card } from "@/components/ui/Card";
+import { RequireScope } from "@/components/require-scope";
+import { useProject } from "@/contexts/Auth";
+import * as authz from "@/lib/authz.gen";
 import {
   ReleaseStageBadge,
   type ReleaseStage,
@@ -48,6 +51,8 @@ type AddOption = {
   description: string;
   href?: string;
   onSelect?: () => void;
+  /** Set on options that create a server or gateway. */
+  createsServer?: boolean;
 };
 
 function AddOptionCard({
@@ -115,6 +120,28 @@ function AddOptionCard({
   );
 }
 
+function GatedAddOptionCard(option: AddOption): JSX.Element {
+  const project = useProject();
+  if (!option.createsServer) return <AddOptionCard {...option} />;
+  return (
+    <RequireScope
+      check={authz.mcpServers(project.id).write()}
+      level="component"
+      className="h-full w-full"
+    >
+      {/* The wrapper only stops pointer events; a disabled card drops its
+          link and action so the keyboard cannot reach them either. */}
+      {({ disabled }) =>
+        disabled ? (
+          <AddOptionCard {...option} href={undefined} onSelect={undefined} />
+        ) : (
+          <AddOptionCard {...option} />
+        )
+      }
+    </RequireScope>
+  );
+}
+
 function AddOptionGrid({ options }: { options: AddOption[] }): JSX.Element {
   // Two columns at most. The page column is capped at max-w-7xl (1280px) and
   // each card spends a fixed 160px on its icon rail, so a third column leaves
@@ -124,7 +151,7 @@ function AddOptionGrid({ options }: { options: AddOption[] }): JSX.Element {
   return (
     <div className="@4xl/main:grid-cols-2 grid grid-cols-1 gap-4">
       {options.map((option) => (
-        <AddOptionCard key={option.title} {...option} />
+        <GatedAddOptionCard key={option.title} {...option} />
       ))}
     </div>
   );
@@ -186,6 +213,7 @@ export default function AddMcpServer(): JSX.Element {
     },
     {
       href: routes.mcp.add.remote.href(),
+      createsServer: true,
       icon: <Cloud className="text-foreground size-10" strokeWidth={1.25} />,
       title: "Hosted remotely",
       description:
@@ -193,6 +221,7 @@ export default function AddMcpServer(): JSX.Element {
     },
     {
       href: routes.mcp.add.tunneled.href(),
+      createsServer: true,
       icon: <Cable className="text-foreground size-10" strokeWidth={1.25} />,
       title: "Reachable through a tunnel",
       description:
@@ -220,6 +249,7 @@ export default function AddMcpServer(): JSX.Element {
   const gatewayOptions: AddOption[] = [
     {
       onSelect: () => setGatewayDialogOpen(true),
+      createsServer: true,
       icon: <Layers className="text-foreground size-10" strokeWidth={1.25} />,
       title: "New gateway",
       description:
@@ -236,6 +266,7 @@ export default function AddMcpServer(): JSX.Element {
     },
     {
       href: routes.mcp.add.fromSource.href(),
+      createsServer: true,
       icon: <Boxes className="text-foreground size-10" strokeWidth={1.25} />,
       title: "From an existing source",
       description: functionsAvailable

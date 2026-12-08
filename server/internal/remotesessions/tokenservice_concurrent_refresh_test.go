@@ -134,7 +134,7 @@ func (u *rotatingUpstream) handler(w http.ResponseWriter, r *http.Request) {
 }
 
 // resolveConcurrently drives concurrentRefreshCallers simultaneous resolves
-// against a session whose upstream token has aged out.
+// against a session whose outbound token has aged out.
 func resolveConcurrently(t *testing.T, slugSuffix string, upstream *rotatingUpstream) (context.Context, syntheticExpiryEnv, []string) {
 	t.Helper()
 
@@ -213,7 +213,7 @@ func TestResolveAccessToken_ConcurrentRefresh_CollapsesToSingleUpstreamCall(t *t
 	_, _, _ = resolveConcurrently(t, "concurrent-refresh-single", upstream)
 
 	require.Equal(t, 1, upstream.refreshAttempts(),
-		"concurrent resolves for one subject must collapse into a single upstream refresh")
+		"concurrent resolves for one subject must collapse into a single outbound refresh")
 }
 
 // The adoption guard: a provider whose access tokens live for less than

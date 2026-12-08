@@ -131,7 +131,7 @@ func requireIssuerTokenEndpointForSelfClients(ctx context.Context, logger *slog.
 
 	count, err := txRepo.CountSelfRemoteSessionClientsByIssuerID(ctx, issuer.ID)
 	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "count self remote session clients for issuer").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "count self Clients for issuer").LogError(ctx, logger)
 	}
 
 	if count > 0 {

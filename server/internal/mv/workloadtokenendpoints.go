@@ -6,7 +6,7 @@ import (
 )
 
 // BuildWorkloadTokenEndpointView renders the shared authorization server of a
-// user session issuer. project_id and project_name are the empty string for an
+// inbound session issuer. project_id and project_name are the empty string for an
 // organization-level issuer rather than omitted.
 func BuildWorkloadTokenEndpointView(issuer usersessions_repo.UserSessionIssuer, projectName string, issuerURL string, tokenEndpoint string, mcpHost string) *types.WorkloadTokenEndpoint {
 	projectID := ""

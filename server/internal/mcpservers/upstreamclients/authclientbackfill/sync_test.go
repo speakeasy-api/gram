@@ -49,7 +49,7 @@ func TestSyncRemoteSource_RetiresLinkOfAServerMovedOffASource(t *testing.T) {
 }
 
 // The source's last server leaving retires the client with its links: that
-// needs no reading of upstream OAuth or EMA clients, so the sync decides it as
+// needs no reading of outbound OAuth or EMA clients, so the sync decides it as
 // the backfill does.
 func TestSyncRemoteSource_RetiresAClientWhoseLastServerLeft(t *testing.T) {
 	t.Parallel()
@@ -76,7 +76,7 @@ func TestSyncRemoteSource_RetiresAClientWhoseLastServerLeft(t *testing.T) {
 // A sync records what a backfill run would, so a run straight after one finds
 // nothing left to do and reports no gap. The source carries an Authorization
 // header for its own typed client and another credential header copied onto
-// the upstream OAuth client its server offers, so the equivalence covers the
+// the outbound OAuth client its server offers, so the equivalence covers the
 // clients, the links and the copies.
 func TestSyncRemoteSource_LeavesTheBackfillNothingToDo(t *testing.T) {
 	t.Parallel()
@@ -98,7 +98,7 @@ func TestSyncRemoteSource_LeavesTheBackfillNothingToDo(t *testing.T) {
 	clientID := HeaderClientID(f.orgID, SourceKindRemote, source, headerID, TypeStaticCredential)
 	require.Contains(t, f.links(server), clientID)
 	require.Len(t, f.headers(clientID), 2, "the source's credential headers are carried by its own client")
-	require.Len(t, f.headers(oauthAuthClients[0]), 1, "only the non-Authorization header reaches the upstream client")
+	require.Len(t, f.headers(oauthAuthClients[0]), 1, "only the non-Authorization header reaches the outbound client")
 
 	dry := f.run(false)
 	require.Zero(t, dry.PendingClients, "the sync left a client for the backfill to record")
@@ -110,7 +110,7 @@ func TestSyncRemoteSource_LeavesTheBackfillNothingToDo(t *testing.T) {
 }
 
 // A source's credential headers other than Authorization are copied onto the
-// auth clients of the upstream OAuth and EMA clients its servers offer, and the
+// auth clients of the outbound OAuth and EMA clients its servers offer, and the
 // serving path sends those copies. A sync has to keep them in line as the
 // source is written, with the same ownership rule the backfill applies.
 
@@ -179,7 +179,7 @@ func TestSyncRemoteSource_RefusesCopyOntoEMAClientSharedAcrossSources(t *testing
 }
 
 // A tunneled source's deletion retires the copies its headers left on the
-// upstream clients its servers offer, not only its own typed client.
+// outbound clients its servers offer, not only its own typed client.
 func TestSyncTunneledSource_RetiresCopiesWhenTheSourceGoes(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -218,7 +218,7 @@ func TestSyncTunneledSource_RetiresCopiesWhenTheSourceGoes(t *testing.T) {
 	f.syncTunneled(source)
 
 	require.Empty(t, f.headers(authClients[0]),
-		"the deleted tunneled source's header is still sent by the upstream client")
+		"the deleted tunneled source's header is still sent by the outbound client")
 }
 
 // An ema client whose last live server is gone serves nothing, so the copies
@@ -248,7 +248,7 @@ func TestSyncRemoteSource_RetiresEMACopiesWhenTheLastServerIsDeleted(t *testing.
 		"a client with no live server still carries the source's credentials")
 }
 
-// Attaching an upstream OAuth client to a server on another source makes the
+// Attaching an outbound OAuth client to a server on another source makes the
 // client shared, and the backfill's rule then says it carries neither
 // source's credential headers. Until something retires them, the copies the
 // sole source left are still loaded by the serving path, which reads them by

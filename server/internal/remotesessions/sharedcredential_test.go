@@ -1,5 +1,5 @@
 // sharedcredential_test.go covers the shared-credential lifecycle (AGE-3285):
-// a remote_session is one upstream grant per (subject_urn,
+// a remote_session is one outbound grant per (subject_urn,
 // remote_session_client_id) and its user_session_issuer_id is provenance
 // only. Every bound user_session_issuer must see and control the same
 // credential — status, disconnect, auto-refresh, explicit refresh, and keepalive
@@ -89,7 +89,7 @@ func TestDisconnectAuthClientRemoteSession_RetiresSameSubjectSharedGrant(t *test
 	requireSessionRevoked(t, ctx, ti, fx)
 
 	calls, form, _ := spy.snapshot()
-	require.Equal(t, 1, calls, "the disconnect must attempt upstream revocation")
+	require.Equal(t, 1, calls, "the disconnect must attempt outbound revocation")
 	require.Equal(t, fx.refreshToken, form.Get("token"))
 }
 
@@ -345,7 +345,7 @@ func TestSoftDeleteSubjectSessions_RequiresPersistedTypedChoiceOnSiblingIssuer(t
 
 	creds, err = revoker.SoftDeleteSubjectSessions(ctx, ti.conn, fx.subject, sibling, fx.projectID, fx.organizationID, sessionID)
 	require.NoError(t, err)
-	require.Empty(t, creds, "ordinary repeated revocation must not retry tombstoned upstream credentials")
+	require.Empty(t, creds, "ordinary repeated revocation must not retry tombstoned outbound credentials")
 
 	requireSessionRevoked(t, ctx, ti, fx)
 }

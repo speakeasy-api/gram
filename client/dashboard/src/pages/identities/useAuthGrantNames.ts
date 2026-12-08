@@ -4,7 +4,7 @@ import { useRBAC } from "@/hooks/useRBAC";
 import { serverLabel } from "@/lib/auth-clients";
 import { useAllAuthClients } from "@/lib/useAllAuthClients";
 import { isAgentPolicyConstraint } from "@/pages/agents/agent-policy-grants";
-import { remoteSessionClientDisplayName } from "@/pages/remote-identity-providers/clientDisplay";
+import { remoteSessionClientDisplayName } from "@/pages/authorization-servers/clientDisplay";
 import type { AuthClient } from "@gram/client/models/components/authclient.js";
 import { queryKeyOrganizationRemoteSessionClient } from "@gram/client/react-query/organizationRemoteSessionClient.js";
 import { useQueries, useQuery } from "@tanstack/react-query";
@@ -35,7 +35,7 @@ function authGrantServer(
 }
 
 /**
- * Names for the auth clients, upstream OAuth clients and people that the
+ * Names for the auth clients, outbound session clients and people that the
  * agent's `mcp:auth` grants point at. Both lists need org:read and load only
  * when a grant needs them; without them the labels fall back to short ids.
  */
@@ -53,7 +53,7 @@ export function useAuthGrantNames(
       isAgentPolicyConstraint(selector.connectionOwner) &&
       selector.connectionOwner !== REPRESENTED_USER,
   );
-  // Only a grant naming an auth client or an upstream OAuth client needs the
+  // Only a grant naming an auth client or an outbound session client needs the
   // organization's auth clients; wildcard and type-only grants name neither.
   const needsClients = authGrants.some(
     ({ selector }) =>
@@ -72,7 +72,7 @@ export function useAuthGrantNames(
       ),
     ),
   ];
-  // Each upstream client a grant names, for its issuer (its page) and its own
+  // Each outbound session client a grant names, for its issuer (its page) and its own
   // name when no auth client signs in through it.
   const upstreamClients = useQueries({
     queries: upstreamIds.map((id) => ({
@@ -111,7 +111,7 @@ export function useAuthGrantNames(
       canReadOrg && data ? [[data.id, data]] : [],
     ),
   );
-  // An upstream OAuth client is named after the first auth client using it,
+  // An outbound session client is named after the first auth client using it,
   // and reaches every server those auth clients serve.
   const upstreamById = new Map<
     string,

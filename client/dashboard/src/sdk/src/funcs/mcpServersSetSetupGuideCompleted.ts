@@ -42,7 +42,7 @@ import { Result } from "../types/fp.js";
  * setSetupGuideCompleted mcpServers
  *
  * @remarks
- * Mark the upstream provider's manual setup guide for an MCP server as done, or clear that mark. Marking it done again keeps the original completion time. Requires the same access as updateMcpServer.
+ * Mark the provider's manual setup guide for an MCP server as done, or clear that mark. Marking it done again keeps the original completion time. Requires the same access as updateMcpServer.
  */
 export function mcpServersSetSetupGuideCompleted(
   client: GramCore,

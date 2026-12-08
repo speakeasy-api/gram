@@ -66,8 +66,8 @@ type UserSession struct {
 	// that. Null means the session has not been used since the column was
 	// introduced — unknown, not never.
 	LastUsedAt *string
-	// The upstream providers Speakeasy holds tokens for on this session's subject,
-	// through the same issuer. Empty when the session reaches only
+	// The Authorization Servers Speakeasy holds tokens for on this session's
+	// subject, through the same issuer. Empty when the session reaches only
 	// Speakeasy-native tools. A session can have several: an issuer may have more
 	// than one remote_session_client attached.
 	Upstreams []*UserSessionUpstream

@@ -17,6 +17,7 @@ import (
 	"log/slog"
 	"net"
 	"net/url"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -292,6 +293,120 @@ func (s *Service) List(ctx context.Context, payload *gen.ListPayload) (*gen.Work
 	return s.loadPolicy(ctx, s.db, t)
 }
 
+// AgentSignIn lists every rule naming one agent. A session holds workload:read
+// for the whole organization, so it reads every project and the answer is
+// complete. An API key reads its own project and the organization tier only.
+func (s *Service) AgentSignIn(ctx context.Context, payload *gen.AgentSignInPayload) (*gen.AgentWorkloadSignIn, error) {
+	agentID, err := uuid.Parse(payload.AgentID)
+	if err != nil {
+		return nil, oops.E(oops.CodeInvalid, err, "agent_id is not a valid uuid")
+	}
+
+	t, err := s.resolve(ctx, authz.WorkloadCollection.Read, payload.ProjectSlugInput)
+	if err != nil {
+		return nil, err
+	}
+
+	_, byKey := contextvalues.APIKeyAuthorization(ctx)
+	if byKey {
+		if err := s.authz.Require(ctx, authz.Agent(authz.AgentIDOf(agentID)).Read()); err != nil {
+			return nil, err
+		}
+	} else if _, _, err := agentmanagement.NewAuthorizer(s.authz).RequireAgent(ctx, s.db, agentID, agentmanagement.OwnedAgentRead); err != nil {
+		return nil, fmt.Errorf("authorize agent sign-in read: %w", err)
+	}
+
+	scope := uuid.NullUUID{UUID: uuid.Nil, Valid: false}
+	if byKey {
+		// A key without a project still must not read every project: the nil
+		// project matches none, leaving the organization tier.
+		scope = uuid.NullUUID{UUID: t.projectID.UUID, Valid: true}
+	}
+	rows, err := repo.New(s.db).ListAgentWorkloadAdmissions(ctx, repo.ListAgentWorkloadAdmissionsParams{
+		OrganizationID: t.organizationID,
+		AgentID:        agentID,
+		ProjectID:      scope,
+	})
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "error listing the agent's workload rules").LogError(ctx, s.logger)
+	}
+
+	shadowed, err := s.shadowedAgentAdmissions(ctx, repo.New(s.db), t.organizationID, rows)
+	if err != nil {
+		return nil, err
+	}
+
+	return &gen.AgentWorkloadSignIn{
+		Admissions: mv.BuildAgentWorkloadAdmissionListView(rows, shadowed),
+		Complete:   !byKey,
+	}, nil
+}
+
+// shadowedAgentAdmissions finds the project rules under an organization issuer
+// that the project's own issuer at a matching URL overrides, as verification
+// prefers the project's row.
+func (s *Service) shadowedAgentAdmissions(ctx context.Context, q *repo.Queries, organizationID string, rows []repo.ListAgentWorkloadAdmissionsRow) (map[uuid.UUID]bool, error) {
+	shadowed := map[uuid.UUID]bool{}
+	inherited := func(row repo.ListAgentWorkloadAdmissionsRow) bool {
+		return row.ProjectID.Valid && !row.IssuerProjectID.Valid
+	}
+	seen := map[uuid.UUID]struct{}{}
+	var projects []uuid.UUID
+	for _, row := range rows {
+		if !inherited(row) {
+			continue
+		}
+		if _, ok := seen[row.ProjectID.UUID]; !ok {
+			seen[row.ProjectID.UUID] = struct{}{}
+			projects = append(projects, row.ProjectID.UUID)
+		}
+	}
+	if len(projects) == 0 {
+		return shadowed, nil
+	}
+
+	own, err := q.ListProjectWorkloadIssuerURLs(ctx, repo.ListProjectWorkloadIssuerURLsParams{
+		OrganizationID: organizationID,
+		ProjectIds:     projects,
+	})
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "error checking which issuer the agent's rules resolve to").LogError(ctx, s.logger)
+	}
+	stored := map[uuid.UUID]map[string]struct{}{}
+	for _, issuer := range own {
+		urls, ok := stored[issuer.ProjectID.UUID]
+		if !ok {
+			urls = map[string]struct{}{}
+			stored[issuer.ProjectID.UUID] = urls
+		}
+		urls[issuer.Issuer] = struct{}{}
+	}
+
+	// An assertion the organization issuer answers carries one of these
+	// spellings; the project's own row wins if it is stored as any of them.
+	candidates := map[string][]string{}
+	for _, row := range rows {
+		if !inherited(row) {
+			continue
+		}
+		spellings, ok := candidates[row.IssuerUrl]
+		if !ok {
+			if canonical, err := issuerurl.Parse(row.IssuerUrl); err == nil {
+				spellings = canonical.MatchCandidates()
+			}
+			candidates[row.IssuerUrl] = spellings
+		}
+		urls := stored[row.ProjectID.UUID]
+		for _, spelling := range spellings {
+			if _, ok := urls[spelling]; ok {
+				shadowed[row.ID] = true
+				break
+			}
+		}
+	}
+	return shadowed, nil
+}
+
 func (s *Service) ListPlatforms(ctx context.Context, payload *gen.ListPlatformsPayload) (*gen.WorkloadPlatformCatalog, error) {
 	if _, err := s.resolve(ctx, authz.WorkloadCollection.Read, payload.ProjectSlugInput); err != nil {
 		return nil, err
@@ -355,7 +470,7 @@ func (s *Service) ListTokenEndpoints(ctx context.Context, payload *gen.ListToken
 		case errors.Is(err, authserver.ErrPinnedIssuerURLInvalid), errors.Is(err, authserver.ErrHostNotServed):
 			// The issuer's MCP servers fall back to per-endpoint authorization
 			// servers, so there is no shared token endpoint to point a platform at.
-			s.logger.WarnContext(ctx, "skip user session issuer without a served shared authorization server", attr.SlogError(err))
+			s.logger.WarnContext(ctx, "skip inbound session issuer without a served shared authorization server", attr.SlogError(err))
 			continue
 		case err != nil:
 			return nil, oops.E(oops.CodeUnexpected, err, "failed to build token endpoint").LogError(ctx, s.logger)
@@ -504,7 +619,7 @@ func IssuerSnapshot(row repo.WorkloadIssuer) *audit.WorkloadIssuerSnapshot {
 	}
 }
 
-func (s *Service) RegisterIssuer(ctx context.Context, payload *gen.RegisterIssuerPayload) (*gen.WorkloadIdentityPolicy, error) {
+func (s *Service) RegisterIssuer(ctx context.Context, payload *gen.RegisterIssuerPayload) (*gen.RegisteredWorkloadIssuerPolicy, error) {
 	t, err := s.resolve(ctx, authz.WorkloadCollection.Write, payload.ProjectSlugInput)
 	if err != nil {
 		return nil, err
@@ -608,7 +723,11 @@ func (s *Service) RegisterIssuer(ctx context.Context, payload *gen.RegisterIssue
 		return nil, oops.E(oops.CodeUnexpected, err, "error committing transaction").LogError(ctx, s.logger)
 	}
 
-	return policy, nil
+	return &gen.RegisteredWorkloadIssuerPolicy{
+		IssuerID:   new(row.ID.String()),
+		Issuers:    policy.Issuers,
+		Admissions: policy.Admissions,
+	}, nil
 }
 
 func (s *Service) UpdateIssuer(ctx context.Context, payload *gen.UpdateIssuerPayload) (*gen.WorkloadIdentityPolicy, error) {
@@ -963,7 +1082,69 @@ func (s *Service) requireSubjectAgentAuthorization(ctx context.Context, dbtx pgx
 	return nil
 }
 
-func (s *Service) AdmitSubject(ctx context.Context, payload *gen.AdmitSubjectPayload) (*gen.WorkloadIdentityPolicy, error) {
+// admissionIssuerByID resolves the issuer a caller named by id for an
+// admission. The row must sit at the tier being written, and its stored URL
+// must be one the request's URL matches, as an assertion carrying that URL as
+// iss is matched: a rule under a row no such assertion resolves to would be
+// saved but never used.
+func (s *Service) admissionIssuerByID(ctx context.Context, q *repo.Queries, organizationID string, projectID uuid.NullUUID, rawID string, canonical issuerurl.Canonical) (repo.WorkloadIssuer, error) {
+	id, err := uuid.Parse(rawID)
+	if err != nil {
+		return repo.WorkloadIssuer{}, oops.E(oops.CodeInvalid, err, "issuer_id is not a valid uuid")
+	}
+	row, err := q.GetWorkloadIssuer(ctx, repo.GetWorkloadIssuerParams{
+		OrganizationID: organizationID,
+		ProjectID:      projectID,
+		ID:             id,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return repo.WorkloadIssuer{}, oops.E(oops.CodeNotFound, err, "workload issuer not found")
+		}
+		return repo.WorkloadIssuer{}, oops.E(oops.CodeUnexpected, err, "error resolving workload issuer").LogError(ctx, s.logger)
+	}
+	// GetWorkloadIssuer also returns the organization's rows to a project
+	// caller, which a project rule may inherit; never another project's.
+	inherited := projectID.Valid && !row.ProjectID.Valid
+	if row.ProjectID != projectID && !inherited {
+		return repo.WorkloadIssuer{}, oops.E(oops.CodeInvalid, nil, "issuer %q is not at the tier being written", row.Name)
+	}
+	candidates := canonical.MatchCandidates()
+	if !slices.Contains(candidates, row.Issuer) {
+		return repo.WorkloadIssuer{}, oops.E(oops.CodeInvalid, nil, "issuer %q is stored as %q, which assertions carrying %q as iss do not match", row.Name, row.Issuer, canonical.String())
+	}
+	// Lookup tolerates a trailing slash or default port; verification then
+	// compares iss with the stored URL exactly, so a pin must match as written.
+	if row.Issuer != canonical.Raw() {
+		return repo.WorkloadIssuer{}, oops.E(oops.CodeInvalid, nil, "issuer %q is stored as %q, but assertions carry %q as iss and are verified against the stored URL exactly", row.Name, row.Issuer, canonical.Raw())
+	}
+	// Verification picks one row among those an assertion matches at a tier,
+	// so naming any other would save a rule it never consults.
+	matching, err := q.FindWorkloadIssuersByIssuer(ctx, repo.FindWorkloadIssuersByIssuerParams{
+		OrganizationID: organizationID,
+		ProjectID:      projectID,
+		Issuers:        candidates,
+	})
+	if err != nil {
+		return repo.WorkloadIssuer{}, oops.E(oops.CodeUnexpected, err, "error resolving workload issuer").LogError(ctx, s.logger)
+	}
+	sameTier := 0
+	for _, candidate := range matching {
+		// A project's own row takes precedence over an inherited one.
+		if inherited && candidate.ProjectID.Valid {
+			return repo.WorkloadIssuer{}, oops.E(oops.CodeConflict, nil, "issuer %q is not the one %q resolves to in this project: its own issuer %q takes precedence", row.Name, canonical.String(), candidate.Name)
+		}
+		if candidate.ProjectID == row.ProjectID {
+			sameTier++
+		}
+	}
+	if sameTier > 1 {
+		return repo.WorkloadIssuer{}, oops.E(oops.CodeInvalid, nil, "%q matches %d trusted issuers at the same tier; withdraw the duplicates first", canonical.String(), sameTier)
+	}
+	return row, nil
+}
+
+func (s *Service) AdmitSubject(ctx context.Context, payload *gen.AdmitSubjectPayload) (*gen.AdmittedWorkloadSubjectPolicy, error) {
 	t, err := s.resolve(ctx, authz.WorkloadCollection.Write, payload.ProjectSlugInput)
 	if err != nil {
 		return nil, err
@@ -1005,47 +1186,56 @@ func (s *Service) AdmitSubject(ctx context.Context, payload *gen.AdmitSubjectPay
 
 	q := repo.New(dbtx)
 
-	// Resolve, do not validate: the lookup is tenancy-scoped, so naming an issuer
-	// the caller cannot see is impossible rather than guarded. The composite
-	// foreign key is the backstop, not the first line.
-	//
-	// Scoped to the tier being written, not to the selected project. An
-	// organization-tier admission that bound itself to a project-tier issuer
-	// would be visible to every other project through the admission list's join,
-	// and would outlive that project's own view of the issuer.
-	issuers, err := q.FindWorkloadIssuersByIssuer(ctx, repo.FindWorkloadIssuersByIssuerParams{
-		OrganizationID: t.organizationID,
-		ProjectID:      projectID,
-		Issuers:        canonical.MatchCandidates(),
-	})
-	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "error resolving workload issuer").LogError(ctx, s.logger)
-	}
-	if len(issuers) == 0 {
-		return nil, oops.E(oops.CodeNotFound, nil, "no trusted issuer matches %q at this tier; register it first", payload.Issuer)
-	}
-	// The same issuer URL may legitimately be registered at both tiers, and the
-	// verification path gives the project row precedence, so follow it rather
-	// than asking an operator to withdraw a row that is doing its job.
-	//
-	// Precedence resolves ACROSS tiers only. Within the winning tier the issuer
-	// column is not unique — two rows may share a URL under different names — and
-	// picking one would silently decide which jwks_uri verifies this subject and
-	// whether wildcards are permitted for it. That stays a refusal.
-	candidates := issuers
-	projectTier := make([]repo.WorkloadIssuer, 0, len(issuers))
-	for _, candidate := range issuers {
-		if candidate.ProjectID.Valid {
-			projectTier = append(projectTier, candidate)
+	var issuerRow repo.WorkloadIssuer
+	if payload.IssuerID != nil {
+		issuerRow, err = s.admissionIssuerByID(ctx, q, t.organizationID, projectID, *payload.IssuerID, canonical)
+		if err != nil {
+			return nil, err
 		}
+	} else {
+		// Resolve, do not validate: the lookup is tenancy-scoped, so naming an issuer
+		// the caller cannot see is impossible rather than guarded. The composite
+		// foreign key is the backstop, not the first line.
+		//
+		// Scoped to the tier being written, not to the selected project. An
+		// organization-tier admission that bound itself to a project-tier issuer
+		// would be visible to every other project through the admission list's join,
+		// and would outlive that project's own view of the issuer.
+		var issuers []repo.WorkloadIssuer
+		issuers, err = q.FindWorkloadIssuersByIssuer(ctx, repo.FindWorkloadIssuersByIssuerParams{
+			OrganizationID: t.organizationID,
+			ProjectID:      projectID,
+			Issuers:        canonical.MatchCandidates(),
+		})
+		if err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "error resolving workload issuer").LogError(ctx, s.logger)
+		}
+		if len(issuers) == 0 {
+			return nil, oops.E(oops.CodeNotFound, nil, "no trusted issuer matches %q at this tier; register it first", payload.Issuer)
+		}
+		// The same issuer URL may legitimately be registered at both tiers, and the
+		// verification path gives the project row precedence, so follow it rather
+		// than asking an operator to withdraw a row that is doing its job.
+		//
+		// Precedence resolves ACROSS tiers only. Within the winning tier the issuer
+		// column is not unique — two rows may share a URL under different names — and
+		// picking one would silently decide which jwks_uri verifies this subject and
+		// whether wildcards are permitted for it. That stays a refusal.
+		candidates := issuers
+		projectTier := make([]repo.WorkloadIssuer, 0, len(issuers))
+		for _, candidate := range issuers {
+			if candidate.ProjectID.Valid {
+				projectTier = append(projectTier, candidate)
+			}
+		}
+		if len(projectTier) > 0 {
+			candidates = projectTier
+		}
+		if len(candidates) > 1 {
+			return nil, oops.E(oops.CodeInvalid, nil, "%q matches %d trusted issuers at the same tier; withdraw the duplicates first", payload.Issuer, len(candidates))
+		}
+		issuerRow = candidates[0]
 	}
-	if len(projectTier) > 0 {
-		candidates = projectTier
-	}
-	if len(candidates) > 1 {
-		return nil, oops.E(oops.CodeInvalid, nil, "%q matches %d trusted issuers at the same tier; withdraw the duplicates first", payload.Issuer, len(candidates))
-	}
-	issuerRow := candidates[0]
 
 	// The early, legible refusal. The issuer's permission is re-checked on every
 	// lookup, which is what makes clearing it revoke rules already written.
@@ -1085,13 +1275,18 @@ func (s *Service) AdmitSubject(ctx context.Context, payload *gen.AdmitSubjectPay
 	}
 
 	// The selected issuer may have changed while this transaction waited for
-	// its lock. Validate the live policy, not the pre-lock snapshot.
-	issuerRow, err = q.GetWorkloadIssuer(ctx, repo.GetWorkloadIssuerParams{
+	// its lock. Validate the live policy, not the pre-lock snapshot, and a
+	// pinned issuer against the rows registered since.
+	if payload.IssuerID != nil {
+		issuerRow, err = s.admissionIssuerByID(ctx, q, t.organizationID, projectID, issuerRow.ID.String(), canonical)
+		if err != nil {
+			return nil, err
+		}
+	} else if issuerRow, err = q.GetWorkloadIssuer(ctx, repo.GetWorkloadIssuerParams{
 		OrganizationID: t.organizationID,
 		ProjectID:      projectID,
 		ID:             issuerRow.ID,
-	})
-	if err != nil {
+	}); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, oops.E(oops.CodeNotFound, err, "the issuer was withdrawn while admitting this subject")
 		}
@@ -1155,7 +1350,12 @@ func (s *Service) AdmitSubject(ctx context.Context, payload *gen.AdmitSubjectPay
 		return nil, oops.E(oops.CodeUnexpected, err, "error committing transaction").LogError(ctx, s.logger)
 	}
 
-	return policy, nil
+	return &gen.AdmittedWorkloadSubjectPolicy{
+		AdmissionID:      new(admission.ID.String()),
+		WorkloadIssuerID: new(issuerRow.ID.String()),
+		Issuers:          policy.Issuers,
+		Admissions:       policy.Admissions,
+	}, nil
 }
 
 func (s *Service) UpdateSubject(ctx context.Context, payload *gen.UpdateSubjectPayload) (*gen.WorkloadIdentityPolicy, error) {

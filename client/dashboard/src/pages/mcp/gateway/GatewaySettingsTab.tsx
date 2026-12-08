@@ -1,5 +1,5 @@
 import { Spinner } from "@/components/ui/Spinner";
-import { AUTHORIZATION_SERVERS_FIELD_ID } from "@/pages/mcp/x/tabs/settings/sections/authentication/RemoteIdentityProvidersField";
+import { AUTHORIZATION_SERVERS_FIELD_ID } from "@/pages/mcp/x/tabs/settings/sections/authentication/AuthorizationServersField";
 import { GatewayDiscoverySection } from "./GatewayDiscoverySection";
 import { Check, Copy } from "lucide-react";
 import {

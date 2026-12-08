@@ -789,7 +789,7 @@ type ListMetaMCPMembersForRemoteSessionClientRow struct {
 }
 
 // The meta MCP's proxied (remote or tunneled) members associated with a given
-// upstream OAuth client, filtered exactly as ListServableMetaMCPMembers so a
+// outbound session client, filtered exactly as ListServableMetaMCPMembers so a
 // member invisible to the serving path cannot claim a credential either. The
 // caller still fails closed on none or several, since a grant records one
 // resource.
@@ -1117,7 +1117,7 @@ type ListOrganizationMCPServersForRemoteSessionClientRow struct {
 
 // The organization gateway's counterpart to
 // ListMetaMCPMembersForRemoteSessionClient: the organization's proxied servers
-// associated with a given upstream OAuth client, filtered as
+// associated with a given outbound session client, filtered as
 // ListServableMCPServersByOrganizationID so a server the gateway cannot serve
 // cannot claim a credential either. Returns the same columns and reads
 // typed_offers the same way, so callers treat both alike.

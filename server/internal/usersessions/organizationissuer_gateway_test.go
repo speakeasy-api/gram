@@ -25,7 +25,7 @@ import (
 )
 
 // organizationGatewayAssociation is a server in a sibling project associated
-// with its own upstream registration. The organization gateway fronts the
+// with its own outbound registration. The organization gateway fronts the
 // server through the organization's only organization-level sign-in issuer.
 type organizationGatewayAssociation struct {
 	organizationIssuer uuid.UUID

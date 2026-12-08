@@ -399,7 +399,7 @@ function serverNames(
 
 /**
  * Whether a plugin server has no Speakeasy authorization server, which is a
- * server with no user session issuer. It is read from the organization's row
+ * server with no inbound session issuer. It is read from the organization's row
  * for the server the plugin names, or for the one wrapping the toolset it
  * names; a server missing from that list is not guessed at.
  */

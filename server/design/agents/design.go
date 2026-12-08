@@ -66,7 +66,7 @@ var PolicySelector = Type("AgentPolicySelector", func() {
 		Enum("remote_session", "service_account", "static_credential", "pass_through", "ema", "slack_app", "*")
 	})
 	Attribute("connection_owner", String, "Personal connection owner filter (mcp:auth and mcp:blocked_auth scopes on remote_session clients only): a user ID, '*', or '$represented_user'.")
-	Attribute("upstream_client", String, "Upstream OAuth client filter (mcp:auth and mcp:blocked_auth scopes on remote_session clients only). Together with connection_owner it names one person's connection across every auth client sharing that upstream client.")
+	Attribute("upstream_client", String, "Client filter (mcp:auth and mcp:blocked_auth scopes on remote_session clients only). Together with connection_owner it names one person's connection across every auth client sharing that Client.")
 	Attribute("disposition", String, "Tool disposition filter (MCP scopes only).", func() {
 		Enum("read_only", "destructive", "idempotent", "open_world", "unannotated")
 	})
@@ -151,11 +151,11 @@ var UpdatePolicyGrantForm = Type("UpdateAgentPolicyGrantForm", func() {
 })
 
 var ConnectionBlock = Type("AgentConnectionBlock", func() {
-	Description("An agent the caller blocked from their own connection through one upstream OAuth client.")
+	Description("An agent the caller blocked from their own connection through one Client.")
 	Required("id", "agent_id", "remote_session_client_id", "created_at")
 	Attribute("id", String, func() { Format(FormatUUID) })
 	Attribute("agent_id", String, "The blocked agent", func() { Format(FormatUUID) })
-	Attribute("remote_session_client_id", String, "The upstream OAuth client the connection uses; the block covers every auth client sharing it", func() { Format(FormatUUID) })
+	Attribute("remote_session_client_id", String, "The Client the connection uses; the block covers every auth client sharing it", func() { Format(FormatUUID) })
 	Attribute("created_at", String, func() { Format(FormatDateTime) })
 })
 
@@ -167,7 +167,7 @@ var ListConnectionBlocksResult = Type("ListAgentConnectionBlocksResult", func() 
 
 var BlockAgentOnConnectionForm = Type("BlockAgentOnConnectionForm", func() {
 	Attribute("agent_id", String, "The agent to block; any agent in the caller's organization", func() { Format(FormatUUID) })
-	Attribute("remote_session_client_id", String, "The upstream OAuth client of the caller's own connection", func() { Format(FormatUUID) })
+	Attribute("remote_session_client_id", String, "The Client of the caller's own connection", func() { Format(FormatUUID) })
 	Required("agent_id", "remote_session_client_id")
 })
 
@@ -460,7 +460,7 @@ var _ = Service("agents", func() {
 	})
 
 	Method("blockAgentOnConnection", func() {
-		Description("Block one agent in the caller's organization from the caller's own connection through an upstream OAuth client, across every auth client sharing it. Only the connection owner can do this, and it needs no agent management access. Blocks only; it never grants access.")
+		Description("Block one agent in the caller's organization from the caller's own connection through a Client, across every auth client sharing it. Only the connection owner can do this, and it needs no agent management access. Blocks only; it never grants access.")
 		Meta("openapi:operationId", "blockAgentOnConnection")
 		Meta("openapi:extension:x-speakeasy-name-override", "blockOnConnection")
 		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "BlockAgentOnConnection"}`)

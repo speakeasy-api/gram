@@ -329,9 +329,9 @@ func TestSoftDeleteSubjectSessions_RevokesGrantOnDetachedClient(t *testing.T) {
 	ctx, fx := seedSharedGrantAcrossIssuers(t)
 
 	// Detaching the minting issuer leaves a live sibling binding, so no orphan
-	// cascade fires and the upstream tokens stay alive. A revoke arriving on
+	// cascade fires and the outbound tokens stay alive. A revoke arriving on
 	// the detached issuer must still destroy the grant it minted, or it
-	// reports success while the upstream credential survives.
+	// reports success while the outbound credential survives.
 	detached, err := upstreamclientsrepo.New(fx.ti.conn).DetachMCPServerRemoteSessionClient(ctx, upstreamclientsrepo.DetachMCPServerRemoteSessionClientParams{
 		RemoteSessionClientID: fx.clientID,
 		ProjectID:             fx.projectID,

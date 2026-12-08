@@ -119,7 +119,7 @@ func TestServePublic_McpEndpoint_PrivateRemote_SameOrgCrossProjectAPIKeyRejected
 }
 
 // A project-bound Speakeasy API key must match a proxied MCP server's project
-// when no user-session issuer is configured; keys bound to the server's project
+// when no inbound session issuer is configured; keys bound to the server's project
 // and organization-wide keys remain accepted.
 func TestServePublic_McpEndpoint_PrivateRemote_NoIssuer_APIKeyProjectBinding(t *testing.T) {
 	t.Parallel()
@@ -188,7 +188,7 @@ func TestServePublic_McpEndpoint_PrivateRemote_NoIssuer_APIKeyProjectBinding(t *
 }
 
 // A project-bound Speakeasy API key presented to a public proxied MCP server
-// without a user-session issuer must match the server's project; anonymous,
+// without an inbound session issuer must match the server's project; anonymous,
 // matching project, and organization-wide requests remain accepted.
 func TestServePublic_McpEndpoint_PublicRemote_NoIssuer_APIKeyProjectBinding(t *testing.T) {
 	t.Parallel()

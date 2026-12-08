@@ -82,7 +82,7 @@ func (s *registryIconsWriter) apply(ctx context.Context, input SetRegistryIconsI
 }
 
 func (s *registryIconsWriter) register(server *mcp.Server) {
-	addWriteTool(server, &mcp.Tool{Name: string(OperationSetRegistryIcons), Title: "Set Registry Icons", Description: "Replace the full curated default/dark SVG icon set at envelope _meta[com.speakeasy.ai/icons] for an exact registry entry and revision. Missing slots are removed; {} clears both. Upload public platform SVG assets with create_image_upload_url first. Does not edit arbitrary metadata or upstream server.icons."}, s.apply)
+	addWriteTool(server, &mcp.Tool{Name: string(OperationSetRegistryIcons), Title: "Set Registry Icons", Description: "Replace the full curated default/dark SVG icon set at envelope _meta[com.speakeasy.ai/icons] for an exact registry entry and revision. Missing slots are removed; {} clears both. Upload public platform SVG assets with create_image_upload_url first. Does not edit arbitrary metadata or the MCP server's own server.icons."}, s.apply)
 }
 
 var _ operationWriter = (*registryIconsWriter)(nil)

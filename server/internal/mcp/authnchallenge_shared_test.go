@@ -34,7 +34,7 @@ import (
 
 const sharedTestRedirectURI = "http://localhost:3000/callback"
 
-// sharedIssuerFixture is a user session issuer in shared mode with a
+// sharedIssuerFixture is an inbound session issuer in shared mode with a
 // registered public client and two public MCP servers attached to it.
 type sharedIssuerFixture struct {
 	issuer    usersessions_repo.UserSessionIssuer
@@ -825,7 +825,7 @@ func TestSharedAuthorizationServer_ModeSwitchClosesInFlightFlows(t *testing.T) {
 	requireOopsCode(t, err, oops.CodeBadRequest)
 }
 
-// A remote session connect from the shared consent page returns there, while
+// An outbound session connect from the shared consent page returns there, while
 // keeping its consent parent: the callback still checks that parent's browser
 // binding.
 // placeHostedConsentRegistration configures the selected hosted endpoint only.

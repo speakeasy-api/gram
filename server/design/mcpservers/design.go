@@ -177,7 +177,7 @@ var _ = Service("mcpServers", func() {
 	})
 
 	Method("setSetupGuideCompleted", func() {
-		Description("Mark the upstream provider's manual setup guide for an MCP server as done, or clear that mark. Marking it done again keeps the original completion time. Requires the same access as updateMcpServer.")
+		Description("Mark the provider's manual setup guide for an MCP server as done, or clear that mark. Marking it done again keeps the original completion time. Requires the same access as updateMcpServer.")
 
 		Payload(func() {
 			Attribute("id", String, "The ID of the MCP server", func() {
@@ -411,7 +411,7 @@ var _ = Service("mcpServers", func() {
 	})
 
 	Method("getMcpServerUsageImpact", func() {
-		Description("Preview who a breaking change to an MCP server affects: the server's active signed-in connections and when each subject last used them. Authorizes the caller as updateMcpServer does. Only sessions issued by the server's user session issuer are counted, so servers without sign-in report sign_in_required=false and no subjects.")
+		Description("Preview who a breaking change to an MCP server affects: the server's active signed-in connections and when each subject last used them. Authorizes the caller as updateMcpServer does. Only sessions issued by the server's MCP sign-in are counted, so servers without sign-in report sign_in_required=false and no subjects.")
 
 		Payload(func() {
 			Attribute("id", String, "The ID of the MCP server", func() {
@@ -446,8 +446,8 @@ var McpServerUsageImpact = Type("McpServerUsageImpact", func() {
 	Description("Active signed-in usage of an MCP server, for confirming a breaking change.")
 
 	Attribute("server_name", String, "The server's display name, which confirmations ask the operator to type.")
-	Attribute("sign_in_required", Boolean, "Whether the server has a user session issuer. When false nothing is counted: callers are not signed in, so their usage is unknown.")
-	Attribute("shared_sign_in", Boolean, "Whether the server's user session issuer also serves other MCP servers or gateways. Connections not bound to this server's address may then be using one of those instead.")
+	Attribute("sign_in_required", Boolean, "Whether the server has an MCP sign-in. When false nothing is counted: callers are not signed in, so their usage is unknown.")
+	Attribute("shared_sign_in", Boolean, "Whether the server's MCP sign-in also serves other MCP servers or gateways. Connections not bound to this server's address may then be using one of those instead.")
 	Attribute("active_connection_count", Int, "Unexpired, unrevoked sessions that can reach this server.")
 	Attribute("active_subject_count", Int, "Distinct subjects (people, API keys, agents, workloads, anonymous callers) holding those sessions.")
 	Attribute("shared_connection_count", Int, "Of active_connection_count, the sessions issued for the whole shared sign-in rather than this server's address. Always zero when shared_sign_in is false.")
@@ -508,7 +508,7 @@ var CreateMcpServerForm = Type("CreateMcpServerForm", func() {
 	Attribute("tool_variations_group_id", String, "The ID of the tool variations group enabling MCP tool filtering for this server. Omit to leave filtering disabled.", func() {
 		Format(FormatUUID)
 	})
-	Attribute("user_session_issuer_id", String, "The ID of an existing project- or organization-owned user session issuer to attach. Omit to preserve the legacy create behavior, which mints an issuer for remote and tunneled backends.", func() {
+	Attribute("user_session_issuer_id", String, "The ID of an existing project- or organization-owned MCP sign-in to attach. Omit to preserve the legacy create behavior, which mints an issuer for remote and tunneled backends.", func() {
 		Format(FormatUUID)
 	})
 	Attribute("visibility", McpServerVisibility, "The visibility of the server")
@@ -542,10 +542,10 @@ var UpdateMcpServerForm = Type("UpdateMcpServerForm", func() {
 	Attribute("tool_variations_group_id", String, "The ID of the tool variations group enabling MCP tool filtering for this server. Omit to disable filtering (cleared to null, consistent with the full-record replace semantics of the other UUID references).", func() {
 		Format(FormatUUID)
 	})
-	Attribute("user_session_issuer_id", String, "The ID of an existing project- or organization-owned user session issuer to attach. Omit to preserve the current issuer.", func() {
+	Attribute("user_session_issuer_id", String, "The ID of an existing project- or organization-owned MCP sign-in to attach. Omit to preserve the current issuer.", func() {
 		Format(FormatUUID)
 	})
-	Attribute("clear_user_session_issuer", Boolean, "Detach the current user session issuer, so the server no longer requires user sessions. Must not be true when user_session_issuer_id is set.")
+	Attribute("clear_user_session_issuer", Boolean, "Detach the current MCP sign-in, so the server no longer requires MCP sessions. Must not be true when user_session_issuer_id is set.")
 	Attribute("visibility", McpServerVisibility, "The visibility of the server")
 	Attribute("network_access_mode", shared.NetworkAccessMode, "The allowed network surfaces. Omit to preserve the stored mode.")
 
@@ -572,7 +572,7 @@ var McpServer = Type("McpServer", func() {
 	Attribute("environment_id", String, "The ID of the environment associated with the server", func() {
 		Format(FormatUUID)
 	})
-	Attribute("user_session_issuer_id", String, "The ID of the user session issuer that gates OAuth-based MCP client authentication for this server, if any.", func() {
+	Attribute("user_session_issuer_id", String, "The ID of the MCP sign-in that gates OAuth-based MCP client authentication for this server, if any.", func() {
 		Format(FormatUUID)
 	})
 	Attribute("remote_mcp_server_id", String, "The ID of the remote MCP server used as the backend", func() {
@@ -599,7 +599,7 @@ var McpServer = Type("McpServer", func() {
 	Attribute("primary_endpoint_url", String, "The public MCP URL of the primary endpoint. Absent when the server has no addressable endpoint.")
 	Attribute("has_endpoint", Boolean, "Whether any endpoint routes to this server, including one on a custom domain that is not live yet. Absent when it could not be read.")
 	Attribute("setup_guide_completed_at", String, func() {
-		Description("When an admin marked the upstream provider's manual setup guide as done. Absent while it is not done.")
+		Description("When an admin marked the provider's manual setup guide as done. Absent while it is not done.")
 		Format(FormatDateTime)
 	})
 	Attribute("created_at", String, func() {

@@ -125,7 +125,7 @@ func sharedCredentialError(member metaMember, tokens map[uuid.UUID]remotesession
 }
 
 // agentOAuthSignIn reports whether an agent reached member through an
-// upstream OAuth connection of its own, which its MCP sign-in tab connects. An
+// outbound OAuth connection of its own, which its MCP sign-in tab connects. An
 // agent reaches a member only with the credentials its own connections
 // resolved, so a member it holds no such connection for, or only a service
 // account's token, offers nothing the MCP sign-in tab connects: its credential,

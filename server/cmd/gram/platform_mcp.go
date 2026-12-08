@@ -123,7 +123,7 @@ type platformMCPConfig struct {
 	Authz                        *authz.Engine
 	Encryption                   *encryption.Client
 
-	// UpstreamTokens opens stored upstream OAuth tokens over the process's
+	// UpstreamTokens opens stored outbound OAuth tokens over the process's
 	// organization encryption.
 	UpstreamTokens         *upstreamtokens.Tokens
 	Identity               *identity.Resolver

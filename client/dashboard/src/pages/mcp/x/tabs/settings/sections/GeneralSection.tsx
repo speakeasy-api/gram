@@ -93,13 +93,20 @@ export function GeneralSection({
   // Same check as the Save gate: an edit nobody can save is no change worth
   // guarding.
   const { hasScope } = useRBAC();
-  useReportUnsavedChanges(hasScope("mcp:write") && dirty);
+  const permissionResourceId = mcpServer.toolsetId ?? mcpServer.id;
+  const canWrite = hasScope(
+    "mcp:write",
+    permissionResourceId,
+    mcpServer.projectId,
+  );
+  useReportUnsavedChanges(canWrite && dirty);
   const saving = update.isPending || metadataForm.isLoading;
   const supportsEditing = isKnownEnumValue(
     KnownUpdateMcpServerFormVisibility,
     mcpServer.visibility,
   );
   const saveDisabled =
+    !canWrite ||
     !supportsEditing ||
     !dirty ||
     trimmedDraft === "" ||
@@ -109,6 +116,7 @@ export function GeneralSection({
 
   const handleSave = async () => {
     if (
+      !canWrite ||
       !isKnownEnumValue(
         KnownUpdateMcpServerFormVisibility,
         mcpServer.visibility,
@@ -169,6 +177,7 @@ export function GeneralSection({
             <input
               ref={fileInputRef}
               type="file"
+              disabled={!canWrite}
               accept="image/png,image/jpeg,image/gif,image/webp"
               className="hidden"
               onChange={(e) => {
@@ -192,7 +201,7 @@ export function GeneralSection({
             <button
               type="button"
               aria-label="Change icon"
-              disabled={metadataUnresolved}
+              disabled={!canWrite || metadataUnresolved}
               onClick={() => fileInputRef.current?.click()}
               className="bg-muted text-foreground relative flex size-20 shrink-0 items-center justify-center disabled:cursor-not-allowed disabled:opacity-50 [&_img]:size-full"
             >
@@ -207,6 +216,7 @@ export function GeneralSection({
               <DisplayNameField
                 id="mcp-server-display-name"
                 value={nameDraft}
+                disabled={!canWrite}
                 onChange={setNameDraft}
                 placeholder="My MCP server"
                 error={update.isError ? update.error.message : undefined}
@@ -232,7 +242,12 @@ export function GeneralSection({
         </SettingsSection.Body>
         <SettingsSection.Footer>
           <SettingsSection.FooterActions>
-            <RequireScope scope="mcp:write" level="component">
+            <RequireScope
+              scope="mcp:write"
+              resourceId={permissionResourceId}
+              projectId={mcpServer.projectId}
+              level="component"
+            >
               <FooterSaveButton
                 pending={saving}
                 disabled={saveDisabled}

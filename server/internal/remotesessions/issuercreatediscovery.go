@@ -125,7 +125,7 @@ func (s *Service) preflightCreateDiscoverySlug(ctx context.Context, logger *slog
 	case errors.Is(err, pgx.ErrNoRows):
 		return nil
 	default:
-		return oops.E(oops.CodeUnexpected, err, "check remote session issuer slug").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "check Authorization Server slug").LogError(ctx, logger)
 	}
 }
 

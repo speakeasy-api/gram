@@ -5,11 +5,15 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 
+	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/mcp/toolfilter"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp/proxy"
@@ -68,8 +72,8 @@ func toolNames(tools []*mcp.Tool) []string {
 	return names
 }
 
-// withListSession stamps the client-facing MCP session id and request
-// cursor onto a tools/list response so witnessing has an identity.
+// withListSession stamps a client-facing MCP session id and request cursor
+// onto a tools/list response, as a relayed listing carries them.
 func withListSession(resp *proxy.ToolsListResponse, sessionID, requestCursor string) *proxy.ToolsListResponse {
 	req := httptest.NewRequest("POST", "/mcp", nil)
 	req.Header.Set(proxy.McpSessionIDHeader, sessionID)
@@ -84,14 +88,14 @@ func withListSession(resp *proxy.ToolsListResponse, sessionID, requestCursor str
 func TestSessionSelectionInterceptor_Name(t *testing.T) {
 	t.Parallel()
 
-	interceptor := remotemcp.NewSessionSelectionInterceptor(selectionOf(t, "a"), nil)
+	interceptor := remotemcp.NewSessionSelectionInterceptor(testenv.NewLogger(t), selectionOf(t, "a"), nil)
 	require.Equal(t, "session-selection", interceptor.Name())
 }
 
 func TestSessionSelectionInterceptor_ListFiltersToSelectedSubsetInUpstreamOrder(t *testing.T) {
 	t.Parallel()
 
-	interceptor := remotemcp.NewSessionSelectionInterceptor(selectionOf(t, "delta", "alpha"), nil)
+	interceptor := remotemcp.NewSessionSelectionInterceptor(testenv.NewLogger(t), selectionOf(t, "delta", "alpha"), nil)
 	resp := newToolsListResponse(t, namedTools("alpha", "bravo", "charlie", "delta"))
 
 	require.NoError(t, interceptor.InterceptToolsListResponse(t.Context(), resp))
@@ -101,7 +105,7 @@ func TestSessionSelectionInterceptor_ListFiltersToSelectedSubsetInUpstreamOrder(
 func TestSessionSelectionInterceptor_ListEmptySelectionFiltersEverything(t *testing.T) {
 	t.Parallel()
 
-	interceptor := remotemcp.NewSessionSelectionInterceptor(selectionOf(t), nil)
+	interceptor := remotemcp.NewSessionSelectionInterceptor(testenv.NewLogger(t), selectionOf(t), nil)
 	resp := newToolsListResponse(t, namedTools("alpha", "bravo"))
 
 	require.NoError(t, interceptor.InterceptToolsListResponse(t.Context(), resp))
@@ -113,7 +117,7 @@ func TestSessionSelectionInterceptor_ListLiveGrantMatchesHintedTools(t *testing.
 	t.Parallel()
 
 	store := toolfilter.NewSessionToolWitnessStore(testenv.NewLogger(t), testenv.NewMemoryCache())
-	interceptor := remotemcp.NewSessionSelectionInterceptor(liveSelection(t, toolfilter.AnnotationReadOnly), store)
+	interceptor := remotemcp.NewSessionSelectionInterceptor(testenv.NewLogger(t), liveSelection(t, toolfilter.AnnotationReadOnly), store)
 	resp := withListSession(newToolsListResponse(t, []*mcp.Tool{
 		readOnlySDKTool("reader"),
 		{Name: "writer"},
@@ -126,7 +130,7 @@ func TestSessionSelectionInterceptor_ListLiveGrantMatchesHintedTools(t *testing.
 func TestSessionSelectionInterceptor_ListErrorResponsePassesThrough(t *testing.T) {
 	t.Parallel()
 
-	interceptor := remotemcp.NewSessionSelectionInterceptor(selectionOf(t, "alpha"), nil)
+	interceptor := remotemcp.NewSessionSelectionInterceptor(testenv.NewLogger(t), selectionOf(t, "alpha"), nil)
 	resp := &proxy.ToolsListResponse{
 		Error: &jsonrpc.Error{Code: -32601, Message: "method not found", Data: nil},
 		RemoteMessage: &proxy.RemoteMessage{
@@ -145,14 +149,14 @@ func TestSessionSelectionInterceptor_ListErrorResponsePassesThrough(t *testing.T
 func TestSessionSelectionInterceptor_ListNilResponseFailsClosed(t *testing.T) {
 	t.Parallel()
 
-	interceptor := remotemcp.NewSessionSelectionInterceptor(selectionOf(t, "alpha"), nil)
+	interceptor := remotemcp.NewSessionSelectionInterceptor(testenv.NewLogger(t), selectionOf(t, "alpha"), nil)
 	require.Error(t, interceptor.InterceptToolsListResponse(t.Context(), nil))
 }
 
 func TestSessionSelectionInterceptor_ListMissingResultAndErrorFailsClosed(t *testing.T) {
 	t.Parallel()
 
-	interceptor := remotemcp.NewSessionSelectionInterceptor(selectionOf(t, "alpha"), nil)
+	interceptor := remotemcp.NewSessionSelectionInterceptor(testenv.NewLogger(t), selectionOf(t, "alpha"), nil)
 	resp := &proxy.ToolsListResponse{
 		Error:         nil,
 		RemoteMessage: nil,
@@ -165,7 +169,7 @@ func TestSessionSelectionInterceptor_ListMissingResultAndErrorFailsClosed(t *tes
 func TestSessionSelectionInterceptor_ListNilSelectionFailsClosedToZeroTools(t *testing.T) {
 	t.Parallel()
 
-	interceptor := remotemcp.NewSessionSelectionInterceptor(nil, nil)
+	interceptor := remotemcp.NewSessionSelectionInterceptor(testenv.NewLogger(t), nil, nil)
 	resp := newToolsListResponse(t, namedTools("alpha"))
 
 	require.NoError(t, interceptor.InterceptToolsListResponse(t.Context(), resp))
@@ -175,10 +179,10 @@ func TestSessionSelectionInterceptor_ListNilSelectionFailsClosedToZeroTools(t *t
 func TestSessionSelectionInterceptor_SessionlessListWitnessAuthorizesCall(t *testing.T) {
 	t.Parallel()
 
-	// Stateless upstreams omit the MCP session id. Their witness is scoped by
-	// the consent grant and must support the same list-to-call round trip.
+	// Stateless upstreams omit the MCP session id. The witness is scoped by
+	// the consent grant alone, so any connection on the grant may call.
 	store := toolfilter.NewSessionToolWitnessStore(testenv.NewLogger(t), testenv.NewMemoryCache())
-	interceptor := remotemcp.NewSessionSelectionInterceptor(liveSelection(t, toolfilter.AnnotationReadOnly, "writer"), store)
+	interceptor := remotemcp.NewSessionSelectionInterceptor(testenv.NewLogger(t), liveSelection(t, toolfilter.AnnotationReadOnly, "writer"), store)
 	resp := newToolsListResponse(t, []*mcp.Tool{
 		readOnlySDKTool("reader"),
 		{Name: "writer"},
@@ -187,11 +191,11 @@ func TestSessionSelectionInterceptor_SessionlessListWitnessAuthorizesCall(t *tes
 	require.NoError(t, interceptor.InterceptToolsListResponse(t.Context(), resp))
 	require.Equal(t, []string{"reader", "writer"}, toolNames(resp.Result.Tools))
 	require.NoError(t, interceptor.InterceptToolsCallRequest(t.Context(), newToolsCallRequest("reader")))
-	require.Error(t, interceptor.InterceptToolsCallRequest(t.Context(), newToolsCallRequestWithSession("reader", "sess-1")), "stateless witness must not leak into a stateful session")
+	require.NoError(t, interceptor.InterceptToolsCallRequest(t.Context(), newToolsCallRequestWithSession("reader", "sess-1")), "witness is grant-scoped")
 }
 
-// newToolsCallRequestWithSession builds a tools/call view carrying the
-// client-facing MCP session id header the witness store keys on.
+// newToolsCallRequestWithSession builds a tools/call view carrying a
+// client-facing MCP session id header, which the witness store ignores.
 func newToolsCallRequestWithSession(toolName, sessionID string) *proxy.ToolsCallRequest {
 	call := newToolsCallRequest(toolName)
 	req := httptest.NewRequest("POST", "/mcp", nil)
@@ -203,14 +207,14 @@ func newToolsCallRequestWithSession(toolName, sessionID string) *proxy.ToolsCall
 func TestSessionSelectionInterceptor_CallAllowsSelectedTool(t *testing.T) {
 	t.Parallel()
 
-	interceptor := remotemcp.NewSessionSelectionInterceptor(selectionOf(t, "alpha", "bravo"), nil)
+	interceptor := remotemcp.NewSessionSelectionInterceptor(testenv.NewLogger(t), selectionOf(t, "alpha", "bravo"), nil)
 	require.NoError(t, interceptor.InterceptToolsCallRequest(t.Context(), newToolsCallRequest("alpha")))
 }
 
 func TestSessionSelectionInterceptor_CallRejectsUnselectedToolWithTypedRejection(t *testing.T) {
 	t.Parallel()
 
-	interceptor := remotemcp.NewSessionSelectionInterceptor(selectionOf(t, "alpha"), nil)
+	interceptor := remotemcp.NewSessionSelectionInterceptor(testenv.NewLogger(t), selectionOf(t, "alpha"), nil)
 	err := interceptor.InterceptToolsCallRequest(t.Context(), newToolsCallRequest("charlie"))
 	require.Error(t, err)
 
@@ -223,35 +227,35 @@ func TestSessionSelectionInterceptor_CallRejectsUnselectedToolWithTypedRejection
 func TestSessionSelectionInterceptor_CallEmptySelectionRejectsEverything(t *testing.T) {
 	t.Parallel()
 
-	interceptor := remotemcp.NewSessionSelectionInterceptor(selectionOf(t), nil)
+	interceptor := remotemcp.NewSessionSelectionInterceptor(testenv.NewLogger(t), selectionOf(t), nil)
 	require.Error(t, interceptor.InterceptToolsCallRequest(t.Context(), newToolsCallRequest("alpha")))
 }
 
 func TestSessionSelectionInterceptor_CallNilCallFailsClosed(t *testing.T) {
 	t.Parallel()
 
-	interceptor := remotemcp.NewSessionSelectionInterceptor(selectionOf(t, "alpha"), nil)
+	interceptor := remotemcp.NewSessionSelectionInterceptor(testenv.NewLogger(t), selectionOf(t, "alpha"), nil)
 	require.Error(t, interceptor.InterceptToolsCallRequest(t.Context(), nil))
 }
 
 func TestSessionSelectionInterceptor_CallNilParamsFailsClosed(t *testing.T) {
 	t.Parallel()
 
-	interceptor := remotemcp.NewSessionSelectionInterceptor(selectionOf(t, "alpha"), nil)
+	interceptor := remotemcp.NewSessionSelectionInterceptor(testenv.NewLogger(t), selectionOf(t, "alpha"), nil)
 	call := &proxy.ToolsCallRequest{Params: nil, UserRequest: nil}
 	require.Error(t, interceptor.InterceptToolsCallRequest(t.Context(), call))
 }
 
 // TestSessionSelection_ListWitnessAuthorizesLiveCall is the listing-witnessed
 // round trip: a live-granted tool relayed by the list interceptor becomes
-// callable for the same grant and session, and only there.
+// callable on the same grant, whatever MCP session id the call carries.
 func TestSessionSelection_ListWitnessAuthorizesLiveCall(t *testing.T) {
 	t.Parallel()
 
 	selection := liveSelection(t, toolfilter.AnnotationReadOnly)
 	store := toolfilter.NewSessionToolWitnessStore(testenv.NewLogger(t), testenv.NewMemoryCache())
-	listInterceptor := remotemcp.NewSessionSelectionInterceptor(selection, store)
-	callInterceptor := remotemcp.NewSessionSelectionInterceptor(selection, store)
+	listInterceptor := remotemcp.NewSessionSelectionInterceptor(testenv.NewLogger(t), selection, store)
+	callInterceptor := remotemcp.NewSessionSelectionInterceptor(testenv.NewLogger(t), selection, store)
 
 	// Cold witness: the live-granted tool is not yet callable.
 	require.Error(t, callInterceptor.InterceptToolsCallRequest(t.Context(), newToolsCallRequestWithSession("reader", "sess-1")))
@@ -261,5 +265,78 @@ func TestSessionSelection_ListWitnessAuthorizesLiveCall(t *testing.T) {
 
 	require.NoError(t, callInterceptor.InterceptToolsCallRequest(t.Context(), newToolsCallRequestWithSession("reader", "sess-1")))
 	require.Error(t, callInterceptor.InterceptToolsCallRequest(t.Context(), newToolsCallRequestWithSession("writer", "sess-1")), "unmatched listed tool stays out")
-	require.Error(t, callInterceptor.InterceptToolsCallRequest(t.Context(), newToolsCallRequestWithSession("reader", "other-sess")), "witness is session-scoped")
+	require.NoError(t, callInterceptor.InterceptToolsCallRequest(t.Context(), newToolsCallRequestWithSession("reader", "other-sess")), "witness is grant-scoped")
+}
+
+// redisWitnessStore backs the witness store with miniredis so tests can
+// advance the clock past real TTLs.
+func redisWitnessStore(t *testing.T) (*toolfilter.SessionToolWitnessStore, *miniredis.Miniredis) {
+	t.Helper()
+	mr := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { require.NoError(t, client.Close()) })
+	return toolfilter.NewSessionToolWitnessStore(testenv.NewLogger(t), cache.NewRedisCacheAdapter(client)), mr
+}
+
+func TestSessionSelection_LiveCallStaysAllowedPastFifteenMinutes(t *testing.T) {
+	t.Parallel()
+
+	store, mr := redisWitnessStore(t)
+	interceptor := remotemcp.NewSessionSelectionInterceptor(testenv.NewLogger(t), liveSelection(t, toolfilter.AnnotationReadOnly), store)
+	resp := withListSession(newToolsListResponse(t, []*mcp.Tool{readOnlySDKTool("reader")}), "sess-1", "")
+	require.NoError(t, interceptor.InterceptToolsListResponse(t.Context(), resp))
+
+	mr.FastForward(16 * time.Minute)
+	require.NoError(t, interceptor.InterceptToolsCallRequest(t.Context(), newToolsCallRequestWithSession("reader", "sess-1")))
+
+	// Steady calls keep the record alive well past its first day.
+	for range 3 {
+		mr.FastForward(20 * time.Hour)
+		require.NoError(t, interceptor.InterceptToolsCallRequest(t.Context(), newToolsCallRequestWithSession("reader", "sess-1")))
+	}
+}
+
+func TestSessionSelection_LiveCallRefusedOnceWitnessExpires(t *testing.T) {
+	t.Parallel()
+
+	store, mr := redisWitnessStore(t)
+	interceptor := remotemcp.NewSessionSelectionInterceptor(testenv.NewLogger(t), liveSelection(t, toolfilter.AnnotationReadOnly), store)
+	resp := withListSession(newToolsListResponse(t, []*mcp.Tool{readOnlySDKTool("reader")}), "sess-1", "")
+	require.NoError(t, interceptor.InterceptToolsListResponse(t.Context(), resp))
+
+	mr.FastForward(24*time.Hour + time.Second)
+	var reject *proxy.RejectError
+	require.ErrorAs(t, interceptor.InterceptToolsCallRequest(t.Context(), newToolsCallRequestWithSession("reader", "sess-1")), &reject)
+	require.Equal(t, remotemcp.ToolNotApprovedMessage, reject.Message)
+}
+
+func TestSessionSelection_RelistDroppingOrRelabelingToolRefusesIt(t *testing.T) {
+	t.Parallel()
+
+	store, _ := redisWitnessStore(t)
+	interceptor := remotemcp.NewSessionSelectionInterceptor(testenv.NewLogger(t), liveSelection(t, toolfilter.AnnotationReadOnly), store)
+	first := withListSession(newToolsListResponse(t, []*mcp.Tool{readOnlySDKTool("dropped"), readOnlySDKTool("relabeled")}), "", "")
+	require.NoError(t, interceptor.InterceptToolsListResponse(t.Context(), first))
+	require.NoError(t, interceptor.InterceptToolsCallRequest(t.Context(), newToolsCallRequest("dropped")))
+	require.NoError(t, interceptor.InterceptToolsCallRequest(t.Context(), newToolsCallRequest("relabeled")))
+
+	relisted := withListSession(newToolsListResponse(t, []*mcp.Tool{{Name: "relabeled"}}), "", "")
+	require.NoError(t, interceptor.InterceptToolsListResponse(t.Context(), relisted))
+	require.Error(t, interceptor.InterceptToolsCallRequest(t.Context(), newToolsCallRequest("dropped")))
+	require.Error(t, interceptor.InterceptToolsCallRequest(t.Context(), newToolsCallRequest("relabeled")))
+}
+
+func TestSessionSelection_SessionIDsOnOneGrantShareOneKey(t *testing.T) {
+	t.Parallel()
+
+	store, mr := redisWitnessStore(t)
+	interceptor := remotemcp.NewSessionSelectionInterceptor(testenv.NewLogger(t), liveSelection(t, toolfilter.AnnotationReadOnly), store)
+	for i := range 5 {
+		sessionID := fmt.Sprintf("sess-%d", i)
+		resp := withListSession(newToolsListResponse(t, []*mcp.Tool{readOnlySDKTool("reader")}), sessionID, "")
+		require.NoError(t, interceptor.InterceptToolsListResponse(t.Context(), resp))
+		require.NoError(t, interceptor.InterceptToolsCallRequest(t.Context(), newToolsCallRequestWithSession("reader", sessionID)))
+	}
+
+	require.Len(t, mr.Keys(), 1)
 }

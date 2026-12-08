@@ -25,7 +25,7 @@ import (
 // outcome-oriented delegation workflow defines its organization-admin discovery,
 // audience, and fresh authorization checks. Existing provider authorization and
 // client admission tools manage project registrations, not organization-level
-// upstream credential observations.
+// outbound credential observations.
 func (s *Service) GetClientDelegationStatus(ctx context.Context, payload *orgclientsgen.GetClientDelegationStatusPayload) (*orgclientsgen.OrganizationClientDelegationStatus, error) {
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil {

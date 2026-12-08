@@ -19,7 +19,7 @@ const (
 	SelectorKeyClientType      = "client_type"
 	SelectorKeyConnectionOwner = "connection_owner"
 	// SelectorKeyUpstreamClient narrows mcp:auth and mcp:blocked_auth grants
-	// on personal clients to one upstream OAuth client, the
+	// on personal clients to one outbound session client, the
 	// remote_session_clients id behind it. With a connection owner it names one
 	// logical connection across every auth client sharing that upstream
 	// client, which is what a connection owner's block names.

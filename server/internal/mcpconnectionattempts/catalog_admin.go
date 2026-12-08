@@ -37,7 +37,7 @@ var adminMeanings = map[Code]adminMeaning{
 	CodeConnectionCatalogExpired:         {"The approved tool list for this connection expired, or was replaced by a newer approval, before the connection finished.", ""},
 	CodeCanceled:                         {"The person declined to connect on the approval page.", ""},
 	CodeEndpointNotAgentAddressable:      {"This server cannot take agent sign-ins, so Speakeasy refused the agent.", "The endpoint cannot carry an agent session policy."},
-	CodeGatewayMachineAccessDisabled:     {"Machine access to this gateway is not enabled for this organization, so Speakeasy refused the workload.", "The gateway machine access feature is off for the organization."},
+	CodeGatewayMachineAccessDisabled:     {"Machine access to this gateway was not yet enabled for this organization, so Speakeasy refused the workload.", "The gateway machine access rollout had not reached the organization. Speakeasy no longer records this reason; inspect a newer attempt."},
 	CodeSubjectNotAdmitted:               {"Speakeasy did not allow this identity to connect, because it is not admitted here or could not be found.", ""},
 	CodeClientNotCIMD:                    {"This app cannot use this kind of sign-in, because it does not publish its details at a public address.", ""},
 	CodeSubjectNotProvisioned:            {"The account is not set up in the organization's directory.", ""},

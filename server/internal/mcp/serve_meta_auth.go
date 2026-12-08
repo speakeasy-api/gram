@@ -22,7 +22,7 @@ import (
 var errMemberToolsetDenied = errors.New("member toolset connect denied")
 
 // derivedMemberAuth reports whether a derived gateway can authenticate the
-// member, and whether that takes the upstream OAuth token a person gets by
+// member, and whether that takes the outbound OAuth token a person gets by
 // connecting it through the gateway, by memberNeedsSignIn. It checks
 // capability, not whether a person has connected yet: an OAuth member stays
 // supported so they can connect it. A member whose private toolset the caller
@@ -143,7 +143,7 @@ func (s *Service) hostedMemberAuth(ctx context.Context, member metaMember, tools
 // remoteMemberAuth applies derivedMemberAuth to a remote member's configured
 // headers. A gateway's synthesized request carries no caller headers, so a
 // required header must resolve on its own, unless it is Authorization on an
-// OAuth member, whose upstream token replaces it. A member with an upstream
+// OAuth member, whose outbound token replaces it. A member with an outbound
 // sign-in and no static credential is assumed to need that sign-in.
 func remoteMemberAuth(headers []proxy.ConfiguredHeader, oauth bool) (supported bool, needsOAuth bool) {
 	static := false

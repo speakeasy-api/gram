@@ -6,6 +6,11 @@
 # covers is the agent ID, minted by Anthropic and never chosen by the caller,
 # and the stem ends at /agent/. The organization ID pattern refuses "/", which
 # would otherwise let a value extend the stem past the organization segment.
+#
+# The organization ID a token carries starts with "org_". Claude's general
+# organization settings show a UUID for the same organization, which no token
+# carries, so the pattern requires the prefix: a rule written with the UUID
+# saves cleanly and then admits nothing.
 key: claude-tag
 display_name: Claude Tag
 description: Let Claude in Slack call your MCP servers from any channel in your Anthropic organization.
@@ -23,10 +28,10 @@ variables:
   - key: org_id
     tier: rule
     label: Anthropic organization ID
-    help: At the very bottom of Claude's organization settings, labeled Organization ID. The Claude Tag console shows the same value as Tenant ID for tokens.
-    placeholder: Your organization ID
-    pattern: "[A-Za-z0-9-]+"
-    pattern_message: An organization ID is letters, numbers and hyphens.
+    help: In Claude Tag's settings, open Federated agent access and start connecting an authorization server. Copy the value labeled Tenant ID for tokens. It starts with org_ and is not the UUID shown in Claude's organization settings.
+    placeholder: org_...
+    pattern: "org_[A-Za-z0-9_-]+"
+    pattern_message: An organization ID starts with org_, followed by letters, numbers, underscores and hyphens. Copy Tenant ID for tokens from Claude Tag's settings, not the UUID from Claude's organization settings.
 
 subject:
   template: wimse://identity.anthropic.com/org/{org_id}/agent/

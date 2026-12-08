@@ -359,7 +359,7 @@ func TestRemoteLoginCapturesIDTokenIdentity(t *testing.T) {
 	require.Equal(t, "Grant Owner · grant-owner@example.com", state.ConnectedAs)
 	require.Equal(t, remotesessions.IdentitySourceIDToken, state.IdentitySource)
 
-	// The tombstone keeps its credentials for upstream revocation but none
+	// The tombstone keeps its credentials for outbound revocation but none
 	// of the personal data.
 	_, err = env.q.SoftDeleteRemoteSessionsByClientID(ctx, env.clientID)
 	require.NoError(t, err)
@@ -374,7 +374,7 @@ func TestRemoteLoginCapturesIDTokenIdentity(t *testing.T) {
 	require.False(t, tombstone.UpstreamDisplayName.Valid)
 	require.False(t, tombstone.IdentitySource.Valid)
 	require.Nil(t, tombstone.Enrichment)
-	require.NotEmpty(t, tombstone.AccessTokenEncrypted.String, "credentials stay for upstream revocation")
+	require.NotEmpty(t, tombstone.AccessTokenEncrypted.String, "credentials stay for outbound revocation")
 }
 
 func TestRemoteLoginStoresSessionWithoutIdentityWhenIDTokenIsRejected(t *testing.T) {
@@ -557,7 +557,7 @@ func TestRefreshRestatesIdentityOnlyWhenIDTokenReturned(t *testing.T) {
 }
 
 // Every soft-delete path clears the identity and enrichment columns while
-// keeping the credentials an upstream revocation still needs.
+// keeping the credentials an outbound revocation still needs.
 func TestRevocationPathsClearIdentity(t *testing.T) {
 	t.Parallel()
 
@@ -611,7 +611,7 @@ func TestRevocationPathsClearIdentity(t *testing.T) {
 			require.False(t, tombstone.UpstreamDisplayName.Valid)
 			require.False(t, tombstone.IdentitySource.Valid)
 			require.Nil(t, tombstone.Enrichment)
-			require.NotEmpty(t, tombstone.AccessTokenEncrypted.String, "credentials stay for upstream revocation")
+			require.NotEmpty(t, tombstone.AccessTokenEncrypted.String, "credentials stay for outbound revocation")
 		})
 	}
 }

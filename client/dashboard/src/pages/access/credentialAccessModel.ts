@@ -1,14 +1,14 @@
 import { CLIENT_TYPES, clientTypeLabel } from "@/lib/auth-clients";
 
 /**
- * Who may use which upstream credential, as rules a role, agent or person
+ * Who may use which outbound credential, as rules a role, agent or person
  * holds. The backend calls a credential an auth client and these rules
  * mcp:auth / mcp:blocked_auth grants.
  *
  * Rules sit on three tiers: every credential, every credential of one kind,
  * and one credential. A rule on a wider tier reaches everything under it, now
  * and later. Anything that is none of those (a rule confined to a project, to
- * one upstream OAuth client, or to someone else's connection) is kept exactly
+ * one outbound session client, or to someone else's connection) is kept exactly
  * as it is and listed on its own.
  */
 
@@ -486,7 +486,7 @@ export function describeCredentialRule(
   if (s.projectId) {
     parts.push(`in ${projects.get(s.projectId) ?? "a removed project"}`);
   }
-  if (s.upstreamClient) parts.push("through one upstream app");
+  if (s.upstreamClient) parts.push("through one Client");
   if (s.connectionOwner && s.connectionOwner !== REPRESENTED_USER) {
     parts.push(
       s.connectionOwner === "*"
@@ -577,13 +577,13 @@ const HOLDER_COPY: Record<
 > = {
   role: {
     description:
-      "Which credentials people and agents in this role may sign in to upstream services with. A rule applies on every server that uses the credential; which servers they reach is set above.",
+      "Which credentials people and agents in this role may sign in to the resources behind MCP servers with. A rule applies on every server that uses the credential; which servers they reach is set above.",
     personal:
       "Only ever the person's own connection. An agent in this role uses it only while acting for that person.",
   },
   agent: {
     description:
-      "Which credentials this agent may sign in to upstream services with. A rule applies on every server that uses the credential; which servers it reaches is set by its keys.",
+      "Which credentials this agent may sign in to the resources behind MCP servers with. A rule applies on every server that uses the credential; which servers it reaches is set by its keys.",
     personal:
       "Only while the agent acts for a person, and only that person's own connection.",
   },

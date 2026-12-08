@@ -7,14 +7,14 @@ import { remap as remap$ } from "../../lib/primitives.js";
 import { ClosedEnum } from "../../types/enums.js";
 
 /**
- * Who the upstream access credential belongs to, fixed at creation. subject (the default) means each caller connects their own upstream account through the client. self means the client obtains a credential for itself with the client_credentials grant and every caller shares it; it requires token_endpoint_auth_method client_secret_basic, client_secret_post (both with client_secret) or private_key_jwt (with json_web_key_set_id), and an issuer with a token_endpoint.
+ * Who the access credential belongs to, fixed at creation. subject (the default) means each caller connects their own account at the Authorization Server through the client. self means the client obtains a credential for itself with the client_credentials grant and every caller shares it; it requires token_endpoint_auth_method client_secret_basic, client_secret_post (both with client_secret) or private_key_jwt (with json_web_key_set_id), and an issuer with a token_endpoint.
  */
 export const CreateOrganizationRemoteSessionClientFormCredentialOwner = {
   Subject: "subject",
   Self: "self",
 } as const;
 /**
- * Who the upstream access credential belongs to, fixed at creation. subject (the default) means each caller connects their own upstream account through the client. self means the client obtains a credential for itself with the client_credentials grant and every caller shares it; it requires token_endpoint_auth_method client_secret_basic, client_secret_post (both with client_secret) or private_key_jwt (with json_web_key_set_id), and an issuer with a token_endpoint.
+ * Who the access credential belongs to, fixed at creation. subject (the default) means each caller connects their own account at the Authorization Server through the client. self means the client obtains a credential for itself with the client_credentials grant and every caller shares it; it requires token_endpoint_auth_method client_secret_basic, client_secret_post (both with client_secret) or private_key_jwt (with json_web_key_set_id), and an issuer with a token_endpoint.
  */
 export type CreateOrganizationRemoteSessionClientFormCredentialOwner =
   ClosedEnum<typeof CreateOrganizationRemoteSessionClientFormCredentialOwner>;
@@ -58,7 +58,7 @@ export type CreateOrganizationRemoteSessionClientFormTokenEndpointAuthMethod =
  */
 export type CreateOrganizationRemoteSessionClientForm = {
   /**
-   * Optional upstream OAuth audience to send on the authorize redirect and token exchange.
+   * Optional OAuth audience to send on the authorize redirect and token exchange.
    */
   audience?: string | undefined;
   /**
@@ -78,7 +78,7 @@ export type CreateOrganizationRemoteSessionClientForm = {
    */
   clientSecretExpiresAt?: Date | undefined;
   /**
-   * Who the upstream access credential belongs to, fixed at creation. subject (the default) means each caller connects their own upstream account through the client. self means the client obtains a credential for itself with the client_credentials grant and every caller shares it; it requires token_endpoint_auth_method client_secret_basic, client_secret_post (both with client_secret) or private_key_jwt (with json_web_key_set_id), and an issuer with a token_endpoint.
+   * Who the access credential belongs to, fixed at creation. subject (the default) means each caller connects their own account at the Authorization Server through the client. self means the client obtains a credential for itself with the client_credentials grant and every caller shares it; it requires token_endpoint_auth_method client_secret_basic, client_secret_post (both with client_secret) or private_key_jwt (with json_web_key_set_id), and an issuer with a token_endpoint.
    */
   credentialOwner?:
     | CreateOrganizationRemoteSessionClientFormCredentialOwner
@@ -96,7 +96,7 @@ export type CreateOrganizationRemoteSessionClientForm = {
    */
   remoteSessionIssuerId: string;
   /**
-   * Explicit upstream OAuth scopes the dance should request for this client. Omit to fall back to the issuer's scopes_supported.
+   * Explicit OAuth scopes the dance should request for this client. Omit to fall back to the issuer's scopes_supported.
    */
   scope?: Array<string> | undefined;
   /**

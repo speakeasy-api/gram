@@ -18,15 +18,15 @@ import {
 import { Spinner } from "@/components/ui/Spinner";
 import { Stack } from "@/components/ui/Stack";
 import { Text } from "@/components/ui/Text";
-import { UserSessionIssuerSelect } from "@/components/user-session-issuer-select";
+import { McpSignInSelect } from "@/components/mcp-sign-in-select";
 import {
   PROJECT_SPECIFIC_ISSUER_VALUE,
   defaultCreationUserSessionIssuerValue,
-} from "@/components/user-session-issuer-select.utils";
+} from "@/components/mcp-sign-in-select.utils";
 import { useProject } from "@/contexts/Auth";
 import { useEffectiveUserSessionIssuers } from "@/hooks/useEffectiveUserSessionIssuers";
 import { useRBAC } from "@/hooks/useRBAC";
-import { useAgentCredentialFields } from "@/lib/remote-identity";
+import { useAgentCredentialFields } from "@/lib/authorization-servers";
 import { mcpServerRouteParam } from "@/lib/sources";
 import { MCP_AUTHENTICATION_SECTION_ID } from "@/pages/mcp/x/tabs/settings/sections/authentication/AuthenticationSection";
 import { CreationIdentityChoice } from "@/pages/mcp/x/tabs/settings/sections/authentication/CreationIdentityChoice";
@@ -259,7 +259,7 @@ export function MakeOfficialSheet({
                     <label className="text-sm leading-none font-medium">
                       MCP sign-in
                     </label>
-                    <UserSessionIssuerSelect
+                    <McpSignInSelect
                       issuers={issuerQuery.organizationIssuers}
                       value={selectedIssuer}
                       onValueChange={setIssuerSelection}

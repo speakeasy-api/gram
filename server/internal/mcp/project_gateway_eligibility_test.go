@@ -22,7 +22,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/environments"
-	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/mcp"
 	"github.com/speakeasy-api/gram/server/internal/mcp/metamcp"
 	mcpmetadata_repo "github.com/speakeasy-api/gram/server/internal/mcpmetadata/repo"
@@ -48,7 +47,6 @@ func TestEvaluateProjectGatewayForTurnCredential_HumanAndWorkloadEndToEnd(t *tes
 	require.NotNil(t, authCtx.ProjectID)
 
 	fixture := seedOrganizationGateway(t, ctx, ti)
-	ti.features.SetFlag(feature.FlagProjectGatewayMachineAccess, authCtx.ActiveOrganizationID, true)
 	grantProjectRead(t, ti, authCtx)
 
 	// Stand up a real mock upstream MCP server representing an attached remote
@@ -262,14 +260,6 @@ func TestEvaluateProjectGatewayForTurnCredential_HumanAndWorkloadEndToEnd(t *tes
 	require.False(t, httpEval.Admitted)
 	require.Equal(t, "non_https_gateway_url", httpEval.Reason)
 
-	// Disabling project-gateway-machine-access immediately flips evaluation to ineligible.
-	ti.features.SetFlag(feature.FlagProjectGatewayMachineAccess, authCtx.ActiveOrganizationID, false)
-	flagOffEval, err := ti.service.EvaluateProjectGatewayForTurnCredential(ctx, authCtx.ActiveOrganizationID, *authCtx.ProjectID, humanToken, httpsServerURL)
-	require.NoError(t, err)
-	require.False(t, flagOffEval.Admitted)
-	require.Equal(t, "machine_access_disabled", flagOffEval.Reason)
-	ti.features.SetFlag(feature.FlagProjectGatewayMachineAccess, authCtx.ActiveOrganizationID, true)
-
 	// Turning off the org gateway immediately flips evaluation to ineligible.
 	_, err = featuresrepo.New(ti.conn).EnableFeature(ctx, featuresrepo.EnableFeatureParams{
 		OrganizationID: authCtx.ActiveOrganizationID,
@@ -290,7 +280,6 @@ func TestEvaluateProjectGatewayForTurnCredential_UnbackfilledAgentMissingBuiltin
 	require.NotNil(t, authCtx.ProjectID)
 
 	fixture := seedOrganizationGateway(t, ctx, ti)
-	ti.features.SetFlag(feature.FlagProjectGatewayMachineAccess, authCtx.ActiveOrganizationID, true)
 	grantProjectRead(t, ti, authCtx)
 
 	agent, err := agentsrepo.New(ti.conn).CreateAgent(ctx, agentsrepo.CreateAgentParams{
@@ -339,7 +328,6 @@ func TestEvaluateProjectGatewayForTurnCredential_AssistantSlackAuthClientsDoNotF
 
 	fixture := seedOrganizationGateway(t, ctx, ti)
 	grantProjectRead(t, ti, authCtx)
-	ti.features.SetFlag(feature.FlagProjectGatewayMachineAccess, authCtx.ActiveOrganizationID, true)
 
 	ti.slackTransport.set(func(req *http.Request) (*http.Response, error) {
 		return &http.Response{

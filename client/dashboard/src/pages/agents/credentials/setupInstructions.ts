@@ -50,7 +50,7 @@ export type SetupServer = {
   name: string;
   mcpUrl: string;
   /**
-   * The MCP authentication provider (user session issuer) the server signs
+   * The MCP authentication provider (inbound session issuer) the server signs
    * people in through. Only a token from that provider is accepted by it.
    */
   issuerId?: string;

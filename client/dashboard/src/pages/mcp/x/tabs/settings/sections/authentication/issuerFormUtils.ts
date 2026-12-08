@@ -204,7 +204,7 @@ export function clientTypeHelp(
       return "The issuer supports Client ID Metadata Documents, so the platform hosts a public document and uses its URL as the client_id. No credentials are stored; the issuer authenticates the client by dereferencing that URL.";
     case "manual": {
       let help =
-        "The platform acts as an OAuth client against the upstream issuer. Register a client with the issuer out-of-band and paste the credentials here.";
+        "The platform acts as an OAuth client against the Authorization Server. Register a client with the issuer out-of-band and paste the credentials here.";
       if (available.includes("dcr")) {
         help +=
           " You can also choose Dynamic Client Registration (DCR) to register a client automatically.";

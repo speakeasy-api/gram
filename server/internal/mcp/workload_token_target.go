@@ -86,14 +86,8 @@ func (s *Service) WorkloadTokenTargetFor(ctx context.Context, mcpURL string) (Wo
 		return none, false, nil
 	}
 	gateway, gatewayErr := gatewayTargetFromEndpoint(endpoint)
-	if gatewayErr == nil {
-		enabled, rolloutErr := s.gatewayMachineAccess(ctx, gateway)
-		if rolloutErr != nil {
-			return none, false, fmt.Errorf("check gateway machine access rollout: %w", rolloutErr)
-		}
-		if !enabled {
-			return none, false, nil
-		}
+	if gatewayErr == nil && !gateway.kind.admitsMachineCallers() {
+		return none, false, nil
 	}
 
 	if shared := endpoint.sharedAuthorizationServer; shared != nil {

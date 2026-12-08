@@ -39,7 +39,7 @@ import (
 func TestClassifyCheckFailure(t *testing.T) {
 	t.Parallel()
 
-	invariant := oops.E(oops.CodeUnexpected, fmt.Errorf("invariant: %w", errors.New("at most one remote_session_client")), "resolve upstream tokens for validation")
+	invariant := oops.E(oops.CodeUnexpected, fmt.Errorf("invariant: %w", errors.New("at most one remote_session_client")), "resolve Authorization Server tokens for validation")
 	cases := []struct {
 		name string
 		err  error
@@ -47,12 +47,12 @@ func TestClassifyCheckFailure(t *testing.T) {
 		page oauthui.Reason
 	}{
 		{name: "token resolution invariant", err: invariant, code: mcpconnectionattempts.CodeInternalError, page: oauthui.ReasonCheckFailed},
-		{name: "binding check bug", err: oops.E(oops.CodeUnexpected, errors.New("bad query"), "check remote session client binding for validation"), code: mcpconnectionattempts.CodeInternalError, page: oauthui.ReasonCheckFailed},
-		{name: "store outage", err: oops.E(oops.CodeUnexpected, redis.ErrClosed, "resolve upstream token projects for validation"), code: mcpconnectionattempts.CodeAuthCheckUnavailable, page: oauthui.ReasonCheckUnavailable},
+		{name: "binding check bug", err: oops.E(oops.CodeUnexpected, errors.New("bad query"), "check Client binding for validation"), code: mcpconnectionattempts.CodeInternalError, page: oauthui.ReasonCheckFailed},
+		{name: "store outage", err: oops.E(oops.CodeUnexpected, redis.ErrClosed, "resolve Authorization Server token projects for validation"), code: mcpconnectionattempts.CodeAuthCheckUnavailable, page: oauthui.ReasonCheckUnavailable},
 		{name: "no access to the server", err: fmt.Errorf("authorize validation access: %w", fmt.Errorf("authorize MCP server access: %w", mcpaccess.ServerPermissionDenied(oops.C(oops.CodeForbidden), "https://app.example.com/request-access"))), code: mcpconnectionattempts.CodeNoServerAccess, page: oauthui.ReasonCheckNotAllowed},
 		{name: "no access to the server's connection", err: fmt.Errorf("dial meta MCP member: %w", oops.E(oops.CodeForbidden, errAuthClientNoAccess, "you don't have access to the connection this MCP server uses.")), code: mcpconnectionattempts.CodeNoServerAccess, page: oauthui.ReasonCheckNotAllowed},
 		{name: "credential admission refused", err: fmt.Errorf("authorize validation access: %w", fmt.Errorf("principal credential admission: %w", oops.C(oops.CodeUnauthorized))), code: mcpconnectionattempts.CodeSubjectNotAdmitted, page: oauthui.ReasonCheckNotAllowed},
-		{name: "card status unreadable stops the check", err: fmt.Errorf("%w: read remote session status: %w", errValidationUnfinished, redis.ErrClosed), code: mcpconnectionattempts.CodeAuthCheckUnavailable, page: oauthui.ReasonCheckUnavailable},
+		{name: "card status unreadable stops the check", err: fmt.Errorf("%w: read outbound session status: %w", errValidationUnfinished, redis.ErrClosed), code: mcpconnectionattempts.CodeAuthCheckUnavailable, page: oauthui.ReasonCheckUnavailable},
 		{name: "unroutable", err: oops.E(oops.CodeBadRequest, errRemoteSessionUnroutable, "This connection can't be checked here."), code: mcpconnectionattempts.CodeCredentialMisconfigured, page: oauthui.ReasonCheckNeedsAdmin},
 		{name: "hosted placement changed", err: oops.E(oops.CodeBadRequest, errHostedValidationPlacementChanged, "This connection can't be checked here."), code: mcpconnectionattempts.CodeConnectionChanged, page: oauthui.ReasonDefault},
 		{name: "client misconfigured", err: fmt.Errorf("resolve: %w", remotesessions.ErrRemoteSessionMisconfigured), code: mcpconnectionattempts.CodeCredentialMisconfigured, page: oauthui.ReasonCheckNeedsAdmin},
@@ -81,8 +81,8 @@ func TestClassifyCheckFailure_RecordsNothingWithoutAFailedCheck(t *testing.T) {
 		err   error
 	}{
 		"success":           {false, nil},
-		"client canceled":   {true, oops.E(oops.CodeUnexpected, context.Canceled, "resolve upstream tokens for validation")},
-		"deadline passed":   {true, oops.E(oops.CodeUnexpected, context.DeadlineExceeded, "resolve upstream tokens for validation")},
+		"client canceled":   {true, oops.E(oops.CodeUnexpected, context.Canceled, "resolve Authorization Server tokens for validation")},
+		"deadline passed":   {true, oops.E(oops.CodeUnexpected, context.DeadlineExceeded, "resolve Authorization Server tokens for validation")},
 		"rate limited":      {false, errValidationRateLimited},
 		"verdict has a row": {false, fmt.Errorf("%w: %w", errRemoteSessionVerdictNotRecorded, errors.New("write"))},
 		"member offline":    {false, fmt.Errorf("%w: linear", errRemoteSessionMemberOffline)},

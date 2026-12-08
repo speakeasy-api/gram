@@ -57,7 +57,7 @@ export type ListRemoteSessionIssuersRequest = {
    */
   search?: string | undefined;
   /**
-   * Only issuers that could sign users in to an upstream at this host (e.g. mcp.linear.app): those whose issuer URL host equals it or is one of its parent domains (linear.app). Host only, optionally with a port; no scheme or path.
+   * Only issuers that could sign users in to a service at this host (e.g. mcp.linear.app): those whose issuer URL host equals it or is one of its parent domains (linear.app). Host only, optionally with a port; no scheme or path.
    */
   upstreamHost?: string | undefined;
   /**

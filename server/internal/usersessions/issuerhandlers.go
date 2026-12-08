@@ -46,7 +46,7 @@ func sessionDurationFromHours(hours int) (time.Duration, error) {
 }
 
 // Creates an issuer. authn_challenge_mode is "chain" (the issuer
-// re-uses an upstream IdP without prompting) or "interactive" (the
+// re-uses a trusted identity provider without prompting) or "interactive" (the
 // issuer collects user consent before issuing a session).
 func (s *Service) CreateUserSessionIssuer(ctx context.Context, payload *gen.CreateUserSessionIssuerPayload) (*types.UserSessionIssuer, error) {
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
@@ -98,7 +98,7 @@ func (s *Service) CreateUserSessionIssuer(ctx context.Context, payload *gen.Crea
 		AllowedRedirectHosts:    allowedRedirectHosts,
 	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "create user session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "create MCP sign-in").LogError(ctx, logger)
 	}
 
 	if mode == authserver.ModeShared {
@@ -117,7 +117,7 @@ func (s *Service) CreateUserSessionIssuer(ctx context.Context, payload *gen.Crea
 		Slug:                           row.Slug,
 		UserSessionIssuerSnapshotAfter: UserSessionIssuerView(row),
 	}); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "log user session issuer creation").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "log MCP sign-in creation").LogError(ctx, logger)
 	}
 
 	if err := dbtx.Commit(ctx); err != nil {
@@ -175,7 +175,7 @@ func (s *Service) UpdateUserSessionIssuer(ctx context.Context, payload *gen.Upda
 
 	txRepo := repo.New(dbtx)
 	if err := lifecycle.LockUserIssuer(ctx, dbtx, authCtx.ActiveOrganizationID, *authCtx.ProjectID, id); err != nil {
-		return nil, fmt.Errorf("lock project user session issuer: %w", err)
+		return nil, fmt.Errorf("lock project inbound session issuer: %w", err)
 	}
 
 	existing, err := txRepo.GetProjectUserSessionIssuerByID(ctx, repo.GetProjectUserSessionIssuerByIDParams{
@@ -184,9 +184,9 @@ func (s *Service) UpdateUserSessionIssuer(ctx context.Context, payload *gen.Upda
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "user session issuer not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "MCP sign-in not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get user session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get MCP sign-in").LogError(ctx, logger)
 	}
 
 	beforeView := UserSessionIssuerView(existing)
@@ -205,9 +205,9 @@ func (s *Service) UpdateUserSessionIssuer(ctx context.Context, payload *gen.Upda
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "user session issuer not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "MCP sign-in not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "update user session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "update MCP sign-in").LogError(ctx, logger)
 	}
 
 	afterView := UserSessionIssuerView(updated)
@@ -223,7 +223,7 @@ func (s *Service) UpdateUserSessionIssuer(ctx context.Context, payload *gen.Upda
 		UserSessionIssuerSnapshotBefore: beforeView,
 		UserSessionIssuerSnapshotAfter:  afterView,
 	}); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "log user session issuer update").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "log MCP sign-in update").LogError(ctx, logger)
 	}
 
 	if err := dbtx.Commit(ctx); err != nil {
@@ -293,7 +293,7 @@ func (s *Service) ListUserSessionIssuers(ctx context.Context, payload *gen.ListU
 		LimitValue:     limit,
 	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "list user session issuers").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "list MCP sign-ins").LogError(ctx, s.logger)
 	}
 
 	items := make([]*types.UserSessionIssuer, len(rows))
@@ -344,9 +344,9 @@ func (s *Service) GetUserSessionIssuer(ctx context.Context, payload *gen.GetUser
 		})
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
-				return nil, oops.E(oops.CodeNotFound, err, "user session issuer not found").LogError(ctx, s.logger)
+				return nil, oops.E(oops.CodeNotFound, err, "MCP sign-in not found").LogError(ctx, s.logger)
 			}
-			return nil, oops.E(oops.CodeUnexpected, err, "get user session issuer").LogError(ctx, s.logger)
+			return nil, oops.E(oops.CodeUnexpected, err, "get MCP sign-in").LogError(ctx, s.logger)
 		}
 	} else {
 		var err error
@@ -356,9 +356,9 @@ func (s *Service) GetUserSessionIssuer(ctx context.Context, payload *gen.GetUser
 		})
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
-				return nil, oops.E(oops.CodeNotFound, err, "user session issuer not found").LogError(ctx, s.logger)
+				return nil, oops.E(oops.CodeNotFound, err, "MCP sign-in not found").LogError(ctx, s.logger)
 			}
-			return nil, oops.E(oops.CodeUnexpected, err, "get user session issuer").LogError(ctx, s.logger)
+			return nil, oops.E(oops.CodeUnexpected, err, "get MCP sign-in").LogError(ctx, s.logger)
 		}
 	}
 
@@ -395,7 +395,7 @@ func (s *Service) DeleteUserSessionIssuer(ctx context.Context, payload *gen.Dele
 		return err
 	}
 	if err := txRepo.LockUserSessionIssuerForOwnerBinding(ctx, id); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "lock user session issuer for owner binding").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "lock MCP sign-in for owner binding").LogError(ctx, logger)
 	}
 
 	// Lock the issuer row before the ownership check. A concurrent meta MCP
@@ -407,9 +407,9 @@ func (s *Service) DeleteUserSessionIssuer(ctx context.Context, payload *gen.Dele
 		ProjectID: *authCtx.ProjectID,
 	}); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return oops.E(oops.CodeNotFound, err, "user session issuer not found").LogError(ctx, logger)
+			return oops.E(oops.CodeNotFound, err, "MCP sign-in not found").LogError(ctx, logger)
 		}
-		return oops.E(oops.CodeUnexpected, err, "lock user session issuer").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "lock MCP sign-in").LogError(ctx, logger)
 	}
 
 	hasActiveOwner, err := txRepo.UserSessionIssuerHasActiveOwner(ctx, repo.UserSessionIssuerHasActiveOwnerParams{
@@ -417,10 +417,10 @@ func (s *Service) DeleteUserSessionIssuer(ctx context.Context, payload *gen.Dele
 		UserSessionIssuerID: id,
 	})
 	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "check user session issuer ownership").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "check MCP sign-in ownership").LogError(ctx, logger)
 	}
 	if hasActiveOwner {
-		return oops.E(oops.CodeConflict, nil, "user session issuer is still in use by an active MCP server, toolset, or meta MCP server")
+		return oops.E(oops.CodeConflict, nil, "MCP sign-in is still in use by an active MCP server, toolset, or meta MCP server")
 	}
 
 	deleted, err := txRepo.DeleteUserSessionIssuer(ctx, repo.DeleteUserSessionIssuerParams{
@@ -434,14 +434,14 @@ func (s *Service) DeleteUserSessionIssuer(ctx context.Context, payload *gen.Dele
 				UserSessionIssuerID: id,
 			})
 			if ownerErr != nil {
-				return oops.E(oops.CodeUnexpected, ownerErr, "recheck user session issuer ownership").LogError(ctx, logger)
+				return oops.E(oops.CodeUnexpected, ownerErr, "recheck MCP sign-in ownership").LogError(ctx, logger)
 			}
 			if hasActiveOwner {
-				return oops.E(oops.CodeConflict, nil, "user session issuer is still in use by an active MCP server, toolset, or meta MCP server")
+				return oops.E(oops.CodeConflict, nil, "MCP sign-in is still in use by an active MCP server, toolset, or meta MCP server")
 			}
-			return oops.E(oops.CodeNotFound, err, "user session issuer not found").LogError(ctx, logger)
+			return oops.E(oops.CodeNotFound, err, "MCP sign-in not found").LogError(ctx, logger)
 		}
-		return oops.E(oops.CodeUnexpected, err, "delete user session issuer").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "delete MCP sign-in").LogError(ctx, logger)
 	}
 
 	orphanCreds, err := s.revoker.RetireDeletedUserSessionIssuer(ctx, dbtx, deleted.ID, *authCtx.ProjectID, authCtx.ActiveOrganizationID)
@@ -449,17 +449,17 @@ func (s *Service) DeleteUserSessionIssuer(ctx context.Context, payload *gen.Dele
 		return oops.E(
 			oops.CodeUnexpected,
 			err,
-			"failed to retire grants for deleted user session issuer %s",
+			"failed to retire grants for deleted inbound session issuer %s",
 			deleted.ID,
 		).LogError(ctx, logger)
 	}
 
 	if _, err := txRepo.SoftDeleteUserSessionsByIssuerID(ctx, deleted.ID); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "delete child user sessions").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "delete child MCP sessions").LogError(ctx, logger)
 	}
 
 	if _, err := txRepo.SoftDeleteUserSessionConsentsByIssuerID(ctx, deleted.ID); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "delete child user session consents").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "delete child MCP session consents").LogError(ctx, logger)
 	}
 
 	if err := s.audit.LogUserSessionIssuerDelete(ctx, dbtx, audit.LogUserSessionIssuerDeleteEvent{
@@ -471,7 +471,7 @@ func (s *Service) DeleteUserSessionIssuer(ctx context.Context, payload *gen.Dele
 		UserSessionIssuerURN: urn.NewUserSessionIssuer(deleted.ID),
 		Slug:                 deleted.Slug,
 	}); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "log user session issuer deletion").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "log MCP sign-in deletion").LogError(ctx, logger)
 	}
 
 	if err := dbtx.Commit(ctx); err != nil {
@@ -581,7 +581,7 @@ func (s *Service) issuerView(ctx context.Context, row repo.UserSessionIssuer) *t
 	default:
 		// No reason the API can name: the issuer reads as shared with neither
 		// its authorization server nor why it is unavailable.
-		s.logger.WarnContext(ctx, "derive user session issuer shared authorization server", attr.SlogError(err))
+		s.logger.WarnContext(ctx, "derive inbound session issuer shared authorization server", attr.SlogError(err))
 	}
 	return view
 }

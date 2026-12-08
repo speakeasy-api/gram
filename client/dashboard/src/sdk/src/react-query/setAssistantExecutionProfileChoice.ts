@@ -55,7 +55,7 @@ export type SetAssistantExecutionProfileChoiceMutationError =
  * setExecutionProfileChoice assistants
  *
  * @remarks
- * Choose the upstream credential an assistant's turns use on one MCP server, for one root trigger and execution context: an auth client, no upstream authentication, or back to the choice the next turn makes on its own. Turns already running keep their choice; later turns use the new one. Turns that act for nobody can use shared credentials only. Choosing grants nothing: each request checks the turn may use the credential. Requires assistant write access.
+ * Choose the credential an assistant's turns use on one MCP server, for one root trigger and execution context: an auth client, no authentication, or back to the choice the next turn makes on its own. Turns already running keep their choice; later turns use the new one. Turns that act for nobody can use shared credentials only. Choosing grants nothing: each request checks the turn may use the credential. Requires assistant write access.
  */
 export function useSetAssistantExecutionProfileChoiceMutation(
   options?: MutationHookOptions<

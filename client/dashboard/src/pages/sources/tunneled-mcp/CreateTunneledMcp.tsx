@@ -28,11 +28,11 @@ import {
 } from "./copy";
 import { useCreateTunneledMcpSource } from "./hooks";
 import { TunneledMcpSetupTabs } from "./TunneledMcpSetupTabs";
-import { UserSessionIssuerSelect } from "@/components/user-session-issuer-select";
+import { McpSignInSelect } from "@/components/mcp-sign-in-select";
 import {
   PROJECT_SPECIFIC_ISSUER_VALUE,
   defaultCreationUserSessionIssuerValue,
-} from "@/components/user-session-issuer-select.utils";
+} from "@/components/mcp-sign-in-select.utils";
 import { useEffectiveUserSessionIssuers } from "@/hooks/useEffectiveUserSessionIssuers";
 
 function validateDisplayName(value: string): string | null {
@@ -301,7 +301,7 @@ export default function CreateTunneledMcp(): JSX.Element {
               <label className="text-sm leading-none font-medium">
                 MCP sign-in
               </label>
-              <UserSessionIssuerSelect
+              <McpSignInSelect
                 issuers={issuerQuery.organizationIssuers}
                 value={selectedIssuer}
                 onValueChange={setIssuerSelection}

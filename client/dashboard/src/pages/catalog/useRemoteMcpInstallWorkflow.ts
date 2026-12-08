@@ -27,7 +27,7 @@ import {
   type RemoteMcpCreationIdentity,
 } from "@/pages/sources/remote-mcp/configureCreatedIdentity";
 import type { Gram } from "@gram/client";
-import type { ServiceAccountClientSpec } from "@/lib/remote-identity";
+import type { ServiceAccountClientSpec } from "@/lib/authorization-servers";
 import type { RequestOptions } from "@gram/client/lib/sdks.js";
 import type { ExternalMCPRemote } from "@gram/client/models/components/externalmcpremote.js";
 import type { ExternalMCPRemoteHeader } from "@gram/client/models/components/externalmcpremoteheader.js";
@@ -182,7 +182,7 @@ export interface ConfigurePhase extends WorkflowBase {
   canInstall: boolean;
   /**
    * Why the install cannot start regardless of user input. Set when the
-   * user session issuer lookup failed: installing anyway would silently mint
+   * inbound session issuer lookup failed: installing anyway would silently mint
    * a project-specific issuer instead of honouring the organization's. The
    * interactive dialog shows it; headless callers report it as a failure
    * instead of waiting on canInstall forever.
@@ -419,7 +419,7 @@ async function installUnproxiedTarget(
 /**
  * Installs catalog servers as Remote MCP servers. For every selected remote
  * endpoint: create a remote_mcp_servers row, link an mcp_servers row (which
- * mints the server's user session issuer), persist any user-provided upstream
+ * mints the server's inbound session issuer), persist any user-provided upstream
  * headers, auto-configure OAuth when the upstream advertises it, and pre-stage
  * a default MCP endpoint. Everything is a synchronous management API call —
  * there is no deployment to poll.

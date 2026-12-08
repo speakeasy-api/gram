@@ -78,7 +78,7 @@ func TestStaleChoiceErrorChain(t *testing.T) {
 	legacy := metaMember{slug: "db"}
 	s.applyMemberAuthClient(t.Context(), "org", &legacy, gapResolution(authClientReasonMissingChoice), errUpstreamSelectionStaleNoAuth)
 	_, ok = errors.AsType[memberStaleChoiceError](legacy.upstreamUnavailable)
-	require.True(t, ok, "the upstream client choice path reaches the same error")
+	require.True(t, ok, "the outbound client choice path reaches the same error")
 	require.ErrorIs(t, errUpstreamSelectionStaleNoAuth, errUpstreamSelectionUnusable, "direct servers keep their reconnect challenge")
 }
 

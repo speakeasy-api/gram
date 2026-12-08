@@ -21,7 +21,7 @@ export type CreateDeploymentRequestBody = {
    */
   externalId?: string | undefined;
   /**
-   * The upstream URL a deployment can refer to. This can be a github url to a commit hash or pull request.
+   * The source URL a deployment can refer to. This can be a github url to a commit hash or pull request.
    */
   externalUrl?: string | undefined;
   functions?: Array<AddFunctionsForm> | undefined;

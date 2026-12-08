@@ -11,8 +11,8 @@ interface InspectChatProps {
   /** Resolved MCP server URL (Speakeasy origin `/mcp/<slug>`). */
   mcpUrl: string;
   /**
-   * User-session JWT forwarded as `Authorization: Bearer` so the runtime
-   * gateway resolves the dashboard user's stored upstream credentials.
+   * Inbound session JWT forwarded as `Authorization: Bearer` so the runtime
+   * gateway resolves the dashboard user's stored outbound credentials.
    */
   gatewayToken?: string;
   model: string;
@@ -76,7 +76,7 @@ export function InspectChat({
             // and attributes these completions to the "playground" source.
             "X-Gram-Source": "playground",
             // Forwarded to /mcp/{slug} so the issuer-gated runtime gate can
-            // resolve the dashboard user's stored upstream credentials.
+            // resolve the dashboard user's stored outbound credentials.
             ...(gatewayToken
               ? { Authorization: `Bearer ${gatewayToken}` }
               : {}),

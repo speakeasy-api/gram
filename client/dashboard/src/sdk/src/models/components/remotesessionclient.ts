@@ -11,14 +11,14 @@ import { Result as SafeParseResult } from "../../types/fp.js";
 import { SDKValidationError } from "../errors/sdkvalidationerror.js";
 
 /**
- * Who the upstream access credential belongs to. subject means each caller connects their own upstream account; self means the client holds one credential for itself, obtained with the client_credentials grant, that every caller shares.
+ * Who the access credential belongs to. subject means each caller connects their own account at the Authorization Server; self means the client holds one credential for itself, obtained with the client_credentials grant, that every caller shares.
  */
 export const CredentialOwner = {
   Subject: "subject",
   Self: "self",
 } as const;
 /**
- * Who the upstream access credential belongs to. subject means each caller connects their own upstream account; self means the client holds one credential for itself, obtained with the client_credentials grant, that every caller shares.
+ * Who the access credential belongs to. subject means each caller connects their own account at the Authorization Server; self means the client holds one credential for itself, obtained with the client_credentials grant, that every caller shares.
  */
 export type CredentialOwner = OpenEnum<typeof CredentialOwner>;
 
@@ -57,11 +57,11 @@ export type RemoteSessionClientTokenEndpointAuthMethod = OpenEnum<
  */
 export type RemoteSessionClient = {
   /**
-   * Upstream OAuth audience sent on the authorize redirect and token exchange. Null omits the audience parameter.
+   * OAuth audience sent on the authorize redirect and token exchange. Null omits the audience parameter.
    */
   audience?: string | undefined;
   /**
-   * The redirect URI this client registers with its upstream provider. It never changes after the client is created. Absent on global clients and on clients with credential_owner self, which have no callback.
+   * The redirect URI this client registers with its Authorization Server. It never changes after the client is created. Absent on global clients and on clients with credential_owner self, which have no callback.
    */
   callbackUrl?: string | undefined;
   /**
@@ -79,7 +79,7 @@ export type RemoteSessionClient = {
   clientSecretExpiresAt?: Date | undefined;
   createdAt: Date;
   /**
-   * Who the upstream access credential belongs to. subject means each caller connects their own upstream account; self means the client holds one credential for itself, obtained with the client_credentials grant, that every caller shares.
+   * Who the access credential belongs to. subject means each caller connects their own account at the Authorization Server; self means the client holds one credential for itself, obtained with the client_credentials grant, that every caller shares.
    */
   credentialOwner: CredentialOwner;
   /**
@@ -87,7 +87,7 @@ export type RemoteSessionClient = {
    */
   displayName?: string | undefined;
   /**
-   * The redirect URI to register in the customer identity provider's app when this client is a user session issuer's trusted sign-in client. Present only on organization-owned clients outside any project and not managed by an identity provider connection, the only clients a user session issuer can trust.
+   * The redirect URI to register in the customer identity provider's app when this client is an MCP sign-in's trusted sign-in client. Present only on organization-owned clients outside any project and not managed by an identity provider connection, the only clients an MCP sign-in can trust.
    */
   federatedCallbackUrl?: string | undefined;
   /**
@@ -111,7 +111,7 @@ export type RemoteSessionClient = {
    */
   jsonWebKeySetId?: string | undefined;
   /**
-   * Whether the client was registered upstream with the legacy callback URL. The authorize leg then sends that URL and a JSON state instead of the current callback. Cleared when the client is rotated.
+   * Whether the client was registered at the Authorization Server with the legacy callback URL. The authorize leg then sends that URL and a JSON state instead of the current callback. Cleared when the client is rotated.
    */
   legacyCallbackUrl: boolean;
   /**
@@ -127,7 +127,7 @@ export type RemoteSessionClient = {
    */
   remoteSessionIssuerId: string;
   /**
-   * Explicit upstream OAuth scopes the dance requests for this client. Null falls back to the issuer's scopes_supported.
+   * Explicit OAuth scopes the dance requests for this client. Null falls back to the issuer's scopes_supported.
    */
   scope?: Array<string> | undefined;
   /**

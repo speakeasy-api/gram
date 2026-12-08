@@ -100,7 +100,7 @@ describe("offersPersonalSignIn", () => {
     ).toBe(false);
   });
 
-  it("is false for a server that needs no upstream sign-in", () => {
+  it("is false for a server that needs no outbound sign-in", () => {
     expect(offersPersonalSignIn(authentication([]))).toBe(false);
   });
 
@@ -433,7 +433,7 @@ describe("attachOwnerConnections", () => {
       });
       await expect(
         attachOwnerConnections(fake, "agent_new", [server]),
-      ).rejects.toThrow(/Finish upstream credential setup/);
+      ).rejects.toThrow(/Finish credential setup/);
       expect(fake.remoteSessionClients.list).not.toHaveBeenCalled();
       expect(attachBinding).not.toHaveBeenCalled();
     });

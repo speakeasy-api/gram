@@ -21,7 +21,7 @@ func NewRevoke(logger *slog.Logger, meterProvider metric.MeterProvider) *Revoke 
 
 	outcome, err := meter.Int64Counter(
 		meterUpstreamRevoke,
-		metric.WithDescription("RFC 7009 upstream token revocations attempted when a Remote Session is revoked, by outcome."),
+		metric.WithDescription("RFC 7009 outbound token revocations attempted when an outbound session is revoked, by outcome."),
 		metric.WithUnit("{revocation}"),
 	)
 	if err != nil {
@@ -31,7 +31,7 @@ func NewRevoke(logger *slog.Logger, meterProvider metric.MeterProvider) *Revoke 
 	return &Revoke{outcome: outcome}
 }
 
-// Record counts one attempted upstream revocation by its outcome. The issuer
+// Record counts one attempted outbound revocation by its outcome. The issuer
 // URL dimension names the actual upstream for platform administrators; empty
 // when the revocation died before an issuer was resolved.
 func (m *Revoke) Record(ctx context.Context, issuerURL string, outcome RevokeOutcome) {

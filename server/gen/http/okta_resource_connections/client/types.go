@@ -72,8 +72,8 @@ type ResetResponseBody struct {
 	ServerSlug *string `form:"server_slug,omitempty" json:"server_slug,omitempty" xml:"server_slug,omitempty"`
 	// Derived readiness. not_applicable: see not_applicable_reason; needs_agent:
 	// no AI agent recorded on the connection; needs_connection: the
-	// agent-to-resource connection has not been confirmed for this server's
-	// upstream, or an exchange since confirmation found it missing; broken:
+	// agent-to-resource connection has not been confirmed for the resource behind
+	// this server, or an exchange since confirmation found it missing; broken:
 	// confirmed but known not to work, see broken_reason; connected: the
 	// administrator confirmed it and no conclusive exchange has run since;
 	// verified: an exchange since confirmation succeeded.
@@ -97,7 +97,7 @@ type ResetResponseBody struct {
 	ObservedAt *string `form:"observed_at,omitempty" json:"observed_at,omitempty" xml:"observed_at,omitempty"`
 	// Whether the administrator still has a step to do for this server.
 	Pending *bool `form:"pending,omitempty" json:"pending,omitempty" xml:"pending,omitempty"`
-	// The upstream authorization server ID. Together with the resource indicator,
+	// The Authorization Server ID. Together with the resource indicator,
 	// identifies the shared readiness confirmation; independent of the confirmed
 	// identity assertion audience.
 	IssuerID *string `form:"issuer_id,omitempty" json:"issuer_id,omitempty" xml:"issuer_id,omitempty"`
@@ -124,12 +124,13 @@ type ResetResponseBody struct {
 	// provider; the audience of the identity assertion. Present once confirmed.
 	Audience *string `form:"audience,omitempty" json:"audience,omitempty" xml:"audience,omitempty"`
 	// The identity provider app instance the administrator picked for this
-	// upstream, when recorded.
+	// service, when recorded.
 	OktaApplicationID *string `form:"okta_application_id,omitempty" json:"okta_application_id,omitempty" xml:"okta_application_id,omitempty"`
 	// Label of that app instance in the latest applications snapshot; omitted when
 	// the instance is no longer there.
 	OktaApplicationLabel *string `form:"okta_application_label,omitempty" json:"okta_application_label,omitempty" xml:"okta_application_label,omitempty"`
-	// When the administrator confirmed the connection for this server's upstream.
+	// When the administrator confirmed the connection for the resource behind this
+	// server.
 	ConfirmedAt *string `form:"confirmed_at,omitempty" json:"confirmed_at,omitempty" xml:"confirmed_at,omitempty"`
 }
 
@@ -803,8 +804,8 @@ type OktaResourceConnectionServerResponseBody struct {
 	ServerSlug *string `form:"server_slug,omitempty" json:"server_slug,omitempty" xml:"server_slug,omitempty"`
 	// Derived readiness. not_applicable: see not_applicable_reason; needs_agent:
 	// no AI agent recorded on the connection; needs_connection: the
-	// agent-to-resource connection has not been confirmed for this server's
-	// upstream, or an exchange since confirmation found it missing; broken:
+	// agent-to-resource connection has not been confirmed for the resource behind
+	// this server, or an exchange since confirmation found it missing; broken:
 	// confirmed but known not to work, see broken_reason; connected: the
 	// administrator confirmed it and no conclusive exchange has run since;
 	// verified: an exchange since confirmation succeeded.
@@ -828,7 +829,7 @@ type OktaResourceConnectionServerResponseBody struct {
 	ObservedAt *string `form:"observed_at,omitempty" json:"observed_at,omitempty" xml:"observed_at,omitempty"`
 	// Whether the administrator still has a step to do for this server.
 	Pending *bool `form:"pending,omitempty" json:"pending,omitempty" xml:"pending,omitempty"`
-	// The upstream authorization server ID. Together with the resource indicator,
+	// The Authorization Server ID. Together with the resource indicator,
 	// identifies the shared readiness confirmation; independent of the confirmed
 	// identity assertion audience.
 	IssuerID *string `form:"issuer_id,omitempty" json:"issuer_id,omitempty" xml:"issuer_id,omitempty"`
@@ -855,24 +856,25 @@ type OktaResourceConnectionServerResponseBody struct {
 	// provider; the audience of the identity assertion. Present once confirmed.
 	Audience *string `form:"audience,omitempty" json:"audience,omitempty" xml:"audience,omitempty"`
 	// The identity provider app instance the administrator picked for this
-	// upstream, when recorded.
+	// service, when recorded.
 	OktaApplicationID *string `form:"okta_application_id,omitempty" json:"okta_application_id,omitempty" xml:"okta_application_id,omitempty"`
 	// Label of that app instance in the latest applications snapshot; omitted when
 	// the instance is no longer there.
 	OktaApplicationLabel *string `form:"okta_application_label,omitempty" json:"okta_application_label,omitempty" xml:"okta_application_label,omitempty"`
-	// When the administrator confirmed the connection for this server's upstream.
+	// When the administrator confirmed the connection for the resource behind this
+	// server.
 	ConfirmedAt *string `form:"confirmed_at,omitempty" json:"confirmed_at,omitempty" xml:"confirmed_at,omitempty"`
 }
 
 // OktaResourceConnectionConfirmationRequestBody is used to define fields on
 // request body types.
 type OktaResourceConnectionConfirmationRequestBody struct {
-	// Server whose upstream was connected.
+	// Server whose service was connected.
 	McpServerID string `form:"mcp_server_id" json:"mcp_server_id" xml:"mcp_server_id"`
 	// The issuer URL entered on the resource app's Cross App Access settings; the
 	// identity assertion audience. Must be an https URL without query or fragment.
 	Audience string `form:"audience" json:"audience" xml:"audience"`
-	// The identity provider app instance picked for this upstream, from the
+	// The identity provider app instance picked for this service, from the
 	// applications snapshot.
 	OktaApplicationID *string `form:"okta_application_id,omitempty" json:"okta_application_id,omitempty" xml:"okta_application_id,omitempty"`
 }

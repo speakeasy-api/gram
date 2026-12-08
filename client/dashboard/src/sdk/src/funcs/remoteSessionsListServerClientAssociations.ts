@@ -42,7 +42,7 @@ import { Result } from "../types/fp.js";
  * listServerClientAssociations remoteSessions
  *
  * @remarks
- * List the upstream OAuth clients an MCP server is associated with. An association is a per-server configuration fact: one client can serve several servers, and server_count reports how many live servers share each client, since editing or rotating a shared client changes every one of them. Hosted servers use this placement to select the upstream registration; a downstream sign-in issuer does not select a registration for a hosted server. Requires mcp:read on the server.
+ * List the Clients an MCP server is associated with. An association is a per-server configuration fact: one client can serve several servers, and server_count reports how many live servers share each client, since editing or rotating a shared client changes every one of them. Hosted servers use this placement to select their registration at the Authorization Server; their MCP sign-in does not select a registration for a hosted server. Requires mcp:read on the server.
  */
 export function remoteSessionsListServerClientAssociations(
   client: GramCore,

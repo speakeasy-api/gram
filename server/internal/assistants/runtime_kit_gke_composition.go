@@ -238,7 +238,6 @@ func (s *ServiceCore) kitProjectGateway(ctx context.Context, db assistantrepo.DB
 		ProjectID:               assistant.ProjectID,
 		ServerURL:               s.serverURL,
 		OrgHosts:                hosts,
-		Features:                s.featureFlags,
 		RequireSharedIssuerMode: true,
 	})
 	if err != nil {

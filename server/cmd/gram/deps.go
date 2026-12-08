@@ -2123,13 +2123,13 @@ func (d orgEncryptionDeps) Cipher(logger *slog.Logger, platform *encryption.Clie
 	return orgencryption.NewCipher(logger, platform, d.Service, d.Transitions)
 }
 
-// ClientSecrets builds the seal and storage seam for remote session client
+// ClientSecrets builds the seal and storage seam for outbound session client
 // secrets over the process's organization encryption.
 func (d orgEncryptionDeps) ClientSecrets(logger *slog.Logger, platform *encryption.Client) *clientsecrets.Secrets {
 	return clientsecrets.New(logger, d.Cipher(logger, platform), platform)
 }
 
-// UpstreamTokens builds the stored upstream OAuth token seam over the
+// UpstreamTokens builds the stored outbound OAuth token seam over the
 // process's organization encryption and transition state.
 func (d orgEncryptionDeps) UpstreamTokens(logger *slog.Logger, platform *encryption.Client) *upstreamtokens.Tokens {
 	return upstreamtokens.New(logger, d.Cipher(logger, platform), platform)

@@ -441,7 +441,7 @@ func TestUpdateSubject_ByAPIKeyWaitsForADeleteOfItsNewAgentAndIsRefused(t *testi
 	admitted, err := admitInProject(keyed, ti, nil, channelOne, workloadidentity.MatchKindExact, first)
 	require.NoError(t, err)
 
-	payload := updateSubjectPayload(onlyAdmission(t, admitted).ID)
+	payload := updateSubjectPayload(onlyAdmission(t, admitted.Admissions).ID)
 	payload.AgentID = new(second.String())
 
 	err = writeDuringAgentDelete(t, ctx, ti, keyed, second, func(caller context.Context) error {

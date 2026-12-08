@@ -14,7 +14,7 @@ import (
 )
 
 // MaxStaleKeys bounds use of a previously verified key set after its normal
-// cache freshness expires and a transient upstream refresh fails.
+// cache freshness expires and a transient outbound refresh fails.
 const MaxStaleKeys = time.Hour
 
 // IssuerVerificationKeys applies the ID-JAG stale-key policy to the shared

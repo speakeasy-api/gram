@@ -43,7 +43,7 @@ export type ExecutionProfileChoiceSource = OpenEnum<
  */
 export type ExecutionProfileServer = {
   /**
-   * The chosen auth client. Absent with a choice means no upstream authentication.
+   * The chosen auth client. Absent with a choice means no authentication.
    */
   authClientId?: string | undefined;
   /**
@@ -59,7 +59,7 @@ export type ExecutionProfileServer = {
    */
   mcpServerId: string;
   /**
-   * Whether the server offers no enabled auth client and has no upstream credentials left to record as one, so no-auth can be chosen.
+   * Whether the server offers no enabled auth client and has no credentials left to record as one, so no-auth can be chosen.
    */
   noAuthAllowed: boolean;
   /**

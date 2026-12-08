@@ -17,6 +17,7 @@ import (
 // Endpoints wraps the "workloadIdentities" service endpoints.
 type Endpoints struct {
 	List                  goa.Endpoint
+	AgentSignIn           goa.Endpoint
 	ListPlatforms         goa.Endpoint
 	GetCustomFlows        goa.Endpoint
 	ListTokenEndpoints    goa.Endpoint
@@ -37,6 +38,7 @@ func NewEndpoints(s Service) *Endpoints {
 	a := s.(Auther)
 	return &Endpoints{
 		List:                  NewListEndpoint(s, a.APIKeyAuth),
+		AgentSignIn:           NewAgentSignInEndpoint(s, a.APIKeyAuth),
 		ListPlatforms:         NewListPlatformsEndpoint(s, a.APIKeyAuth),
 		GetCustomFlows:        NewGetCustomFlowsEndpoint(s, a.APIKeyAuth),
 		ListTokenEndpoints:    NewListTokenEndpointsEndpoint(s, a.APIKeyAuth),
@@ -55,6 +57,7 @@ func NewEndpoints(s Service) *Endpoints {
 // endpoints.
 func (e *Endpoints) Use(m func(goa.Endpoint) goa.Endpoint) {
 	e.List = m(e.List)
+	e.AgentSignIn = m(e.AgentSignIn)
 	e.ListPlatforms = m(e.ListPlatforms)
 	e.GetCustomFlows = m(e.GetCustomFlows)
 	e.ListTokenEndpoints = m(e.ListTokenEndpoints)
@@ -112,6 +115,53 @@ func NewListEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoi
 			return nil, err
 		}
 		return s.List(ctx, p)
+	}
+}
+
+// NewAgentSignInEndpoint returns an endpoint function that calls the method
+// "agentSignIn" of service "workloadIdentities".
+func NewAgentSignInEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*AgentSignInPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "session",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.SessionToken != nil {
+			key = *p.SessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			sc := security.APIKeyScheme{
+				Name:           "apikey",
+				Scopes:         []string{"consumer", "producer", "chat", "hooks", "agent", "agent_user"},
+				RequiredScopes: []string{"producer"},
+			}
+			var key string
+			if p.ApikeyToken != nil {
+				key = *p.ApikeyToken
+			}
+			ctx, err = authAPIKeyFn(ctx, key, &sc)
+			if err == nil {
+				sc := security.APIKeyScheme{
+					Name:           "project_slug",
+					Scopes:         []string{},
+					RequiredScopes: []string{"producer"},
+				}
+				var key string
+				if p.ProjectSlugInput != nil {
+					key = *p.ProjectSlugInput
+				}
+				ctx, err = authAPIKeyFn(ctx, key, &sc)
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+		return s.AgentSignIn(ctx, p)
 	}
 }
 

@@ -90,12 +90,6 @@ const (
 	// only links an administrator made redirect, as before. Removed once
 	// automatic links are GA.
 	FlagShadowMCPAutoLink Flag = "shadow-mcp-auto-link"
-	// FlagStoredGatewayMachineAccess lets admitted agents and workloads use
-	// stored gateways. The server evaluates it per organization and fails closed.
-	FlagStoredGatewayMachineAccess Flag = "stored-gateway-machine-access"
-	// FlagProjectGatewayMachineAccess lets admitted agents and workloads use
-	// project gateways. The server evaluates it per organization and fails closed.
-	FlagProjectGatewayMachineAccess Flag = "project-gateway-machine-access"
 	// FlagPlatformMCPAccessRoleMutations is the exact-project kill switch for
 	// creating and updating custom MCP-only access roles through Platform MCP.
 	// It is evaluated at invocation time and fails closed.
@@ -221,7 +215,7 @@ const (
 	FlagMandatoryAuthzShadow Flag = "mandatory-authz-shadow"
 
 	// FlagUpstreamIssuerFromAssociations makes an MCP server's upstream
-	// clients the source of its upstream issuer for an organization: the one
+	// clients the source of its outbound issuer for an organization: the one
 	// provider among the server's live client associations routes its
 	// credentials and is hashed into its consent evidence, in place of the
 	// denormalized mcp_servers.remote_session_issuer_id. Off, the column

@@ -6,11 +6,11 @@ import * as z from "zod/v4-mini";
 import { remap as remap$ } from "../../lib/primitives.js";
 
 /**
- * The upstream credential an agent key uses on one MCP server.
+ * The credential an agent key uses on one MCP server.
  */
 export type AgentKeyAuthClientChoice = {
   /**
-   * The auth client the key uses there. Omit for a server whose upstream needs no authentication.
+   * The auth client the key uses there. Omit for a server whose service needs no authentication.
    */
   authClientId?: string | undefined;
   /**

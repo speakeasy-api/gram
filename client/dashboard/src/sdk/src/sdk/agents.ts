@@ -130,7 +130,7 @@ export class Agents extends ClientSDK {
    * blockAgentOnConnection agents
    *
    * @remarks
-   * Block one agent in the caller's organization from the caller's own connection through an upstream OAuth client, across every auth client sharing it. Only the connection owner can do this, and it needs no agent management access. Blocks only; it never grants access.
+   * Block one agent in the caller's organization from the caller's own connection through a Client, across every auth client sharing it. Only the connection owner can do this, and it needs no agent management access. Blocks only; it never grants access.
    */
   async blockOnConnection(
     request: BlockAgentOnConnectionRequest,

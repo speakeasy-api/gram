@@ -6,7 +6,7 @@
 // permissions, credential choices and execution profiles are covered and its
 // shadow evaluation agrees. An enabled organization is enforced whatever the
 // resolver flags say, so a flag change never skips those checks. Disabling it
-// is the organization's rollback to the upstream client choice, which stays
+// is the organization's rollback to the outbound client choice, which stays
 // in place until enforcement is stable everywhere.
 package authenforcement
 

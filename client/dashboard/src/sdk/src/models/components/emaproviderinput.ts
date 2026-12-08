@@ -7,14 +7,14 @@ import { remap as remap$ } from "../../lib/primitives.js";
 import { ClosedEnum } from "../../types/enums.js";
 
 /**
- * external is an organization-level remote session issuer that exchanges the user's identity for an ID-JAG, such as an Okta authorization server; speakeasy is the organization's internal session issuer.
+ * external is an organization-level identity provider that exchanges the user's identity for an ID-JAG, such as an Okta authorization server; speakeasy is the organization's internal session issuer.
  */
 export const EMAProviderInputKind = {
   External: "external",
   Speakeasy: "speakeasy",
 } as const;
 /**
- * external is an organization-level remote session issuer that exchanges the user's identity for an ID-JAG, such as an Okta authorization server; speakeasy is the organization's internal session issuer.
+ * external is an organization-level identity provider that exchanges the user's identity for an ID-JAG, such as an Okta authorization server; speakeasy is the organization's internal session issuer.
  */
 export type EMAProviderInputKind = ClosedEnum<typeof EMAProviderInputKind>;
 
@@ -23,11 +23,11 @@ export type EMAProviderInputKind = ClosedEnum<typeof EMAProviderInputKind>;
  */
 export type EMAProviderInput = {
   /**
-   * external is an organization-level remote session issuer that exchanges the user's identity for an ID-JAG, such as an Okta authorization server; speakeasy is the organization's internal session issuer.
+   * external is an organization-level identity provider that exchanges the user's identity for an ID-JAG, such as an Okta authorization server; speakeasy is the organization's internal session issuer.
    */
   kind: EMAProviderInputKind;
   /**
-   * Required for external, omitted for speakeasy: an organization-level issuer that an organization user session issuer trusts.
+   * Required for external, omitted for speakeasy: an organization-level issuer that an organization MCP sign-in trusts.
    */
   remoteSessionIssuerId?: string | undefined;
 };

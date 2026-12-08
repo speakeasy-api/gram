@@ -39,7 +39,7 @@ func ProjectsConsumingIssuers(ctx context.Context, db repo.DBTX, organizationID 
 		OrganizationID:       organizationID,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list projects consuming user session issuers: %w", err)
+		return nil, fmt.Errorf("list projects consuming inbound session issuers: %w", err)
 	}
 	return mergeProjects(projects, consumers), nil
 }
@@ -115,7 +115,7 @@ func ReconcileOrganizationInLockedTransaction(ctx context.Context, tx pgx.Tx, or
 	}
 	issuers, err := q.ListOrganizationLevelUserSessionIssuerIDs(ctx, organizationID)
 	if err != nil {
-		return fmt.Errorf("list organization-level user session issuers: %w", err)
+		return fmt.Errorf("list organization-level inbound session issuers: %w", err)
 	}
 	for _, projectID := range projects {
 		if err := ReconcileInLockedTransaction(ctx, tx, organizationID, projectID, issuers); err != nil {

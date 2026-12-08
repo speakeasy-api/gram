@@ -41,7 +41,7 @@ var _ = Service("remoteSessions", func() {
 	})
 
 	Method("commitServerIdentityConfiguration", func() {
-		Description("Atomically configure identity for a Remote MCP-backed MCP server. The complete plan selects or creates a project Remote Identity Provider and offers an existing client, creates a manual client, or automatically prefers CIMD over DCR. Requires mcp:write on the target and any servers explicitly named for replacement. Creating a provider or client also requires project:write. The commit changes server offers, not issuer-client bindings. Unsupported automatic registration returns manual_setup_required without changing local state.")
+		Description("Atomically configure identity for a Remote MCP-backed MCP server. The complete plan selects or creates a project Authorization Server and offers an existing client, creates a manual client, or automatically prefers CIMD over DCR. Requires mcp:write on the target and any servers explicitly named for replacement. Creating a provider or client also requires project:write. The commit changes server offers, not issuer-client bindings. Unsupported automatic registration returns manual_setup_required without changing local state.")
 
 		Payload(func() {
 			Extend(CommitServerIdentityConfigurationForm)
@@ -66,7 +66,7 @@ var _ = Service("remoteSessions", func() {
 	})
 
 	Method("getServerIdentityImpact", func() {
-		Description("Preview which other MCP servers and gateways a client binding change on a user session issuer would affect, across every project in the organization for an organization-level issuer. Each server's upstream authorization server is derived from the clients it can see (its own project's and organization-level ones), so a server is listed when that derivation changes (repoint or clear) or when a client it uses is replaced (resignin). A gateway is listed when a client it can see is unbound (client_removed). The target server is excluded. A change the commit would refuse, such as one that touches an organization-level client on an organization-level issuer, is refused here too. Requires mcp:write on mcp_server_id when given, otherwise project:write. Servers the caller cannot read are counted in hidden_server_count and never named.")
+		Description("Preview which other MCP servers and gateways a client binding change on an MCP sign-in would affect, across every project in the organization for an organization-level issuer. Each server's Authorization Server is derived from the clients it can see (its own project's and organization-level ones), so a server is listed when that derivation changes (repoint or clear) or when a client it uses is replaced (resignin). A gateway is listed when a client it can see is unbound (client_removed). The target server is excluded. A change the commit would refuse, such as one that touches an organization-level client on an organization-level issuer, is refused here too. Requires mcp:write on mcp_server_id when given, otherwise project:write. Servers the caller cannot read are counted in hidden_server_count and never named.")
 
 		Payload(func() {
 			Extend(ServerIdentityImpactForm)
@@ -97,7 +97,7 @@ var _ = Service("remoteSessions", func() {
 	})
 
 	Method("listServerClientAssociations", func() {
-		Description("List the upstream OAuth clients an MCP server is associated with. An association is a per-server configuration fact: one client can serve several servers, and server_count reports how many live servers share each client, since editing or rotating a shared client changes every one of them. Hosted servers use this placement to select the upstream registration; a downstream sign-in issuer does not select a registration for a hosted server. Requires mcp:read on the server.")
+		Description("List the Clients an MCP server is associated with. An association is a per-server configuration fact: one client can serve several servers, and server_count reports how many live servers share each client, since editing or rotating a shared client changes every one of them. Hosted servers use this placement to select their registration at the Authorization Server; their MCP sign-in does not select a registration for a hosted server. Requires mcp:read on the server.")
 
 		Payload(func() {
 			Attribute("mcp_server_id", String, "The MCP server.", func() { Format(FormatUUID) })
@@ -124,7 +124,7 @@ var _ = Service("remoteSessions", func() {
 	})
 
 	Method("attachServerClientAssociation", func() {
-		Description("Associate one MCP server with a reachable upstream OAuth client. The association identifies the server's exact registration without requiring or creating a user session issuer binding. A server may have only one registration, and a per-user client cannot be shared by proxied servers at different upstream addresses. Attaching to a hosted server records that upstream authentication is required. When upstream auth enforcement is on, attaching can restore the derived auth client link removed by a previous detach. Requires mcp:write on the server.")
+		Description("Associate one MCP server with a reachable Client. The association identifies the server's exact registration without requiring or creating an MCP sign-in binding. A server may have only one registration, and a per-user client cannot be shared by proxied servers at different service addresses. Attaching to a hosted server records that authentication is required. When auth client enforcement is on, attaching can restore the derived auth client link removed by a previous detach. Requires mcp:write on the server.")
 
 		Payload(func() {
 			Extend(ServerClientAssociationForm)
@@ -149,7 +149,7 @@ var _ = Service("remoteSessions", func() {
 	})
 
 	Method("detachServerClientAssociation", func() {
-		Description("Remove one MCP server's association with an upstream OAuth client. The client, its issuer bindings, and its associations with other servers are untouched. Derived auth client links are synchronized; administrator-owned typed links are untouched. A hosted server that requires upstream authentication remains configured to require it and needs a replacement registration before it can use upstream OAuth. Requires mcp:write on the server.")
+		Description("Remove one MCP server's association with a Client. The client, its issuer bindings, and its associations with other servers are untouched. Derived auth client links are synchronized; administrator-owned typed links are untouched. A hosted server that requires authentication remains configured to require it and needs a replacement registration before it can sign in at the Authorization Server. Requires mcp:write on the server.")
 
 		Payload(func() {
 			Extend(ServerClientAssociationForm)
@@ -281,22 +281,22 @@ var CommitServerIdentityConfigurationForm = Type("CommitServerIdentityConfigurat
 	Attribute("mcp_server_id", String, "The target MCP server. It must be backed directly by a Remote MCP source.", func() {
 		Format(FormatUUID)
 	})
-	Attribute("provider_id", String, "An existing Remote Identity Provider visible to the target project.", func() {
+	Attribute("provider_id", String, "An existing Authorization Server visible to the target project.", func() {
 		Format(FormatUUID)
 	})
-	Attribute("target_server_only", Boolean, "Refuse a save if the user session issuer also serves another MCP server. Set this to require a dedicated user session issuer for the target server. Explicitly assign a dedicated issuer before retrying.")
-	Attribute("create_provider", remotesessionissuers.CreateRemoteSessionIssuerForm, "A new project-scoped Remote Identity Provider to create.")
+	Attribute("target_server_only", Boolean, "Refuse a save if the MCP sign-in also serves another MCP server. Set this to require a dedicated MCP sign-in for the target server. Explicitly assign a dedicated issuer before retrying.")
+	Attribute("create_provider", remotesessionissuers.CreateRemoteSessionIssuerForm, "A new project-scoped Authorization Server to create.")
 	Attribute("client_mode", String, "How to provide the OAuth client.", func() {
 		Enum("auto", "existing", "manual")
 	})
-	Attribute("existing_client_id", String, "An existing visible remote-session client to link. Required only for existing mode. Linking shares the client with every server that already uses it: a person holds one upstream grant per client, so signing in through one server replaces the grant another server obtained. To give this server its own client on the same upstream registration, use manual mode with client_configuration.template_client_id instead.", func() {
+	Attribute("existing_client_id", String, "An existing visible Client to link. Required only for existing mode. Linking shares the client with every server that already uses it: a person holds one grant at the Authorization Server per client, so signing in through one server replaces the grant another server obtained. To give this server its own client on the same registration at the Authorization Server, use manual mode with client_configuration.template_client_id instead.", func() {
 		Format(FormatUUID)
 	})
 	Attribute("client_configuration", ServerIdentityClientConfiguration, "Client settings for auto or manual mode. Forbidden for existing mode.")
 	Attribute("registration_method", String, "Auto mode only. cimd (the default) prefers a Client ID Metadata Document when the provider supports one and falls back to dynamic client registration; dcr always uses dynamic client registration.", func() {
 		Enum("cimd", "dcr")
 	})
-	Attribute("replace_client", Boolean, "Replace the selected provider's client already bound to the user session issuer, rather than reuse it or be refused. Everyone signed in through the old client must sign in again, on this server and every other server that uses it. The other servers move to the new client. Refused when a gateway or a server that is not directly Remote MCP-backed shares the issuer, or when a server using the client is in another project.")
+	Attribute("replace_client", Boolean, "Replace the selected provider's client already bound to the MCP sign-in, rather than reuse it or be refused. Everyone signed in through the old client must sign in again, on this server and every other server that uses it. The other servers move to the new client. Refused when a gateway or a server that is not directly Remote MCP-backed shares the issuer, or when a server using the client is in another project.")
 	Attribute("replace_client_server_ids", ArrayOf(String), "With replace_client, exactly the other MCP servers that use the client being replaced, as getServerIdentityImpact listed them. The commit is refused if they no longer match.", func() {
 		Elem(func() {
 			Format(FormatUUID)
@@ -307,9 +307,9 @@ var CommitServerIdentityConfigurationForm = Type("CommitServerIdentityConfigurat
 })
 
 var ServerIdentityImpactForm = Type("ServerIdentityImpactForm", func() {
-	Description("A proposed client binding change on a user session issuer. replace mirrors commitServerIdentityConfiguration: made from a server, it moves that server to the chosen client without unbinding a client another server uses; made without one, the bound clients of other providers (or of the same provider, for a client swap) are unbound and the chosen client is bound. attach binds one more client and unbinds nothing. detach unbinds the clients only mcp_server_id uses, or every client the caller's project can see when made without a server. For replace and attach, client_id names an existing client; without it a new project client of provider_id is assumed, and without provider_id a new provider.")
+	Description("A proposed client binding change on an MCP sign-in. replace mirrors commitServerIdentityConfiguration: made from a server, it moves that server to the chosen client without unbinding a client another server uses; made without one, the bound clients of other providers (or of the same provider, for a client swap) are unbound and the chosen client is bound. attach binds one more client and unbinds nothing. detach unbinds the clients only mcp_server_id uses, or every client the caller's project can see when made without a server. For replace and attach, client_id names an existing client; without it a new project client of provider_id is assumed, and without provider_id a new provider.")
 
-	Attribute("user_session_issuer_id", String, "The user session issuer whose client bindings change.", func() {
+	Attribute("user_session_issuer_id", String, "The MCP sign-in whose client bindings change.", func() {
 		Format(FormatUUID)
 	})
 	Attribute("mcp_server_id", String, "The MCP server the change is made from. Excluded from the result.", func() {
@@ -318,7 +318,7 @@ var ServerIdentityImpactForm = Type("ServerIdentityImpactForm", func() {
 	Attribute("change", String, "The kind of binding change.", func() {
 		Enum("replace", "attach", "detach")
 	})
-	Attribute("provider_id", String, "The Remote Identity Provider of the client being bound. Omit for a new provider.", func() {
+	Attribute("provider_id", String, "The Authorization Server of the client being bound. Omit for a new provider.", func() {
 		Format(FormatUUID)
 	})
 	Attribute("client_id", String, "An existing client being bound. Omit for a new client.", func() {
@@ -340,7 +340,7 @@ var ServerIdentityImpactServer = Type("ServerIdentityImpactServer", func() {
 	Attribute("slug", String, "The MCP server slug. Gateways have none.")
 	Attribute("project_id", String, "The owning project.", func() { Format(FormatUUID) })
 	Attribute("project_name", String, "The name of the owning project.")
-	Attribute("impact", String, "repoint: its upstream authorization server changes to another single provider. clear: it is left with no single provider and loses its upstream. resignin: its upstream is unchanged but its client is replaced, so everyone signs in again. client_removed: a gateway loses a provider client its members sign in through.", func() {
+	Attribute("impact", String, "repoint: its Authorization Server changes to another single provider. clear: it is left with no single provider and loses its Authorization Server. resignin: its Authorization Server is unchanged but its client is replaced, so everyone signs in again. client_removed: a gateway loses a provider client its members sign in through.", func() {
 		Enum("repoint", "clear", "resignin", "client_removed")
 	})
 
@@ -367,7 +367,7 @@ var ServerIdentityImpactResult = Type("ServerIdentityImpactResult", func() {
 })
 
 var ServerIdentityClientConfiguration = Type("ServerIdentityClientConfiguration", func() {
-	Description("Configuration for a newly-created project remote-session client. Manual mode requires client_id. Auto mode forbids client_id, client_secret and template_client_id and uses scope, audience, and token_endpoint_auth_method as registration preferences.")
+	Description("Configuration for a newly-created project Client. Manual mode requires client_id. Auto mode forbids client_id, client_secret and template_client_id and uses scope, audience, and token_endpoint_auth_method as registration preferences.")
 
 	Attribute("client_id", String, "The out-of-band OAuth client identifier. Manual mode only.")
 	Attribute("client_secret", String, "The out-of-band OAuth client secret. Manual mode only; encrypted before persistence.")
@@ -375,10 +375,10 @@ var ServerIdentityClientConfiguration = Type("ServerIdentityClientConfiguration"
 	Attribute("token_endpoint_auth_method", String, "How the client authenticates at the provider token endpoint, or the preferred method for DCR.", func() {
 		Enum("client_secret_basic", "client_secret_post", "none")
 	})
-	Attribute("scope", ArrayOf(String), "Explicit upstream OAuth scopes for this client.", func() {
+	Attribute("scope", ArrayOf(String), "Explicit OAuth scopes for this client.", func() {
 		remotesessionclients.ScopeAttribute("Each value must be an RFC 6749 scope token.")
 	})
-	Attribute("audience", String, "Optional upstream OAuth audience.", remotesessionclients.AudienceAttribute)
+	Attribute("audience", String, "Optional OAuth audience.", remotesessionclients.AudienceAttribute)
 })
 
 var ServerIdentityRegistrationFailure = Type("ServerIdentityRegistrationFailure", func() {
@@ -392,7 +392,7 @@ var ServerIdentityRegistrationFailure = Type("ServerIdentityRegistrationFailure"
 	})
 	Attribute("retryable", Boolean)
 	Attribute("provider_message", String, "Optional sanitized and truncated provider-controlled message.")
-	Attribute("http_status", Int, "Optional upstream HTTP status.")
+	Attribute("http_status", Int, "Optional HTTP status from the Authorization Server.")
 
 	Required("outcome", "reason", "retryable")
 })
@@ -415,7 +415,7 @@ var CommitServerIdentityConfigurationResult = Type("CommitServerIdentityConfigur
 	Attribute("client_tier", String, "The client ownership tier.", func() {
 		Enum("project-specific", "organization-level")
 	})
-	Attribute("provider_path", String, "Organization-relative dashboard path to the Remote Identity Provider detail surface.")
+	Attribute("provider_path", String, "Organization-relative dashboard path to the Authorization Server detail surface.")
 	Attribute("client_path", String, "Organization-relative dashboard path to the client detail surface.")
 	Attribute("failure", ServerIdentityRegistrationFailure, "Completed DCR failure. Mutually exclusive with status and manual_setup_required=true.")
 
@@ -445,7 +445,7 @@ var _ = Service("organizationRemoteSessions", func() {
 			})
 			Required("client_id")
 			Attribute("search", String, "Case-insensitive literal identity search.", func() { MaxLength(200) })
-			Attribute("status", String, "Filter by effective upstream authorization status. Access expiry alone does not expire a refreshable account.", func() { Enum("active", "expired", "all") })
+			Attribute("status", String, "Filter by effective authorization status. Access expiry alone does not expire a refreshable account.", func() { Enum("active", "expired", "all") })
 			Attribute("created_after", String, "Inclusive creation lower bound.", func() { Format(FormatDateTime) })
 			Attribute("created_before", String, "Exclusive creation upper bound.", func() { Format(FormatDateTime) })
 			Attribute("sort", String, "Ordering. Authorization expiry is the earliest hard authorization deadline and usable refresh/access deadline. Omit to retain ID ordering and UUID cursors.", func() { Enum("newest", "oldest", "last_used", "expiry") })
@@ -504,7 +504,7 @@ var _ = Service("organizationRemoteSessions", func() {
 	})
 
 	Method("refreshSession", func() {
-		Description("Force an upstream token refresh on a single remote_session in the caller's organization, regardless of current access-token expiry. Returns the updated remote_session so callers can reflect the new expiry without a refetch. Fails with a bad-request error when the session holds no refresh token. Requires org:admin.")
+		Description("Force a token refresh on a single remote_session in the caller's organization, regardless of current access-token expiry. Returns the updated remote_session so callers can reflect the new expiry without a refetch. Fails with a bad-request error when the session holds no refresh token. Requires org:admin.")
 
 		Payload(func() {
 			Attribute("id", String, "The remote_session id.", func() {
@@ -561,7 +561,7 @@ var _ = Service("organizationRemoteSessions", func() {
 var RemoteSession = Type("RemoteSession", func() {
 	Meta("struct:pkg:path", "types")
 
-	Description("A remote_session record — Speakeasy's upstream OAuth session for a (principal, remote_session_client) pair. access_token_encrypted and refresh_token_encrypted are never returned.")
+	Description("A remote_session record — Speakeasy's OAuth session at an Authorization Server for a (principal, remote_session_client) pair. access_token_encrypted and refresh_token_encrypted are never returned.")
 
 	Attribute("id", String, "The remote_session id.", func() {
 		Format(FormatUUID)
@@ -569,27 +569,27 @@ var RemoteSession = Type("RemoteSession", func() {
 	Attribute("subject_urn", String, "The session's subject URN (user:<id> | apikey:<uuid> | anonymous:<mcp-session-id>).")
 	Attribute("subject_display_name", String, "Resolved display name when the subject is a Speakeasy user. Absent for apikey/anonymous subjects or unresolved users.")
 	Attribute("subject_email", String, "Resolved email when the subject is a Speakeasy user. Absent for apikey/anonymous subjects or unresolved users.")
-	Attribute("upstream_email", String, "Stored email of the account at the upstream provider. Absent when no upstream identity interface supplied it; never inferred from the Speakeasy subject.")
-	Attribute("upstream_display_name", String, "Stored display name of the account at the upstream provider. Absent when no upstream identity interface supplied it.")
-	Attribute("identity_source", String, "The upstream identity interface that supplied the stored account identity, such as an ID token or userinfo response. Absent when upstream identity is unknown.")
+	Attribute("upstream_email", String, "Stored email of the account at the Authorization Server. Absent when no identity interface at the Authorization Server supplied it; never inferred from the Speakeasy subject.")
+	Attribute("upstream_display_name", String, "Stored display name of the account at the Authorization Server. Absent when no identity interface at the Authorization Server supplied it.")
+	Attribute("identity_source", String, "The identity interface at the Authorization Server that supplied the stored account identity, such as an ID token or userinfo response. Absent when the account's identity is unknown.")
 	Attribute("user_session_issuer_id", String, "The user_session_issuer this session is bound to.", func() {
 		Format(FormatUUID)
 	})
 	Attribute("remote_session_client_id", String, "The remote_session_client this session was minted against.", func() {
 		Format(FormatUUID)
 	})
-	Attribute("access_expires_at", String, "Upstream access-token expiry. Independent of refresh_expires_at. Omitted when the upstream reported no expiry, which readers treat as non-expiring.", func() {
+	Attribute("access_expires_at", String, "Access-token expiry. Independent of refresh_expires_at. Omitted when the Authorization Server reported no expiry, which readers treat as non-expiring.", func() {
 		Format(FormatDateTime)
 	})
-	Attribute("refresh_expires_at", String, "Upstream refresh-token expiry. Null when the session has no refresh token.", func() {
+	Attribute("refresh_expires_at", String, "Refresh-token expiry. Null when the session has no refresh token.", func() {
 		Format(FormatDateTime)
 	})
-	Attribute("authorization_expires_at", String, "Upstream authorization deadline. When present, the connection cannot be used or refreshed after this time even if its tokens have later expiries.", func() {
+	Attribute("authorization_expires_at", String, "Authorization deadline at the Authorization Server. When present, the connection cannot be used or refreshed after this time even if its tokens have later expiries.", func() {
 		Format(FormatDateTime)
 	})
-	Attribute("last_used_at", String, "Last recorded upstream request, accurate to within five minutes. Null means unknown.", func() { Format(FormatDateTime) })
+	Attribute("last_used_at", String, "Last recorded use of this connection, accurate to within five minutes. Null means unknown.", func() { Format(FormatDateTime) })
 
-	Attribute("has_refresh_token", Boolean, "Whether the session holds an upstream refresh token. Gates the 'Refresh now' action; refresh_expires_at is insufficient because an upstream may issue a non-expiring refresh token. The token itself is never returned.")
+	Attribute("has_refresh_token", Boolean, "Whether the session holds a refresh token from the Authorization Server. Gates the 'Refresh now' action; refresh_expires_at is insufficient because an Authorization Server may issue a non-expiring refresh token. The token itself is never returned.")
 	Attribute("scopes", ArrayOf(String), "Scopes held by this session.")
 	Attribute("created_at", String, func() {
 		Format(FormatDateTime)
@@ -619,14 +619,14 @@ var ListRemoteSessionsResult = Type("ListRemoteSessionsResult", func() {
 })
 
 var ServerClientAssociation = Type("ServerClientAssociation", func() {
-	Description("One upstream OAuth client an MCP server is associated with. Client secrets are never returned.")
+	Description("One Client an MCP server is associated with. Client secrets are never returned.")
 
-	Attribute("remote_session_client_id", String, "The associated remote session client.", func() { Format(FormatUUID) })
+	Attribute("remote_session_client_id", String, "The associated Client.", func() { Format(FormatUUID) })
 	Attribute("client_id", String, "The provider-issued client_id.")
-	Attribute("remote_session_issuer_id", String, "The client's remote session issuer: the upstream authorization server it signs in with.", func() { Format(FormatUUID) })
-	Attribute("issuer_name", String, "Display name of the remote session issuer, if set.")
-	Attribute("issuer_slug", String, "Slug of the remote session issuer.")
-	Attribute("issuer_url", String, "The remote session issuer's issuer identifier.")
+	Attribute("remote_session_issuer_id", String, "The client's Authorization Server: the one it signs in with.", func() { Format(FormatUUID) })
+	Attribute("issuer_name", String, "Display name of the Authorization Server, if set.")
+	Attribute("issuer_slug", String, "Slug of the Authorization Server.")
+	Attribute("issuer_url", String, "The Authorization Server's issuer identifier.")
 	Attribute("scope", String, "Who owns the client.", func() {
 		Enum("project", "organization", "global")
 	})
@@ -637,17 +637,17 @@ var ServerClientAssociation = Type("ServerClientAssociation", func() {
 })
 
 var ServerClientAssociationForm = Type("ServerClientAssociationForm", func() {
-	Description("One MCP server and one upstream OAuth client, the pair an association is between.")
+	Description("One MCP server and one Client, the pair an association is between.")
 
 	Attribute("mcp_server_id", String, "The MCP server.", func() { Format(FormatUUID) })
-	Attribute("remote_session_client_id", String, "The remote session client.", func() { Format(FormatUUID) })
+	Attribute("remote_session_client_id", String, "The Client.", func() { Format(FormatUUID) })
 	Required("mcp_server_id", "remote_session_client_id")
 })
 
 var AttachServerClientAssociationResult = Type("AttachServerClientAssociationResult", func() {
 	Attribute("association", ServerClientAssociation, "The server's association with the client.")
-	Attribute("bound_user_session_issuer_ids", ArrayOf(String), "Deprecated: always empty. This field is retained for compatibility; attach no longer binds the client to user session issuers.", func() {
-		Meta("openapi:extension:x-speakeasy-deprecation-message", "Always empty; attach does not bind the client to user session issuers")
+	Attribute("bound_user_session_issuer_ids", ArrayOf(String), "Deprecated: always empty. This field is retained for compatibility; attach no longer binds the client to MCP sign-ins.", func() {
+		Meta("openapi:extension:x-speakeasy-deprecation-message", "Always empty; attach does not bind the client to MCP sign-ins")
 		Elem(func() {
 			Format(FormatUUID)
 		})
@@ -656,8 +656,8 @@ var AttachServerClientAssociationResult = Type("AttachServerClientAssociationRes
 })
 
 var ListServerClientAssociationsResult = Type("ListServerClientAssociationsResult", func() {
-	Attribute("associations", ArrayOf(ServerClientAssociation), "The server's associated upstream OAuth clients, oldest first.")
-	Attribute("required_client_ids", ArrayOf(String), "The remote_session_client_id of each client bound to the server's user session issuer that its callers need to sign in through. These are its associated clients, or when it has none, the bound clients no other server claims and it has not explicitly detached. Empty when the server requires no upstream sign-in.", func() {
+	Attribute("associations", ArrayOf(ServerClientAssociation), "The server's associated Clients, oldest first.")
+	Attribute("required_client_ids", ArrayOf(String), "The remote_session_client_id of each client bound to the server's MCP sign-in that its callers need to sign in through. These are its associated clients, or when it has none, the bound clients no other server claims and it has not explicitly detached. Empty when the server requires no sign-in at an Authorization Server.", func() {
 		Elem(func() {
 			Format(FormatUUID)
 		})

@@ -350,9 +350,15 @@ func toAuditLog(row repo.ListAuditLogsRow, category audit.Category) (*gen.AuditL
 		ActingSurface:      actingSurfaceOrUnknown(row.ActingSurface),
 		ActingClientID:     customerFacingActingClientID(row.ActingSurface, row.ActingClientID),
 		Category:           new(string(category)),
-		CreatedAt:          row.CreatedAt.Time.Format(time.RFC3339),
+		CreatedAt:          row.CreatedAt.Time.Format(createdAtLayout),
 	}, nil
 }
+
+// createdAtLayout is RFC 3339 with milliseconds, as precise as a JavaScript
+// date. The dashboard merges the configuration and security feeds by time,
+// and whole seconds put two events of the same second in whichever order the
+// feeds came in.
+const createdAtLayout = "2006-01-02T15:04:05.000Z07:00"
 
 // categoryOrDefault returns the category a request asked for. Goa validates the
 // value against the enum and fills the default over HTTP; in-process callers

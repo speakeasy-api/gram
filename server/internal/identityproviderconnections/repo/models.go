@@ -173,6 +173,12 @@ type RemoteSessionClient struct {
 	Scope []string
 	// @access: opaque-confidential
 	GrantTypes []string
+	// Outbound session inactivity limit, in seconds. NULL means no limit.
+	// @access: confidential
+	SessionInactivityTimeoutSeconds pgtype.Int4
+	// Outbound session maximum duration, in seconds. NULL means no limit.
+	// @access: confidential
+	SessionMaximumDurationSeconds pgtype.Int4
 	// @access: restricted
 	Audience pgtype.Text
 	// @access: confidential

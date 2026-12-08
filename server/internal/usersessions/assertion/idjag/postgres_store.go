@@ -36,7 +36,7 @@ func NewPostgresStore(db *pgxpool.Pool) (*PostgresStore, error) {
 
 var _ Store = (*PostgresStore)(nil)
 
-// TrustedIssuer follows an organization-level user session issuer's explicit
+// TrustedIssuer follows an organization-level inbound session issuer's explicit
 // link to an active organization or global remote issuer.
 func (s *PostgresStore) TrustedIssuer(ctx context.Context, organizationID string, userSessionIssuerID uuid.UUID) (TrustedIssuer, error) {
 	issuer, err := s.userSessions.GetOrganizationUserSessionIssuerByID(ctx, usersessionsrepo.GetOrganizationUserSessionIssuerByIDParams{
@@ -46,7 +46,7 @@ func (s *PostgresStore) TrustedIssuer(ctx context.Context, organizationID string
 		return TrustedIssuer{}, ErrNoTrustedIssuer
 	}
 	if err != nil {
-		return TrustedIssuer{}, fmt.Errorf("load user session issuer: %w", err)
+		return TrustedIssuer{}, fmt.Errorf("load inbound session issuer: %w", err)
 	}
 	if !issuer.TrustedRemoteSessionIssuerID.Valid {
 		return TrustedIssuer{}, ErrNoTrustedIssuer

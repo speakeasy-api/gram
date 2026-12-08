@@ -24,7 +24,7 @@ func TestDashboardProject_SwitchIncidentalBinding(t *testing.T) {
 	}{{second.Slug, second.ID.String()}, {first.Slug, first.ID.String()}} {
 		policy, err := ti.service.RegisterIssuer(ctx, &gen.RegisterIssuerPayload{Name: "Switch project", Issuer: githubIssuer, JwksURI: githubJWKS, ProjectScoped: true, ProjectSlugInput: &project.slug})
 		require.NoError(t, err)
-		require.Equal(t, project.id, onlyIssuer(t, policy).ProjectID)
+		require.Equal(t, project.id, onlyIssuer(t, policy.Issuers).ProjectID)
 	}
 	require.Equal(t, ti.projectID, *ac.ProjectID, "selection must not mutate caller context")
 	_, err = ti.service.List(asAPIKey(t, ctx), &gen.ListPayload{ProjectSlugInput: &second.Slug})

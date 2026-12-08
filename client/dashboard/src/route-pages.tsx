@@ -66,6 +66,7 @@ import SignUp from "./pages/login/SignUp";
 import { LogsRoot } from "./pages/logs/Logs";
 import { MCPPage, MCPRoot } from "./pages/mcp/MCP";
 import AddMcpServer, { AddMcpServerRoot } from "./pages/mcp/add/AddMcpServer";
+import { withServerCreation } from "./pages/mcp/add/withServerCreation";
 import CreateFromSource from "./pages/mcp/add/CreateFromSource";
 import { RedirectToDeployments } from "./pages/mcp/add/LegacyRedirects";
 import Sources, { SourcesRoot } from "./pages/mcp/sources/Sources";
@@ -139,15 +140,15 @@ import {
   EncryptionKeysRoot,
 } from "./pages/org/encryption-keys/EncryptionKeys";
 import OrgWebhooks from "./pages/org/OrgWebhooks";
-import UserSessionIssuerDetail from "./pages/user-session-issuers/UserSessionIssuerDetail";
+import McpSignInDetail from "./pages/mcp-sign-in/McpSignInDetail";
 import { SyncFromOkta } from "./pages/mcp/sync-from-okta/SyncFromOkta";
-import { UserSessionIssuersPage } from "./pages/user-session-issuers/UserSessionIssuers";
+import { McpSignInsPage } from "./pages/mcp-sign-in/McpSignIns";
 import {
-  RemoteIdentityProvidersPage,
-  RemoteIdentityProvidersRoot,
-} from "./pages/remote-identity-providers/RemoteIdentityProviders";
-import RemoteIdentityProviderDetail from "./pages/remote-identity-providers/RemoteIdentityProviderDetail";
-import RemoteSessionClientDetail from "./pages/remote-identity-providers/RemoteSessionClientDetail";
+  AuthorizationServersPage,
+  AuthorizationServersRoot,
+} from "./pages/authorization-servers/AuthorizationServers";
+import AuthorizationServerDetail from "./pages/authorization-servers/AuthorizationServerDetail";
+import ClientDetail from "./pages/authorization-servers/ClientDetail";
 import PlatformAdminOverview from "./pages/platform-admin/Overview";
 import PlatformAdminRbacOverride from "./pages/platform-admin/RbacOverride";
 import PlatformAdminOnboarding from "./pages/platform-admin/Onboarding";
@@ -312,13 +313,13 @@ const ROUTE_PAGES: PageTree<RouteStructure> = {
         indexComponent: AddMcpServer,
         subPages: {
           remote: {
-            component: CreateRemoteMcp,
+            component: withServerCreation(CreateRemoteMcp),
           },
           tunneled: {
-            component: CreateTunneledMcp,
+            component: withServerCreation(CreateTunneledMcp),
           },
           fromSource: {
-            component: CreateFromSource,
+            component: withServerCreation(CreateFromSource),
           },
           openapi: {
             component: UploadOpenAPI,
@@ -451,11 +452,11 @@ const ROUTE_PAGES: PageTree<RouteStructure> = {
     },
   },
   remoteIdentityProviders: {
-    component: RemoteIdentityProvidersRoot,
-    indexComponent: RemoteIdentityProvidersPage,
+    component: AuthorizationServersRoot,
+    indexComponent: AuthorizationServersPage,
     subPages: {
       issuerDetail: {
-        component: RemoteIdentityProviderDetail,
+        component: AuthorizationServerDetail,
         subPages: {
           overview: {},
           clients: {},
@@ -463,7 +464,7 @@ const ROUTE_PAGES: PageTree<RouteStructure> = {
         },
       },
       clientDetail: {
-        component: RemoteSessionClientDetail,
+        component: ClientDetail,
         subPages: {
           overview: {},
           mcpServers: {},
@@ -756,10 +757,10 @@ const ORG_ROUTE_PAGES: PageTree<OrgRouteStructure> = {
   },
   userSessionIssuers: {
     component: Outlet,
-    indexComponent: UserSessionIssuersPage,
+    indexComponent: McpSignInsPage,
     subPages: {
       issuerDetail: {
-        component: UserSessionIssuerDetail,
+        component: McpSignInDetail,
       },
     },
   },

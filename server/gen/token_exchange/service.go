@@ -61,8 +61,7 @@ type ExchangePayload struct {
 // TokenResult is the result type of the tokenExchange service exchange method.
 type TokenResult struct {
 	// The raw per-user API key (carries the `agent_user` scope). Returned exactly
-	// once; store it securely. Presented as the Gram-Key on downstream user-scoped
-	// endpoints.
+	// once; store it securely. Presented as the Gram-Key on user-scoped endpoints.
 	AccessToken string
 	// Always empty. The minted key is long-lived and does not refresh; its
 	// lifecycle lever is revocation.

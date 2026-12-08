@@ -21,9 +21,9 @@ export function PathSelection(): JSX.Element {
           icon={WaypointsIcon}
         >
           <Text muted small>
-            Use existing OAuth credentials from the upstream service to
-            authenticate users. Best for internal MCP servers or when the
-            upstream service doesn’t support MCP-native OAuth.
+            Use existing OAuth credentials from the resource behind your MCP
+            server to authenticate users. Best for internal MCP servers or when
+            that service doesn’t support MCP-native OAuth.
           </Text>
         </PathOptionCard>
         <PathOptionCard

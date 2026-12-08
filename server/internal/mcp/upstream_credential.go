@@ -24,7 +24,7 @@ func servedCredential(clientID uuid.UUID, clientType, connectionOwner string) co
 
 // servedCredential is the credential a member resolution serves a call with:
 // a resolved client, or a named client that hands serving back to the
-// upstream client choice. No-auth, gaps and refusals serve none, the zero
+// outbound client choice. No-auth, gaps and refusals serve none, the zero
 // value.
 func (r *authClientResolution) servedCredential() contextvalues.UpstreamCredential {
 	var none contextvalues.UpstreamCredential

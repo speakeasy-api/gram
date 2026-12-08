@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -47,6 +48,7 @@ import (
 	deploymentsrepo "github.com/speakeasy-api/gram/server/internal/deployments/repo"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/hookversions"
+	"github.com/speakeasy-api/gram/server/internal/keys"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
@@ -153,6 +155,14 @@ type Service struct {
 	// projectRedeployer redeploys projects. Nil when this server has no
 	// Temporal connection.
 	projectRedeployer ProjectRedeployer
+
+	// idleKeyRevocation previews and runs the idle API key revocation. Nil
+	// leaves both unavailable.
+	idleKeyRevocation *keys.IdleAPIKeyRevocation
+
+	// idleKeyRevocationRunning is held while a run started on this server is
+	// in progress, so staff cannot start a second one alongside it.
+	idleKeyRevocationRunning sync.Mutex
 
 	// assistantIdentities provisions assistant agent identities. Nil when this
 	// server has no Speakeasy signing issuer configured.
@@ -317,7 +327,7 @@ func NewService(
 		encryptionClient,
 	)
 
-	return &Service{aiProductListLimit: 0, cimdCandidateListLimit: 0, pluginRepositoryGitHub: nil, orgEncryption: nil, applicationEncryption: nil, mcpSourceStorage: nil, catalogPromotion: nil, providerHealth: nil, projectRedeployer: nil, assistantIdentities: nil, remoteSessions: nil, tailscaleOAuthMigration: nil, secretBackfillPlatformKey: nil, assets: nil, gcpIdentity: nil, mcpServerURL: nil, workosEnvironmentID: "", stripeDashboardBase: "", registry: registry,
+	return &Service{aiProductListLimit: 0, cimdCandidateListLimit: 0, pluginRepositoryGitHub: nil, orgEncryption: nil, applicationEncryption: nil, mcpSourceStorage: nil, catalogPromotion: nil, providerHealth: nil, projectRedeployer: nil, idleKeyRevocation: nil, idleKeyRevocationRunning: sync.Mutex{}, assistantIdentities: nil, remoteSessions: nil, tailscaleOAuthMigration: nil, secretBackfillPlatformKey: nil, assets: nil, gcpIdentity: nil, mcpServerURL: nil, workosEnvironmentID: "", stripeDashboardBase: "", registry: registry,
 		pluginRepositoryGitHubLimit: newPluginRepositoryGitHubLimit(redisClient),
 
 		newOrganizationDefaultHost: pgtype.Text{String: "", Valid: false},
@@ -618,8 +628,6 @@ func Attach(mux goahttp.Muxer, service *Service) {
 	server.GetSecretBackfills = service.preauthorizeAdmin(server.GetSecretBackfills)
 	server.RunMarketplaceTokenBackfill = service.strictAdminJSON(server.RunMarketplaceTokenBackfill, func() any { return new(adminserver.RunMarketplaceTokenBackfillRequestBody) })
 	server.RunRunnerKeyOrganizationBackfill = service.strictAdminJSON(server.RunRunnerKeyOrganizationBackfill, func() any { return new(adminserver.RunRunnerKeyOrganizationBackfillRequestBody) })
-	server.GetRiskResultsPlaintextCleanup = service.preauthorizeAdmin(server.GetRiskResultsPlaintextCleanup)
-	server.RunRiskResultsPlaintextCleanup = service.strictAdminJSON(server.RunRiskResultsPlaintextCleanup, func() any { return new(adminserver.RunRiskResultsPlaintextCleanupRequestBody) })
 	server.GetOrganizationEncryption = service.preauthorizeAdmin(server.GetOrganizationEncryption)
 	server.ListOrganizationEncryptionTransitions = service.preauthorizeAdmin(server.ListOrganizationEncryptionTransitions)
 	server.EnrollOrganizationEncryption = service.strictAdminJSON(server.EnrollOrganizationEncryption, func() any { return new(adminserver.EnrollOrganizationEncryptionRequestBody) })
@@ -1160,11 +1168,17 @@ func (s *Service) GetOrganizationStats(ctx context.Context, payload *gen.GetOrga
 	}, nil
 }
 
+// maxListedOrganizationMembers is how many members listOrganizationMembers
+// returns; AdminListOrganizationMembers reads one more to detect truncation.
+const maxListedOrganizationMembers = 200
+
 func (s *Service) ListOrganizationMembers(ctx context.Context, payload *gen.ListOrganizationMembersPayload) (*gen.AdminListOrganizationMembersResult, error) {
 	rows, err := repo.New(s.db).AdminListOrganizationMembers(ctx, payload.OrganizationID)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "list members for organization").LogError(ctx, s.logger)
 	}
+	truncated := len(rows) > maxListedOrganizationMembers
+	rows = rows[:min(len(rows), maxListedOrganizationMembers)]
 
 	members := make([]*gen.AdminOrganizationMember, len(rows))
 	for i, row := range rows {
@@ -1183,7 +1197,7 @@ func (s *Service) ListOrganizationMembers(ctx context.Context, payload *gen.List
 		}
 	}
 
-	return &gen.AdminListOrganizationMembersResult{Members: members}, nil
+	return &gen.AdminListOrganizationMembersResult{Members: members, Truncated: truncated}, nil
 }
 
 func (s *Service) ListOrganizationProjects(ctx context.Context, payload *gen.ListOrganizationProjectsPayload) (*gen.AdminListOrganizationProjectsResult, error) {

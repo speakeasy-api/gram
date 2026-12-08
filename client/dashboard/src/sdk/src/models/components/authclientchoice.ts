@@ -11,7 +11,7 @@ import { Result as SafeParseResult } from "../../types/fp.js";
 import { SDKValidationError } from "../errors/sdkvalidationerror.js";
 
 /**
- * How the client authenticates upstream. Only shared types are offered.
+ * How the client authenticates to the resource behind the MCP server. Only shared types are offered.
  */
 export const AuthClientChoiceClientType = {
   ServiceAccount: "service_account",
@@ -19,18 +19,18 @@ export const AuthClientChoiceClientType = {
   PassThrough: "pass_through",
 } as const;
 /**
- * How the client authenticates upstream. Only shared types are offered.
+ * How the client authenticates to the resource behind the MCP server. Only shared types are offered.
  */
 export type AuthClientChoiceClientType = OpenEnum<
   typeof AuthClientChoiceClientType
 >;
 
 /**
- * A shared upstream credential a caller can choose for a credential of their own, such as an agent key.
+ * A shared credential a caller can choose for a credential of their own, such as an agent key.
  */
 export type AuthClientChoice = {
   /**
-   * How the client authenticates upstream. Only shared types are offered.
+   * How the client authenticates to the resource behind the MCP server. Only shared types are offered.
    */
   clientType: AuthClientChoiceClientType;
   /**

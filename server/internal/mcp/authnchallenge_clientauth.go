@@ -88,7 +88,7 @@ func (s *Service) authenticateOAuthClient(ctx context.Context, logger *slog.Logg
 	}
 	kind, err := clientcred.KindOf(row.TokenEndpointAuthMethod, row.ClientSecretHash.Valid)
 	if err != nil {
-		logger.ErrorContext(ctx, "user session client row is not authenticatable, failing closed",
+		logger.ErrorContext(ctx, "inbound session client row is not authenticatable, failing closed",
 			attr.SlogOAuthClientID(row.ClientID),
 			attr.SlogError(err),
 		)

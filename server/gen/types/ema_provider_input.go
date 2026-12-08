@@ -9,11 +9,11 @@ package types
 
 // One EMA provider allowed to issue ID-JAGs for a vendor.
 type EMAProviderInput struct {
-	// external is an organization-level remote session issuer that exchanges the
+	// external is an organization-level identity provider that exchanges the
 	// user's identity for an ID-JAG, such as an Okta authorization server;
 	// speakeasy is the organization's internal session issuer.
 	Kind string
 	// Required for external, omitted for speakeasy: an organization-level issuer
-	// that an organization user session issuer trusts.
+	// that an organization MCP sign-in trusts.
 	RemoteSessionIssuerID *string
 }

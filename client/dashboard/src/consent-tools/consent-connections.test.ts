@@ -216,7 +216,7 @@ describe("consent agent connections", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("restores agent selection after the upstream OAuth round trip", async () => {
+  it("restores agent selection after the outbound OAuth round trip", async () => {
     sessionStorage.setItem("gram-consent-agent-v1:state-a", "agent-a");
     fetchMock.mockResolvedValue(reply({ candidates: [], bindings: [] }));
     const button = page();
@@ -317,7 +317,7 @@ describe("consent agent connections", () => {
 });
 
 describe("canonical consent account identity", () => {
-  it("shows stored upstream identity, but keeps unavailable bindings detach-only", async () => {
+  it("shows stored outbound identity, but keeps unavailable bindings detach-only", async () => {
     let unavailable = false;
     fetchMock.mockImplementation(async () => {
       const session = {
@@ -460,7 +460,7 @@ describe("unified provider card", () => {
     );
   });
 
-  it("allows agents with no upstream providers without a discovery panel", () => {
+  it("allows agents with no outbound session issuers without a discovery panel", () => {
     page(false);
     select("agent-a");
     expect(

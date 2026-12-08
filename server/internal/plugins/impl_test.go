@@ -1910,7 +1910,7 @@ func TestPluginsService_GetPublishStatus_EligibleOrgReadsPendingHooksBumpAsStale
 // A Remote MCP-backed (mcp_server) plugin server is emitted into the generated
 // bundle as an HTTP server pointing at its resolved endpoint URL, with no
 // static Authorization header — auth is handled at the HTTP layer via the
-// mcp_server's user session issuer (OAuth).
+// mcp_server's inbound session issuer (OAuth).
 func TestPluginsService_PublishPlugins_McpServerBacked(t *testing.T) {
 	t.Parallel()
 

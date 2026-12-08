@@ -181,11 +181,11 @@ describe("hasFormChanges", () => {
     ).toBe(true);
   });
 
-  it("upstream credential rules changed → true", () => {
+  it("outbound credential rules changed → true", () => {
     expect(hasFormChanges(makeInput({ credentialsChanged: true }))).toBe(true);
   });
 
-  it("upstream credential rules unchanged → false", () => {
+  it("outbound credential rules unchanged → false", () => {
     expect(hasFormChanges(makeInput({ credentialsChanged: false }))).toBe(
       false,
     );
@@ -244,13 +244,13 @@ describe("isSaveDisabled", () => {
       expect(isSaveDisabled(makeInput({ description: "Updated" }))).toBe(false);
     });
 
-    it("upstream credential rules changed → enabled", () => {
+    it("outbound credential rules changed → enabled", () => {
       expect(isSaveDisabled(makeInput({ credentialsChanged: true }))).toBe(
         false,
       );
     });
 
-    it("upstream credential rules unchanged → disabled", () => {
+    it("outbound credential rules unchanged → disabled", () => {
       expect(isSaveDisabled(makeInput({ credentialsChanged: false }))).toBe(
         true,
       );

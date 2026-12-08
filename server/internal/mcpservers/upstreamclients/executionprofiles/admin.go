@@ -27,7 +27,7 @@ var (
 
 // Choice is the credential a profile serves one server with.
 type Choice struct {
-	// AuthClientID is the auth client, or invalid for no upstream
+	// AuthClientID is the auth client, or invalid for no outbound
 	// authentication.
 	AuthClientID uuid.NullUUID
 	// Source is how the choice was made. A choice the next turn would decide
@@ -55,7 +55,7 @@ type ServerView struct {
 	Gap *GapReason
 	// Options are the credentials the profile's context can choose.
 	Options []Option
-	// NoAuthAllowed reports that the server was decided to need no upstream
+	// NoAuthAllowed reports that the server was decided to need no outbound
 	// authentication, so no-auth can be chosen.
 	NoAuthAllowed bool
 }
@@ -68,7 +68,7 @@ type View struct {
 }
 
 // ChoiceInput is an administrator's change to one server's choice: an auth
-// client, no upstream authentication, or, with Clear, back to the choice the
+// client, no outbound authentication, or, with Clear, back to the choice the
 // next turn decides.
 type ChoiceInput struct {
 	AuthClientID uuid.NullUUID

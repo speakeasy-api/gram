@@ -1,5 +1,5 @@
 // refreshservice.go is the single concurrency-safe entry point for refreshing
-// a remote session's upstream tokens. Four callers share it: the lazy MCP
+// an outbound session's outbound tokens. Four callers share it: the lazy MCP
 // resolution path (tokenservice.go), the consent page and the org-admin manual
 // refresh handler (challenge.go, organizationsessionhandlers.go), and the
 // scheduled pre-emptive refresh activity (background worker). Sharing matters
@@ -55,29 +55,29 @@ type RefreshResult struct {
 	// Adopted concurrent winners identify their final snapshot instead.
 	SourceUpdatedAt time.Time
 
-	// Outcome is the same closed set the upstream-refresh metric records, so
+	// Outcome is the same closed set the outbound refresh metric records, so
 	// a caller's log line and the metric series always agree.
 	Outcome remotesessionmetrics.RefreshOutcome
 
-	// IssuerURL is the upstream identity provider's issuer URL, the same value
-	// the upstream-refresh metric carries as its gram.oauth.issuer dimension.
+	// IssuerURL is the outbound identity provider's issuer URL, the same value
+	// the outbound refresh metric carries as its gram.oauth.issuer dimension.
 	IssuerURL string
 }
 
 // RefreshError is the error RefreshNow returns for every failed attempt. It
-// carries the issuer URL and outcome the upstream-refresh metric recorded for
+// carries the issuer URL and outcome the outbound refresh metric recorded for
 // the attempt, so a failure log can name the provider and be joined to its
 // metric series, and it wraps the underlying cause: errors.Is on
 // ErrNoValidToken and errors.As on *TokenRefreshError see through it. errors.Is
 // also matches ErrRemoteSessionUnavailable or ErrRemoteSessionMisconfigured
 // when the failure calls for that remedy rather than a re-link.
 type RefreshError struct {
-	// IssuerURL is the upstream identity provider's issuer URL; empty when the
+	// IssuerURL is the outbound identity provider's issuer URL; empty when the
 	// attempt died before the session's client and issuer rows could be
 	// loaded.
 	IssuerURL string
 
-	// Outcome is the classification the upstream-refresh metric recorded for
+	// Outcome is the classification the outbound refresh metric recorded for
 	// this attempt.
 	Outcome remotesessionmetrics.RefreshOutcome
 
@@ -182,7 +182,7 @@ func (e *RefreshError) Is(target error) bool {
 	return false
 }
 
-// RefreshService owns the single-flighted refresh of a remote session. It is
+// RefreshService owns the single-flighted refresh of an outbound session. It is
 // deliberately constructible without any HTTP-serving context so the
 // background worker can hold one alongside the request-path callers.
 type RefreshService struct {
@@ -193,7 +193,7 @@ type RefreshService struct {
 	// secrets opens the client secret a refresh authenticates with.
 	secrets *clientsecrets.Secrets
 
-	// tokens opens and stores the session's upstream tokens.
+	// tokens opens and stores the session's outbound tokens.
 	tokens *upstreamtokens.Tokens
 
 	policy  *guardian.Policy
@@ -245,7 +245,7 @@ func WithRefreshClientSecrets(secrets *clientsecrets.Secrets) RefreshOption {
 	}
 }
 
-// WithRefreshUpstreamTokens installs the process's upstream token seam, which
+// WithRefreshUpstreamTokens installs the process's outbound token seam, which
 // knows the organization encryption configured in the process. Without it the
 // service opens and stores session tokens as a process without organization
 // encryption: platform_key works and every other transition state fails
@@ -256,7 +256,7 @@ func WithRefreshUpstreamTokens(tokens *upstreamtokens.Tokens) RefreshOption {
 	}
 }
 
-// WithRefreshIDTokenVerifier restates a session's upstream identity from the
+// WithRefreshIDTokenVerifier restates a session's outbound identity from the
 // ID token a refresh grant returns.
 func WithRefreshIDTokenVerifier(verifier IDTokenVerifier) RefreshOption {
 	return func(s *RefreshService) { s.idTokens = verifier }
@@ -398,7 +398,7 @@ func (s *RefreshService) ResourcesForClientsAtUpstream(ctx context.Context, orga
 
 // attachmentsFromAssociations reports whether the organization's clients are
 // attached to the servers they are associated with rather than to every server
-// on the user session issuers they are bound to.
+// on the inbound session issuers they are bound to.
 func (s *RefreshService) attachmentsFromAssociations(ctx context.Context, organizationID string) bool {
 	return feature.UpstreamIssuerFromAssociations(ctx, s.features, organizationID)
 }
@@ -407,7 +407,7 @@ func (s *RefreshService) attachmentsFromAssociations(ctx context.Context, organi
 // each client within organizationID. A client with no attachments has no entry.
 //
 // Where the organization enforces typed auth clients, the servers that offer a
-// client through one replace the servers behind its user session issuer links:
+// client through one replace the servers behind its inbound session issuer links:
 // a client with an offer has its resource decided by the servers configured to
 // use it, linked to their sign-in or not. A client with no offer keeps the
 // servers behind its links, or its associated servers when fromAssociations
@@ -570,7 +570,7 @@ func (s *RefreshService) recordedAddress(ctx context.Context, sess remotesession
 	var address guardian.AddressFailure
 	if err := s.locks.Get(ctx, RefreshAddressKey(sess), &address); err != nil {
 		if !errors.Is(err, redisCache.ErrCacheMiss) {
-			s.logger.WarnContext(ctx, "remote session refresh address unreadable", attr.SlogError(err))
+			s.logger.WarnContext(ctx, "outbound session refresh address unreadable", attr.SlogError(err))
 		}
 		return guardian.AddressFine
 	}
@@ -593,7 +593,7 @@ func (s *RefreshService) clearRefreshAddress(ctx context.Context, sess remoteses
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), refreshReleaseTimeout)
 	defer cancel()
 	if err := s.locks.Delete(ctx, RefreshAddressKey(sess)); err != nil {
-		s.logger.WarnContext(ctx, "remote session refresh address not cleared", attr.SlogError(err))
+		s.logger.WarnContext(ctx, "outbound session refresh address not cleared", attr.SlogError(err))
 	}
 }
 
@@ -612,7 +612,7 @@ func (s *RefreshService) RecordedOutage(ctx context.Context, sess remotesessions
 		if errors.Is(err, redisCache.ErrCacheMiss) {
 			return RefreshOutageNone, true
 		}
-		s.logger.WarnContext(ctx, "remote session refresh outage unreadable", attr.SlogError(err))
+		s.logger.WarnContext(ctx, "outbound session refresh outage unreadable", attr.SlogError(err))
 		return RefreshOutageNone, false
 	}
 	return kind, true
@@ -695,7 +695,7 @@ func (s *RefreshService) refreshCooldownRemaining(ctx context.Context, sess remo
 	err := s.locks.Get(ctx, RefreshCooldownKey(sess), &until)
 	if err != nil {
 		if !errors.Is(err, redisCache.ErrCacheMiss) {
-			s.logger.WarnContext(ctx, "remote session refresh cooldown unavailable; refreshing", attr.SlogError(err))
+			s.logger.WarnContext(ctx, "outbound session refresh cooldown unavailable; refreshing", attr.SlogError(err))
 		}
 		return 0
 	}
@@ -718,13 +718,13 @@ func (s *RefreshService) startRefreshCooldown(ctx context.Context, sess remotese
 	}
 	if err := s.locks.Set(ctx, recordKey, recordValue, refreshOutageTTL); err != nil {
 		recorded = false
-		s.logger.WarnContext(ctx, "remote session refresh outage not recorded", attr.SlogError(err))
+		s.logger.WarnContext(ctx, "outbound session refresh outage not recorded", attr.SlogError(err))
 	}
 	if err := s.locks.Delete(ctx, staleKey); err != nil {
-		s.logger.WarnContext(ctx, "remote session refresh outage not cleared", attr.SlogError(err))
+		s.logger.WarnContext(ctx, "outbound session refresh outage not cleared", attr.SlogError(err))
 	}
 	if err := s.locks.Set(ctx, RefreshCooldownKey(sess), time.Now().Add(wait), wait); err != nil {
-		s.logger.WarnContext(ctx, "remote session refresh cooldown not stored", attr.SlogError(err))
+		s.logger.WarnContext(ctx, "outbound session refresh cooldown not stored", attr.SlogError(err))
 		return 0, recorded
 	}
 	return wait, recorded
@@ -736,12 +736,12 @@ func (s *RefreshService) clearRefreshOutage(ctx context.Context, sess remotesess
 	defer cancel()
 	for _, key := range []string{RefreshCooldownKey(sess), RefreshOutageKey(sess), RefreshAddressKey(sess)} {
 		if err := s.locks.Delete(ctx, key); err != nil {
-			s.logger.WarnContext(ctx, "remote session refresh outage not cleared", attr.SlogError(err))
+			s.logger.WarnContext(ctx, "outbound session refresh outage not cleared", attr.SlogError(err))
 		}
 	}
 }
 
-// RefreshNow refreshes the upstream access token for sess, single-flighted per
+// RefreshNow refreshes the outbound access token for sess, single-flighted per
 // (subject, client) binding so concurrent callers do not all present the same
 // refresh token to a provider that rotates them. Losers wait for the winner's
 // write instead. The re-reads either side of the refresh cover what the lock
@@ -752,10 +752,10 @@ func (s *RefreshService) clearRefreshOutage(ctx context.Context, sess remotesess
 // binding when one was captured at code exchange. Rows minted before the
 // resource column existed fall back to callerResource, and then to the
 // client's own derivation — one derivation rule for every refresh path.
-// trigger names the caller on the upstream-refresh metric; attribution says
+// trigger names the caller on the outbound refresh metric; attribution says
 // where its connection row goes.
 //
-// Every call records exactly one upstream-refresh metric sample. A non-nil
+// Every call records exactly one outbound refresh metric sample. A non-nil
 // error is always a *RefreshError wrapping either an operator-actionable
 // *TokenRefreshError, ErrNoValidToken, or an internal infrastructure failure.
 // A definitive invalid_grant clears only the refresh grant: the existing
@@ -799,7 +799,7 @@ func (s *RefreshService) RefreshNow(ctx context.Context, sess remotesessions_rep
 		var refreshErr *RefreshError
 		if ctx.Err() != nil && errors.As(err, &refreshErr) && refreshErr.Outcome != remotesessionmetrics.RefreshOutcomeCanceled {
 			// The caller that would have logged this has gone. A cancel before the POST is routine.
-			s.logger.WarnContext(ctx, "remote session refresh failed after its caller stopped waiting", refreshFailureAttrs(sess, err)...)
+			s.logger.WarnContext(ctx, "outbound session refresh failed after its caller stopped waiting", refreshFailureAttrs(sess, err)...)
 		}
 		done <- refreshed{result: result, err: err}
 	})
@@ -834,8 +834,8 @@ func (s *RefreshService) DrainRefreshes(ctx context.Context) error {
 func (s *RefreshService) refreshNowSafely(ctx context.Context, q *remotesessions_repo.Queries, client remotesessions_repo.GetRemoteSessionClientWithIssuerByIDRow, sess remotesessions_repo.RemoteSession, callerResource string, trigger remotesessionmetrics.RefreshTrigger, attribution RefreshAttribution) (result RefreshResult, err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			cause := fmt.Errorf("remote session refresh panicked: %v", recovered)
-			s.logger.ErrorContext(ctx, "remote session refresh panicked", attr.SlogError(cause), attr.SlogErrorStack(string(debug.Stack())))
+			cause := fmt.Errorf("outbound session refresh panicked: %v", recovered)
+			s.logger.ErrorContext(ctx, "outbound session refresh panicked", attr.SlogError(cause), attr.SlogErrorStack(string(debug.Stack())))
 			s.metrics.Record(ctx, client.IssuerUrl, trigger, remotesessionmetrics.RefreshOutcomeInternalError)
 			failureRecorded, stepRecorded := s.recordRefresh(ctx, attribution, sess, client, trigger, remotesessionmetrics.RefreshOutcomeInternalError, cause)
 			err = &RefreshError{IssuerURL: client.IssuerUrl, Outcome: remotesessionmetrics.RefreshOutcomeInternalError, retryAfter: 0, visibleOutage: RefreshOutageNone, outageCause: RefreshOutageNone, failureRecorded: failureRecorded, stepRecorded: stepRecorded, err: cause}
@@ -1060,13 +1060,13 @@ func (s *RefreshService) refresh(
 	case lockErr != nil:
 		// Refreshing unserialized beats refusing to refresh; the CAS still
 		// stops a losing writer from clobbering.
-		s.logger.WarnContext(ctx, "remote session refresh lock unavailable; refreshing without single-flight",
+		s.logger.WarnContext(ctx, "outbound session refresh lock unavailable; refreshing without single-flight",
 			attr.SlogRemoteSessionClientID(sess.RemoteSessionClientID.String()),
 			attr.SlogCacheKey(lockKey),
 			attr.SlogError(lockErr),
 		)
 	default:
-		defer o11y.LogDefer(ctx, s.logger, "failed to release remote session refresh lock", func() error {
+		defer o11y.LogDefer(ctx, s.logger, "failed to release outbound session refresh lock", func() error {
 			// Detached: MCP clients disconnect mid-refresh routinely, and a
 			// skipped release strands the lease for its full TTL.
 			releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), refreshReleaseTimeout)
@@ -1081,7 +1081,7 @@ func (s *RefreshService) refresh(
 
 			// Past TTL the key may be a new holder's lock. Skip delete; TTL reaps.
 			if time.Since(lockAcquiredAt) >= refreshLockTTL {
-				s.logger.WarnContext(ctx, "remote session refresh outlived its lock lease; leaving release to TTL",
+				s.logger.WarnContext(ctx, "outbound session refresh outlived its lock lease; leaving release to TTL",
 					attr.SlogRemoteSessionClientID(sess.RemoteSessionClientID.String()),
 					attr.SlogCacheKey(lockKey),
 				)
@@ -1119,7 +1119,7 @@ func (s *RefreshService) refresh(
 			return RefreshResult{Outcome: remotesessionmetrics.RefreshOutcomeSessionInactive}, nil, nil, nil //nolint:exhaustruct_v5 // no grant was presented
 		}
 		if err != nil {
-			return zero, nil, nil, fmt.Errorf("recheck scheduled remote session refresh eligibility: %w", err)
+			return zero, nil, nil, fmt.Errorf("recheck scheduled outbound session refresh eligibility: %w", err)
 		}
 		callerResource = clientUpstreamResource(resources)
 	}
@@ -1176,7 +1176,7 @@ func (s *RefreshService) refresh(
 		renewed, err := leases.RenewLease(ctx, lockKey, leaseOwner, refreshRotationTimeout)
 		switch {
 		case err != nil:
-			s.logger.WarnContext(ctx, "failed to extend remote session refresh lease",
+			s.logger.WarnContext(ctx, "failed to extend outbound session refresh lease",
 				attr.SlogRemoteSessionClientID(sess.RemoteSessionClientID.String()),
 				attr.SlogCacheKey(lockKey),
 				attr.SlogError(err),
@@ -1211,7 +1211,7 @@ func (s *RefreshService) refresh(
 		// The stamp is permanent, so record which rows the backfill wrote and
 		// what it wrote — the only way to find them again if a value is wrong.
 		if !sess.Resource.Valid && updated.Resource.Valid {
-			s.logger.InfoContext(ctx, "backfilled the remote session resource binding during refresh",
+			s.logger.InfoContext(ctx, "backfilled the outbound session resource binding during refresh",
 				attr.SlogRemoteSessionClientID(sess.RemoteSessionClientID.String()),
 				attr.SlogUserSessionIssuerID(sess.UserSessionIssuerID.String()),
 				attr.SlogOAuthResource(updated.Resource.String),
@@ -1233,7 +1233,7 @@ func (s *RefreshService) refresh(
 			ID:       sess.RemoteSessionClientID,
 			ClientID: client.ExternalClientID,
 		}); err != nil {
-			s.logger.WarnContext(ctx, "failed to mark remote session client as rejected by its issuer; keeping the grant so the next refresh retries",
+			s.logger.WarnContext(ctx, "failed to mark outbound session client as rejected by its issuer; keeping the grant so the next refresh retries",
 				attr.SlogRemoteSessionClientID(sess.RemoteSessionClientID.String()),
 				attr.SlogOAuthIssuer(client.IssuerUrl),
 				attr.SlogError(err),
@@ -1255,7 +1255,7 @@ func (s *RefreshService) refresh(
 			s.clearRefreshOutage(ctx, sess)
 			return zero, &client, nil, refreshErr
 		case !errors.Is(err, pgx.ErrNoRows):
-			return zero, &client, nil, fmt.Errorf("clear remote session refresh token after %s: %w: %w", tokenRefreshErr.UpstreamCode(), errRefreshOutcomeNotStored, err)
+			return zero, &client, nil, fmt.Errorf("clear outbound session refresh token after %s: %w: %w", tokenRefreshErr.UpstreamCode(), errRefreshOutcomeNotStored, err)
 		}
 		// A row that moved after our refresh attempt belongs to a concurrent
 		// winner. Re-read it below and adopt that token instead of clearing it.

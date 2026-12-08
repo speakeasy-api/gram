@@ -32,16 +32,17 @@ type CreateIssuerRequestBody struct {
 	// URL of OAuth client setup documentation shown when creating clients.
 	// Manually set, not RFC 8414; rejected unless an absolute http(s) URL.
 	ClientSetupDocumentationURL *string `form:"client_setup_documentation_url,omitempty" json:"client_setup_documentation_url,omitempty" xml:"client_setup_documentation_url,omitempty"`
-	// Upstream authorization endpoint.
+	// The Authorization Server's authorization endpoint.
 	AuthorizationEndpoint *string `form:"authorization_endpoint,omitempty" json:"authorization_endpoint,omitempty" xml:"authorization_endpoint,omitempty"`
-	// Upstream token endpoint.
+	// The Authorization Server's token endpoint.
 	TokenEndpoint *string `form:"token_endpoint,omitempty" json:"token_endpoint,omitempty" xml:"token_endpoint,omitempty"`
-	// Upstream RFC 7009 revocation endpoint; absent for issuers that advertise
-	// none.
+	// The Authorization Server's RFC 7009 revocation endpoint; absent for issuers
+	// that advertise none.
 	RevocationEndpoint *string `form:"revocation_endpoint,omitempty" json:"revocation_endpoint,omitempty" xml:"revocation_endpoint,omitempty"`
-	// Upstream RFC 7591 registration endpoint; absent for issuers without DCR.
+	// The Authorization Server's RFC 7591 registration endpoint; absent for
+	// issuers without DCR.
 	RegistrationEndpoint *string `form:"registration_endpoint,omitempty" json:"registration_endpoint,omitempty" xml:"registration_endpoint,omitempty"`
-	// Upstream JWKS URI.
+	// The Authorization Server's JWKS URI.
 	JwksURI *string `form:"jwks_uri,omitempty" json:"jwks_uri,omitempty" xml:"jwks_uri,omitempty"`
 	// RFC 8414 service_documentation; developer documentation for the issuer.
 	// Discovered from the issuer metadata document; rejected unless an absolute
@@ -105,9 +106,9 @@ type CreateIssuerRequestBody struct {
 	// Whether the issuer includes the RFC 9207 iss parameter in authorization
 	// responses. Omitting the field stores null ("not captured").
 	AuthorizationResponseIssParameterSupported *bool `form:"authorization_response_iss_parameter_supported,omitempty" json:"authorization_response_iss_parameter_supported,omitempty" xml:"authorization_response_iss_parameter_supported,omitempty"`
-	// Operator-pinned scope request. When set, it is sent verbatim on the upstream
-	// authorize redirect in place of the resolved scope set. Omit or send an empty
-	// array to leave it unset.
+	// Operator-pinned scope request. When set, it is sent verbatim on the
+	// authorize redirect to the Authorization Server in place of the resolved
+	// scope set. Omit or send an empty array to leave it unset.
 	ScopeOverride []string `form:"scope_override,omitempty" json:"scope_override,omitempty" xml:"scope_override,omitempty"`
 	// When true, a login that would otherwise request the authorization server's
 	// whole scopes_supported omits the scope parameter so the server applies its
@@ -139,15 +140,15 @@ type UpdateIssuerRequestBody struct {
 	// clients. An empty string clears it to NULL; any other value must be an
 	// absolute http(s) URL.
 	ClientSetupDocumentationURL *string `form:"client_setup_documentation_url,omitempty" json:"client_setup_documentation_url,omitempty" xml:"client_setup_documentation_url,omitempty"`
-	// Upstream authorization endpoint.
+	// The Authorization Server's authorization endpoint.
 	AuthorizationEndpoint *string `form:"authorization_endpoint,omitempty" json:"authorization_endpoint,omitempty" xml:"authorization_endpoint,omitempty"`
-	// Upstream token endpoint.
+	// The Authorization Server's token endpoint.
 	TokenEndpoint *string `form:"token_endpoint,omitempty" json:"token_endpoint,omitempty" xml:"token_endpoint,omitempty"`
-	// Upstream RFC 7009 revocation endpoint.
+	// The Authorization Server's RFC 7009 revocation endpoint.
 	RevocationEndpoint *string `form:"revocation_endpoint,omitempty" json:"revocation_endpoint,omitempty" xml:"revocation_endpoint,omitempty"`
-	// Upstream RFC 7591 registration endpoint.
+	// The Authorization Server's RFC 7591 registration endpoint.
 	RegistrationEndpoint *string `form:"registration_endpoint,omitempty" json:"registration_endpoint,omitempty" xml:"registration_endpoint,omitempty"`
-	// Upstream JWKS URI.
+	// The Authorization Server's JWKS URI.
 	JwksURI *string `form:"jwks_uri,omitempty" json:"jwks_uri,omitempty" xml:"jwks_uri,omitempty"`
 	// Set or clear RFC 8414 service_documentation. An empty string clears it to
 	// NULL; any other value must be an absolute http(s) URL.
@@ -295,21 +296,23 @@ type CreateIssuerResponseBody struct {
 	// URL of OAuth client setup documentation shown when creating clients.
 	// Manually set, not RFC 8414; null when unset.
 	ClientSetupDocumentationURL *string `form:"client_setup_documentation_url,omitempty" json:"client_setup_documentation_url,omitempty" xml:"client_setup_documentation_url,omitempty"`
-	// Upstream authorization endpoint.
+	// The Authorization Server's authorization endpoint.
 	AuthorizationEndpoint *string `form:"authorization_endpoint,omitempty" json:"authorization_endpoint,omitempty" xml:"authorization_endpoint,omitempty"`
-	// Upstream token endpoint.
+	// The Authorization Server's token endpoint.
 	TokenEndpoint *string `form:"token_endpoint,omitempty" json:"token_endpoint,omitempty" xml:"token_endpoint,omitempty"`
-	// Upstream RFC 7009 revocation endpoint; null when the issuer advertises none.
+	// The Authorization Server's RFC 7009 revocation endpoint; null when the
+	// issuer advertises none.
 	RevocationEndpoint *string `form:"revocation_endpoint,omitempty" json:"revocation_endpoint,omitempty" xml:"revocation_endpoint,omitempty"`
-	// Upstream RFC 7591 registration endpoint; null for issuers without DCR.
+	// The Authorization Server's RFC 7591 registration endpoint; null for issuers
+	// without DCR.
 	RegistrationEndpoint *string `form:"registration_endpoint,omitempty" json:"registration_endpoint,omitempty" xml:"registration_endpoint,omitempty"`
-	// Upstream JWKS URI; null when not advertised.
+	// The Authorization Server's JWKS URI; null when not advertised.
 	JwksURI *string `form:"jwks_uri,omitempty" json:"jwks_uri,omitempty" xml:"jwks_uri,omitempty"`
 	// When Speakeasy last successfully fetched or revalidated the JWK Set. Null
 	// until the first successful refresh.
 	JwksFetchedAt *string `form:"jwks_fetched_at,omitempty" json:"jwks_fetched_at,omitempty" xml:"jwks_fetched_at,omitempty"`
-	// When the persisted JWK Set becomes stale under the upstream cache policy.
-	// Null until the first successful refresh.
+	// When the persisted JWK Set becomes stale under the Authorization Server's
+	// cache policy. Null until the first successful refresh.
 	JwksCacheExpiresAt *string `form:"jwks_cache_expires_at,omitempty" json:"jwks_cache_expires_at,omitempty" xml:"jwks_cache_expires_at,omitempty"`
 	// RFC 8414 service_documentation; developer documentation for the issuer. Null
 	// when not advertised.
@@ -365,8 +368,8 @@ type CreateIssuerResponseBody struct {
 	// Whether the issuer includes the RFC 9207 iss parameter in authorization
 	// responses. Null until discovery captures the field.
 	AuthorizationResponseIssParameterSupported *bool `form:"authorization_response_iss_parameter_supported,omitempty" json:"authorization_response_iss_parameter_supported,omitempty" xml:"authorization_response_iss_parameter_supported,omitempty"`
-	// Operator-pinned scope request, sent verbatim on the upstream authorize
-	// redirect in place of the resolved scope set. Null when unset.
+	// Operator-pinned scope request, sent verbatim on the authorize redirect to
+	// the Authorization Server in place of the resolved scope set. Null when unset.
 	ScopeOverride []string `json:"scope_override"`
 	// When true, a login that would otherwise request the authorization server's
 	// whole scopes_supported omits the scope parameter so the server applies its
@@ -411,21 +414,23 @@ type GetIssuerResponseBody struct {
 	// URL of OAuth client setup documentation shown when creating clients.
 	// Manually set, not RFC 8414; null when unset.
 	ClientSetupDocumentationURL *string `form:"client_setup_documentation_url,omitempty" json:"client_setup_documentation_url,omitempty" xml:"client_setup_documentation_url,omitempty"`
-	// Upstream authorization endpoint.
+	// The Authorization Server's authorization endpoint.
 	AuthorizationEndpoint *string `form:"authorization_endpoint,omitempty" json:"authorization_endpoint,omitempty" xml:"authorization_endpoint,omitempty"`
-	// Upstream token endpoint.
+	// The Authorization Server's token endpoint.
 	TokenEndpoint *string `form:"token_endpoint,omitempty" json:"token_endpoint,omitempty" xml:"token_endpoint,omitempty"`
-	// Upstream RFC 7009 revocation endpoint; null when the issuer advertises none.
+	// The Authorization Server's RFC 7009 revocation endpoint; null when the
+	// issuer advertises none.
 	RevocationEndpoint *string `form:"revocation_endpoint,omitempty" json:"revocation_endpoint,omitempty" xml:"revocation_endpoint,omitempty"`
-	// Upstream RFC 7591 registration endpoint; null for issuers without DCR.
+	// The Authorization Server's RFC 7591 registration endpoint; null for issuers
+	// without DCR.
 	RegistrationEndpoint *string `form:"registration_endpoint,omitempty" json:"registration_endpoint,omitempty" xml:"registration_endpoint,omitempty"`
-	// Upstream JWKS URI; null when not advertised.
+	// The Authorization Server's JWKS URI; null when not advertised.
 	JwksURI *string `form:"jwks_uri,omitempty" json:"jwks_uri,omitempty" xml:"jwks_uri,omitempty"`
 	// When Speakeasy last successfully fetched or revalidated the JWK Set. Null
 	// until the first successful refresh.
 	JwksFetchedAt *string `form:"jwks_fetched_at,omitempty" json:"jwks_fetched_at,omitempty" xml:"jwks_fetched_at,omitempty"`
-	// When the persisted JWK Set becomes stale under the upstream cache policy.
-	// Null until the first successful refresh.
+	// When the persisted JWK Set becomes stale under the Authorization Server's
+	// cache policy. Null until the first successful refresh.
 	JwksCacheExpiresAt *string `form:"jwks_cache_expires_at,omitempty" json:"jwks_cache_expires_at,omitempty" xml:"jwks_cache_expires_at,omitempty"`
 	// RFC 8414 service_documentation; developer documentation for the issuer. Null
 	// when not advertised.
@@ -481,8 +486,8 @@ type GetIssuerResponseBody struct {
 	// Whether the issuer includes the RFC 9207 iss parameter in authorization
 	// responses. Null until discovery captures the field.
 	AuthorizationResponseIssParameterSupported *bool `form:"authorization_response_iss_parameter_supported,omitempty" json:"authorization_response_iss_parameter_supported,omitempty" xml:"authorization_response_iss_parameter_supported,omitempty"`
-	// Operator-pinned scope request, sent verbatim on the upstream authorize
-	// redirect in place of the resolved scope set. Null when unset.
+	// Operator-pinned scope request, sent verbatim on the authorize redirect to
+	// the Authorization Server in place of the resolved scope set. Null when unset.
 	ScopeOverride []string `json:"scope_override"`
 	// When true, a login that would otherwise request the authorization server's
 	// whole scopes_supported omits the scope parameter so the server applies its
@@ -548,21 +553,23 @@ type UpdateIssuerResponseBody struct {
 	// URL of OAuth client setup documentation shown when creating clients.
 	// Manually set, not RFC 8414; null when unset.
 	ClientSetupDocumentationURL *string `form:"client_setup_documentation_url,omitempty" json:"client_setup_documentation_url,omitempty" xml:"client_setup_documentation_url,omitempty"`
-	// Upstream authorization endpoint.
+	// The Authorization Server's authorization endpoint.
 	AuthorizationEndpoint *string `form:"authorization_endpoint,omitempty" json:"authorization_endpoint,omitempty" xml:"authorization_endpoint,omitempty"`
-	// Upstream token endpoint.
+	// The Authorization Server's token endpoint.
 	TokenEndpoint *string `form:"token_endpoint,omitempty" json:"token_endpoint,omitempty" xml:"token_endpoint,omitempty"`
-	// Upstream RFC 7009 revocation endpoint; null when the issuer advertises none.
+	// The Authorization Server's RFC 7009 revocation endpoint; null when the
+	// issuer advertises none.
 	RevocationEndpoint *string `form:"revocation_endpoint,omitempty" json:"revocation_endpoint,omitempty" xml:"revocation_endpoint,omitempty"`
-	// Upstream RFC 7591 registration endpoint; null for issuers without DCR.
+	// The Authorization Server's RFC 7591 registration endpoint; null for issuers
+	// without DCR.
 	RegistrationEndpoint *string `form:"registration_endpoint,omitempty" json:"registration_endpoint,omitempty" xml:"registration_endpoint,omitempty"`
-	// Upstream JWKS URI; null when not advertised.
+	// The Authorization Server's JWKS URI; null when not advertised.
 	JwksURI *string `form:"jwks_uri,omitempty" json:"jwks_uri,omitempty" xml:"jwks_uri,omitempty"`
 	// When Speakeasy last successfully fetched or revalidated the JWK Set. Null
 	// until the first successful refresh.
 	JwksFetchedAt *string `form:"jwks_fetched_at,omitempty" json:"jwks_fetched_at,omitempty" xml:"jwks_fetched_at,omitempty"`
-	// When the persisted JWK Set becomes stale under the upstream cache policy.
-	// Null until the first successful refresh.
+	// When the persisted JWK Set becomes stale under the Authorization Server's
+	// cache policy. Null until the first successful refresh.
 	JwksCacheExpiresAt *string `form:"jwks_cache_expires_at,omitempty" json:"jwks_cache_expires_at,omitempty" xml:"jwks_cache_expires_at,omitempty"`
 	// RFC 8414 service_documentation; developer documentation for the issuer. Null
 	// when not advertised.
@@ -618,8 +625,8 @@ type UpdateIssuerResponseBody struct {
 	// Whether the issuer includes the RFC 9207 iss parameter in authorization
 	// responses. Null until discovery captures the field.
 	AuthorizationResponseIssParameterSupported *bool `form:"authorization_response_iss_parameter_supported,omitempty" json:"authorization_response_iss_parameter_supported,omitempty" xml:"authorization_response_iss_parameter_supported,omitempty"`
-	// Operator-pinned scope request, sent verbatim on the upstream authorize
-	// redirect in place of the resolved scope set. Null when unset.
+	// Operator-pinned scope request, sent verbatim on the authorize redirect to
+	// the Authorization Server in place of the resolved scope set. Null when unset.
 	ScopeOverride []string `json:"scope_override"`
 	// When true, a login that would otherwise request the authorization server's
 	// whole scopes_supported omits the scope parameter so the server applies its
@@ -655,21 +662,23 @@ type MoveIssuerResponseBody struct {
 	// URL of OAuth client setup documentation shown when creating clients.
 	// Manually set, not RFC 8414; null when unset.
 	ClientSetupDocumentationURL *string `form:"client_setup_documentation_url,omitempty" json:"client_setup_documentation_url,omitempty" xml:"client_setup_documentation_url,omitempty"`
-	// Upstream authorization endpoint.
+	// The Authorization Server's authorization endpoint.
 	AuthorizationEndpoint *string `form:"authorization_endpoint,omitempty" json:"authorization_endpoint,omitempty" xml:"authorization_endpoint,omitempty"`
-	// Upstream token endpoint.
+	// The Authorization Server's token endpoint.
 	TokenEndpoint *string `form:"token_endpoint,omitempty" json:"token_endpoint,omitempty" xml:"token_endpoint,omitempty"`
-	// Upstream RFC 7009 revocation endpoint; null when the issuer advertises none.
+	// The Authorization Server's RFC 7009 revocation endpoint; null when the
+	// issuer advertises none.
 	RevocationEndpoint *string `form:"revocation_endpoint,omitempty" json:"revocation_endpoint,omitempty" xml:"revocation_endpoint,omitempty"`
-	// Upstream RFC 7591 registration endpoint; null for issuers without DCR.
+	// The Authorization Server's RFC 7591 registration endpoint; null for issuers
+	// without DCR.
 	RegistrationEndpoint *string `form:"registration_endpoint,omitempty" json:"registration_endpoint,omitempty" xml:"registration_endpoint,omitempty"`
-	// Upstream JWKS URI; null when not advertised.
+	// The Authorization Server's JWKS URI; null when not advertised.
 	JwksURI *string `form:"jwks_uri,omitempty" json:"jwks_uri,omitempty" xml:"jwks_uri,omitempty"`
 	// When Speakeasy last successfully fetched or revalidated the JWK Set. Null
 	// until the first successful refresh.
 	JwksFetchedAt *string `form:"jwks_fetched_at,omitempty" json:"jwks_fetched_at,omitempty" xml:"jwks_fetched_at,omitempty"`
-	// When the persisted JWK Set becomes stale under the upstream cache policy.
-	// Null until the first successful refresh.
+	// When the persisted JWK Set becomes stale under the Authorization Server's
+	// cache policy. Null until the first successful refresh.
 	JwksCacheExpiresAt *string `form:"jwks_cache_expires_at,omitempty" json:"jwks_cache_expires_at,omitempty" xml:"jwks_cache_expires_at,omitempty"`
 	// RFC 8414 service_documentation; developer documentation for the issuer. Null
 	// when not advertised.
@@ -725,8 +734,8 @@ type MoveIssuerResponseBody struct {
 	// Whether the issuer includes the RFC 9207 iss parameter in authorization
 	// responses. Null until discovery captures the field.
 	AuthorizationResponseIssParameterSupported *bool `form:"authorization_response_iss_parameter_supported,omitempty" json:"authorization_response_iss_parameter_supported,omitempty" xml:"authorization_response_iss_parameter_supported,omitempty"`
-	// Operator-pinned scope request, sent verbatim on the upstream authorize
-	// redirect in place of the resolved scope set. Null when unset.
+	// Operator-pinned scope request, sent verbatim on the authorize redirect to
+	// the Authorization Server in place of the resolved scope set. Null when unset.
 	ScopeOverride []string `json:"scope_override"`
 	// When true, a login that would otherwise request the authorization server's
 	// whole scopes_supported omits the scope parameter so the server applies its
@@ -763,16 +772,16 @@ type GetIssuerMigratePreflightResponseBody struct {
 	// sides' values. The target issuer's values become authoritative for the
 	// migrated clients.
 	Warnings []*IssuerFieldMismatchResponseBody `form:"warnings,omitempty" json:"warnings,omitempty" xml:"warnings,omitempty"`
-	// User-session issuers that trust the source and block migration until
-	// explicitly unlinked or re-linked.
+	// MCP sign-ins that trust the source and block migration until explicitly
+	// unlinked or re-linked.
 	TrustedUserSessionIssuers []*TrustedUserSessionIssuerReferenceResponseBody `form:"trusted_user_session_issuers,omitempty" json:"trusted_user_session_issuers,omitempty" xml:"trusted_user_session_issuers,omitempty"`
 	// Number of active identity-chaining bindings on the source. Non-zero blocks
 	// migration; explicitly unlink these bindings before migration, then prepare
 	// new bindings for the target.
 	EmaBindingCount *int64 `form:"ema_binding_count,omitempty" json:"ema_binding_count,omitempty" xml:"ema_binding_count,omitempty"`
 	// TRUE when the migration would succeed: no active identity-chaining bindings,
-	// endpoint mismatches, conflicting MCP-server bindings, or user-session
-	// issuers that trust the source.
+	// endpoint mismatches, conflicting MCP-server bindings, or MCP sign-ins that
+	// trust the source.
 	CanMigrate *bool `form:"can_migrate,omitempty" json:"can_migrate,omitempty" xml:"can_migrate,omitempty"`
 }
 
@@ -817,15 +826,17 @@ type ListEMAServicesResponseBody struct {
 type FetchIssuerMetadataResponseBody struct {
 	// Issuer URL; matches the iss claim.
 	Issuer *string `form:"issuer,omitempty" json:"issuer,omitempty" xml:"issuer,omitempty"`
-	// Upstream authorization endpoint.
+	// The Authorization Server's authorization endpoint.
 	AuthorizationEndpoint *string `form:"authorization_endpoint,omitempty" json:"authorization_endpoint,omitempty" xml:"authorization_endpoint,omitempty"`
-	// Upstream token endpoint.
+	// The Authorization Server's token endpoint.
 	TokenEndpoint *string `form:"token_endpoint,omitempty" json:"token_endpoint,omitempty" xml:"token_endpoint,omitempty"`
-	// Upstream RFC 7009 revocation endpoint; null when the issuer advertises none.
+	// The Authorization Server's RFC 7009 revocation endpoint; null when the
+	// issuer advertises none.
 	RevocationEndpoint *string `form:"revocation_endpoint,omitempty" json:"revocation_endpoint,omitempty" xml:"revocation_endpoint,omitempty"`
-	// Upstream RFC 7591 registration endpoint; null for issuers without DCR.
+	// The Authorization Server's RFC 7591 registration endpoint; null for issuers
+	// without DCR.
 	RegistrationEndpoint *string `form:"registration_endpoint,omitempty" json:"registration_endpoint,omitempty" xml:"registration_endpoint,omitempty"`
-	// Upstream JWKS URI; null when not advertised.
+	// The Authorization Server's JWKS URI; null when not advertised.
 	JwksURI *string `form:"jwks_uri,omitempty" json:"jwks_uri,omitempty" xml:"jwks_uri,omitempty"`
 	// RFC 8414 service_documentation; developer documentation for the issuer. Null
 	// when not advertised or when the advertised value is not an absolute http(s)
@@ -3575,8 +3586,8 @@ type EMAProviderOrderResponseBody struct {
 type EMAProviderResponseBody struct {
 	// external or speakeasy.
 	Kind *string `form:"kind,omitempty" json:"kind,omitempty" xml:"kind,omitempty"`
-	// The external provider's remote session issuer. Omitted for speakeasy, and in
-	// the organization-wide default order, where an external entry stands for each
+	// The external identity provider. Omitted for speakeasy, and in the
+	// organization-wide default order, where an external entry stands for each
 	// endpoint's own trusted issuer.
 	RemoteSessionIssuerID *string `form:"remote_session_issuer_id,omitempty" json:"remote_session_issuer_id,omitempty" xml:"remote_session_issuer_id,omitempty"`
 	// The organization's internal session issuer, for speakeasy.
@@ -3631,21 +3642,23 @@ type RemoteSessionIssuerResponseBody struct {
 	// URL of OAuth client setup documentation shown when creating clients.
 	// Manually set, not RFC 8414; null when unset.
 	ClientSetupDocumentationURL *string `form:"client_setup_documentation_url,omitempty" json:"client_setup_documentation_url,omitempty" xml:"client_setup_documentation_url,omitempty"`
-	// Upstream authorization endpoint.
+	// The Authorization Server's authorization endpoint.
 	AuthorizationEndpoint *string `form:"authorization_endpoint,omitempty" json:"authorization_endpoint,omitempty" xml:"authorization_endpoint,omitempty"`
-	// Upstream token endpoint.
+	// The Authorization Server's token endpoint.
 	TokenEndpoint *string `form:"token_endpoint,omitempty" json:"token_endpoint,omitempty" xml:"token_endpoint,omitempty"`
-	// Upstream RFC 7009 revocation endpoint; null when the issuer advertises none.
+	// The Authorization Server's RFC 7009 revocation endpoint; null when the
+	// issuer advertises none.
 	RevocationEndpoint *string `form:"revocation_endpoint,omitempty" json:"revocation_endpoint,omitempty" xml:"revocation_endpoint,omitempty"`
-	// Upstream RFC 7591 registration endpoint; null for issuers without DCR.
+	// The Authorization Server's RFC 7591 registration endpoint; null for issuers
+	// without DCR.
 	RegistrationEndpoint *string `form:"registration_endpoint,omitempty" json:"registration_endpoint,omitempty" xml:"registration_endpoint,omitempty"`
-	// Upstream JWKS URI; null when not advertised.
+	// The Authorization Server's JWKS URI; null when not advertised.
 	JwksURI *string `form:"jwks_uri,omitempty" json:"jwks_uri,omitempty" xml:"jwks_uri,omitempty"`
 	// When Speakeasy last successfully fetched or revalidated the JWK Set. Null
 	// until the first successful refresh.
 	JwksFetchedAt *string `form:"jwks_fetched_at,omitempty" json:"jwks_fetched_at,omitempty" xml:"jwks_fetched_at,omitempty"`
-	// When the persisted JWK Set becomes stale under the upstream cache policy.
-	// Null until the first successful refresh.
+	// When the persisted JWK Set becomes stale under the Authorization Server's
+	// cache policy. Null until the first successful refresh.
 	JwksCacheExpiresAt *string `form:"jwks_cache_expires_at,omitempty" json:"jwks_cache_expires_at,omitempty" xml:"jwks_cache_expires_at,omitempty"`
 	// RFC 8414 service_documentation; developer documentation for the issuer. Null
 	// when not advertised.
@@ -3701,8 +3714,8 @@ type RemoteSessionIssuerResponseBody struct {
 	// Whether the issuer includes the RFC 9207 iss parameter in authorization
 	// responses. Null until discovery captures the field.
 	AuthorizationResponseIssParameterSupported *bool `form:"authorization_response_iss_parameter_supported,omitempty" json:"authorization_response_iss_parameter_supported,omitempty" xml:"authorization_response_iss_parameter_supported,omitempty"`
-	// Operator-pinned scope request, sent verbatim on the upstream authorize
-	// redirect in place of the resolved scope set. Null when unset.
+	// Operator-pinned scope request, sent verbatim on the authorize redirect to
+	// the Authorization Server in place of the resolved scope set. Null when unset.
 	ScopeOverride []string `json:"scope_override"`
 	// When true, a login that would otherwise request the authorization server's
 	// whole scopes_supported omits the scope parameter so the server applies its
@@ -3737,9 +3750,9 @@ type RemoteSessionIssuerDuplicateMatchResponseBody struct {
 	// The matching issuer's display name. Empty when it has none, in which case a
 	// caller should fall back to the slug.
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
-	// The matching issuer's stored upstream URL. May differ in spelling from the
-	// URL that was looked up, since canonicalization is applied to the supplied
-	// URL only.
+	// The matching issuer's stored issuer URL. May differ in spelling from the URL
+	// that was looked up, since canonicalization is applied to the supplied URL
+	// only.
 	Issuer *string `form:"issuer,omitempty" json:"issuer,omitempty" xml:"issuer,omitempty"`
 	// Which tenancy tier owns the match: project-specific, organization-level, or
 	// platform-level.
@@ -3773,12 +3786,12 @@ type IssuerFieldMismatchResponseBody struct {
 
 // EMAProviderInputRequestBody is used to define fields on request body types.
 type EMAProviderInputRequestBody struct {
-	// external is an organization-level remote session issuer that exchanges the
+	// external is an organization-level identity provider that exchanges the
 	// user's identity for an ID-JAG, such as an Okta authorization server;
 	// speakeasy is the organization's internal session issuer.
 	Kind string `form:"kind" json:"kind" xml:"kind"`
 	// Required for external, omitted for speakeasy: an organization-level issuer
-	// that an organization user session issuer trusts.
+	// that an organization MCP sign-in trusts.
 	RemoteSessionIssuerID *string `form:"remote_session_issuer_id,omitempty" json:"remote_session_issuer_id,omitempty" xml:"remote_session_issuer_id,omitempty"`
 }
 
@@ -3831,7 +3844,7 @@ type EMAServiceServerResponseBody struct {
 	// When the vendor last accepted an assertion for this server from a provider
 	// that can vouch now. Omitted when never.
 	LastAcceptedAt *string `form:"last_accepted_at,omitempty" json:"last_accepted_at,omitempty" xml:"last_accepted_at,omitempty"`
-	// The remote session issuer the server's sign-in trusts, such as an Okta
+	// The identity provider the server's sign-in trusts, such as an Okta
 	// authorization server: only that issuer can vouch for people on the server.
 	// Omitted when the server uses Speakeasy's own sign-in, where only Speakeasy
 	// can vouch.

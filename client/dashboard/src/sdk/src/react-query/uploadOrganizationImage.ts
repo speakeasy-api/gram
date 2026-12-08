@@ -54,7 +54,7 @@ export type UploadOrganizationImageMutationError =
  * uploadOrganizationImage organizationAssets
  *
  * @remarks
- * Upload an organization-tier image (e.g. a remote identity provider logo). Requires org:admin.
+ * Upload an organization-tier image (e.g. an Authorization Server logo). Requires org:admin.
  */
 export function useUploadOrganizationImageMutation(
   options?: MutationHookOptions<

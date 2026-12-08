@@ -925,7 +925,7 @@ func TestDelegationConfigurationFailureThenInvalidIdentityStaysErased(t *testing
 	require.NoError(t, err)
 	require.Empty(t, c.refresh)
 	require.Empty(t, c.subject)
-	require.Equal(t, "configuration_failure", c.status, "stored downstream tokens must stay closed")
+	require.Equal(t, "configuration_failure", c.status, "stored outbound tokens must stay closed")
 	require.True(t, c.retryAfter.IsZero())
 	delegationMoveClock(s, 24*time.Hour)
 	_, err = s.Resolve(t.Context(), b, allow)
@@ -1076,7 +1076,7 @@ func TestDelegationConfigurationFailureRetryKeepsStatus(t *testing.T) {
 			require.ErrorIs(t, err, tc.want)
 			c, err := store.load(t.Context(), b)
 			require.NoError(t, err)
-			require.Equal(t, "configuration_failure", c.status, "stored downstream tokens must stay closed")
+			require.Equal(t, "configuration_failure", c.status, "stored outbound tokens must stay closed")
 			require.Equal(t, tc.holdClaim, c.claim != uuid.Nil)
 			if tc.holdClaim {
 				_, err = s.Resolve(t.Context(), b, allow)

@@ -25,11 +25,11 @@ import {
 } from "./adminupstreamoauthmigrationserver.js";
 
 /**
- * Where one organization stands in the upstream OAuth migration, read from a dry run of its backfills. The organization is migrated when nothing is left to write and no server needs configuring. Credentials that must reconnect do not block it: they are asked to sign in again once serving reads their choices. Typed auth clients are reported separately in auth_clients and never affect migrated.
+ * Where one organization stands in the Client migration, read from a dry run of its backfills. The organization is migrated when nothing is left to write and no server needs configuring. Credentials that must reconnect do not block it: they are asked to sign in again once serving reads their choices. Typed auth clients are reported separately in auth_clients and never affect migrated.
  */
 export type AdminUpstreamOAuthMigrationStatus = {
   /**
-   * Where one organization stands in recording a typed auth client for every upstream identity its servers are configured with (upstream OAuth clients, source credential headers and identity chaining upstreams), and in retiring backfilled records the configuration no longer yields. Nothing reads these records yet.
+   * Where one organization stands in recording a typed auth client for every identity its servers are configured with (Clients, source credential headers and identity chaining services), and in retiring backfilled records the configuration no longer yields. Nothing reads these records yet.
    */
   authClients?: AdminUpstreamOAuthMigrationAuthClients | undefined;
   /**
@@ -37,11 +37,11 @@ export type AdminUpstreamOAuthMigrationStatus = {
    */
   consentScopedSelections?: number | undefined;
   /**
-   * Live user session credentials scanned.
+   * Live MCP session credentials scanned.
    */
   credentials: number;
   /**
-   * One organization's upstream auth enforcement.
+   * One organization's auth client enforcement.
    */
   enforcement?: AdminUpstreamAuthEnforcement | undefined;
   /**
@@ -69,11 +69,11 @@ export type AdminUpstreamOAuthMigrationStatus = {
    */
   reconnectCredentials: number;
   /**
-   * MCP servers on a user session issuer that the association backfill decided.
+   * MCP servers on an MCP sign-in that the association backfill decided.
    */
   servers: number;
   /**
-   * Servers whose upstream OAuth client must be associated by an administrator.
+   * Servers whose Client must be associated by an administrator.
    */
   unresolvedServers: Array<AdminUpstreamOAuthMigrationServer>;
 };

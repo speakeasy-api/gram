@@ -163,7 +163,7 @@ func (h *AuthenticationHost) Handle(method, pattern string, handler http.Handler
 // host, and lets service announce it for issuers that opt in. It is a no-op
 // when the host is disabled.
 //
-// The IdP and upstream login callbacks are not mounted: they are registered
+// The IdP and outbound login callbacks are not mounted: they are registered
 // against the platform host and always return there.
 func AttachAuthenticationHost(host *AuthenticationHost, service *Service) {
 	if host.host == "" {
@@ -351,9 +351,9 @@ func (s *Service) challengeConsentURL(endpoint *ResolvedMcpEndpoint, state Authn
 	return s.consentURL(endpoint, s.challengeAuthorizationServerBaseURL(endpoint, state), state.ID)
 }
 
-// remoteLoginConsentURL is the consent page an upstream login started from
+// remoteLoginConsentURL is the consent page an outbound login started from
 // the challenge state's consent page returns to, or "" when that is the
-// per-endpoint consent page on the resource origin. Remote sessions rebuild
+// per-endpoint consent page on the resource origin. Outbound sessions rebuild
 // that one from the slug and revalidate the origin as they do, so it is named
 // only when the consent page is elsewhere: on a shared authorization server,
 // or on the authentication host.

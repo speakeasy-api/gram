@@ -11,20 +11,20 @@ import (
 
 var (
 	// ErrChoiceNeedsCredential is a no-auth choice for a server that needs
-	// upstream authentication.
-	ErrChoiceNeedsCredential = errors.New("this server needs upstream credentials; choose one")
+	// outbound authentication.
+	ErrChoiceNeedsCredential = errors.New("this server needs credentials; choose one")
 
 	// ErrChoiceNotOffered names a credential the server does not offer
 	// enabled.
 	ErrChoiceNotOffered = errors.New("the server does not offer that credential")
 
 	// ErrChoiceUpstreamAuthPending is a no-auth choice for a server with
-	// upstream credentials no auth client records yet.
-	ErrChoiceUpstreamAuthPending = errors.New("this server has upstream credentials that are not set up as auth clients yet; set them up before choosing")
+	// outbound credentials no auth client records yet.
+	ErrChoiceUpstreamAuthPending = errors.New("this server has credentials that are not set up as auth clients yet; set them up before choosing")
 
 	// ErrChoiceNeedsNoCredential names a credential for a server that needs
-	// no upstream authentication.
-	ErrChoiceNeedsNoCredential = errors.New("this server needs no upstream authentication; choose none")
+	// no outbound authentication.
+	ErrChoiceNeedsNoCredential = errors.New("this server needs no Authorization Server sign-in; choose none")
 
 	// ErrChoicePersonal names a person's own connection or identity-provider
 	// sign-in for a caller that represents nobody.
@@ -34,9 +34,9 @@ var (
 // CheckConfiguredChoice checks a choice configured ahead of use, by an agent
 // key or an issuance profile, against what the server offers: offered is the
 // server's ListServerConsentAuthClients rows, one with no client when it
-// offers none. clientID is invalid for no upstream authentication, which only
+// offers none. clientID is invalid for no outbound authentication, which only
 // a server offering no enabled client takes; such a server takes nothing else,
-// and one with upstream credentials no auth client records yet takes no
+// and one with outbound credentials no auth client records yet takes no
 // choice at all until they are. With
 // sharedOnly, personal and identity-provider clients are refused. The choice
 // grants nothing: whoever uses it is checked again on use.

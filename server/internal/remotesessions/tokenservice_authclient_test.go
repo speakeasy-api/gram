@@ -304,7 +304,7 @@ func TestResolveAuthClientAccessTokens_SharedClientsOnOneIssuerEachResolve(t *te
 	f.consent(t, subject, f.signInA, f.clientID, "first-shared")
 	f.consent(t, subject, f.signInA, sibling, "second-shared")
 
-	// Both clients on one upstream issuer under one sign-in trip the legacy
+	// Both clients on one outbound issuer under one sign-in trip the legacy
 	// resolver's uniqueness invariant.
 	_, err := f.mgr.ResolveAccessTokens(ctx, remotesessions.RefreshAttribution{}, f.projectID, f.organizationID, f.signInA, subject)
 	require.Error(t, err)

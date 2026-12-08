@@ -26,9 +26,9 @@ type CreateServerRequestBody struct {
 	// The transport type for the remote MCP server (e.g. streamable-http)
 	TransportType *string `form:"transport_type,omitempty" json:"transport_type,omitempty" xml:"transport_type,omitempty"`
 	// For createServerAndMcpServer, the ID of an existing project- or
-	// organization-owned user session issuer to attach to the linked MCP server.
-	// Omit to mint a project issuer. The source-only createServer method rejects
-	// this field.
+	// organization-owned MCP sign-in to attach to the linked MCP server. Omit to
+	// mint a project issuer. The source-only createServer method rejects this
+	// field.
 	UserSessionIssuerID *string `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
 }
 
@@ -43,9 +43,9 @@ type CreateServerAndMcpServerRequestBody struct {
 	// The transport type for the remote MCP server (e.g. streamable-http)
 	TransportType *string `form:"transport_type,omitempty" json:"transport_type,omitempty" xml:"transport_type,omitempty"`
 	// For createServerAndMcpServer, the ID of an existing project- or
-	// organization-owned user session issuer to attach to the linked MCP server.
-	// Omit to mint a project issuer. The source-only createServer method rejects
-	// this field.
+	// organization-owned MCP sign-in to attach to the linked MCP server. Omit to
+	// mint a project issuer. The source-only createServer method rejects this
+	// field.
 	UserSessionIssuerID *string `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
 }
 
@@ -76,7 +76,7 @@ type SetServerScopePinRequestBody struct {
 	// The ID of the remote-backed MCP server.
 	McpServerID *string `form:"mcp_server_id,omitempty" json:"mcp_server_id,omitempty" xml:"mcp_server_id,omitempty"`
 	// Scopes to pin on the server's protected resource, shared by servers with the
-	// same upstream URL, in request order. Whitespace is trimmed, blanks and
+	// same remote URL, in request order. Whitespace is trimmed, blanks and
 	// duplicates are dropped, and at most 100 scopes may remain; an empty list
 	// clears the pin.
 	Scopes []string `form:"scopes,omitempty" json:"scopes,omitempty" xml:"scopes,omitempty"`
@@ -220,7 +220,7 @@ type UpdateServerResponseBody struct {
 // DiscoverProtectedResourceMetadataResponseBody is the type of the "remoteMcp"
 // service "discoverProtectedResourceMetadata" endpoint HTTP response body.
 type DiscoverProtectedResourceMetadataResponseBody struct {
-	// True when the upstream advertised an RFC 9728 document. False for any
+	// True when the MCP server advertised an RFC 9728 document. False for any
 	// unavailability reason — see the unavailable field for the cause.
 	Available bool `form:"available" json:"available" xml:"available"`
 	// Parsed RFC 9728 document. Present when available is true.
@@ -236,10 +236,10 @@ type DiscoverProtectedResourceMetadataResponseBody struct {
 // GetServerScopesResponseBody is the type of the "remoteMcp" service
 // "getServerScopes" endpoint HTTP response body.
 type GetServerScopesResponseBody struct {
-	// The protected resource: the server's upstream URL.
+	// The protected resource: the URL of the resource behind the server.
 	ResourceURL string `form:"resource_url" json:"resource_url" xml:"resource_url"`
 	// The operator's scope pin on the protected resource, shared by servers with
-	// the same upstream URL; empty when unset.
+	// the same remote URL; empty when unset.
 	PinnedScopes []string `form:"pinned_scopes" json:"pinned_scopes" xml:"pinned_scopes"`
 	// Whether a read of the resource's metadata within the last good window
 	// captured an advertised list.
@@ -253,23 +253,23 @@ type GetServerScopesResponseBody struct {
 	// Whether the organization's logins consult the protected resource (challenge
 	// scopes, pin, advertised list). Off, the pin is stored but not applied.
 	DiscoveryEnabled bool `form:"discovery_enabled" json:"discovery_enabled" xml:"discovery_enabled"`
-	// One entry per client bound to the server's user session issuer.
+	// One entry per client bound to the server's MCP sign-in.
 	Clients []*RemoteMcpServerClientScopesResponseBody `form:"clients" json:"clients" xml:"clients"`
-	// How many other live MCP servers in the project share this upstream URL, and
-	// so this pin.
+	// How many other live MCP servers in the project share this remote URL, and so
+	// this pin.
 	SharedServerCount int `form:"shared_server_count" json:"shared_server_count" xml:"shared_server_count"`
 	// Whether the caller may change the pin: write access to this server and every
-	// server in the project with the same upstream URL.
+	// server in the project with the same remote URL.
 	CanPin bool `form:"can_pin" json:"can_pin" xml:"can_pin"`
 }
 
 // SetServerScopePinResponseBody is the type of the "remoteMcp" service
 // "setServerScopePin" endpoint HTTP response body.
 type SetServerScopePinResponseBody struct {
-	// The protected resource: the server's upstream URL.
+	// The protected resource: the URL of the resource behind the server.
 	ResourceURL string `form:"resource_url" json:"resource_url" xml:"resource_url"`
 	// The operator's scope pin on the protected resource, shared by servers with
-	// the same upstream URL; empty when unset.
+	// the same remote URL; empty when unset.
 	PinnedScopes []string `form:"pinned_scopes" json:"pinned_scopes" xml:"pinned_scopes"`
 	// Whether a read of the resource's metadata within the last good window
 	// captured an advertised list.
@@ -283,13 +283,13 @@ type SetServerScopePinResponseBody struct {
 	// Whether the organization's logins consult the protected resource (challenge
 	// scopes, pin, advertised list). Off, the pin is stored but not applied.
 	DiscoveryEnabled bool `form:"discovery_enabled" json:"discovery_enabled" xml:"discovery_enabled"`
-	// One entry per client bound to the server's user session issuer.
+	// One entry per client bound to the server's MCP sign-in.
 	Clients []*RemoteMcpServerClientScopesResponseBody `form:"clients" json:"clients" xml:"clients"`
-	// How many other live MCP servers in the project share this upstream URL, and
-	// so this pin.
+	// How many other live MCP servers in the project share this remote URL, and so
+	// this pin.
 	SharedServerCount int `form:"shared_server_count" json:"shared_server_count" xml:"shared_server_count"`
 	// Whether the caller may change the pin: write access to this server and every
-	// server in the project with the same upstream URL.
+	// server in the project with the same remote URL.
 	CanPin bool `form:"can_pin" json:"can_pin" xml:"can_pin"`
 }
 
@@ -3404,8 +3404,8 @@ type McpServerResponseBody struct {
 	LegacyPlatformSlug *string `form:"legacy_platform_slug,omitempty" json:"legacy_platform_slug,omitempty" xml:"legacy_platform_slug,omitempty"`
 	// The ID of the environment associated with the server
 	EnvironmentID *string `form:"environment_id,omitempty" json:"environment_id,omitempty" xml:"environment_id,omitempty"`
-	// The ID of the user session issuer that gates OAuth-based MCP client
-	// authentication for this server, if any.
+	// The ID of the MCP sign-in that gates OAuth-based MCP client authentication
+	// for this server, if any.
 	UserSessionIssuerID *string `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
 	// The ID of the remote MCP server used as the backend
 	RemoteMcpServerID *string `form:"remote_mcp_server_id,omitempty" json:"remote_mcp_server_id,omitempty" xml:"remote_mcp_server_id,omitempty"`
@@ -3437,8 +3437,8 @@ type McpServerResponseBody struct {
 	// Whether any endpoint routes to this server, including one on a custom domain
 	// that is not live yet. Absent when it could not be read.
 	HasEndpoint *bool `form:"has_endpoint,omitempty" json:"has_endpoint,omitempty" xml:"has_endpoint,omitempty"`
-	// When an admin marked the upstream provider's manual setup guide as done.
-	// Absent while it is not done.
+	// When an admin marked the provider's manual setup guide as done. Absent while
+	// it is not done.
 	SetupGuideCompletedAt *string `form:"setup_guide_completed_at,omitempty" json:"setup_guide_completed_at,omitempty" xml:"setup_guide_completed_at,omitempty"`
 	// When the MCP server was created
 	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
@@ -3509,7 +3509,7 @@ type ProtectedResourceMetadataUnavailableResponseBody struct {
 // RemoteMcpServerClientScopesResponseBody is used to define fields on response
 // body types.
 type RemoteMcpServerClientScopesResponseBody struct {
-	// The remote session client's ID.
+	// The Client's ID.
 	ClientID string `form:"client_id" json:"client_id" xml:"client_id"`
 	// The configured name of the client's authorization server; absent when it has
 	// none.

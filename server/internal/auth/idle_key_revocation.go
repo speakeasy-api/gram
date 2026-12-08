@@ -30,23 +30,25 @@ const (
 	IdleAPIKeyRevokerComponent = "idle-api-key-revoker" //nolint:gosec // G101: a system actor name, not a credential
 )
 
-// unknownKeyError is the error for a key hash that matches no usable key.
-// When the idle key revocation job revoked the key, the error says so and
-// how to replace it, since the holder otherwise sees a key that worked a
-// month ago reported as not found. Only the holder of the key can match its
-// hash, so this reveals nothing about other keys.
-func (k *ByKey) unknownKeyError(ctx context.Context, keyHash string, notFound error) error {
+// idleRevokedKeyError says why a revoked key stopped working when the idle
+// key revocation job revoked it, since the holder otherwise sees a key that
+// worked a month ago reported only as revoked. It returns nil for a key
+// revoked any other way. Only the holder of the key can match its hash, so
+// this reveals nothing about other keys.
+func (k *ByKey) idleRevokedKeyError(ctx context.Context, keyHash string) error {
 	revokedAt, err := k.keyDB.GetIdleRevokedAPIKeyByKeyHash(ctx, repo.GetIdleRevokedAPIKeyByKeyHashParams{
 		KeyHash: keyHash,
 		Revoker: IdleAPIKeyRevokerComponent,
 	})
-	if err != nil || !revokedAt.Valid {
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			k.logger.WarnContext(ctx, "could not check whether an unknown api key was revoked for being idle", attr.SlogError(err))
-		}
-		return oops.E(oops.CodeUnauthorized, notFound, "unauthorized: api key not found")
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		k.logger.WarnContext(ctx, "could not check whether a revoked api key was revoked for being idle", attr.SlogError(err))
+		return nil
 	}
-	return oops.E(oops.CodeUnauthorized, fmt.Errorf("%w: %w", ErrIdleAPIKeyRevoked, notFound), "%s", IdleAPIKeyRevokedMessage(revokedAt.Time.UTC().Format("2 January 2006")))
+	if err != nil || !revokedAt.Valid {
+		return nil
+	}
+	message := IdleAPIKeyRevokedMessage(revokedAt.Time.UTC().Format("2 January 2006"))
+	return oops.E(oops.CodeUnauthorized, &InactiveAPIKeyError{Message: message, Cause: ErrIdleAPIKeyRevoked}, "%s", message)
 }
 
 // IdleAPIKeyRevokedMessage is the error a request made with a key the idle

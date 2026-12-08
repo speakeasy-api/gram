@@ -97,9 +97,9 @@ vi.mock("./x/tabs/settings/sections/authentication/authTarget", () => ({
   useToolsetAuthTarget: () => ({}),
 }));
 vi.mock(
-  "./x/tabs/settings/sections/authentication/AttachRemoteIdentityProviderSheet",
+  "./x/tabs/settings/sections/authentication/AttachAuthorizationServerSheet",
   () => ({
-    AttachRemoteIdentityProviderSheet: () => null,
+    AttachAuthorizationServerSheet: () => null,
   }),
 );
 

@@ -9,7 +9,7 @@ var PrincipalRemoteSessionBinding = Type("PrincipalRemoteSessionBinding", func()
 	for _, name := range []string{"id", "principal_id", "user_session_issuer_id", "remote_session_client_id", "remote_session_id"} {
 		Attribute(name, String, func() { Format(FormatUUID) })
 	}
-	Attribute("remote_session", RemoteSession, "The canonical upstream session view, present only while the exact attached grant is available. Absent for unavailable bindings, which remain detachable by id. Never includes credentials.")
+	Attribute("remote_session", RemoteSession, "The canonical connection view, present only while the exact attached grant is available. Absent for unavailable bindings, which remain detachable by id. Never includes credentials.")
 	Required("id", "principal_id", "user_session_issuer_id", "remote_session_client_id", "remote_session_id")
 })
 
@@ -17,7 +17,7 @@ func principalBindingMethods() {
 	bindingRefreshMethods()
 	for _, name := range []string{"listBindings", "attachBinding", "detachBinding"} {
 		Method(name, func() {
-			Description("Manage exact remote session attachments for an agent. Reads require agent authorization or write permission. Changes require an ordinary human session and agent write permission. Attachment requires ownership of the upstream session; editors can remove any assignment. Never returns credentials.")
+			Description("Manage exact remote session attachments for an agent. Reads require agent authorization or write permission. Changes require an ordinary human session and agent write permission. Attachment requires ownership of the connection; editors can remove any assignment. Never returns credentials.")
 			Security(security.Session, security.ProjectSlug)
 			Payload(func() {
 				Attribute("principal_id", String, func() { Format(FormatUUID) })

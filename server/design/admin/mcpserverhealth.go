@@ -36,8 +36,8 @@ var AdminMcpServerHealthTrustedRemoteSession = Type("AdminMcpServerHealthTrusted
 	Description("The external authorization server whose assertions the issuer trusts.")
 	Required("issuer_id", "client_id")
 
-	Attribute("issuer_id", String, "The trusted remote session issuer ID.")
-	Attribute("client_id", String, "The remote session client ID Speakeasy uses with the trusted issuer.")
+	Attribute("issuer_id", String, "The trusted identity provider ID.")
+	Attribute("client_id", String, "The Client ID Speakeasy uses with the trusted issuer.")
 })
 
 var AdminMcpServerHealthServerRef = Type("AdminMcpServerHealthServerRef", func() {
@@ -49,7 +49,7 @@ var AdminMcpServerHealthServerRef = Type("AdminMcpServerHealthServerRef", func()
 })
 
 var AdminMcpServerHealthUserSessions = Type("AdminMcpServerHealthUserSessions", func() {
-	Description("User sessions the issuer has minted. A refresh replaces a session row, so last_issued_at includes refreshes. For an organization- or global-attached issuer the counts span every project using the issuer.")
+	Description("MCP sessions the issuer has minted. A refresh replaces a session row, so last_issued_at includes refreshes. For an organization- or global-attached issuer the counts span every project using the issuer.")
 	Required("distinct_subjects_ever", "distinct_subjects_in_window", "live")
 
 	Attribute("distinct_subjects_ever", Int64, "Distinct users that ever received a session from the issuer.")
@@ -60,19 +60,19 @@ var AdminMcpServerHealthUserSessions = Type("AdminMcpServerHealthUserSessions", 
 })
 
 var AdminMcpServerHealthRemoteSessionIssuer = Type("AdminMcpServerHealthRemoteSessionIssuer", func() {
-	Description("The upstream authorization server a remote session client is registered with. Error columns are exposed as timestamps only.")
+	Description("The Authorization Server a client is registered with. Error columns are exposed as timestamps only.")
 	Required("id", "slug", "issuer", "attachment_scope", "networking", "oidc", "passthrough", "pkce", "cimd_supported")
 
-	Attribute("id", String, "The remote session issuer ID.")
+	Attribute("id", String, "The Authorization Server ID.")
 	Attribute("slug", String, "The issuer slug.")
 	Attribute("name", String, "Display name of the issuer.")
-	Attribute("issuer", String, "The upstream issuer URL.")
+	Attribute("issuer", String, "The Authorization Server's issuer URL.")
 	Attribute("attachment_scope", String, "Where the row is attached. global is platform-wide.", attachmentScopeEnum)
 	Attribute("networking", String, "Whether Speakeasy reaches the issuer over the public internet or a tunnel.", func() {
 		Enum("public", "tunneled")
 	})
 	Attribute("oidc", Boolean, "Whether the issuer is treated as an OpenID Connect provider.")
-	Attribute("passthrough", Boolean, "Whether upstream tokens are passed through to the server.")
+	Attribute("passthrough", Boolean, "Whether tokens from the Authorization Server are passed through to the server.")
 	Attribute("pkce", String, "PKCE support classified from the issuer's advertised code challenge methods.", func() {
 		Enum("supported", "unsupported", "none", "uncaptured")
 	})
@@ -85,21 +85,21 @@ var AdminMcpServerHealthRemoteSessionIssuer = Type("AdminMcpServerHealthRemoteSe
 })
 
 var AdminMcpServerHealthRemoteSessions = Type("AdminMcpServerHealthRemoteSessions", func() {
-	Description("Upstream sessions brokered through one remote session client, whichever issuer first linked them.")
+	Description("Connections brokered through one Client, whichever issuer first linked them.")
 	Required("linked_subjects", "reauthorizations", "validation_status_counts")
 
-	Attribute("linked_subjects", Int64, "Distinct users holding a live upstream session.")
+	Attribute("linked_subjects", Int64, "Distinct users holding a live connection.")
 	Attribute("reauthorizations", Int64, "Fresh authorizations beyond each session's first.")
-	Attribute("first_linked_at", String, "When the first upstream session was linked.", func() { Format(FormatDateTime) })
+	Attribute("first_linked_at", String, "When the first connection was linked.", func() { Format(FormatDateTime) })
 	Attribute("validation_status_counts", MapOf(String, Int64), "Live sessions per last validation status: valid, rejected_by_member, inactive or unknown. Sessions never validated are left out.")
 })
 
 var AdminMcpServerHealthRemoteSessionClient = Type("AdminMcpServerHealthRemoteSessionClient", func() {
-	Description("A remote session client attached to the issuer, with its upstream issuer and session counts. Never carries secrets.")
+	Description("A Client attached to the issuer, with the Authorization Server it is registered with and its session counts. Never carries secrets.")
 	Required("id", "registration", "scope", "grant_types", "has_identity_provider_connection", "attachment_scope", "issuer", "sessions")
 
-	Attribute("id", String, "The remote session client ID.")
-	Attribute("registration", String, "How the client was registered upstream.", func() {
+	Attribute("id", String, "The Client ID.")
+	Attribute("registration", String, "How the client was registered at the Authorization Server.", func() {
 		Enum("cimd", "dcr", "static")
 	})
 	Attribute("token_endpoint_auth_method", String, "The client's token endpoint auth method. Absent when unset.", func() {
@@ -109,16 +109,16 @@ var AdminMcpServerHealthRemoteSessionClient = Type("AdminMcpServerHealthRemoteSe
 	Attribute("grant_types", ArrayOf(String), "Grant types recorded for the client.")
 	Attribute("has_identity_provider_connection", Boolean, "Whether the client is backed by an identity provider connection.")
 	Attribute("attachment_scope", String, "Where the row is attached. global is platform-wide.", attachmentScopeEnum)
-	Attribute("upstream_rejected_at", String, "When the upstream last rejected the client's credentials.", func() { Format(FormatDateTime) })
+	Attribute("upstream_rejected_at", String, "When the Authorization Server last rejected the client's credentials.", func() { Format(FormatDateTime) })
 	Attribute("issuer", AdminMcpServerHealthRemoteSessionIssuer)
 	Attribute("sessions", AdminMcpServerHealthRemoteSessions)
 })
 
 var AdminMcpServerHealthUserSessionIssuer = Type("AdminMcpServerHealthUserSessionIssuer", func() {
-	Description("The user session issuer that authenticates the server's users.")
+	Description("The MCP sign-in that authenticates the server's users.")
 	Required("id", "slug", "classification", "authn_challenge_mode", "session_duration_hours", "attachment_scope", "dynamic_client_registration_admission_mode", "dynamic_client_registration_admission_mode_unrecognized", "use_authentication_host", "authorization_server_mode", "issuer_url_pinned", "other_servers_using_issuer", "created_at", "sessions", "remote_session_clients")
 
-	Attribute("id", String, "The user session issuer ID.")
+	Attribute("id", String, "The MCP sign-in ID.")
 	Attribute("slug", String, "The issuer slug.")
 	Attribute("classification", String, "custom, or project_default_idp for the auto-provisioned issuer of private servers.", func() {
 		Enum("custom", "project_default_idp")
@@ -126,7 +126,7 @@ var AdminMcpServerHealthUserSessionIssuer = Type("AdminMcpServerHealthUserSessio
 	Attribute("authn_challenge_mode", String, "How multi-remote authn challenges are presented.", func() {
 		Enum("chain", "interactive")
 	})
-	Attribute("session_duration_hours", Int64, "How long a user session lasts, in whole hours.")
+	Attribute("session_duration_hours", Int64, "How long an MCP session lasts, in whole hours.")
 	Attribute("attachment_scope", String, "Where the row is attached. global is platform-wide.", attachmentScopeEnum)
 	Attribute("client_id_metadata_admission_mode", String, "The stored CIMD admission mode. Absent when unset, which admits as open.", func() {
 		Enum("disabled", "presets", "reporting", "open")
@@ -144,7 +144,7 @@ var AdminMcpServerHealthUserSessionIssuer = Type("AdminMcpServerHealthUserSessio
 	Attribute("other_servers_using_issuer", ArrayOf(AdminMcpServerHealthServerRef), "Other live servers in the project that share this issuer.")
 	Attribute("created_at", String, func() { Format(FormatDateTime) })
 	Attribute("sessions", AdminMcpServerHealthUserSessions)
-	Attribute("remote_session_clients", ArrayOf(AdminMcpServerHealthRemoteSessionClient), "Remote session clients attached to the issuer.")
+	Attribute("remote_session_clients", ArrayOf(AdminMcpServerHealthRemoteSessionClient), "Clients attached to the issuer.")
 })
 
 var AdminMcpServerToolCallOutcomes = Type("AdminMcpServerToolCallOutcomes", func() {
@@ -184,10 +184,10 @@ var AdminMcpServerToolCalls = Type("AdminMcpServerToolCalls", func() {
 })
 
 var AdminMcpServerResourceScopeClient = Type("AdminMcpServerResourceScopeClient", func() {
-	Description("What a login through one remote session client bound to the server would request now.")
+	Description("What a login through one Client bound to the server would request now.")
 	Required("client_id", "scope_source", "requested_scopes", "unadvertised_pinned_scopes", "pin_would_decide")
 
-	Attribute("client_id", String, "The remote session client ID.")
+	Attribute("client_id", String, "The Client ID.")
 	Attribute("scope_source", String, "Which source decides the client's requested scopes.", func() {
 		Enum("client_scope", "challenge_scope", "resource_pin", "live_resource", "cached_resource", "issuer_override", "issuer_omitted", "issuer_catalogue", "none")
 	})
@@ -200,21 +200,21 @@ var AdminMcpServerResourceScopes = Type("AdminMcpServerResourceScopes", func() {
 	Description("The scopes logins through a remote-backed MCP server request, read from the cached protected resource without probing.")
 	Required("resource_url", "pinned_scopes", "advertised_scopes_known", "challenge_scopes", "shared_server_count", "clients")
 
-	Attribute("resource_url", String, "The upstream URL the protected resource is keyed by.", func() { Format(FormatURI) })
+	Attribute("resource_url", String, "The remote URL the protected resource is keyed by.", func() { Format(FormatURI) })
 	Attribute("pinned_scopes", ArrayOf(String), "Scopes pinned on the resource. Empty when there is no pin.")
 	Attribute("advertised_scopes_known", Boolean, "Whether the resource's advertised scopes are known from a fresh RFC 9728 read.")
 	Attribute("advertised_scopes", ArrayOf(String), "The RFC 9728 scopes_supported the resource advertises. Absent when unknown.")
 	Attribute("challenge_scopes", ArrayOf(String), "Scopes named by the resource's last WWW-Authenticate challenge.")
-	Attribute("shared_server_count", Int, "Other live MCP servers in the project with the same upstream URL. A pin applies to all of them.")
-	Attribute("clients", ArrayOf(AdminMcpServerResourceScopeClient), "Remote session clients bound to the server's user session issuer.")
+	Attribute("shared_server_count", Int, "Other live MCP servers in the project with the same remote URL. A pin applies to all of them.")
+	Attribute("clients", ArrayOf(AdminMcpServerResourceScopeClient), "Clients bound to the server's MCP sign-in.")
 })
 
 var AdminMcpServerHealthAuthClient = Type("AdminMcpServerHealthAuthClient", func() {
-	Description("One auth client the server offers for reaching its upstream. Never carries its name or header values.")
+	Description("One auth client the server offers for reaching the resource behind it. Never carries its name or header values.")
 	Required("id", "client_type", "source", "enabled", "server_count", "header_count")
 
 	Attribute("id", String, "Auth client id.", func() { Format(FormatUUID) })
-	Attribute("client_type", String, "How the client authenticates upstream.", func() {
+	Attribute("client_type", String, "How the client authenticates to the resource behind the MCP server.", func() {
 		Enum("remote_session", "service_account", "static_credential", "pass_through", "ema")
 	})
 	Attribute("source", String, "backfill when created from existing configuration, admin when an administrator created it.", func() {
@@ -223,17 +223,17 @@ var AdminMcpServerHealthAuthClient = Type("AdminMcpServerHealthAuthClient", func
 	Attribute("enabled", Boolean, "Whether the client can be used.")
 	Attribute("remote_session_client_id", String, "The OAuth registration behind an OAuth-backed client.", func() { Format(FormatUUID) })
 	Attribute("server_count", Int, "Servers offering the client, this one included.")
-	Attribute("header_count", Int, "Headers the client sends upstream.")
+	Attribute("header_count", Int, "Headers the client sends to the resource behind the MCP server.")
 })
 
 var AdminMcpServerHealthUpstreamAuth = Type("AdminMcpServerHealthUpstreamAuth", func() {
-	Description("Whether the server's upstream needs authentication and the auth clients it offers.")
+	Description("Whether the resource behind the server needs authentication and the auth clients it offers.")
 	Required("status", "requires_upstream_auth", "auth_clients")
 
-	Attribute("status", String, "configured (at least one enabled auth client), setup_incomplete (no auth client was ever linked to it, live or detached, but it has upstream credentials that no auth client records yet) or no_auth_required.", func() {
+	Attribute("status", String, "configured (at least one enabled auth client), setup_incomplete (no auth client was ever linked to it, live or detached, but it has credentials that no auth client records yet) or no_auth_required.", func() {
 		Enum("configured", "setup_incomplete", "no_auth_required")
 	})
-	Attribute("requires_upstream_auth", Boolean, "Whether the upstream needs authentication: true when the server offers at least one enabled auth client.")
+	Attribute("requires_upstream_auth", Boolean, "Whether the resource behind the server needs authentication: true when the server offers at least one enabled auth client.")
 	Attribute("auth_clients", ArrayOf(AdminMcpServerHealthAuthClient))
 })
 
@@ -243,12 +243,12 @@ var AdminMcpServerHealth = Type("AdminMcpServerHealth", func() {
 
 	Attribute("server", AdminMcpServerHealthServer)
 	Attribute("correlation", AdminMcpServerHealthCorrelation)
-	Attribute("legacy_auth", String, "Legacy authentication in force. Set only when the server has no user session issuer.", func() {
+	Attribute("legacy_auth", String, "Legacy authentication in force. Set only when the server has no MCP sign-in.", func() {
 		Enum("external_oauth", "gram_private")
 	})
 	Attribute("user_session_issuer", AdminMcpServerHealthUserSessionIssuer)
 	Attribute("resource_scopes", AdminMcpServerResourceScopes, "Set only when a remote MCP server backs the server.")
-	Attribute("upstream_auth", AdminMcpServerHealthUpstreamAuth, "How the server reaches its upstream. Omitted for toolset-only servers.")
+	Attribute("upstream_auth", AdminMcpServerHealthUpstreamAuth, "How the server reaches the resource behind it. Omitted for toolset-only servers.")
 })
 
 // MCP parity: both methods are exposed through Staff Admin MCP (S-1121), the
@@ -293,7 +293,7 @@ func mcpServerHealthMethods() {
 	// MCP parity: describe_mcp_server_health returns resource_scopes. Setting a
 	// pin stays dashboard-only.
 	Method("setMcpServerScopePin", func() {
-		Description("Sets or clears the scopes pinned on the protected resource behind a remote-backed MCP server (admin view, no auth scoping). The pin applies to every live server in the project with the same upstream URL. Audited as the staff member.")
+		Description("Sets or clears the scopes pinned on the protected resource behind a remote-backed MCP server (admin view, no auth scoping). The pin applies to every live server in the project with the same remote URL. Audited as the staff member.")
 
 		Payload(func() {
 			security.AdminAuthPayload()

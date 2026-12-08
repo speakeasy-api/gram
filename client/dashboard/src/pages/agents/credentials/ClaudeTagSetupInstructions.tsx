@@ -61,8 +61,8 @@ export function claudeTagSetupInstructions(entry: CatalogEntry): PlatformSetup {
             <Links
               links={[
                 {
-                  href: "https://claude.ai/admin-settings/organization",
-                  label: "Open Claude organization settings",
+                  href: SETTINGS,
+                  label: "Open Federated agent access in Claude Tag",
                 },
               ]}
             />

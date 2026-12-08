@@ -15,7 +15,7 @@ var errTrustedIdentityProviderClientIneligible = errors.New("trusted identity-pr
 
 // ValidateTrustedIdentityProviderClient checks the stored configuration Speakeasy
 // will use as an OAuth client of a trusted identity provider. It deliberately
-// validates the client's explicit upstream scope allowlist, not the downstream
+// validates the client's explicit identity provider scope allowlist, not the
 // scopes requested by an MCP server.
 func ValidateTrustedIdentityProviderClient(client repo.RemoteSessionClient, issuer repo.RemoteSessionIssuer) error {
 	if CredentialOwner(client.CredentialOwner) == CredentialOwnerSelf {

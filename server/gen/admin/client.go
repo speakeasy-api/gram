@@ -134,10 +134,13 @@ type Client struct {
 	GetSecretBackfillsEndpoint                         goa.Endpoint
 	RunMarketplaceTokenBackfillEndpoint                goa.Endpoint
 	RunRunnerKeyOrganizationBackfillEndpoint           goa.Endpoint
-	GetRiskResultsPlaintextCleanupEndpoint             goa.Endpoint
-	RunRiskResultsPlaintextCleanupEndpoint             goa.Endpoint
 	GetProjectRedeployPreviewEndpoint                  goa.Endpoint
 	RedeployProjectEndpoint                            goa.Endpoint
+	SearchAPIKeyRevocationTargetsEndpoint              goa.Endpoint
+	PreviewAPIKeyRevocationEndpoint                    goa.Endpoint
+	RevokeAPIKeysEndpoint                              goa.Endpoint
+	PreviewIdleAPIKeyRevocationEndpoint                goa.Endpoint
+	RunIdleAPIKeyRevocationEndpoint                    goa.Endpoint
 	ListCustomDomainsEndpoint                          goa.Endpoint
 	ListPlatformExternalCredentialsEndpoint            goa.Endpoint
 	GetGcpIamPlatformCredentialEndpoint                goa.Endpoint
@@ -176,7 +179,7 @@ type Client struct {
 }
 
 // NewClient initializes a "admin" service client given the endpoints.
-func NewClient(login, callback, logout, getSession, getOrganizationFeatures, setOrganizationFeature, getOrganizationChatAnalysisSettings, setOrganizationChatAnalysisSettings, triggerOrganizationChatAnalysis, openOrganizationInDashboard, getProject, updateOrganization, bulkUpdateAccountType, disableOrganization, enableOrganization, resolveOrganizations, bulkDisableOrganizations, getOrganization, listOrganizationMembers, listOrganizationProjects, listProjectMcpServers, listOrganizationActivity, listUsers, listUserOrganizations, listOrganizations, extendTrial, createOrganization, rearmTrial, getOrganizationStats, repairInferenceKey, getInferenceKeys, setInferenceKeyMonthlyLimit, getInferenceSpendHistory, getPaygBillingSummary, getStripeCustomer, setStripeCustomer, setAdoptionDashboardURL, getStripeSubscription, cancelStripeSubscription, resumeStripeSubscription, markEnterpriseTrialConverted, createGlobalIssuer, getGlobalIssuerDuplicatePreflight, listGlobalIssuers, getGlobalIssuer, updateGlobalIssuer, deleteGlobalIssuer, fetchGlobalIssuerMetadata, refreshGlobalIssuerMetadata, listGlobalIssuerConvergenceCandidates, getGlobalIssuerMigratePreflight, migrateToGlobalIssuer, uploadPlatformImage, serveImage, startTrial, changeTrialEndDate, getMeterUsage, getSpendBreakdown, getSupportMatrix, updateSupportMatrix, getSupportCoverage, describeMcpServerHealth, setMcpServerScopePin, getMcpServerToolCalls, getHookClients, getOrganizationHookFleet, listRegistryPromotionCandidates, getRegistryPromotionCandidate, promoteRegistryCandidate, curateRegistryPromotionCandidate, retryRegistryPromotionDocs, getRegistryOktaCandidates, listRegistryOktaUnmapped, listRegistryEntries, getRegistryEntry, createRegistryEntry, saveRegistryEntry, setRegistryEntryPublished, listAIProducts, getAIProduct, listCIMDClientCandidates, getCIMDClientCandidate, decideCIMDClientCandidate, listOnboardingSteps, getOnboardingStackOptions, getOrganizationOnboardingStack, setOrganizationOnboardingStack, listOnboardingUseCases, createOnboardingUseCase, updateOnboardingUseCase, deleteOnboardingUseCase, listOnboardingPlaybooks, createOnboardingPlaybook, updateOnboardingPlaybook, deleteOnboardingPlaybook, cloneOnboardingPlaybook, getOrganizationOnboardingPlaybook, assignOrganizationOnboardingPlaybook, listSignupOffers, createSignupOffer, updateSignupOffer, getSelfServeStatus, setSelfServeDisabled, listPlatformMcpFeedback, getStripeSubscriptionCandidate, setStripeSubscription, listCustomerUsage, listUpstreamOAuthMigrationOrganizations, getUpstreamOAuthMigrationStatus, runUpstreamOAuthMigration, enableUpstreamAuthEnforcement, disableUpstreamAuthEnforcement, backfillMcpAuthGrants, backfillMcpConnectGrants, getSecretBackfills, runMarketplaceTokenBackfill, runRunnerKeyOrganizationBackfill, getRiskResultsPlaintextCleanup, runRiskResultsPlaintextCleanup, getProjectRedeployPreview, redeployProject, listCustomDomains, listPlatformExternalCredentials, getGcpIamPlatformCredential, createGcpIamPlatformCredential, updateGcpIamPlatformCredential, verifyGcpIamPlatformCredential, deleteGcpIamPlatformCredential, getMemoryEvalOptions, listMemoryEvalRuns, getMemoryEvalRun, startMemoryEvalRun, listAssistantOrganizations, repairOrganizationAssistantAgentNames, backfillOrganizationAssistantBuiltinGrants, migrateOrganizationAssistantSlack, listOrganizationAssistants, migrateOrganizationAssistantIdentities, migrateOrganizationAssistantsToKit, getHooksRollout, getHooksReleaseProgress, setHooksRolloutDefault, getOrganizationHooksRollout, setOrganizationHooksRollout, clearOrganizationHooksRollout, listTailscaleOAuthMigration, runTailscaleOAuthMigrationStep, getOrganizationEncryption, listOrganizationEncryptionTransitions, enrollOrganizationEncryption, rollbackOrganizationEncryption, runOrganizationEncryption, finalizeOrganizationEncryption, listPluginRepositoryMigrations, applyPluginRepositoryMigrations, reprovisionPluginRepository goa.Endpoint) *Client {
+func NewClient(login, callback, logout, getSession, getOrganizationFeatures, setOrganizationFeature, getOrganizationChatAnalysisSettings, setOrganizationChatAnalysisSettings, triggerOrganizationChatAnalysis, openOrganizationInDashboard, getProject, updateOrganization, bulkUpdateAccountType, disableOrganization, enableOrganization, resolveOrganizations, bulkDisableOrganizations, getOrganization, listOrganizationMembers, listOrganizationProjects, listProjectMcpServers, listOrganizationActivity, listUsers, listUserOrganizations, listOrganizations, extendTrial, createOrganization, rearmTrial, getOrganizationStats, repairInferenceKey, getInferenceKeys, setInferenceKeyMonthlyLimit, getInferenceSpendHistory, getPaygBillingSummary, getStripeCustomer, setStripeCustomer, setAdoptionDashboardURL, getStripeSubscription, cancelStripeSubscription, resumeStripeSubscription, markEnterpriseTrialConverted, createGlobalIssuer, getGlobalIssuerDuplicatePreflight, listGlobalIssuers, getGlobalIssuer, updateGlobalIssuer, deleteGlobalIssuer, fetchGlobalIssuerMetadata, refreshGlobalIssuerMetadata, listGlobalIssuerConvergenceCandidates, getGlobalIssuerMigratePreflight, migrateToGlobalIssuer, uploadPlatformImage, serveImage, startTrial, changeTrialEndDate, getMeterUsage, getSpendBreakdown, getSupportMatrix, updateSupportMatrix, getSupportCoverage, describeMcpServerHealth, setMcpServerScopePin, getMcpServerToolCalls, getHookClients, getOrganizationHookFleet, listRegistryPromotionCandidates, getRegistryPromotionCandidate, promoteRegistryCandidate, curateRegistryPromotionCandidate, retryRegistryPromotionDocs, getRegistryOktaCandidates, listRegistryOktaUnmapped, listRegistryEntries, getRegistryEntry, createRegistryEntry, saveRegistryEntry, setRegistryEntryPublished, listAIProducts, getAIProduct, listCIMDClientCandidates, getCIMDClientCandidate, decideCIMDClientCandidate, listOnboardingSteps, getOnboardingStackOptions, getOrganizationOnboardingStack, setOrganizationOnboardingStack, listOnboardingUseCases, createOnboardingUseCase, updateOnboardingUseCase, deleteOnboardingUseCase, listOnboardingPlaybooks, createOnboardingPlaybook, updateOnboardingPlaybook, deleteOnboardingPlaybook, cloneOnboardingPlaybook, getOrganizationOnboardingPlaybook, assignOrganizationOnboardingPlaybook, listSignupOffers, createSignupOffer, updateSignupOffer, getSelfServeStatus, setSelfServeDisabled, listPlatformMcpFeedback, getStripeSubscriptionCandidate, setStripeSubscription, listCustomerUsage, listUpstreamOAuthMigrationOrganizations, getUpstreamOAuthMigrationStatus, runUpstreamOAuthMigration, enableUpstreamAuthEnforcement, disableUpstreamAuthEnforcement, backfillMcpAuthGrants, backfillMcpConnectGrants, getSecretBackfills, runMarketplaceTokenBackfill, runRunnerKeyOrganizationBackfill, getProjectRedeployPreview, redeployProject, searchAPIKeyRevocationTargets, previewAPIKeyRevocation, revokeAPIKeys, previewIdleAPIKeyRevocation, runIdleAPIKeyRevocation, listCustomDomains, listPlatformExternalCredentials, getGcpIamPlatformCredential, createGcpIamPlatformCredential, updateGcpIamPlatformCredential, verifyGcpIamPlatformCredential, deleteGcpIamPlatformCredential, getMemoryEvalOptions, listMemoryEvalRuns, getMemoryEvalRun, startMemoryEvalRun, listAssistantOrganizations, repairOrganizationAssistantAgentNames, backfillOrganizationAssistantBuiltinGrants, migrateOrganizationAssistantSlack, listOrganizationAssistants, migrateOrganizationAssistantIdentities, migrateOrganizationAssistantsToKit, getHooksRollout, getHooksReleaseProgress, setHooksRolloutDefault, getOrganizationHooksRollout, setOrganizationHooksRollout, clearOrganizationHooksRollout, listTailscaleOAuthMigration, runTailscaleOAuthMigrationStep, getOrganizationEncryption, listOrganizationEncryptionTransitions, enrollOrganizationEncryption, rollbackOrganizationEncryption, runOrganizationEncryption, finalizeOrganizationEncryption, listPluginRepositoryMigrations, applyPluginRepositoryMigrations, reprovisionPluginRepository goa.Endpoint) *Client {
 	return &Client{
 		LoginEndpoint:                                      login,
 		CallbackEndpoint:                                   callback,
@@ -295,10 +298,13 @@ func NewClient(login, callback, logout, getSession, getOrganizationFeatures, set
 		GetSecretBackfillsEndpoint:                         getSecretBackfills,
 		RunMarketplaceTokenBackfillEndpoint:                runMarketplaceTokenBackfill,
 		RunRunnerKeyOrganizationBackfillEndpoint:           runRunnerKeyOrganizationBackfill,
-		GetRiskResultsPlaintextCleanupEndpoint:             getRiskResultsPlaintextCleanup,
-		RunRiskResultsPlaintextCleanupEndpoint:             runRiskResultsPlaintextCleanup,
 		GetProjectRedeployPreviewEndpoint:                  getProjectRedeployPreview,
 		RedeployProjectEndpoint:                            redeployProject,
+		SearchAPIKeyRevocationTargetsEndpoint:              searchAPIKeyRevocationTargets,
+		PreviewAPIKeyRevocationEndpoint:                    previewAPIKeyRevocation,
+		RevokeAPIKeysEndpoint:                              revokeAPIKeys,
+		PreviewIdleAPIKeyRevocationEndpoint:                previewIdleAPIKeyRevocation,
+		RunIdleAPIKeyRevocationEndpoint:                    runIdleAPIKeyRevocation,
 		ListCustomDomainsEndpoint:                          listCustomDomains,
 		ListPlatformExternalCredentialsEndpoint:            listPlatformExternalCredentials,
 		GetGcpIamPlatformCredentialEndpoint:                getGcpIamPlatformCredential,
@@ -3030,52 +3036,6 @@ func (c *Client) RunRunnerKeyOrganizationBackfill(ctx context.Context, p *RunRun
 	return ires.(*AdminRunnerKeyOrganizationBackfill), nil
 }
 
-// GetRiskResultsPlaintextCleanup calls the "getRiskResultsPlaintextCleanup"
-// endpoint of the "admin" service.
-// GetRiskResultsPlaintextCleanup may return the following errors:
-//   - "unauthorized" (type *goa.ServiceError): unauthorized access
-//   - "forbidden" (type *goa.ServiceError): permission denied
-//   - "bad_request" (type *goa.ServiceError): request is invalid
-//   - "not_found" (type *goa.ServiceError): resource not found
-//   - "conflict" (type *goa.ServiceError): resource already exists
-//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
-//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
-//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
-//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
-//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
-//   - error: internal error
-func (c *Client) GetRiskResultsPlaintextCleanup(ctx context.Context, p *GetRiskResultsPlaintextCleanupPayload) (res *AdminRiskResultsPlaintextCleanup, err error) {
-	var ires any
-	ires, err = c.GetRiskResultsPlaintextCleanupEndpoint(ctx, p)
-	if err != nil {
-		return
-	}
-	return ires.(*AdminRiskResultsPlaintextCleanup), nil
-}
-
-// RunRiskResultsPlaintextCleanup calls the "runRiskResultsPlaintextCleanup"
-// endpoint of the "admin" service.
-// RunRiskResultsPlaintextCleanup may return the following errors:
-//   - "unauthorized" (type *goa.ServiceError): unauthorized access
-//   - "forbidden" (type *goa.ServiceError): permission denied
-//   - "bad_request" (type *goa.ServiceError): request is invalid
-//   - "not_found" (type *goa.ServiceError): resource not found
-//   - "conflict" (type *goa.ServiceError): resource already exists
-//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
-//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
-//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
-//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
-//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
-//   - error: internal error
-func (c *Client) RunRiskResultsPlaintextCleanup(ctx context.Context, p *RunRiskResultsPlaintextCleanupPayload) (res *AdminRiskResultsPlaintextCleanupRun, err error) {
-	var ires any
-	ires, err = c.RunRiskResultsPlaintextCleanupEndpoint(ctx, p)
-	if err != nil {
-		return
-	}
-	return ires.(*AdminRiskResultsPlaintextCleanupRun), nil
-}
-
 // GetProjectRedeployPreview calls the "getProjectRedeployPreview" endpoint of
 // the "admin" service.
 // GetProjectRedeployPreview may return the following errors:
@@ -3119,6 +3079,122 @@ func (c *Client) RedeployProject(ctx context.Context, p *RedeployProjectPayload)
 		return
 	}
 	return ires.(*AdminProjectRedeployResult), nil
+}
+
+// SearchAPIKeyRevocationTargets calls the "searchAPIKeyRevocationTargets"
+// endpoint of the "admin" service.
+// SearchAPIKeyRevocationTargets may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) SearchAPIKeyRevocationTargets(ctx context.Context, p *SearchAPIKeyRevocationTargetsPayload) (res *AdminAPIKeyRevocationTargets, err error) {
+	var ires any
+	ires, err = c.SearchAPIKeyRevocationTargetsEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*AdminAPIKeyRevocationTargets), nil
+}
+
+// PreviewAPIKeyRevocation calls the "previewAPIKeyRevocation" endpoint of the
+// "admin" service.
+// PreviewAPIKeyRevocation may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) PreviewAPIKeyRevocation(ctx context.Context, p *PreviewAPIKeyRevocationPayload) (res *AdminAPIKeyRevocationPreview, err error) {
+	var ires any
+	ires, err = c.PreviewAPIKeyRevocationEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*AdminAPIKeyRevocationPreview), nil
+}
+
+// RevokeAPIKeys calls the "revokeAPIKeys" endpoint of the "admin" service.
+// RevokeAPIKeys may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) RevokeAPIKeys(ctx context.Context, p *RevokeAPIKeysPayload) (res *AdminAPIKeyRevocationResult, err error) {
+	var ires any
+	ires, err = c.RevokeAPIKeysEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*AdminAPIKeyRevocationResult), nil
+}
+
+// PreviewIdleAPIKeyRevocation calls the "previewIdleAPIKeyRevocation" endpoint
+// of the "admin" service.
+// PreviewIdleAPIKeyRevocation may return the following errors:
+//   - "unavailable" (type *goa.ServiceError): service temporarily unavailable
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) PreviewIdleAPIKeyRevocation(ctx context.Context, p *PreviewIdleAPIKeyRevocationPayload) (res *AdminIdleAPIKeyRevocationPreview, err error) {
+	var ires any
+	ires, err = c.PreviewIdleAPIKeyRevocationEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*AdminIdleAPIKeyRevocationPreview), nil
+}
+
+// RunIdleAPIKeyRevocation calls the "runIdleAPIKeyRevocation" endpoint of the
+// "admin" service.
+// RunIdleAPIKeyRevocation may return the following errors:
+//   - "unavailable" (type *goa.ServiceError): service temporarily unavailable
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) RunIdleAPIKeyRevocation(ctx context.Context, p *RunIdleAPIKeyRevocationPayload) (res *AdminIdleAPIKeyRevocationRun, err error) {
+	var ires any
+	ires, err = c.RunIdleAPIKeyRevocationEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*AdminIdleAPIKeyRevocationRun), nil
 }
 
 // ListCustomDomains calls the "listCustomDomains" endpoint of the "admin"

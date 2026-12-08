@@ -148,7 +148,7 @@ func (s *Service) loadGatewayOfferMetadata(ctx context.Context, organizationID s
 }
 
 // Discovery lists a member only when the serving resolver could reach it
-// through one of its offered clients under upstream auth enforcement.
+// through one of its offered clients under outbound auth enforcement.
 func gatewayOfferCapability(member metaMember, offer configuredAuthOffer, metadata gatewayOfferMetadata) bool {
 	for _, client := range offer.clients {
 		row, ok := metadata.selections[[2]uuid.UUID{member.serverID, client.AuthClientID.UUID}]

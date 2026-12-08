@@ -70,6 +70,6 @@ func TestProjectGateway_ConsentRejectsAnotherProjectsClient(t *testing.T) {
 	w := httptest.NewRecorder()
 	err = ti.service.ServeConsentAction(w, req, endpoint)
 	requireOopsCode(t, err, oops.CodeBadRequest)
-	require.Contains(t, err.Error(), "unknown remote session client")
+	require.Contains(t, err.Error(), "unknown Client")
 	require.Empty(t, w.Header().Get("Location"), "must not start a login for a client outside this project")
 }

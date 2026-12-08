@@ -28,7 +28,7 @@ import {
   serverLabel,
 } from "@/lib/auth-clients";
 import { useAllAuthClients } from "@/lib/useAllAuthClients";
-import { IssuerLogo } from "@/lib/remote-identity";
+import { IssuerLogo } from "@/lib/authorization-servers";
 import { cn } from "@/lib/utils";
 import { useRoutes } from "@/routes";
 import type { AuthClient } from "@gram/client/models/components/authclient.js";
@@ -82,7 +82,7 @@ const NEW_KIND_TYPE: Record<
 /**
  * The kinds that pick a stored registration to authenticate through. A
  * personal sign-in is not one of them: it always gets a registration of its
- * own, because a person holds one upstream grant per registration.
+ * own, because a person holds one outbound grant per registration.
  */
 const REGISTRATION_OWNER: Partial<Record<Choice, "self">> = {
   service_account: "self",
@@ -102,13 +102,13 @@ function initialHeaders(choice: Choice): HeaderDraft[] {
 }
 
 /**
- * Adds another way for callers to reach this server's upstream: a credential
+ * Adds another way for callers to reach the resource behind this server: a credential
  * another server already uses, or a new one. Reusing keeps one credential, so
  * a later rotation changes every server at once; that is the first option
  * because it is usually what the administrator wants.
  *
  * Sign-ins for people's own accounts are the exception and are never reused:
- * a person holds one upstream grant per sign-in, so a second server on the
+ * a person holds one outbound grant per sign-in, so a second server on the
  * same one could replace the grant the first obtained. Each gets a sign-in of
  * its own, from scratch or started from a stored one's settings.
  */
@@ -335,8 +335,8 @@ export function AddCredentialSheet({
         <SheetHeader className="border-b">
           <SheetTitle>Add a credential</SheetTitle>
           <SheetDescription>
-            Another way for callers to reach this server&apos;s upstream. Nobody
-            can use it until you say who can.
+            Another way for callers to reach the resource behind this server.
+            Nobody can use it until you say who can.
           </SheetDescription>
         </SheetHeader>
 
@@ -504,7 +504,7 @@ export function AddCredentialSheet({
                       {signIns.showAll
                         ? "Showing every sign-in, including ones for other services. "
                         : signIns.choices.length > 0
-                          ? `Showing sign-ins for ${signIns.upstreamIssuers}, as named by the upstream. `
+                          ? `Showing sign-ins for ${signIns.upstreamIssuers}, as named by the resource behind this server. `
                           : ""}
                       <button
                         type="button"
@@ -535,7 +535,7 @@ export function AddCredentialSheet({
 
               {choice === "remote_session" ? null : (
                 <div className="space-y-2">
-                  <Label>Headers sent upstream</Label>
+                  <Label>Headers sent to the server</Label>
                   <CredentialHeadersEditor
                     clientType={NEW_KIND_TYPE[choice]}
                     drafts={headers}

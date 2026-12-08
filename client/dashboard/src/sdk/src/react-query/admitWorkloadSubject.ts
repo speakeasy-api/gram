@@ -11,7 +11,7 @@ import { GramCore } from "../core.js";
 import { workloadIdentitiesAdmitSubject } from "../funcs/workloadIdentitiesAdmitSubject.js";
 import { combineSignals } from "../lib/primitives.js";
 import { RequestOptions } from "../lib/sdks.js";
-import { WorkloadIdentityPolicy } from "../models/components/workloadidentitypolicy.js";
+import { AdmittedWorkloadSubjectPolicy } from "../models/components/admittedworkloadsubjectpolicy.js";
 import { GramError } from "../models/errors/gramerror.js";
 import {
   ConnectionError,
@@ -37,7 +37,7 @@ export type AdmitWorkloadSubjectMutationVariables = {
   options?: RequestOptions;
 };
 
-export type AdmitWorkloadSubjectMutationData = WorkloadIdentityPolicy;
+export type AdmitWorkloadSubjectMutationData = AdmittedWorkloadSubjectPolicy;
 
 export type AdmitWorkloadSubjectMutationError =
   | ServiceError
@@ -54,7 +54,7 @@ export type AdmitWorkloadSubjectMutationError =
  * admitSubject workloadIdentities
  *
  * @remarks
- * Admit a subject one of the trusted issuers asserts, and assign the agent it inherits its policy from. Both happen in one transaction: a subject admitted without an agent is refused at the token endpoint, so that half-configured state is not reachable. Requires workload:write.
+ * Admit a subject one of the trusted issuers asserts, and assign the agent it inherits its policy from. Both happen in one transaction: a subject admitted without an agent is refused at the token endpoint, so that half-configured state is not reachable. Requires workload:write. Returns the whole policy and the ids of the admission created and the issuer it was admitted under.
  */
 export function useAdmitWorkloadSubjectMutation(
   options?: MutationHookOptions<

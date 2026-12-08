@@ -797,7 +797,7 @@ func TestCommitServerIdentityConfigurationRequiresWriteOnlyOnTargetWhenIssuerSha
 	projectID := projectIDFromContext(t, ctx)
 	targetID, userIssuerID := createServerIdentityTarget(t, ctx, ti, "shared-issuer-target")
 
-	// A second MCP server on the same user session issuer. The client binding
+	// A second MCP server on the same inbound session issuer. The client binding
 	// this RPC rewrites is keyed by issuer, not by server, so committing on the
 	// target re-stamps this sibling too.
 	siblingRemote, err := remotemcprepo.New(ti.conn).CreateServer(ctx, remotemcprepo.CreateServerParams{
@@ -1005,7 +1005,7 @@ func TestCommitServerIdentityConfigurationRefusesReplacingOrgClientOnOrgIssuerWi
 	_, err := ti.service.CommitServerIdentityConfiguration(withoutOrganizationAdmin(t, ctx), autoServerIdentityPayload(targetID, nextProviderID))
 	requireOopsCode(t, err, oops.CodeForbidden)
 	require.ErrorContains(t, err, remotesessions.OrgWideBindingMessage)
-	require.Zero(t, requests.Load(), "the refusal must come before an upstream client is registered")
+	require.Zero(t, requests.Load(), "the refusal must come before an outbound client is registered")
 	requireClientBound(t, ctx, ti, orgClientID, userIssuerID, true)
 }
 
@@ -1029,7 +1029,7 @@ func TestCommitServerIdentityConfigurationRefusesReplacingClientWithLiveAgentBin
 	_, err := ti.service.CommitServerIdentityConfiguration(ctx, autoServerIdentityPayload(targetID, nextProviderID))
 	requireOopsCode(t, err, oops.CodeConflict)
 	require.ErrorContains(t, err, "agents are still bound to this MCP server")
-	require.Zero(t, requests.Load(), "the refusal must come before an upstream client is registered")
+	require.Zero(t, requests.Load(), "the refusal must come before an outbound client is registered")
 	requireClientBound(t, ctx, ti, currentClientID, userIssuerID, true)
 	requireLiveAgentBindings(t, ctx, ti, currentClientID, userIssuerID)
 }
@@ -1049,7 +1049,7 @@ func TestCommitServerIdentityConfigurationOffersOrgClientWithoutChangingOrganiza
 }
 
 // An organization admin may link an organization-level client to an
-// organization-level user session issuer, and every project's servers on the
+// organization-level inbound session issuer, and every project's servers on the
 // issuer pick up its provider.
 func TestCommitServerIdentityConfigurationDoesNotRepublishOrgClientToOtherProjects(t *testing.T) {
 	t.Parallel()
@@ -1214,8 +1214,8 @@ func TestCommitServerIdentityConfigurationRefusesAmbiguousCurrentProviderBeforeD
 
 	_, err := ti.service.CommitServerIdentityConfiguration(ctx, autoServerIdentityPayload(targetID, nextProviderID))
 	requireOopsCode(t, err, oops.CodeConflict)
-	require.ErrorContains(t, err, "more than one Remote Identity Provider")
-	require.Zero(t, requests.Load(), "the refusal must come before an upstream client is registered")
+	require.ErrorContains(t, err, "more than one Authorization Server")
+	require.Zero(t, requests.Load(), "the refusal must come before an outbound client is registered")
 	requireClientBound(t, ctx, ti, firstClientID, userIssuerID, true)
 	requireClientBound(t, ctx, ti, secondClientID, userIssuerID, true)
 }

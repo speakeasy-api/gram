@@ -59,7 +59,7 @@ export type UserSessionFacetsQueryError =
  * listFacets userSessions
  *
  * @remarks
- * List available user session facet values (clients, users, servers) in the caller's project.
+ * List available MCP session facet values (clients, users, servers) in the caller's project.
  */
 export function useUserSessionFacets(
   request?: ListUserSessionFacetsRequest | undefined,
@@ -85,7 +85,7 @@ export function useUserSessionFacets(
  * listFacets userSessions
  *
  * @remarks
- * List available user session facet values (clients, users, servers) in the caller's project.
+ * List available MCP session facet values (clients, users, servers) in the caller's project.
  */
 export function useUserSessionFacetsSuspense(
   request?: ListUserSessionFacetsRequest | undefined,

@@ -91,7 +91,7 @@ func newClientCredentialManager(t *testing.T, conn *pgxpool.Pool, enc *encryptio
 	)
 }
 
-// selfClientFixture is a self client bound to a user session issuer.
+// selfClientFixture is a self client bound to an inbound session issuer.
 type selfClientFixture struct {
 	projectID      uuid.UUID
 	organizationID string

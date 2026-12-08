@@ -525,7 +525,7 @@ func clearTrustedIssuerSessionRefreshTokenPlatformCopies(ctx context.Context, q 
 func listTrustedIssuerSessionUpstreamSubjectsWaiting(ctx context.Context, q *repo.Queries, organizationID string, after uuid.NullUUID, limit int32) ([]orgencryption.WaitingValue, error) {
 	rows, err := q.ListTrustedIssuerSessionUpstreamSubjectsWaiting(ctx, repo.ListTrustedIssuerSessionUpstreamSubjectsWaitingParams{OrganizationID: organizationID, After: after, LimitValue: limit})
 	if err != nil {
-		return nil, fmt.Errorf("list waiting trusted issuer session upstream subjects: %w", err)
+		return nil, fmt.Errorf("list waiting trusted issuer session subjects: %w", err)
 	}
 
 	values := make([]orgencryption.WaitingValue, 0, len(rows))
@@ -545,7 +545,7 @@ func sealTrustedIssuerSessionUpstreamSubjectWaiting(ctx context.Context, q *repo
 		DecidedGeneration: generation,
 	})
 	if err != nil {
-		return 0, fmt.Errorf("seal waiting trusted issuer session upstream subject: %w", err)
+		return 0, fmt.Errorf("seal waiting trusted issuer session subject: %w", err)
 	}
 
 	return n, nil
@@ -554,7 +554,7 @@ func sealTrustedIssuerSessionUpstreamSubjectWaiting(ctx context.Context, q *repo
 func listTrustedIssuerSessionUpstreamSubjectsSealed(ctx context.Context, q *repo.Queries, organizationID string, after uuid.NullUUID, limit int32) ([]orgencryption.SealedValue, error) {
 	rows, err := q.ListTrustedIssuerSessionUpstreamSubjectsSealed(ctx, repo.ListTrustedIssuerSessionUpstreamSubjectsSealedParams{OrganizationID: organizationID, After: after, LimitValue: limit})
 	if err != nil {
-		return nil, fmt.Errorf("list sealed trusted issuer session upstream subjects: %w", err)
+		return nil, fmt.Errorf("list sealed trusted issuer session subjects: %w", err)
 	}
 
 	values := make([]orgencryption.SealedValue, 0, len(rows))
@@ -568,7 +568,7 @@ func listTrustedIssuerSessionUpstreamSubjectsSealed(ctx context.Context, q *repo
 func countTrustedIssuerSessionUpstreamSubjectCopies(ctx context.Context, q *repo.Queries, organizationID string) (orgencryption.CopyCounts, error) {
 	row, err := q.CountTrustedIssuerSessionUpstreamSubjectCopies(ctx, organizationID)
 	if err != nil {
-		return orgencryption.CopyCounts{}, fmt.Errorf("count trusted issuer session upstream subject copies: %w", err)
+		return orgencryption.CopyCounts{}, fmt.Errorf("count trusted issuer session subject copies: %w", err)
 	}
 
 	return orgencryption.CopyCounts{Waiting: row.Waiting, Unreadable: row.Unreadable, Unattributed: row.Unattributed, PlatformCopies: row.PlatformCopies, Values: row.ValueCount, LastWrittenAt: orgencryption.LastWrittenAt(row.LastWrittenAt)}, nil
@@ -577,7 +577,7 @@ func countTrustedIssuerSessionUpstreamSubjectCopies(ctx context.Context, q *repo
 func clearTrustedIssuerSessionUpstreamSubjectPlatformCopies(ctx context.Context, q *repo.Queries, organizationID string, generation int64, limit int32) (orgencryption.ClearedCopies, error) {
 	row, err := q.ClearTrustedIssuerSessionUpstreamSubjectPlatformCopies(ctx, repo.ClearTrustedIssuerSessionUpstreamSubjectPlatformCopiesParams{OrganizationID: organizationID, LimitValue: limit, DecidedGeneration: generation})
 	if err != nil {
-		return orgencryption.ClearedCopies{}, fmt.Errorf("clear trusted issuer session upstream subject platform copies: %w", err)
+		return orgencryption.ClearedCopies{}, fmt.Errorf("clear trusted issuer session subject platform copies: %w", err)
 	}
 
 	return orgencryption.ClearedCopies{PlatformOnly: row.PlatformOnly, BesideOrgCopy: row.BesideOrgCopy, Empty: row.Empty}, nil

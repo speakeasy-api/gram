@@ -27,6 +27,8 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/agents/runtimepolicy"
 	"github.com/speakeasy-api/gram/server/internal/attr"
+	"github.com/speakeasy-api/gram/server/internal/audit"
+	"github.com/speakeasy-api/gram/server/internal/audit/securityevent"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
@@ -210,8 +212,6 @@ func refuseWorkloadGrant(reason string, err error) error {
 func workloadGrantStageUnavailable(reason string, err error) error {
 	return &workloadGrantError{reason: reason, outcome: workloadGrantUnavailable, retryAfter: workloadGrantUnavailableRetryAfter, err: err}
 }
-
-var errGatewayMachineAccessDisabled = errors.New("gateway machine access is disabled")
 
 // presentedWorkload is what an assertion claims before and after verification:
 // the iss and sub it presented, and the issuer row iss resolved to once it
@@ -497,19 +497,6 @@ func (s *Service) handleWorkloadAssertionGrant(
 	target, ok := agentAuthorizationTarget(endpoint)
 	if gateway, gatewayErr := gatewayTargetFromEndpoint(endpoint); gatewayErr == nil {
 		target, ok = gateway.authorizationTarget(endpoint.ProjectID)
-		if ok {
-			enabled, rolloutErr := s.gatewayMachineAccess(ctx, gateway)
-			if rolloutErr != nil {
-				refusal := workloadGrantStageUnavailable("gateway_machine_access_rollout_unavailable", rolloutErr)
-				refuseWorkloadGrantRow(ctx, t, refusal)
-				return s.writeWorkloadGrantRefusal(ctx, w, logger, presented, refusal)
-			}
-			if !enabled {
-				refusal := refuseWorkloadGrant("gateway_machine_access_disabled", errGatewayMachineAccessDisabled)
-				refuseWorkloadGrantRow(ctx, t, refusal)
-				return s.writeWorkloadGrantRefusal(ctx, w, logger, presented, refusal)
-			}
-		}
 	}
 	if !ok {
 		refusal := refuseWorkloadGrant("endpoint_not_agent_addressable", errors.New("endpoint cannot carry an agent session policy"))
@@ -550,6 +537,7 @@ func (s *Service) handleWorkloadAssertionGrant(
 		credential:           credential,
 		projectID:            &projectID,
 		endpoint:             endpoint,
+		recordsSignIn:        true,
 		choosesUpstream:      true,
 		requestedAuthClients: requested,
 		session: workloadSessionIssuance(workloadSessionTarget{
@@ -633,13 +621,20 @@ type workloadGrantIssuance struct {
 	// session is the session issueSession mints.
 	session sessionIssuance
 
-	// choosesUpstream decides the session's upstream credential choices for
+	// choosesUpstream decides the session's outbound credential choices for
 	// endpoint before minting, from requestedAuthClients and the workload's
 	// issuance profile. Assistant workloads bind execution profiles instead.
 	choosesUpstream bool
 
 	// requestedAuthClients are the token request's per-server choices.
 	requestedAuthClients map[uuid.UUID]headlessChoice
+
+	// recordsSignIn records the grant as a workload sign-in in the security
+	// log. Only the grant for one MCP server sets it: a session for all of an
+	// issuer's servers, and the platform and inference grants, are also what
+	// assistant runtimes exchange on every start, which the security log does
+	// not follow.
+	recordsSignIn bool
 }
 
 // workloadSessionTarget is where a workload session is minted.
@@ -871,6 +866,15 @@ func (s *Service) mintWorkloadGrantSession(ctx context.Context, logger *slog.Log
 	if err != nil {
 		return nil, err
 	}
+	if grant.recordsSignIn {
+		projectID := uuid.NullUUID{UUID: uuid.Nil, Valid: false}
+		if grant.projectID != nil {
+			projectID = uuid.NullUUID{UUID: *grant.projectID, Valid: true}
+		}
+		if err := recordWorkloadSignIn(authorizationCtx, dbtx, time.Now(), organizationID, projectID, grant.presented); err != nil {
+			return nil, workloadGrantStageUnavailable("sign_in_audit_unavailable", err)
+		}
+	}
 	if grant.beforeCommit != nil {
 		if err := grant.beforeCommit(authorizationCtx, dbtx, minted); err != nil {
 			return nil, err
@@ -882,6 +886,37 @@ func (s *Service) mintWorkloadGrantSession(ctx context.Context, logger *slog.Log
 	}
 
 	return minted, nil
+}
+
+// recordWorkloadSignIn records an admitted workload's sign-in in the security
+// log, attributed to the agent admission found it acts for, in the transaction
+// that issues its credential. admitted must be the context workload admission
+// returned.
+func recordWorkloadSignIn(admitted context.Context, dbtx pgx.Tx, now time.Time, organizationID string, projectID uuid.NullUUID, presented presentedWorkload) error {
+	workloadPrincipal := urn.NewWorkloadPrincipal(presented.issuerID, presented.subject)
+	// Admission requires a live assigned agent, so the workload stands in only
+	// if that contract changes.
+	actor, ok := contextvalues.EffectiveAgent(admitted)
+	if !ok {
+		actor = workloadPrincipal
+	}
+	_, err := securityevent.LogWorkloadSignIn(admitted, dbtx, now, audit.LogWorkloadSignInEvent{
+		OrganizationID:   organizationID,
+		ProjectID:        projectID,
+		Actor:            actor,
+		ActorDisplayName: nil,
+		ActorSlug:        nil,
+		WorkloadURN:      workloadPrincipal,
+		Metadata: audit.WorkloadSignInMetadata{
+			Issuer:           presented.issuerURL,
+			WorkloadIssuerID: presented.issuerID.String(),
+			Subject:          presented.subject,
+		},
+	})
+	if err != nil {
+		return fmt.Errorf("record workload sign-in: %w", err)
+	}
+	return nil
 }
 
 // writeWorkloadGrantRefusal logs a refused grant with its reason and the
@@ -973,13 +1008,6 @@ func (s *Service) recheckWorkloadGrantAuthorization(ctx context.Context, grant w
 		if gateway, gatewayErr := gatewayTargetFromEndpoint(grant.endpoint); gatewayErr == nil {
 			if _, ok := gateway.authorizationTarget(grant.endpoint.ProjectID); !ok {
 				return errCredentialRejected
-			}
-			enabled, err := s.gatewayMachineAccess(ctx, gateway)
-			if err != nil {
-				return workloadGrantStageUnavailable("gateway_machine_access_rollout_unavailable", err)
-			}
-			if !enabled {
-				return refuseWorkloadGrant("gateway_machine_access_disabled", errGatewayMachineAccessDisabled)
 			}
 		} else {
 			target, ok := agentAuthorizationTarget(grant.endpoint)

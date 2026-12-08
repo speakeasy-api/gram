@@ -2,7 +2,7 @@
 //
 // A credential's choice for a server names a typed auth client
 // (mcp_auth_clients). The client decides whether the request uses an OAuth
-// registration, configured headers, or explicitly no upstream authentication.
+// registration, configured headers, or explicitly no outbound authentication.
 // Missing or stale choices require reconnect, never implicit no-auth or a
 // different client. Named EMA and header compatibility may use only the
 // registration or server headers validated by the resolver.
@@ -52,9 +52,9 @@ const (
 type authClientOutcome string
 
 const (
-	// authClientResolved: the client supplies the upstream credential.
+	// authClientResolved: the client supplies the outbound credential.
 	authClientResolved authClientOutcome = "resolved"
-	// authClientNoAuth: the server needs no upstream authentication.
+	// authClientNoAuth: the server needs no outbound authentication.
 	authClientNoAuth authClientOutcome = "no_auth"
 	// authClientGap: the choice cannot be used; reconnecting records a new one.
 	authClientGap authClientOutcome = "reconnect"
@@ -62,7 +62,7 @@ const (
 	// Reconnecting would choose it again, so this is a refusal with a link to
 	// request access, never a reconnect.
 	authClientNoAccess authClientOutcome = "no_access"
-	// authClientLegacy: the upstream client choice serves the request.
+	// authClientLegacy: the outbound client choice serves the request.
 	authClientLegacy authClientOutcome = "legacy"
 )
 
@@ -117,12 +117,12 @@ type authClientResolution struct {
 	// saved is a choice read from the credential's saved choices, not one proposed for a new connection.
 	saved bool
 
-	// noAuthAllowed is a server that needs no upstream authentication: it
-	// offers no enabled auth client and has no upstream credentials an auth
+	// noAuthAllowed is a server that needs no outbound authentication: it
+	// offers no enabled auth client and has no outbound credentials an auth
 	// client does not record yet.
 	noAuthAllowed bool
 
-	// attachedSession is the exact remote session an attached agent's
+	// attachedSession is the exact outbound session an attached agent's
 	// permit was decided for. Its token must come from that row, so a binding
 	// that moves to another user's connection after the check serves nothing.
 	attachedSession uuid.UUID
@@ -150,7 +150,7 @@ func (r *authClientResolution) staleNoAuth() bool {
 
 // sendsClientHeaders reports whether the request sends the client's own
 // headers in place of the server's: a resolved client, or a mapped client
-// whose registration the upstream client choice serves because it may chain
+// whose registration the outbound client choice serves because it may chain
 // an identity. A tunneled server is sent no client headers.
 func (r *authClientResolution) sendsClientHeaders() bool {
 	if r.tunneled || r.clientType == authClientTypeSlackApp {
@@ -170,7 +170,7 @@ type authClientPermitRequest struct {
 	ServerID       uuid.UUID
 	ClientID       uuid.UUID
 	ClientType     string
-	// RegistrationID is the upstream OAuth client behind an OAuth-backed
+	// RegistrationID is the outbound OAuth client behind an OAuth-backed
 	// client; personal checks name it.
 	RegistrationID uuid.NullUUID
 	// CredentialKind and CredentialID identify the credential whose choice
@@ -222,7 +222,7 @@ func (connectPermitter) Permitted(context.Context, authClientPermitRequest) (boo
 }
 
 // mandatoryPermitter decides use of a resolved client with the mandatory
-// mcp:auth decision, for organizations with upstream auth enforcement enabled.
+// mcp:auth decision, for organizations with outbound auth enforcement enabled.
 // It admits the caller on its own path, including callers the generic check
 // skips, and a check it cannot evaluate is a refusal, never an allow. It
 // makes the same decision the shadow records, through decideAuthClientUse.
@@ -287,7 +287,7 @@ func (s *Service) mandatoryServerVisibility(ctx context.Context, organizationID 
 // shared by enforcement and the shadow. A public server serves its anonymous
 // caller the client it resolved, as it did before enforcement. Otherwise a
 // personal client is checked against the owner of the connection it serves
-// and the upstream OAuth client that connection uses; one with no owner is
+// and the outbound OAuth client that connection uses; one with no owner is
 // refused, since no grant can name it.
 func decideAuthClientUse(ctx context.Context, authorization authz.MandatoryAuthorization, req authClientPermitRequest, visibility serverVisibilityLookup) (authz.MandatoryDecision, error) {
 	admittedUnder := authz.MandatoryServerPrivate
@@ -365,7 +365,7 @@ func decideAuthClient(row upstreamclientsrepo.GetAuthClientSelectionRow) authCli
 		case row.CredentialHeadersUncovered:
 			res.reason = authClientReasonSetup
 		case row.UpstreamAuthPending:
-			// The server has upstream credentials no auth client records
+			// The server has outbound credentials no auth client records
 			// yet, so no-auth is not known to be what it needs.
 			res.reason = authClientReasonNoAuthStale
 		default:
@@ -408,7 +408,7 @@ func decideAuthClient(row upstreamclientsrepo.GetAuthClientSelectionRow) authCli
 		case row.CredentialHeadersUncovered, row.RequiresDeniedSource:
 			res.reason = authClientReasonSetup
 		case res.clientType == authClientTypeRemoteSession && row.RegistrationHasEma:
-			// The upstream client choice may chain an identity for this
+			// The outbound client choice may chain an identity for this
 			// registration when its token is unusable; the resolver does not.
 			res.outcome = authClientLegacy
 			res.reason = authClientReasonLegacyMayChain
@@ -536,7 +536,7 @@ func (s *Service) resolveProposedAuthClient(ctx context.Context, organizationID 
 	ctx = authz.WithoutChallenges(ctx)
 	enforced, err := s.typedConsentAuth(ctx, organizationID)
 	if err != nil {
-		return gapResolution(authClientReasonMissingChoice), fmt.Errorf("read upstream auth enforcement: %w", err)
+		return gapResolution(authClientReasonMissingChoice), fmt.Errorf("read outbound auth enforcement: %w", err)
 	}
 	return s.resolveProposedAuthClientWithPolicy(ctx, organizationID, serverID, projectID, registrationID, authClientID, subject, enforced)
 }
@@ -640,7 +640,7 @@ func (s *Service) checkAuthClientPermission(ctx context.Context, permit authClie
 
 // resolveEnforcedAuthClient resolves a server's client for an organization
 // that enforces. A choice that names no auth client (an unmapped or
-// ambiguous one) is a gap, never served by the upstream client choice. A
+// ambiguous one) is a gap, never served by the outbound client choice. A
 // named client on a compatibility path the resolver does not serve itself
 // has already passed the mandatory check for that client in
 // checkAuthClientPermission, and is served from what the resolver read.
@@ -657,12 +657,12 @@ func (s *Service) resolveEnforcedAuthClient(ctx context.Context, selector *upstr
 }
 
 // enforcedCompatibility decides a choice on a compatibility path where the
-// organization enforces, without reading the upstream client choice. One that
+// organization enforces, without reading the outbound client choice. One that
 // names no auth client is decided by withoutLegacyFallback. A named client is
 // served from the registration the resolver checked against the server, or,
 // for a headers-only client, by the server's own headers. An identity-provider
 // client whose registration is gone has neither and is a gap, and
-// so is a headers-only client on a tunneled server that needs upstream
+// so is a headers-only client on a tunneled server that needs outbound
 // authentication: a tunnel is sent no headers, so the call would go out
 // anonymous.
 func enforcedCompatibility(res authClientResolution) authClientResolution {
@@ -683,7 +683,7 @@ func enforcedCompatibility(res authClientResolution) authClientResolution {
 // choice for it and nowhere to record one: an assistant-runtime token, an agent
 // key on a stored gateway, Platform MCP. It decides as a gateway member added
 // after a credential was issued is decided:
-// no upstream authentication when the server needs none, or the one client
+// no outbound authentication when the server needs none, or the one client
 // subject may use that is ready without any action. Anything else is a gap,
 // since nobody is there to choose.
 func (s *Service) resolveUnchosenAuthClient(ctx context.Context, organizationID string, userSessionIssuerID uuid.UUID, subject urn.SessionSubject, server consentAuthServer) (authClientResolution, error) {
@@ -705,7 +705,7 @@ func (s *Service) resolveUnchosenAuthClient(ctx context.Context, organizationID 
 }
 
 // withoutLegacyFallback decides a choice that names no auth client where the
-// upstream client choice does not serve it: no-auth on a server that declares
+// outbound client choice does not serve it: no-auth on a server that declares
 // it needs none, otherwise a gap.
 func withoutLegacyFallback(res authClientResolution) authClientResolution {
 	if res.reason == authClientReasonNoAuthDeclared {
@@ -748,7 +748,7 @@ func (s *Service) refuseForeignCallerOutsideTypedServing(ctx context.Context, or
 	}
 	enforced, err := s.consentAuthChoicesEnforced(ctx, organizationID)
 	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "load upstream auth enforcement").LogError(ctx, s.logger)
+		return oops.E(oops.CodeUnexpected, err, "load Authorization Server sign-in enforcement").LogError(ctx, s.logger)
 	}
 	if !enforced {
 		return nil
@@ -766,7 +766,7 @@ func (s *Service) authClientPermitFor(mandatory bool) (authClientPermitter, erro
 		return connectPermitter{}, nil
 	}
 	if s.authz == nil {
-		return nil, errors.New("upstream auth enforcement needs the authorization engine")
+		return nil, errors.New("outbound auth enforcement needs the authorization engine")
 	}
 	return mandatoryPermitter{engine: s.authz, visibility: s.mandatoryServerVisibility, refusals: s.authClientRefusals}, nil
 }
@@ -972,7 +972,7 @@ var errAuthClientNoAccess = errors.New("caller has no access to the server's con
 // registration's stored grant decides for it, whichever sign-in it was
 // consented through. A valid chain is a registration on a compatibility path
 // whose grant needs reconnecting unless identity chaining serves it. Before
-// enforcement it is undecided and the upstream client choice decides. A
+// enforcement it is undecided and the outbound client choice decides. A
 // failed check is decided as no reconnect, so the refresh fails open.
 func (s *Service) refreshNeedsAuthClientReconnect(ctx context.Context, endpoint *ResolvedMcpEndpoint, subject urn.SessionSubject, jti string) (reconnect bool, chain upstreamChoice, decided bool, err error) {
 	var none upstreamChoice

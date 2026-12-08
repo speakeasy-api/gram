@@ -37,10 +37,10 @@ import (
 )
 
 // The texts the issuer gate returns for an accepted bearer whose upstream
-// remote session cannot be used. Clients and users see them verbatim.
+// outbound session cannot be used. Clients and users see them verbatim.
 const (
-	reconnectDescription     = "The upstream connection for this MCP server is missing or expired. Reauthorize the MCP server to reconnect it."
-	misconfiguredDescription = "The upstream connection for this MCP server is misconfigured. Contact the MCP server administrator."
+	reconnectDescription     = "The Authorization Server connection for this MCP server is missing or expired. Reauthorize the MCP server to reconnect it."
+	misconfiguredDescription = "The Authorization Server connection for this MCP server is misconfigured. Contact the MCP server administrator."
 )
 
 func TestServePublic_IssuerGate_MissingRemoteSessionChallengesInvalidToken(t *testing.T) {
@@ -185,7 +185,7 @@ func TestHandleToken_RefreshProceedsWhileUpstreamUnavailable(t *testing.T) {
 }
 
 // A grant whose only upstream identity chaining serves holds no interactive
-// remote session; refresh must not demand a reconnect the runtime never needs.
+// outbound session; refresh must not demand a reconnect the runtime never needs.
 func TestHandleToken_RefreshFollowsTheChainingDecision(t *testing.T) {
 	t.Parallel()
 
@@ -267,7 +267,7 @@ func TestHandleToken_RefreshFollowsTheChainingDecision(t *testing.T) {
 }
 
 // Refresh judges only the client the credential chose for the server: a
-// sibling client on the same user session issuer, even one the user never
+// sibling client on the same inbound session issuer, even one the user never
 // connected, does not refuse an otherwise servable refresh.
 func TestHandleToken_RefreshIgnoresSiblingClientsOfTheIssuer(t *testing.T) {
 	t.Parallel()
@@ -580,7 +580,7 @@ func attachHostedRemoteSessionClient(t *testing.T, ctx context.Context, ti *test
 	return client
 }
 
-// attachTestRemoteSessionClient creates an unplaced upstream registration.
+// attachTestRemoteSessionClient creates an unplaced outbound registration.
 // The caller sets up any runtime association or typed offer separately.
 func attachTestRemoteSessionClient(t *testing.T, ctx context.Context, ti *testInstance, authCtx *contextvalues.AuthContext, userSessionIssuerID uuid.UUID) remotesessions_repo.RemoteSessionClient {
 	t.Helper()

@@ -7,7 +7,7 @@ import {
 } from "@/components/ui/Select";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Table, type Column } from "@/components/ui/Table";
-import { authorizationServerModeLabel } from "@/pages/user-session-issuers/issuerDisplay";
+import { authorizationServerModeLabel } from "@/pages/mcp-sign-in/issuerDisplay";
 import { useOrgRoutes, useRoutes } from "@/routes";
 import { scopeLabel } from "@/components/killswitch/killswitch-view-model";
 import { useSession } from "@/contexts/Auth";

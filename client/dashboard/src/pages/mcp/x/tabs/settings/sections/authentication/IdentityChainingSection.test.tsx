@@ -72,7 +72,7 @@ vi.mock("@gram/client/react-query/mcpServerAuthentication.js", () => ({
     refetch: state.credentialsRefetch,
   }),
 }));
-vi.mock("@/lib/remote-identity", () => ({
+vi.mock("@/lib/authorization-servers", () => ({
   useAllRemoteSessionClients: (
     filters: { userSessionIssuerId?: string },
     options?: { enabled?: boolean },
@@ -314,7 +314,7 @@ describe("IdentityChainingSection", () => {
         wrapper: Router,
       });
       expect(
-        screen.getByText(/Finish configuring the upstream credentials/),
+        screen.getByText(/Finish configuring the credentials/),
       ).toBeTruthy();
       expect(screen.queryByTestId("identity-chaining")).toBeNull();
       expect(state.clientFilters).not.toContainEqual({
@@ -326,9 +326,7 @@ describe("IdentityChainingSection", () => {
   it("retains existing-binding controls for resolved offers while another offer needs repair", () => {
     state.credentials.push({ clientType: "remote_session", enabled: true });
     render(<IdentityChainingSection mcpServer={server} />, { wrapper: Router });
-    expect(
-      screen.getByText(/Finish configuring the upstream credentials/),
-    ).toBeTruthy();
+    expect(screen.getByText(/Finish configuring the credentials/)).toBeTruthy();
     const control = screen.getByTestId("identity-chaining");
     expect(control.getAttribute("data-linked-clients")).toBe("client");
     expect(control.textContent).toContain('"onlyWhenOn":true');
@@ -357,9 +355,7 @@ describe("IdentityChainingSection", () => {
         .getByTestId("identity-chaining")
         .getAttribute("data-linked-clients"),
     ).toBe("own");
-    expect(
-      screen.queryByText(/Finish configuring the upstream credentials/),
-    ).toBeNull();
+    expect(screen.queryByText(/Finish configuring the credentials/)).toBeNull();
     expect(state.clientFilters).not.toContainEqual({
       userSessionIssuerId: "issuer",
     });

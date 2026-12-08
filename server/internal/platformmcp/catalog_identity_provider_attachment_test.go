@@ -86,7 +86,7 @@ func TestDiscoverSupportedIssuerMetadataAcceptsAutomaticRegistrationPaths(t *tes
 
 // An issuer whose dynamic registration cannot issue the client_secret_basic
 // client attachment requires is skipped, so a later CIMD issuer is chosen
-// instead of registering an upstream client attachment would then refuse.
+// instead of registering an outbound session client attachment would then refuse.
 func TestDiscoverSupportedIssuerMetadataSkipsUnusableDynamicRegistration(t *testing.T) {
 	t.Parallel()
 

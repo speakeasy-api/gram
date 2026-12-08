@@ -13,8 +13,8 @@ const meterUpstreamRefresh = "gram.remote_session.upstream_refresh"
 
 const meterStoredTokenUnreadable = "gram.remote_session.stored_token_unreadable" //nolint:gosec // G101: a metric name, not a credential
 
-// Refresh holds the upstream-refresh instrument: an unsampled census of
-// refresh_token grant attempts against upstream identity providers, one count
+// Refresh holds the outbound refresh instrument: an unsampled census of
+// refresh_token grant attempts against outbound identity providers, one count
 // per attempt by its outcome and by which caller triggered it.
 //
 // This is the steady-state session health signal the flow-level oauth.flow.*
@@ -33,7 +33,7 @@ func NewRefresh(logger *slog.Logger, meterProvider metric.MeterProvider) *Refres
 
 	attempts, err := meter.Int64Counter(
 		meterUpstreamRefresh,
-		metric.WithDescription("Upstream refresh_token grant attempts for Remote Sessions, by outcome and trigger. Counts attempts, not POSTs: concurrent callers single-flight and the losers record adopted_concurrent_winner."),
+		metric.WithDescription("Outbound refresh_token grant attempts for outbound sessions, by outcome and trigger. Counts attempts, not POSTs: concurrent callers single-flight and the losers record adopted_concurrent_winner."),
 		metric.WithUnit("{attempt}"),
 	)
 	if err != nil {
@@ -42,7 +42,7 @@ func NewRefresh(logger *slog.Logger, meterProvider metric.MeterProvider) *Refres
 
 	unreadable, err := meter.Int64Counter(
 		meterStoredTokenUnreadable,
-		metric.WithDescription("Attempts to use a stored upstream token of a Remote Session that could not be decrypted, by which token and outcome. Counts attempts, not sessions: one unreadable row counts on every use."),
+		metric.WithDescription("Attempts to use a stored outbound token of an outbound session that could not be decrypted, by which token and outcome. Counts attempts, not sessions: one unreadable row counts on every use."),
 		metric.WithUnit("{attempt}"),
 	)
 	if err != nil {

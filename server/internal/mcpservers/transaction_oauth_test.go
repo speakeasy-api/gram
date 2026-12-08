@@ -20,7 +20,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
 
-// Selecting a downstream issuer does not configure its registrations as upstream offers.
+// Selecting an inbound issuer does not configure its registrations as outbound offers.
 func TestCreateMCPServerInTransaction_DoesNotInheritOAuthBeforeCommit(t *testing.T) {
 	t.Parallel()
 	for _, enforced := range []bool{false, true} {
@@ -60,7 +60,7 @@ func testCreateDoesNotInheritOAuthBeforeCommit(t *testing.T, enforced bool) {
 	require.False(t, server.RemoteSessionIssuerID.Valid, "an unoffered registration is not an upstream provider")
 	links, err := backfill.New(tx).ListServerAuthClientsFixture(ctx, server.ID)
 	require.NoError(t, err)
-	require.Empty(t, links, "selecting a downstream issuer does not configure an upstream offer")
+	require.Empty(t, links, "selecting an inbound issuer does not configure an outbound offer")
 	require.NoError(t, tx.Rollback(ctx))
 	_, err = mcpserversrepo.New(ti.conn).GetMCPServerByIDAndProjectID(ctx, mcpserversrepo.GetMCPServerByIDAndProjectIDParams{
 		ID: server.ID, ProjectID: *auth.ProjectID,

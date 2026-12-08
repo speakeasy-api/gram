@@ -18,8 +18,8 @@ type MetaMcpServer struct {
 	ProjectID string
 	// The display name of the meta MCP server
 	Name string
-	// The ID of the user session issuer used to authenticate callers. Null when no
-	// issuer is attached.
+	// The ID of the MCP sign-in used to authenticate callers. Null when no issuer
+	// is attached.
 	UserSessionIssuerID *string
 	// The visibility of the gateway.
 	Visibility MetaMcpServerVisibility
@@ -31,7 +31,7 @@ type MetaMcpServer struct {
 	Instructions *string
 	// Whether this gateway can select Code Mode. True only when the code runtime
 	// is available, the organization has Code Mode, and the gateway requires
-	// sign-in through a user session issuer.
+	// sign-in through an MCP sign-in.
 	CodeModeEnabled *bool
 	// The effective default discovery mode. Unconfigured connections follow this
 	// value.

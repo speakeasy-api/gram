@@ -61,7 +61,7 @@ var _ = Service("userSessions", func() {
 	})
 
 	Method("listFacets", func() {
-		Description("List available user session facet values (clients, users, servers) in the caller's project.")
+		Description("List available MCP session facet values (clients, users, servers) in the caller's project.")
 		Payload(func() {
 			security.SessionPayload()
 			security.ByKeyPayload()
@@ -102,7 +102,7 @@ var _ = Service("userSessions", func() {
 		})
 
 		Result(func() {
-			Attribute("access_token", String, "The minted user-session JWT. Send as `Authorization: Bearer` on MCP requests to the bound /mcp/{slug} surface.")
+			Attribute("access_token", String, "The minted MCP session JWT. Send as `Authorization: Bearer` on MCP requests to the bound /mcp/{slug} surface.")
 			Attribute("expires_in", Int, "Lifetime of the access token in seconds.")
 			Required("access_token", "expires_in")
 		})
@@ -191,7 +191,7 @@ var UserSession = Type("UserSession", func() {
 	Attribute("last_used_at", String, "When this session last carried an MCP request. Recorded on the request path and coalesced to a five-minute resolution, so treat it as accurate to within that. Null means the session has not been used since the column was introduced — unknown, not never.", func() {
 		Format(FormatDateTime)
 	})
-	Attribute("upstreams", ArrayOf(UserSessionUpstream), "The upstream providers Speakeasy holds tokens for on this session's subject, through the same issuer. Empty when the session reaches only Speakeasy-native tools. A session can have several: an issuer may have more than one remote_session_client attached.")
+	Attribute("upstreams", ArrayOf(UserSessionUpstream), "The Authorization Servers Speakeasy holds tokens for on this session's subject, through the same issuer. Empty when the session reaches only Speakeasy-native tools. A session can have several: an issuer may have more than one remote_session_client attached.")
 	Attribute("workload", UserSessionWorkload, "Set only when subject_type is 'workload': the external issuer that vouched for the machine, the subject it asserted, and the agent the workload inherits its authority from.")
 
 	Required("id", "user_session_issuer_id", "subject_urn", "jti", "refresh_expires_at", "expires_at", "created_at", "updated_at", "issuer_slug", "subject_type", "upstreams")
@@ -250,7 +250,7 @@ var UserSessionWorkloadAdmission = Type("UserSessionWorkloadAdmission", func() {
 var UserSessionUpstream = Type("UserSessionUpstream", func() {
 	Meta("struct:pkg:path", "types")
 
-	Description("An upstream remote_session held for the same subject and issuer as the user_session that carries it. Token material is never returned.")
+	Description("A remote_session held for the same subject and issuer as the user_session that carries it. Token material is never returned.")
 
 	Attribute("remote_session_id", String, "The remote_session id. Target for revoke and force-refresh.", func() {
 		Format(FormatUUID)
@@ -261,22 +261,22 @@ var UserSessionUpstream = Type("UserSessionUpstream", func() {
 	Attribute("remote_session_issuer_id", String, "The remote_session_issuer the client belongs to.", func() {
 		Format(FormatUUID)
 	})
-	Attribute("issuer_slug", String, "Display slug of the upstream provider, e.g. 'mcp.linear.app'.")
-	Attribute("access_expires_at", String, "Upstream access-token expiry. Null when the upstream issued a non-expiring token.", func() {
+	Attribute("issuer_slug", String, "Display slug of the Authorization Server, e.g. 'mcp.linear.app'.")
+	Attribute("access_expires_at", String, "Access-token expiry. Null when the Authorization Server issued a non-expiring token.", func() {
 		Format(FormatDateTime)
 	})
-	Attribute("refresh_expires_at", String, "Upstream refresh-token expiry. Null when the session holds no refresh token or the upstream issued a non-expiring one.", func() {
+	Attribute("refresh_expires_at", String, "Refresh-token expiry. Null when the session holds no refresh token or the Authorization Server issued a non-expiring one.", func() {
 		Format(FormatDateTime)
 	})
-	Attribute("authorization_expires_at", String, "Absolute upstream authorization deadline. Unlike refresh_expires_at, exchanging a token does not extend this.", func() {
+	Attribute("authorization_expires_at", String, "Absolute authorization deadline at the Authorization Server. Unlike refresh_expires_at, exchanging a token does not extend this.", func() {
 		Format(FormatDateTime)
 	})
-	Attribute("has_refresh_token", Boolean, "Whether a refresh grant is held. Gates 'refresh now'; refresh_expires_at is insufficient because an upstream may issue a non-expiring refresh token.")
+	Attribute("has_refresh_token", Boolean, "Whether a refresh grant is held. Gates 'refresh now'; refresh_expires_at is insufficient because an Authorization Server may issue a non-expiring refresh token.")
 	Attribute("auto_refresh", Boolean, "Deprecated compatibility field for already-open clients; always true. Automatic connection refresh is always on and has no setting.")
-	Attribute("last_used_at", String, "When this upstream token was last spent on a proxied call. Same five-minute resolution as the inbound leg, so the two are directly comparable.", func() {
+	Attribute("last_used_at", String, "When this connection's token was last spent on a proxied call. Same five-minute resolution as the inbound leg, so the two are directly comparable.", func() {
 		Format(FormatDateTime)
 	})
-	Attribute("scopes", ArrayOf(String), "Scopes held by this upstream session.")
+	Attribute("scopes", ArrayOf(String), "Scopes held by this connection.")
 
 	Required("remote_session_id", "remote_session_client_id", "remote_session_issuer_id", "issuer_slug", "has_refresh_token", "auto_refresh", "scopes")
 })

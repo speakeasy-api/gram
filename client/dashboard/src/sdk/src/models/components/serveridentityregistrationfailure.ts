@@ -37,7 +37,7 @@ export type ServerIdentityRegistrationFailureReason = OpenEnum<
  */
 export type ServerIdentityRegistrationFailure = {
   /**
-   * Optional upstream HTTP status.
+   * Optional HTTP status from the Authorization Server.
    */
   httpStatus?: number | undefined;
   outcome: ServerIdentityRegistrationFailureOutcome;

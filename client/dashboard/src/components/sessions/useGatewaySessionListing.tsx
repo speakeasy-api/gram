@@ -26,7 +26,7 @@ const GATEWAY_SESSION_FILTERS = defineFilters([
     kind: "select",
     pinned: true,
     description:
-      "An upstream account configured for this member server. This does not indicate historical usage.",
+      "An account connected for this member server. This does not indicate historical usage.",
   },
   { id: "provider", label: "Provider", kind: "select" },
   {

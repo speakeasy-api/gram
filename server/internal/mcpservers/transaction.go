@@ -129,7 +129,7 @@ func createMCPServerInLockedTransaction(ctx context.Context, tx pgx.Tx, auditLog
 	issuerID := input.UserSessionIssuerID
 	if issuerID.Valid {
 		if _, err := usersessionbindings.ValidateAndLock(ctx, tx, issuerID.UUID, input.ProjectID, input.OrganizationID); err != nil {
-			return repo.McpServer{}, fmt.Errorf("validate selected user session issuer: %w", err)
+			return repo.McpServer{}, fmt.Errorf("validate selected inbound session issuer: %w", err)
 		}
 	} else if input.RemoteMCPServerID.Valid || input.TunneledMCPServerID.Valid {
 		issuerID, err = serverissuer.Mint(ctx, tx, input.OrganizationID, input.ProjectID, slug)
@@ -177,17 +177,17 @@ func createMCPServerInLockedTransaction(ctx context.Context, tx pgx.Tx, auditLog
 		return repo.McpServer{}, fmt.Errorf("audit MCP server creation: %w", err)
 	}
 
-	// Refresh the routing copy without treating a downstream issuer as an
+	// Refresh the routing copy without treating an inbound issuer as an
 	// instruction to offer every registration historically bound to it.
 	if issuerID.Valid {
 		if _, err := repo.New(tx).ResyncMCPServerRemoteSessionIssuers(ctx, repo.ResyncMCPServerRemoteSessionIssuersParams{
 			UserSessionIssuerIds: []uuid.UUID{issuerID.UUID}, OrganizationID: input.OrganizationID, ProjectID: input.ProjectID,
 		}); err != nil {
-			return repo.McpServer{}, fmt.Errorf("derive server upstream issuer: %w", err)
+			return repo.McpServer{}, fmt.Errorf("derive server outbound issuer: %w", err)
 		}
 		server, err = repo.New(tx).GetMCPServerByIDAndProjectID(ctx, repo.GetMCPServerByIDAndProjectIDParams{ID: server.ID, ProjectID: input.ProjectID})
 		if err != nil {
-			return repo.McpServer{}, fmt.Errorf("reload server upstream issuer: %w", err)
+			return repo.McpServer{}, fmt.Errorf("reload server outbound issuer: %w", err)
 		}
 	}
 

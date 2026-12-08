@@ -42,7 +42,6 @@ func TestIdleAPIKeyRevocation_SparesAMintedPluginKey(t *testing.T) {
 		Flags:                &feature.InMemory{},
 		Logger:               testenv.NewLogger(t),
 		InternalOrganization: staff.Organization{},
-		Billing:              nil,
 		PageSize:             100,
 		TimeBudget:           time.Minute,
 		ReportBudget:         time.Minute,

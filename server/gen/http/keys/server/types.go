@@ -37,9 +37,9 @@ type CreateKeyRequestBody struct {
 	// mcp:blocked_connect and mcp:blocked_auth blocks, that its server and auth
 	// client access is evaluated against. Not yet enforced. Requires org admin.
 	PolicyGrants []*APIKeyPolicyGrantRequestBody `form:"policy_grants,omitempty" json:"policy_grants,omitempty" xml:"policy_grants,omitempty"`
-	// For an agent key: the upstream credential the key uses on each MCP server it
-	// names. Where typed upstream authentication is enforced, the key is served on
-	// a server with the credential chosen here, checked again on every request.
+	// For an agent key: the credential the key uses on each MCP server it names.
+	// Where typed auth client resolution is enforced, the key is served on a
+	// server with the credential chosen here, checked again on every request.
 	// Shared credentials only: an agent reaches a person's own connection when it
 	// acts for them.
 	AuthClientChoices []*AgentKeyAuthClientChoiceRequestBody `form:"auth_client_choices,omitempty" json:"auth_client_choices,omitempty" xml:"auth_client_choices,omitempty"`
@@ -69,7 +69,7 @@ type ExtendAgentKeysRequestBody struct {
 	AgentID *string `form:"agent_id,omitempty" json:"agent_id,omitempty" xml:"agent_id,omitempty"`
 	// Server grants to add to each key
 	RequestedGrants []*ExtendAgentKeyGrantFormRequestBody `form:"requested_grants,omitempty" json:"requested_grants,omitempty" xml:"requested_grants,omitempty"`
-	// The upstream credential each key uses on the servers it gains, checked as at
+	// The credential each key uses on the servers it gains, checked as at
 	// issuance. Recorded only on keys that gain that server.
 	AuthClientChoices []*AgentKeyAuthClientChoiceRequestBody `form:"auth_client_choices,omitempty" json:"auth_client_choices,omitempty" xml:"auth_client_choices,omitempty"`
 }
@@ -1513,9 +1513,9 @@ type AgentPolicySelectorResponseBody struct {
 	// Personal connection owner filter (mcp:auth and mcp:blocked_auth scopes on
 	// remote_session clients only): a user ID, '*', or '$represented_user'.
 	ConnectionOwner *string `form:"connection_owner,omitempty" json:"connection_owner,omitempty" xml:"connection_owner,omitempty"`
-	// Upstream OAuth client filter (mcp:auth and mcp:blocked_auth scopes on
-	// remote_session clients only). Together with connection_owner it names one
-	// person's connection across every auth client sharing that upstream client.
+	// Client filter (mcp:auth and mcp:blocked_auth scopes on remote_session
+	// clients only). Together with connection_owner it names one person's
+	// connection across every auth client sharing that Client.
 	UpstreamClient *string `form:"upstream_client,omitempty" json:"upstream_client,omitempty" xml:"upstream_client,omitempty"`
 	// Tool disposition filter (MCP scopes only).
 	Disposition *string `form:"disposition,omitempty" json:"disposition,omitempty" xml:"disposition,omitempty"`
@@ -1633,9 +1633,9 @@ type AgentPolicySelectorRequestBody struct {
 	// Personal connection owner filter (mcp:auth and mcp:blocked_auth scopes on
 	// remote_session clients only): a user ID, '*', or '$represented_user'.
 	ConnectionOwner *string `form:"connection_owner,omitempty" json:"connection_owner,omitempty" xml:"connection_owner,omitempty"`
-	// Upstream OAuth client filter (mcp:auth and mcp:blocked_auth scopes on
-	// remote_session clients only). Together with connection_owner it names one
-	// person's connection across every auth client sharing that upstream client.
+	// Client filter (mcp:auth and mcp:blocked_auth scopes on remote_session
+	// clients only). Together with connection_owner it names one person's
+	// connection across every auth client sharing that Client.
 	UpstreamClient *string `form:"upstream_client,omitempty" json:"upstream_client,omitempty" xml:"upstream_client,omitempty"`
 	// Tool disposition filter (MCP scopes only).
 	Disposition *string `form:"disposition,omitempty" json:"disposition,omitempty" xml:"disposition,omitempty"`
@@ -1677,8 +1677,8 @@ type APIKeyPolicySelectorRequestBody struct {
 type AgentKeyAuthClientChoiceRequestBody struct {
 	// The MCP server.
 	McpServerID *string `form:"mcp_server_id,omitempty" json:"mcp_server_id,omitempty" xml:"mcp_server_id,omitempty"`
-	// The auth client the key uses there. Omit for a server whose upstream needs
-	// no authentication.
+	// The auth client the key uses there. Omit for a server whose service needs no
+	// authentication.
 	AuthClientID *string `form:"auth_client_id,omitempty" json:"auth_client_id,omitempty" xml:"auth_client_id,omitempty"`
 }
 

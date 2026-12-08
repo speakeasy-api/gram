@@ -87,11 +87,11 @@ func loadUserSessionMigrationPair(ctx context.Context, q *repo.Queries, organiza
 
 	source, err := load(sourceID)
 	if err != nil {
-		return repo.UserSessionIssuer{}, repo.UserSessionIssuer{}, fmt.Errorf("load source user session issuer: %w", err)
+		return repo.UserSessionIssuer{}, repo.UserSessionIssuer{}, fmt.Errorf("load source inbound session issuer: %w", err)
 	}
 	target, err := load(targetID)
 	if err != nil {
-		return repo.UserSessionIssuer{}, repo.UserSessionIssuer{}, fmt.Errorf("load target user session issuer: %w", err)
+		return repo.UserSessionIssuer{}, repo.UserSessionIssuer{}, fmt.Errorf("load target inbound session issuer: %w", err)
 	}
 	if source.Classification != "custom" || target.Classification != "custom" {
 		return repo.UserSessionIssuer{}, repo.UserSessionIssuer{}, errors.New("project-default identity providers cannot be migrated")
@@ -107,7 +107,7 @@ func lockUserSessionIssuersForMigration(ctx context.Context, q *repo.Queries, id
 	slices.SortFunc(ordered, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
 	for _, id := range ordered {
 		if err := q.LockUserSessionIssuerForOwnerBinding(ctx, id); err != nil {
-			return fmt.Errorf("lock user session issuer %s: %w", id, err)
+			return fmt.Errorf("lock inbound session issuer %s: %w", id, err)
 		}
 	}
 	return nil
@@ -181,25 +181,25 @@ func (s *Service) MoveIssuer(ctx context.Context, payload *orggen.MoveIssuerPayl
 	// every row lock.
 	reconcileScope, err := upstreamclients.LockOrganizationScope(ctx, dbtx, authCtx.ActiveOrganizationID)
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "lock organization upstream client writer scope").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "lock organization Client writer scope").LogError(ctx, logger)
 	}
 	q := repo.New(dbtx)
 
 	if _, err := q.GetOrganizationManagedUserSessionIssuerByID(ctx, repo.GetOrganizationManagedUserSessionIssuerByIDParams{ID: issuerID, OrganizationID: authCtx.ActiveOrganizationID}); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "user session issuer not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "MCP sign-in not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "load user session issuer before lock").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "load MCP sign-in before lock").LogError(ctx, logger)
 	}
 	if err := lockUserSessionIssuersForMigration(ctx, q, issuerID); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "lock user session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "lock MCP sign-in").LogError(ctx, logger)
 	}
 	existing, err := q.GetOrganizationManagedUserSessionIssuerByIDForUpdate(ctx, repo.GetOrganizationManagedUserSessionIssuerByIDForUpdateParams{ID: issuerID, OrganizationID: authCtx.ActiveOrganizationID})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeConflict, err, "user session issuer changed while it was being locked; retry the move").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeConflict, err, "MCP sign-in changed while it was being locked; retry the move").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "lock user session issuer row").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "lock MCP sign-in row").LogError(ctx, logger)
 	}
 	if existing.Classification != "custom" {
 		return nil, oops.E(oops.CodeConflict, nil, "project-default identity providers cannot be moved").LogError(ctx, logger)
@@ -211,7 +211,7 @@ func (s *Service) MoveIssuer(ctx context.Context, payload *orggen.MoveIssuerPayl
 		return nil, oops.E(oops.CodeUnexpected, err, "lock target project").LogError(ctx, logger)
 	}
 	if err := q.LockUserSessionIssuerClientsForMigration(ctx, issuerID); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "lock user session issuer clients").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "lock MCP sign-in clients").LogError(ctx, logger)
 	}
 	owned, err := q.UserSessionIssuerIsPlatformOwned(ctx, repo.UserSessionIssuerIsPlatformOwnedParams{UserSessionIssuerID: conv.ToNullUUID(issuerID), OrganizationID: authCtx.ActiveOrganizationID})
 	if err != nil {
@@ -240,7 +240,7 @@ func (s *Service) MoveIssuer(ctx context.Context, payload *orggen.MoveIssuerPayl
 		if userSessionIssuerSlugConflict(err) {
 			return nil, oops.E(oops.CodeConflict, err, "an issuer with this slug already exists in the target project; rename it first").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "move user session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "move MCP sign-in").LogError(ctx, logger)
 	}
 	retier := []struct {
 		name string
@@ -261,7 +261,7 @@ func (s *Service) MoveIssuer(ctx context.Context, payload *orggen.MoveIssuerPayl
 	}
 	for _, operation := range retier {
 		if _, err := operation.fn(); err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "re-tier user session issuer %s", operation.name).LogError(ctx, logger)
+			return nil, oops.E(oops.CodeUnexpected, err, "re-tier MCP sign-in %s", operation.name).LogError(ctx, logger)
 		}
 	}
 	after := UserSessionIssuerView(updated)
@@ -271,11 +271,11 @@ func (s *Service) MoveIssuer(ctx context.Context, payload *orggen.MoveIssuerPayl
 		UserSessionIssuerURN: urn.NewUserSessionIssuer(updated.ID), Slug: updated.Slug,
 		UserSessionIssuerSnapshotBefore: before, UserSessionIssuerSnapshotAfter: after,
 	}); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "log user session issuer move").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "log MCP sign-in move").LogError(ctx, logger)
 	}
 	moved, err := q.GetOrganizationManagedUserSessionIssuerWithProjectByID(ctx, repo.GetOrganizationManagedUserSessionIssuerWithProjectByIDParams{ID: updated.ID, OrganizationID: authCtx.ActiveOrganizationID})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "read moved user session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "read moved MCP sign-in").LogError(ctx, logger)
 	}
 	servers, err := q.ListIssuerRetierServers(ctx, repo.ListIssuerRetierServersParams{OrganizationID: authCtx.ActiveOrganizationID, ProjectIds: reconcileScope})
 	if err != nil {
@@ -368,7 +368,7 @@ func (s *Service) buildUserSessionMigrationPreflight(ctx context.Context, q *rep
 	}
 	remoteSessions, err := q.CountUserSessionIssuerRemoteSessionsForMigration(ctx, repo.CountUserSessionIssuerRemoteSessionsForMigrationParams{UserSessionIssuerID: source.ID, OrganizationID: organizationID})
 	if err != nil {
-		return userSessionMigrationPreflight{}, fmt.Errorf("count remote sessions: %w", err)
+		return userSessionMigrationPreflight{}, fmt.Errorf("count outbound sessions: %w", err)
 	}
 	duplicates, err := q.ListUserSessionIssuerDuplicateClients(ctx, repo.ListUserSessionIssuerDuplicateClientsParams{TargetIssuerID: target.ID, SourceIssuerID: source.ID, OrganizationID: organizationID})
 	if err != nil {
@@ -464,7 +464,7 @@ func (s *Service) GetIssuerMigratePreflight(ctx context.Context, payload *orggen
 	defer o11y.NoLogDefer(func() error { return dbtx.Rollback(ctx) })
 
 	if err := repo.New(dbtx).SetUserSessionIssuerMigrationPreviewLockTimeout(ctx); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "bound user session issuer migration preview locks").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "bound MCP sign-in migration preview locks").LogError(ctx, logger)
 	}
 	run, err := s.runIssuerMigration(ctx, dbtx, authCtx, logger, sourceID, targetID)
 	if err != nil {
@@ -688,7 +688,7 @@ func (s *Service) runIssuerMigration(ctx context.Context, dbtx pgx.Tx, authCtx *
 	source, target, err := loadUserSessionMigrationPair(ctx, q, organizationID, sourceID, targetID, false)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return run, oops.E(oops.CodeNotFound, err, "source or target user session issuer not found").LogError(ctx, logger)
+			return run, oops.E(oops.CodeNotFound, err, "source or target MCP sign-in not found").LogError(ctx, logger)
 		}
 		return run, oops.E(oops.CodeBadRequest, err, "%v", err).LogError(ctx, logger)
 	}
@@ -716,7 +716,7 @@ func (s *Service) runIssuerMigration(ctx context.Context, dbtx pgx.Tx, authCtx *
 	for _, issuer := range []repo.UserSessionIssuer{source, target} {
 		if issuer.ProjectID.Valid && (!issuer.OrganizationID.Valid || issuer.OrganizationID.String != organizationID) {
 			if _, err := q.NormalizeLegacyProjectUserSessionIssuerOrganization(ctx, repo.NormalizeLegacyProjectUserSessionIssuerOrganizationParams{ID: issuer.ID, OrganizationID: organizationID}); err != nil {
-				return run, oops.E(oops.CodeUnexpected, err, "normalize project user session issuer organization").LogError(ctx, logger)
+				return run, oops.E(oops.CodeUnexpected, err, "normalize project MCP sign-in organization").LogError(ctx, logger)
 			}
 		}
 	}
@@ -727,16 +727,16 @@ func (s *Service) runIssuerMigration(ctx context.Context, dbtx pgx.Tx, authCtx *
 	// A sign-in or consent recorded on a source client must wait, so a client
 	// the preflight finds unused stays unused until the merge retires it.
 	if err := q.LockUserSessionIssuerClientsForMigration(ctx, source.ID); err != nil {
-		return run, oops.E(oops.CodeUnexpected, err, "lock source user session clients").LogError(ctx, logger)
+		return run, oops.E(oops.CodeUnexpected, err, "lock source MCP sign-in clients").LogError(ctx, logger)
 	}
 	// Merged clients take their consents onto the target's rows, so a consent
 	// recorded on a target client mid-migration must wait.
 	if err := q.LockUserSessionIssuerClientsForMigration(ctx, target.ID); err != nil {
-		return run, oops.E(oops.CodeUnexpected, err, "lock target user session clients").LogError(ctx, logger)
+		return run, oops.E(oops.CodeUnexpected, err, "lock target MCP sign-in clients").LogError(ctx, logger)
 	}
 	preflight, err := s.buildUserSessionMigrationPreflight(ctx, q, organizationID, source, target)
 	if err != nil {
-		return run, oops.E(oops.CodeUnexpected, err, "build user session issuer migrate preflight").LogError(ctx, logger)
+		return run, oops.E(oops.CodeUnexpected, err, "build MCP sign-in migrate preflight").LogError(ctx, logger)
 	}
 	run.source, run.target, run.preflight = source, target, preflight
 	run.fingerprint = userSessionMigrationFingerprint(source.ID, target.ID, preflight.warnings, nil)
@@ -749,11 +749,11 @@ func (s *Service) runIssuerMigration(ctx context.Context, dbtx pgx.Tx, authCtx *
 		SourceIssuerID: source.ID, TargetIssuerID: target.ID, OrganizationID: organizationID,
 	})
 	if err != nil {
-		return run, oops.E(oops.CodeUnexpected, err, "read user session issuer migration sign-in reach").LogError(ctx, logger)
+		return run, oops.E(oops.CodeUnexpected, err, "read MCP sign-in migration sign-in reach").LogError(ctx, logger)
 	}
 	before, err := snapshotServerClients(ctx, dbtx, organizationID, scope.serverIDs)
 	if err != nil {
-		return run, oops.E(oops.CodeUnexpected, err, "read MCP server upstream clients before migration").LogError(ctx, logger)
+		return run, oops.E(oops.CodeUnexpected, err, "read MCP server Clients before migration").LogError(ctx, logger)
 	}
 
 	if err := recordIssuerMigrationChoices(ctx, dbtx, organizationID, source.ID, target.ID, scope.syncServers); err != nil {
@@ -762,21 +762,21 @@ func (s *Service) runIssuerMigration(ctx context.Context, dbtx pgx.Tx, authCtx *
 
 	merged, err := mergeDuplicateClients(ctx, q, preflight.mergeablePairs)
 	if err != nil {
-		return run, oops.E(oops.CodeUnexpected, err, "merge duplicate user session clients").LogError(ctx, logger)
+		return run, oops.E(oops.CodeUnexpected, err, "merge duplicate MCP sign-in clients").LogError(ctx, logger)
 	}
 
 	targetProjectID := target.ProjectID
 	run.consentsMigrated, err = q.UpdateUserSessionConsentsToIssuerScope(ctx, repo.UpdateUserSessionConsentsToIssuerScopeParams{TargetProjectID: targetProjectID, TargetIssuerID: target.ID, OrganizationID: organizationID, SourceIssuerID: source.ID})
 	if err != nil {
-		return run, oops.E(oops.CodeUnexpected, err, "normalize migrated user session consents").LogError(ctx, logger)
+		return run, oops.E(oops.CodeUnexpected, err, "normalize migrated MCP session consents").LogError(ctx, logger)
 	}
 	run.clientsMigrated, err = q.UpdateUserSessionClientsToIssuer(ctx, repo.UpdateUserSessionClientsToIssuerParams{TargetIssuerID: target.ID, TargetProjectID: targetProjectID, OrganizationID: organizationID, SourceIssuerID: source.ID})
 	if err != nil {
-		return run, oops.E(oops.CodeUnexpected, err, "migrate user session clients").LogError(ctx, logger)
+		return run, oops.E(oops.CodeUnexpected, err, "migrate MCP sign-in clients").LogError(ctx, logger)
 	}
 	movedCredentialIDs, err := q.UpdateUserSessionsToIssuer(ctx, repo.UpdateUserSessionsToIssuerParams{TargetIssuerID: target.ID, TargetProjectID: targetProjectID, OrganizationID: organizationID, SourceIssuerID: source.ID})
 	if err != nil {
-		return run, oops.E(oops.CodeUnexpected, err, "migrate user sessions").LogError(ctx, logger)
+		return run, oops.E(oops.CodeUnexpected, err, "migrate MCP sessions").LogError(ctx, logger)
 	}
 	run.sessionsMigrated = int64(len(movedCredentialIDs))
 	// Merged clients and their consents now live on the target's rows, so they
@@ -829,13 +829,13 @@ func (s *Service) runIssuerMigration(ctx context.Context, dbtx pgx.Tx, authCtx *
 	}
 	for _, operation := range ownerUpdates {
 		if _, err := operation.fn(); err != nil {
-			return run, oops.E(oops.CodeUnexpected, err, "migrate user session issuer %s", operation.name).LogError(ctx, logger)
+			return run, oops.E(oops.CodeUnexpected, err, "migrate MCP sign-in %s", operation.name).LogError(ctx, logger)
 		}
 	}
 	// Retire the source without deleting compatibility FK parents.
 	run.deletedSource, err = q.SoftDeleteMigratedUserSessionIssuer(ctx, repo.SoftDeleteMigratedUserSessionIssuerParams{SourceIssuerID: source.ID, TargetIssuerID: target.ID, OrganizationID: organizationID})
 	if err != nil {
-		return run, oops.E(oops.CodeUnexpected, err, "soft-delete migrated user session issuer").LogError(ctx, logger)
+		return run, oops.E(oops.CodeUnexpected, err, "soft-delete migrated MCP sign-in").LogError(ctx, logger)
 	}
 	if err := q.RevokeRemainingAttachmentsForRetiredIssuer(ctx, repo.RevokeRemainingAttachmentsForRetiredIssuerParams{OrganizationID: organizationID, SourceIssuerID: source.ID}); err != nil {
 		return run, oops.E(oops.CodeUnexpected, err, "retire remaining source issuer attachments").LogError(ctx, logger)
@@ -846,7 +846,7 @@ func (s *Service) runIssuerMigration(ctx context.Context, dbtx pgx.Tx, authCtx *
 	// Derive the stamp after updating the offers and moving server ownership.
 	for _, projectID := range scope.projects {
 		if err := remotesessions.ResyncMCPServerRemoteSessionIssuersForConsolidation(ctx, dbtx, organizationID, projectID, []uuid.UUID{source.ID, target.ID}); err != nil {
-			return run, oops.E(oops.CodeUnexpected, err, "resync MCP server remote session issuers").LogError(ctx, logger)
+			return run, oops.E(oops.CodeUnexpected, err, "resync MCP server Authorization Servers").LogError(ctx, logger)
 		}
 	}
 	run.skippedMappings, err = reconcileIssuerMigrationAuth(ctx, dbtx, organizationID, target.ID, scope.syncServers, movedCredentialIDs)
@@ -856,11 +856,11 @@ func (s *Service) runIssuerMigration(ctx context.Context, dbtx pgx.Tx, authCtx *
 
 	after, err := snapshotServerClients(ctx, dbtx, organizationID, scope.serverIDs)
 	if err != nil {
-		return run, oops.E(oops.CodeUnexpected, err, "read MCP server upstream clients after migration").LogError(ctx, logger)
+		return run, oops.E(oops.CodeUnexpected, err, "read MCP server Clients after migration").LogError(ctx, logger)
 	}
 	run.impacts, err = classifyServerImpacts(ctx, dbtx, organizationID, before, after)
 	if err != nil {
-		return run, oops.E(oops.CodeUnexpected, err, "classify MCP server upstream client changes").LogError(ctx, logger)
+		return run, oops.E(oops.CodeUnexpected, err, "classify MCP server Client changes").LogError(ctx, logger)
 	}
 	run.fingerprint = userSessionMigrationFingerprint(source.ID, target.ID, preflight.warnings, run.impacts)
 	return run, nil
@@ -888,10 +888,10 @@ func (s *Service) MigrateIssuer(ctx context.Context, payload *orggen.MigrateIssu
 		return nil, err
 	}
 	if !run.ran || !run.canMigrate() {
-		return nil, oops.E(oops.CodeConflict, nil, "user session issuer migration has unresolved blockers; refresh the preflight").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeConflict, nil, "MCP sign-in migration has unresolved blockers; refresh the preflight").LogError(ctx, logger)
 	}
 	if run.fingerprint != "" && (payload.ConfirmedWarningsFingerprint == nil || *payload.ConfirmedWarningsFingerprint != run.fingerprint) {
-		return nil, oops.E(oops.CodeConflict, nil, "user session issuer migration warnings have not been confirmed or changed; refresh the preflight and confirm its exact warnings fingerprint").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeConflict, nil, "MCP sign-in migration warnings have not been confirmed or changed; refresh the preflight and confirm its exact warnings fingerprint").LogError(ctx, logger)
 	}
 
 	source, target := run.source, run.target
@@ -905,11 +905,11 @@ func (s *Service) MigrateIssuer(ctx context.Context, payload *orggen.MigrateIssu
 		PinnedAssociations: nil, DroppedClientLinks: nil, MergedClientIDs: run.preflight.mergedClientIDs, ServerImpacts: auditServerImpacts(run.impacts),
 		UserSessionIssuerSnapshotBefore: UserSessionIssuerView(source), UserSessionIssuerSnapshotAfter: targetView,
 	}); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "log user session issuer migration").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "log MCP sign-in migration").LogError(ctx, logger)
 	}
 	surviving, err := repo.New(dbtx).GetOrganizationManagedUserSessionIssuerWithProjectByID(ctx, repo.GetOrganizationManagedUserSessionIssuerWithProjectByIDParams{ID: target.ID, OrganizationID: authCtx.ActiveOrganizationID})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "read surviving user session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "read surviving MCP sign-in").LogError(ctx, logger)
 	}
 	if err := dbtx.Commit(ctx); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "commit transaction").LogError(ctx, logger)

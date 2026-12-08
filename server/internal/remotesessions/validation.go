@@ -54,7 +54,7 @@ func (m *ChallengeManager) RecordRemoteSessionValidation(ctx context.Context, re
 	switch verdict.Status {
 	case ValidationOutcomeValid, ValidationOutcomeRejectedByMember, ValidationOutcomeInactive, ValidationOutcomeUnknown:
 	default:
-		return false, fmt.Errorf("record remote session validation: %q is not a probe verdict", verdict.Status)
+		return false, fmt.Errorf("record outbound session validation: %q is not a probe verdict", verdict.Status)
 	}
 	rows, err := remotesessions_repo.New(m.db).SetRemoteSessionValidation(ctx, remotesessions_repo.SetRemoteSessionValidationParams{
 		LastValidatedAt:       pgtype.Timestamptz{Time: verdict.At, Valid: true, InfinityModifier: pgtype.Finite},
@@ -68,7 +68,7 @@ func (m *ChallengeManager) RecordRemoteSessionValidation(ctx context.Context, re
 		OrganizationID:        ref.OrganizationID,
 	})
 	if err != nil {
-		return false, fmt.Errorf("record remote session validation: %w", err)
+		return false, fmt.Errorf("record outbound session validation: %w", err)
 	}
 	return rows > 0, nil
 }

@@ -203,7 +203,7 @@ func (s *Service) shadowAuthClientUse(ctx context.Context, legacyAllowed bool, p
 
 // mandatoryAuthClientCheck is the check for using a resolved client. A
 // personal client is checked against the connection's stored owner and the
-// upstream OAuth client the connection uses.
+// outbound OAuth client the connection uses.
 func mandatoryAuthClientCheck(projectID, clientID uuid.UUID, registrationID uuid.NullUUID, clientType string, connectionOwner string) authz.Check {
 	owner, upstream := "", ""
 	if clientType == authClientTypeRemoteSession {

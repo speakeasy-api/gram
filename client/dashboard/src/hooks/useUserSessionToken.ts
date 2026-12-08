@@ -52,10 +52,10 @@ function mintRequestBody(
 }
 
 /**
- * Mints a user-session JWT scoped to an MCP server or gateway. The
+ * Mints an inbound session JWT scoped to an MCP server or gateway. The
  * minted token is what the dashboard's MCP clients send as
  * `Authorization: Bearer` on the target's MCP surface, so the runtime gateway
- * resolves the dashboard user's stored upstream credentials through the same
+ * resolves the dashboard user's stored outbound credentials through the same
  * path a real MCP client would after an OAuth dance — for proxied MCP servers
  * it matches what /mcp/{slug}/token would emit.
  *

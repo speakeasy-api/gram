@@ -91,7 +91,7 @@ vi.mock("@/pages/mcp/x/tabs/tunnelStatus", () => ({
   useTunneledMcpConnections: () => ({}),
   tunnelAgentReadiness: () => ({}),
 }));
-vi.mock("@/lib/remote-identity", () => ({
+vi.mock("@/lib/authorization-servers", () => ({
   useAllRemoteSessionClients: () => ({ items: [] }),
   useUpstreamProbe: () => "unknown",
   deriveIdentityMode: () => "none",

@@ -1,8 +1,8 @@
 // cimd.go implements outbound OAuth Client ID Metadata Document (CIMD,
-// draft-ietf-oauth-client-id-metadata-document) support for remote-session
+// draft-ietf-oauth-client-id-metadata-document) support for outbound session
 // clients. A CIMD-mode client publishes a JSON metadata document at a stable
 // Speakeasy URL and sends that URL as its client_id on every outbound OAuth call;
-// the upstream Authorization Server dereferences the URL to fetch this
+// the outbound Authorization Server dereferences the URL to fetch this
 // document. The builder here renders that document; HandleClientMetadataDocument
 // serves it at the public, unauthenticated endpoint.
 
@@ -65,8 +65,8 @@ func ClientMetadataDocumentURL(serverURL *url.URL, clientID uuid.UUID) string {
 }
 
 // ClientJSONWebKeySetURL builds the platform-canonical public key set URL for
-// a remote-session client. The path uses the client's globally unique primary
-// key rather than its upstream client_id, which can be URL-shaped or reused by
+// an outbound session client. The path uses the client's globally unique primary
+// key rather than its outbound client_id, which can be URL-shaped or reused by
 // different issuers.
 func ClientJSONWebKeySetURL(serverURL *url.URL, clientID uuid.UUID) string {
 	return ClientMetadataDocumentURL(serverURL, clientID) + "/jwks.json"
@@ -225,7 +225,7 @@ func (w clientMetadataResponseWriter) WriteHeader(status int) {
 	w.ResponseWriter.WriteHeader(status)
 }
 
-// HandleClientJSONWebKeySet serves the public keys for a remote-session client
+// HandleClientJSONWebKeySet serves the public keys for an outbound session client
 // at GET /.well-known/oauth-client/{id}/jwks.json. Any live client with a live
 // attached set is addressable, including non-CIMD clients whose administrator
 // registered this URL manually. A client without an attached set 404s.

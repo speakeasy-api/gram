@@ -142,9 +142,10 @@ type Service interface {
 	// Create a global remote_session_issuer (project_id NULL, organization_id
 	// NULL). Requires platform admin.
 	CreateGlobalIssuer(context.Context, *CreateGlobalIssuerPayload) (res *types.RemoteSessionIssuer, err error)
-	// Report the global remote_session_issuers that already describe an upstream
-	// issuer URL, so the catalog create and edit forms can warn before curating a
-	// second entry for the same authorization server. Requires platform admin.
+	// Report the global remote_session_issuers that already describe an
+	// Authorization Server's issuer URL, so the catalog create and edit forms can
+	// warn before curating a second entry for the same authorization server.
+	// Requires platform admin.
 
 	// Scoped to the global partition only. Tenant issuers naming the same URL are
 	// deliberately not reported here — listGlobalIssuerConvergenceCandidates is
@@ -166,9 +167,10 @@ type Service interface {
 	// Soft-delete a global remote_session_issuer. Blocked when any global
 	// remote_session_clients still reference it. Requires platform admin.
 	DeleteGlobalIssuer(context.Context, *DeleteGlobalIssuerPayload) (err error)
-	// Hit an upstream issuer's RFC 8414 .well-known/oauth-authorization-server
-	// document and return a draft suitable for createGlobalIssuer. Keyed by issuer
-	// URL; no record need exist and nothing is persisted. Requires platform admin.
+	// Hit an Authorization Server's RFC 8414
+	// .well-known/oauth-authorization-server document and return a draft suitable
+	// for createGlobalIssuer. Keyed by issuer URL; no record need exist and
+	// nothing is persisted. Requires platform admin.
 	FetchGlobalIssuerMetadata(context.Context, *FetchGlobalIssuerMetadataPayload) (res *types.RemoteSessionIssuerDraft, err error)
 	// Re-fetch an existing global remote_session_issuer's RFC 8414 metadata
 	// document and persist the discovered values. Keyed by issuer id. Only RFC
@@ -178,8 +180,8 @@ type Service interface {
 	// setup documentation) are left alone. Requires platform admin.
 	RefreshGlobalIssuerMetadata(context.Context, *RefreshGlobalIssuerMetadataPayload) (res *types.RemoteSessionIssuerRefresh, err error)
 	// List the organization- and project-level remote_session_issuers that
-	// describe the same upstream authorization server as a given global issuer,
-	// and so could be consolidated onto it. Matching is by canonical issuer URL,
+	// describe the same Authorization Server as a given global issuer, and so
+	// could be consolidated onto it. Matching is by canonical issuer URL,
 	// collapsing trailing-slash and default-port spellings. Each candidate carries
 	// its owning organization, the number of clients that would move, and the
 	// metadata differences that would block or accompany the migration. Requires
@@ -241,7 +243,7 @@ type Service interface {
 	DescribeMcpServerHealth(context.Context, *DescribeMcpServerHealthPayload) (res *AdminMcpServerHealth, err error)
 	// Sets or clears the scopes pinned on the protected resource behind a
 	// remote-backed MCP server (admin view, no auth scoping). The pin applies to
-	// every live server in the project with the same upstream URL. Audited as the
+	// every live server in the project with the same remote URL. Audited as the
 	// staff member.
 	SetMcpServerScopePin(context.Context, *SetMcpServerScopePinPayload) (res *AdminMcpServerResourceScopes, err error)
 	// Reads one MCP server's tool call outcomes and series over a window (admin
@@ -374,16 +376,16 @@ type Service interface {
 	// organization: enterprise organizations not on a running or ending trial, and
 	// pro or payg organizations that never trialled.
 	ListCustomerUsage(context.Context, *ListCustomerUsagePayload) (res *AdminCustomerUsageResponse, err error)
-	// Lists every organization the upstream OAuth migration applies to, so staff
-	// can check and migrate them one by one.
+	// Lists every organization the Client migration applies to, so staff can check
+	// and migrate them one by one.
 	ListUpstreamOAuthMigrationOrganizations(context.Context, *ListUpstreamOAuthMigrationOrganizationsPayload) (res *AdminUpstreamOAuthMigrationOrganizations, err error)
-	// Reports typed upstream authentication readiness for one organization without
-	// making changes.
+	// Reports typed auth client readiness for one organization without making
+	// changes.
 	GetUpstreamOAuthMigrationStatus(context.Context, *GetUpstreamOAuthMigrationStatusPayload) (res *AdminUpstreamOAuthMigrationStatus, err error)
-	// Retired. Rejects authenticated calls and does not change upstream
-	// authentication configuration.
+	// Retired. Rejects authenticated calls and does not change authentication
+	// configuration.
 	RunUpstreamOAuthMigration(context.Context, *RunUpstreamOAuthMigrationPayload) (res *AdminUpstreamOAuthMigrationRun, err error)
-	// Enables upstream auth enforcement for one organization: its direct proxied
+	// Enables auth client enforcement for one organization: its direct proxied
 	// servers and assistant turns are served by the typed auth client resolver,
 	// and using the chosen auth client requires mcp:auth. Refused unless the
 	// organization is migrated, its auth clients are recorded, its default auth
@@ -396,7 +398,7 @@ type Service interface {
 	// enforcement does not depend on the auth-client-resolver flags.
 	EnableUpstreamAuthEnforcement(context.Context, *EnableUpstreamAuthEnforcementPayload) (res *AdminUpstreamOAuthMigrationStatus, err error)
 	// Retired. Older staff clients can still reach this endpoint, but requests are
-	// rejected. Upstream auth enforcement cannot be turned off.
+	// rejected. Auth client enforcement cannot be turned off.
 	DisableUpstreamAuthEnforcement(context.Context, *DisableUpstreamAuthEnforcementPayload) (res *AdminUpstreamOAuthMigrationStatus, err error)
 	// Retired. Rejects authenticated calls and does not modify grants.
 	BackfillMcpAuthGrants(context.Context, *BackfillMcpAuthGrantsPayload) (res *AdminBackfillMCPAuthGrantsResult, err error)
@@ -422,16 +424,6 @@ type Service interface {
 	// runners do not change. Safe to run again; an interrupted run continues where
 	// it stopped. Refused while another run of it is in progress.
 	RunRunnerKeyOrganizationBackfill(context.Context, *RunRunnerKeyOrganizationBackfillPayload) (res *AdminRunnerKeyOrganizationBackfill, err error)
-	// Previews the risk results plaintext cleanup: counts what is left to clean
-	// across the whole table. Writes nothing.
-	GetRiskResultsPlaintextCleanup(context.Context, *GetRiskResultsPlaintextCleanupPayload) (res *AdminRiskResultsPlaintextCleanup, err error)
-	// Applies the risk results plaintext cleanup to every organization for a
-	// bounded time: clears match and spans and rewrites affected descriptions,
-	// walking risk_results in id order one page per statement. Each page commits
-	// on its own. Call again with the returned next_after_id until it is absent.
-	// There is no undo. Safe to run again. Refused while another call of it is in
-	// progress.
-	RunRiskResultsPlaintextCleanup(context.Context, *RunRiskResultsPlaintextCleanupPayload) (res *AdminRiskResultsPlaintextCleanupRun, err error)
 	// Returns what redeploying a project would act on, for review before
 	// redeployProject.
 	GetProjectRedeployPreview(context.Context, *GetProjectRedeployPreviewPayload) (res *AdminProjectRedeployPreview, err error)
@@ -439,6 +431,35 @@ type Service interface {
 	// the active deployment is no longer the one reviewed. The new deployment
 	// becomes active only if processing succeeds.
 	RedeployProject(context.Context, *RedeployProjectPayload) (res *AdminProjectRedeployResult, err error)
+	// Searches the projects or organizations a staff API key revocation can name,
+	// by name or slug substring or by exact ID, with each one's live key count and
+	// whether it belongs to the Speakeasy staff organization.
+	SearchAPIKeyRevocationTargets(context.Context, *SearchAPIKeyRevocationTargetsPayload) (res *AdminAPIKeyRevocationTargets, err error)
+	// Lists the live API keys matching one key, every key in some projects, or
+	// every key in some organizations, for review before revokeAPIKeys. A POST so
+	// a full key value never lands in a URL or access log.
+	PreviewAPIKeyRevocation(context.Context, *PreviewAPIKeyRevocationPayload) (res *AdminAPIKeyRevocationPreview, err error)
+	// Revokes the API keys the operator selected from a preview of a target (one
+	// key, every key in some projects, or every key in some organizations):
+	// soft-deletes each selected key, removes its policy grants, retires any
+	// LiteLLM instance whose key it revokes, and writes audit entries naming the
+	// staff operator. Keys the target matches but the operator did not select stay
+	// untouched. Answers 409 and revokes nothing when any selected key is no
+	// longer live or no longer matches the target.
+	RevokeAPIKeys(context.Context, *RevokeAPIKeysPayload) (res *AdminAPIKeyRevocationResult, err error)
+	// Dry run of the daily idle API key revocation. Lists idle keys and stored
+	// plans from one snapshot at as_of, then evaluates each organization's kill
+	// switch separately to show which keys a run would revoke or only log. Revokes
+	// nothing.
+	PreviewIdleAPIKeyRevocation(context.Context, *PreviewIdleAPIKeyRevocationPayload) (res *AdminIdleAPIKeyRevocationPreview, err error)
+	// Runs the daily idle API key revocation now, in this request, and returns
+	// every key it revoked. It applies the same rules as the daily run: the kill
+	// switch and an audit log entry for each key. It stops at a time budget
+	// (out_of_time) or on an error after revoking some keys (stopped_on_error);
+	// either way eligible keys may remain, and the keys it did revoke are still
+	// returned. The daily schedule is unchanged. Refuses while another run started
+	// here is in progress.
+	RunIdleAPIKeyRevocation(context.Context, *RunIdleAPIKeyRevocationPayload) (res *AdminIdleAPIKeyRevocationRun, err error)
 	// Lists live custom domains across organizations with their designated CNAME
 	// targets and observed DNS routing methods.
 	ListCustomDomains(context.Context, *ListCustomDomainsPayload) (res *AdminListCustomDomainsResult, err error)
@@ -506,9 +527,9 @@ type Service interface {
 	// run again.
 	MigrateOrganizationAssistantIdentities(context.Context, *MigrateOrganizationAssistantIdentitiesPayload) (res *AdminAssistantIdentityMigrationRun, err error)
 	// Moves assistants of one organization from the default runtime to Kit. Only
-	// an assistant with a usable dedicated agent, a shared user-session issuer in
-	// its project, no work in flight, and no runtime still inside its warm window
-	// is switched; its previous runtimes are retired and stopped by the runtime
+	// an assistant with a usable dedicated agent, a shared MCP sign-in in its
+	// project, no work in flight, and no runtime still inside its warm window is
+	// switched; its previous runtimes are retired and stopped by the runtime
 	// janitor. Every other assistant is left unchanged and reported. Idempotent,
 	// so it is safe to run again.
 	MigrateOrganizationAssistantsToKit(context.Context, *MigrateOrganizationAssistantsToKitPayload) (res *AdminAssistantKitMigrationRun, err error)
@@ -608,7 +629,7 @@ const ServiceName = "admin"
 // MethodNames lists the service method names as defined in the design. These
 // are the same values that are set in the endpoint request contexts under the
 // MethodKey key.
-var MethodNames = [156]string{"login", "callback", "logout", "getSession", "getOrganizationFeatures", "setOrganizationFeature", "getOrganizationChatAnalysisSettings", "setOrganizationChatAnalysisSettings", "triggerOrganizationChatAnalysis", "openOrganizationInDashboard", "getProject", "updateOrganization", "bulkUpdateAccountType", "disableOrganization", "enableOrganization", "resolveOrganizations", "bulkDisableOrganizations", "getOrganization", "listOrganizationMembers", "listOrganizationProjects", "listProjectMcpServers", "listOrganizationActivity", "listUsers", "listUserOrganizations", "listOrganizations", "extendTrial", "createOrganization", "rearmTrial", "getOrganizationStats", "repairInferenceKey", "getInferenceKeys", "setInferenceKeyMonthlyLimit", "getInferenceSpendHistory", "getPaygBillingSummary", "getStripeCustomer", "setStripeCustomer", "setAdoptionDashboardUrl", "getStripeSubscription", "cancelStripeSubscription", "resumeStripeSubscription", "markEnterpriseTrialConverted", "createGlobalIssuer", "getGlobalIssuerDuplicatePreflight", "listGlobalIssuers", "getGlobalIssuer", "updateGlobalIssuer", "deleteGlobalIssuer", "fetchGlobalIssuerMetadata", "refreshGlobalIssuerMetadata", "listGlobalIssuerConvergenceCandidates", "getGlobalIssuerMigratePreflight", "migrateToGlobalIssuer", "uploadPlatformImage", "serveImage", "startTrial", "changeTrialEndDate", "getMeterUsage", "getSpendBreakdown", "getSupportMatrix", "updateSupportMatrix", "getSupportCoverage", "describeMcpServerHealth", "setMcpServerScopePin", "getMcpServerToolCalls", "getHookClients", "getOrganizationHookFleet", "listRegistryPromotionCandidates", "getRegistryPromotionCandidate", "promoteRegistryCandidate", "curateRegistryPromotionCandidate", "retryRegistryPromotionDocs", "getRegistryOktaCandidates", "listRegistryOktaUnmapped", "listRegistryEntries", "getRegistryEntry", "createRegistryEntry", "saveRegistryEntry", "setRegistryEntryPublished", "listAIProducts", "getAIProduct", "listCIMDClientCandidates", "getCIMDClientCandidate", "decideCIMDClientCandidate", "listOnboardingSteps", "getOnboardingStackOptions", "getOrganizationOnboardingStack", "setOrganizationOnboardingStack", "listOnboardingUseCases", "createOnboardingUseCase", "updateOnboardingUseCase", "deleteOnboardingUseCase", "listOnboardingPlaybooks", "createOnboardingPlaybook", "updateOnboardingPlaybook", "deleteOnboardingPlaybook", "cloneOnboardingPlaybook", "getOrganizationOnboardingPlaybook", "assignOrganizationOnboardingPlaybook", "listSignupOffers", "createSignupOffer", "updateSignupOffer", "getSelfServeStatus", "setSelfServeDisabled", "listPlatformMcpFeedback", "getStripeSubscriptionCandidate", "setStripeSubscription", "listCustomerUsage", "listUpstreamOAuthMigrationOrganizations", "getUpstreamOAuthMigrationStatus", "runUpstreamOAuthMigration", "enableUpstreamAuthEnforcement", "disableUpstreamAuthEnforcement", "backfillMcpAuthGrants", "backfillMcpConnectGrants", "getSecretBackfills", "runMarketplaceTokenBackfill", "runRunnerKeyOrganizationBackfill", "getRiskResultsPlaintextCleanup", "runRiskResultsPlaintextCleanup", "getProjectRedeployPreview", "redeployProject", "listCustomDomains", "listPlatformExternalCredentials", "getGcpIamPlatformCredential", "createGcpIamPlatformCredential", "updateGcpIamPlatformCredential", "verifyGcpIamPlatformCredential", "deleteGcpIamPlatformCredential", "getMemoryEvalOptions", "listMemoryEvalRuns", "getMemoryEvalRun", "startMemoryEvalRun", "listAssistantOrganizations", "repairOrganizationAssistantAgentNames", "backfillOrganizationAssistantBuiltinGrants", "migrateOrganizationAssistantSlack", "listOrganizationAssistants", "migrateOrganizationAssistantIdentities", "migrateOrganizationAssistantsToKit", "getHooksRollout", "getHooksReleaseProgress", "setHooksRolloutDefault", "getOrganizationHooksRollout", "setOrganizationHooksRollout", "clearOrganizationHooksRollout", "listTailscaleOAuthMigration", "runTailscaleOAuthMigrationStep", "getOrganizationEncryption", "listOrganizationEncryptionTransitions", "enrollOrganizationEncryption", "rollbackOrganizationEncryption", "runOrganizationEncryption", "finalizeOrganizationEncryption", "listPluginRepositoryMigrations", "applyPluginRepositoryMigrations", "reprovisionPluginRepository"}
+var MethodNames = [159]string{"login", "callback", "logout", "getSession", "getOrganizationFeatures", "setOrganizationFeature", "getOrganizationChatAnalysisSettings", "setOrganizationChatAnalysisSettings", "triggerOrganizationChatAnalysis", "openOrganizationInDashboard", "getProject", "updateOrganization", "bulkUpdateAccountType", "disableOrganization", "enableOrganization", "resolveOrganizations", "bulkDisableOrganizations", "getOrganization", "listOrganizationMembers", "listOrganizationProjects", "listProjectMcpServers", "listOrganizationActivity", "listUsers", "listUserOrganizations", "listOrganizations", "extendTrial", "createOrganization", "rearmTrial", "getOrganizationStats", "repairInferenceKey", "getInferenceKeys", "setInferenceKeyMonthlyLimit", "getInferenceSpendHistory", "getPaygBillingSummary", "getStripeCustomer", "setStripeCustomer", "setAdoptionDashboardUrl", "getStripeSubscription", "cancelStripeSubscription", "resumeStripeSubscription", "markEnterpriseTrialConverted", "createGlobalIssuer", "getGlobalIssuerDuplicatePreflight", "listGlobalIssuers", "getGlobalIssuer", "updateGlobalIssuer", "deleteGlobalIssuer", "fetchGlobalIssuerMetadata", "refreshGlobalIssuerMetadata", "listGlobalIssuerConvergenceCandidates", "getGlobalIssuerMigratePreflight", "migrateToGlobalIssuer", "uploadPlatformImage", "serveImage", "startTrial", "changeTrialEndDate", "getMeterUsage", "getSpendBreakdown", "getSupportMatrix", "updateSupportMatrix", "getSupportCoverage", "describeMcpServerHealth", "setMcpServerScopePin", "getMcpServerToolCalls", "getHookClients", "getOrganizationHookFleet", "listRegistryPromotionCandidates", "getRegistryPromotionCandidate", "promoteRegistryCandidate", "curateRegistryPromotionCandidate", "retryRegistryPromotionDocs", "getRegistryOktaCandidates", "listRegistryOktaUnmapped", "listRegistryEntries", "getRegistryEntry", "createRegistryEntry", "saveRegistryEntry", "setRegistryEntryPublished", "listAIProducts", "getAIProduct", "listCIMDClientCandidates", "getCIMDClientCandidate", "decideCIMDClientCandidate", "listOnboardingSteps", "getOnboardingStackOptions", "getOrganizationOnboardingStack", "setOrganizationOnboardingStack", "listOnboardingUseCases", "createOnboardingUseCase", "updateOnboardingUseCase", "deleteOnboardingUseCase", "listOnboardingPlaybooks", "createOnboardingPlaybook", "updateOnboardingPlaybook", "deleteOnboardingPlaybook", "cloneOnboardingPlaybook", "getOrganizationOnboardingPlaybook", "assignOrganizationOnboardingPlaybook", "listSignupOffers", "createSignupOffer", "updateSignupOffer", "getSelfServeStatus", "setSelfServeDisabled", "listPlatformMcpFeedback", "getStripeSubscriptionCandidate", "setStripeSubscription", "listCustomerUsage", "listUpstreamOAuthMigrationOrganizations", "getUpstreamOAuthMigrationStatus", "runUpstreamOAuthMigration", "enableUpstreamAuthEnforcement", "disableUpstreamAuthEnforcement", "backfillMcpAuthGrants", "backfillMcpConnectGrants", "getSecretBackfills", "runMarketplaceTokenBackfill", "runRunnerKeyOrganizationBackfill", "getProjectRedeployPreview", "redeployProject", "searchAPIKeyRevocationTargets", "previewAPIKeyRevocation", "revokeAPIKeys", "previewIdleAPIKeyRevocation", "runIdleAPIKeyRevocation", "listCustomDomains", "listPlatformExternalCredentials", "getGcpIamPlatformCredential", "createGcpIamPlatformCredential", "updateGcpIamPlatformCredential", "verifyGcpIamPlatformCredential", "deleteGcpIamPlatformCredential", "getMemoryEvalOptions", "listMemoryEvalRuns", "getMemoryEvalRun", "startMemoryEvalRun", "listAssistantOrganizations", "repairOrganizationAssistantAgentNames", "backfillOrganizationAssistantBuiltinGrants", "migrateOrganizationAssistantSlack", "listOrganizationAssistants", "migrateOrganizationAssistantIdentities", "migrateOrganizationAssistantsToKit", "getHooksRollout", "getHooksReleaseProgress", "setHooksRolloutDefault", "getOrganizationHooksRollout", "setOrganizationHooksRollout", "clearOrganizationHooksRollout", "listTailscaleOAuthMigration", "runTailscaleOAuthMigrationStep", "getOrganizationEncryption", "listOrganizationEncryptionTransitions", "enrollOrganizationEncryption", "rollbackOrganizationEncryption", "runOrganizationEncryption", "finalizeOrganizationEncryption", "listPluginRepositoryMigrations", "applyPluginRepositoryMigrations", "reprovisionPluginRepository"}
 
 // AdminAIProduct is the result type of the admin service getAIProduct method.
 type AdminAIProduct struct {
@@ -674,6 +695,52 @@ type AdminAIProductSummary struct {
 	DocumentCount int
 	Deleted       bool
 	UpdatedAt     string
+}
+
+// AdminAPIKeyRevocationPreview is the result type of the admin service
+// previewAPIKeyRevocation method.
+type AdminAPIKeyRevocationPreview struct {
+	// Matching live keys.
+	Keys []*AdminRevocableAPIKey
+}
+
+// AdminAPIKeyRevocationResult is the result type of the admin service
+// revokeAPIKeys method.
+type AdminAPIKeyRevocationResult struct {
+	// Number of keys revoked.
+	RevokedCount int
+	// Keys revoked.
+	RevokedKeys []*AdminRevocableAPIKey
+}
+
+// A project or organization a staff API key revocation can name.
+type AdminAPIKeyRevocationTarget struct {
+	// Project ID or organization ID, matching the search scope.
+	ID string
+	// Project or organization name.
+	Name string
+	// Project or organization slug.
+	Slug string
+	// Organization that owns the project, or the organization itself.
+	OrganizationID string
+	// Name of that organization.
+	OrganizationName string
+	// Slug of that organization.
+	OrganizationSlug string
+	// True when that organization is the deployment's Speakeasy staff organization.
+	Internal bool
+	// Live API keys a revocation of this target would match: not revoked and not
+	// expired.
+	LiveKeyCount int64
+}
+
+// AdminAPIKeyRevocationTargets is the result type of the admin service
+// searchAPIKeyRevocationTargets method.
+type AdminAPIKeyRevocationTargets struct {
+	// Matching targets. Organizations: an exact ID match first, then an exact slug
+	// match, then by name. Projects: an exact ID match first, then by organization
+	// name, then project name. The limit applies after ordering.
+	Targets []*AdminAPIKeyRevocationTarget
 }
 
 type AdminAssistantAgentNameRepairResult struct {
@@ -769,10 +836,9 @@ type AdminAssistantKitMigrationResult struct {
 	Name string
 	// switched when the run moved the assistant to Kit, already_kit when it
 	// already ran on Kit, needs_identity when it has no usable dedicated agent,
-	// ineligible when its project has no shared user-session issuer, busy when it
-	// has work in flight or a runtime that may still be finishing a turn, and
-	// failed when the switch failed. Running again retries busy and failed
-	// assistants.
+	// ineligible when its project has no shared MCP sign-in, busy when it has work
+	// in flight or a runtime that may still be finishing a turn, and failed when
+	// the switch failed. Running again retries busy and failed assistants.
 	Outcome string
 }
 
@@ -787,8 +853,8 @@ type AdminAssistantKitMigrationRun struct {
 	AlreadyKit int64
 	// Assistants left on their runtime because they have no usable dedicated agent.
 	NeedsIdentity int64
-	// Assistants left on their runtime because their project has no shared
-	// user-session issuer.
+	// Assistants left on their runtime because their project has no shared MCP
+	// sign-in.
 	Ineligible int64
 	// Assistants left on their runtime because they may still be working.
 	Busy int64
@@ -1380,6 +1446,84 @@ type AdminHooksRolloutPin struct {
 // decides.
 type AdminHooksRolloutSource string
 
+// An idle API key. It never holds the key itself.
+type AdminIdleAPIKey struct {
+	// API key ID.
+	ID string
+	// API key name.
+	Name string
+	// Start of the key, as shown in the dashboard.
+	KeyPrefix string
+	// Project the key is bound to, if any.
+	ProjectID *string
+	// When the key was created.
+	CreatedAt string
+	// When the key was last used. Absent for a key never used.
+	LastUsedAt *string
+	// When the key expires, if it does.
+	ExpiresAt *string
+}
+
+// One organization's idle API keys.
+type AdminIdleAPIKeyOrganization struct {
+	// Organization ID.
+	ID string
+	// Organization slug.
+	Slug string
+	// Organization name.
+	Name string
+	// Plan stored for the organization. Used keys are idle only on the free plan,
+	// or in the staff organization.
+	AccountType string
+	// Whether this is the Speakeasy staff organization, whose used keys are idle
+	// on any plan.
+	Internal bool
+	// Whether this preview read the organization's dry-run kill switch as off.
+	// With the switch off a run revokes these keys. False when the switch is on or
+	// could not be read; a later run that reads it as off can still revoke them.
+	Enforced bool
+	// Idle keys counted for the organization. keys can hold fewer when the listing
+	// was truncated.
+	IdleKeys int
+	// The organization's idle keys, oldest first.
+	Keys []*AdminIdleAPIKey
+}
+
+// AdminIdleAPIKeyRevocationPreview is the result type of the admin service
+// previewIdleAPIKeyRevocation method.
+type AdminIdleAPIKeyRevocationPreview struct {
+	// Database time the key inventory and stored plans were read at. The idle
+	// window is measured from it. Kill switches are evaluated after it.
+	AsOf string
+	// Idle keys counted across all organizations.
+	IdleKeys int
+	// Whether the key listing stopped at its limit. Counts still cover every key.
+	Truncated bool
+	// Organizations with idle keys: those whose kill switch this preview read as
+	// off, then the rest, each group by slug. This is not the order a run visits
+	// them in; that order changes daily.
+	Organizations []*AdminIdleAPIKeyOrganization
+}
+
+// AdminIdleAPIKeyRevocationRun is the result type of the admin service
+// runIdleAPIKeyRevocation method.
+type AdminIdleAPIKeyRevocationRun struct {
+	// Keys revoked.
+	Revoked int
+	// Idle keys counted, not revoked, in organizations whose kill switch was on or
+	// could not be read. Logging each of those keys is best effort and can stop
+	// early.
+	LoggedOnly int
+	// Whether the run stopped at its time budget. Eligible idle keys may remain;
+	// run again or wait for the daily run.
+	OutOfTime bool
+	// Whether the run stopped on an error after revoking the keys listed. Eligible
+	// idle keys may remain; run again or wait for the daily run.
+	StoppedOnError bool
+	// Every key revoked, in the order it was revoked.
+	RevokedKeys []*AdminRevokedIdleAPIKey
+}
+
 // One (organization, day, surface) cell of the inference hook grid.
 type AdminInferenceHookCell struct {
 	// The organization ID.
@@ -1471,8 +1615,10 @@ type AdminListOrganizationActivityResult struct {
 // AdminListOrganizationMembersResult is the result type of the admin service
 // listOrganizationMembers method.
 type AdminListOrganizationMembersResult struct {
-	// The members of the organization.
+	// The members of the organization, ordered by email, at most 200.
 	Members []*AdminOrganizationMember
+	// True when the organization has more members than were returned.
+	Truncated bool
 }
 
 // AdminListOrganizationProjectsResult is the result type of the admin service
@@ -1554,7 +1700,7 @@ type AdminMcpServer struct {
 	Name string
 	// The URL clients connect to. Omitted when the server has no routable address.
 	URL *string
-	// The upstream URL for a remote MCP server. Omitted for other server types.
+	// The URL of a remote MCP server. Omitted for other server types.
 	UpstreamURL *string
 	// The visibility of the server.
 	Visibility string
@@ -1568,22 +1714,22 @@ type AdminMcpServer struct {
 type AdminMcpServerHealth struct {
 	Server      *AdminMcpServerHealthServer
 	Correlation *AdminMcpServerHealthCorrelation
-	// Legacy authentication in force. Set only when the server has no user session
-	// issuer.
+	// Legacy authentication in force. Set only when the server has no MCP sign-in.
 	LegacyAuth        *string
 	UserSessionIssuer *AdminMcpServerHealthUserSessionIssuer
 	// Set only when a remote MCP server backs the server.
 	ResourceScopes *AdminMcpServerResourceScopes
-	// How the server reaches its upstream. Omitted for toolset-only servers.
+	// How the server reaches the resource behind it. Omitted for toolset-only
+	// servers.
 	UpstreamAuth *AdminMcpServerHealthUpstreamAuth
 }
 
-// One auth client the server offers for reaching its upstream. Never carries
-// its name or header values.
+// One auth client the server offers for reaching the resource behind it. Never
+// carries its name or header values.
 type AdminMcpServerHealthAuthClient struct {
 	// Auth client id.
 	ID string
-	// How the client authenticates upstream.
+	// How the client authenticates to the resource behind the MCP server.
 	ClientType string
 	// backfill when created from existing configuration, admin when an
 	// administrator created it.
@@ -1594,7 +1740,7 @@ type AdminMcpServerHealthAuthClient struct {
 	RemoteSessionClientID *string
 	// Servers offering the client, this one included.
 	ServerCount int
-	// Headers the client sends upstream.
+	// Headers the client sends to the resource behind the MCP server.
 	HeaderCount int
 }
 
@@ -1611,12 +1757,12 @@ type AdminMcpServerHealthCorrelation struct {
 	ToolsetSlug *string
 }
 
-// A remote session client attached to the issuer, with its upstream issuer and
-// session counts. Never carries secrets.
+// A Client attached to the issuer, with the Authorization Server it is
+// registered with and its session counts. Never carries secrets.
 type AdminMcpServerHealthRemoteSessionClient struct {
-	// The remote session client ID.
+	// The Client ID.
 	ID string
-	// How the client was registered upstream.
+	// How the client was registered at the Authorization Server.
 	Registration string
 	// The client's token endpoint auth method. Absent when unset.
 	TokenEndpointAuthMethod *string
@@ -1628,22 +1774,22 @@ type AdminMcpServerHealthRemoteSessionClient struct {
 	HasIdentityProviderConnection bool
 	// Where the row is attached. global is platform-wide.
 	AttachmentScope string
-	// When the upstream last rejected the client's credentials.
+	// When the Authorization Server last rejected the client's credentials.
 	UpstreamRejectedAt *string
 	Issuer             *AdminMcpServerHealthRemoteSessionIssuer
 	Sessions           *AdminMcpServerHealthRemoteSessions
 }
 
-// The upstream authorization server a remote session client is registered
-// with. Error columns are exposed as timestamps only.
+// The Authorization Server a client is registered with. Error columns are
+// exposed as timestamps only.
 type AdminMcpServerHealthRemoteSessionIssuer struct {
-	// The remote session issuer ID.
+	// The Authorization Server ID.
 	ID string
 	// The issuer slug.
 	Slug string
 	// Display name of the issuer.
 	Name *string
-	// The upstream issuer URL.
+	// The Authorization Server's issuer URL.
 	Issuer string
 	// Where the row is attached. global is platform-wide.
 	AttachmentScope string
@@ -1651,7 +1797,8 @@ type AdminMcpServerHealthRemoteSessionIssuer struct {
 	Networking string
 	// Whether the issuer is treated as an OpenID Connect provider.
 	Oidc bool
-	// Whether upstream tokens are passed through to the server.
+	// Whether tokens from the Authorization Server are passed through to the
+	// server.
 	Passthrough bool
 	// PKCE support classified from the issuer's advertised code challenge methods.
 	Pkce string
@@ -1671,14 +1818,13 @@ type AdminMcpServerHealthRemoteSessionIssuer struct {
 	JwksLastErrorAt *string
 }
 
-// Upstream sessions brokered through one remote session client, whichever
-// issuer first linked them.
+// Connections brokered through one Client, whichever issuer first linked them.
 type AdminMcpServerHealthRemoteSessions struct {
-	// Distinct users holding a live upstream session.
+	// Distinct users holding a live connection.
 	LinkedSubjects int64
 	// Fresh authorizations beyond each session's first.
 	Reauthorizations int64
-	// When the first upstream session was linked.
+	// When the first connection was linked.
 	FirstLinkedAt *string
 	// Live sessions per last validation status: valid, rejected_by_member,
 	// inactive or unknown. Sessions never validated are left out.
@@ -1708,28 +1854,28 @@ type AdminMcpServerHealthServerRef struct {
 
 // The external authorization server whose assertions the issuer trusts.
 type AdminMcpServerHealthTrustedRemoteSession struct {
-	// The trusted remote session issuer ID.
+	// The trusted identity provider ID.
 	IssuerID string
-	// The remote session client ID Speakeasy uses with the trusted issuer.
+	// The Client ID Speakeasy uses with the trusted issuer.
 	ClientID string
 }
 
-// Whether the server's upstream needs authentication and the auth clients it
-// offers.
+// Whether the resource behind the server needs authentication and the auth
+// clients it offers.
 type AdminMcpServerHealthUpstreamAuth struct {
 	// configured (at least one enabled auth client), setup_incomplete (no auth
-	// client was ever linked to it, live or detached, but it has upstream
-	// credentials that no auth client records yet) or no_auth_required.
+	// client was ever linked to it, live or detached, but it has credentials that
+	// no auth client records yet) or no_auth_required.
 	Status string
-	// Whether the upstream needs authentication: true when the server offers at
-	// least one enabled auth client.
+	// Whether the resource behind the server needs authentication: true when the
+	// server offers at least one enabled auth client.
 	RequiresUpstreamAuth bool
 	AuthClients          []*AdminMcpServerHealthAuthClient
 }
 
-// The user session issuer that authenticates the server's users.
+// The MCP sign-in that authenticates the server's users.
 type AdminMcpServerHealthUserSessionIssuer struct {
-	// The user session issuer ID.
+	// The MCP sign-in ID.
 	ID string
 	// The issuer slug.
 	Slug string
@@ -1738,7 +1884,7 @@ type AdminMcpServerHealthUserSessionIssuer struct {
 	Classification string
 	// How multi-remote authn challenges are presented.
 	AuthnChallengeMode string
-	// How long a user session lasts, in whole hours.
+	// How long an MCP session lasts, in whole hours.
 	SessionDurationHours int64
 	// Where the row is attached. global is platform-wide.
 	AttachmentScope string
@@ -1765,11 +1911,11 @@ type AdminMcpServerHealthUserSessionIssuer struct {
 	OtherServersUsingIssuer []*AdminMcpServerHealthServerRef
 	CreatedAt               string
 	Sessions                *AdminMcpServerHealthUserSessions
-	// Remote session clients attached to the issuer.
+	// Clients attached to the issuer.
 	RemoteSessionClients []*AdminMcpServerHealthRemoteSessionClient
 }
 
-// User sessions the issuer has minted. A refresh replaces a session row, so
+// MCP sessions the issuer has minted. A refresh replaces a session row, so
 // last_issued_at includes refreshes. For an organization- or global-attached
 // issuer the counts span every project using the issuer.
 type AdminMcpServerHealthUserSessions struct {
@@ -1785,10 +1931,9 @@ type AdminMcpServerHealthUserSessions struct {
 	Live int64
 }
 
-// What a login through one remote session client bound to the server would
-// request now.
+// What a login through one Client bound to the server would request now.
 type AdminMcpServerResourceScopeClient struct {
-	// The remote session client ID.
+	// The Client ID.
 	ClientID string
 	// Which source decides the client's requested scopes.
 	ScopeSource string
@@ -1804,7 +1949,7 @@ type AdminMcpServerResourceScopeClient struct {
 // AdminMcpServerResourceScopes is the result type of the admin service
 // setMcpServerScopePin method.
 type AdminMcpServerResourceScopes struct {
-	// The upstream URL the protected resource is keyed by.
+	// The remote URL the protected resource is keyed by.
 	ResourceURL string
 	// Scopes pinned on the resource. Empty when there is no pin.
 	PinnedScopes []string
@@ -1815,10 +1960,10 @@ type AdminMcpServerResourceScopes struct {
 	AdvertisedScopes []string
 	// Scopes named by the resource's last WWW-Authenticate challenge.
 	ChallengeScopes []string
-	// Other live MCP servers in the project with the same upstream URL. A pin
+	// Other live MCP servers in the project with the same remote URL. A pin
 	// applies to all of them.
 	SharedServerCount int
-	// Remote session clients bound to the server's user session issuer.
+	// Clients bound to the server's MCP sign-in.
 	Clients []*AdminMcpServerResourceScopeClient
 }
 
@@ -2800,29 +2945,62 @@ type AdminResolvedOrganization struct {
 	DisabledAt *string
 }
 
-// AdminRiskResultsPlaintextCleanup is the result type of the admin service
-// getRiskResultsPlaintextCleanup method.
-type AdminRiskResultsPlaintextCleanup struct {
-	// Findings that still have a match or spans value.
-	Plaintext int64
-	// Shadow MCP findings whose description still names a URL or command, or ends
-	// in a URL-valued server label.
-	ShadowMcpLocations int64
-	// Personal account and unapproved domain findings whose description still
-	// names an email.
-	AccountEmails int64
+// A live API key a staff revocation names. The secret is never returned.
+type AdminRevocableAPIKey struct {
+	// API key ID.
+	ID string
+	// Organization that owns the key.
+	OrganizationID string
+	// Whether the owning organization is the configured Speakeasy staff
+	// organization.
+	OrganizationInternal bool
+	// Project the key is bound to, if any.
+	ProjectID *string
+	// Name of the bound project.
+	ProjectName *string
+	// Slug of the bound project.
+	ProjectSlug *string
+	// Key name.
+	Name string
+	// Displayed key prefix.
+	KeyPrefix string
+	// Transport scopes the key carries.
+	Scopes []string
+	// legacy for an ordinary key, agent for an agent principal key.
+	Kind string
+	// The live LiteLLM instance this key belongs to, if any. Revoking the key
+	// retires that instance; the customer creates a replacement instance rather
+	// than rotating this one.
+	LitellmInstanceName *string
+	// Email of the user who created the key.
+	CreatedByEmail *string
+	CreatedAt      string
+	LastAccessedAt *string
+	ExpiresAt      *string
 }
 
-// AdminRiskResultsPlaintextCleanupRun is the result type of the admin service
-// runRiskResultsPlaintextCleanup method.
-type AdminRiskResultsPlaintextCleanupRun struct {
-	// Findings this call read.
-	Scanned int64
-	// Findings this call updated.
-	Scrubbed int64
-	// The finding id to continue after. Absent once the walk reached the end of
-	// the table.
-	NextAfterID *string
+// An idle API key a run revoked. It never holds the key itself.
+type AdminRevokedIdleAPIKey struct {
+	// Organization the key belonged to.
+	OrganizationID string
+	// Organization slug.
+	OrganizationSlug string
+	// Organization name.
+	OrganizationName string
+	// API key ID.
+	ID string
+	// API key name.
+	Name string
+	// Start of the key, as shown in the dashboard.
+	KeyPrefix string
+	// Project the key was bound to, if any.
+	ProjectID *string
+	// When the key was created.
+	CreatedAt string
+	// When the key was last used. Absent for a key never used.
+	LastUsedAt *string
+	// When the key would have expired, if it would.
+	ExpiresAt *string
 }
 
 // AdminRunnerKeyOrganizationBackfill is the result type of the admin service
@@ -3031,7 +3209,7 @@ type AdminUploadImageResult struct {
 	URL string
 }
 
-// One organization's upstream auth enforcement.
+// One organization's auth client enforcement.
 type AdminUpstreamAuthEnforcement struct {
 	// Whether enforcement is on.
 	Enabled bool
@@ -3041,7 +3219,7 @@ type AdminUpstreamAuthEnforcement struct {
 	Blockers []string
 }
 
-// Where one kind of configured upstream identity stands.
+// Where one kind of configured identity stands.
 type AdminUpstreamOAuthMigrationAuthClientKind struct {
 	// The kind: oauth, header or ema.
 	Kind string
@@ -3061,10 +3239,9 @@ type AdminUpstreamOAuthMigrationAuthClientKind struct {
 }
 
 // Where one organization stands in recording a typed auth client for every
-// upstream identity its servers are configured with (upstream OAuth clients,
-// source credential headers and identity chaining upstreams), and in retiring
-// backfilled records the configuration no longer yields. Nothing reads these
-// records yet.
+// identity its servers are configured with (Clients, source credential headers
+// and identity chaining services), and in retiring backfilled records the
+// configuration no longer yields. Nothing reads these records yet.
 type AdminUpstreamOAuthMigrationAuthClients struct {
 	// Whether every configured identity has its auth client, server links and
 	// header copies recorded, no backfilled record is left to retire, and no phase
@@ -3073,8 +3250,8 @@ type AdminUpstreamOAuthMigrationAuthClients struct {
 	// Whether a run is recording typed auth clients for the organization right
 	// now. The other counts are then empty; check again when it finishes.
 	InProgress bool
-	// Deprecated: always 0. Whether a server needs upstream authentication follows
-	// from the auth clients it offers, so no server is marked.
+	// Deprecated: always 0. Whether a server needs authentication follows from the
+	// auth clients it offers, so no server is marked.
 	PendingMarkedServers int64
 	// Configured identities and server links decided.
 	Associations int64
@@ -3093,8 +3270,8 @@ type AdminUpstreamOAuthMigrationAuthClients struct {
 	// The configuration counted in unresolved.
 	UnresolvedAssociations []*AdminUpstreamOAuthMigrationUnresolvedAssociation
 	// Configuration worth a look that needs no action and does not hold back
-	// complete, such as a server at an identity chaining upstream's origin that
-	// only live discovery could confirm.
+	// complete, such as a server at the origin of a service reached through
+	// identity chaining that only live discovery could confirm.
 	Warnings []*AdminUpstreamOAuthMigrationUnresolvedAssociation
 	// The same counts for each kind of configured identity.
 	Kinds []*AdminUpstreamOAuthMigrationAuthClientKind
@@ -3111,7 +3288,8 @@ type AdminUpstreamOAuthMigrationAuthClients struct {
 	// so existing callers keep their access.
 	PendingGrants *int64
 	// Agent attachments whose grants a run does not write while the organization's
-	// upstream selector writes are not allowed. While any wait, complete is false.
+	// credential selector writes are not allowed. While any wait, complete is
+	// false.
 	AttachmentsWaiting *int64
 	// Credential choice coverage for each credential class.
 	SelectionClasses []*AdminUpstreamOAuthMigrationSelectionClass
@@ -3130,9 +3308,9 @@ type AdminUpstreamOAuthMigrationExecutionProfileGap struct {
 	ExecutionContext string
 	// Why there is no choice: selection_required (several clients could serve it),
 	// personal_requires_user (only a personal client serves it, and the turn has
-	// no user), no_client (no live, enabled auth client carries its upstream OAuth
-	// client) or setup_incomplete (no auth client was ever linked to it, live or
-	// detached, but it has upstream credentials that no auth client records yet).
+	// no user), no_client (no live, enabled auth client carries its Client) or
+	// setup_incomplete (no auth client was ever linked to it, live or detached,
+	// but it has credentials that no auth client records yet).
 	Reason string
 	// Profile and server pairs with no choice for this reason.
 	Servers int64
@@ -3148,8 +3326,8 @@ type AdminUpstreamOAuthMigrationExecutionProfiles struct {
 	Targets int64
 	// Profile versions not yet recorded.
 	PendingVersions int64
-	// Profiles with no version recorded yet, in an organization enforcing upstream
-	// auth. They are not pending: a turn records its own profile when its
+	// Profiles with no version recorded yet, in an organization enforcing auth
+	// clients. They are not pending: a turn records its own profile when its
 	// credential is issued. Zero until enforcement is on, since a run records
 	// every profile before then. Absent when the serving replica predates the
 	// field, which is not a reported zero.
@@ -3159,8 +3337,8 @@ type AdminUpstreamOAuthMigrationExecutionProfiles struct {
 	Gaps []*AdminUpstreamOAuthMigrationExecutionProfileGap
 }
 
-// An organization the upstream OAuth migration applies to: it has a live MCP
-// server signed in through a user session issuer.
+// An organization the Client migration applies to: it has a live MCP server
+// signed in through an MCP sign-in.
 type AdminUpstreamOAuthMigrationOrganization struct {
 	// The organization ID.
 	ID string
@@ -3168,7 +3346,7 @@ type AdminUpstreamOAuthMigrationOrganization struct {
 	Name string
 	// The organization slug.
 	Slug string
-	// Live MCP servers in the organization signed in through a user session issuer.
+	// Live MCP servers in the organization signed in through an MCP sign-in.
 	Servers int64
 }
 
@@ -3193,8 +3371,8 @@ type AdminUpstreamOAuthMigrationRun struct {
 	AuthClientsWritten *int64
 	// Server to auth client links recorded.
 	AuthClientLinksWritten *int64
-	// Deprecated: always omitted. Whether a server needs upstream authentication
-	// follows from the auth clients it offers, so no server is marked.
+	// Deprecated: always omitted. Whether a server needs authentication follows
+	// from the auth clients it offers, so no server is marked.
 	ServersMarkedRequiringUpstreamAuth *int64
 	// Credential choices this run named a typed auth client on.
 	SelectionsMapped *int64
@@ -3206,9 +3384,9 @@ type AdminUpstreamOAuthMigrationRun struct {
 	// backfill grants the rest.
 	AuthPermissionGrantsWritten *int64
 	// Why recording typed auth clients failed, when it did. For an organization
-	// enforcing upstream auth, the run recorded no credential choices, since those
-	// are decided from the typed auth clients. Otherwise the upstream OAuth
-	// migration itself is unaffected.
+	// enforcing auth clients, the run recorded no credential choices, since those
+	// are decided from the typed auth clients. Otherwise the Client migration
+	// itself is unaffected.
 	AuthClientsError *string
 	// The organization's status after the run.
 	Status *AdminUpstreamOAuthMigrationStatus
@@ -3230,8 +3408,7 @@ type AdminUpstreamOAuthMigrationSelectionClass struct {
 	// Choices several auth clients could serve. They are never guessed: configure
 	// the server or ask the credential to reconnect.
 	Ambiguous int64
-	// Choices whose upstream OAuth client has no live, enabled auth client linked
-	// to the server.
+	// Choices whose Client has no live, enabled auth client linked to the server.
 	NoClient int64
 	// No-auth choices, and choices naming the server's headers, on servers that
 	// now offer an OAuth-backed client; the credential reconnects.
@@ -3258,9 +3435,8 @@ type AdminUpstreamOAuthMigrationSelectionGap struct {
 	Outcome string
 }
 
-// An MCP server whose upstream OAuth client the existing configuration does
-// not prove. An administrator must associate its client before the
-// organization is migrated.
+// An MCP server whose Client the existing configuration does not prove. An
+// administrator must associate its client before the organization is migrated.
 type AdminUpstreamOAuthMigrationServer struct {
 	// The MCP server ID.
 	McpServerID string
@@ -3276,14 +3452,14 @@ type AdminUpstreamOAuthMigrationStatus struct {
 	// Whether the organization has nothing left to write and no server needing
 	// configuration.
 	Migrated bool
-	// MCP servers on a user session issuer that the association backfill decided.
+	// MCP servers on an MCP sign-in that the association backfill decided.
 	Servers int64
 	// Server to client associations the configuration proves that are not yet
 	// recorded.
 	PendingAssociations int64
-	// Servers whose upstream OAuth client must be associated by an administrator.
+	// Servers whose Client must be associated by an administrator.
 	UnresolvedServers []*AdminUpstreamOAuthMigrationServer
-	// Live user session credentials scanned.
+	// Live MCP session credentials scanned.
 	Credentials int64
 	// Credential choices the configuration decides that are not yet recorded.
 	PendingSelections int64
@@ -3296,13 +3472,12 @@ type AdminUpstreamOAuthMigrationStatus struct {
 	// because no single client is decided for them.
 	ReconnectCredentials int64
 	// Where the organization stands in recording typed auth clients. Separate from
-	// migrated: it never gates the upstream OAuth cutover. Absent when its check
-	// failed.
+	// migrated: it never gates the Client cutover. Absent when its check failed.
 	AuthClients *AdminUpstreamOAuthMigrationAuthClients
 	// Where the organization stands in recording the auth client choices its
 	// assistants' turns use. Separate from migrated. Absent when its check failed.
 	ExecutionProfiles *AdminUpstreamOAuthMigrationExecutionProfiles
-	// Whether upstream auth enforcement is on for the organization, and whether it
+	// Whether auth client enforcement is on for the organization, and whether it
 	// can be turned on.
 	Enforcement *AdminUpstreamAuthEnforcement
 }
@@ -3319,21 +3494,21 @@ type AdminUpstreamOAuthMigrationUnresolvedAssociation struct {
 	// resource_not_matched, issuer_not_allowed or registration_out_of_reach; for a
 	// warning, server_not_matched.
 	Reason string
-	// The association, source, upstream OAuth client or first binding decided.
+	// The association, source, Client or first binding decided.
 	SubjectID string
-	// The server to upstream OAuth client association ID, for an oauth association.
+	// The server to Client association ID, for an oauth association.
 	AssociationID string
 	// The MCP server ID, when one server is concerned.
 	McpServerID string
 	// The project the configuration belongs to.
 	ProjectID string
-	// The upstream OAuth client ID, for oauth and ema.
+	// The Client ID, for oauth and ema.
 	RemoteSessionClientID string
 	// Every identity chaining binding decided together, for ema.
 	BindingIds []string
-	// The sources concerned, for an upstream OAuth client shared across sources.
+	// The sources concerned, for a Client shared across sources.
 	SourceIds []string
-	// The servers concerned, for an upstream OAuth client shared across sources.
+	// The servers concerned, for a Client shared across sources.
 	ServerIds []string
 	// The auth client already recorded, if any.
 	AuthClientID *string
@@ -3525,16 +3700,17 @@ type CreateGlobalIssuerPayload struct {
 	// URL of OAuth client setup documentation shown when creating clients.
 	// Manually set, not RFC 8414; rejected unless an absolute http(s) URL.
 	ClientSetupDocumentationURL *string
-	// Upstream authorization endpoint.
+	// The Authorization Server's authorization endpoint.
 	AuthorizationEndpoint *string
-	// Upstream token endpoint.
+	// The Authorization Server's token endpoint.
 	TokenEndpoint *string
-	// Upstream RFC 7009 revocation endpoint; absent for issuers that advertise
-	// none.
+	// The Authorization Server's RFC 7009 revocation endpoint; absent for issuers
+	// that advertise none.
 	RevocationEndpoint *string
-	// Upstream RFC 7591 registration endpoint; absent for issuers without DCR.
+	// The Authorization Server's RFC 7591 registration endpoint; absent for
+	// issuers without DCR.
 	RegistrationEndpoint *string
-	// Upstream JWKS URI.
+	// The Authorization Server's JWKS URI.
 	JwksURI *string
 	// RFC 8414 service_documentation; developer documentation for the issuer.
 	// Discovered from the issuer metadata document; rejected unless an absolute
@@ -3598,9 +3774,9 @@ type CreateGlobalIssuerPayload struct {
 	// Whether the issuer includes the RFC 9207 iss parameter in authorization
 	// responses. Omitting the field stores null ("not captured").
 	AuthorizationResponseIssParameterSupported *bool
-	// Operator-pinned scope request. When set, it is sent verbatim on the upstream
-	// authorize redirect in place of the resolved scope set. Omit or send an empty
-	// array to leave it unset.
+	// Operator-pinned scope request. When set, it is sent verbatim on the
+	// authorize redirect to the Authorization Server in place of the resolved
+	// scope set. Omit or send an empty array to leave it unset.
 	ScopeOverride []string
 	// When true, a login that would otherwise request the authorization server's
 	// whole scopes_supported omits the scope parameter so the server applies its
@@ -3892,8 +4068,8 @@ type GetGcpIamPlatformCredentialPayload struct {
 // GetGlobalIssuerDuplicatePreflightPayload is the payload type of the admin
 // service getGlobalIssuerDuplicatePreflight method.
 type GetGlobalIssuerDuplicatePreflightPayload struct {
-	// The upstream issuer URL being entered (e.g. https://login.linear.app). Empty
-	// or unparseable returns no matches.
+	// The Authorization Server's issuer URL being entered (e.g.
+	// https://login.linear.app). Empty or unparseable returns no matches.
 	Issuer            *string
 	AdminSessionToken *string
 }
@@ -4121,12 +4297,6 @@ type GetRegistryPromotionCandidatePayload struct {
 	McpServerID       string
 }
 
-// GetRiskResultsPlaintextCleanupPayload is the payload type of the admin
-// service getRiskResultsPlaintextCleanup method.
-type GetRiskResultsPlaintextCleanupPayload struct {
-	AdminSessionToken *string
-}
-
 // GetSecretBackfillsPayload is the payload type of the admin service
 // getSecretBackfills method.
 type GetSecretBackfillsPayload struct {
@@ -4228,8 +4398,8 @@ type GlobalRemoteSessionIssuer struct {
 }
 
 // An organization- or project-level remote_session_issuer that names the same
-// upstream authorization server as a global issuer, and so could be
-// consolidated onto it.
+// Authorization Server as a global issuer, and so could be consolidated onto
+// it.
 type IssuerConvergenceCandidate struct {
 	// The candidate tenant remote_session_issuer.
 	Issuer *types.RemoteSessionIssuer
@@ -4280,8 +4450,8 @@ type IssuerMigratePreflight struct {
 	// new bindings for the target.
 	EmaBindingCount int
 	// TRUE when the migration would succeed: no active identity-chaining bindings,
-	// endpoint mismatches, conflicting MCP-server bindings, or user-session
-	// issuers that trust the source.
+	// endpoint mismatches, conflicting MCP-server bindings, or MCP sign-ins that
+	// trust the source.
 	CanMigrate bool
 	// Number of tenant-owned remote_session_clients already registered with the
 	// target issuer, BEFORE this migration. Any non-zero value blocks deleting the
@@ -4782,6 +4952,25 @@ type OpenOrganizationInDashboardPayload struct {
 	OrganizationID    string
 }
 
+// PreviewAPIKeyRevocationPayload is the payload type of the admin service
+// previewAPIKeyRevocation method.
+type PreviewAPIKeyRevocationPayload struct {
+	AdminSessionToken *string
+	// key matches one key by ID or full key value; project matches every key bound
+	// to any of the project IDs; organization matches every key in any of the
+	// organizations, each named by ID or slug.
+	Scope string
+	// For key, exactly one key ID or full key. For project, project IDs. For
+	// organization, organization IDs or slugs. At most 100.
+	Values []string
+}
+
+// PreviewIdleAPIKeyRevocationPayload is the payload type of the admin service
+// previewIdleAPIKeyRevocation method.
+type PreviewIdleAPIKeyRevocationPayload struct {
+	AdminSessionToken *string
+}
+
 type ProductFeatureName string
 
 // ProductFeatures is the result type of the admin service
@@ -4852,8 +5041,8 @@ type ProductFeatures struct {
 	// setting, not an organization entitlement: false when the deployment runs
 	// with the disabled Functions provider. Absent from staff admin responses.
 	FunctionsAvailable *bool
-	// Whether upstream auth enforcement is on for the organization. Absent when
-	// the state could not be read. Staff change it through the admin enforcement
+	// Whether auth client enforcement is on for the organization. Absent when the
+	// state could not be read. Staff change it through the admin enforcement
 	// endpoint.
 	UpstreamAuthEnforced *bool
 }
@@ -4973,6 +5162,23 @@ type RetryRegistryPromotionDocsPayload struct {
 	RetryKey          string
 }
 
+// RevokeAPIKeysPayload is the payload type of the admin service revokeAPIKeys
+// method.
+type RevokeAPIKeysPayload struct {
+	AdminSessionToken *string
+	// IDs of the keys to revoke, chosen from what previewAPIKeyRevocation
+	// returned. Each must still be live and match the target; otherwise the
+	// request fails with a conflict and revokes nothing.
+	KeyIds []string
+	// key matches one key by ID or full key value; project matches every key bound
+	// to any of the project IDs; organization matches every key in any of the
+	// organizations, each named by ID or slug.
+	Scope string
+	// For key, exactly one key ID or full key. For project, project IDs. For
+	// organization, organization IDs or slugs. At most 100.
+	Values []string
+}
+
 // RollbackOrganizationEncryptionPayload is the payload type of the admin
 // service rollbackOrganizationEncryption method.
 type RollbackOrganizationEncryptionPayload struct {
@@ -4981,6 +5187,12 @@ type RollbackOrganizationEncryptionPayload struct {
 	OrganizationID string
 	// The use case, such as oauth-client-secrets.
 	UseCase string
+}
+
+// RunIdleAPIKeyRevocationPayload is the payload type of the admin service
+// runIdleAPIKeyRevocation method.
+type RunIdleAPIKeyRevocationPayload struct {
+	AdminSessionToken *string
 }
 
 // RunMarketplaceTokenBackfillPayload is the payload type of the admin service
@@ -5004,15 +5216,6 @@ type RunOrganizationEncryptionPayload struct {
 	OrganizationID string
 	// The use case, such as oauth-client-secrets.
 	UseCase string
-}
-
-// RunRiskResultsPlaintextCleanupPayload is the payload type of the admin
-// service runRiskResultsPlaintextCleanup method.
-type RunRiskResultsPlaintextCleanupPayload struct {
-	AdminSessionToken *string
-	// Continues the walk after this finding id. Omit it to start from the
-	// beginning of the table.
-	AfterID *string
 }
 
 // RunRunnerKeyOrganizationBackfillPayload is the payload type of the admin
@@ -5051,6 +5254,22 @@ type SaveRegistryEntryPayload struct {
 	// Complete registry record JSON; at most 8388608 UTF-8 bytes (8 MiB), enforced
 	// by the server on incoming writes. Stored records remain readable for repair.
 	DataJSON string
+}
+
+// SearchAPIKeyRevocationTargetsPayload is the payload type of the admin
+// service searchAPIKeyRevocationTargets method.
+type SearchAPIKeyRevocationTargetsPayload struct {
+	AdminSessionToken *string
+	// project searches projects; organization searches organizations.
+	Scope string
+	// Search term: a name or slug substring, or an exact ID. A term matches every
+	// target, including targets with no live keys. Omitted, empty or
+	// whitespace-only, the call browses instead: it lists only targets that hold
+	// at least one live key. Projects are ordered by organization name, then
+	// project name; organizations by name. The limit applies after ordering.
+	Q *string
+	// Maximum targets to return.
+	Limit int
 }
 
 // ServeImageForm is the payload type of the admin service serveImage method.
@@ -5374,15 +5593,15 @@ type UpdateGlobalIssuerPayload struct {
 	// clients. An empty string clears it to NULL; any other value must be an
 	// absolute http(s) URL.
 	ClientSetupDocumentationURL *string
-	// Upstream authorization endpoint.
+	// The Authorization Server's authorization endpoint.
 	AuthorizationEndpoint *string
-	// Upstream token endpoint.
+	// The Authorization Server's token endpoint.
 	TokenEndpoint *string
-	// Upstream RFC 7009 revocation endpoint.
+	// The Authorization Server's RFC 7009 revocation endpoint.
 	RevocationEndpoint *string
-	// Upstream RFC 7591 registration endpoint.
+	// The Authorization Server's RFC 7591 registration endpoint.
 	RegistrationEndpoint *string
-	// Upstream JWKS URI.
+	// The Authorization Server's JWKS URI.
 	JwksURI *string
 	// Set or clear RFC 8414 service_documentation. An empty string clears it to
 	// NULL; any other value must be an absolute http(s) URL.

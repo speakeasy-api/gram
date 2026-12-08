@@ -23,7 +23,7 @@ var AuthClientSource = Type("AuthClientSource", String, func() {
 
 var AuthClientHeader = Type("AuthClientHeader", func() {
 	Meta("struct:pkg:path", "types")
-	Description("A header an auth client sends upstream. Stored values are never returned.")
+	Description("A header an auth client sends to the resource behind the MCP server. Stored values are never returned.")
 
 	Attribute("name", String, "The header name.")
 	Attribute("description", String, "What the header is for.")
@@ -50,18 +50,18 @@ var AuthClientServer = Type("AuthClientServer", func() {
 
 var AuthClient = Type("AuthClient", func() {
 	Meta("struct:pkg:path", "types")
-	Description("A configured way for Speakeasy to authenticate to an upstream MCP server. Who may use it is controlled by mcp:auth grants on the client, never by who configured it. Auth clients are typed auth configuration: they take effect only where typed auth client resolution is enforced, which is being rolled out in stages. Elsewhere, including in shadow mode, an MCP server's existing upstream configuration keeps serving requests.")
+	Description("A configured way for Speakeasy to authenticate to the resource behind an MCP server. Who may use it is controlled by mcp:auth grants on the client, never by who configured it. Auth clients are typed auth configuration: they take effect only where typed auth client resolution is enforced, which is being rolled out in stages. Elsewhere, including in shadow mode, an MCP server's existing authentication configuration keeps serving requests.")
 
 	Attribute("id", String, "The auth client id.", func() { Format(FormatUUID) })
 	Attribute("project_id", String, "The project the client belongs to. Omitted for a client shared across the organization's projects.", func() { Format(FormatUUID) })
-	Attribute("client_type", String, "How the client authenticates upstream.", clientTypeEnum)
+	Attribute("client_type", String, "How the client authenticates to the resource behind the MCP server.", clientTypeEnum)
 	Attribute("source", AuthClientSource, "backfill when the client was created from existing configuration, admin when an administrator created it.")
 	Attribute("name", String, "The client's name.")
-	Attribute("enabled", Boolean, "Whether the client is enabled. Where typed auth client resolution is enforced, a disabled client is never selected or resolved. Disabling revokes no upstream credentials, and elsewhere, including in shadow mode, an MCP server's existing upstream configuration keeps serving.")
+	Attribute("enabled", Boolean, "Whether the client is enabled. Where typed auth client resolution is enforced, a disabled client is never selected or resolved. Disabling revokes no credentials, and elsewhere, including in shadow mode, an MCP server's existing authentication configuration keeps serving.")
 	Attribute("remote_session_client_id", String, "The OAuth registration behind remote_session, service_account and ema clients.", func() { Format(FormatUUID) })
 	Attribute("personal", Boolean, "Whether each caller uses their own connection through the client. A grant on a personal client never lets one user use another user's connection.")
-	Attribute("headers", ArrayOf(AuthClientHeader), "The headers the client sends upstream.")
-	Attribute("servers", ArrayOf(AuthClientServer), "The MCP servers that offer the client. Where typed auth client resolution is enforced, changing or disabling the client changes upstream behavior on every one of them.")
+	Attribute("headers", ArrayOf(AuthClientHeader), "The headers the client sends to the resource behind the MCP server.")
+	Attribute("servers", ArrayOf(AuthClientServer), "The MCP servers that offer the client. Where typed auth client resolution is enforced, changing or disabling the client changes behavior toward the resource behind the MCP server on every one of them.")
 	Attribute("created_at", String, "When the client was created.", func() { Format(FormatDateTime) })
 	Attribute("updated_at", String, "When the client was last updated.", func() { Format(FormatDateTime) })
 
@@ -70,13 +70,13 @@ var AuthClient = Type("AuthClient", func() {
 
 var McpServerAuthentication = Type("McpServerAuthentication", func() {
 	Meta("struct:pkg:path", "types")
-	Description("How an MCP server authenticates to its upstream.")
+	Description("How an MCP server authenticates to the resource behind it.")
 
 	Attribute("mcp_server_id", String, "The MCP server id.", func() { Format(FormatUUID) })
 	Attribute("project_id", String, "The MCP server's project.", func() { Format(FormatUUID) })
 	Attribute("public", Boolean, "Whether the MCP server is public.")
-	Attribute("requires_upstream_auth", Boolean, "Whether the upstream needs authentication: true when the server offers at least one enabled auth client.")
-	Attribute("status", String, "configured when the server offers at least one enabled auth client; setup_incomplete when no auth client was ever linked to it, live or detached, but it has a live upstream OAuth client or a credential header on its source that no auth client records yet; no_auth_required otherwise.", upstreamAuthStatusEnum)
+	Attribute("requires_upstream_auth", Boolean, "Whether the resource behind the server needs authentication: true when the server offers at least one enabled auth client.")
+	Attribute("status", String, "configured when the server offers at least one enabled auth client; setup_incomplete when no auth client was ever linked to it, live or detached, but it has a live Client or a credential header on its source that no auth client records yet; no_auth_required otherwise.", upstreamAuthStatusEnum)
 	Attribute("clients", ArrayOf(AuthClient), "The auth clients the server offers.")
 
 	Required("mcp_server_id", "project_id", "public", "requires_upstream_auth", "status", "clients")
@@ -118,7 +118,7 @@ func creatableClientTypeEnum() {
 }
 
 var AuthClientHeaderInput = Type("AuthClientHeaderInput", func() {
-	Description("A header an auth client sends upstream. Exactly one of value and value_from_request_header is set, except that a header already storing a value may omit both to keep it, as long as is_secret is unchanged.")
+	Description("A header an auth client sends to the resource behind the MCP server. Exactly one of value and value_from_request_header is set, except that a header already storing a value may omit both to keep it, as long as is_secret is unchanged.")
 
 	Attribute("name", String, "The header name.", func() { MinLength(1) })
 	Attribute("description", String, "What the header is for.")
@@ -132,11 +132,11 @@ var AuthClientHeaderInput = Type("AuthClientHeaderInput", func() {
 
 var AuthClientChoice = Type("AuthClientChoice", func() {
 	Meta("struct:pkg:path", "types")
-	Description("A shared upstream credential a caller can choose for a credential of their own, such as an agent key.")
+	Description("A shared credential a caller can choose for a credential of their own, such as an agent key.")
 
 	Attribute("id", String, "The auth client id.", func() { Format(FormatUUID) })
 	Attribute("name", String, "The client's name.")
-	Attribute("client_type", String, "How the client authenticates upstream. Only shared types are offered.", func() {
+	Attribute("client_type", String, "How the client authenticates to the resource behind the MCP server. Only shared types are offered.", func() {
 		Enum("service_account", "static_credential", "pass_through")
 	})
 
@@ -145,17 +145,17 @@ var AuthClientChoice = Type("AuthClientChoice", func() {
 
 var IssuanceProfileChoice = Type("IssuanceProfileChoice", func() {
 	Meta("struct:pkg:path", "types")
-	Description("The upstream credential a headless caller's sessions use on one MCP server.")
+	Description("The credential a headless caller's sessions use on one MCP server.")
 
 	Attribute("mcp_server_id", String, "The MCP server.", func() { Format(FormatUUID) })
-	Attribute("auth_client_id", String, "The auth client. Omit for a server whose upstream needs no authentication.", func() { Format(FormatUUID) })
+	Attribute("auth_client_id", String, "The auth client. Omit for a server whose service needs no authentication.", func() { Format(FormatUUID) })
 
 	Required("mcp_server_id")
 })
 
 var IssuanceProfile = Type("IssuanceProfile", func() {
 	Meta("struct:pkg:path", "types")
-	Description("The upstream credentials a headless caller's sessions use: an OAuth client or a workload subject that cannot choose in a browser. Each new session gets the choices that still validate; a token request may name its own instead.")
+	Description("The credentials a headless caller's sessions use: an OAuth client or a workload subject that cannot choose in a browser. Each new session gets the choices that still validate; a token request may name its own instead.")
 
 	Attribute("id", String, "The profile id.", func() { Format(FormatUUID) })
 	Attribute("name", String, "The profile's name.")
@@ -179,7 +179,7 @@ var AuthClientAudienceRule = Type("AuthClientAudienceRule", func() {
 })
 
 var _ = Service("authClients", func() {
-	Description("Manage the auth clients Speakeasy uses to authenticate to upstream MCP servers, and which servers offer them. Managing a client never grants permission to use it. Stored header values are never returned. Changes are to typed auth configuration and take effect only where typed auth client resolution is enforced, which is being rolled out in stages. They revoke no upstream credentials and remove no existing upstream OAuth associations; elsewhere, including in shadow mode, existing upstream configuration keeps serving.")
+	Description("Manage the auth clients Speakeasy uses to authenticate to the resources behind MCP servers, and which servers offer them. Managing a client never grants permission to use it. Stored header values are never returned. Changes are to typed auth configuration and take effect only where typed auth client resolution is enforced, which is being rolled out in stages. They revoke no credentials and remove no existing Client associations; elsewhere, including in shadow mode, existing authentication configuration keeps serving.")
 	Security(security.Session)
 	Security(security.ByKey, func() {
 		Scope("producer")
@@ -251,7 +251,7 @@ var _ = Service("authClients", func() {
 	})
 
 	Method("updateAuthClient", func() {
-		Description("Rename, enable or disable an auth client. The change applies to the typed auth configuration of every MCP server that offers the client and takes effect only where typed auth client resolution is enforced. It revokes no upstream credentials; elsewhere, including in shadow mode, an MCP server's existing upstream configuration keeps serving. Requires org:admin.")
+		Description("Rename, enable or disable an auth client. The change applies to the typed auth configuration of every MCP server that offers the client and takes effect only where typed auth client resolution is enforced. It revokes no credentials; elsewhere, including in shadow mode, an MCP server's existing authentication configuration keeps serving. Requires org:admin.")
 
 		Payload(func() {
 			Attribute("id", String, "The auth client id.", func() { Format(FormatUUID) })
@@ -280,11 +280,11 @@ var _ = Service("authClients", func() {
 		Description("Create an auth client and, optionally, offer it on MCP servers. A remote_session or service_account client authenticates through an existing OAuth registration whose credential owner matches its type; a static_credential or pass_through client authenticates with its own headers. Creating a client gives nobody permission to use it: set its audience to decide who may. Takes effect only where typed auth client resolution is enforced. Requires org:admin.")
 
 		Payload(func() {
-			Attribute("client_type", String, "How the client authenticates upstream.", creatableClientTypeEnum)
+			Attribute("client_type", String, "How the client authenticates to the resource behind the MCP server.", creatableClientTypeEnum)
 			Attribute("name", String, "The client's name.", func() { MinLength(1) })
 			Attribute("project_id", String, "Confine the client to one project. Omit to share it across the organization's projects.", func() { Format(FormatUUID) })
 			Attribute("remote_session_client_id", String, "The OAuth registration behind a remote_session or service_account client.", func() { Format(FormatUUID) })
-			Attribute("headers", ArrayOf(AuthClientHeaderInput), "The headers the client sends upstream. Required for static_credential and pass_through clients. Token-generating clients produce their own Authorization header, which cannot be configured.")
+			Attribute("headers", ArrayOf(AuthClientHeaderInput), "The headers the client sends to the resource behind the MCP server. Required for static_credential and pass_through clients. Token-generating clients produce their own Authorization header, which cannot be configured.")
 			Attribute("mcp_server_ids", ArrayOf(String, func() { Format(FormatUUID) }), "MCP servers that should offer the client.")
 			Required("client_type", "name")
 			security.SessionPayload()
@@ -306,7 +306,7 @@ var _ = Service("authClients", func() {
 	})
 
 	Method("attachAuthClientToMcpServer", func() {
-		Description("Offer an existing auth client on another MCP server instead of creating a copy. The client stays one client: changing or rotating it changes upstream behavior on every server that offers it. Offering a client grants nobody permission to use it or access to the server. Takes effect only where typed auth client resolution is enforced. Requires org:admin.")
+		Description("Offer an existing auth client on another MCP server instead of creating a copy. The client stays one client: changing or rotating it changes behavior toward the resource behind the MCP server on every server that offers it. Offering a client grants nobody permission to use it or access to the server. Takes effect only where typed auth client resolution is enforced. Requires org:admin.")
 
 		Payload(func() {
 			Attribute("id", String, "The auth client id.", func() { Format(FormatUUID) })
@@ -334,7 +334,7 @@ var _ = Service("authClients", func() {
 	})
 
 	Method("setAuthClientHeaders", func() {
-		Description("Replace the headers an auth client sends upstream. Rotating a shared client's credential changes upstream behavior on every server that offers it. Token-generating clients produce their own Authorization header, which cannot be configured. Clients created from a server's existing settings follow those settings and are edited there. Takes effect only where typed auth client resolution is enforced. Requires org:admin.")
+		Description("Replace the headers an auth client sends to the resource behind the MCP server. Rotating a shared client's credential changes behavior toward the resource behind the MCP server on every server that offers it. Token-generating clients produce their own Authorization header, which cannot be configured. Clients created from a server's existing settings follow those settings and are edited there. Takes effect only where typed auth client resolution is enforced. Requires org:admin.")
 
 		Payload(func() {
 			Attribute("id", String, "The auth client id.", func() { Format(FormatUUID) })
@@ -359,7 +359,7 @@ var _ = Service("authClients", func() {
 	})
 
 	Method("detachAuthClientFromMcpServer", func() {
-		Description("Stop an MCP server offering an auth client in its typed auth configuration. The client and its other servers are unchanged. Takes effect only where typed auth client resolution is enforced. It revokes no upstream credentials and does not remove the server's existing upstream OAuth association, which keeps serving elsewhere, including in shadow mode. Requires org:admin.")
+		Description("Stop an MCP server offering an auth client in its typed auth configuration. The client and its other servers are unchanged. Takes effect only where typed auth client resolution is enforced. It revokes no credentials and does not remove the server's existing Client association, which keeps serving elsewhere, including in shadow mode. Requires org:admin.")
 
 		Payload(func() {
 			Attribute("id", String, "The auth client id.", func() { Format(FormatUUID) })
@@ -387,7 +387,7 @@ var _ = Service("authClients", func() {
 	})
 
 	Method("listMcpServerAuthClientChoices", func() {
-		Description("List the shared upstream credentials an MCP server offers that a credential of the caller's, such as an agent key, can be set up to use. Requires access to connect to the server. Returns each choice's id, name and client_type, and whether the upstream requires authentication; no headers or credentials.")
+		Description("List the shared credentials an MCP server offers that a credential of the caller's, such as an agent key, can be set up to use. Requires access to connect to the server. Returns each choice's id, name and client_type, and whether the resource behind it requires authentication; no headers or credentials.")
 
 		Payload(func() {
 			Attribute("mcp_server_id", String, "The MCP server id.", func() { Format(FormatUUID) })
@@ -397,8 +397,8 @@ var _ = Service("authClients", func() {
 		})
 
 		Result(func() {
-			Attribute("requires_upstream_auth", Boolean, "Whether the upstream needs authentication: true when the server offers at least one enabled auth client.")
-			Attribute("status", String, "configured when the server offers at least one enabled auth client; setup_incomplete when no auth client was ever linked to it, live or detached, but it has a live upstream OAuth client or a credential header on its source that no auth client records yet; no_auth_required otherwise.", upstreamAuthStatusEnum)
+			Attribute("requires_upstream_auth", Boolean, "Whether the resource behind the server needs authentication: true when the server offers at least one enabled auth client.")
+			Attribute("status", String, "configured when the server offers at least one enabled auth client; setup_incomplete when no auth client was ever linked to it, live or detached, but it has a live Client or a credential header on its source that no auth client records yet; no_auth_required otherwise.", upstreamAuthStatusEnum)
 			Attribute("choices", ArrayOf(AuthClientChoice), "The enabled shared credentials the server offers.")
 			Required("requires_upstream_auth", "status", "choices")
 		})
@@ -445,7 +445,7 @@ var _ = Service("authClients", func() {
 	})
 
 	Method("setIssuanceProfile", func() {
-		Description("Create or replace the issuance profile of one headless caller signing in through a sign-in: an OAuth client, or a workload issuer and subject. Each choice names a credential the server offers, or none for a server that needs no upstream authentication. A workload subject represents no person, so its profile names shared credentials only. Choices take effect on sessions issued afterwards; existing sessions keep theirs. Choosing a credential grants nothing: each issuance checks the caller may use it. Takes effect only where typed auth client resolution is enforced. Requires org:admin.")
+		Description("Create or replace the issuance profile of one headless caller signing in through a sign-in: an OAuth client, or a workload issuer and subject. Each choice names a credential the server offers, or none for a server that needs no authentication. A workload subject represents no person, so its profile names shared credentials only. Choices take effect on sessions issued afterwards; existing sessions keep theirs. Choosing a credential grants nothing: each issuance checks the caller may use it. Takes effect only where typed auth client resolution is enforced. Requires org:admin.")
 
 		Payload(func() {
 			Attribute("user_session_issuer_id", String, "The sign-in.", func() { Format(FormatUUID) })
@@ -501,7 +501,7 @@ var _ = Service("authClients", func() {
 	})
 
 	Method("getMcpServerAuthentication", func() {
-		Description("Get how an MCP server authenticates to its upstream: whether authentication is required and which auth clients it offers. Requires org:read.")
+		Description("Get how an MCP server authenticates to the resource behind it: whether authentication is required and which auth clients it offers. Requires org:read.")
 
 		Payload(func() {
 			Attribute("mcp_server_id", String, "The MCP server id.", func() { Format(FormatUUID) })
@@ -526,7 +526,7 @@ var _ = Service("authClients", func() {
 	})
 
 	Method("setMcpServerUpstreamAuthRequirement", func() {
-		Description("Return how an MCP server authenticates to its upstream. The requested requirement is ignored: whether the upstream needs authentication follows from the enabled auth clients the server offers. Not available for hosted toolsets. Requires org:admin.\n\nDeprecated: read getMcpServerAuthentication, and attach, detach, enable or disable auth clients instead.")
+		Description("Return how an MCP server authenticates to the resource behind it. The requested requirement is ignored: whether the resource behind it needs authentication follows from the enabled auth clients the server offers. Not available for hosted toolsets. Requires org:admin.\n\nDeprecated: read getMcpServerAuthentication, and attach, detach, enable or disable auth clients instead.")
 
 		Payload(func() {
 			Attribute("mcp_server_id", String, "The MCP server id.", func() { Format(FormatUUID) })

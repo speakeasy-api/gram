@@ -15,8 +15,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/requestorigin"
 )
 
-// An upstream login names the consent page it returns to only when that page
-// is not the per-endpoint one on the resource origin, which remote sessions
+// An outbound login names the consent page it returns to only when that page
+// is not the per-endpoint one on the resource origin, which outbound sessions
 // rebuild and revalidate themselves.
 func TestRemoteLoginConsentURL(t *testing.T) {
 	t.Parallel()

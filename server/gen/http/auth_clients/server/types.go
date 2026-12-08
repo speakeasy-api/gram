@@ -29,7 +29,7 @@ type UpdateAuthClientRequestBody struct {
 // CreateAuthClientRequestBody is the type of the "authClients" service
 // "createAuthClient" endpoint HTTP request body.
 type CreateAuthClientRequestBody struct {
-	// How the client authenticates upstream.
+	// How the client authenticates to the resource behind the MCP server.
 	ClientType *string `form:"client_type,omitempty" json:"client_type,omitempty" xml:"client_type,omitempty"`
 	// The client's name.
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
@@ -38,9 +38,9 @@ type CreateAuthClientRequestBody struct {
 	ProjectID *string `form:"project_id,omitempty" json:"project_id,omitempty" xml:"project_id,omitempty"`
 	// The OAuth registration behind a remote_session or service_account client.
 	RemoteSessionClientID *string `form:"remote_session_client_id,omitempty" json:"remote_session_client_id,omitempty" xml:"remote_session_client_id,omitempty"`
-	// The headers the client sends upstream. Required for static_credential and
-	// pass_through clients. Token-generating clients produce their own
-	// Authorization header, which cannot be configured.
+	// The headers the client sends to the resource behind the MCP server. Required
+	// for static_credential and pass_through clients. Token-generating clients
+	// produce their own Authorization header, which cannot be configured.
 	Headers []*AuthClientHeaderInputRequestBody `form:"headers,omitempty" json:"headers,omitempty" xml:"headers,omitempty"`
 	// MCP servers that should offer the client.
 	McpServerIds []string `form:"mcp_server_ids,omitempty" json:"mcp_server_ids,omitempty" xml:"mcp_server_ids,omitempty"`
@@ -137,7 +137,7 @@ type GetAuthClientResponseBody struct {
 	// The project the client belongs to. Omitted for a client shared across the
 	// organization's projects.
 	ProjectID *string `form:"project_id,omitempty" json:"project_id,omitempty" xml:"project_id,omitempty"`
-	// How the client authenticates upstream.
+	// How the client authenticates to the resource behind the MCP server.
 	ClientType string `form:"client_type" json:"client_type" xml:"client_type"`
 	// backfill when the client was created from existing configuration, admin when
 	// an administrator created it.
@@ -146,8 +146,8 @@ type GetAuthClientResponseBody struct {
 	Name string `form:"name" json:"name" xml:"name"`
 	// Whether the client is enabled. Where typed auth client resolution is
 	// enforced, a disabled client is never selected or resolved. Disabling revokes
-	// no upstream credentials, and elsewhere, including in shadow mode, an MCP
-	// server's existing upstream configuration keeps serving.
+	// no credentials, and elsewhere, including in shadow mode, an MCP server's
+	// existing authentication configuration keeps serving.
 	Enabled bool `form:"enabled" json:"enabled" xml:"enabled"`
 	// The OAuth registration behind remote_session, service_account and ema
 	// clients.
@@ -155,11 +155,11 @@ type GetAuthClientResponseBody struct {
 	// Whether each caller uses their own connection through the client. A grant on
 	// a personal client never lets one user use another user's connection.
 	Personal bool `form:"personal" json:"personal" xml:"personal"`
-	// The headers the client sends upstream.
+	// The headers the client sends to the resource behind the MCP server.
 	Headers []*AuthClientHeaderResponseBody `form:"headers" json:"headers" xml:"headers"`
 	// The MCP servers that offer the client. Where typed auth client resolution is
-	// enforced, changing or disabling the client changes upstream behavior on
-	// every one of them.
+	// enforced, changing or disabling the client changes behavior toward the
+	// resource behind the MCP server on every one of them.
 	Servers []*AuthClientServerResponseBody `form:"servers" json:"servers" xml:"servers"`
 	// When the client was created.
 	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
@@ -175,7 +175,7 @@ type UpdateAuthClientResponseBody struct {
 	// The project the client belongs to. Omitted for a client shared across the
 	// organization's projects.
 	ProjectID *string `form:"project_id,omitempty" json:"project_id,omitempty" xml:"project_id,omitempty"`
-	// How the client authenticates upstream.
+	// How the client authenticates to the resource behind the MCP server.
 	ClientType string `form:"client_type" json:"client_type" xml:"client_type"`
 	// backfill when the client was created from existing configuration, admin when
 	// an administrator created it.
@@ -184,8 +184,8 @@ type UpdateAuthClientResponseBody struct {
 	Name string `form:"name" json:"name" xml:"name"`
 	// Whether the client is enabled. Where typed auth client resolution is
 	// enforced, a disabled client is never selected or resolved. Disabling revokes
-	// no upstream credentials, and elsewhere, including in shadow mode, an MCP
-	// server's existing upstream configuration keeps serving.
+	// no credentials, and elsewhere, including in shadow mode, an MCP server's
+	// existing authentication configuration keeps serving.
 	Enabled bool `form:"enabled" json:"enabled" xml:"enabled"`
 	// The OAuth registration behind remote_session, service_account and ema
 	// clients.
@@ -193,11 +193,11 @@ type UpdateAuthClientResponseBody struct {
 	// Whether each caller uses their own connection through the client. A grant on
 	// a personal client never lets one user use another user's connection.
 	Personal bool `form:"personal" json:"personal" xml:"personal"`
-	// The headers the client sends upstream.
+	// The headers the client sends to the resource behind the MCP server.
 	Headers []*AuthClientHeaderResponseBody `form:"headers" json:"headers" xml:"headers"`
 	// The MCP servers that offer the client. Where typed auth client resolution is
-	// enforced, changing or disabling the client changes upstream behavior on
-	// every one of them.
+	// enforced, changing or disabling the client changes behavior toward the
+	// resource behind the MCP server on every one of them.
 	Servers []*AuthClientServerResponseBody `form:"servers" json:"servers" xml:"servers"`
 	// When the client was created.
 	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
@@ -213,7 +213,7 @@ type CreateAuthClientResponseBody struct {
 	// The project the client belongs to. Omitted for a client shared across the
 	// organization's projects.
 	ProjectID *string `form:"project_id,omitempty" json:"project_id,omitempty" xml:"project_id,omitempty"`
-	// How the client authenticates upstream.
+	// How the client authenticates to the resource behind the MCP server.
 	ClientType string `form:"client_type" json:"client_type" xml:"client_type"`
 	// backfill when the client was created from existing configuration, admin when
 	// an administrator created it.
@@ -222,8 +222,8 @@ type CreateAuthClientResponseBody struct {
 	Name string `form:"name" json:"name" xml:"name"`
 	// Whether the client is enabled. Where typed auth client resolution is
 	// enforced, a disabled client is never selected or resolved. Disabling revokes
-	// no upstream credentials, and elsewhere, including in shadow mode, an MCP
-	// server's existing upstream configuration keeps serving.
+	// no credentials, and elsewhere, including in shadow mode, an MCP server's
+	// existing authentication configuration keeps serving.
 	Enabled bool `form:"enabled" json:"enabled" xml:"enabled"`
 	// The OAuth registration behind remote_session, service_account and ema
 	// clients.
@@ -231,11 +231,11 @@ type CreateAuthClientResponseBody struct {
 	// Whether each caller uses their own connection through the client. A grant on
 	// a personal client never lets one user use another user's connection.
 	Personal bool `form:"personal" json:"personal" xml:"personal"`
-	// The headers the client sends upstream.
+	// The headers the client sends to the resource behind the MCP server.
 	Headers []*AuthClientHeaderResponseBody `form:"headers" json:"headers" xml:"headers"`
 	// The MCP servers that offer the client. Where typed auth client resolution is
-	// enforced, changing or disabling the client changes upstream behavior on
-	// every one of them.
+	// enforced, changing or disabling the client changes behavior toward the
+	// resource behind the MCP server on every one of them.
 	Servers []*AuthClientServerResponseBody `form:"servers" json:"servers" xml:"servers"`
 	// When the client was created.
 	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
@@ -251,7 +251,7 @@ type AttachAuthClientToMcpServerResponseBody struct {
 	// The project the client belongs to. Omitted for a client shared across the
 	// organization's projects.
 	ProjectID *string `form:"project_id,omitempty" json:"project_id,omitempty" xml:"project_id,omitempty"`
-	// How the client authenticates upstream.
+	// How the client authenticates to the resource behind the MCP server.
 	ClientType string `form:"client_type" json:"client_type" xml:"client_type"`
 	// backfill when the client was created from existing configuration, admin when
 	// an administrator created it.
@@ -260,8 +260,8 @@ type AttachAuthClientToMcpServerResponseBody struct {
 	Name string `form:"name" json:"name" xml:"name"`
 	// Whether the client is enabled. Where typed auth client resolution is
 	// enforced, a disabled client is never selected or resolved. Disabling revokes
-	// no upstream credentials, and elsewhere, including in shadow mode, an MCP
-	// server's existing upstream configuration keeps serving.
+	// no credentials, and elsewhere, including in shadow mode, an MCP server's
+	// existing authentication configuration keeps serving.
 	Enabled bool `form:"enabled" json:"enabled" xml:"enabled"`
 	// The OAuth registration behind remote_session, service_account and ema
 	// clients.
@@ -269,11 +269,11 @@ type AttachAuthClientToMcpServerResponseBody struct {
 	// Whether each caller uses their own connection through the client. A grant on
 	// a personal client never lets one user use another user's connection.
 	Personal bool `form:"personal" json:"personal" xml:"personal"`
-	// The headers the client sends upstream.
+	// The headers the client sends to the resource behind the MCP server.
 	Headers []*AuthClientHeaderResponseBody `form:"headers" json:"headers" xml:"headers"`
 	// The MCP servers that offer the client. Where typed auth client resolution is
-	// enforced, changing or disabling the client changes upstream behavior on
-	// every one of them.
+	// enforced, changing or disabling the client changes behavior toward the
+	// resource behind the MCP server on every one of them.
 	Servers []*AuthClientServerResponseBody `form:"servers" json:"servers" xml:"servers"`
 	// When the client was created.
 	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
@@ -289,7 +289,7 @@ type SetAuthClientHeadersResponseBody struct {
 	// The project the client belongs to. Omitted for a client shared across the
 	// organization's projects.
 	ProjectID *string `form:"project_id,omitempty" json:"project_id,omitempty" xml:"project_id,omitempty"`
-	// How the client authenticates upstream.
+	// How the client authenticates to the resource behind the MCP server.
 	ClientType string `form:"client_type" json:"client_type" xml:"client_type"`
 	// backfill when the client was created from existing configuration, admin when
 	// an administrator created it.
@@ -298,8 +298,8 @@ type SetAuthClientHeadersResponseBody struct {
 	Name string `form:"name" json:"name" xml:"name"`
 	// Whether the client is enabled. Where typed auth client resolution is
 	// enforced, a disabled client is never selected or resolved. Disabling revokes
-	// no upstream credentials, and elsewhere, including in shadow mode, an MCP
-	// server's existing upstream configuration keeps serving.
+	// no credentials, and elsewhere, including in shadow mode, an MCP server's
+	// existing authentication configuration keeps serving.
 	Enabled bool `form:"enabled" json:"enabled" xml:"enabled"`
 	// The OAuth registration behind remote_session, service_account and ema
 	// clients.
@@ -307,11 +307,11 @@ type SetAuthClientHeadersResponseBody struct {
 	// Whether each caller uses their own connection through the client. A grant on
 	// a personal client never lets one user use another user's connection.
 	Personal bool `form:"personal" json:"personal" xml:"personal"`
-	// The headers the client sends upstream.
+	// The headers the client sends to the resource behind the MCP server.
 	Headers []*AuthClientHeaderResponseBody `form:"headers" json:"headers" xml:"headers"`
 	// The MCP servers that offer the client. Where typed auth client resolution is
-	// enforced, changing or disabling the client changes upstream behavior on
-	// every one of them.
+	// enforced, changing or disabling the client changes behavior toward the
+	// resource behind the MCP server on every one of them.
 	Servers []*AuthClientServerResponseBody `form:"servers" json:"servers" xml:"servers"`
 	// When the client was created.
 	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
@@ -327,7 +327,7 @@ type DetachAuthClientFromMcpServerResponseBody struct {
 	// The project the client belongs to. Omitted for a client shared across the
 	// organization's projects.
 	ProjectID *string `form:"project_id,omitempty" json:"project_id,omitempty" xml:"project_id,omitempty"`
-	// How the client authenticates upstream.
+	// How the client authenticates to the resource behind the MCP server.
 	ClientType string `form:"client_type" json:"client_type" xml:"client_type"`
 	// backfill when the client was created from existing configuration, admin when
 	// an administrator created it.
@@ -336,8 +336,8 @@ type DetachAuthClientFromMcpServerResponseBody struct {
 	Name string `form:"name" json:"name" xml:"name"`
 	// Whether the client is enabled. Where typed auth client resolution is
 	// enforced, a disabled client is never selected or resolved. Disabling revokes
-	// no upstream credentials, and elsewhere, including in shadow mode, an MCP
-	// server's existing upstream configuration keeps serving.
+	// no credentials, and elsewhere, including in shadow mode, an MCP server's
+	// existing authentication configuration keeps serving.
 	Enabled bool `form:"enabled" json:"enabled" xml:"enabled"`
 	// The OAuth registration behind remote_session, service_account and ema
 	// clients.
@@ -345,11 +345,11 @@ type DetachAuthClientFromMcpServerResponseBody struct {
 	// Whether each caller uses their own connection through the client. A grant on
 	// a personal client never lets one user use another user's connection.
 	Personal bool `form:"personal" json:"personal" xml:"personal"`
-	// The headers the client sends upstream.
+	// The headers the client sends to the resource behind the MCP server.
 	Headers []*AuthClientHeaderResponseBody `form:"headers" json:"headers" xml:"headers"`
 	// The MCP servers that offer the client. Where typed auth client resolution is
-	// enforced, changing or disabling the client changes upstream behavior on
-	// every one of them.
+	// enforced, changing or disabling the client changes behavior toward the
+	// resource behind the MCP server on every one of them.
 	Servers []*AuthClientServerResponseBody `form:"servers" json:"servers" xml:"servers"`
 	// When the client was created.
 	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
@@ -360,13 +360,13 @@ type DetachAuthClientFromMcpServerResponseBody struct {
 // ListMcpServerAuthClientChoicesResponseBody is the type of the "authClients"
 // service "listMcpServerAuthClientChoices" endpoint HTTP response body.
 type ListMcpServerAuthClientChoicesResponseBody struct {
-	// Whether the upstream needs authentication: true when the server offers at
-	// least one enabled auth client.
+	// Whether the resource behind the server needs authentication: true when the
+	// server offers at least one enabled auth client.
 	RequiresUpstreamAuth bool `form:"requires_upstream_auth" json:"requires_upstream_auth" xml:"requires_upstream_auth"`
 	// configured when the server offers at least one enabled auth client;
 	// setup_incomplete when no auth client was ever linked to it, live or
-	// detached, but it has a live upstream OAuth client or a credential header on
-	// its source that no auth client records yet; no_auth_required otherwise.
+	// detached, but it has a live Client or a credential header on its source that
+	// no auth client records yet; no_auth_required otherwise.
 	Status string `form:"status" json:"status" xml:"status"`
 	// The enabled shared credentials the server offers.
 	Choices []*AuthClientChoiceResponseBody `form:"choices" json:"choices" xml:"choices"`
@@ -408,13 +408,13 @@ type GetMcpServerAuthenticationResponseBody struct {
 	ProjectID string `form:"project_id" json:"project_id" xml:"project_id"`
 	// Whether the MCP server is public.
 	Public bool `form:"public" json:"public" xml:"public"`
-	// Whether the upstream needs authentication: true when the server offers at
-	// least one enabled auth client.
+	// Whether the resource behind the server needs authentication: true when the
+	// server offers at least one enabled auth client.
 	RequiresUpstreamAuth bool `form:"requires_upstream_auth" json:"requires_upstream_auth" xml:"requires_upstream_auth"`
 	// configured when the server offers at least one enabled auth client;
 	// setup_incomplete when no auth client was ever linked to it, live or
-	// detached, but it has a live upstream OAuth client or a credential header on
-	// its source that no auth client records yet; no_auth_required otherwise.
+	// detached, but it has a live Client or a credential header on its source that
+	// no auth client records yet; no_auth_required otherwise.
 	Status string `form:"status" json:"status" xml:"status"`
 	// The auth clients the server offers.
 	Clients []*AuthClientResponseBody `form:"clients" json:"clients" xml:"clients"`
@@ -430,13 +430,13 @@ type SetMcpServerUpstreamAuthRequirementResponseBody struct {
 	ProjectID string `form:"project_id" json:"project_id" xml:"project_id"`
 	// Whether the MCP server is public.
 	Public bool `form:"public" json:"public" xml:"public"`
-	// Whether the upstream needs authentication: true when the server offers at
-	// least one enabled auth client.
+	// Whether the resource behind the server needs authentication: true when the
+	// server offers at least one enabled auth client.
 	RequiresUpstreamAuth bool `form:"requires_upstream_auth" json:"requires_upstream_auth" xml:"requires_upstream_auth"`
 	// configured when the server offers at least one enabled auth client;
 	// setup_incomplete when no auth client was ever linked to it, live or
-	// detached, but it has a live upstream OAuth client or a credential header on
-	// its source that no auth client records yet; no_auth_required otherwise.
+	// detached, but it has a live Client or a credential header on its source that
+	// no auth client records yet; no_auth_required otherwise.
 	Status string `form:"status" json:"status" xml:"status"`
 	// The auth clients the server offers.
 	Clients []*AuthClientResponseBody `form:"clients" json:"clients" xml:"clients"`
@@ -3318,7 +3318,7 @@ type AuthClientResponseBody struct {
 	// The project the client belongs to. Omitted for a client shared across the
 	// organization's projects.
 	ProjectID *string `form:"project_id,omitempty" json:"project_id,omitempty" xml:"project_id,omitempty"`
-	// How the client authenticates upstream.
+	// How the client authenticates to the resource behind the MCP server.
 	ClientType string `form:"client_type" json:"client_type" xml:"client_type"`
 	// backfill when the client was created from existing configuration, admin when
 	// an administrator created it.
@@ -3327,8 +3327,8 @@ type AuthClientResponseBody struct {
 	Name string `form:"name" json:"name" xml:"name"`
 	// Whether the client is enabled. Where typed auth client resolution is
 	// enforced, a disabled client is never selected or resolved. Disabling revokes
-	// no upstream credentials, and elsewhere, including in shadow mode, an MCP
-	// server's existing upstream configuration keeps serving.
+	// no credentials, and elsewhere, including in shadow mode, an MCP server's
+	// existing authentication configuration keeps serving.
 	Enabled bool `form:"enabled" json:"enabled" xml:"enabled"`
 	// The OAuth registration behind remote_session, service_account and ema
 	// clients.
@@ -3336,11 +3336,11 @@ type AuthClientResponseBody struct {
 	// Whether each caller uses their own connection through the client. A grant on
 	// a personal client never lets one user use another user's connection.
 	Personal bool `form:"personal" json:"personal" xml:"personal"`
-	// The headers the client sends upstream.
+	// The headers the client sends to the resource behind the MCP server.
 	Headers []*AuthClientHeaderResponseBody `form:"headers" json:"headers" xml:"headers"`
 	// The MCP servers that offer the client. Where typed auth client resolution is
-	// enforced, changing or disabling the client changes upstream behavior on
-	// every one of them.
+	// enforced, changing or disabling the client changes behavior toward the
+	// resource behind the MCP server on every one of them.
 	Servers []*AuthClientServerResponseBody `form:"servers" json:"servers" xml:"servers"`
 	// When the client was created.
 	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
@@ -3384,7 +3384,8 @@ type AuthClientChoiceResponseBody struct {
 	ID string `form:"id" json:"id" xml:"id"`
 	// The client's name.
 	Name string `form:"name" json:"name" xml:"name"`
-	// How the client authenticates upstream. Only shared types are offered.
+	// How the client authenticates to the resource behind the MCP server. Only
+	// shared types are offered.
 	ClientType string `form:"client_type" json:"client_type" xml:"client_type"`
 }
 
@@ -3413,7 +3414,7 @@ type IssuanceProfileResponseBody struct {
 type IssuanceProfileChoiceResponseBody struct {
 	// The MCP server.
 	McpServerID string `form:"mcp_server_id" json:"mcp_server_id" xml:"mcp_server_id"`
-	// The auth client. Omit for a server whose upstream needs no authentication.
+	// The auth client. Omit for a server whose service needs no authentication.
 	AuthClientID *string `form:"auth_client_id,omitempty" json:"auth_client_id,omitempty" xml:"auth_client_id,omitempty"`
 }
 
@@ -3461,7 +3462,7 @@ type AuthClientHeaderInputRequestBody struct {
 type IssuanceProfileChoiceRequestBody struct {
 	// The MCP server.
 	McpServerID *string `form:"mcp_server_id,omitempty" json:"mcp_server_id,omitempty" xml:"mcp_server_id,omitempty"`
-	// The auth client. Omit for a server whose upstream needs no authentication.
+	// The auth client. Omit for a server whose service needs no authentication.
 	AuthClientID *string `form:"auth_client_id,omitempty" json:"auth_client_id,omitempty" xml:"auth_client_id,omitempty"`
 }
 

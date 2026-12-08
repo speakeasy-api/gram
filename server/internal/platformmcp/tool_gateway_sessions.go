@@ -37,8 +37,8 @@ type ListGatewaySessionsInput struct {
 	Search *string `json:"search,omitempty" jsonschema:"literal identity name, email, or subject search; at most 200 Unicode characters; identities are omitted from results"`
 	// ServerID restricts typed OAuth offers, not historical usage.
 	ServerID *string `json:"server_id,omitempty" jsonschema:"exact member server UUID"`
-	// ProviderID restricts the upstream provider.
-	ProviderID *string `json:"provider_id,omitempty" jsonschema:"exact upstream provider issuer UUID"`
+	// ProviderID restricts the outbound session issuer.
+	ProviderID *string `json:"provider_id,omitempty" jsonschema:"exact Authorization Server UUID"`
 	// Status defaults to active.
 	Status string `json:"status,omitempty" jsonschema:"active, expired, revoked, or all; defaults to active"`
 	// CreatedAfter is an inclusive RFC3339 timestamp.

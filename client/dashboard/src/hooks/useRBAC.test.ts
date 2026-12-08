@@ -782,6 +782,24 @@ describe("canInGrants", () => {
     ).toBe(false);
   });
 
+  it("does not let write on some servers add servers or gateways to the project", () => {
+    const someServers = [
+      {
+        scope: "mcp:write",
+        selectors: [
+          {
+            resourceKind: "mcp",
+            resourceId: "server-1",
+            projectId: "project-a",
+          },
+        ],
+      },
+    ];
+    expect(
+      canInGrants(someServers, authz.mcpServers("project-a").write()),
+    ).toBe(false);
+  });
+
   it("refuses a check whose id cannot name a resource", () => {
     const consoleError = vi
       .spyOn(console, "error")

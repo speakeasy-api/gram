@@ -5,6 +5,7 @@ import {
 } from "@tanstack/react-query";
 import { ServiceError } from "@gram/client/models/errors/serviceerror.js";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -15,6 +16,7 @@ import {
 import { MemoryRouter } from "react-router";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui/Tooltip";
 import { invalidateAgentPolicy } from "../agent-policy-grants";
 import { CredentialsWizard } from "./CredentialsWizard";
 
@@ -59,6 +61,19 @@ const mocks = vi.hoisted(() => ({
   choices: [] as { id: string; name: string; clientType: string }[],
   agentList: vi.fn(),
   nameCheckFails: false,
+  // The project's workload identities have not been read yet, or failed.
+  // "stale": a failed refetch that kept its last answer.
+  workloadIdentitiesMissing: null as null | "pending" | "error" | "stale",
+  // The setup's own policy read alone, while the held rule stays loaded.
+  setupPolicyRead: null as null | "pending" | "error",
+  // The agent sign-in lookup alone: unanswered, failed, or partial.
+  signInLookup: null as null | "pending" | "error" | "incomplete",
+  // Rules the lookup no longer lists, though a project's read still does.
+  lookupOmits: new Set<string>(),
+  refetchWorkloadIdentities: vi.fn(),
+  // Bumped to re-read the policy mocks, as a refetch landing would.
+  policyVersion: 0,
+  policyListeners: new Set<() => void>(),
   sessions: vi.fn(),
   sessionClients: vi.fn(),
   // The registrations the runtime requires of a server, by server id. A
@@ -73,7 +88,9 @@ const mocks = vi.hoisted(() => ({
   listPolicyGrants: vi.fn(),
   // The organization's custom domain, if any.
   projectGatewayURL:
-    "https://api.example.test/mcp/gateway/example/projects/main",
+    "https://api.example.test/mcp/gateway/example/projects/main" as
+      | string
+      | undefined,
   runtimeGatewayReason: undefined as string | undefined,
   runtimeGateway: vi.fn(),
   customDomains: [] as {
@@ -280,7 +297,10 @@ vi.mock("@gram/client/react-query/workloadPlatforms.js", () => ({
 }));
 // Reading the workload catalog and sending hook events are their own
 // permissions; everything else this flow checks follows canFederate.
+let hasScopeOverride: (scope: string) => boolean | undefined = () => undefined;
 function hasScope(scope: string): boolean {
+  const overridden = hasScopeOverride(scope);
+  if (overridden !== undefined) return overridden;
   if (scope === "workload:read") return mocks.canReadWorkloads;
   if (scope === "org:hooks_ingest") return mocks.canIngestHooks;
   return mocks.canFederate;
@@ -293,15 +313,114 @@ vi.mock("@/hooks/useRBAC", () => ({
     isLoading: false,
   }),
 }));
-vi.mock("@gram/client/react-query/workloadIdentities.js", () => ({
-  useWorkloadIdentities: () => ({
-    data: {
-      issuers: mocks.workloadIssuers(),
-      admissions: mocks.workloadAdmissions(),
+vi.mock("@gram/client/react-query/workloadIdentities.js", async () => {
+  const { useSyncExternalStore } =
+    await vi.importActual<typeof import("react")>("react");
+  return {
+    useWorkloadIdentities: (
+      request: { gramProject?: string } | undefined,
+      _client: unknown,
+      options?: { enabled?: boolean },
+    ) => {
+      useSyncExternalStore(
+        (listener) => {
+          mocks.policyListeners.add(listener);
+          return () => {
+            mocks.policyListeners.delete(listener);
+          };
+        },
+        () => mocks.policyVersion,
+      );
+      // The held-rule read is the one that can be disabled.
+      const setupRead =
+        options !== undefined && !("enabled" in options)
+          ? mocks.setupPolicyRead
+          : null;
+      return {
+        // A failed refetch keeps the last answer.
+        data:
+          (mocks.workloadIdentitiesMissing !== null &&
+            mocks.workloadIdentitiesMissing !== "stale") ||
+          setupRead === "pending"
+            ? undefined
+            : {
+                issuers: mocks.workloadIssuers(),
+                // By the project asked about, for a test that tells them apart.
+                admissions: mocks.workloadAdmissions(request?.gramProject),
+              },
+        isError:
+          mocks.workloadIdentitiesMissing === "error" ||
+          mocks.workloadIdentitiesMissing === "stale" ||
+          setupRead === "error",
+        dataUpdatedAt: Date.now(),
+        refetch: mocks.refetchWorkloadIdentities,
+      };
     },
-  }),
-  invalidateAllWorkloadIdentities: vi.fn(),
-}));
+    invalidateAllWorkloadIdentities: vi.fn(),
+  };
+});
+// The server's lookup of every rule naming the agent, in whichever project:
+// the union of both test projects' policies, failing with them.
+vi.mock("@gram/client/react-query/workloadAgentSignIn.js", async () => {
+  const { useSyncExternalStore } =
+    await vi.importActual<typeof import("react")>("react");
+  const slugs: Record<string, string> = {
+    project_one: "project-one",
+    project_two: "project-two",
+  };
+  return {
+    useWorkloadAgentSignIn: (request: { agentId: string }) => {
+      useSyncExternalStore(
+        (listener) => {
+          mocks.policyListeners.add(listener);
+          return () => {
+            mocks.policyListeners.delete(listener);
+          };
+        },
+        () => mocks.policyVersion,
+      );
+      const rows = new Map<
+        string,
+        { id: string; agentId: string; projectId: string }
+      >();
+      for (const slug of ["project-one", "project-two"]) {
+        for (const row of mocks.workloadAdmissions(slug) ?? []) {
+          rows.set(row.id, row);
+        }
+      }
+      const missing =
+        mocks.signInLookup === "pending" ||
+        mocks.signInLookup === "error" ||
+        mocks.workloadIdentitiesMissing === "pending" ||
+        mocks.workloadIdentitiesMissing === "error";
+      return {
+        data: missing
+          ? undefined
+          : {
+              complete: mocks.signInLookup !== "incomplete",
+              admissions: [...rows.values()]
+                .filter(
+                  (row) =>
+                    row.agentId === request.agentId &&
+                    !mocks.lookupOmits.has(row.id),
+                )
+                .map((row) => ({
+                  ...row,
+                  projectSlug: slugs[row.projectId] ?? "",
+                })),
+            },
+        isError:
+          mocks.signInLookup === "error" ||
+          mocks.workloadIdentitiesMissing === "error" ||
+          mocks.workloadIdentitiesMissing === "stale",
+        isFetching: false,
+        dataUpdatedAt: Date.now(),
+        refetch: mocks.refetchWorkloadIdentities,
+      };
+    },
+    invalidateAllWorkloadAgentSignIn: vi.fn(),
+  };
+});
 vi.mock("@gram/client/react-query/workloadTokenEndpoints.js", () => ({
   useWorkloadTokenEndpoints: () => ({
     data: mocks.tokenEndpointsPending
@@ -416,6 +535,18 @@ vi.mock("@gram/client/react-query/listToolsetsForOrg.js", () => ({
 vi.mock("../agent-policy-grants", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../agent-policy-grants")>()),
   invalidateAgentPolicy: vi.fn(),
+}));
+// The gateways that serve each server are read per row on the MCP sign-in
+// tab and have their own tests; here no gateway serves any of them.
+vi.mock("./useServerGateways", () => ({
+  useServerGateways: () => new Map(),
+}));
+vi.mock("./useGatewayAddresses", () => ({
+  useReachableAddresses: (server: { mcpUrl?: string }) => ({
+    server: server.mcpUrl,
+    gateways: [],
+    settled: true,
+  }),
 }));
 // Highlighting is asynchronous and splits code into token elements; the
 // snippet's text is what these tests read.
@@ -557,13 +688,28 @@ beforeEach(() => {
   mocks.tokenEndpoints.mockReturnValue([]);
   mocks.agentList.mockReturnValue([]);
   mocks.nameCheckFails = false;
+  mocks.workloadIdentitiesMissing = null;
+  mocks.setupPolicyRead = null;
+  mocks.signInLookup = null;
+  mocks.lookupOmits = new Set();
+  mocks.refetchWorkloadIdentities.mockReset();
   mocks.renameAgent.mockResolvedValue({});
   mocks.createGrant.mockResolvedValue({});
   mocks.deleteGrant.mockResolvedValue({});
   mocks.extendAgentKeys.mockResolvedValue({ keys: [] });
   mocks.choices = [];
-  mocks.registerIssuer.mockResolvedValue({});
-  mocks.admitSubject.mockResolvedValue({});
+  mocks.registerIssuer.mockResolvedValue({ issuerId: "issuer_new" });
+  // As the server answers: the rule it created, bound to the issuer pinned.
+  mocks.admitSubject.mockImplementation(
+    async ({
+      request,
+    }: {
+      request: { admitWorkloadSubjectForm: { issuerId?: string } };
+    }) => ({
+      admissionId: "admission_new",
+      workloadIssuerId: request.admitWorkloadSubjectForm.issuerId,
+    }),
+  );
   mocks.withdrawSubject.mockResolvedValue({});
   mocks.withdrawIssuer.mockResolvedValue({ issuers: [], admissions: [] });
   mocks.workloadIssuers.mockReturnValue([]);
@@ -739,7 +885,7 @@ describe("Provisioning a new agent", () => {
     expect(
       (
         await screen.findAllByText(
-          "mcp:auth on all upstream credentials (narrow them on the agent's Permissions page)",
+          "mcp:auth on all credentials (narrow them on the agent's Permissions page)",
         )
       ).length,
     ).toBeGreaterThan(0);
@@ -1247,6 +1393,33 @@ describe("Federating a platform's own tokens", () => {
     expect(screen.getByText(/Choose an API key instead/)).toBeTruthy();
   });
 
+  it("explains that Claude Tag needs an issuer that accepts wildcard rules", async () => {
+    mocks.workloadIssuers.mockReturnValue([
+      {
+        id: "issuer_tag",
+        organizationId: "org_example",
+        projectId: "",
+        name: "Tag issuer",
+        issuer: "https://issuer.example",
+        jwksUri: "https://issuer.example/jwks",
+        allowWildcardAdmission: false,
+      },
+    ]);
+    await reachPlatformSetup();
+    fireEvent.change(screen.getByLabelText("Anthropic organization ID"), {
+      target: { value: "org-123" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Connect Claude Tag" }));
+    expect(
+      (
+        await screen.findAllByText(
+          "Claude Tag needs an issuer that accepts wildcard rules, and Tag issuer only accepts exact rules. Ask an organization admin to allow wildcard rules on it.",
+        )
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(mocks.createAgent).not.toHaveBeenCalled();
+  });
+
   it.each([false, true])(
     "creates the agent with issuer assertion reuse %s",
     async (allowAssertionReuse) => {
@@ -1287,6 +1460,7 @@ describe("Federating a platform's own tokens", () => {
           ?.admitWorkloadSubjectForm,
       ).toEqual({
         issuer: "https://issuer.example",
+        issuerId: "issuer_new",
         subject: "spiffe://example/org/org-123/agent/*",
         matchKind: "wildcard",
         agentId: "agent_new",
@@ -1388,6 +1562,7 @@ describe("Connecting a GKE cluster", () => {
       mocks.admitSubject.mock.calls[0]?.[0]?.request?.admitWorkloadSubjectForm,
     ).toEqual({
       issuer,
+      issuerId: "issuer_new",
       subject: "system:serviceaccount:billing:invoice-worker",
       matchKind: "exact",
       agentId: "agent_new",
@@ -2379,6 +2554,8 @@ describe("Editing an agent that already exists", () => {
       withoutAuth?: boolean;
       permissions?: { write: boolean; authorize: boolean };
       signInOnly?: boolean;
+      step?: number;
+      projectId?: string;
     } = {},
   ) {
     const client = new QueryClient({
@@ -2386,16 +2563,17 @@ describe("Editing an agent that already exists", () => {
     });
     const onDone = vi.fn();
     const view = render(
-      <MemoryRouter>
+      <MemoryRouter
+        initialEntries={[over.step === undefined ? "/" : `/?step=${over.step}`]}
+      >
         <QueryClientProvider client={client}>
           <CredentialsWizard
             agent={
-              over.permissions
-                ? ({
-                    ...(agent as object),
-                    permissions: over.permissions,
-                  } as never)
-                : agent
+              {
+                ...(agent as object),
+                ...(over.permissions ? { permissions: over.permissions } : {}),
+                ...(over.projectId ? { projectId: over.projectId } : {}),
+              } as never
             }
             editing
             signInOnly={over.signInOnly}
@@ -2526,6 +2704,508 @@ describe("Editing an agent that already exists", () => {
       expect(apiKey.getAttribute("aria-checked")).toBe("true");
       expect((apiKey as HTMLButtonElement).disabled).toBe(false);
       expect(screen.getByText(/This issues another API key/)).toBeTruthy();
+    });
+
+    const heldGkeRule = {
+      id: "admission_one",
+      agentId: "agent_one",
+      agentName: "Release Bot",
+      issuer:
+        "https://container.googleapis.com/v1/projects/acme-prod/locations/us-central1/clusters/payments",
+      issuerName: "GKE payments",
+      matchKind: "exact",
+      name: "",
+      organizationId: "org_example",
+      projectId: "",
+      subject: "system:serviceaccount:default:my-workload",
+      tags: [],
+      wildcardActive: false,
+      workloadIssuerId: "issuer_one",
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+
+    // The retry lands with the platform rule the agent holds.
+    function retryFindsGkeRule() {
+      mocks.platforms.mockReturnValue([gke]);
+      mocks.refetchWorkloadIdentities.mockImplementation(() => {
+        mocks.workloadAdmissions.mockReturnValue([heldGkeRule]);
+        mocks.workloadIdentitiesMissing = null;
+        mocks.policyVersion += 1;
+        for (const listener of mocks.policyListeners) listener();
+      });
+    }
+
+    it.each([
+      ["the first read fails", "error"],
+      ["a refresh fails over a cached answer with no rule", "stale"],
+    ] as const)(
+      "issues no key while it cannot tell how the agent signs in: %s",
+      async (_, read) => {
+        mocks.listDelegableGrants.mockResolvedValue([grant]);
+        mocks.workloadAdmissions.mockReturnValue([]);
+        mocks.workloadIdentitiesMissing = read;
+        editing();
+        fireEvent.click(screen.getByRole("button", { name: /Agent sign-in/ }));
+        const retry = await screen.findByRole("button", { name: "Try again" });
+        expect(
+          screen.getByText(/Could not check how this agent signs in/),
+        ).toBeTruthy();
+        expect(screen.queryByRole("button", { name: "Issue key" })).toBeNull();
+
+        retryFindsGkeRule();
+        fireEvent.click(retry);
+
+        await waitFor(() =>
+          expect(
+            screen
+              .getByRole("radio", { name: /GKE/ })
+              .getAttribute("aria-checked"),
+          ).toBe("true"),
+        );
+        expect(screen.queryByRole("button", { name: "Issue key" })).toBeNull();
+      },
+    );
+
+    // Install's cover offers the key under one of these names.
+    const issueButton = () =>
+      screen.getByRole("button", { name: /^Issue (a|another) key$/ });
+    // The step comes from the URL, so the current one is the address kept.
+    const onInstall = () =>
+      screen
+        .getByRole("button", { current: "step" })
+        .textContent?.includes("Install");
+
+    it("keeps a linked Install step from issuing a key while the read has failed", async () => {
+      mocks.listDelegableGrants.mockResolvedValue([grant]);
+      mocks.workloadIdentitiesMissing = "error";
+      editing({ step: 4 });
+
+      expect(
+        await screen.findByRole("button", { name: "Try again" }),
+      ).toBeTruthy();
+      expect(
+        screen.getByText(/Could not check how this agent signs in/),
+      ).toBeTruthy();
+      expect((issueButton() as HTMLButtonElement).disabled).toBe(true);
+      expect(onInstall()).toBe(true);
+      expect(mocks.createKey).not.toHaveBeenCalled();
+    });
+
+    it("stays on a linked Install step and offers the key once the read finds no rule", async () => {
+      mocks.listDelegableGrants.mockResolvedValue([grant]);
+      mocks.workloadAdmissions.mockReturnValue([]);
+      mocks.workloadIdentitiesMissing = "pending";
+      editing({ step: 4 });
+
+      expect(
+        await screen.findByText("Checking how this agent signs in…"),
+      ).toBeTruthy();
+      expect((issueButton() as HTMLButtonElement).disabled).toBe(true);
+
+      act(() => {
+        mocks.workloadIdentitiesMissing = null;
+        mocks.policyVersion += 1;
+        for (const listener of mocks.policyListeners) listener();
+      });
+
+      await waitFor(() =>
+        expect((issueButton() as HTMLButtonElement).disabled).toBe(false),
+      );
+      expect(onInstall()).toBe(true);
+    });
+
+    it("offers no key to an agent that signs in through another project's rule", async () => {
+      mocks.platforms.mockReturnValue([gke]);
+      // Listed only in the agent's own project, as a project-only rule is.
+      mocks.workloadAdmissions.mockImplementation((gramProject?: string) =>
+        gramProject === "project-two"
+          ? [{ ...heldGkeRule, projectId: "project_two" }]
+          : [],
+      );
+      editing({ projectId: "project_two" });
+      fireEvent.click(screen.getByRole("button", { name: /Agent sign-in/ }));
+
+      expect(
+        await screen.findByText(
+          "This agent signs in through a rule in project-two. Open that project to change it.",
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Issue key" })).toBeNull();
+      // Read only, so the rule is not opened here for a change.
+      expect(
+        screen
+          .getByRole("radio", { name: /API key/ })
+          .getAttribute("aria-checked"),
+      ).toBe("true");
+    });
+
+    it("edits the browsed project's rule when the agent's project lists another", async () => {
+      mocks.platforms.mockReturnValue([gke]);
+      mocks.workloadIssuers.mockReturnValue([
+        {
+          id: "issuer_one",
+          name: "GKE payments",
+          issuer: heldGkeRule.issuer,
+          jwksUri: `${heldGkeRule.issuer}/jwks`,
+          organizationId: "org_example",
+          projectId: "",
+        },
+      ]);
+      mocks.workloadAdmissions.mockImplementation((gramProject?: string) =>
+        gramProject === "project-two"
+          ? [
+              {
+                ...heldGkeRule,
+                id: "admission_elsewhere",
+                projectId: "project_two",
+                subject: "system:serviceaccount:other:elsewhere",
+              },
+            ]
+          : [{ ...heldGkeRule, projectId: "project_one" }],
+      );
+      editing({ projectId: "project_two" });
+      fireEvent.click(screen.getByRole("button", { name: /Agent sign-in/ }));
+      fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+      await screen.findByRole("heading", { name: "Your cluster" });
+      fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+      await screen.findByRole("heading", { name: "Your workload" });
+      expect(
+        (screen.getByLabelText("Namespace") as HTMLInputElement).value,
+      ).toBe("default");
+
+      fireEvent.change(screen.getByLabelText("Service account"), {
+        target: { value: "review-agent" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+      await waitFor(() => expect(mocks.withdrawSubject).toHaveBeenCalledOnce());
+      expect(mocks.withdrawSubject.mock.calls[0]?.[0]).toEqual({
+        request: { id: "admission_one", gramProject: "project-one" },
+      });
+    });
+
+    it("keeps saving over the rule it opened with when a later read lists another first", async () => {
+      mocks.platforms.mockReturnValue([gke]);
+      mocks.workloadIssuers.mockReturnValue([
+        {
+          id: "issuer_one",
+          name: "GKE payments",
+          issuer: heldGkeRule.issuer,
+          jwksUri: `${heldGkeRule.issuer}/jwks`,
+          organizationId: "org_example",
+          projectId: "",
+        },
+      ]);
+      let added = false;
+      mocks.workloadAdmissions.mockImplementation(() =>
+        added
+          ? [
+              {
+                ...heldGkeRule,
+                id: "admission_added",
+                subject: "system:serviceaccount:other:added",
+              },
+              heldGkeRule,
+            ]
+          : [heldGkeRule],
+      );
+      editing();
+      fireEvent.click(screen.getByRole("button", { name: /Agent sign-in/ }));
+      fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+      await screen.findByRole("heading", { name: "Your cluster" });
+
+      act(() => {
+        added = true;
+        mocks.policyVersion += 1;
+        for (const listener of mocks.policyListeners) listener();
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+      await screen.findByRole("heading", { name: "Your workload" });
+      fireEvent.change(screen.getByLabelText("Service account"), {
+        target: { value: "review-agent" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+      await waitFor(() => expect(mocks.withdrawSubject).toHaveBeenCalledOnce());
+      expect(mocks.withdrawSubject.mock.calls[0]?.[0]).toEqual({
+        request: { id: "admission_one", gramProject: "project-one" },
+      });
+    });
+
+    it.each([undefined, 4])(
+      "issues no ordinary key while the lookup lists a rule this project's read does not (step %s)",
+      async (step) => {
+        mocks.listDelegableGrants.mockResolvedValue([grant]);
+        mocks.platforms.mockReturnValue([gke]);
+        // Only the other project's read has caught up with the rule.
+        mocks.workloadAdmissions.mockImplementation((gramProject?: string) =>
+          gramProject === "project-two" ? [heldGkeRule] : [],
+        );
+        editing(step === undefined ? {} : { step });
+        if (step === undefined) {
+          fireEvent.click(
+            screen.getByRole("button", { name: /Agent sign-in/ }),
+          );
+        }
+
+        expect(
+          await screen.findByRole("button", { name: "Try again" }),
+        ).toBeTruthy();
+        expect(screen.queryByRole("button", { name: "Issue key" })).toBeNull();
+        if (step !== undefined) {
+          expect((issueButton() as HTMLButtonElement).disabled).toBe(true);
+        }
+        expect(mocks.createKey).not.toHaveBeenCalled();
+      },
+    );
+
+    it("follows the rule it saved through a retry that only withdraws the old one", async () => {
+      mocks.platforms.mockReturnValue([gke]);
+      mocks.workloadIssuers.mockReturnValue([
+        {
+          id: "issuer_one",
+          name: "GKE payments",
+          issuer: heldGkeRule.issuer,
+          jwksUri: `${heldGkeRule.issuer}/jwks`,
+          organizationId: "org_example",
+          projectId: "",
+        },
+      ]);
+      const replacement = {
+        ...heldGkeRule,
+        id: "admission_new",
+        subject: "system:serviceaccount:default:review-agent",
+      };
+      let rules = [heldGkeRule];
+      const land = (next: (typeof heldGkeRule)[]) => {
+        rules = next;
+        mocks.policyVersion += 1;
+        for (const listener of mocks.policyListeners) listener();
+      };
+      mocks.workloadAdmissions.mockImplementation(() => rules);
+      mocks.admitSubject.mockImplementation(async () => {
+        land([heldGkeRule, replacement]);
+        return { admissionId: "admission_new", workloadIssuerId: "issuer_one" };
+      });
+      mocks.withdrawSubject
+        .mockRejectedValueOnce(new Error("withdrawal failed"))
+        .mockImplementation(async () => {
+          land([replacement]);
+          return {};
+        });
+      editing();
+      fireEvent.click(screen.getByRole("button", { name: /Agent sign-in/ }));
+      fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+      await screen.findByRole("heading", { name: "Your cluster" });
+      fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+      await screen.findByRole("heading", { name: "Your workload" });
+      fireEvent.change(screen.getByLabelText("Service account"), {
+        target: { value: "review-agent" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+      expect(
+        await screen.findByText(/the old one could not be removed/),
+      ).toBeTruthy();
+
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+      await waitFor(() =>
+        expect(mocks.withdrawSubject).toHaveBeenCalledTimes(2),
+      );
+      expect(mocks.admitSubject).toHaveBeenCalledOnce();
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("heading", { name: "Your workload" }),
+        ).toBeNull(),
+      );
+      expect(screen.queryByText(/changed after it was opened/)).toBeNull();
+      expect(
+        screen.getByRole("button", { name: /^(Continue|Done)$/ }),
+      ).toBeTruthy();
+    });
+
+    it("follows the rule it saved when the refetch lists only the replacement", async () => {
+      mocks.platforms.mockReturnValue([gke]);
+      mocks.workloadIssuers.mockReturnValue([
+        {
+          id: "issuer_one",
+          name: "GKE payments",
+          issuer: heldGkeRule.issuer,
+          jwksUri: `${heldGkeRule.issuer}/jwks`,
+          organizationId: "org_example",
+          projectId: "",
+        },
+      ]);
+      let replaced = false;
+      mocks.workloadAdmissions.mockImplementation(() =>
+        replaced
+          ? [
+              {
+                ...heldGkeRule,
+                id: "admission_new",
+                subject: "system:serviceaccount:default:review-agent",
+              },
+            ]
+          : [heldGkeRule],
+      );
+      // The withdrawal's refetch lands with only the new rule.
+      mocks.withdrawSubject.mockImplementation(async () => {
+        replaced = true;
+        mocks.policyVersion += 1;
+        for (const listener of mocks.policyListeners) listener();
+        return {};
+      });
+      editing();
+      fireEvent.click(screen.getByRole("button", { name: /Agent sign-in/ }));
+      fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+      await screen.findByRole("heading", { name: "Your cluster" });
+      fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+      await screen.findByRole("heading", { name: "Your workload" });
+      fireEvent.change(screen.getByLabelText("Service account"), {
+        target: { value: "review-agent" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+      await waitFor(() => expect(mocks.withdrawSubject).toHaveBeenCalledOnce());
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("heading", { name: "Your workload" }),
+        ).toBeNull(),
+      );
+      expect(screen.queryByText(/changed after it was opened/)).toBeNull();
+      expect(
+        screen.getByRole("button", { name: /^(Continue|Done)$/ }),
+      ).toBeTruthy();
+    });
+
+    it.each([
+      ["withdrawn from this project's read", "withdrawn"],
+      ["no longer listed by the lookup", "unlisted"],
+    ] as const)(
+      "saves nothing over a rule %s after the form opened",
+      async (_, change) => {
+        mocks.platforms.mockReturnValue([gke]);
+        mocks.workloadIssuers.mockReturnValue([
+          {
+            id: "issuer_one",
+            name: "GKE payments",
+            issuer: heldGkeRule.issuer,
+            jwksUri: `${heldGkeRule.issuer}/jwks`,
+            organizationId: "org_example",
+            projectId: "",
+          },
+        ]);
+        let withdrawn = false;
+        mocks.workloadAdmissions.mockImplementation(() =>
+          withdrawn ? [] : [heldGkeRule],
+        );
+        editing();
+        fireEvent.click(screen.getByRole("button", { name: /Agent sign-in/ }));
+        fireEvent.click(
+          await screen.findByRole("button", { name: "Continue" }),
+        );
+        await screen.findByRole("heading", { name: "Your cluster" });
+        fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+        await screen.findByRole("heading", { name: "Your workload" });
+        fireEvent.change(screen.getByLabelText("Service account"), {
+          target: { value: "review-agent" },
+        });
+        expect(
+          screen.getByRole("button", { name: "Save changes" }),
+        ).toBeTruthy();
+
+        act(() => {
+          if (change === "withdrawn") withdrawn = true;
+          else mocks.lookupOmits.add(heldGkeRule.id);
+          mocks.policyVersion += 1;
+          for (const listener of mocks.policyListeners) listener();
+        });
+
+        expect(
+          await screen.findByText(/changed after it was opened/),
+        ).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+        expect(
+          screen.queryByRole("button", { name: "Save changes" }),
+        ).toBeNull();
+        expect(mocks.withdrawSubject).not.toHaveBeenCalled();
+        expect(mocks.admitSubject).not.toHaveBeenCalled();
+      },
+    );
+
+    it("recognises a rule written in the browsed project for an agent of another", async () => {
+      mocks.platforms.mockReturnValue([gke]);
+      mocks.workloadAdmissions.mockImplementation((gramProject?: string) =>
+        gramProject === "project-one"
+          ? [{ ...heldGkeRule, projectId: "project_one" }]
+          : [],
+      );
+      editing({ projectId: "project_two" });
+      fireEvent.click(screen.getByRole("button", { name: /Agent sign-in/ }));
+
+      await waitFor(() =>
+        expect(
+          screen
+            .getByRole("radio", { name: /GKE/ })
+            .getAttribute("aria-checked"),
+        ).toBe("true"),
+      );
+      expect(screen.queryByRole("button", { name: "Issue key" })).toBeNull();
+    });
+
+    it("issues no key when the sign-in lookup fails, though the browsed project's read found no rule", async () => {
+      mocks.listDelegableGrants.mockResolvedValue([grant]);
+      mocks.workloadAdmissions.mockReturnValue([]);
+      mocks.signInLookup = "error";
+      mocks.refetchWorkloadIdentities.mockImplementation(() => {
+        mocks.signInLookup = null;
+        mocks.policyVersion += 1;
+        for (const listener of mocks.policyListeners) listener();
+      });
+      editing();
+      fireEvent.click(screen.getByRole("button", { name: /Agent sign-in/ }));
+
+      const retry = await screen.findByRole("button", { name: "Try again" });
+      expect(
+        screen.getByText(/Could not check how this agent signs in/),
+      ).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Issue key" })).toBeNull();
+
+      fireEvent.click(retry);
+      expect(
+        await screen.findByRole("button", { name: "Issue key" }),
+      ).toBeTruthy();
+    });
+
+    it("issues no key when the lookup could not read every project", async () => {
+      mocks.listDelegableGrants.mockResolvedValue([grant]);
+      mocks.workloadAdmissions.mockReturnValue([]);
+      mocks.signInLookup = "incomplete";
+      editing();
+      fireEvent.click(screen.getByRole("button", { name: /Agent sign-in/ }));
+
+      expect(
+        await screen.findByText(/Could not check how this agent signs in/),
+      ).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Issue key" })).toBeNull();
+    });
+
+    it("keeps the policy retry on Install when the gateway withholds its instructions", async () => {
+      mocks.listDelegableGrants.mockResolvedValue([grant]);
+      mocks.workloadIdentitiesMissing = "error";
+      mocks.projectGatewayURL = undefined;
+      mocks.runtimeGatewayReason = "turned_off";
+      editing({ step: 4 });
+
+      expect(
+        await screen.findByText("The project gateway is turned off."),
+      ).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+      expect(
+        screen.getByText(/Could not check how this agent signs in/),
+      ).toBeTruthy();
+      expect(
+        screen.queryByRole("button", { name: /^Issue (a|another) key$/ }),
+      ).toBeNull();
     });
 
     it("offers a retry instead of reading forever when the server list fails", async () => {
@@ -3454,6 +4134,7 @@ describe("Editing an agent that already exists", () => {
         admitWorkloadSubjectForm: {
           projectScoped: false,
           issuer: cluster,
+          issuerId: "issuer_one",
           subject: "system:serviceaccount:pr-review:review-agent",
           matchKind: "exact",
           agentId: "agent_one",
@@ -3465,13 +4146,13 @@ describe("Editing an agent that already exists", () => {
         mocks.withdrawSubject.mock.invocationCallOrder[0]!,
       );
       expect(mocks.withdrawSubject.mock.calls[0]?.[0]).toEqual({
-        request: { id: "admission_one" },
+        request: { id: "admission_one", gramProject: "project-one" },
       });
     });
 
     it("keeps a project's rule with that project", async () => {
       mocks.workloadAdmissions.mockReturnValue([
-        { ...admission, projectId: "project_two" },
+        { ...admission, projectId: "project_one" },
       ]);
       await reachWorkloadStep();
       fireEvent.change(screen.getByLabelText("Service account"), {
@@ -3480,12 +4161,17 @@ describe("Editing an agent that already exists", () => {
       fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
       await waitFor(() => expect(mocks.withdrawSubject).toHaveBeenCalledOnce());
+      // Pinned to the inherited organization issuer, so a project issuer
+      // registered meanwhile is refused rather than silently used.
       expect(mocks.admitSubject.mock.calls[0]?.[0]?.request).toMatchObject({
-        gramProject: "project-two",
-        admitWorkloadSubjectForm: { projectScoped: true },
+        gramProject: "project-one",
+        admitWorkloadSubjectForm: {
+          projectScoped: true,
+          issuerId: "issuer_one",
+        },
       });
       expect(mocks.withdrawSubject.mock.calls[0]?.[0]).toEqual({
-        request: { id: "admission_one" },
+        request: { id: "admission_one", gramProject: "project-one" },
       });
     });
 
@@ -3516,6 +4202,91 @@ describe("Editing an agent that already exists", () => {
       });
     });
 
+    async function moveToNewCluster() {
+      editing();
+      fireEvent.click(screen.getByRole("button", { name: /Agent sign-in/ }));
+      fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+      await screen.findByRole("heading", { name: "Your cluster" });
+      fireEvent.change(screen.getByLabelText("Cluster name"), {
+        target: { value: "review" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+      await screen.findByRole("heading", { name: "Your workload" });
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    }
+
+    it("trusts a project rule's new cluster in that project", async () => {
+      mocks.workloadAdmissions.mockReturnValue([
+        { ...admission, projectId: "project_one" },
+      ]);
+      await moveToNewCluster();
+
+      await waitFor(() => expect(mocks.withdrawSubject).toHaveBeenCalledOnce());
+      expect(mocks.registerIssuer.mock.calls[0]?.[0]?.request).toMatchObject({
+        gramProject: "project-one",
+        registerWorkloadIssuerForm: { projectScoped: true },
+      });
+      expect(mocks.admitSubject.mock.calls[0]?.[0]?.request).toMatchObject({
+        gramProject: "project-one",
+        admitWorkloadSubjectForm: {
+          projectScoped: true,
+          issuerId: "issuer_new",
+        },
+      });
+    });
+
+    it("withdraws a project rule's new cluster from that project when the rule is refused", async () => {
+      mocks.workloadAdmissions.mockReturnValue([
+        { ...admission, projectId: "project_one" },
+      ]);
+      mocks.admitSubject.mockRejectedValueOnce(new Error("refused"));
+      await moveToNewCluster();
+
+      await waitFor(() => expect(mocks.withdrawIssuer).toHaveBeenCalledOnce());
+      expect(mocks.withdrawIssuer.mock.calls[0]?.[0]).toMatchObject({
+        id: "issuer_new",
+        gramProject: "project-one",
+      });
+      expect(mocks.withdrawSubject).not.toHaveBeenCalled();
+    });
+
+    it("refuses another project's rule left from before switching projects", async () => {
+      mocks.workloadAdmissions.mockReturnValue([
+        { ...admission, projectId: "project_two" },
+      ]);
+      await reachWorkloadStep();
+      fireEvent.change(screen.getByLabelText("Service account"), {
+        target: { value: "review-agent" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+      expect(
+        await screen.findByText(/belongs to another project/),
+      ).toBeTruthy();
+      expect(mocks.registerIssuer).not.toHaveBeenCalled();
+      expect(mocks.admitSubject).not.toHaveBeenCalled();
+      expect(mocks.withdrawSubject).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["pending", /Still checking/],
+      ["error", /Could not check/],
+    ] as const)(
+      "does not register a project rule's new cluster while the policy read is %s",
+      async (read, message) => {
+        mocks.workloadAdmissions.mockReturnValue([
+          { ...admission, projectId: "project_one" },
+        ]);
+        mocks.setupPolicyRead = read;
+        await moveToNewCluster();
+
+        expect(await screen.findByText(message)).toBeTruthy();
+        expect(mocks.registerIssuer).not.toHaveBeenCalled();
+        expect(mocks.admitSubject).not.toHaveBeenCalled();
+        expect(mocks.withdrawSubject).not.toHaveBeenCalled();
+      },
+    );
+
     it("keeps the replaced rule's label and tags", async () => {
       mocks.workloadAdmissions.mockReturnValue([
         { ...admission, name: "Billing pods", tags: ["prod"] },
@@ -3541,12 +4312,15 @@ describe("Editing an agent that already exists", () => {
           request: { admitWorkloadSubjectForm: Record<string, string> };
         }) => {
           const form = request.admitWorkloadSubjectForm;
+          const id = `admission_${form["subject"]?.split(":").pop()}`;
           return {
             issuers: [],
+            admissionId: id,
+            workloadIssuerId: "issuer_one",
             admissions: [
               {
                 ...admission,
-                id: `admission_${form["subject"]?.split(":").pop()}`,
+                id,
                 issuer: form["issuer"],
                 subject: form["subject"],
                 matchKind: form["matchKind"],
@@ -3577,8 +4351,8 @@ describe("Editing an agent that already exists", () => {
       expect(
         mocks.withdrawSubject.mock.calls.slice(1).map((call) => call[0]),
       ).toEqual([
-        { request: { id: "admission_one" } },
-        { request: { id: "admission_first-try" } },
+        { request: { id: "admission_one", gramProject: "project-one" } },
+        { request: { id: "admission_first-try", gramProject: "project-one" } },
       ]);
     });
 
@@ -3734,7 +4508,131 @@ describe("Editing an agent that already exists", () => {
         agentId: "agent_one",
       });
       expect(mocks.withdrawSubject.mock.calls[0]?.[0]).toEqual({
-        request: { id: "admission_tag" },
+        request: { id: "admission_tag", gramProject: "project-one" },
+      });
+    });
+
+    describe("a rule saved before the organization ID needed org_", () => {
+      const legacy = "00000000-0000-4000-8000-000000000000";
+      const message =
+        "An organization ID starts with org_. Copy Tenant ID for tokens.";
+
+      beforeEach(() => {
+        mocks.platforms.mockReturnValue([
+          {
+            ...platform,
+            variables: [
+              {
+                ...platform.variables[0],
+                pattern: "org_[A-Za-z0-9_-]+",
+                patternMessage: message,
+              },
+            ],
+          },
+        ]);
+        trust("issuer_tag", "https://issuer.example");
+        mocks.workloadAdmissions.mockReturnValue([
+          {
+            ...base,
+            id: "admission_tag",
+            issuer: "https://issuer.example",
+            issuerName: "Claude Tag",
+            matchKind: "wildcard",
+            subject: `spiffe://example/org/${legacy}/agent/*`,
+            workloadIssuerId: "issuer_tag",
+          },
+        ]);
+      });
+
+      async function openRule(over: { catalogArrivesLater?: boolean } = {}) {
+        if (over.catalogArrivesLater) mocks.platformsStatus = "pending";
+        editing();
+        if (over.catalogArrivesLater) {
+          // The admission is already there on the first render; the catalog
+          // lands on a later one, without the wizard remounting.
+          await screen.findByRole("button", { name: /Agent sign-in/ });
+          mocks.platformsStatus = "success";
+        }
+        fireEvent.click(screen.getByRole("button", { name: /Agent sign-in/ }));
+        fireEvent.click(
+          await screen.findByRole("button", { name: "Continue" }),
+        );
+        await screen.findByRole("heading", { name: "Anthropic organization" });
+        return screen.getByLabelText(
+          "Anthropic organization ID",
+        ) as HTMLInputElement;
+      }
+
+      it("shows the saved value and blocks saving until it is replaced", async () => {
+        const field = await openRule();
+        expect(field.value).toBe(legacy);
+        expect(field.getAttribute("aria-invalid")).toBe("true");
+        expect(screen.getByRole("alert").textContent).toBe(message);
+        const save = screen.getByRole("button", {
+          name: "Save changes",
+        }) as HTMLButtonElement;
+        expect(save.disabled).toBe(true);
+        fireEvent.click(save);
+        expect(mocks.admitSubject).not.toHaveBeenCalled();
+
+        fireEvent.change(field, { target: { value: "org_abc-123" } });
+        expect(screen.queryByRole("alert")).toBeNull();
+        expect(save.disabled).toBe(false);
+        fireEvent.click(save);
+
+        await waitFor(() =>
+          expect(mocks.withdrawSubject).toHaveBeenCalledOnce(),
+        );
+        expect(
+          mocks.admitSubject.mock.calls[0]?.[0]?.request
+            ?.admitWorkloadSubjectForm,
+        ).toMatchObject({
+          subject: "spiffe://example/org/org_abc-123/agent/*",
+          matchKind: "wildcard",
+          agentId: "agent_one",
+        });
+        expect(mocks.withdrawSubject.mock.calls[0]?.[0]).toEqual({
+          request: { gramProject: "project-one", id: "admission_tag" },
+        });
+      });
+
+      it("shows the saved value when the catalog arrives after the rule", async () => {
+        const field = await openRule({ catalogArrivesLater: true });
+        expect(field.value).toBe(legacy);
+        expect(screen.getByRole("alert").textContent).toBe(message);
+        const save = screen.getByRole("button", {
+          name: "Save changes",
+        }) as HTMLButtonElement;
+        expect(save.disabled).toBe(true);
+
+        fireEvent.change(field, { target: { value: "org_abc-123" } });
+        expect(screen.queryByRole("alert")).toBeNull();
+        expect(save.disabled).toBe(false);
+      });
+
+      it("shows the saved value to a reader when the catalog arrives after the rule", async () => {
+        mocks.canFederate = false;
+        const field = await openRule({ catalogArrivesLater: true });
+        expect(field.value).toBe(legacy);
+        expect(field.closest("fieldset")?.disabled).toBe(true);
+        expect(screen.getByRole("alert").textContent).toBe(message);
+        expect(
+          screen.queryByRole("button", { name: "Save changes" }),
+        ).toBeNull();
+      });
+
+      it("shows the saved value to someone who can only read it", async () => {
+        mocks.canFederate = false;
+        const field = await openRule();
+        expect(field.value).toBe(legacy);
+        expect(field.closest("fieldset")?.disabled).toBe(true);
+        expect(screen.getByRole("alert").textContent).toBe(message);
+        expect(
+          screen.queryByRole("button", { name: "Save changes" }),
+        ).toBeNull();
+        fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+        expect(mocks.admitSubject).not.toHaveBeenCalled();
+        expect(mocks.withdrawSubject).not.toHaveBeenCalled();
       });
     });
 
@@ -3775,7 +4673,7 @@ describe("Editing an agent that already exists", () => {
           issuerName: "Trusted platform",
           matchKind: "exact",
           subject: "workload-a",
-          projectId: "project_two",
+          projectId: "project_one",
           workloadIssuerId: "issuer_custom",
         },
       ]);
@@ -3792,12 +4690,156 @@ describe("Editing an agent that already exists", () => {
 
       await waitFor(() => expect(mocks.withdrawSubject).toHaveBeenCalledOnce());
       expect(mocks.admitSubject.mock.calls[0]?.[0]?.request).toMatchObject({
-        gramProject: "project-two",
+        gramProject: "project-one",
         admitWorkloadSubjectForm: {
           projectScoped: true,
           subject: "workload-b",
         },
       });
+    });
+
+    it("saves a custom rule moved to another issuer sharing its URL", async () => {
+      mocks.workloadIssuers.mockReturnValue(
+        [
+          // One URL once folded, but tokens reach only the second as
+          // stored, so the server does not count the two as ambiguous.
+          ["issuer_first", "First", "https://IDP.example"],
+          ["issuer_second", "Second", "https://idp.example/"],
+        ].map(([id, name, issuer]) => ({
+          id,
+          name,
+          issuer,
+          jwksUri: "https://idp.example/jwks",
+          organizationId: "org_example",
+          projectId: "",
+        })),
+      );
+      mocks.workloadAdmissions.mockReturnValue([
+        {
+          ...base,
+          id: "admission_custom",
+          issuer: "https://IDP.example",
+          issuerName: "First",
+          matchKind: "exact",
+          subject: "workload-a",
+          workloadIssuerId: "issuer_first",
+        },
+      ]);
+      editing();
+      fireEvent.click(screen.getByRole("button", { name: /Agent sign-in/ }));
+      fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+      await screen.findByRole("heading", { name: "Identity provider" });
+      fireEvent.change(screen.getByLabelText("Workload issuer"), {
+        target: { value: "issuer_second" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+      await screen.findByRole("heading", { name: "Which workloads" });
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+      await waitFor(() => expect(mocks.admitSubject).toHaveBeenCalledOnce());
+      expect(
+        mocks.admitSubject.mock.calls[0]?.[0]?.request
+          ?.admitWorkloadSubjectForm,
+      ).toMatchObject({ issuerId: "issuer_second", subject: "workload-a" });
+    });
+
+    it.each([
+      {
+        move: "an organization-wide rule to a project's issuer",
+        ruleProject: "",
+        ruleIssuer: "issuer_org",
+        pick: "issuer_project",
+        refusal: /needs an organization issuer/,
+      },
+      {
+        move: "a project rule to an organization issuer its project overrides",
+        ruleProject: "project_one",
+        ruleIssuer: "issuer_project",
+        pick: "issuer_org",
+        refusal: /takes precedence over/,
+      },
+    ])(
+      "refuses to move $move before writing anything",
+      async ({ ruleProject, ruleIssuer, pick, refusal }) => {
+        mocks.workloadIssuers.mockReturnValue(
+          [
+            ["issuer_org", "Organization IdP", ""],
+            ["issuer_project", "Project IdP", "project_one"],
+          ].map(([id, name, projectId]) => ({
+            id,
+            name,
+            issuer: "https://idp.example",
+            jwksUri: "https://idp.example/jwks",
+            organizationId: "org_example",
+            projectId,
+          })),
+        );
+        mocks.workloadAdmissions.mockReturnValue([
+          {
+            ...base,
+            id: "admission_custom",
+            issuer: "https://idp.example",
+            issuerName: "IdP",
+            matchKind: "exact",
+            subject: "workload-a",
+            projectId: ruleProject,
+            workloadIssuerId: ruleIssuer,
+          },
+        ]);
+        editing();
+        fireEvent.click(screen.getByRole("button", { name: /Agent sign-in/ }));
+        fireEvent.click(
+          await screen.findByRole("button", { name: "Continue" }),
+        );
+        await screen.findByRole("heading", { name: "Identity provider" });
+        fireEvent.change(screen.getByLabelText("Workload issuer"), {
+          target: { value: pick },
+        });
+        fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+        await screen.findByRole("heading", { name: "Which workloads" });
+        fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+        expect((await screen.findAllByText(refusal)).length).toBeGreaterThan(0);
+        expect(mocks.admitSubject).not.toHaveBeenCalled();
+        expect(mocks.withdrawSubject).not.toHaveBeenCalled();
+      },
+    );
+
+    it("points a custom issuer that takes exact rules only to This subject only", async () => {
+      trust("issuer_custom", "https://idp.example");
+      mocks.workloadIssuers.mockReturnValue(
+        mocks.workloadIssuers().map((issuer: object) => ({
+          ...issuer,
+          allowWildcardAdmission: false,
+        })),
+      );
+      mocks.workloadAdmissions.mockReturnValue([
+        {
+          ...base,
+          id: "admission_custom",
+          issuer: "https://idp.example",
+          issuerName: "Trusted platform",
+          matchKind: "wildcard",
+          subject: "workloads/billing/*",
+          workloadIssuerId: "issuer_custom",
+        },
+      ]);
+      editing();
+      fireEvent.click(screen.getByRole("button", { name: /Agent sign-in/ }));
+      fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+      await screen.findByRole("heading", { name: "Identity provider" });
+      fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+      await screen.findByRole("heading", { name: "Which workloads" });
+      fireEvent.change(screen.getByLabelText("Subject"), {
+        target: { value: "workloads/review/" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+      expect(
+        (await screen.findAllByText(/Choose "This subject only" instead/))
+          .length,
+      ).toBeGreaterThan(0);
+      expect(mocks.admitSubject).not.toHaveBeenCalled();
+      expect(mocks.withdrawSubject).not.toHaveBeenCalled();
     });
 
     it("fills in a custom issuer's rule and replaces it when changed", async () => {
@@ -3840,7 +4882,7 @@ describe("Editing an agent that already exists", () => {
         },
       });
       expect(mocks.withdrawSubject.mock.calls[0]?.[0]).toEqual({
-        request: { id: "admission_custom" },
+        request: { id: "admission_custom", gramProject: "project-one" },
       });
     });
   });
@@ -3888,14 +4930,17 @@ describe("The MCP sign-in tab", () => {
     render(
       <MemoryRouter>
         <QueryClientProvider client={client}>
-          <CredentialsWizard
-            agent={agent}
-            section
-            grants={grants}
-            onDone={(id) => {
-              onDone(id);
-            }}
-          />
+          {/* The address under each server has a copy button with a tooltip. */}
+          <TooltipProvider>
+            <CredentialsWizard
+              agent={agent}
+              section
+              grants={grants}
+              onDone={(id) => {
+                onDone(id);
+              }}
+            />
+          </TooltipProvider>
         </QueryClientProvider>
       </MemoryRouter>,
     );
@@ -4437,14 +5482,17 @@ describe("Servers that sign in as a person", () => {
       render(
         <MemoryRouter>
           <QueryClientProvider client={client}>
-            <CredentialsWizard
-              agent={agent}
-              section
-              grants={grants}
-              onDone={(id) => {
-                onDone(id);
-              }}
-            />
+            {/* The address under each server has a copy button with a tooltip. */}
+            <TooltipProvider>
+              <CredentialsWizard
+                agent={agent}
+                section
+                grants={grants}
+                onDone={(id) => {
+                  onDone(id);
+                }}
+              />
+            </TooltipProvider>
           </QueryClientProvider>
         </MemoryRouter>,
       );
@@ -4643,6 +5691,11 @@ describe("Connecting a GitHub repository", () => {
     if (fill) fillRepository();
   }
 
+  /** Opts the rule into the whole organization, as an admin may. */
+  function chooseOrganizationWide() {
+    fireEvent.click(screen.getByRole("radio", { name: /Every project in/ }));
+  }
+
   /** Sets up GitHub Actions for an agent that already exists. */
   async function reachRepositoryStepForExistingAgent() {
     mocks.platforms.mockReturnValue([githubActions]);
@@ -4771,7 +5824,7 @@ describe("Connecting a GitHub repository", () => {
     expect(mocks.admitSubject).not.toHaveBeenCalled();
   });
 
-  it("trusts GitHub for the organization and gives the agent what the device agent needs", async () => {
+  it("trusts GitHub for this project by default and gives the agent what the device agent needs", async () => {
     await reachRepositoryStep();
     expect(screen.getByText("repo:acme/payments-api:*")).toBeTruthy();
     // The summary says what the device agent's grants add, with their scopes
@@ -4788,17 +5841,23 @@ describe("Connecting a GitHub repository", () => {
     );
 
     await waitFor(() => expect(mocks.admitSubject).toHaveBeenCalledTimes(1));
-    // The device-agent endpoint reads organization-tier rules only, so
-    // neither write names a project.
+    // The rule applies to the project the setup runs in, and so does the
+    // trust it needs. The workflow names that project, so the job's
+    // device-agent exchange reads the project's trust.
     expect(mocks.registerIssuer.mock.calls[0]?.[0]?.request).toEqual({
+      gramProject: "project-one",
       registerWorkloadIssuerForm: expect.objectContaining({
+        projectScoped: true,
         issuer: "https://token.actions.githubusercontent.com",
         jwksUri: "https://token.actions.githubusercontent.com/.well-known/jwks",
       }),
     });
     expect(mocks.admitSubject.mock.calls[0]?.[0]?.request).toEqual({
+      gramProject: "project-one",
       admitWorkloadSubjectForm: {
+        projectScoped: true,
         issuer: "https://token.actions.githubusercontent.com",
+        issuerId: "issuer_new",
         subject: "repo:acme/payments-api:*",
         matchKind: "wildcard",
         agentId: "agent_new",
@@ -4833,6 +5892,730 @@ describe("Connecting a GitHub repository", () => {
       ),
     ).toHaveLength(1);
     await screen.findByRole("heading", { name: "What the job gets" });
+  });
+
+  it("trusts GitHub for the whole organization only when an admin chooses it", async () => {
+    await reachRepositoryStep();
+    expect(
+      (
+        screen.getByRole("radio", {
+          name: /Only Project one/,
+        }) as HTMLButtonElement
+      ).getAttribute("data-state"),
+    ).toBe("checked");
+    chooseOrganizationWide();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect GitHub Actions" }),
+    );
+    await waitFor(() => expect(mocks.admitSubject).toHaveBeenCalledTimes(1));
+    // The organization tier names no project on either write.
+    expect(mocks.registerIssuer.mock.calls[0]?.[0]?.request).toEqual({
+      registerWorkloadIssuerForm: expect.not.objectContaining({
+        projectScoped: true,
+      }),
+    });
+    expect(mocks.admitSubject.mock.calls[0]?.[0]?.request).toEqual({
+      admitWorkloadSubjectForm: {
+        issuer: "https://token.actions.githubusercontent.com",
+        issuerId: "issuer_new",
+        subject: "repo:acme/payments-api:*",
+        matchKind: "wildcard",
+        agentId: "agent_new",
+        tags: [],
+      },
+    });
+  });
+
+  it("offers the whole organization to admins alone", async () => {
+    const admin = (scope: string) => scope === "org:admin";
+    const original = hasScopeOverride;
+    hasScopeOverride = (scope) => (admin(scope) ? false : undefined);
+    try {
+      await reachRepositoryStep();
+      expect(
+        (
+          screen.getByRole("radio", {
+            name: /Every project in/,
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(true);
+      expect(
+        screen.getByText("Only an organization admin can choose this."),
+      ).toBeTruthy();
+    } finally {
+      hasScopeOverride = original;
+    }
+  });
+
+  it("gives the project its own issuer even when the organization trusts GitHub", async () => {
+    mocks.workloadIssuers.mockReturnValue([
+      {
+        id: "issuer_org",
+        name: "GitHub Actions",
+        issuer: "https://token.actions.githubusercontent.com",
+        jwksUri: "https://token.actions.githubusercontent.com/.well-known/jwks",
+        organizationId: "org_example",
+        projectId: "",
+      },
+    ]);
+    await reachRepositoryStep();
+    expect(
+      screen.getByText(
+        /Organization-wide GitHub Actions rules will stop applying/,
+      ),
+    ).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect GitHub Actions" }),
+    );
+    await waitFor(() => expect(mocks.admitSubject).toHaveBeenCalledTimes(1));
+    expect(mocks.registerIssuer.mock.calls[0]?.[0]?.request).toMatchObject({
+      gramProject: "project-one",
+      registerWorkloadIssuerForm: { projectScoped: true },
+    });
+  });
+
+  it("refuses a rule the project already has before creating the agent", async () => {
+    mocks.workloadIssuers.mockReturnValue([
+      {
+        id: "issuer_project",
+        organizationId: "org_example",
+        projectId: "project_one",
+        name: "Project GitHub",
+        issuer: "https://token.actions.githubusercontent.com",
+        jwksUri: "https://token.actions.githubusercontent.com/.well-known/jwks",
+      },
+    ]);
+    mocks.workloadAdmissions.mockReturnValue([
+      {
+        id: "admission_project",
+        agentId: "agent_one",
+        agentName: "Release Bot",
+        issuer: "https://token.actions.githubusercontent.com",
+        issuerName: "GitHub Actions",
+        matchKind: "wildcard",
+        name: "",
+        organizationId: "org_example",
+        projectId: "project_one",
+        subject: "repo:acme/payments-api:*",
+        tags: [],
+        wildcardActive: false,
+        workloadIssuerId: "issuer_project",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    ]);
+    await reachRepositoryStep();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect GitHub Actions" }),
+    );
+    expect(
+      (await screen.findAllByText(/already connected to GitHub Actions/))
+        .length,
+    ).toBeGreaterThan(0);
+    expect(mocks.createAgent).not.toHaveBeenCalled();
+    expect(mocks.admitSubject).not.toHaveBeenCalled();
+  });
+
+  it("registers the issuer again when a retry switches to the organization", async () => {
+    mocks.admitSubject.mockRejectedValueOnce(new Error("admission failed"));
+    await reachRepositoryStep();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect GitHub Actions" }),
+    );
+    await waitFor(() => expect(mocks.admitSubject).toHaveBeenCalledTimes(1));
+    chooseOrganizationWide();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect GitHub Actions" }),
+    );
+    await waitFor(() => expect(mocks.admitSubject).toHaveBeenCalledTimes(2));
+    expect(mocks.registerIssuer).toHaveBeenCalledTimes(2);
+    expect(mocks.registerIssuer.mock.calls[1]?.[0]?.request).toEqual({
+      registerWorkloadIssuerForm: expect.not.objectContaining({
+        projectScoped: true,
+      }),
+    });
+  });
+
+  const github = "https://token.actions.githubusercontent.com";
+  const githubIssuer = (id: string, projectId: string, issuer = github) => ({
+    id,
+    organizationId: "org_example",
+    projectId,
+    name: "GitHub Actions",
+    issuer,
+    jwksUri: `${github}/.well-known/jwks`,
+  });
+  const githubRule = (
+    id: string,
+    workloadIssuerId: string,
+    projectId: string,
+    subject = "repo:acme/payments-api:*",
+  ) => ({
+    id,
+    agentId: "agent_one",
+    agentName: "Release Bot",
+    issuer: github,
+    issuerName: "GitHub Actions",
+    matchKind: "wildcard",
+    name: "",
+    organizationId: "org_example",
+    projectId,
+    subject,
+    tags: [],
+    wildcardActive: false,
+    workloadIssuerId,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+
+  it.each(["/", ":443"])(
+    "finds an issuer URL spelled with %s as lookup does, but connects no rule under it",
+    async (suffix) => {
+      const spelled =
+        suffix === "/" ? `${github}/` : github.replace(".com", `.com${suffix}`);
+      mocks.workloadIssuers.mockReturnValue([
+        githubIssuer("issuer_org", "", spelled),
+      ]);
+      await reachRepositoryStep();
+      expect(
+        screen.getByText(
+          /Organization-wide GitHub Actions rules will stop applying/,
+        ),
+      ).toBeTruthy();
+      mocks.workloadIssuers.mockReturnValue([
+        githubIssuer("issuer_project", "project_one", spelled),
+      ]);
+      cleanup();
+      await reachRepositoryStep();
+      // Lookup reaches it, but verification compares the token's iss with
+      // the stored URL exactly, so a rule under it would never sign in.
+      fireEvent.click(
+        screen.getByRole("button", { name: "Connect GitHub Actions" }),
+      );
+      expect(
+        await screen.findByText(
+          new RegExp(`is saved as ${spelled.replace(/[.:/]/g, "\\$&")}, but`),
+        ),
+      ).toBeTruthy();
+      expect(mocks.createAgent).not.toHaveBeenCalled();
+      expect(mocks.admitSubject).not.toHaveBeenCalled();
+      expect(mocks.registerIssuer).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["pending", "error"] as const)(
+    "writes nothing for this project while its policy is %s",
+    async (status) => {
+      mocks.workloadIdentitiesMissing = status;
+      await reachRepositoryStep();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Connect GitHub Actions" }),
+      );
+      expect(
+        (await screen.findAllByText(/Project one's GitHub Actions setup/))
+          .length,
+      ).toBeGreaterThan(0);
+      expect(mocks.refetchWorkloadIdentities).toHaveBeenCalled();
+      expect(mocks.createAgent).not.toHaveBeenCalled();
+      expect(mocks.registerIssuer).not.toHaveBeenCalled();
+    },
+  );
+
+  it("withdraws the project issuer it added when the first rule is refused", async () => {
+    mocks.registerIssuer.mockResolvedValue({
+      issuers: [githubIssuer("issuer_new", "project_one")],
+      admissions: [],
+      issuerId: "issuer_new",
+    });
+    mocks.admitSubject.mockRejectedValueOnce(new Error("admission failed"));
+    await reachRepositoryStep();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect GitHub Actions" }),
+    );
+    await waitFor(() =>
+      expect(mocks.withdrawIssuer).toHaveBeenCalledWith({
+        id: "issuer_new",
+        gramProject: "project-one",
+        checkExpectedRules: true,
+        expectedRules: [],
+      }),
+    );
+  });
+
+  it("finds the issuer it registered when an older server returns no id", async () => {
+    mocks.registerIssuer.mockResolvedValue({
+      issuers: [githubIssuer("issuer_new", "project_one")],
+      admissions: [],
+    });
+    mocks.admitSubject.mockRejectedValueOnce(new Error("admission failed"));
+    await reachRepositoryStep();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect GitHub Actions" }),
+    );
+    await waitFor(() =>
+      expect(mocks.withdrawIssuer).toHaveBeenCalledWith({
+        id: "issuer_new",
+        gramProject: "project-one",
+        checkExpectedRules: true,
+        expectedRules: [],
+      }),
+    );
+    expect(
+      mocks.admitSubject.mock.calls[0]?.[0]?.request?.admitWorkloadSubjectForm,
+    ).toMatchObject({ issuerId: "issuer_new" });
+  });
+
+  it.each<[string, { workloadIssuerId?: string }]>([
+    ["returns no admission id", {}],
+    ["binds the organization's issuer", { workloadIssuerId: "issuer_org" }],
+  ])(
+    "does not count a project-only save as done when the server %s",
+    async (_, answer) => {
+      mocks.workloadIssuers.mockReturnValue([
+        githubIssuer("issuer_org", ""),
+        githubIssuer("issuer_project", "project_one"),
+      ]);
+      mocks.admitSubject.mockResolvedValue({
+        issuers: [],
+        admissions: [],
+        ...(answer.workloadIssuerId ? { admissionId: "rule_misbound" } : {}),
+        ...answer,
+      });
+      await reachRepositoryStep();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Connect GitHub Actions" }),
+      );
+      expect(
+        (await screen.findAllByText(/could not confirm this rule is bound/))
+          .length,
+      ).toBeGreaterThan(0);
+      expect(
+        screen.queryByRole("heading", { name: "What the job gets" }),
+      ).toBeNull();
+      expect(mocks.withdrawSubject).not.toHaveBeenCalled();
+    },
+  );
+
+  it("binds to the one issuer GitHub's tokens reach when another differs only in case", async () => {
+    mocks.workloadIssuers.mockReturnValue([
+      {
+        ...githubIssuer(
+          "issuer_shouted",
+          "project_one",
+          "https://TOKEN.ACTIONS.GITHUBUSERCONTENT.COM",
+        ),
+        name: "A shouted copy",
+      },
+      githubIssuer("issuer_project", "project_one"),
+    ]);
+    await reachRepositoryStep();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect GitHub Actions" }),
+    );
+    await waitFor(() => expect(mocks.admitSubject).toHaveBeenCalledTimes(1));
+    expect(
+      mocks.admitSubject.mock.calls[0]?.[0]?.request?.admitWorkloadSubjectForm,
+    ).toMatchObject({ issuerId: "issuer_project" });
+  });
+
+  it("refuses before creating the agent when two issuers both reach GitHub's tokens", async () => {
+    mocks.workloadIssuers.mockReturnValue([
+      githubIssuer("issuer_project", "project_one"),
+      {
+        ...githubIssuer("issuer_slash", "project_one", `${github}/`),
+        name: "GitHub with a slash",
+      },
+    ]);
+    await reachRepositoryStep();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect GitHub Actions" }),
+    );
+    expect(
+      (await screen.findAllByText(/both accept GitHub Actions tokens here/))
+        .length,
+    ).toBeGreaterThan(0);
+    expect(mocks.createAgent).not.toHaveBeenCalled();
+    expect(mocks.admitSubject).not.toHaveBeenCalled();
+  });
+
+  it("does not take a project issuer GitHub's tokens cannot reach as overriding an organization-wide rule", async () => {
+    mocks.workloadList.mockImplementation(
+      async (request: { gramProject: string }) => ({
+        issuers:
+          request.gramProject === "project-one"
+            ? [
+                githubIssuer(
+                  "issuer_shouted",
+                  "project_one",
+                  "https://TOKEN.ACTIONS.GITHUBUSERCONTENT.COM",
+                ),
+              ]
+            : [],
+        admissions: [],
+      }),
+    );
+    await reachRepositoryStep();
+    chooseOrganizationWide();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect GitHub Actions" }),
+    );
+    await waitFor(() => expect(mocks.admitSubject).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText(/has its own GitHub Actions setup/)).toBeNull();
+  });
+
+  it("names the project's rules that use the organization's issuer it overrides", async () => {
+    mocks.workloadIssuers.mockReturnValue([githubIssuer("issuer_org", "")]);
+    mocks.workloadAdmissions.mockReturnValue([
+      githubRule("rule_old", "issuer_org", "project_one", "repo:acme/old:*"),
+      githubRule(
+        "rule_elsewhere",
+        "issuer_org",
+        "project_two",
+        "repo:acme/other:*",
+      ),
+    ]);
+    await reachRepositoryStep();
+    expect(
+      screen.getByText(
+        /use the organization's\s+setup and will stop working too/,
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText("repo:acme/old:*")).toBeTruthy();
+    expect(screen.queryByText("repo:acme/other:*")).toBeNull();
+  });
+
+  it("does not take a rule under the organization's issuer as a duplicate of a project-only one", async () => {
+    mocks.workloadIssuers.mockReturnValue([githubIssuer("issuer_org", "")]);
+    mocks.workloadAdmissions.mockReturnValue([
+      githubRule("rule_inherited", "issuer_org", "project_one"),
+    ]);
+    await reachRepositoryStep();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect GitHub Actions" }),
+    );
+    await waitFor(() => expect(mocks.admitSubject).toHaveBeenCalledTimes(1));
+  });
+
+  it("keeps a saved project rule's tier when it is changed, whatever URL spelling the save returned", async () => {
+    mocks.admitSubject.mockImplementation(
+      async ({
+        request,
+      }: {
+        request: { admitWorkloadSubjectForm: Record<string, string> };
+      }) => ({
+        issuers: [],
+        admissionId: `rule_${request.admitWorkloadSubjectForm["subject"]}`,
+        workloadIssuerId: "issuer_new",
+        admissions: [
+          {
+            ...githubRule(
+              `rule_${request.admitWorkloadSubjectForm["subject"]}`,
+              "issuer_new",
+              "project_one",
+              request.admitWorkloadSubjectForm["subject"],
+            ),
+            agentId: "agent_new",
+            issuer: `${github}/`,
+          },
+        ],
+      }),
+    );
+    await reachRepositoryStep();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect GitHub Actions" }),
+    );
+    await screen.findByRole("heading", { name: "What the job gets" });
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.change(await screen.findByLabelText("Repository"), {
+      target: { value: "other-api" },
+    });
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /GitHub Actions|Save changes/,
+      }),
+    );
+    await waitFor(() => expect(mocks.admitSubject).toHaveBeenCalledTimes(2));
+    expect(mocks.admitSubject.mock.calls[1]?.[0]?.request).toMatchObject({
+      gramProject: "project-one",
+      admitWorkloadSubjectForm: { projectScoped: true },
+    });
+    await waitFor(() =>
+      expect(mocks.withdrawSubject).toHaveBeenCalledWith({
+        request: {
+          id: "rule_repo:acme/payments-api:*",
+          gramProject: "project-one",
+        },
+      }),
+    );
+  });
+
+  it("rolls back only the issuer this save registered", async () => {
+    mocks.registerIssuer.mockResolvedValue({
+      issuers: [
+        {
+          ...githubIssuer("issuer_theirs", "project_one"),
+          name: "Someone else's",
+        },
+        githubIssuer("issuer_ours", "project_one"),
+      ],
+      admissions: [],
+      issuerId: "issuer_ours",
+    });
+    mocks.admitSubject.mockRejectedValueOnce(new Error("ambiguous issuer"));
+    await reachRepositoryStep();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect GitHub Actions" }),
+    );
+    await waitFor(() => expect(mocks.withdrawIssuer).toHaveBeenCalledTimes(1));
+    expect(mocks.withdrawIssuer.mock.calls[0]?.[0]).toMatchObject({
+      id: "issuer_ours",
+    });
+  });
+
+  it("waits for the other projects' issuers before an organization-wide save, and stops to show an override", async () => {
+    const releases: (() => void)[] = [];
+    const release = () => releases.forEach((resolve) => resolve());
+    mocks.workloadList.mockImplementation(
+      (request: { gramProject: string }) =>
+        new Promise((resolve) => {
+          releases.push(() =>
+            resolve({
+              issuers:
+                request.gramProject === "project-one"
+                  ? [githubIssuer("issuer_project", "project_one")]
+                  : [],
+              admissions: [],
+            }),
+          );
+        }),
+    );
+    await reachRepositoryStep();
+    chooseOrganizationWide();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect GitHub Actions" }),
+    );
+    release();
+    expect(
+      await screen.findByText(/has its own GitHub Actions setup/),
+    ).toBeTruthy();
+    expect(mocks.createAgent).not.toHaveBeenCalled();
+    expect(mocks.admitSubject).not.toHaveBeenCalled();
+  });
+
+  it("locks the scope and Connect while the organization-wide check runs, and saves once", async () => {
+    const releases: (() => void)[] = [];
+    mocks.workloadList.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          releases.push(() => resolve({ issuers: [], admissions: [] }));
+        }),
+    );
+    await reachRepositoryStep();
+    chooseOrganizationWide();
+    const connect = screen.getByRole("button", {
+      name: "Connect GitHub Actions",
+    });
+    fireEvent.click(connect);
+    await waitFor(() =>
+      expect(
+        (
+          screen.getByRole("radio", {
+            name: /Only Project one/,
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(true),
+    );
+    expect(
+      screen
+        .getByRole("button", { name: /GitHub Actions|Connecting/ })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+    // A second click while the first save is still checking does nothing.
+    fireEvent.click(connect);
+    releases.forEach((release) => release());
+    await waitFor(() => expect(mocks.admitSubject).toHaveBeenCalledTimes(1));
+    expect(mocks.createAgent).toHaveBeenCalledTimes(1);
+    expect(mocks.admitSubject.mock.calls[0]?.[0]?.request).toEqual({
+      admitWorkloadSubjectForm: expect.not.objectContaining({
+        projectScoped: true,
+      }),
+    });
+  });
+
+  it("refuses a wildcard before creating the agent when the issuer takes exact rules only", async () => {
+    mocks.workloadIssuers.mockReturnValue([
+      {
+        ...githubIssuer("issuer_project", "project_one"),
+        name: "Project GitHub",
+        allowWildcardAdmission: false,
+      },
+    ]);
+    await reachRepositoryStep();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect GitHub Actions" }),
+    );
+    expect(
+      (await screen.findAllByText(/Project GitHub only accepts exact rules/))
+        .length,
+    ).toBeGreaterThan(0);
+    expect(mocks.createAgent).not.toHaveBeenCalled();
+    expect(mocks.admitSubject).not.toHaveBeenCalled();
+  });
+
+  it("names the exact rules GitHub offers when the issuer refuses wildcards", async () => {
+    mocks.workloadIssuers.mockReturnValue([
+      {
+        ...githubIssuer("issuer_project", "project_one"),
+        name: "Project GitHub",
+        allowWildcardAdmission: false,
+      },
+    ]);
+    await reachRepositoryStep();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect GitHub Actions" }),
+    );
+    expect(
+      (
+        await screen.findAllByText(
+          'Project GitHub only accepts exact rules. Choose "One branch", "One environment" or "Pull requests" instead.',
+        )
+      ).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("locks the submitted rule and Back while the save is pending", async () => {
+    const releases: (() => void)[] = [];
+    mocks.workloadList.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          releases.push(() => resolve({ issuers: [], admissions: [] }));
+        }),
+    );
+    await reachRepositoryStep();
+    chooseOrganizationWide();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect GitHub Actions" }),
+    );
+    // A disabled fieldset disables what it holds; jsdom does not report it.
+    const locked = (element: HTMLElement) =>
+      element.closest("fieldset")?.disabled === true;
+    await waitFor(() =>
+      expect(locked(screen.getByLabelText("Repository"))).toBe(true),
+    );
+    expect(locked(screen.getByRole("radio", { name: "One branch" }))).toBe(
+      true,
+    );
+    expect(
+      screen.getByRole("button", { name: "Back" }).hasAttribute("disabled"),
+    ).toBe(true);
+    releases.forEach((release) => release());
+    await screen.findByRole("heading", { name: "What the job gets" });
+  });
+
+  it("refuses a project issuer stored in a spelling GitHub's tokens do not match", async () => {
+    const stored = "https://TOKEN.ACTIONS.GITHUBUSERCONTENT.COM";
+    mocks.workloadIssuers.mockReturnValue([
+      githubIssuer("issuer_org", ""),
+      githubIssuer("issuer_project", "project_one", stored),
+    ]);
+    await reachRepositoryStep();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect GitHub Actions" }),
+    );
+    expect(
+      (await screen.findAllByText(new RegExp(`is saved as ${stored}`))).length,
+    ).toBeGreaterThan(0);
+    expect(mocks.createAgent).not.toHaveBeenCalled();
+    expect(mocks.admitSubject).not.toHaveBeenCalled();
+  });
+
+  it("binds a project-only rule to the project's issuer by id", async () => {
+    mocks.workloadIssuers.mockReturnValue([
+      githubIssuer("issuer_org", ""),
+      githubIssuer("issuer_project", "project_one"),
+    ]);
+    await reachRepositoryStep();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect GitHub Actions" }),
+    );
+    await waitFor(() => expect(mocks.admitSubject).toHaveBeenCalledTimes(1));
+    expect(mocks.registerIssuer).not.toHaveBeenCalled();
+    expect(
+      mocks.admitSubject.mock.calls[0]?.[0]?.request?.admitWorkloadSubjectForm,
+    ).toMatchObject({ issuer: github, issuerId: "issuer_project" });
+  });
+
+  it("binds a project-only rule to the issuer it just registered", async () => {
+    mocks.registerIssuer.mockResolvedValue({
+      issuers: [],
+      admissions: [],
+      issuerId: "issuer_new",
+    });
+    await reachRepositoryStep();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect GitHub Actions" }),
+    );
+    await waitFor(() => expect(mocks.admitSubject).toHaveBeenCalledTimes(1));
+    expect(
+      mocks.admitSubject.mock.calls[0]?.[0]?.request?.admitWorkloadSubjectForm,
+    ).toMatchObject({ issuerId: "issuer_new" });
+  });
+
+  it("replaces the rule it created when an equivalent inherited rule is listed first", async () => {
+    mocks.workloadIssuers.mockReturnValue([
+      githubIssuer("issuer_org", ""),
+      githubIssuer("issuer_project", "project_one"),
+    ]);
+    mocks.admitSubject.mockImplementation(
+      async ({
+        request,
+      }: {
+        request: { admitWorkloadSubjectForm: Record<string, string> };
+      }) => {
+        const subject = request.admitWorkloadSubjectForm["subject"];
+        return {
+          issuers: [],
+          admissionId: `rule_new_${subject}`,
+          workloadIssuerId: "issuer_project",
+          admissions: [
+            {
+              ...githubRule("rule_inherited", "issuer_org", "project_one"),
+              agentId: "agent_new",
+            },
+            {
+              ...githubRule(
+                `rule_new_${subject}`,
+                "issuer_project",
+                "project_one",
+                subject,
+              ),
+              agentId: "agent_new",
+            },
+          ],
+        };
+      },
+    );
+    await reachRepositoryStep();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect GitHub Actions" }),
+    );
+    await screen.findByRole("heading", { name: "What the job gets" });
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.change(await screen.findByLabelText("Repository"), {
+      target: { value: "other-api" },
+    });
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /GitHub Actions|Save changes/,
+      }),
+    );
+    await waitFor(() => expect(mocks.withdrawSubject).toHaveBeenCalledOnce());
+    expect(mocks.withdrawSubject).toHaveBeenCalledWith({
+      request: {
+        id: "rule_new_repo:acme/payments-api:*",
+        gramProject: "project-one",
+      },
+    });
   });
 
   it("admits one environment's jobs alone, and runs the workflow in it", async () => {
@@ -4933,6 +6716,7 @@ describe("Connecting a GitHub repository", () => {
       },
     ]);
     await reachRepositoryStep();
+    chooseOrganizationWide();
     expect(
       (await screen.findByText(/has its own GitHub Actions setup/)).textContent,
     ).toBe(
@@ -4975,6 +6759,7 @@ describe("Connecting a GitHub repository", () => {
       { ...own("issuer_other", "project_two"), issuer: "https://idp.example" },
     ]);
     await reachRepositoryStep();
+    chooseOrganizationWide();
     expect(
       (await screen.findByText(/each have their own GitHub Actions setup/))
         .textContent,
@@ -5038,6 +6823,7 @@ describe("Connecting a GitHub repository", () => {
       return { issuers: [], admissions: [] };
     });
     await reachRepositoryStep();
+    chooseOrganizationWide();
     await screen.findByText(/has its own GitHub Actions setup/);
     expect(screen.getByText("2 access rules use it:")).toBeTruthy();
     expect(
@@ -5093,6 +6879,7 @@ describe("Connecting a GitHub repository", () => {
     ]);
     mocks.withdrawIssuer.mockRejectedValue(new Error("forbidden"));
     await reachRepositoryStep();
+    chooseOrganizationWide();
     fireEvent.click(
       await screen.findByRole("button", {
         name: "Withdraw the setup in Project one",
@@ -5154,6 +6941,7 @@ describe("Connecting a GitHub repository", () => {
             : { issuers: [], admissions: [] },
       );
       await reachRepositoryStep();
+      chooseOrganizationWide();
       await screen.findByText("No access rules use it.");
       admissions = [rule("agent_review", "Review bot")];
       const dialog = await openWithdrawal();
@@ -5175,6 +6963,7 @@ describe("Connecting a GitHub repository", () => {
         },
       );
       await reachRepositoryStep();
+      chooseOrganizationWide();
       const dialog = await openWithdrawal();
       expect(
         await within(dialog).findByText(
@@ -5215,6 +7004,7 @@ describe("Connecting a GitHub repository", () => {
         ),
       );
       await reachRepositoryStep();
+      chooseOrganizationWide();
       const dialog = await openWithdrawal();
       const confirm = within(dialog).getByRole("button", { name: "Withdraw" });
       await waitFor(() => expect(confirm.hasAttribute("disabled")).toBe(false));
@@ -5259,6 +7049,7 @@ describe("Connecting a GitHub repository", () => {
         );
       });
       await reachRepositoryStep();
+      chooseOrganizationWide();
       const dialog = await openWithdrawal();
       const confirm = within(dialog).getByRole("button", { name: "Withdraw" });
       await waitFor(() => expect(confirm.hasAttribute("disabled")).toBe(false));
@@ -5280,6 +7071,7 @@ describe("Connecting a GitHub repository", () => {
             : { issuers: [], admissions: [] },
       );
       await reachRepositoryStep();
+      chooseOrganizationWide();
       expect(
         await screen.findByText(
           "No agent assigned: repo:acme/api:pull_request",
@@ -5302,6 +7094,7 @@ describe("Connecting a GitHub repository", () => {
         return { issuers: [], admissions: [] };
       });
       await reachRepositoryStep();
+      chooseOrganizationWide();
       const dialog = await openWithdrawal();
       const confirm = within(dialog).getByRole("button", { name: "Withdraw" });
       await waitFor(() => expect(confirm.hasAttribute("disabled")).toBe(false));
@@ -5320,6 +7113,7 @@ describe("Connecting a GitHub repository", () => {
   // until the repository makes one.
   it("reads no project's issuers until the setup makes a rule", async () => {
     await reachRepositoryStep({ fill: false });
+    chooseOrganizationWide();
     expect(mocks.workloadList).not.toHaveBeenCalled();
     fillRepository();
     await waitFor(() => expect(mocks.workloadList).toHaveBeenCalledTimes(2));
@@ -5333,6 +7127,7 @@ describe("Connecting a GitHub repository", () => {
       },
     );
     await reachRepositoryStep();
+    chooseOrganizationWide();
     expect(
       await screen.findByText(
         "Speakeasy could not check whether Project two has its own GitHub Actions setup. Projects you can't open weren't checked either.",

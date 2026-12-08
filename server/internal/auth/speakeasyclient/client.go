@@ -9,7 +9,7 @@
 // improved direct OIDC connection.
 //
 // Both `auth/sessions` (chat-session manager) and `mcp/authnchallenge.go`
-// (user-session AS path) depend on this client. Centralising the
+// (inbound session AS path) depend on this client. Centralising the
 // bootstrap side effects (UpsertUser, posthog "first-time user" signup
 // event, WorkOS membership sync) here means a non-dashboard MCP-only user
 // gets the same baseline treatment as a dashboard user — required for
@@ -17,7 +17,7 @@
 //
 // The chat-session manager keeps its own concerns (sessionCache, userInfoCache,
 // pylon signing, admin-override resolution, non-free org filtering); the
-// user-session path neither needs nor wants those.
+// inbound session path neither needs nor wants those.
 package speakeasyclient
 
 import (

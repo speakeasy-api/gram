@@ -170,7 +170,7 @@ func runPinnedFederatedLogin(t *testing.T, recorded, wantOrigin string, throughR
 	require.NoError(t, err)
 	require.Equal(t, wantCallback, readyURL.Scheme+"://"+readyURL.Host+readyURL.Path)
 
-	// Back on the callback host, the callback cookie starts the upstream login.
+	// Back on the callback host, the callback cookie starts the outbound login.
 	begin := httptest.NewRecorder()
 	beginRequest := httptest.NewRequest(http.MethodGet, readyURL.String(), nil).WithContext(ctx)
 	beginRequest.AddCookie(callbackCookies[0])

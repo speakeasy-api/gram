@@ -123,8 +123,8 @@ export const useAuth = ({
   // every header set the hook returns, so it reaches both /chat/completions
   // (via the OpenRouter model in ElementsProvider) AND /mcp/{slug} (via
   // useMCPTools). Today the dashboard uses this to forward
-  // `Authorization: Bearer <user-session JWT>` so the runtime gateway can
-  // resolve the user's upstream credentials for issuer-gated toolsets.
+  // `Authorization: Bearer <inbound session JWT>` so the runtime gateway can
+  // resolve the user's outbound credentials for issuer-gated toolsets.
   const authHeaders = auth?.headers;
   const extraHeaders = useMemo(() => authHeaders ?? {}, [authHeaders]);
 

@@ -33,7 +33,7 @@ func TestDelegationConfigurationFailureQuarantineKeepsStatus(t *testing.T) {
 
 	c, err := store.load(t.Context(), b)
 	require.NoError(t, err)
-	require.Equal(t, "configuration_failure", c.status, "stored downstream tokens must stay closed")
+	require.Equal(t, "configuration_failure", c.status, "stored outbound tokens must stay closed")
 	require.NotEqual(t, uuid.Nil, c.claim)
 	require.Equal(t, failed.retryAfter, c.retryAfter)
 
@@ -43,7 +43,7 @@ func TestDelegationConfigurationFailureQuarantineKeepsStatus(t *testing.T) {
 	require.NoError(t, s.Check(t.Context(), b, allow), "the pause is over; the status keeps stored tokens closed")
 	c, err = store.load(t.Context(), b)
 	require.NoError(t, err)
-	require.Equal(t, "configuration_failure", c.status, "stored downstream tokens stay closed past the pause")
+	require.Equal(t, "configuration_failure", c.status, "stored outbound tokens stay closed past the pause")
 }
 
 func TestDelegationClaimInFlightThenAbandoned(t *testing.T) {

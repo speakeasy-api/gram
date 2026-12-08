@@ -21,7 +21,7 @@ export type MigrateRemoteSessionIssuerResult = {
    */
   clientsMigrated: number;
   /**
-   * A remote_session_issuer record — upstream Authorization Server identity that Speakeasy speaks OAuth to.
+   * A remote_session_issuer record — an Authorization Server that Speakeasy speaks OAuth to.
    */
   issuer: RemoteSessionIssuer;
   /**

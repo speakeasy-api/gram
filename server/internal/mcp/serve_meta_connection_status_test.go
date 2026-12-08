@@ -141,7 +141,7 @@ func TestServePublic_MetaEndpoint_ConnectionStatus_HostedUsesAssignedGrant(t *te
 	require.NoError(t, placements.RequireHostedUpstreamAssignment(ctx, upstreamclientsrepo.RequireHostedUpstreamAssignmentParams{
 		ServerID: missing.serverID, ProjectID: projectID,
 	}))
-	markHostedDownstreamOnly(t, ctx, ti.conn, open.serverID)
+	markHostedInboundOnly(t, ctx, ti.conn, open.serverID)
 	subject := createTestUser(t, ctx, ti, "hosted-status-"+uuid.NewString())
 	bearer := mintMetaIssuerBearer(t, ti, slug, signIn, subject)
 	insertQualifiedRemoteSessionToken(t, ctx, ti, signIn, siblingClient, subject, "sibling-token", "")

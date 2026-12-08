@@ -76,7 +76,7 @@ func TestSuggestedMetadataSuggestsNoAuthenticationOnlyWithoutCredentials(t *test
 	t.Parallel()
 	require.Equal(t, "none", suggestedMetadata(repo.GetSourceRow{RemoteName: "Example", Url: "https://mcp.example.com/mcp"}).AuthMode)
 	require.Empty(t, suggestedMetadata(repo.GetSourceRow{RemoteName: "Example", Url: "https://mcp.example.com/mcp", RequiresUpstreamAuth: true}).AuthMode, "an enabled credential without OAuth")
-	require.Empty(t, suggestedMetadata(repo.GetSourceRow{RemoteName: "Example", Url: "https://mcp.example.com/mcp", UpstreamAuthPending: true}).AuthMode, "upstream credentials no auth client records yet")
+	require.Empty(t, suggestedMetadata(repo.GetSourceRow{RemoteName: "Example", Url: "https://mcp.example.com/mcp", UpstreamAuthPending: true}).AuthMode, "outbound credentials no auth client records yet")
 }
 
 func TestSuggestedMetadataNormalizesTitleFallbacks(t *testing.T) {

@@ -85,7 +85,7 @@ func (s *Service) Shutdown(ctx context.Context) error {
 		s.codeSessions.close(ctx, true)
 	}
 	if err := s.remoteSessionRecheck.shutdown(ctx); err != nil {
-		errs = append(errs, fmt.Errorf("drain remote session re-checks: %w", err))
+		errs = append(errs, fmt.Errorf("drain outbound session re-checks: %w", err))
 	}
 	if err := s.autoVerifications.shutdown(ctx); err != nil {
 		errs = append(errs, fmt.Errorf("drain automatic verifications: %w", err))
@@ -101,7 +101,7 @@ func (s *Service) Shutdown(ctx context.Context) error {
 		refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), upstreamRefreshDrainBudget)
 		defer cancel()
 		if err := s.remoteChallengeMgr.DrainRefreshes(refreshCtx); err != nil {
-			errs = append(errs, fmt.Errorf("drain upstream token refreshes: %w", err))
+			errs = append(errs, fmt.Errorf("drain outbound token refreshes: %w", err))
 		}
 	}
 	// A handler outliving the HTTP drain can no longer start a write; admitted

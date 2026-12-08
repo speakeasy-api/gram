@@ -113,6 +113,7 @@ func (s *Service) handleIssuerWorkloadAssertionGrant(ctx context.Context, w http
 		// its choices are decided when they are recorded.
 		choosesUpstream:      false,
 		requestedAuthClients: nil,
+		recordsSignIn:        false,
 		session: workloadSessionIssuance(workloadSessionTarget{
 			userSessionIssuerID: shared.issuerID,
 			projectID:           shared.projectID,

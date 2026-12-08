@@ -28007,472 +28007,6 @@ func DecodeRunRunnerKeyOrganizationBackfillResponse(decoder func(*http.Response)
 	}
 }
 
-// BuildGetRiskResultsPlaintextCleanupRequest instantiates a HTTP request
-// object with method and path set to call the "admin" service
-// "getRiskResultsPlaintextCleanup" endpoint
-func (c *Client) BuildGetRiskResultsPlaintextCleanupRequest(ctx context.Context, v any) (*http.Request, error) {
-	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: GetRiskResultsPlaintextCleanupAdminPath()}
-	req, err := http.NewRequest("GET", u.String(), nil)
-	if err != nil {
-		return nil, goahttp.ErrInvalidURL("admin", "getRiskResultsPlaintextCleanup", u.String(), err)
-	}
-	if ctx != nil {
-		req = req.WithContext(ctx)
-	}
-
-	return req, nil
-}
-
-// EncodeGetRiskResultsPlaintextCleanupRequest returns an encoder for requests
-// sent to the admin getRiskResultsPlaintextCleanup server.
-func EncodeGetRiskResultsPlaintextCleanupRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
-	return func(req *http.Request, v any) error {
-		p, ok := v.(*admin.GetRiskResultsPlaintextCleanupPayload)
-		if !ok {
-			return goahttp.ErrInvalidType("admin", "getRiskResultsPlaintextCleanup", "*admin.GetRiskResultsPlaintextCleanupPayload", v)
-		}
-		if p.AdminSessionToken != nil {
-			head := *p.AdminSessionToken
-			req.Header.Set("Authorization", head)
-		}
-		return nil
-	}
-}
-
-// DecodeGetRiskResultsPlaintextCleanupResponse returns a decoder for responses
-// returned by the admin getRiskResultsPlaintextCleanup endpoint. restoreBody
-// controls whether the response body should be restored after having been read.
-// DecodeGetRiskResultsPlaintextCleanupResponse may return the following errors:
-//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
-//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
-//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
-//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
-//   - "conflict" (type *goa.ServiceError): http.StatusConflict
-//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
-//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
-//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
-//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
-//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
-//   - error: internal error
-func DecodeGetRiskResultsPlaintextCleanupResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
-	return func(resp *http.Response) (any, error) {
-		if restoreBody {
-			b, err := io.ReadAll(resp.Body)
-			if err != nil {
-				return nil, err
-			}
-			resp.Body = io.NopCloser(bytes.NewBuffer(b))
-			defer func() {
-				resp.Body = io.NopCloser(bytes.NewBuffer(b))
-			}()
-		} else {
-			defer resp.Body.Close()
-		}
-		switch resp.StatusCode {
-		case http.StatusOK:
-			var (
-				body GetRiskResultsPlaintextCleanupResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "getRiskResultsPlaintextCleanup", err)
-			}
-			err = ValidateGetRiskResultsPlaintextCleanupResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "getRiskResultsPlaintextCleanup", err)
-			}
-			res := NewGetRiskResultsPlaintextCleanupAdminRiskResultsPlaintextCleanupOK(&body)
-			return res, nil
-		case http.StatusUnauthorized:
-			var (
-				body GetRiskResultsPlaintextCleanupUnauthorizedResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "getRiskResultsPlaintextCleanup", err)
-			}
-			err = ValidateGetRiskResultsPlaintextCleanupUnauthorizedResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "getRiskResultsPlaintextCleanup", err)
-			}
-			return nil, NewGetRiskResultsPlaintextCleanupUnauthorized(&body)
-		case http.StatusForbidden:
-			var (
-				body GetRiskResultsPlaintextCleanupForbiddenResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "getRiskResultsPlaintextCleanup", err)
-			}
-			err = ValidateGetRiskResultsPlaintextCleanupForbiddenResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "getRiskResultsPlaintextCleanup", err)
-			}
-			return nil, NewGetRiskResultsPlaintextCleanupForbidden(&body)
-		case http.StatusBadRequest:
-			var (
-				body GetRiskResultsPlaintextCleanupBadRequestResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "getRiskResultsPlaintextCleanup", err)
-			}
-			err = ValidateGetRiskResultsPlaintextCleanupBadRequestResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "getRiskResultsPlaintextCleanup", err)
-			}
-			return nil, NewGetRiskResultsPlaintextCleanupBadRequest(&body)
-		case http.StatusNotFound:
-			var (
-				body GetRiskResultsPlaintextCleanupNotFoundResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "getRiskResultsPlaintextCleanup", err)
-			}
-			err = ValidateGetRiskResultsPlaintextCleanupNotFoundResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "getRiskResultsPlaintextCleanup", err)
-			}
-			return nil, NewGetRiskResultsPlaintextCleanupNotFound(&body)
-		case http.StatusConflict:
-			var (
-				body GetRiskResultsPlaintextCleanupConflictResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "getRiskResultsPlaintextCleanup", err)
-			}
-			err = ValidateGetRiskResultsPlaintextCleanupConflictResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "getRiskResultsPlaintextCleanup", err)
-			}
-			return nil, NewGetRiskResultsPlaintextCleanupConflict(&body)
-		case http.StatusUnsupportedMediaType:
-			var (
-				body GetRiskResultsPlaintextCleanupUnsupportedMediaResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "getRiskResultsPlaintextCleanup", err)
-			}
-			err = ValidateGetRiskResultsPlaintextCleanupUnsupportedMediaResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "getRiskResultsPlaintextCleanup", err)
-			}
-			return nil, NewGetRiskResultsPlaintextCleanupUnsupportedMedia(&body)
-		case http.StatusUnprocessableEntity:
-			var (
-				body GetRiskResultsPlaintextCleanupInvalidResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "getRiskResultsPlaintextCleanup", err)
-			}
-			err = ValidateGetRiskResultsPlaintextCleanupInvalidResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "getRiskResultsPlaintextCleanup", err)
-			}
-			return nil, NewGetRiskResultsPlaintextCleanupInvalid(&body)
-		case http.StatusInternalServerError:
-			en := resp.Header.Get("goa-error")
-			switch en {
-			case "invariant_violation":
-				var (
-					body GetRiskResultsPlaintextCleanupInvariantViolationResponseBody
-					err  error
-				)
-				err = decoder(resp).Decode(&body)
-				if err != nil {
-					return nil, goahttp.ErrDecodingError("admin", "getRiskResultsPlaintextCleanup", err)
-				}
-				err = ValidateGetRiskResultsPlaintextCleanupInvariantViolationResponseBody(&body)
-				if err != nil {
-					return nil, goahttp.ErrValidationError("admin", "getRiskResultsPlaintextCleanup", err)
-				}
-				return nil, NewGetRiskResultsPlaintextCleanupInvariantViolation(&body)
-			case "unexpected":
-				var (
-					body GetRiskResultsPlaintextCleanupUnexpectedResponseBody
-					err  error
-				)
-				err = decoder(resp).Decode(&body)
-				if err != nil {
-					return nil, goahttp.ErrDecodingError("admin", "getRiskResultsPlaintextCleanup", err)
-				}
-				err = ValidateGetRiskResultsPlaintextCleanupUnexpectedResponseBody(&body)
-				if err != nil {
-					return nil, goahttp.ErrValidationError("admin", "getRiskResultsPlaintextCleanup", err)
-				}
-				return nil, NewGetRiskResultsPlaintextCleanupUnexpected(&body)
-			default:
-				body, _ := io.ReadAll(resp.Body)
-				return nil, goahttp.ErrInvalidResponse("admin", "getRiskResultsPlaintextCleanup", resp.StatusCode, string(body))
-			}
-		case http.StatusBadGateway:
-			var (
-				body GetRiskResultsPlaintextCleanupGatewayErrorResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "getRiskResultsPlaintextCleanup", err)
-			}
-			err = ValidateGetRiskResultsPlaintextCleanupGatewayErrorResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "getRiskResultsPlaintextCleanup", err)
-			}
-			return nil, NewGetRiskResultsPlaintextCleanupGatewayError(&body)
-		default:
-			body, _ := io.ReadAll(resp.Body)
-			return nil, goahttp.ErrInvalidResponse("admin", "getRiskResultsPlaintextCleanup", resp.StatusCode, string(body))
-		}
-	}
-}
-
-// BuildRunRiskResultsPlaintextCleanupRequest instantiates a HTTP request
-// object with method and path set to call the "admin" service
-// "runRiskResultsPlaintextCleanup" endpoint
-func (c *Client) BuildRunRiskResultsPlaintextCleanupRequest(ctx context.Context, v any) (*http.Request, error) {
-	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: RunRiskResultsPlaintextCleanupAdminPath()}
-	req, err := http.NewRequest("POST", u.String(), nil)
-	if err != nil {
-		return nil, goahttp.ErrInvalidURL("admin", "runRiskResultsPlaintextCleanup", u.String(), err)
-	}
-	if ctx != nil {
-		req = req.WithContext(ctx)
-	}
-
-	return req, nil
-}
-
-// EncodeRunRiskResultsPlaintextCleanupRequest returns an encoder for requests
-// sent to the admin runRiskResultsPlaintextCleanup server.
-func EncodeRunRiskResultsPlaintextCleanupRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
-	return func(req *http.Request, v any) error {
-		p, ok := v.(*admin.RunRiskResultsPlaintextCleanupPayload)
-		if !ok {
-			return goahttp.ErrInvalidType("admin", "runRiskResultsPlaintextCleanup", "*admin.RunRiskResultsPlaintextCleanupPayload", v)
-		}
-		if p.AdminSessionToken != nil {
-			head := *p.AdminSessionToken
-			req.Header.Set("Authorization", head)
-		}
-		body := NewRunRiskResultsPlaintextCleanupRequestBody(p)
-		if err := encoder(req).Encode(&body); err != nil {
-			return goahttp.ErrEncodingError("admin", "runRiskResultsPlaintextCleanup", err)
-		}
-		return nil
-	}
-}
-
-// DecodeRunRiskResultsPlaintextCleanupResponse returns a decoder for responses
-// returned by the admin runRiskResultsPlaintextCleanup endpoint. restoreBody
-// controls whether the response body should be restored after having been read.
-// DecodeRunRiskResultsPlaintextCleanupResponse may return the following errors:
-//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
-//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
-//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
-//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
-//   - "conflict" (type *goa.ServiceError): http.StatusConflict
-//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
-//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
-//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
-//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
-//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
-//   - error: internal error
-func DecodeRunRiskResultsPlaintextCleanupResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
-	return func(resp *http.Response) (any, error) {
-		if restoreBody {
-			b, err := io.ReadAll(resp.Body)
-			if err != nil {
-				return nil, err
-			}
-			resp.Body = io.NopCloser(bytes.NewBuffer(b))
-			defer func() {
-				resp.Body = io.NopCloser(bytes.NewBuffer(b))
-			}()
-		} else {
-			defer resp.Body.Close()
-		}
-		switch resp.StatusCode {
-		case http.StatusOK:
-			var (
-				body RunRiskResultsPlaintextCleanupResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "runRiskResultsPlaintextCleanup", err)
-			}
-			err = ValidateRunRiskResultsPlaintextCleanupResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "runRiskResultsPlaintextCleanup", err)
-			}
-			res := NewRunRiskResultsPlaintextCleanupAdminRiskResultsPlaintextCleanupRunOK(&body)
-			return res, nil
-		case http.StatusUnauthorized:
-			var (
-				body RunRiskResultsPlaintextCleanupUnauthorizedResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "runRiskResultsPlaintextCleanup", err)
-			}
-			err = ValidateRunRiskResultsPlaintextCleanupUnauthorizedResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "runRiskResultsPlaintextCleanup", err)
-			}
-			return nil, NewRunRiskResultsPlaintextCleanupUnauthorized(&body)
-		case http.StatusForbidden:
-			var (
-				body RunRiskResultsPlaintextCleanupForbiddenResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "runRiskResultsPlaintextCleanup", err)
-			}
-			err = ValidateRunRiskResultsPlaintextCleanupForbiddenResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "runRiskResultsPlaintextCleanup", err)
-			}
-			return nil, NewRunRiskResultsPlaintextCleanupForbidden(&body)
-		case http.StatusBadRequest:
-			var (
-				body RunRiskResultsPlaintextCleanupBadRequestResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "runRiskResultsPlaintextCleanup", err)
-			}
-			err = ValidateRunRiskResultsPlaintextCleanupBadRequestResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "runRiskResultsPlaintextCleanup", err)
-			}
-			return nil, NewRunRiskResultsPlaintextCleanupBadRequest(&body)
-		case http.StatusNotFound:
-			var (
-				body RunRiskResultsPlaintextCleanupNotFoundResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "runRiskResultsPlaintextCleanup", err)
-			}
-			err = ValidateRunRiskResultsPlaintextCleanupNotFoundResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "runRiskResultsPlaintextCleanup", err)
-			}
-			return nil, NewRunRiskResultsPlaintextCleanupNotFound(&body)
-		case http.StatusConflict:
-			var (
-				body RunRiskResultsPlaintextCleanupConflictResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "runRiskResultsPlaintextCleanup", err)
-			}
-			err = ValidateRunRiskResultsPlaintextCleanupConflictResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "runRiskResultsPlaintextCleanup", err)
-			}
-			return nil, NewRunRiskResultsPlaintextCleanupConflict(&body)
-		case http.StatusUnsupportedMediaType:
-			var (
-				body RunRiskResultsPlaintextCleanupUnsupportedMediaResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "runRiskResultsPlaintextCleanup", err)
-			}
-			err = ValidateRunRiskResultsPlaintextCleanupUnsupportedMediaResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "runRiskResultsPlaintextCleanup", err)
-			}
-			return nil, NewRunRiskResultsPlaintextCleanupUnsupportedMedia(&body)
-		case http.StatusUnprocessableEntity:
-			var (
-				body RunRiskResultsPlaintextCleanupInvalidResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "runRiskResultsPlaintextCleanup", err)
-			}
-			err = ValidateRunRiskResultsPlaintextCleanupInvalidResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "runRiskResultsPlaintextCleanup", err)
-			}
-			return nil, NewRunRiskResultsPlaintextCleanupInvalid(&body)
-		case http.StatusInternalServerError:
-			en := resp.Header.Get("goa-error")
-			switch en {
-			case "invariant_violation":
-				var (
-					body RunRiskResultsPlaintextCleanupInvariantViolationResponseBody
-					err  error
-				)
-				err = decoder(resp).Decode(&body)
-				if err != nil {
-					return nil, goahttp.ErrDecodingError("admin", "runRiskResultsPlaintextCleanup", err)
-				}
-				err = ValidateRunRiskResultsPlaintextCleanupInvariantViolationResponseBody(&body)
-				if err != nil {
-					return nil, goahttp.ErrValidationError("admin", "runRiskResultsPlaintextCleanup", err)
-				}
-				return nil, NewRunRiskResultsPlaintextCleanupInvariantViolation(&body)
-			case "unexpected":
-				var (
-					body RunRiskResultsPlaintextCleanupUnexpectedResponseBody
-					err  error
-				)
-				err = decoder(resp).Decode(&body)
-				if err != nil {
-					return nil, goahttp.ErrDecodingError("admin", "runRiskResultsPlaintextCleanup", err)
-				}
-				err = ValidateRunRiskResultsPlaintextCleanupUnexpectedResponseBody(&body)
-				if err != nil {
-					return nil, goahttp.ErrValidationError("admin", "runRiskResultsPlaintextCleanup", err)
-				}
-				return nil, NewRunRiskResultsPlaintextCleanupUnexpected(&body)
-			default:
-				body, _ := io.ReadAll(resp.Body)
-				return nil, goahttp.ErrInvalidResponse("admin", "runRiskResultsPlaintextCleanup", resp.StatusCode, string(body))
-			}
-		case http.StatusBadGateway:
-			var (
-				body RunRiskResultsPlaintextCleanupGatewayErrorResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "runRiskResultsPlaintextCleanup", err)
-			}
-			err = ValidateRunRiskResultsPlaintextCleanupGatewayErrorResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "runRiskResultsPlaintextCleanup", err)
-			}
-			return nil, NewRunRiskResultsPlaintextCleanupGatewayError(&body)
-		default:
-			body, _ := io.ReadAll(resp.Body)
-			return nil, goahttp.ErrInvalidResponse("admin", "runRiskResultsPlaintextCleanup", resp.StatusCode, string(body))
-		}
-	}
-}
-
 // BuildGetProjectRedeployPreviewRequest instantiates a HTTP request object
 // with method and path set to call the "admin" service
 // "getProjectRedeployPreview" endpoint
@@ -28938,6 +28472,1205 @@ func DecodeRedeployProjectResponse(decoder func(*http.Response) goahttp.Decoder,
 		default:
 			body, _ := io.ReadAll(resp.Body)
 			return nil, goahttp.ErrInvalidResponse("admin", "redeployProject", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildSearchAPIKeyRevocationTargetsRequest instantiates a HTTP request object
+// with method and path set to call the "admin" service
+// "searchAPIKeyRevocationTargets" endpoint
+func (c *Client) BuildSearchAPIKeyRevocationTargetsRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: SearchAPIKeyRevocationTargetsAdminPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "searchAPIKeyRevocationTargets", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeSearchAPIKeyRevocationTargetsRequest returns an encoder for requests
+// sent to the admin searchAPIKeyRevocationTargets server.
+func EncodeSearchAPIKeyRevocationTargetsRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.SearchAPIKeyRevocationTargetsPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "searchAPIKeyRevocationTargets", "*admin.SearchAPIKeyRevocationTargetsPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		values := req.URL.Query()
+		values.Add("scope", p.Scope)
+		if p.Q != nil {
+			values.Add("q", *p.Q)
+		}
+		values.Add("limit", fmt.Sprintf("%v", p.Limit))
+		req.URL.RawQuery = values.Encode()
+		return nil
+	}
+}
+
+// DecodeSearchAPIKeyRevocationTargetsResponse returns a decoder for responses
+// returned by the admin searchAPIKeyRevocationTargets endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeSearchAPIKeyRevocationTargetsResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeSearchAPIKeyRevocationTargetsResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body SearchAPIKeyRevocationTargetsResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "searchAPIKeyRevocationTargets", err)
+			}
+			err = ValidateSearchAPIKeyRevocationTargetsResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "searchAPIKeyRevocationTargets", err)
+			}
+			res := NewSearchAPIKeyRevocationTargetsAdminAPIKeyRevocationTargetsOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body SearchAPIKeyRevocationTargetsUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "searchAPIKeyRevocationTargets", err)
+			}
+			err = ValidateSearchAPIKeyRevocationTargetsUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "searchAPIKeyRevocationTargets", err)
+			}
+			return nil, NewSearchAPIKeyRevocationTargetsUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body SearchAPIKeyRevocationTargetsForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "searchAPIKeyRevocationTargets", err)
+			}
+			err = ValidateSearchAPIKeyRevocationTargetsForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "searchAPIKeyRevocationTargets", err)
+			}
+			return nil, NewSearchAPIKeyRevocationTargetsForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body SearchAPIKeyRevocationTargetsBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "searchAPIKeyRevocationTargets", err)
+			}
+			err = ValidateSearchAPIKeyRevocationTargetsBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "searchAPIKeyRevocationTargets", err)
+			}
+			return nil, NewSearchAPIKeyRevocationTargetsBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body SearchAPIKeyRevocationTargetsNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "searchAPIKeyRevocationTargets", err)
+			}
+			err = ValidateSearchAPIKeyRevocationTargetsNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "searchAPIKeyRevocationTargets", err)
+			}
+			return nil, NewSearchAPIKeyRevocationTargetsNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body SearchAPIKeyRevocationTargetsConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "searchAPIKeyRevocationTargets", err)
+			}
+			err = ValidateSearchAPIKeyRevocationTargetsConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "searchAPIKeyRevocationTargets", err)
+			}
+			return nil, NewSearchAPIKeyRevocationTargetsConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body SearchAPIKeyRevocationTargetsUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "searchAPIKeyRevocationTargets", err)
+			}
+			err = ValidateSearchAPIKeyRevocationTargetsUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "searchAPIKeyRevocationTargets", err)
+			}
+			return nil, NewSearchAPIKeyRevocationTargetsUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body SearchAPIKeyRevocationTargetsInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "searchAPIKeyRevocationTargets", err)
+			}
+			err = ValidateSearchAPIKeyRevocationTargetsInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "searchAPIKeyRevocationTargets", err)
+			}
+			return nil, NewSearchAPIKeyRevocationTargetsInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body SearchAPIKeyRevocationTargetsInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "searchAPIKeyRevocationTargets", err)
+				}
+				err = ValidateSearchAPIKeyRevocationTargetsInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "searchAPIKeyRevocationTargets", err)
+				}
+				return nil, NewSearchAPIKeyRevocationTargetsInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body SearchAPIKeyRevocationTargetsUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "searchAPIKeyRevocationTargets", err)
+				}
+				err = ValidateSearchAPIKeyRevocationTargetsUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "searchAPIKeyRevocationTargets", err)
+				}
+				return nil, NewSearchAPIKeyRevocationTargetsUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "searchAPIKeyRevocationTargets", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body SearchAPIKeyRevocationTargetsGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "searchAPIKeyRevocationTargets", err)
+			}
+			err = ValidateSearchAPIKeyRevocationTargetsGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "searchAPIKeyRevocationTargets", err)
+			}
+			return nil, NewSearchAPIKeyRevocationTargetsGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "searchAPIKeyRevocationTargets", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildPreviewAPIKeyRevocationRequest instantiates a HTTP request object with
+// method and path set to call the "admin" service "previewAPIKeyRevocation"
+// endpoint
+func (c *Client) BuildPreviewAPIKeyRevocationRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: PreviewAPIKeyRevocationAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "previewAPIKeyRevocation", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodePreviewAPIKeyRevocationRequest returns an encoder for requests sent to
+// the admin previewAPIKeyRevocation server.
+func EncodePreviewAPIKeyRevocationRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.PreviewAPIKeyRevocationPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "previewAPIKeyRevocation", "*admin.PreviewAPIKeyRevocationPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewPreviewAPIKeyRevocationRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "previewAPIKeyRevocation", err)
+		}
+		return nil
+	}
+}
+
+// DecodePreviewAPIKeyRevocationResponse returns a decoder for responses
+// returned by the admin previewAPIKeyRevocation endpoint. restoreBody controls
+// whether the response body should be restored after having been read.
+// DecodePreviewAPIKeyRevocationResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodePreviewAPIKeyRevocationResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body PreviewAPIKeyRevocationResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "previewAPIKeyRevocation", err)
+			}
+			err = ValidatePreviewAPIKeyRevocationResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "previewAPIKeyRevocation", err)
+			}
+			res := NewPreviewAPIKeyRevocationAdminAPIKeyRevocationPreviewOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body PreviewAPIKeyRevocationUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "previewAPIKeyRevocation", err)
+			}
+			err = ValidatePreviewAPIKeyRevocationUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "previewAPIKeyRevocation", err)
+			}
+			return nil, NewPreviewAPIKeyRevocationUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body PreviewAPIKeyRevocationForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "previewAPIKeyRevocation", err)
+			}
+			err = ValidatePreviewAPIKeyRevocationForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "previewAPIKeyRevocation", err)
+			}
+			return nil, NewPreviewAPIKeyRevocationForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body PreviewAPIKeyRevocationBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "previewAPIKeyRevocation", err)
+			}
+			err = ValidatePreviewAPIKeyRevocationBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "previewAPIKeyRevocation", err)
+			}
+			return nil, NewPreviewAPIKeyRevocationBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body PreviewAPIKeyRevocationNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "previewAPIKeyRevocation", err)
+			}
+			err = ValidatePreviewAPIKeyRevocationNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "previewAPIKeyRevocation", err)
+			}
+			return nil, NewPreviewAPIKeyRevocationNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body PreviewAPIKeyRevocationConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "previewAPIKeyRevocation", err)
+			}
+			err = ValidatePreviewAPIKeyRevocationConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "previewAPIKeyRevocation", err)
+			}
+			return nil, NewPreviewAPIKeyRevocationConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body PreviewAPIKeyRevocationUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "previewAPIKeyRevocation", err)
+			}
+			err = ValidatePreviewAPIKeyRevocationUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "previewAPIKeyRevocation", err)
+			}
+			return nil, NewPreviewAPIKeyRevocationUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body PreviewAPIKeyRevocationInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "previewAPIKeyRevocation", err)
+			}
+			err = ValidatePreviewAPIKeyRevocationInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "previewAPIKeyRevocation", err)
+			}
+			return nil, NewPreviewAPIKeyRevocationInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body PreviewAPIKeyRevocationInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "previewAPIKeyRevocation", err)
+				}
+				err = ValidatePreviewAPIKeyRevocationInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "previewAPIKeyRevocation", err)
+				}
+				return nil, NewPreviewAPIKeyRevocationInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body PreviewAPIKeyRevocationUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "previewAPIKeyRevocation", err)
+				}
+				err = ValidatePreviewAPIKeyRevocationUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "previewAPIKeyRevocation", err)
+				}
+				return nil, NewPreviewAPIKeyRevocationUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "previewAPIKeyRevocation", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body PreviewAPIKeyRevocationGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "previewAPIKeyRevocation", err)
+			}
+			err = ValidatePreviewAPIKeyRevocationGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "previewAPIKeyRevocation", err)
+			}
+			return nil, NewPreviewAPIKeyRevocationGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "previewAPIKeyRevocation", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildRevokeAPIKeysRequest instantiates a HTTP request object with method and
+// path set to call the "admin" service "revokeAPIKeys" endpoint
+func (c *Client) BuildRevokeAPIKeysRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: RevokeAPIKeysAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "revokeAPIKeys", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeRevokeAPIKeysRequest returns an encoder for requests sent to the admin
+// revokeAPIKeys server.
+func EncodeRevokeAPIKeysRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.RevokeAPIKeysPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "revokeAPIKeys", "*admin.RevokeAPIKeysPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewRevokeAPIKeysRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "revokeAPIKeys", err)
+		}
+		return nil
+	}
+}
+
+// DecodeRevokeAPIKeysResponse returns a decoder for responses returned by the
+// admin revokeAPIKeys endpoint. restoreBody controls whether the response body
+// should be restored after having been read.
+// DecodeRevokeAPIKeysResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeRevokeAPIKeysResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body RevokeAPIKeysResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "revokeAPIKeys", err)
+			}
+			err = ValidateRevokeAPIKeysResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "revokeAPIKeys", err)
+			}
+			res := NewRevokeAPIKeysAdminAPIKeyRevocationResultOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body RevokeAPIKeysUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "revokeAPIKeys", err)
+			}
+			err = ValidateRevokeAPIKeysUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "revokeAPIKeys", err)
+			}
+			return nil, NewRevokeAPIKeysUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body RevokeAPIKeysForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "revokeAPIKeys", err)
+			}
+			err = ValidateRevokeAPIKeysForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "revokeAPIKeys", err)
+			}
+			return nil, NewRevokeAPIKeysForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body RevokeAPIKeysBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "revokeAPIKeys", err)
+			}
+			err = ValidateRevokeAPIKeysBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "revokeAPIKeys", err)
+			}
+			return nil, NewRevokeAPIKeysBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body RevokeAPIKeysNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "revokeAPIKeys", err)
+			}
+			err = ValidateRevokeAPIKeysNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "revokeAPIKeys", err)
+			}
+			return nil, NewRevokeAPIKeysNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body RevokeAPIKeysConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "revokeAPIKeys", err)
+			}
+			err = ValidateRevokeAPIKeysConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "revokeAPIKeys", err)
+			}
+			return nil, NewRevokeAPIKeysConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body RevokeAPIKeysUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "revokeAPIKeys", err)
+			}
+			err = ValidateRevokeAPIKeysUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "revokeAPIKeys", err)
+			}
+			return nil, NewRevokeAPIKeysUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body RevokeAPIKeysInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "revokeAPIKeys", err)
+			}
+			err = ValidateRevokeAPIKeysInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "revokeAPIKeys", err)
+			}
+			return nil, NewRevokeAPIKeysInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body RevokeAPIKeysInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "revokeAPIKeys", err)
+				}
+				err = ValidateRevokeAPIKeysInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "revokeAPIKeys", err)
+				}
+				return nil, NewRevokeAPIKeysInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body RevokeAPIKeysUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "revokeAPIKeys", err)
+				}
+				err = ValidateRevokeAPIKeysUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "revokeAPIKeys", err)
+				}
+				return nil, NewRevokeAPIKeysUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "revokeAPIKeys", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body RevokeAPIKeysGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "revokeAPIKeys", err)
+			}
+			err = ValidateRevokeAPIKeysGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "revokeAPIKeys", err)
+			}
+			return nil, NewRevokeAPIKeysGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "revokeAPIKeys", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildPreviewIdleAPIKeyRevocationRequest instantiates a HTTP request object
+// with method and path set to call the "admin" service
+// "previewIdleAPIKeyRevocation" endpoint
+func (c *Client) BuildPreviewIdleAPIKeyRevocationRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: PreviewIdleAPIKeyRevocationAdminPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "previewIdleAPIKeyRevocation", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodePreviewIdleAPIKeyRevocationRequest returns an encoder for requests
+// sent to the admin previewIdleAPIKeyRevocation server.
+func EncodePreviewIdleAPIKeyRevocationRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.PreviewIdleAPIKeyRevocationPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "previewIdleAPIKeyRevocation", "*admin.PreviewIdleAPIKeyRevocationPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		return nil
+	}
+}
+
+// DecodePreviewIdleAPIKeyRevocationResponse returns a decoder for responses
+// returned by the admin previewIdleAPIKeyRevocation endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodePreviewIdleAPIKeyRevocationResponse may return the following errors:
+//   - "unavailable" (type *goa.ServiceError): http.StatusServiceUnavailable
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodePreviewIdleAPIKeyRevocationResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body PreviewIdleAPIKeyRevocationResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "previewIdleAPIKeyRevocation", err)
+			}
+			err = ValidatePreviewIdleAPIKeyRevocationResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "previewIdleAPIKeyRevocation", err)
+			}
+			res := NewPreviewIdleAPIKeyRevocationAdminIdleAPIKeyRevocationPreviewOK(&body)
+			return res, nil
+		case http.StatusServiceUnavailable:
+			var (
+				body PreviewIdleAPIKeyRevocationUnavailableResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "previewIdleAPIKeyRevocation", err)
+			}
+			err = ValidatePreviewIdleAPIKeyRevocationUnavailableResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "previewIdleAPIKeyRevocation", err)
+			}
+			return nil, NewPreviewIdleAPIKeyRevocationUnavailable(&body)
+		case http.StatusUnauthorized:
+			var (
+				body PreviewIdleAPIKeyRevocationUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "previewIdleAPIKeyRevocation", err)
+			}
+			err = ValidatePreviewIdleAPIKeyRevocationUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "previewIdleAPIKeyRevocation", err)
+			}
+			return nil, NewPreviewIdleAPIKeyRevocationUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body PreviewIdleAPIKeyRevocationForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "previewIdleAPIKeyRevocation", err)
+			}
+			err = ValidatePreviewIdleAPIKeyRevocationForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "previewIdleAPIKeyRevocation", err)
+			}
+			return nil, NewPreviewIdleAPIKeyRevocationForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body PreviewIdleAPIKeyRevocationBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "previewIdleAPIKeyRevocation", err)
+			}
+			err = ValidatePreviewIdleAPIKeyRevocationBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "previewIdleAPIKeyRevocation", err)
+			}
+			return nil, NewPreviewIdleAPIKeyRevocationBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body PreviewIdleAPIKeyRevocationNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "previewIdleAPIKeyRevocation", err)
+			}
+			err = ValidatePreviewIdleAPIKeyRevocationNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "previewIdleAPIKeyRevocation", err)
+			}
+			return nil, NewPreviewIdleAPIKeyRevocationNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body PreviewIdleAPIKeyRevocationConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "previewIdleAPIKeyRevocation", err)
+			}
+			err = ValidatePreviewIdleAPIKeyRevocationConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "previewIdleAPIKeyRevocation", err)
+			}
+			return nil, NewPreviewIdleAPIKeyRevocationConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body PreviewIdleAPIKeyRevocationUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "previewIdleAPIKeyRevocation", err)
+			}
+			err = ValidatePreviewIdleAPIKeyRevocationUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "previewIdleAPIKeyRevocation", err)
+			}
+			return nil, NewPreviewIdleAPIKeyRevocationUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body PreviewIdleAPIKeyRevocationInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "previewIdleAPIKeyRevocation", err)
+			}
+			err = ValidatePreviewIdleAPIKeyRevocationInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "previewIdleAPIKeyRevocation", err)
+			}
+			return nil, NewPreviewIdleAPIKeyRevocationInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body PreviewIdleAPIKeyRevocationInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "previewIdleAPIKeyRevocation", err)
+				}
+				err = ValidatePreviewIdleAPIKeyRevocationInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "previewIdleAPIKeyRevocation", err)
+				}
+				return nil, NewPreviewIdleAPIKeyRevocationInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body PreviewIdleAPIKeyRevocationUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "previewIdleAPIKeyRevocation", err)
+				}
+				err = ValidatePreviewIdleAPIKeyRevocationUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "previewIdleAPIKeyRevocation", err)
+				}
+				return nil, NewPreviewIdleAPIKeyRevocationUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "previewIdleAPIKeyRevocation", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body PreviewIdleAPIKeyRevocationGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "previewIdleAPIKeyRevocation", err)
+			}
+			err = ValidatePreviewIdleAPIKeyRevocationGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "previewIdleAPIKeyRevocation", err)
+			}
+			return nil, NewPreviewIdleAPIKeyRevocationGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "previewIdleAPIKeyRevocation", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildRunIdleAPIKeyRevocationRequest instantiates a HTTP request object with
+// method and path set to call the "admin" service "runIdleAPIKeyRevocation"
+// endpoint
+func (c *Client) BuildRunIdleAPIKeyRevocationRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: RunIdleAPIKeyRevocationAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "runIdleAPIKeyRevocation", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeRunIdleAPIKeyRevocationRequest returns an encoder for requests sent to
+// the admin runIdleAPIKeyRevocation server.
+func EncodeRunIdleAPIKeyRevocationRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.RunIdleAPIKeyRevocationPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "runIdleAPIKeyRevocation", "*admin.RunIdleAPIKeyRevocationPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		return nil
+	}
+}
+
+// DecodeRunIdleAPIKeyRevocationResponse returns a decoder for responses
+// returned by the admin runIdleAPIKeyRevocation endpoint. restoreBody controls
+// whether the response body should be restored after having been read.
+// DecodeRunIdleAPIKeyRevocationResponse may return the following errors:
+//   - "unavailable" (type *goa.ServiceError): http.StatusServiceUnavailable
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeRunIdleAPIKeyRevocationResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body RunIdleAPIKeyRevocationResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runIdleAPIKeyRevocation", err)
+			}
+			err = ValidateRunIdleAPIKeyRevocationResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runIdleAPIKeyRevocation", err)
+			}
+			res := NewRunIdleAPIKeyRevocationAdminIdleAPIKeyRevocationRunOK(&body)
+			return res, nil
+		case http.StatusServiceUnavailable:
+			var (
+				body RunIdleAPIKeyRevocationUnavailableResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runIdleAPIKeyRevocation", err)
+			}
+			err = ValidateRunIdleAPIKeyRevocationUnavailableResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runIdleAPIKeyRevocation", err)
+			}
+			return nil, NewRunIdleAPIKeyRevocationUnavailable(&body)
+		case http.StatusUnauthorized:
+			var (
+				body RunIdleAPIKeyRevocationUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runIdleAPIKeyRevocation", err)
+			}
+			err = ValidateRunIdleAPIKeyRevocationUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runIdleAPIKeyRevocation", err)
+			}
+			return nil, NewRunIdleAPIKeyRevocationUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body RunIdleAPIKeyRevocationForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runIdleAPIKeyRevocation", err)
+			}
+			err = ValidateRunIdleAPIKeyRevocationForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runIdleAPIKeyRevocation", err)
+			}
+			return nil, NewRunIdleAPIKeyRevocationForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body RunIdleAPIKeyRevocationBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runIdleAPIKeyRevocation", err)
+			}
+			err = ValidateRunIdleAPIKeyRevocationBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runIdleAPIKeyRevocation", err)
+			}
+			return nil, NewRunIdleAPIKeyRevocationBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body RunIdleAPIKeyRevocationNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runIdleAPIKeyRevocation", err)
+			}
+			err = ValidateRunIdleAPIKeyRevocationNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runIdleAPIKeyRevocation", err)
+			}
+			return nil, NewRunIdleAPIKeyRevocationNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body RunIdleAPIKeyRevocationConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runIdleAPIKeyRevocation", err)
+			}
+			err = ValidateRunIdleAPIKeyRevocationConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runIdleAPIKeyRevocation", err)
+			}
+			return nil, NewRunIdleAPIKeyRevocationConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body RunIdleAPIKeyRevocationUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runIdleAPIKeyRevocation", err)
+			}
+			err = ValidateRunIdleAPIKeyRevocationUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runIdleAPIKeyRevocation", err)
+			}
+			return nil, NewRunIdleAPIKeyRevocationUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body RunIdleAPIKeyRevocationInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runIdleAPIKeyRevocation", err)
+			}
+			err = ValidateRunIdleAPIKeyRevocationInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runIdleAPIKeyRevocation", err)
+			}
+			return nil, NewRunIdleAPIKeyRevocationInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body RunIdleAPIKeyRevocationInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "runIdleAPIKeyRevocation", err)
+				}
+				err = ValidateRunIdleAPIKeyRevocationInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "runIdleAPIKeyRevocation", err)
+				}
+				return nil, NewRunIdleAPIKeyRevocationInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body RunIdleAPIKeyRevocationUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "runIdleAPIKeyRevocation", err)
+				}
+				err = ValidateRunIdleAPIKeyRevocationUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "runIdleAPIKeyRevocation", err)
+				}
+				return nil, NewRunIdleAPIKeyRevocationUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "runIdleAPIKeyRevocation", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body RunIdleAPIKeyRevocationGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runIdleAPIKeyRevocation", err)
+			}
+			err = ValidateRunIdleAPIKeyRevocationGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runIdleAPIKeyRevocation", err)
+			}
+			return nil, NewRunIdleAPIKeyRevocationGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "runIdleAPIKeyRevocation", resp.StatusCode, string(body))
 		}
 	}
 }
@@ -39662,6 +40395,114 @@ func unmarshalAdminSecretBackfillOrganizationResponseBodyToAdminAdminSecretBackf
 		LegacyTokens:            *v.LegacyTokens,
 		UnattributedConnections: *v.UnattributedConnections,
 		PendingRunnerKeys:       *v.PendingRunnerKeys,
+	}
+
+	return res
+}
+
+// unmarshalAdminAPIKeyRevocationTargetResponseBodyToAdminAdminAPIKeyRevocationTarget
+// builds a value of type *admin.AdminAPIKeyRevocationTarget from a value of
+// type *AdminAPIKeyRevocationTargetResponseBody.
+func unmarshalAdminAPIKeyRevocationTargetResponseBodyToAdminAdminAPIKeyRevocationTarget(v *AdminAPIKeyRevocationTargetResponseBody) *admin.AdminAPIKeyRevocationTarget {
+	res := &admin.AdminAPIKeyRevocationTarget{
+		ID:               *v.ID,
+		Name:             *v.Name,
+		Slug:             *v.Slug,
+		OrganizationID:   *v.OrganizationID,
+		OrganizationName: *v.OrganizationName,
+		OrganizationSlug: *v.OrganizationSlug,
+		Internal:         *v.Internal,
+		LiveKeyCount:     *v.LiveKeyCount,
+	}
+
+	return res
+}
+
+// unmarshalAdminRevocableAPIKeyResponseBodyToAdminAdminRevocableAPIKey builds
+// a value of type *admin.AdminRevocableAPIKey from a value of type
+// *AdminRevocableAPIKeyResponseBody.
+func unmarshalAdminRevocableAPIKeyResponseBodyToAdminAdminRevocableAPIKey(v *AdminRevocableAPIKeyResponseBody) *admin.AdminRevocableAPIKey {
+	res := &admin.AdminRevocableAPIKey{
+		ID:                   *v.ID,
+		OrganizationID:       *v.OrganizationID,
+		OrganizationInternal: *v.OrganizationInternal,
+		ProjectID:            v.ProjectID,
+		ProjectName:          v.ProjectName,
+		ProjectSlug:          v.ProjectSlug,
+		Name:                 *v.Name,
+		KeyPrefix:            *v.KeyPrefix,
+		Kind:                 *v.Kind,
+		LitellmInstanceName:  v.LitellmInstanceName,
+		CreatedByEmail:       v.CreatedByEmail,
+		CreatedAt:            *v.CreatedAt,
+		LastAccessedAt:       v.LastAccessedAt,
+		ExpiresAt:            v.ExpiresAt,
+	}
+	res.Scopes = make([]string, len(v.Scopes))
+	for i, val := range v.Scopes {
+		res.Scopes[i] = val
+	}
+
+	return res
+}
+
+// unmarshalAdminIdleAPIKeyOrganizationResponseBodyToAdminAdminIdleAPIKeyOrganization
+// builds a value of type *admin.AdminIdleAPIKeyOrganization from a value of
+// type *AdminIdleAPIKeyOrganizationResponseBody.
+func unmarshalAdminIdleAPIKeyOrganizationResponseBodyToAdminAdminIdleAPIKeyOrganization(v *AdminIdleAPIKeyOrganizationResponseBody) *admin.AdminIdleAPIKeyOrganization {
+	res := &admin.AdminIdleAPIKeyOrganization{
+		ID:          *v.ID,
+		Slug:        *v.Slug,
+		Name:        *v.Name,
+		AccountType: *v.AccountType,
+		Internal:    *v.Internal,
+		Enforced:    *v.Enforced,
+		IdleKeys:    *v.IdleKeys,
+	}
+	res.Keys = make([]*admin.AdminIdleAPIKey, len(v.Keys))
+	for i, val := range v.Keys {
+		if val == nil {
+			res.Keys[i] = nil
+			continue
+		}
+		res.Keys[i] = unmarshalAdminIdleAPIKeyResponseBodyToAdminAdminIdleAPIKey(val)
+	}
+
+	return res
+}
+
+// unmarshalAdminIdleAPIKeyResponseBodyToAdminAdminIdleAPIKey builds a value of
+// type *admin.AdminIdleAPIKey from a value of type
+// *AdminIdleAPIKeyResponseBody.
+func unmarshalAdminIdleAPIKeyResponseBodyToAdminAdminIdleAPIKey(v *AdminIdleAPIKeyResponseBody) *admin.AdminIdleAPIKey {
+	res := &admin.AdminIdleAPIKey{
+		ID:         *v.ID,
+		Name:       *v.Name,
+		KeyPrefix:  *v.KeyPrefix,
+		ProjectID:  v.ProjectID,
+		CreatedAt:  *v.CreatedAt,
+		LastUsedAt: v.LastUsedAt,
+		ExpiresAt:  v.ExpiresAt,
+	}
+
+	return res
+}
+
+// unmarshalAdminRevokedIdleAPIKeyResponseBodyToAdminAdminRevokedIdleAPIKey
+// builds a value of type *admin.AdminRevokedIdleAPIKey from a value of type
+// *AdminRevokedIdleAPIKeyResponseBody.
+func unmarshalAdminRevokedIdleAPIKeyResponseBodyToAdminAdminRevokedIdleAPIKey(v *AdminRevokedIdleAPIKeyResponseBody) *admin.AdminRevokedIdleAPIKey {
+	res := &admin.AdminRevokedIdleAPIKey{
+		OrganizationID:   *v.OrganizationID,
+		OrganizationSlug: *v.OrganizationSlug,
+		OrganizationName: *v.OrganizationName,
+		ID:               *v.ID,
+		Name:             *v.Name,
+		KeyPrefix:        *v.KeyPrefix,
+		ProjectID:        v.ProjectID,
+		CreatedAt:        *v.CreatedAt,
+		LastUsedAt:       v.LastUsedAt,
+		ExpiresAt:        v.ExpiresAt,
 	}
 
 	return res

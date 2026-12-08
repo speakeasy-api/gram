@@ -59,7 +59,7 @@ export type McpServerUsageImpactQueryError =
  * getMcpServerUsageImpact mcpServers
  *
  * @remarks
- * Preview who a breaking change to an MCP server affects: the server's active signed-in connections and when each subject last used them. Authorizes the caller as updateMcpServer does. Only sessions issued by the server's user session issuer are counted, so servers without sign-in report sign_in_required=false and no subjects.
+ * Preview who a breaking change to an MCP server affects: the server's active signed-in connections and when each subject last used them. Authorizes the caller as updateMcpServer does. Only sessions issued by the server's MCP sign-in are counted, so servers without sign-in report sign_in_required=false and no subjects.
  */
 export function useMcpServerUsageImpact(
   request: GetMcpServerUsageImpactRequest,
@@ -88,7 +88,7 @@ export function useMcpServerUsageImpact(
  * getMcpServerUsageImpact mcpServers
  *
  * @remarks
- * Preview who a breaking change to an MCP server affects: the server's active signed-in connections and when each subject last used them. Authorizes the caller as updateMcpServer does. Only sessions issued by the server's user session issuer are counted, so servers without sign-in report sign_in_required=false and no subjects.
+ * Preview who a breaking change to an MCP server affects: the server's active signed-in connections and when each subject last used them. Authorizes the caller as updateMcpServer does. Only sessions issued by the server's MCP sign-in are counted, so servers without sign-in report sign_in_required=false and no subjects.
  */
 export function useMcpServerUsageImpactSuspense(
   request: GetMcpServerUsageImpactRequest,

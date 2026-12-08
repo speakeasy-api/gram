@@ -16,9 +16,9 @@ import (
 )
 
 // Manages organization-tier assets — files owned by an organization rather
-// than a single project, such as remote identity provider logos.
+// than a single project, such as Authorization Server logos.
 type Service interface {
-	// Upload an organization-tier image (e.g. a remote identity provider logo).
+	// Upload an organization-tier image (e.g. an Authorization Server logo).
 	// Requires org:admin.
 	UploadOrganizationImage(context.Context, *UploadOrganizationImageForm, io.ReadCloser) (res *UploadImageResult, err error)
 }

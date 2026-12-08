@@ -37,11 +37,11 @@ export type McpServerUsageImpact = {
    */
   sharedConnectionCount: number;
   /**
-   * Whether the server's user session issuer also serves other MCP servers or gateways. Connections not bound to this server's address may then be using one of those instead.
+   * Whether the server's MCP sign-in also serves other MCP servers or gateways. Connections not bound to this server's address may then be using one of those instead.
    */
   sharedSignIn: boolean;
   /**
-   * Whether the server has a user session issuer. When false nothing is counted: callers are not signed in, so their usage is unknown.
+   * Whether the server has an MCP sign-in. When false nothing is counted: callers are not signed in, so their usage is unknown.
    */
   signInRequired: boolean;
   /**

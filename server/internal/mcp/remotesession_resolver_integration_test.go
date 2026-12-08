@@ -3,10 +3,10 @@
 // tool. It pins the load-bearing claim of the resolver contract: the
 // upstream request receives `Authorization: Bearer <stored token>`
 // for the resolved remote_sessions row — proving the exchanged token is
-// what reaches the wire, not the user-session JWT, not an empty header,
+// what reaches the wire, not the inbound session JWT, not an empty header,
 // not some other row's token.
 //
-// Intentionally there is no upstream IDP token endpoint stood up: the
+// Intentionally there is no outbound IDP token endpoint stood up: the
 // resolver must short-circuit ValidateAndExchange when the stored
 // access token is still valid. If a future implementation tries to
 // refresh on every call, this test fails with a network error rather
@@ -64,7 +64,7 @@ func TestServePublic_UserSessionIssuerRemoteSessionResolvedTokenReachesHTTPTool(
 	})
 	require.NoError(t, err)
 	initResp, err := servePublicHTTP(t, context.Background(), ti, fixture.Toolset.McpSlug.String, initBody, sessionToken, nil)
-	require.NoError(t, err, "initialize must succeed once the resolver supplies the upstream token")
+	require.NoError(t, err, "initialize must succeed once the resolver supplies the outbound token")
 	require.Equal(t, http.StatusOK, initResp.Code, "initialize response: %s", initResp.Body.String())
 
 	callBody, err := json.Marshal(map[string]any{
@@ -78,7 +78,7 @@ func TestServePublic_UserSessionIssuerRemoteSessionResolvedTokenReachesHTTPTool(
 	})
 	require.NoError(t, err)
 	callResp, err := servePublicHTTP(t, context.Background(), ti, fixture.Toolset.McpSlug.String, callBody, sessionToken, nil)
-	require.NoError(t, err, "tools/call must succeed once the resolver supplies the upstream token")
+	require.NoError(t, err, "tools/call must succeed once the resolver supplies the outbound token")
 	require.Equal(t, http.StatusOK, callResp.Code, "tools/call response: %s", callResp.Body.String())
 
 	got, _ := capturedAuth.Load().(string)
@@ -108,9 +108,9 @@ type issuerGatedHTTPToolFixture struct {
 	ToolName string
 }
 
-// createIssuerGatedHTTPToolFixture extends the remote-session resolver fixture
+// createIssuerGatedHTTPToolFixture extends the outbound session resolver fixture
 // with a new deployment whose only tool is an HTTP tool at upstreamURL secured
-// by OAuth, so the resolved remote session token is what authenticates the
+// by OAuth, so the resolved outbound session token is what authenticates the
 // upstream request.
 func createIssuerGatedHTTPToolFixture(
 	t *testing.T,

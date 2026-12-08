@@ -77,7 +77,7 @@ export type GlobalRemoteSessionIssuerConvergenceCandidatesQueryError =
  * listGlobalIssuerConvergenceCandidates adminRemoteSessions
  *
  * @remarks
- * List the organization- and project-level remote_session_issuers that describe the same upstream authorization server as a given global issuer, and so could be consolidated onto it. Matching is by canonical issuer URL, collapsing trailing-slash and default-port spellings. Each candidate carries its owning organization, the number of clients that would move, and the metadata differences that would block or accompany the migration. Requires platform admin.
+ * List the organization- and project-level remote_session_issuers that describe the same Authorization Server as a given global issuer, and so could be consolidated onto it. Matching is by canonical issuer URL, collapsing trailing-slash and default-port spellings. Each candidate carries its owning organization, the number of clients that would move, and the metadata differences that would block or accompany the migration. Requires platform admin.
  */
 export function useGlobalRemoteSessionIssuerConvergenceCandidates(
   request: ListGlobalRemoteSessionIssuerConvergenceCandidatesRequest,
@@ -108,7 +108,7 @@ export function useGlobalRemoteSessionIssuerConvergenceCandidates(
  * listGlobalIssuerConvergenceCandidates adminRemoteSessions
  *
  * @remarks
- * List the organization- and project-level remote_session_issuers that describe the same upstream authorization server as a given global issuer, and so could be consolidated onto it. Matching is by canonical issuer URL, collapsing trailing-slash and default-port spellings. Each candidate carries its owning organization, the number of clients that would move, and the metadata differences that would block or accompany the migration. Requires platform admin.
+ * List the organization- and project-level remote_session_issuers that describe the same Authorization Server as a given global issuer, and so could be consolidated onto it. Matching is by canonical issuer URL, collapsing trailing-slash and default-port spellings. Each candidate carries its owning organization, the number of clients that would move, and the metadata differences that would block or accompany the migration. Requires platform admin.
  */
 export function useGlobalRemoteSessionIssuerConvergenceCandidatesSuspense(
   request: ListGlobalRemoteSessionIssuerConvergenceCandidatesRequest,
@@ -139,7 +139,7 @@ export function useGlobalRemoteSessionIssuerConvergenceCandidatesSuspense(
  * listGlobalIssuerConvergenceCandidates adminRemoteSessions
  *
  * @remarks
- * List the organization- and project-level remote_session_issuers that describe the same upstream authorization server as a given global issuer, and so could be consolidated onto it. Matching is by canonical issuer URL, collapsing trailing-slash and default-port spellings. Each candidate carries its owning organization, the number of clients that would move, and the metadata differences that would block or accompany the migration. Requires platform admin.
+ * List the organization- and project-level remote_session_issuers that describe the same Authorization Server as a given global issuer, and so could be consolidated onto it. Matching is by canonical issuer URL, collapsing trailing-slash and default-port spellings. Each candidate carries its owning organization, the number of clients that would move, and the metadata differences that would block or accompany the migration. Requires platform admin.
  */
 export function useGlobalRemoteSessionIssuerConvergenceCandidatesInfinite(
   request: ListGlobalRemoteSessionIssuerConvergenceCandidatesRequest,
@@ -184,7 +184,7 @@ export function useGlobalRemoteSessionIssuerConvergenceCandidatesInfinite(
  * listGlobalIssuerConvergenceCandidates adminRemoteSessions
  *
  * @remarks
- * List the organization- and project-level remote_session_issuers that describe the same upstream authorization server as a given global issuer, and so could be consolidated onto it. Matching is by canonical issuer URL, collapsing trailing-slash and default-port spellings. Each candidate carries its owning organization, the number of clients that would move, and the metadata differences that would block or accompany the migration. Requires platform admin.
+ * List the organization- and project-level remote_session_issuers that describe the same Authorization Server as a given global issuer, and so could be consolidated onto it. Matching is by canonical issuer URL, collapsing trailing-slash and default-port spellings. Each candidate carries its owning organization, the number of clients that would move, and the metadata differences that would block or accompany the migration. Requires platform admin.
  */
 export function useGlobalRemoteSessionIssuerConvergenceCandidatesInfiniteSuspense(
   request: ListGlobalRemoteSessionIssuerConvergenceCandidatesRequest,

@@ -3,7 +3,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import { useGatewayMemberSignIn } from "./useGatewayMemberStates";
+import {
+  NEEDS_CREDENTIAL,
+  useGatewayMemberSignIn,
+} from "./useGatewayMemberStates";
 
 const rpc = vi.hoisted(() => ({ result: undefined as unknown, calls: 0 }));
 vi.mock("./useGatewayInspection", () => ({
@@ -100,4 +103,13 @@ it("offers nothing when someone else signs in for the caller", async () => {
   );
   await waitFor(() => expect(rpc.calls).toBe(1));
   expect(result.current.needsSignIn("linear")).toBe(false);
+});
+
+it("offers the credential fix for a rejected member credential with either wording", () => {
+  for (const detail of [
+    'server "example" has a credential that is misconfigured or was rejected.',
+    'server "example" has an upstream credential that is misconfigured or was rejected.',
+  ]) {
+    expect(NEEDS_CREDENTIAL.test(detail)).toBe(true);
+  }
 });

@@ -23,7 +23,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/audit/audittest"
 	securityrepo "github.com/speakeasy-api/gram/server/internal/audit/securityevent/repo"
 	"github.com/speakeasy-api/gram/server/internal/authz"
-	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	toolsetsrepo "github.com/speakeasy-api/gram/server/internal/toolsets/repo"
@@ -125,9 +124,6 @@ func kitWorkloadDBFixture(t *testing.T) (*ServiceCore, *pgxpool.Pool, assistantR
 	grant, err := accessrepo.New(db).UpsertPrincipalGrant(t.Context(), accessrepo.UpsertPrincipalGrantParams{OrganizationID: "org-test", PrincipalUrn: urn.NewPrincipal(urn.PrincipalTypeUser, "user-1"), Scope: string(authz.ScopeInferenceExecute), Selectors: raw})
 	require.NoError(t, err)
 	core := newProvisioningCore(t, db)
-	flags := &feature.InMemory{}
-	flags.SetFlag(feature.FlagProjectGatewayMachineAccess, "org-test", true)
-	core.SetFeatureProvider(flags)
 	core.serverURL, err = url.Parse("https://api.example")
 	require.NoError(t, err)
 	assistant, err := core.CreateAssistant(t.Context(), "org-test", project, "user-1", "Workload trust", "openai/gpt-4o-mini", "", nil, nil, 300, 1, StatusActive, true, nil, nil)

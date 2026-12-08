@@ -268,7 +268,7 @@ func (f *ProxyManager) ShutdownDrain() *shutdowndrain.Drain {
 // log lines.
 //
 // upstreamAuth is the Authorization header value to forward upstream
-// (typically the user-session JWT collected by the issuer gate); the proxy
+// (typically the inbound session JWT collected by the issuer gate); the proxy
 // always drops the incoming Authorization header and only sends an
 // upstream Authorization when this is non-empty.
 //
@@ -431,7 +431,7 @@ func (f *ProxyManager) BuildTarget(
 	// Session-selection enforcement runs after the RBAC interceptors above so
 	// the effective catalog is the intersection of RBAC and consent.
 	if selection != nil {
-		selectionInterceptor := NewSessionSelectionInterceptor(selection, f.witnessStore)
+		selectionInterceptor := NewSessionSelectionInterceptor(logger, selection, f.witnessStore)
 		toolsCallReqInterceptors = append(toolsCallReqInterceptors, selectionInterceptor)
 		toolsListRespInterceptors = append(toolsListRespInterceptors, selectionInterceptor)
 	}

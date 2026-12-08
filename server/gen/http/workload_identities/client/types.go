@@ -78,6 +78,15 @@ type AdmitSubjectRequestBody struct {
 	// caller's organization. Naming one the caller cannot see is a not-found, not
 	// a permission error.
 	Issuer string `form:"issuer" json:"issuer" xml:"issuer"`
+	// Admit under exactly this trusted issuer rather than the one the issuer URL
+	// resolves to. It must be at the tier being written, or an organization issuer
+	// a project-scoped rule inherits; its stored URL must be the issuer URL
+	// exactly as written, since a token's iss is verified against the stored URL
+	// exactly; it must be the only issuer at its tier such an assertion matches;
+	// and an inherited issuer must not be overridden by a project issuer such an
+	// assertion matches. This is checked again inside the admission's transaction;
+	// otherwise the admission is refused and nothing is written.
+	IssuerID *string `form:"issuer_id,omitempty" json:"issuer_id,omitempty" xml:"issuer_id,omitempty"`
 	// The sub claim the issuer must assert, stored and compared exactly as
 	// supplied.
 	Subject string `form:"subject" json:"subject" xml:"subject"`
@@ -150,6 +159,17 @@ type ListResponseBody struct {
 	Admissions []*WorkloadAdmissionResponseBody `form:"admissions,omitempty" json:"admissions,omitempty" xml:"admissions,omitempty"`
 }
 
+// AgentSignInResponseBody is the type of the "workloadIdentities" service
+// "agentSignIn" endpoint HTTP response body.
+type AgentSignInResponseBody struct {
+	// The rules naming the agent. A wildcard rule with wildcard_active false is
+	// stored but matches nothing.
+	Admissions []*AgentWorkloadAdmissionResponseBody `form:"admissions,omitempty" json:"admissions,omitempty" xml:"admissions,omitempty"`
+	// True when every project's rules were read, so a missing rule is absent
+	// rather than unseen.
+	Complete *bool `form:"complete,omitempty" json:"complete,omitempty" xml:"complete,omitempty"`
+}
+
 // ListPlatformsResponseBody is the type of the "workloadIdentities" service
 // "listPlatforms" endpoint HTTP response body.
 type ListPlatformsResponseBody struct {
@@ -180,6 +200,8 @@ type ListTokenEndpointsResponseBody struct {
 // RegisterIssuerResponseBody is the type of the "workloadIdentities" service
 // "registerIssuer" endpoint HTTP response body.
 type RegisterIssuerResponseBody struct {
+	// The issuer this call registered.
+	IssuerID *string `form:"issuer_id,omitempty" json:"issuer_id,omitempty" xml:"issuer_id,omitempty"`
 	// Trusted issuers, organization tier first.
 	Issuers []*WorkloadIssuerResponseBody `form:"issuers,omitempty" json:"issuers,omitempty" xml:"issuers,omitempty"`
 	// Admitted subjects.
@@ -207,6 +229,10 @@ type WithdrawIssuerResponseBody struct {
 // AdmitSubjectResponseBody is the type of the "workloadIdentities" service
 // "admitSubject" endpoint HTTP response body.
 type AdmitSubjectResponseBody struct {
+	// The admission this call created.
+	AdmissionID *string `form:"admission_id,omitempty" json:"admission_id,omitempty" xml:"admission_id,omitempty"`
+	// The issuer the admission was bound to.
+	WorkloadIssuerID *string `form:"workload_issuer_id,omitempty" json:"workload_issuer_id,omitempty" xml:"workload_issuer_id,omitempty"`
 	// Trusted issuers, organization tier first.
 	Issuers []*WorkloadIssuerResponseBody `form:"issuers,omitempty" json:"issuers,omitempty" xml:"issuers,omitempty"`
 	// Admitted subjects.
@@ -422,6 +448,191 @@ type ListUnexpectedResponseBody struct {
 // ListGatewayErrorResponseBody is the type of the "workloadIdentities" service
 // "list" endpoint HTTP response body for the "gateway_error" error.
 type ListGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// AgentSignInUnauthorizedResponseBody is the type of the "workloadIdentities"
+// service "agentSignIn" endpoint HTTP response body for the "unauthorized"
+// error.
+type AgentSignInUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// AgentSignInForbiddenResponseBody is the type of the "workloadIdentities"
+// service "agentSignIn" endpoint HTTP response body for the "forbidden" error.
+type AgentSignInForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// AgentSignInBadRequestResponseBody is the type of the "workloadIdentities"
+// service "agentSignIn" endpoint HTTP response body for the "bad_request"
+// error.
+type AgentSignInBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// AgentSignInNotFoundResponseBody is the type of the "workloadIdentities"
+// service "agentSignIn" endpoint HTTP response body for the "not_found" error.
+type AgentSignInNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// AgentSignInConflictResponseBody is the type of the "workloadIdentities"
+// service "agentSignIn" endpoint HTTP response body for the "conflict" error.
+type AgentSignInConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// AgentSignInUnsupportedMediaResponseBody is the type of the
+// "workloadIdentities" service "agentSignIn" endpoint HTTP response body for
+// the "unsupported_media" error.
+type AgentSignInUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// AgentSignInInvalidResponseBody is the type of the "workloadIdentities"
+// service "agentSignIn" endpoint HTTP response body for the "invalid" error.
+type AgentSignInInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// AgentSignInInvariantViolationResponseBody is the type of the
+// "workloadIdentities" service "agentSignIn" endpoint HTTP response body for
+// the "invariant_violation" error.
+type AgentSignInInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// AgentSignInUnexpectedResponseBody is the type of the "workloadIdentities"
+// service "agentSignIn" endpoint HTTP response body for the "unexpected" error.
+type AgentSignInUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// AgentSignInGatewayErrorResponseBody is the type of the "workloadIdentities"
+// service "agentSignIn" endpoint HTTP response body for the "gateway_error"
+// error.
+type AgentSignInGatewayErrorResponseBody struct {
 	// Name is the name of this class of errors.
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
 	// ID is a unique identifier for this particular occurrence of the problem.
@@ -2578,6 +2789,49 @@ type WorkloadAdmissionResponseBody struct {
 	UpdatedAt      *string `form:"updated_at,omitempty" json:"updated_at,omitempty" xml:"updated_at,omitempty"`
 }
 
+// AgentWorkloadAdmissionResponseBody is used to define fields on response body
+// types.
+type AgentWorkloadAdmissionResponseBody struct {
+	// The owning project's slug; empty for an organization-tier rule.
+	ProjectSlug *string `form:"project_slug,omitempty" json:"project_slug,omitempty" xml:"project_slug,omitempty"`
+	// True for a project rule under the organization's issuer when the project now
+	// trusts its own issuer at a matching URL. Assertions then resolve to the
+	// project's issuer, so the rule matches nothing.
+	Shadowed *bool `form:"shadowed,omitempty" json:"shadowed,omitempty" xml:"shadowed,omitempty"`
+	// The admission id.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// The owning organization id.
+	OrganizationID *string `form:"organization_id,omitempty" json:"organization_id,omitempty" xml:"organization_id,omitempty"`
+	// The owning project id; empty for an organization-tier admission.
+	ProjectID *string `form:"project_id,omitempty" json:"project_id,omitempty" xml:"project_id,omitempty"`
+	// The issuer that must assert this subject.
+	WorkloadIssuerID *string `form:"workload_issuer_id,omitempty" json:"workload_issuer_id,omitempty" xml:"workload_issuer_id,omitempty"`
+	// The issuer identifier, denormalized so a list does not need a second lookup.
+	Issuer *string `form:"issuer,omitempty" json:"issuer,omitempty" xml:"issuer,omitempty"`
+	// The issuer's operator-facing label.
+	IssuerName *string `form:"issuer_name,omitempty" json:"issuer_name,omitempty" xml:"issuer_name,omitempty"`
+	// The sub claim, exactly as stored.
+	Subject *string `form:"subject,omitempty" json:"subject,omitempty" xml:"subject,omitempty"`
+	// How the subject is compared: exact | wildcard.
+	MatchKind *string `form:"match_kind,omitempty" json:"match_kind,omitempty" xml:"match_kind,omitempty"`
+	// Optional label; empty when none was supplied.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// Free-form labels for finding the admitted workload. Empty rather than absent
+	// where none are set.
+	Tags []string `form:"tags,omitempty" json:"tags,omitempty" xml:"tags,omitempty"`
+	// The agent whose policy this workload inherits. Empty when the assignment is
+	// missing, which the token endpoint refuses.
+	AgentID *string `form:"agent_id,omitempty" json:"agent_id,omitempty" xml:"agent_id,omitempty"`
+	// The assigned agent's name; empty when the assignment is missing.
+	AgentName *string `form:"agent_name,omitempty" json:"agent_name,omitempty" xml:"agent_name,omitempty"`
+	// False when this is a wildcard rule under an issuer that no longer permits
+	// wildcard matching. Such a rule is inert: it is stored, listed, and matches
+	// nothing.
+	WildcardActive *bool   `form:"wildcard_active,omitempty" json:"wildcard_active,omitempty" xml:"wildcard_active,omitempty"`
+	CreatedAt      *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
+	UpdatedAt      *string `form:"updated_at,omitempty" json:"updated_at,omitempty" xml:"updated_at,omitempty"`
+}
+
 // WorkloadPlatformResponseBody is used to define fields on response body types.
 type WorkloadPlatformResponseBody struct {
 	// Identifies the entry permanently.
@@ -2715,9 +2969,9 @@ type WorkloadFormBlockResponseBody struct {
 // WorkloadTokenEndpointResponseBody is used to define fields on response body
 // types.
 type WorkloadTokenEndpointResponseBody struct {
-	// The user session issuer id.
+	// The MCP sign-in id.
 	UserSessionIssuerID *string `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
-	// The user session issuer slug.
+	// The MCP sign-in slug.
 	UserSessionIssuerSlug *string `form:"user_session_issuer_slug,omitempty" json:"user_session_issuer_slug,omitempty" xml:"user_session_issuer_slug,omitempty"`
 	// The owning project id; empty for an organization-level issuer.
 	ProjectID *string `form:"project_id,omitempty" json:"project_id,omitempty" xml:"project_id,omitempty"`
@@ -2784,6 +3038,7 @@ func NewUpdateIssuerRequestBody(p *workloadidentities.UpdateIssuerPayload) *Upda
 func NewAdmitSubjectRequestBody(p *workloadidentities.AdmitSubjectPayload) *AdmitSubjectRequestBody {
 	body := &AdmitSubjectRequestBody{
 		Issuer:        p.Issuer,
+		IssuerID:      p.IssuerID,
 		Subject:       p.Subject,
 		MatchKind:     p.MatchKind,
 		Name:          p.Name,
@@ -3026,6 +3281,174 @@ func NewListUnexpected(body *ListUnexpectedResponseBody) *goa.ServiceError {
 // NewListGatewayError builds a workloadIdentities service list endpoint
 // gateway_error error.
 func NewListGatewayError(body *ListGatewayErrorResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewAgentSignInAgentWorkloadSignInOK builds a "workloadIdentities" service
+// "agentSignIn" endpoint result from a HTTP "OK" response.
+func NewAgentSignInAgentWorkloadSignInOK(body *AgentSignInResponseBody) *workloadidentities.AgentWorkloadSignIn {
+	v := &workloadidentities.AgentWorkloadSignIn{
+		Complete: *body.Complete,
+	}
+	v.Admissions = make([]*types.AgentWorkloadAdmission, len(body.Admissions))
+	for i, val := range body.Admissions {
+		if val == nil {
+			v.Admissions[i] = nil
+			continue
+		}
+		v.Admissions[i] = unmarshalAgentWorkloadAdmissionResponseBodyToTypesAgentWorkloadAdmission(val)
+	}
+
+	return v
+}
+
+// NewAgentSignInUnauthorized builds a workloadIdentities service agentSignIn
+// endpoint unauthorized error.
+func NewAgentSignInUnauthorized(body *AgentSignInUnauthorizedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewAgentSignInForbidden builds a workloadIdentities service agentSignIn
+// endpoint forbidden error.
+func NewAgentSignInForbidden(body *AgentSignInForbiddenResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewAgentSignInBadRequest builds a workloadIdentities service agentSignIn
+// endpoint bad_request error.
+func NewAgentSignInBadRequest(body *AgentSignInBadRequestResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewAgentSignInNotFound builds a workloadIdentities service agentSignIn
+// endpoint not_found error.
+func NewAgentSignInNotFound(body *AgentSignInNotFoundResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewAgentSignInConflict builds a workloadIdentities service agentSignIn
+// endpoint conflict error.
+func NewAgentSignInConflict(body *AgentSignInConflictResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewAgentSignInUnsupportedMedia builds a workloadIdentities service
+// agentSignIn endpoint unsupported_media error.
+func NewAgentSignInUnsupportedMedia(body *AgentSignInUnsupportedMediaResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewAgentSignInInvalid builds a workloadIdentities service agentSignIn
+// endpoint invalid error.
+func NewAgentSignInInvalid(body *AgentSignInInvalidResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewAgentSignInInvariantViolation builds a workloadIdentities service
+// agentSignIn endpoint invariant_violation error.
+func NewAgentSignInInvariantViolation(body *AgentSignInInvariantViolationResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewAgentSignInUnexpected builds a workloadIdentities service agentSignIn
+// endpoint unexpected error.
+func NewAgentSignInUnexpected(body *AgentSignInUnexpectedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewAgentSignInGatewayError builds a workloadIdentities service agentSignIn
+// endpoint gateway_error error.
+func NewAgentSignInGatewayError(body *AgentSignInGatewayErrorResponseBody) *goa.ServiceError {
 	v := &goa.ServiceError{
 		Name:      *body.Name,
 		ID:        *body.ID,
@@ -3532,10 +3955,13 @@ func NewListTokenEndpointsGatewayError(body *ListTokenEndpointsGatewayErrorRespo
 	return v
 }
 
-// NewRegisterIssuerWorkloadIdentityPolicyOK builds a "workloadIdentities"
-// service "registerIssuer" endpoint result from a HTTP "OK" response.
-func NewRegisterIssuerWorkloadIdentityPolicyOK(body *RegisterIssuerResponseBody) *workloadidentities.WorkloadIdentityPolicy {
-	v := &workloadidentities.WorkloadIdentityPolicy{}
+// NewRegisterIssuerRegisteredWorkloadIssuerPolicyOK builds a
+// "workloadIdentities" service "registerIssuer" endpoint result from a HTTP
+// "OK" response.
+func NewRegisterIssuerRegisteredWorkloadIssuerPolicyOK(body *RegisterIssuerResponseBody) *workloadidentities.RegisteredWorkloadIssuerPolicy {
+	v := &workloadidentities.RegisteredWorkloadIssuerPolicy{
+		IssuerID: body.IssuerID,
+	}
 	v.Issuers = make([]*types.WorkloadIssuer, len(body.Issuers))
 	for i, val := range body.Issuers {
 		if val == nil {
@@ -4054,10 +4480,13 @@ func NewWithdrawIssuerGatewayError(body *WithdrawIssuerGatewayErrorResponseBody)
 	return v
 }
 
-// NewAdmitSubjectWorkloadIdentityPolicyOK builds a "workloadIdentities"
+// NewAdmitSubjectAdmittedWorkloadSubjectPolicyOK builds a "workloadIdentities"
 // service "admitSubject" endpoint result from a HTTP "OK" response.
-func NewAdmitSubjectWorkloadIdentityPolicyOK(body *AdmitSubjectResponseBody) *workloadidentities.WorkloadIdentityPolicy {
-	v := &workloadidentities.WorkloadIdentityPolicy{}
+func NewAdmitSubjectAdmittedWorkloadSubjectPolicyOK(body *AdmitSubjectResponseBody) *workloadidentities.AdmittedWorkloadSubjectPolicy {
+	v := &workloadidentities.AdmittedWorkloadSubjectPolicy{
+		AdmissionID:      body.AdmissionID,
+		WorkloadIssuerID: body.WorkloadIssuerID,
+	}
 	v.Issuers = make([]*types.WorkloadIssuer, len(body.Issuers))
 	for i, val := range body.Issuers {
 		if val == nil {
@@ -4929,6 +5358,25 @@ func ValidateListResponseBody(body *ListResponseBody) (err error) {
 	return
 }
 
+// ValidateAgentSignInResponseBody runs the validations defined on
+// AgentSignInResponseBody
+func ValidateAgentSignInResponseBody(body *AgentSignInResponseBody) (err error) {
+	if body.Admissions == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("admissions", "body"))
+	}
+	if body.Complete == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("complete", "body"))
+	}
+	for _, e := range body.Admissions {
+		if e != nil {
+			if err2 := ValidateAgentWorkloadAdmissionResponseBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	return
+}
+
 // ValidateListPlatformsResponseBody runs the validations defined on
 // ListPlatformsResponseBody
 func ValidateListPlatformsResponseBody(body *ListPlatformsResponseBody) (err error) {
@@ -5008,6 +5456,9 @@ func ValidateRegisterIssuerResponseBody(body *RegisterIssuerResponseBody) (err e
 	if body.Admissions == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("admissions", "body"))
 	}
+	if body.IssuerID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.issuer_id", *body.IssuerID, goa.FormatUUID))
+	}
 	for _, e := range body.Issuers {
 		if e != nil {
 			if err2 := ValidateWorkloadIssuerResponseBody(e); err2 != nil {
@@ -5085,6 +5536,12 @@ func ValidateAdmitSubjectResponseBody(body *AdmitSubjectResponseBody) (err error
 	}
 	if body.Admissions == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("admissions", "body"))
+	}
+	if body.AdmissionID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.admission_id", *body.AdmissionID, goa.FormatUUID))
+	}
+	if body.WorkloadIssuerID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.workload_issuer_id", *body.WorkloadIssuerID, goa.FormatUUID))
 	}
 	for _, e := range body.Issuers {
 		if e != nil {
@@ -5418,6 +5875,246 @@ func ValidateListUnexpectedResponseBody(body *ListUnexpectedResponseBody) (err e
 // ValidateListGatewayErrorResponseBody runs the validations defined on
 // list_gateway_error_response_body
 func ValidateListGatewayErrorResponseBody(body *ListGatewayErrorResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateAgentSignInUnauthorizedResponseBody runs the validations defined on
+// agentSignIn_unauthorized_response_body
+func ValidateAgentSignInUnauthorizedResponseBody(body *AgentSignInUnauthorizedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateAgentSignInForbiddenResponseBody runs the validations defined on
+// agentSignIn_forbidden_response_body
+func ValidateAgentSignInForbiddenResponseBody(body *AgentSignInForbiddenResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateAgentSignInBadRequestResponseBody runs the validations defined on
+// agentSignIn_bad_request_response_body
+func ValidateAgentSignInBadRequestResponseBody(body *AgentSignInBadRequestResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateAgentSignInNotFoundResponseBody runs the validations defined on
+// agentSignIn_not_found_response_body
+func ValidateAgentSignInNotFoundResponseBody(body *AgentSignInNotFoundResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateAgentSignInConflictResponseBody runs the validations defined on
+// agentSignIn_conflict_response_body
+func ValidateAgentSignInConflictResponseBody(body *AgentSignInConflictResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateAgentSignInUnsupportedMediaResponseBody runs the validations defined
+// on agentSignIn_unsupported_media_response_body
+func ValidateAgentSignInUnsupportedMediaResponseBody(body *AgentSignInUnsupportedMediaResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateAgentSignInInvalidResponseBody runs the validations defined on
+// agentSignIn_invalid_response_body
+func ValidateAgentSignInInvalidResponseBody(body *AgentSignInInvalidResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateAgentSignInInvariantViolationResponseBody runs the validations
+// defined on agentSignIn_invariant_violation_response_body
+func ValidateAgentSignInInvariantViolationResponseBody(body *AgentSignInInvariantViolationResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateAgentSignInUnexpectedResponseBody runs the validations defined on
+// agentSignIn_unexpected_response_body
+func ValidateAgentSignInUnexpectedResponseBody(body *AgentSignInUnexpectedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateAgentSignInGatewayErrorResponseBody runs the validations defined on
+// agentSignIn_gateway_error_response_body
+func ValidateAgentSignInGatewayErrorResponseBody(body *AgentSignInGatewayErrorResponseBody) (err error) {
 	if body.Name == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
 	}
@@ -8134,6 +8831,83 @@ func ValidateWorkloadIssuerResponseBody(body *WorkloadIssuerResponseBody) (err e
 // ValidateWorkloadAdmissionResponseBody runs the validations defined on
 // WorkloadAdmissionResponseBody
 func ValidateWorkloadAdmissionResponseBody(body *WorkloadAdmissionResponseBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.OrganizationID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("organization_id", "body"))
+	}
+	if body.ProjectID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("project_id", "body"))
+	}
+	if body.WorkloadIssuerID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("workload_issuer_id", "body"))
+	}
+	if body.Issuer == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("issuer", "body"))
+	}
+	if body.IssuerName == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("issuer_name", "body"))
+	}
+	if body.Subject == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("subject", "body"))
+	}
+	if body.MatchKind == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("match_kind", "body"))
+	}
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.Tags == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("tags", "body"))
+	}
+	if body.AgentID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("agent_id", "body"))
+	}
+	if body.AgentName == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("agent_name", "body"))
+	}
+	if body.WildcardActive == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("wildcard_active", "body"))
+	}
+	if body.CreatedAt == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("created_at", "body"))
+	}
+	if body.UpdatedAt == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("updated_at", "body"))
+	}
+	if body.ID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", *body.ID, goa.FormatUUID))
+	}
+	if body.WorkloadIssuerID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.workload_issuer_id", *body.WorkloadIssuerID, goa.FormatUUID))
+	}
+	if body.MatchKind != nil {
+		if !(*body.MatchKind == "exact" || *body.MatchKind == "wildcard") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.match_kind", *body.MatchKind, []any{"exact", "wildcard"}))
+		}
+	}
+	if body.AgentID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.agent_id", *body.AgentID, goa.FormatUUID))
+	}
+	if body.CreatedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.created_at", *body.CreatedAt, goa.FormatDateTime))
+	}
+	if body.UpdatedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.updated_at", *body.UpdatedAt, goa.FormatDateTime))
+	}
+	return
+}
+
+// ValidateAgentWorkloadAdmissionResponseBody runs the validations defined on
+// AgentWorkloadAdmissionResponseBody
+func ValidateAgentWorkloadAdmissionResponseBody(body *AgentWorkloadAdmissionResponseBody) (err error) {
+	if body.ProjectSlug == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("project_slug", "body"))
+	}
+	if body.Shadowed == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("shadowed", "body"))
+	}
 	if body.ID == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
 	}

@@ -37,7 +37,7 @@ func ServerUpstreamIssuers(ctx context.Context, dbtx repo.DBTX, projectID, serve
 		ProjectID:   projectID,
 	})
 	if err != nil {
-		return UpstreamIssuers{ids: nil}, fmt.Errorf("list mcp server upstream issuers: %w", err)
+		return UpstreamIssuers{ids: nil}, fmt.Errorf("list mcp server outbound issuers: %w", err)
 	}
 	return UpstreamIssuers{ids: ids}, nil
 }

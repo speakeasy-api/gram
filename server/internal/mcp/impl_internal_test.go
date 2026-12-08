@@ -10,7 +10,7 @@ import (
 )
 
 // appendRemoteSessionTokenInputs must fail closed when more than one
-// remote-session token resolves: nothing maps a tool's security scheme to a
+// outbound session token resolves: nothing maps a tool's security scheme to a
 // remote_session_issuer yet (AGE-3285), so it cannot tell which tool needs
 // which issuer's token, and injecting all with empty securityKeys could
 // forward the wrong bearer upstream.

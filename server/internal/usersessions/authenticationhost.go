@@ -41,16 +41,16 @@ func (s *Service) GetAuthenticationHostImpact(ctx context.Context, payload *orgg
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "user session issuer not found").LogWarn(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "MCP sign-in not found").LogWarn(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get organization user session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get organization MCP sign-in").LogError(ctx, logger)
 	}
 	servers, err := q.CountOrganizationManagedUserSessionIssuerMCPServers(ctx, repo.CountOrganizationManagedUserSessionIssuerMCPServersParams{
 		UserSessionIssuerID: id,
 		OrganizationID:      authCtx.ActiveOrganizationID,
 	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "count user session issuer MCP servers").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "count MCP sign-in MCP servers").LogError(ctx, logger)
 	}
 
 	before := s.signInLocation(ctx, row.UserSessionIssuer)
@@ -94,9 +94,9 @@ func (s *Service) SetAuthenticationHost(ctx context.Context, payload *orggen.Set
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "user session issuer not found").LogWarn(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "MCP sign-in not found").LogWarn(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "lock user session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "lock MCP sign-in").LogError(ctx, logger)
 	}
 	// Speakeasy provisions and maintains these, so their servers' sign-in is
 	// not the organization's to move.
@@ -126,7 +126,7 @@ func (s *Service) SetAuthenticationHost(ctx context.Context, payload *orggen.Set
 		OrganizationID:        authCtx.ActiveOrganizationID,
 	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "move user session issuer authentication host").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "move MCP sign-in authentication host").LogError(ctx, logger)
 	}
 
 	if err := s.audit.LogUserSessionIssuerUpdate(ctx, dbtx, audit.LogUserSessionIssuerUpdateEvent{
@@ -140,7 +140,7 @@ func (s *Service) SetAuthenticationHost(ctx context.Context, payload *orggen.Set
 		UserSessionIssuerSnapshotBefore: UserSessionIssuerView(existing),
 		UserSessionIssuerSnapshotAfter:  UserSessionIssuerView(updated),
 	}); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "log user session issuer authentication host move").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "log MCP sign-in authentication host move").LogError(ctx, logger)
 	}
 
 	view, err := s.organizationIssuerResponse(ctx, q, updated.ID, authCtx.ActiveOrganizationID)
@@ -183,7 +183,7 @@ func (s *Service) organizationIssuerResponse(ctx context.Context, q *repo.Querie
 		OrganizationID: organizationID,
 	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "read user session issuer").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "read MCP sign-in").LogError(ctx, s.logger)
 	}
 	return s.organizationIssuerView(ctx, row.UserSessionIssuer, row.ProjectName), nil
 }

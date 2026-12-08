@@ -196,7 +196,7 @@ func TestConsentSignInConnectorReturnsAFailedConnection(t *testing.T) {
 
 // A server whose client associations already name a live provider has its
 // sign-in provider, so the consent page connects nothing. The server's
-// upstream issuer column alone does not count.
+// outbound issuer column alone does not count.
 func TestConsentSignInConnectorLeavesAServerWithAnAssociatedProvider(t *testing.T) {
 	t.Parallel()
 

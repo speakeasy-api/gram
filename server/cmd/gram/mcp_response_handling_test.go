@@ -1,6 +1,7 @@
 package gram
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"flag"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/klauspost/compress/gzip"
@@ -145,4 +147,138 @@ func TestMCPMuxRejectsOversizedChunkedUpload(t *testing.T) {
 	require.Error(t, readErr)
 	require.Equal(t, http.StatusRequestEntityTooLarge, rec.Code, rec.Body.String())
 	require.Contains(t, rec.Body.String(), `"name":"request_too_large"`)
+}
+
+// htmlLookingBody is markup, long enough to reach the compressor, that
+// net/http's sniffer would label text/html.
+var htmlLookingBody = "<!doctype html><html><body><script>fetch('/rpc/keys.list')</script>" + strings.Repeat("<p>padding</p>", 40) + "</body></html>"
+
+func TestMCPMuxLabelsUnlabelledBodyAsDownload(t *testing.T) {
+	t.Parallel()
+
+	mux := newResponseHandlingTestMux(t, &capturingMeterPublisher{})
+	mux.Handle(http.MethodGet, "/safe-headers/unlabelled", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, htmlLookingBody)
+	})
+
+	request := httptest.NewRequest(http.MethodGet, "https://app.example.com/safe-headers/unlabelled", nil)
+	request.Header.Set("Accept-Encoding", "gzip")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, request)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, "application/octet-stream", rec.Header().Get("Content-Type"))
+	require.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
+	require.Equal(t, constants.SandboxContentSecurityPolicy, rec.Header().Get(constants.HeaderContentSecurityPolicy))
+	require.Empty(t, rec.Header().Get(constants.HeaderContentEncoding))
+	require.Equal(t, htmlLookingBody, rec.Body.String())
+}
+
+func TestMCPMuxKeepsLabelledJSONType(t *testing.T) {
+	t.Parallel()
+
+	mux := newResponseHandlingTestMux(t, &capturingMeterPublisher{})
+	body := `{"items":[` + strings.Repeat(`{"name":"widget"},`, 40) + `{}]}`
+	mux.Handle(http.MethodGet, "/safe-headers/json", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, body)
+	})
+
+	request := httptest.NewRequest(http.MethodGet, "https://app.example.com/safe-headers/json", nil)
+	request.Header.Set("Accept-Encoding", "gzip")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, request)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+	require.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
+	require.Equal(t, constants.SandboxContentSecurityPolicy, rec.Header().Get(constants.HeaderContentSecurityPolicy))
+	require.Equal(t, "gzip", rec.Header().Get(constants.HeaderContentEncoding))
+
+	reader, err := gzip.NewReader(bytes.NewReader(rec.Body.Bytes()))
+	require.NoError(t, err)
+	decoded, err := io.ReadAll(reader)
+	require.NoError(t, err)
+	require.JSONEq(t, body, string(decoded))
+}
+
+func TestMCPMuxKeepsIntendedHTMLPage(t *testing.T) {
+	t.Parallel()
+
+	const pagePolicy = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"
+	mux := newResponseHandlingTestMux(t, &capturingMeterPublisher{})
+	mux.Handle(http.MethodGet, "/safe-headers/page", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set(constants.HeaderContentSecurityPolicy, pagePolicy)
+		_, _ = io.WriteString(w, htmlLookingBody)
+	})
+	mux.Handle(http.MethodGet, "/safe-headers/page-without-policy", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = io.WriteString(w, htmlLookingBody)
+	})
+
+	request := httptest.NewRequest(http.MethodGet, "https://app.example.com/safe-headers/page", nil)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, request)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, "text/html; charset=utf-8", rec.Header().Get("Content-Type"))
+	require.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
+	require.Equal(t, []string{pagePolicy}, rec.Header().Values(constants.HeaderContentSecurityPolicy))
+	require.Equal(t, htmlLookingBody, rec.Body.String())
+
+	request = httptest.NewRequest(http.MethodGet, "https://app.example.com/safe-headers/page-without-policy", nil)
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, request)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, "text/html", rec.Header().Get("Content-Type"))
+	require.Empty(t, rec.Header().Values(constants.HeaderContentSecurityPolicy))
+	require.Equal(t, htmlLookingBody, rec.Body.String())
+}
+
+// An MCP Streamable HTTP response must reach the client event by event, so a
+// flushed event arrives while the handler is still running.
+func TestMCPMuxStreamsFlushedEvents(t *testing.T) {
+	t.Parallel()
+
+	mux := newResponseHandlingTestMux(t, &capturingMeterPublisher{})
+	release := make(chan struct{})
+	mux.Handle(http.MethodPost, "/mcp/response-handling", func(w http.ResponseWriter, r *http.Request) {
+		metering.AttributeMCPBandwidth(r.Context(), "org-test", uuid.New())
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}\n\n")
+		// The client reads the event before release closes, so it can only
+		// arrive through this flush.
+		_ = http.NewResponseController(w).Flush()
+		<-release
+	})
+
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	t.Cleanup(func() { close(release) })
+
+	// The deadline covers the headers and the first event, so a lost flush
+	// fails the test instead of blocking it until release closes.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	t.Cleanup(cancel)
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, server.URL+"/mcp/response-handling", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`))
+	require.NoError(t, err)
+	request.Host = "app.example.com"
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Accept", "application/json, text/event-stream")
+	request.Header.Set("Accept-Encoding", "gzip")
+
+	response, err := server.Client().Do(request)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = response.Body.Close() })
+
+	require.Equal(t, http.StatusOK, response.StatusCode)
+	require.Equal(t, "text/event-stream", response.Header.Get("Content-Type"))
+	require.Equal(t, "nosniff", response.Header.Get("X-Content-Type-Options"))
+	require.Empty(t, response.Header.Get(constants.HeaderContentEncoding))
+
+	line, err := bufio.NewReader(response.Body).ReadString('\n')
+	require.NoError(t, err)
+	require.Equal(t, "event: message\n", line)
 }

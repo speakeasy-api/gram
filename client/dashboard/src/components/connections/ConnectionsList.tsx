@@ -684,10 +684,10 @@ function ConnectionGroupRow({
               // count reads as data we failed to load. Short enough to survive
               // the column, with the sentence in the tooltip — spelled out it
               // truncated to "Speakeasy to…", which says nothing.
-              <SimpleTooltip tooltip="Reaches Speakeasy-native tools only — this session holds no upstream provider tokens.">
+              <SimpleTooltip tooltip="Reaches Speakeasy-native tools only — this session holds no Authorization Server tokens.">
                 <span className="text-muted-foreground/70">
                   {" "}
-                  · no upstreams
+                  · no Authorization Servers
                 </span>
               </SimpleTooltip>
             ) : null}

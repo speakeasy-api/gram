@@ -21,7 +21,7 @@ type CreateIssuerRequestBody struct {
 	Slug string `form:"slug" json:"slug" xml:"slug"`
 	// How multi-remote authn challenges are presented: chain | interactive.
 	AuthnChallengeMode string `form:"authn_challenge_mode" json:"authn_challenge_mode" xml:"authn_challenge_mode"`
-	// Maximum issued user session lifetime, in hours.
+	// Maximum issued MCP session lifetime, in hours.
 	SessionDurationHours int `form:"session_duration_hours" json:"session_duration_hours" xml:"session_duration_hours"`
 	// Restrict OAuth client redirects to at most 100 exact hostnames or IP
 	// addresses. Do not include a scheme, port, path, or wildcard. An empty list
@@ -53,7 +53,7 @@ type UpdateIssuerRequestBody struct {
 	Slug *string `form:"slug,omitempty" json:"slug,omitempty" xml:"slug,omitempty"`
 	// chain | interactive.
 	AuthnChallengeMode *string `form:"authn_challenge_mode,omitempty" json:"authn_challenge_mode,omitempty" xml:"authn_challenge_mode,omitempty"`
-	// Maximum issued user session lifetime, in hours.
+	// Maximum issued MCP session lifetime, in hours.
 	SessionDurationHours *int `form:"session_duration_hours,omitempty" json:"session_duration_hours,omitempty" xml:"session_duration_hours,omitempty"`
 	// Restrict OAuth client redirects to at most 100 exact hostnames or IP
 	// addresses. Omit to leave unchanged; pass an empty array to remove the
@@ -141,7 +141,7 @@ type CreateIssuerResponseBody struct {
 	Slug *string `form:"slug,omitempty" json:"slug,omitempty" xml:"slug,omitempty"`
 	// chain | interactive.
 	AuthnChallengeMode *string `form:"authn_challenge_mode,omitempty" json:"authn_challenge_mode,omitempty" xml:"authn_challenge_mode,omitempty"`
-	// Maximum issued user session lifetime, in hours.
+	// Maximum issued MCP session lifetime, in hours.
 	SessionDurationHours *int `form:"session_duration_hours,omitempty" json:"session_duration_hours,omitempty" xml:"session_duration_hours,omitempty"`
 	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
 	// list adds no restriction.
@@ -234,7 +234,7 @@ type GetIssuerResponseBody struct {
 	Slug *string `form:"slug,omitempty" json:"slug,omitempty" xml:"slug,omitempty"`
 	// chain | interactive.
 	AuthnChallengeMode *string `form:"authn_challenge_mode,omitempty" json:"authn_challenge_mode,omitempty" xml:"authn_challenge_mode,omitempty"`
-	// Maximum issued user session lifetime, in hours.
+	// Maximum issued MCP session lifetime, in hours.
 	SessionDurationHours *int `form:"session_duration_hours,omitempty" json:"session_duration_hours,omitempty" xml:"session_duration_hours,omitempty"`
 	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
 	// list adds no restriction.
@@ -319,7 +319,7 @@ type UpdateIssuerResponseBody struct {
 	Slug *string `form:"slug,omitempty" json:"slug,omitempty" xml:"slug,omitempty"`
 	// chain | interactive.
 	AuthnChallengeMode *string `form:"authn_challenge_mode,omitempty" json:"authn_challenge_mode,omitempty" xml:"authn_challenge_mode,omitempty"`
-	// Maximum issued user session lifetime, in hours.
+	// Maximum issued MCP session lifetime, in hours.
 	SessionDurationHours *int `form:"session_duration_hours,omitempty" json:"session_duration_hours,omitempty" xml:"session_duration_hours,omitempty"`
 	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
 	// list adds no restriction.
@@ -435,7 +435,7 @@ type SetAuthenticationHostResponseBody struct {
 	Slug *string `form:"slug,omitempty" json:"slug,omitempty" xml:"slug,omitempty"`
 	// chain | interactive.
 	AuthnChallengeMode *string `form:"authn_challenge_mode,omitempty" json:"authn_challenge_mode,omitempty" xml:"authn_challenge_mode,omitempty"`
-	// Maximum issued user session lifetime, in hours.
+	// Maximum issued MCP session lifetime, in hours.
 	SessionDurationHours *int `form:"session_duration_hours,omitempty" json:"session_duration_hours,omitempty" xml:"session_duration_hours,omitempty"`
 	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
 	// list adds no restriction.
@@ -544,7 +544,7 @@ type MoveIssuerResponseBody struct {
 	Slug *string `form:"slug,omitempty" json:"slug,omitempty" xml:"slug,omitempty"`
 	// chain | interactive.
 	AuthnChallengeMode *string `form:"authn_challenge_mode,omitempty" json:"authn_challenge_mode,omitempty" xml:"authn_challenge_mode,omitempty"`
-	// Maximum issued user session lifetime, in hours.
+	// Maximum issued MCP session lifetime, in hours.
 	SessionDurationHours *int `form:"session_duration_hours,omitempty" json:"session_duration_hours,omitempty" xml:"session_duration_hours,omitempty"`
 	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
 	// list adds no restriction.
@@ -621,9 +621,9 @@ type MoveIssuerResponseBody struct {
 type GetIssuerMigratePreflightResponseBody struct {
 	// Clients that would move.
 	ClientCount *int `form:"client_count,omitempty" json:"client_count,omitempty" xml:"client_count,omitempty"`
-	// User sessions that would move.
+	// MCP sessions that would move.
 	SessionCount *int `form:"session_count,omitempty" json:"session_count,omitempty" xml:"session_count,omitempty"`
-	// User-session consents that would move.
+	// MCP session consents that would move.
 	ConsentCount *int `form:"consent_count,omitempty" json:"consent_count,omitempty" xml:"consent_count,omitempty"`
 	// Custom CIMD allowlist entries that would move or merge.
 	CimdClientCount *int `form:"cimd_client_count,omitempty" json:"cimd_client_count,omitempty" xml:"cimd_client_count,omitempty"`
@@ -675,9 +675,9 @@ type GetIssuerMigratePreflightResponseBody struct {
 	// server_impacts and dropped_client_links. False when a hard blocker stopped
 	// it, in which case both are empty.
 	ImpactPreviewed *bool `form:"impact_previewed,omitempty" json:"impact_previewed,omitempty" xml:"impact_previewed,omitempty"`
-	// The MCP servers whose upstream OAuth clients consolidation would change, and
-	// those it would pin. A server whose clients do not change and that is not
-	// pinned is not listed.
+	// The MCP servers whose Clients consolidation would change, and those it would
+	// pin. A server whose clients do not change and that is not pinned is not
+	// listed.
 	ServerImpacts []*UserSessionIssuerMigrationServerImpactResponseBody `form:"server_impacts,omitempty" json:"server_impacts,omitempty" xml:"server_impacts,omitempty"`
 	// Clients the source binds that consolidation would not carry to the target
 	// because nothing signs in through them afterwards. A deleted client is never
@@ -701,7 +701,7 @@ type MigrateIssuerResponseBody struct {
 	Issuer *UserSessionIssuerResponseBody `form:"issuer,omitempty" json:"issuer,omitempty" xml:"issuer,omitempty"`
 	// Clients re-pointed to the target.
 	ClientsMigrated *int `form:"clients_migrated,omitempty" json:"clients_migrated,omitempty" xml:"clients_migrated,omitempty"`
-	// User sessions re-pointed to the target.
+	// MCP sessions re-pointed to the target.
 	SessionsMigrated *int `form:"sessions_migrated,omitempty" json:"sessions_migrated,omitempty" xml:"sessions_migrated,omitempty"`
 	// Consents normalized to the target scope.
 	ConsentsMigrated *int `form:"consents_migrated,omitempty" json:"consents_migrated,omitempty" xml:"consents_migrated,omitempty"`
@@ -711,8 +711,8 @@ type MigrateIssuerResponseBody struct {
 	RemoteSessionsMigrated *int `form:"remote_sessions_migrated,omitempty" json:"remote_sessions_migrated,omitempty" xml:"remote_sessions_migrated,omitempty"`
 	// True when the source issuer was soft-deleted.
 	SourceDeleted *bool `form:"source_deleted,omitempty" json:"source_deleted,omitempty" xml:"source_deleted,omitempty"`
-	// How consolidation changed each affected MCP server's upstream OAuth clients,
-	// read in its transaction just before it committed.
+	// How consolidation changed each affected MCP server's Clients, read in its
+	// transaction just before it committed.
 	ServerImpacts []*UserSessionIssuerMigrationServerImpactResponseBody `form:"server_impacts,omitempty" json:"server_impacts,omitempty" xml:"server_impacts,omitempty"`
 	// Clients the source bound that consolidation did not carry to the target.
 	DroppedClientLinks []*UserSessionIssuerMigrationClientResponseBody `form:"dropped_client_links,omitempty" json:"dropped_client_links,omitempty" xml:"dropped_client_links,omitempty"`
@@ -3821,7 +3821,7 @@ type UserSessionIssuerResponseBody struct {
 	Slug *string `form:"slug,omitempty" json:"slug,omitempty" xml:"slug,omitempty"`
 	// chain | interactive.
 	AuthnChallengeMode *string `form:"authn_challenge_mode,omitempty" json:"authn_challenge_mode,omitempty" xml:"authn_challenge_mode,omitempty"`
-	// Maximum issued user session lifetime, in hours.
+	// Maximum issued MCP session lifetime, in hours.
 	SessionDurationHours *int `form:"session_duration_hours,omitempty" json:"session_duration_hours,omitempty" xml:"session_duration_hours,omitempty"`
 	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
 	// list adds no restriction.
@@ -3952,10 +3952,10 @@ type UserSessionIssuerMigrationServerImpactResponseBody struct {
 	ImpactSeverity *string `form:"impact_severity,omitempty" json:"impact_severity,omitempty" xml:"impact_severity,omitempty"`
 	// Why the server is listed. multiple_clients_for_provider (blocker): it would
 	// use two or more clients of one provider. provider_not_in_metadata (blocker):
-	// it would gain a client whose provider its upstream's protected resource
-	// metadata does not list. gains_client: it uses no client today and would use
-	// some. loses_client: it would use none. changes_provider: the providers it
-	// uses would change. changes_clients: the same providers, different clients.
+	// it would gain a client whose provider its protected resource metadata does
+	// not list. gains_client: it uses no client today and would use some.
+	// loses_client: it would use none. changes_provider: the providers it uses
+	// would change. changes_clients: the same providers, different clients.
 	// pinned: consolidation associates it with the clients its current
 	// configuration proves it uses, so they stay its own after the move.
 	Reasons []string `form:"reasons,omitempty" json:"reasons,omitempty" xml:"reasons,omitempty"`
@@ -3963,21 +3963,20 @@ type UserSessionIssuerMigrationServerImpactResponseBody struct {
 	ClientsBefore []*UserSessionIssuerMigrationClientResponseBody `form:"clients_before,omitempty" json:"clients_before,omitempty" xml:"clients_before,omitempty"`
 	// The clients the server would use after consolidation.
 	ClientsAfter []*UserSessionIssuerMigrationClientResponseBody `form:"clients_after,omitempty" json:"clients_after,omitempty" xml:"clients_after,omitempty"`
-	// Remote session clients consolidation associates with the server before the
-	// move.
+	// Clients consolidation associates with the server before the move.
 	PinnedClientIds []string `form:"pinned_client_ids,omitempty" json:"pinned_client_ids,omitempty" xml:"pinned_client_ids,omitempty"`
-	// True for a hosted server on an organization not enforcing upstream auth,
-	// which uses every OAuth client its user session issuer binds rather than the
-	// ones associated with it. Changing its clients then means changing that
-	// issuer's bindings; when enforcement is on, its clients are its auth clients'
-	// offers instead and this is false.
+	// True for a hosted server on an organization not enforcing auth clients,
+	// which uses every OAuth client its MCP sign-in binds rather than the ones
+	// associated with it. Changing its clients then means changing that issuer's
+	// bindings; when enforcement is on, its clients are its auth clients' offers
+	// instead and this is false.
 	Hosted *bool `form:"hosted,omitempty" json:"hosted,omitempty" xml:"hosted,omitempty"`
 }
 
 // UserSessionIssuerMigrationClientResponseBody is used to define fields on
 // response body types.
 type UserSessionIssuerMigrationClientResponseBody struct {
-	// The remote session client.
+	// The Client.
 	RemoteSessionClientID *string `form:"remote_session_client_id,omitempty" json:"remote_session_client_id,omitempty" xml:"remote_session_client_id,omitempty"`
 	// The client's OAuth client_id at its provider.
 	ClientID *string `form:"client_id,omitempty" json:"client_id,omitempty" xml:"client_id,omitempty"`

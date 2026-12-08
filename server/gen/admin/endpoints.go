@@ -134,10 +134,13 @@ type Endpoints struct {
 	GetSecretBackfills                         goa.Endpoint
 	RunMarketplaceTokenBackfill                goa.Endpoint
 	RunRunnerKeyOrganizationBackfill           goa.Endpoint
-	GetRiskResultsPlaintextCleanup             goa.Endpoint
-	RunRiskResultsPlaintextCleanup             goa.Endpoint
 	GetProjectRedeployPreview                  goa.Endpoint
 	RedeployProject                            goa.Endpoint
+	SearchAPIKeyRevocationTargets              goa.Endpoint
+	PreviewAPIKeyRevocation                    goa.Endpoint
+	RevokeAPIKeys                              goa.Endpoint
+	PreviewIdleAPIKeyRevocation                goa.Endpoint
+	RunIdleAPIKeyRevocation                    goa.Endpoint
 	ListCustomDomains                          goa.Endpoint
 	ListPlatformExternalCredentials            goa.Endpoint
 	GetGcpIamPlatformCredential                goa.Endpoint
@@ -315,10 +318,13 @@ func NewEndpoints(s Service) *Endpoints {
 		GetSecretBackfills:                         NewGetSecretBackfillsEndpoint(s, a.APIKeyAuth),
 		RunMarketplaceTokenBackfill:                NewRunMarketplaceTokenBackfillEndpoint(s, a.APIKeyAuth),
 		RunRunnerKeyOrganizationBackfill:           NewRunRunnerKeyOrganizationBackfillEndpoint(s, a.APIKeyAuth),
-		GetRiskResultsPlaintextCleanup:             NewGetRiskResultsPlaintextCleanupEndpoint(s, a.APIKeyAuth),
-		RunRiskResultsPlaintextCleanup:             NewRunRiskResultsPlaintextCleanupEndpoint(s, a.APIKeyAuth),
 		GetProjectRedeployPreview:                  NewGetProjectRedeployPreviewEndpoint(s, a.APIKeyAuth),
 		RedeployProject:                            NewRedeployProjectEndpoint(s, a.APIKeyAuth),
+		SearchAPIKeyRevocationTargets:              NewSearchAPIKeyRevocationTargetsEndpoint(s, a.APIKeyAuth),
+		PreviewAPIKeyRevocation:                    NewPreviewAPIKeyRevocationEndpoint(s, a.APIKeyAuth),
+		RevokeAPIKeys:                              NewRevokeAPIKeysEndpoint(s, a.APIKeyAuth),
+		PreviewIdleAPIKeyRevocation:                NewPreviewIdleAPIKeyRevocationEndpoint(s, a.APIKeyAuth),
+		RunIdleAPIKeyRevocation:                    NewRunIdleAPIKeyRevocationEndpoint(s, a.APIKeyAuth),
 		ListCustomDomains:                          NewListCustomDomainsEndpoint(s, a.APIKeyAuth),
 		ListPlatformExternalCredentials:            NewListPlatformExternalCredentialsEndpoint(s, a.APIKeyAuth),
 		GetGcpIamPlatformCredential:                NewGetGcpIamPlatformCredentialEndpoint(s, a.APIKeyAuth),
@@ -476,10 +482,13 @@ func (e *Endpoints) Use(m func(goa.Endpoint) goa.Endpoint) {
 	e.GetSecretBackfills = m(e.GetSecretBackfills)
 	e.RunMarketplaceTokenBackfill = m(e.RunMarketplaceTokenBackfill)
 	e.RunRunnerKeyOrganizationBackfill = m(e.RunRunnerKeyOrganizationBackfill)
-	e.GetRiskResultsPlaintextCleanup = m(e.GetRiskResultsPlaintextCleanup)
-	e.RunRiskResultsPlaintextCleanup = m(e.RunRiskResultsPlaintextCleanup)
 	e.GetProjectRedeployPreview = m(e.GetProjectRedeployPreview)
 	e.RedeployProject = m(e.RedeployProject)
+	e.SearchAPIKeyRevocationTargets = m(e.SearchAPIKeyRevocationTargets)
+	e.PreviewAPIKeyRevocation = m(e.PreviewAPIKeyRevocation)
+	e.RevokeAPIKeys = m(e.RevokeAPIKeys)
+	e.PreviewIdleAPIKeyRevocation = m(e.PreviewIdleAPIKeyRevocation)
+	e.RunIdleAPIKeyRevocation = m(e.RunIdleAPIKeyRevocation)
 	e.ListCustomDomains = m(e.ListCustomDomains)
 	e.ListPlatformExternalCredentials = m(e.ListPlatformExternalCredentials)
 	e.GetGcpIamPlatformCredential = m(e.GetGcpIamPlatformCredential)
@@ -3171,52 +3180,6 @@ func NewRunRunnerKeyOrganizationBackfillEndpoint(s Service, authAPIKeyFn securit
 	}
 }
 
-// NewGetRiskResultsPlaintextCleanupEndpoint returns an endpoint function that
-// calls the method "getRiskResultsPlaintextCleanup" of service "admin".
-func NewGetRiskResultsPlaintextCleanupEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
-	return func(ctx context.Context, req any) (any, error) {
-		p := req.(*GetRiskResultsPlaintextCleanupPayload)
-		var err error
-		sc := security.APIKeyScheme{
-			Name:           "admin_auth",
-			Scopes:         []string{},
-			RequiredScopes: []string{},
-		}
-		var key string
-		if p.AdminSessionToken != nil {
-			key = *p.AdminSessionToken
-		}
-		ctx, err = authAPIKeyFn(ctx, key, &sc)
-		if err != nil {
-			return nil, err
-		}
-		return s.GetRiskResultsPlaintextCleanup(ctx, p)
-	}
-}
-
-// NewRunRiskResultsPlaintextCleanupEndpoint returns an endpoint function that
-// calls the method "runRiskResultsPlaintextCleanup" of service "admin".
-func NewRunRiskResultsPlaintextCleanupEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
-	return func(ctx context.Context, req any) (any, error) {
-		p := req.(*RunRiskResultsPlaintextCleanupPayload)
-		var err error
-		sc := security.APIKeyScheme{
-			Name:           "admin_auth",
-			Scopes:         []string{},
-			RequiredScopes: []string{},
-		}
-		var key string
-		if p.AdminSessionToken != nil {
-			key = *p.AdminSessionToken
-		}
-		ctx, err = authAPIKeyFn(ctx, key, &sc)
-		if err != nil {
-			return nil, err
-		}
-		return s.RunRiskResultsPlaintextCleanup(ctx, p)
-	}
-}
-
 // NewGetProjectRedeployPreviewEndpoint returns an endpoint function that calls
 // the method "getProjectRedeployPreview" of service "admin".
 func NewGetProjectRedeployPreviewEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
@@ -3260,6 +3223,121 @@ func NewRedeployProjectEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc)
 			return nil, err
 		}
 		return s.RedeployProject(ctx, p)
+	}
+}
+
+// NewSearchAPIKeyRevocationTargetsEndpoint returns an endpoint function that
+// calls the method "searchAPIKeyRevocationTargets" of service "admin".
+func NewSearchAPIKeyRevocationTargetsEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*SearchAPIKeyRevocationTargetsPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.SearchAPIKeyRevocationTargets(ctx, p)
+	}
+}
+
+// NewPreviewAPIKeyRevocationEndpoint returns an endpoint function that calls
+// the method "previewAPIKeyRevocation" of service "admin".
+func NewPreviewAPIKeyRevocationEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*PreviewAPIKeyRevocationPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.PreviewAPIKeyRevocation(ctx, p)
+	}
+}
+
+// NewRevokeAPIKeysEndpoint returns an endpoint function that calls the method
+// "revokeAPIKeys" of service "admin".
+func NewRevokeAPIKeysEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*RevokeAPIKeysPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.RevokeAPIKeys(ctx, p)
+	}
+}
+
+// NewPreviewIdleAPIKeyRevocationEndpoint returns an endpoint function that
+// calls the method "previewIdleAPIKeyRevocation" of service "admin".
+func NewPreviewIdleAPIKeyRevocationEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*PreviewIdleAPIKeyRevocationPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.PreviewIdleAPIKeyRevocation(ctx, p)
+	}
+}
+
+// NewRunIdleAPIKeyRevocationEndpoint returns an endpoint function that calls
+// the method "runIdleAPIKeyRevocation" of service "admin".
+func NewRunIdleAPIKeyRevocationEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*RunIdleAPIKeyRevocationPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.RunIdleAPIKeyRevocation(ctx, p)
 	}
 }
 

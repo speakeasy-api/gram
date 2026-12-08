@@ -11,7 +11,7 @@ import { GramCore } from "../core.js";
 import { workloadIdentitiesRegisterIssuer } from "../funcs/workloadIdentitiesRegisterIssuer.js";
 import { combineSignals } from "../lib/primitives.js";
 import { RequestOptions } from "../lib/sdks.js";
-import { WorkloadIdentityPolicy } from "../models/components/workloadidentitypolicy.js";
+import { RegisteredWorkloadIssuerPolicy } from "../models/components/registeredworkloadissuerpolicy.js";
 import { GramError } from "../models/errors/gramerror.js";
 import {
   ConnectionError,
@@ -37,7 +37,7 @@ export type RegisterWorkloadIssuerMutationVariables = {
   options?: RequestOptions;
 };
 
-export type RegisterWorkloadIssuerMutationData = WorkloadIdentityPolicy;
+export type RegisterWorkloadIssuerMutationData = RegisteredWorkloadIssuerPolicy;
 
 export type RegisterWorkloadIssuerMutationError =
   | ServiceError
@@ -54,7 +54,7 @@ export type RegisterWorkloadIssuerMutationError =
  * registerIssuer workloadIdentities
  *
  * @remarks
- * Trust an external issuer to vouch for workloads. Requires workload:write. Returns the whole policy, so a caller replaces its view rather than merging into it.
+ * Trust an external issuer to vouch for workloads. Requires workload:write. Returns the whole policy, so a caller replaces its view rather than merging into it, and the id of the issuer registered.
  */
 export function useRegisterWorkloadIssuerMutation(
   options?: MutationHookOptions<

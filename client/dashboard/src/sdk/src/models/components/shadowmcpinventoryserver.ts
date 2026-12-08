@@ -96,7 +96,7 @@ export type ShadowMCPInventoryServer = {
   serverName?: string | undefined;
   serverSlug: string;
   /**
-   * A project MCP server that already serves a Shadow MCP server's upstream URL and can be made its official version.
+   * A project MCP server that already serves a Shadow MCP server's remote URL and can be made its official version.
    */
   suggestedOfficialServer?: ShadowMCPSuggestedOfficialServer | undefined;
   /**

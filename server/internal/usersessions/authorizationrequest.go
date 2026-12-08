@@ -1,4 +1,4 @@
-// Authorization request handling for the user-session OAuth Authorization
+// Authorization request handling for the inbound session OAuth Authorization
 // Server surface. Defines the RFC 6749 §4.1.1 request shape and the
 // validation rules /mcp/{slug}/authorize enforces. Errors are reported as
 // the shared *oauthwire.Error; the HTTP handler decides whether

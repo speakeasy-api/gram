@@ -114,7 +114,6 @@ admin.getProjectRedeployPreview | admin_auth | none
 admin.getRegistryEntry | admin_auth | none
 admin.getRegistryOktaCandidates | admin_auth | none
 admin.getRegistryPromotionCandidate | admin_auth | none
-admin.getRiskResultsPlaintextCleanup | admin_auth | none
 admin.getSecretBackfills | admin_auth | none
 admin.getSelfServeStatus | admin_auth | none
 admin.getSession | admin_auth | none
@@ -162,6 +161,8 @@ admin.migrateOrganizationAssistantSlack | admin_auth | none
 admin.migrateOrganizationAssistantsToKit | admin_auth | none
 admin.migrateToGlobalIssuer | admin_auth | none
 admin.openOrganizationInDashboard | admin_auth | none
+admin.previewAPIKeyRevocation | admin_auth | none
+admin.previewIdleAPIKeyRevocation | admin_auth | none
 admin.promoteRegistryCandidate | admin_auth | none
 admin.rearmTrial | admin_auth | none
 admin.redeployProject | admin_auth | none
@@ -172,14 +173,16 @@ admin.reprovisionPluginRepository | admin_auth | none
 admin.resolveOrganizations | admin_auth | none
 admin.resumeStripeSubscription | admin_auth | none
 admin.retryRegistryPromotionDocs | admin_auth | none
+admin.revokeAPIKeys | admin_auth | none
 admin.rollbackOrganizationEncryption | admin_auth | none
+admin.runIdleAPIKeyRevocation | admin_auth | none
 admin.runMarketplaceTokenBackfill | admin_auth | none
 admin.runOrganizationEncryption | admin_auth | none
-admin.runRiskResultsPlaintextCleanup | admin_auth | none
 admin.runRunnerKeyOrganizationBackfill | admin_auth | none
 admin.runTailscaleOAuthMigrationStep | admin_auth | none
 admin.runUpstreamOAuthMigration | admin_auth | none
 admin.saveRegistryEntry | admin_auth | none
+admin.searchAPIKeyRevocationTargets | admin_auth | none
 admin.serveImage | public | none
 admin.setAdoptionDashboardUrl | admin_auth | none
 admin.setHooksRolloutDefault | admin_auth | none
@@ -560,7 +563,7 @@ mcpFeedback.list | session+project, key(producer)+project | project:read (projec
 mcpFeedback.updateSettings | session+project, key(producer)+project | project:read (project slug), mcp:read, mcp:write
 mcpMetadata.exportMcpMetadata | key(consumer)+project, session+project | project:read (project slug)
 mcpMetadata.getMcpMetadata | key(consumer)+project, session+project | project:read (project slug)
-mcpMetadata.setMcpMetadata | key(consumer)+project, session+project | project:read (project slug)
+mcpMetadata.setMcpMetadata | key(producer)+project, session+project | project:read (project slug), mcp:write
 mcpRegistries.clearCache | session+project, key(producer)+project | project:read (project slug)
 mcpRegistries.getServerDetails | session+project, key(producer)+project | project:read (project slug), project:read
 mcpRegistries.getSetupDocs | session+project, key(producer)+project | project:read (project slug), project:read
@@ -1039,6 +1042,7 @@ widgets.getWidget | session+project | project:read (project slug), project:read
 widgets.listWidgets | session+project | project:read (project slug), project:read
 widgets.updateWidget | session+project | project:read (project slug), project:read, project:write
 workloadIdentities.admitSubject | session, key(producer)+project | project:read (project slug), agent:authorize, workload:write
+workloadIdentities.agentSignIn | session, key(producer)+project | project:read (project slug), agent:read, workload:read
 workloadIdentities.createDeviceJoinToken | session, key(producer)+project | project:read (project slug), agent:authorize, device_agent:sync, workload:write
 workloadIdentities.getCustomFlows | session, key(producer)+project | project:read (project slug), workload:read
 workloadIdentities.list | session, key(producer)+project | project:read (project slug), workload:read

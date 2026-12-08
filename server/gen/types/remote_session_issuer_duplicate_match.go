@@ -7,8 +7,8 @@
 
 package types
 
-// An existing remote_session_issuer that already describes the upstream
-// authorization server a caller is about to add.
+// An existing remote_session_issuer that already describes the Authorization
+// Server a caller is about to add.
 type RemoteSessionIssuerDuplicateMatch struct {
 	// The matching remote_session_issuer id.
 	ID string
@@ -17,9 +17,9 @@ type RemoteSessionIssuerDuplicateMatch struct {
 	// The matching issuer's display name. Empty when it has none, in which case a
 	// caller should fall back to the slug.
 	Name string
-	// The matching issuer's stored upstream URL. May differ in spelling from the
-	// URL that was looked up, since canonicalization is applied to the supplied
-	// URL only.
+	// The matching issuer's stored issuer URL. May differ in spelling from the URL
+	// that was looked up, since canonicalization is applied to the supplied URL
+	// only.
 	Issuer string
 	// Which tenancy tier owns the match: project-specific, organization-level, or
 	// platform-level.

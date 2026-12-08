@@ -58,8 +58,23 @@ layer.
 ### Generated documentation limitation
 
 The mutation example in [`src/sdk/REACT_QUERY.md`](src/sdk/REACT_QUERY.md)
-currently passes a bare Blob and uses `await openAsBlob(...)` inside a
-non-async browser form handler. Use the wrapped browser example above instead.
+uses whichever mutation the generator picks, so do not copy its hook. It
+currently shows `useAdminRunIdleAPIKeyRevocationMutation`, which runs the
+fleet-wide idle key revocation and revokes keys, a write. Its `mutate()` call is also
+invalid: a hook with no request body still requires a variables object, so
+call it as `mutate({})`. Where a
+mutation has a request body, the generated example passes the body's fields at
+the top level. Every generated mutation hook takes them under `request`. For
+example, to preview revoking one API key:
+
+```ts
+import { useAdminPreviewAPIKeyRevocationMutation } from "@gram/admin-client/react-query/adminPreviewAPIKeyRevocation.js";
+
+const { mutate } = useAdminPreviewAPIKeyRevocationMutation();
+mutate({ request: { scope: "key", values: [keyId] } });
+```
+
+For the image upload hook, use the wrapped browser example above.
 
 The pinned Speakeasy generator (`1.796.1`) owns that file. Its bundled
 `sdk-customization/readme-customization.md` guide documents custom sections in

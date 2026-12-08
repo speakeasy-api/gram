@@ -38,7 +38,7 @@ func isConnectScope(scope Scope) bool {
 // MCPAuthClientDimensions carries the trusted attributes of one use of an auth
 // client. ProjectID is the project of the server the client serves.
 // ConnectionOwner is the stored owner of a personal connection, or the user
-// about to create it, and UpstreamClient is the upstream OAuth client the
+// about to create it, and UpstreamClient is the outbound session client the
 // connection uses; leave both empty for every client type but remote_session.
 type MCPAuthClientDimensions struct {
 	ClientType      string

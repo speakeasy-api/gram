@@ -9,7 +9,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/speakeasy-api/gram/server/internal/feature"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	"github.com/speakeasy-api/gram/server/internal/orghost"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
@@ -27,8 +26,8 @@ type ProjectGatewayMember struct {
 }
 
 // ProjectGatewayEvaluation is the result of running Project Gateway
-// availability, machine-access, credential admission, and member resolution
-// for a single assistant turn credential.
+// availability, credential admission, and member resolution for a single
+// assistant turn credential.
 type ProjectGatewayEvaluation struct {
 	Admitted   bool
 	GatewayURL string
@@ -37,8 +36,8 @@ type ProjectGatewayEvaluation struct {
 }
 
 // ProjectGatewayAvailability describes whether a project's Project Gateway is
-// served and eligible for machine access, together with the resolved HTTPS
-// gateway URL and organization user-session issuer.
+// served, together with the resolved HTTPS gateway URL and organization
+// user-session issuer.
 type ProjectGatewayAvailability struct {
 	Available    bool
 	Reason       string
@@ -54,14 +53,12 @@ type ResolveProjectGatewayParams struct {
 	ProjectID               uuid.UUID
 	ServerURL               *url.URL
 	OrgHosts                *orghost.Resolver
-	Features                feature.Provider
 	RequireSharedIssuerMode bool
 }
 
-// ResolveProjectGateway is the single shared Project Gateway availability,
-// HTTPS URL, and machine-access predicate used by both the Default runtime's
-// per-turn eligibility evaluator and the Kit runtime's eligibility and
-// bootstrap paths.
+// ResolveProjectGateway is the single shared Project Gateway availability and
+// HTTPS URL predicate used by both the Default runtime's per-turn eligibility
+// evaluator and the Kit runtime's eligibility and bootstrap paths.
 func ResolveProjectGateway(
 	ctx context.Context,
 	db usersessionsrepo.DBTX,
@@ -74,16 +71,6 @@ func ResolveProjectGateway(
 	}
 	if p.OrganizationID == "" || p.ProjectID == uuid.Nil {
 		return deny("missing_inputs"), nil
-	}
-	if p.Features == nil {
-		return deny("machine_access_disabled"), nil
-	}
-	machineAccess, err := p.Features.IsFlagEnabledLocal(ctx, feature.FlagProjectGatewayMachineAccess, p.OrganizationID, nil, nil)
-	if err != nil {
-		return deny(""), fmt.Errorf("evaluate project gateway machine access: %w", err)
-	}
-	if !machineAccess {
-		return deny("machine_access_disabled"), nil
 	}
 
 	organization, err := orgrepo.New(db).GetOrganizationMetadata(ctx, p.OrganizationID)

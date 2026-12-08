@@ -53,7 +53,7 @@ export class UserSessions extends ClientSDK {
    * listFacets userSessions
    *
    * @remarks
-   * List available user session facet values (clients, users, servers) in the caller's project.
+   * List available MCP session facet values (clients, users, servers) in the caller's project.
    */
   async listFacets(
     request?: ListUserSessionFacetsRequest | undefined,

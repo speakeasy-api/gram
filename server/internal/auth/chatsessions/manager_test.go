@@ -18,7 +18,7 @@ import (
 func testClaims() chatsessions.ChatSessionClaims {
 	return chatsessions.ChatSessionClaims{
 		OrgID:            "org-123",
-		ProjectID:        uuid.NewString(),
+		ProjectID:        testProjectID,
 		OrganizationSlug: "test-org",
 		ProjectSlug:      "test-project",
 		UserID:           "user-123",
@@ -37,7 +37,7 @@ func requireUnauthorized(t *testing.T, err error) {
 func TestManagerAuthorize_EmptyToken(t *testing.T) {
 	t.Parallel()
 
-	mgr, _ := newTestManager(t)
+	mgr, _, _ := newTestManager(t)
 
 	_, err := mgr.Authorize(t.Context(), "")
 	requireUnauthorized(t, err)
@@ -46,7 +46,7 @@ func TestManagerAuthorize_EmptyToken(t *testing.T) {
 func TestManagerAuthorize_MalformedToken(t *testing.T) {
 	t.Parallel()
 
-	mgr, _ := newTestManager(t)
+	mgr, _, _ := newTestManager(t)
 
 	_, err := mgr.Authorize(t.Context(), "not-a-jwt")
 	requireUnauthorized(t, err)
@@ -56,7 +56,7 @@ func TestManagerAuthorize_ExpiredToken(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	mgr, _ := newTestManager(t)
+	mgr, _, _ := newTestManager(t)
 
 	token, _, err := mgr.GenerateToken(ctx, testClaims(), "https://example.com", -60)
 	require.NoError(t, err)
@@ -69,7 +69,7 @@ func TestManagerAuthorize_RevokedToken(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	mgr, _ := newTestManager(t)
+	mgr, _, _ := newTestManager(t)
 
 	token, jti, err := mgr.GenerateToken(ctx, testClaims(), "https://example.com", 3600)
 	require.NoError(t, err)
@@ -94,7 +94,7 @@ func TestManagerAuthorize_RevocationCheckUnavailable(t *testing.T) {
 	t.Cleanup(func() {
 		_ = redisClient.Close()
 	})
-	mgr := chatsessions.NewManager(testenv.NewLogger(t), redisClient, "test-jwt-secret", nil)
+	mgr := chatsessions.NewManager(testenv.NewLogger(t), nil, redisClient, "test-jwt-secret", nil)
 
 	token, _, err := mgr.GenerateToken(ctx, testClaims(), "https://example.com", 3600)
 	require.NoError(t, err)
@@ -110,7 +110,7 @@ func TestManagerAuthorize_ValidToken(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	mgr, _ := newTestManager(t)
+	mgr, _, _ := newTestManager(t)
 
 	claims := testClaims()
 	token, _, err := mgr.GenerateToken(ctx, claims, "https://example.com", 3600)
@@ -134,9 +134,9 @@ func TestManagerAuthorize_LegacyAPIKeyTokenKeepsExplicitProfile(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	mgr, _ := newTestManager(t)
+	mgr, _, db := newTestManager(t)
 	claims := testClaims()
-	claims.APIKeyID = "key_123"
+	claims.APIKeyID = authorityKey(t, db).String()
 	token, _, err := mgr.GenerateToken(ctx, claims, "https://example.com", 3600)
 	require.NoError(t, err)
 
@@ -153,7 +153,7 @@ func TestManagerAuthorize_LegacyAPIKeyTokenKeepsExplicitProfile(t *testing.T) {
 func TestManagerValidateToken_RejectsInvalidClaims(t *testing.T) {
 	t.Parallel()
 
-	mgr, _ := newTestManager(t)
+	mgr, _, _ := newTestManager(t)
 	now := time.Now()
 	for _, tc := range []struct {
 		name   string

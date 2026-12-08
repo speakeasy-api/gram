@@ -524,7 +524,7 @@ type upstreamRoutingError struct {
 }
 
 func (e *upstreamRoutingError) Error() string {
-	return "upstream token routing failed closed (" + e.reason + "): " + e.detail
+	return "outbound token routing failed closed (" + e.reason + "): " + e.detail
 }
 
 // routeFailClosed emits the one structured line per fail-closed routing
@@ -701,7 +701,7 @@ func (s *Service) BuildResolvedMcpEndpointForServer(
 	}
 	resolved.UpstreamResource = upstreamResource
 	if err := s.RequireUserSessionIssuer(ctx, resolved); err != nil {
-		return nil, fmt.Errorf("require user session issuer: %w", err)
+		return nil, fmt.Errorf("require inbound session issuer: %w", err)
 	}
 	return resolved, nil
 }
@@ -883,7 +883,7 @@ func (s *Service) agentKeyUngatedUpstream(
 }
 
 // authClientBuildOptions sends the typed auth client's headers in place of
-// the server's credential headers; none when the upstream client choice
+// the server's credential headers; none when the outbound client choice
 // governs the request without one.
 func authClientBuildOptions(authentication *issuerGateAuthentication) []remotemcp.BuildOption {
 	switch {
@@ -1057,10 +1057,10 @@ func (s *Service) prepareProxyBackendContext(
 	//
 	// Issuer-gated requests have already been authenticated by
 	// authenticateIssuerGate in serveResolvedMCPEndpoint: the bearer is a
-	// user-session JWT validated against the issuer's audience, and the
+	// inbound session JWT validated against the issuer's audience, and the
 	// AuthContext on ctx is stamped from it. Re-running the legacy identity-auth chain here
 	// would only know how to validate API keys / OAuth tokens / chat
-	// sessions, and would reject a perfectly valid user-session JWT. Skip
+	// sessions, and would reject a perfectly valid inbound session JWT. Skip
 	// it and trust the gate.
 	issuerGated := mcpServer.UserSessionIssuerID.Valid && !isTunneledPublic(mcpServer)
 	organizationID := projectWithOrganization.ID

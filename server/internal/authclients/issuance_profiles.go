@@ -32,7 +32,7 @@ func (s *Service) ListIssuanceProfiles(ctx context.Context, payload *gen.ListIss
 	}
 	issuerID, err := uuid.Parse(payload.UserSessionIssuerID)
 	if err != nil {
-		return nil, oops.E(oops.CodeBadRequest, err, "invalid user session issuer id").LogWarn(ctx, logger)
+		return nil, oops.E(oops.CodeBadRequest, err, "invalid MCP sign-in id").LogWarn(ctx, logger)
 	}
 	queries := repo.New(s.db)
 	if _, err := queries.GetOrganizationUserSessionIssuer(ctx, repo.GetOrganizationUserSessionIssuerParams{ID: issuerID, OrganizationID: authCtx.ActiveOrganizationID}); err != nil {
@@ -59,11 +59,11 @@ func (s *Service) SetIssuanceProfile(ctx context.Context, payload *gen.SetIssuan
 	}
 	issuerID, err := uuid.Parse(payload.UserSessionIssuerID)
 	if err != nil {
-		return nil, oops.E(oops.CodeBadRequest, err, "invalid user session issuer id").LogWarn(ctx, logger)
+		return nil, oops.E(oops.CodeBadRequest, err, "invalid MCP sign-in id").LogWarn(ctx, logger)
 	}
 	clientID, err := parseOptionalUUID(payload.UserSessionClientID)
 	if err != nil {
-		return nil, oops.E(oops.CodeBadRequest, err, "invalid user session client id").LogWarn(ctx, logger)
+		return nil, oops.E(oops.CodeBadRequest, err, "invalid MCP sign-in client id").LogWarn(ctx, logger)
 	}
 	workloadIssuerID, err := parseOptionalUUID(payload.WorkloadIssuerID)
 	if err != nil {

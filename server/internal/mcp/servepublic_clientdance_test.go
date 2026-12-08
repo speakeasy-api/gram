@@ -169,7 +169,7 @@ func TestService_HandleGetProtectedResource(t *testing.T) {
 func TestClientDance_ExternalOAuth_FullFlow(t *testing.T) {
 	t.Parallel()
 
-	// 1. Stand up a real upstream OAuth server via dev-idp.
+	// 1. Stand up a real outbound OAuth server via dev-idp.
 	idp := devidptest.Launch(t, devidptest.LaunchOpts{})
 
 	// 2. Create an external OAuth toolset wired to dev-idp's oauth2-1
@@ -236,7 +236,7 @@ func TestClientDance_ExternalOAuth_FullFlow(t *testing.T) {
 	//    captured upstream document from its own well-known URL, so per
 	//    RFC 8414 §3.3 the served issuer must equal the resource URL the
 	//    protected-resource metadata advertises (the Speakeasy URL), NOT the
-	//    upstream issuer. The upstream's own endpoints stay verbatim.
+	//    outbound issuer. The upstream's own endpoints stay verbatim.
 	asReq := httptest.NewRequest(http.MethodGet, "/.well-known/oauth-authorization-server/mcp/"+mcpSlug, nil)
 	asRctx := chi.NewRouteContext()
 	asRctx.URLParams.Add("mcpSlug", mcpSlug)
@@ -254,7 +254,7 @@ func TestClientDance_ExternalOAuth_FullFlow(t *testing.T) {
 	servedIssuer, ok := asMeta["issuer"].(string)
 	require.True(t, ok, "authorization-server metadata must carry an issuer")
 	require.Equal(t, resource, servedIssuer, "served issuer must equal the protected-resource URL (RFC 8414 §3.3)")
-	require.NotEqual(t, upstreamIssuer, servedIssuer, "served issuer must not be the raw upstream issuer")
+	require.NotEqual(t, upstreamIssuer, servedIssuer, "served issuer must not be the raw outbound issuer")
 
 	// The upstream's own endpoints must be preserved verbatim.
 	require.Equal(t, upstreamMeta["authorization_endpoint"], asMeta["authorization_endpoint"], "authorization_endpoint must stay upstream")

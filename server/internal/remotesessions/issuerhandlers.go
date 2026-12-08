@@ -212,7 +212,7 @@ func normalizeOptionalTunnelBinding(raw *string) *string {
 	return &normalized
 }
 
-// FetchRemoteSessionIssuerMetadata fetches the upstream issuer's RFC 8414
+// FetchRemoteSessionIssuerMetadata fetches the outbound issuer's RFC 8414
 // metadata document and returns a draft suitable for createRemoteSessionIssuer.
 // Keyed by issuer URL, so no record need exist; nothing is persisted and the
 // caller decides whether the draft is worth storing. RefreshRemoteSessionIssuerMetadata
@@ -285,9 +285,9 @@ func (s *Service) RefreshRemoteSessionIssuerMetadata(ctx context.Context, payloa
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "remote session issuer not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "Authorization Server not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get remote session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get Authorization Server").LogError(ctx, logger)
 	}
 
 	params, warnings, err := refreshIssuerMetadata(ctx, s.policy, s.jwksResolver, s.tunnels, existing)
@@ -303,7 +303,7 @@ func (s *Service) RefreshRemoteSessionIssuerMetadata(ctx context.Context, payloa
 
 	txRepo := repo.New(dbtx)
 	if err := txRepo.LockRemoteSessionIssuerForClientBinding(ctx, issuerID); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "lock remote session issuer configuration").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "lock Authorization Server configuration").LogError(ctx, logger)
 	}
 
 	// Re-read under a row lock rather than reusing the pre-discovery read: an
@@ -319,7 +319,7 @@ func (s *Service) RefreshRemoteSessionIssuerMetadata(ctx context.Context, payloa
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, oops.E(oops.CodeConflict, err, "%s", refreshConflictMessage).LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "lock remote session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "lock Authorization Server").LogError(ctx, logger)
 	}
 	if !sameMetadataRefreshSnapshot(locked, existing) {
 		return nil, oops.E(oops.CodeConflict, nil, "%s", refreshConflictMessage).LogError(ctx, logger)
@@ -336,7 +336,7 @@ func (s *Service) RefreshRemoteSessionIssuerMetadata(ctx context.Context, payloa
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, oops.E(oops.CodeConflict, err, "%s", refreshConflictMessage).LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "update remote session issuer discovered metadata").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "update Authorization Server discovered metadata").LogError(ctx, logger)
 	}
 
 	afterView := mv.BuildRemoteSessionIssuerView(updated)
@@ -354,7 +354,7 @@ func (s *Service) RefreshRemoteSessionIssuerMetadata(ctx context.Context, payloa
 		SnapshotBefore:         beforeView,
 		SnapshotAfter:          afterView,
 	}); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "log remote session issuer update").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "log Authorization Server update").LogError(ctx, logger)
 	}
 
 	if err := dbtx.Commit(ctx); err != nil {
@@ -488,7 +488,7 @@ func (s *Service) CreateRemoteSessionIssuer(ctx context.Context, payload *gen.Cr
 		if isRemoteSessionIssuerSlugConflict(err) {
 			return nil, oops.E(oops.CodeConflict, err, "an issuer with this slug already exists").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "create remote session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "create Authorization Server").LogError(ctx, logger)
 	}
 
 	if err := s.auditLogger.LogRemoteSessionIssuerCreate(ctx, dbtx, audit.LogRemoteSessionIssuerCreateEvent{
@@ -502,7 +502,7 @@ func (s *Service) CreateRemoteSessionIssuer(ctx context.Context, payload *gen.Cr
 		IssuerURL:              issuer.Issuer,
 		Name:                   conv.FromPGText[string](issuer.Name),
 	}); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "log remote session issuer creation").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "log Authorization Server creation").LogError(ctx, logger)
 	}
 
 	if err := dbtx.Commit(ctx); err != nil {
@@ -631,7 +631,7 @@ func (s *Service) UpdateRemoteSessionIssuer(ctx context.Context, payload *gen.Up
 
 	txRepo := repo.New(dbtx)
 	if err := txRepo.LockRemoteSessionIssuerForClientBinding(ctx, issuerID); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "lock remote session issuer configuration").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "lock Authorization Server configuration").LogError(ctx, logger)
 	}
 
 	// Keep the pre-update lookup strictly project-scoped: organization-level
@@ -645,9 +645,9 @@ func (s *Service) UpdateRemoteSessionIssuer(ctx context.Context, payload *gen.Up
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "remote session issuer not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "Authorization Server not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get remote session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get Authorization Server").LogError(ctx, logger)
 	}
 
 	beforeView := mv.BuildRemoteSessionIssuerView(existing)
@@ -691,9 +691,9 @@ func (s *Service) UpdateRemoteSessionIssuer(ctx context.Context, payload *gen.Up
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "remote session issuer not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "Authorization Server not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "update remote session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "update Authorization Server").LogError(ctx, logger)
 	}
 
 	if issuerBindingConfigurationChanged(existing, updated) {
@@ -721,7 +721,7 @@ func (s *Service) UpdateRemoteSessionIssuer(ctx context.Context, payload *gen.Up
 		SnapshotBefore:         beforeView,
 		SnapshotAfter:          afterView,
 	}); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "log remote session issuer update").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "log Authorization Server update").LogError(ctx, logger)
 	}
 
 	if err := dbtx.Commit(ctx); err != nil {
@@ -765,7 +765,7 @@ func (s *Service) ListRemoteSessionIssuers(ctx context.Context, payload *gen.Lis
 		LimitValue:            limit,
 	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "list remote session issuers").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "list Authorization Servers").LogError(ctx, s.logger)
 	}
 
 	items := make([]*types.RemoteSessionIssuer, 0, len(rows))
@@ -785,7 +785,7 @@ func (s *Service) ListRemoteSessionIssuers(ctx context.Context, payload *gen.Lis
 	}, nil
 }
 
-// GetRemoteSessionIssuer resolves a single issuer by id, slug, or upstream
+// GetRemoteSessionIssuer resolves a single issuer by id, slug, or outbound
 // issuer URL. Exactly one of the three must be supplied.
 //
 // The not-found returns are logged at warn rather than error on purpose. A miss
@@ -828,9 +828,9 @@ func (s *Service) GetRemoteSessionIssuer(ctx context.Context, payload *gen.GetRe
 		})
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
-				return nil, oops.E(oops.CodeNotFound, err, "remote session issuer not found").LogWarn(ctx, logger)
+				return nil, oops.E(oops.CodeNotFound, err, "Authorization Server not found").LogWarn(ctx, logger)
 			}
-			return nil, oops.E(oops.CodeUnexpected, err, "get remote session issuer").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeUnexpected, err, "get Authorization Server").LogError(ctx, logger)
 		}
 	case hasIssuer:
 		if err := s.authz.Require(ctx, authz.Project(authz.ProjectIDOf(*authCtx.ProjectID)).Read()); err != nil {
@@ -853,7 +853,7 @@ func (s *Service) GetRemoteSessionIssuer(ctx context.Context, payload *gen.GetRe
 			IncludeGlobal:         true,
 		})
 		if err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "list remote session issuers by issuer url").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeUnexpected, err, "list Authorization Servers by issuer url").LogError(ctx, logger)
 		}
 
 		// Unlike id and slug, an issuer URL can match several rows: duplicates
@@ -861,7 +861,7 @@ func (s *Service) GetRemoteSessionIssuer(ctx context.Context, payload *gen.GetRe
 		// project should use.
 		match, found := resolveIssuerByPrecedence(candidates)
 		if !found {
-			return nil, oops.E(oops.CodeNotFound, nil, "remote session issuer not found").LogWarn(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, nil, "Authorization Server not found").LogWarn(ctx, logger)
 		}
 		issuer = match
 	default: // hasSlug
@@ -875,9 +875,9 @@ func (s *Service) GetRemoteSessionIssuer(ctx context.Context, payload *gen.GetRe
 		})
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
-				return nil, oops.E(oops.CodeNotFound, err, "remote session issuer not found").LogWarn(ctx, logger)
+				return nil, oops.E(oops.CodeNotFound, err, "Authorization Server not found").LogWarn(ctx, logger)
 			}
-			return nil, oops.E(oops.CodeUnexpected, err, "get remote session issuer").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeUnexpected, err, "get Authorization Server").LogError(ctx, logger)
 		}
 	}
 
@@ -885,7 +885,7 @@ func (s *Service) GetRemoteSessionIssuer(ctx context.Context, payload *gen.GetRe
 }
 
 // GetRemoteSessionIssuerDuplicatePreflight reports the issuers this project can
-// already see that describe a given upstream authorization server, so a create
+// already see that describe a given outbound authorization server, so a create
 // or edit form can warn before adding a second record for one issuer.
 //
 // Both inherited tiers are in scope, matching GetRemoteSessionIssuer's issuer
@@ -921,7 +921,7 @@ func (s *Service) GetRemoteSessionIssuerDuplicatePreflight(ctx context.Context, 
 		IncludeGlobal:         true,
 	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "list remote session issuers by issuer url").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "list Authorization Servers by issuer url").LogError(ctx, logger)
 	}
 
 	// projectName stays empty at this tier: every project-specific match belongs
@@ -970,7 +970,7 @@ func (s *Service) DeleteRemoteSessionIssuer(ctx context.Context, payload *gen.De
 	// row lock also matches the order the create paths use, so neither can
 	// deadlock against the other.
 	if err := txRepo.LockRemoteSessionIssuerForClientBinding(ctx, issuerID); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "lock remote session issuer for client binding").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "lock Authorization Server for client binding").LogError(ctx, logger)
 	}
 
 	// Establish the issuer belongs to the caller's project before counting
@@ -988,24 +988,24 @@ func (s *Service) DeleteRemoteSessionIssuer(ctx context.Context, payload *gen.De
 		IncludeGlobal:         false,
 	}); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return oops.E(oops.CodeNotFound, err, "remote session issuer not found").LogError(ctx, logger)
+			return oops.E(oops.CodeNotFound, err, "Authorization Server not found").LogError(ctx, logger)
 		}
-		return oops.E(oops.CodeUnexpected, err, "get remote session issuer").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "get Authorization Server").LogError(ctx, logger)
 	}
 
 	clientCount, err := txRepo.CountRemoteSessionClientsByIssuerID(ctx, issuerID)
 	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "count remote session clients").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "count Clients").LogError(ctx, logger)
 	}
 	if clientCount > 0 {
-		return oops.E(oops.CodeConflict, nil, "remote session issuer has active clients; delete the clients first").LogError(ctx, logger)
+		return oops.E(oops.CodeConflict, nil, "Authorization Server has active clients; delete the clients first").LogError(ctx, logger)
 	}
 	trustedCount, err := txRepo.CountTrustedUserSessionIssuersByRemoteSessionIssuerID(ctx, issuerID)
 	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "count user session issuers that trust issuer").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "count MCP sign-ins that trust issuer").LogError(ctx, logger)
 	}
 	if trustedCount > 0 {
-		return oops.E(oops.CodeConflict, nil, "remote session issuer is trusted by active user session issuers; unlink them first").LogError(ctx, logger)
+		return oops.E(oops.CodeConflict, nil, "Authorization Server is trusted by active MCP sign-ins; unlink them first").LogError(ctx, logger)
 	}
 
 	if err := guardEMABindingsForIssuer(ctx, txRepo, authCtx.ActiveOrganizationID, *authCtx.ProjectID, issuerID); err != nil {
@@ -1020,7 +1020,7 @@ func (s *Service) DeleteRemoteSessionIssuer(ctx context.Context, payload *gen.De
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
-		return oops.E(oops.CodeUnexpected, err, "delete remote session issuer").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "delete Authorization Server").LogError(ctx, logger)
 	}
 
 	if err := s.auditLogger.LogRemoteSessionIssuerDelete(ctx, dbtx, audit.LogRemoteSessionIssuerDeleteEvent{
@@ -1034,7 +1034,7 @@ func (s *Service) DeleteRemoteSessionIssuer(ctx context.Context, payload *gen.De
 		IssuerURL:              deleted.Issuer,
 		Name:                   conv.FromPGText[string](deleted.Name),
 	}); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "log remote session issuer deletion").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "log Authorization Server deletion").LogError(ctx, logger)
 	}
 
 	if err := dbtx.Commit(ctx); err != nil {

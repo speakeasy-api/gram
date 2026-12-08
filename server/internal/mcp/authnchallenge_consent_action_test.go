@@ -246,7 +246,7 @@ func seedMultiClientConsentEndpointWithService(t *testing.T, ctx context.Context
 }
 
 // postConnectAction drives one client's connect action and returns the
-// upstream authorize redirect URL.
+// outbound authorize redirect URL.
 func postConnectAction(t *testing.T, fx consentActionFixture, clientID uuid.UUID) *url.URL {
 	t.Helper()
 
@@ -506,7 +506,7 @@ func TestServeConsentAction_ConnectDerivationErrorFailsClosed(t *testing.T) {
 
 	err := fx.ti.service.ServeConsentAction(w, req, fx.endpoint)
 	require.Error(t, err)
-	require.ErrorContains(t, err, "derive client upstream resource")
+	require.ErrorContains(t, err, "derive client resource for the Authorization Server")
 	var oopsErr *oops.ShareableError
 	require.ErrorAs(t, err, &oopsErr)
 	require.Equal(t, oops.CodeUnexpected, oopsErr.Code)

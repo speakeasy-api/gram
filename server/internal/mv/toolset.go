@@ -732,7 +732,7 @@ func DescribeToolset(
 		case errors.Is(err, pgx.ErrNoRows):
 			// FK is dangling — treat as unlinked rather than erroring.
 		case err != nil:
-			return nil, oops.E(oops.CodeUnexpected, err, "failed to load linked user session issuer").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeUnexpected, err, "failed to load linked inbound session issuer").LogError(ctx, logger)
 		default:
 			id := usi.ID.String()
 			slug := types.Slug(usi.Slug)

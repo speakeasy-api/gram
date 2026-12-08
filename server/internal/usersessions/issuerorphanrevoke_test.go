@@ -280,7 +280,7 @@ func TestDeleteUserSessionIssuer_RevokesOrphanedClientSessions(t *testing.T) {
 	require.Zero(t, countActiveClientSessions(t, ctx, ti, clientID), "the orphaned client's sessions are tombstoned with the issuer")
 
 	calls, tokens := spy.snapshot()
-	require.Equal(t, 1, calls, "one upstream revocation per orphaned session")
+	require.Equal(t, 1, calls, "one outbound revocation per orphaned session")
 	require.Equal(t, []string{refreshToken}, tokens, "the stored refresh token is what gets revoked")
 }
 
@@ -334,7 +334,7 @@ func TestDeleteUserSessionIssuer_RevokesAllOrphanedClients(t *testing.T) {
 	require.Zero(t, countActiveClientSessions(t, ctx, ti, clientB), "the second orphaned client's sessions are tombstoned")
 
 	calls, tokens := spy.snapshot()
-	require.Equal(t, 2, calls, "one upstream revocation per orphaned credential")
+	require.Equal(t, 2, calls, "one outbound revocation per orphaned credential")
 	require.ElementsMatch(t, []string{refreshA, refreshB}, tokens, "each orphaned client's refresh token is revoked")
 }
 
@@ -379,7 +379,7 @@ func TestDeleteUserSessionIssuer_RevokesEverySubjectOnOrphanedClient(t *testing.
 	require.Zero(t, countActiveClientSessions(t, ctx, ti, clientID), "every subject's session is tombstoned")
 
 	calls, tokens := spy.snapshot()
-	require.Equal(t, 2, calls, "one upstream revocation per subject's credential")
+	require.Equal(t, 2, calls, "one outbound revocation per subject's credential")
 	require.ElementsMatch(t, []string{refreshOne, refreshTwo}, tokens)
 }
 
@@ -445,7 +445,7 @@ func TestDeleteOrganizationUserSessionIssuer_RevokesLegacyProjectClient(t *testi
 	require.Equal(t, []string{refreshToken}, tokens)
 }
 
-// A failing upstream revocation endpoint does not undo the local tombstone:
+// A failing outbound revocation endpoint does not undo the local tombstone:
 // fail-secure means the grant is dead in Speakeasy even when the POST is rejected.
 func TestDeleteUserSessionIssuer_UpstreamFailureKeepsLocalTombstone(t *testing.T) {
 	t.Parallel()

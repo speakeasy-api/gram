@@ -74,7 +74,7 @@ func usesTypedConsentInventory(ctx context.Context) bool {
 }
 
 func directProxiedConsent(endpoint *ResolvedMcpEndpoint) bool {
-	return endpoint.McpServerID.Valid && !endpoint.ToolsetID.Valid && !endpoint.MetaMcpServerID.Valid && !endpoint.IsOrganizationGateway()
+	return endpoint.McpServerID.Valid && !endpoint.ToolsetID.Valid && !endpoint.isGateway()
 }
 
 // typedConsentRegistrations maps each registration the endpoint offers to
@@ -83,7 +83,7 @@ func (s *Service) typedConsentRegistrations(ctx context.Context, endpoint *Resol
 	if !usesTypedConsentInventory(ctx) {
 		return nil, nil
 	}
-	if (!endpoint.McpServerID.Valid || endpoint.ToolsetID.Valid) && !endpoint.MetaMcpServerID.Valid && !endpoint.IsOrganizationGateway() {
+	if (!endpoint.McpServerID.Valid || endpoint.ToolsetID.Valid) && !endpoint.isGateway() {
 		return nil, nil
 	}
 	projects := map[uuid.UUID]uuid.UUID{}
@@ -96,7 +96,7 @@ func (s *Service) typedConsentRegistrations(ctx context.Context, endpoint *Resol
 		for _, id := range offered[endpoint.McpServerID.UUID] {
 			projects[id] = endpoint.ProjectID
 		}
-	case endpoint.MetaMcpServerID.Valid || endpoint.IsOrganizationGateway():
+	case endpoint.isGateway():
 		members, err := loadMembers()
 		if err != nil {
 			return nil, err

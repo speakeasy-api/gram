@@ -29,7 +29,7 @@ export type AdminAssistantKitMigrationRun = {
    */
   failed: number;
   /**
-   * Assistants left on their runtime because their project has no shared user-session issuer.
+   * Assistants left on their runtime because their project has no shared MCP sign-in.
    */
   ineligible: number;
   /**

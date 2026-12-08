@@ -14,11 +14,11 @@ import {
 
 export type ListServerClientAssociationsResult = {
   /**
-   * The server's associated upstream OAuth clients, oldest first.
+   * The server's associated Clients, oldest first.
    */
   associations: Array<ServerClientAssociation>;
   /**
-   * The remote_session_client_id of each client bound to the server's user session issuer that its callers need to sign in through. These are its associated clients, or when it has none, the bound clients no other server claims and it has not explicitly detached. Empty when the server requires no upstream sign-in.
+   * The remote_session_client_id of each client bound to the server's MCP sign-in that its callers need to sign in through. These are its associated clients, or when it has none, the bound clients no other server claims and it has not explicitly detached. Empty when the server requires no sign-in at an Authorization Server.
    */
   requiredClientIds: Array<string>;
 };

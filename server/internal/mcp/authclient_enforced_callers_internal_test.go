@@ -34,11 +34,11 @@ import (
 )
 
 // enforcedCallerFixture has no serving rollout row and is reached
-// through a sign-in that links no upstream client: only typed auth clients
+// through a sign-in that links no outbound client: only typed auth clients
 // say how the server authenticates.
 type enforcedCallerFixture struct {
 	*authClientFixture
-	// signIn is the server's user session issuer.
+	// signIn is the server's inbound session issuer.
 	signIn uuid.UUID
 	// consentedUnder is another sign-in of the project, which stored
 	// connections were consented through.
@@ -105,7 +105,7 @@ func (f *enforcedCallerFixture) staleStatic() uuid.UUID {
 
 // A session's choice of a client on a compatibility path is served from what
 // the resolver read: its registration, without a sign-in link or an
-// association, or the server's own headers. The upstream client choice, which
+// association, or the server's own headers. The outbound client choice, which
 // needs both, would refuse each of them.
 func TestEnforcedSessionCompatibilityPathNeedsNoSignInLink(t *testing.T) {
 	t.Parallel()
@@ -356,7 +356,7 @@ func TestEnforcedRefreshIsDecidedByTheResolver(t *testing.T) {
 		t.Parallel()
 		f, endpoint := setup(t, func(f *enforcedCallerFixture) uuid.NullUUID { return validUUID(f.chainable()) })
 		agent := urn.NewAgentSubject(uuid.New())
-		require.True(t, f.service.refreshNeedsUpstreamReconnect(t.Context(), testenv.NewLogger(t), endpoint, agent, endpoint.Slug).reconnect(), "an agent cannot chain or refresh past an unusable upstream grant")
+		require.True(t, f.service.refreshNeedsUpstreamReconnect(t.Context(), testenv.NewLogger(t), endpoint, agent, endpoint.Slug).reconnect(), "an agent cannot chain or refresh past an unusable outbound grant")
 	})
 
 	t.Run("stale copies of a static credential refresh", func(t *testing.T) {
@@ -622,7 +622,7 @@ func TestEnforcedGatewayWithoutChoicesDecidesEachMemberByWhatItOffers(t *testing
 	require.Equal(t, "upstream-token", tokens[f.issuerID].Token, "the gateway's sign-in links no client, and the registration still serves")
 
 	require.NoError(t, members[1].upstreamUnavailable)
-	require.True(t, members[1].upstreamNoAuth, "a member offering no client needs no upstream authentication")
+	require.True(t, members[1].upstreamNoAuth, "a member offering no client needs no outbound authentication")
 	require.Equal(t, authClientNoAuth, members[1].authClient.outcome)
 
 	require.NoError(t, members[2].upstreamUnavailable)
@@ -957,7 +957,7 @@ func TestEnforcedAgentKeyServiceAccountMember(t *testing.T) {
 		f.service.upstreamTokens = registrationTokens{shared: {tokens: nil, err: remotesessions.ErrClientCredentialMisconfigured}}
 
 		_, _, err := f.service.agentMemberTokens(t.Context(), &gate, member, f.signIn, clients[1:])
-		require.ErrorContains(t, err, `server "maps" has an upstream credential that is misconfigured or was rejected. Ask an admin of the server's project to fix the server's credential, then retry`)
+		require.ErrorContains(t, err, `server "maps" has a credential that is misconfigured or was rejected. Ask an admin of the server's project to fix the server's credential, then retry`)
 		require.NotContains(t, err.Error(), "re-authentication")
 		require.NotContains(t, err.Error(), testAgentSignIn)
 		_, reconnect := errors.AsType[agentCredentialError](err)

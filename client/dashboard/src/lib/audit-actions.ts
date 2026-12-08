@@ -405,6 +405,7 @@ export const AUDIT_ACTIONS = [
   "workload-issuer:create",
   "workload-issuer:delete",
   "workload-issuer:update",
+  "workload:sign_in",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
@@ -549,7 +550,7 @@ export function staticActionPhrase(action: AuditAction): string {
     case "assistant:update_reasoning_effort":
       return "changed the reasoning effort of assistant";
     case "assistant:update_execution_profile":
-      return "changed the upstream credentials of assistant";
+      return "changed the credentials of assistant";
 
     case "aws_iam_credential:create":
       return "added AWS IAM credential";
@@ -612,11 +613,11 @@ export function staticActionPhrase(action: AuditAction): string {
     case "internal_session_issuer:disable":
       return "disabled Speakeasy signing with issuer";
     case "issuance-selection-profile:create":
-      return "set the upstream credentials of headless caller";
+      return "set the credentials of headless caller";
     case "issuance-selection-profile:update":
-      return "changed the upstream credentials of headless caller";
+      return "changed the credentials of headless caller";
     case "issuance-selection-profile:delete":
-      return "removed the upstream credential choices of headless caller";
+      return "removed the credential choices of headless caller";
     case "json_web_key:publish":
       return "published JSON Web Key";
     case "json_web_key:activate":
@@ -794,7 +795,7 @@ export function staticActionPhrase(action: AuditAction): string {
     case "mcp-server:update-tool-metadata":
       return "updated tool metadata on MCP server";
     case "mcp-server:update-upstream-auth-requirement":
-      return "changed whether the upstream needs authentication on MCP server";
+      return "changed whether the service needs authentication behind MCP server";
 
     case "mcp_approval_request:approve":
       return "approved MCP access to";
@@ -983,17 +984,17 @@ export function staticActionPhrase(action: AuditAction): string {
     case "remote-session:detach":
       return "detached a binding from";
     case "remote-session:refresh":
-      return "refreshed remote session";
+      return "refreshed connection";
     case "remote-session:delete":
-      return "deleted remote session";
+      return "deleted connection";
     case "remote-session-client:create":
-      return "created remote session client";
+      return "created Client";
     case "remote-session-client:duplicate":
-      return "duplicated remote session client";
+      return "duplicated Client";
     case "remote-session-client:update":
-      return "updated remote session client";
+      return "updated Client";
     case "remote-session-client:delete":
-      return "deleted remote session client";
+      return "deleted Client";
     case "remote-session-client:attach-user-session-issuer":
       return "attached an MCP sign-in to";
     case "remote-session-client:detach-user-session-issuer":
@@ -1015,15 +1016,15 @@ export function staticActionPhrase(action: AuditAction): string {
     case "remote-session-client:disable-identity-chaining":
       return "disabled identity chaining for";
     case "remote-session-issuer:create":
-      return "created remote session issuer";
+      return "created Authorization Server";
     case "remote-session-issuer:update":
-      return "updated remote session issuer";
+      return "updated Authorization Server";
     case "remote-session-issuer:delete":
-      return "deleted remote session issuer";
+      return "deleted Authorization Server";
     case "remote-session-issuer:update_ema_providers":
       return "changed the enabled identity providers for";
     case "remote-session-issuer:migrate":
-      return "migrated remote session issuer";
+      return "migrated Authorization Server";
 
     case "risk_exclusion:create":
       return "created risk exclusion";
@@ -1205,15 +1206,15 @@ export function staticActionPhrase(action: AuditAction): string {
       return "removed unproxied MCP server";
 
     case "user-session:revoke":
-      return "revoked user session";
+      return "revoked MCP session";
     case "user-session-client:cimd-refresh":
       return "refreshed the client metadata document for";
     case "user-session-client:create":
-      return "registered user session client";
+      return "registered MCP sign-in client";
     case "user-session-client:revoke":
-      return "revoked user session client";
+      return "revoked MCP sign-in client";
     case "user-session-client:update-redirect-uris":
-      return "updated user session client redirect URIs";
+      return "updated MCP sign-in client redirect URIs";
     case "user-session-consent:revoke":
       return "revoked consent for";
     case "user-session-issuer:create":
@@ -1252,6 +1253,10 @@ export function staticActionPhrase(action: AuditAction): string {
       return "created a device join token for";
     case "workload-device-join-token:redeem":
       return "enrolled a device with a join token for";
+    // The actor is the agent the workload acts for; the subject is the
+    // workload's asserted subject, such as a CI job's repository and ref.
+    case "workload:sign_in":
+      return "signed in as workload";
 
     case "data_encryption_key:create":
       return "created a data encryption key for";
@@ -1285,4 +1290,18 @@ export function staticActionPhrase(action: AuditAction): string {
     default:
       return assertNever(action);
   }
+}
+
+/**
+ * The issuer that vouched for a workload sign-in, or null for any other entry.
+ * Two issuers can assert the same subject, so the subject alone does not say
+ * which one signed the workload in.
+ */
+export function workloadSignInIssuer(log: {
+  action: string;
+  metadata?: { [k: string]: unknown } | undefined;
+}): string | null {
+  if (log.action !== "workload:sign_in") return null;
+  const issuer = log.metadata?.["issuer"];
+  return typeof issuer === "string" && issuer !== "" ? issuer : null;
 }

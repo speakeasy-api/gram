@@ -19,19 +19,19 @@ import (
 )
 
 // A credential source's non-Authorization headers are copied onto the auth
-// clients of the upstream OAuth client its servers offer, and the serving path
+// clients of the outbound session client its servers offer, and the serving path
 // sends those copies. Writing a server therefore has to re-decide them: a
 // server that leaves a source must stop carrying the source's credentials, and
 // a source that loses its last server must stop lending them.
 
-// oauthFixture is an upstream OAuth client with the backfilled auth client the
+// oauthFixture is an outbound session client with the backfilled auth client the
 // serving path loads header copies from.
 type oauthFixture struct {
 	remoteSessionClientID uuid.UUID
 	authClientID          uuid.UUID
 }
 
-// seedOAuthClient records an upstream OAuth client in the auth context's
+// seedOAuthClient records an outbound session client in the auth context's
 // project with the auth client the OAuth phase derives from it.
 func seedOAuthClient(t *testing.T, ctx context.Context, ti *testInstance) oauthFixture {
 	t.Helper()
@@ -72,7 +72,7 @@ func seedOAuthClient(t *testing.T, ctx context.Context, ti *testInstance) oauthF
 	return oauthFixture{remoteSessionClientID: clientID, authClientID: authClientID}
 }
 
-// associate attaches an upstream OAuth client to a server, as the identity
+// associate attaches an outbound session client to a server, as the identity
 // flows do.
 func associate(t *testing.T, ctx context.Context, ti *testInstance, serverID string, oauth oauthFixture) {
 	t.Helper()
@@ -90,7 +90,7 @@ func associate(t *testing.T, ctx context.Context, ti *testInstance, serverID str
 }
 
 // seedAuxiliaryHeader puts a secret non-Authorization credential header on a
-// remote source. Only these headers are copied onto an upstream client's auth
+// remote source. Only these headers are copied onto an outbound client's auth
 // client; the Authorization header stays with the source's own typed client.
 func seedAuxiliaryHeader(t *testing.T, ctx context.Context, ti *testInstance, sourceID uuid.UUID, name, value string) uuid.UUID {
 	t.Helper()
@@ -195,7 +195,7 @@ func TestUpdateMcpServer_RetiresCopiesOfTheSourceLeftBehind(t *testing.T) {
 		"the client still carries the credential headers of the source its server left")
 }
 
-// Deleting the last server on a source leaves the upstream client serving
+// Deleting the last server on a source leaves the outbound client serving
 // nothing from it, so it must stop carrying its credentials.
 func TestDeleteMcpServer_RetiresCopiesOfItsSource(t *testing.T) {
 	t.Parallel()

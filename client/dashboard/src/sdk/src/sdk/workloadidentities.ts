@@ -3,6 +3,7 @@
  */
 
 import { workloadIdentitiesAdmitSubject } from "../funcs/workloadIdentitiesAdmitSubject.js";
+import { workloadIdentitiesAgentSignIn } from "../funcs/workloadIdentitiesAgentSignIn.js";
 import { workloadIdentitiesCreateDeviceJoinToken } from "../funcs/workloadIdentitiesCreateDeviceJoinToken.js";
 import { workloadIdentitiesGetCustomFlows } from "../funcs/workloadIdentitiesGetCustomFlows.js";
 import { workloadIdentitiesList } from "../funcs/workloadIdentitiesList.js";
@@ -15,7 +16,10 @@ import { workloadIdentitiesUpdateSubject } from "../funcs/workloadIdentitiesUpda
 import { workloadIdentitiesWithdrawIssuer } from "../funcs/workloadIdentitiesWithdrawIssuer.js";
 import { workloadIdentitiesWithdrawSubject } from "../funcs/workloadIdentitiesWithdrawSubject.js";
 import { ClientSDK, RequestOptions } from "../lib/sdks.js";
+import { AdmittedWorkloadSubjectPolicy } from "../models/components/admittedworkloadsubjectpolicy.js";
+import { AgentWorkloadSignIn } from "../models/components/agentworkloadsignin.js";
 import { RegisterDeviceRequestBody } from "../models/components/registerdevicerequestbody.js";
+import { RegisteredWorkloadIssuerPolicy } from "../models/components/registeredworkloadissuerpolicy.js";
 import { WithdrawnWorkloadSubjectPolicy } from "../models/components/withdrawnworkloadsubjectpolicy.js";
 import { WorkloadCustomFlows } from "../models/components/workloadcustomflows.js";
 import { WorkloadDeviceJoinToken } from "../models/components/workloaddevicejointoken.js";
@@ -31,6 +35,10 @@ import {
   CreateWorkloadDeviceJoinTokenRequest,
   CreateWorkloadDeviceJoinTokenSecurity,
 } from "../models/operations/createworkloaddevicejointoken.js";
+import {
+  GetWorkloadAgentSignInRequest,
+  GetWorkloadAgentSignInSecurity,
+} from "../models/operations/getworkloadagentsignin.js";
 import {
   GetWorkloadCustomFlowsRequest,
   GetWorkloadCustomFlowsSecurity,
@@ -74,14 +82,33 @@ export class WorkloadIdentities extends ClientSDK {
    * admitSubject workloadIdentities
    *
    * @remarks
-   * Admit a subject one of the trusted issuers asserts, and assign the agent it inherits its policy from. Both happen in one transaction: a subject admitted without an agent is refused at the token endpoint, so that half-configured state is not reachable. Requires workload:write.
+   * Admit a subject one of the trusted issuers asserts, and assign the agent it inherits its policy from. Both happen in one transaction: a subject admitted without an agent is refused at the token endpoint, so that half-configured state is not reachable. Requires workload:write. Returns the whole policy and the ids of the admission created and the issuer it was admitted under.
    */
   async admitSubject(
     request: AdmitWorkloadSubjectRequest,
     security?: AdmitWorkloadSubjectSecurity | undefined,
     options?: RequestOptions,
-  ): Promise<WorkloadIdentityPolicy> {
+  ): Promise<AdmittedWorkloadSubjectPolicy> {
     return unwrapAsync(workloadIdentitiesAdmitSubject(
+      this,
+      request,
+      security,
+      options,
+    ));
+  }
+
+  /**
+   * agentSignIn workloadIdentities
+   *
+   * @remarks
+   * List every rule that signs a workload in as one agent, at the organization tier and in every project, so a client can tell whether and where the agent signs in without reading each project's policy. A project-tier rule is otherwise listed only in its own project. complete is false when the caller can see only its own project's rules, and then absence elsewhere is unknown. Requires workload:read and read access to the agent.
+   */
+  async agentSignIn(
+    request: GetWorkloadAgentSignInRequest,
+    security?: GetWorkloadAgentSignInSecurity | undefined,
+    options?: RequestOptions,
+  ): Promise<AgentWorkloadSignIn> {
+    return unwrapAsync(workloadIdentitiesAgentSignIn(
       this,
       request,
       security,
@@ -169,7 +196,7 @@ export class WorkloadIdentities extends ClientSDK {
    * listTokenEndpoints workloadIdentities
    *
    * @remarks
-   * List the token endpoints an external platform can be pointed at: one per user session issuer in shared mode, at the organization level and in each project, with the issuer it serves. Issuers this deployment does not serve a shared authorization server for are left out. Requires workload:read.
+   * List the token endpoints an external platform can be pointed at: one per MCP sign-in in shared mode, at the organization level and in each project, with the issuer it serves. Issuers this deployment does not serve a shared authorization server for are left out. Requires workload:read.
    */
   async listTokenEndpoints(
     request?: ListWorkloadTokenEndpointsRequest | undefined,
@@ -205,13 +232,13 @@ export class WorkloadIdentities extends ClientSDK {
    * registerIssuer workloadIdentities
    *
    * @remarks
-   * Trust an external issuer to vouch for workloads. Requires workload:write. Returns the whole policy, so a caller replaces its view rather than merging into it.
+   * Trust an external issuer to vouch for workloads. Requires workload:write. Returns the whole policy, so a caller replaces its view rather than merging into it, and the id of the issuer registered.
    */
   async registerIssuer(
     request: RegisterWorkloadIssuerRequest,
     security?: RegisterWorkloadIssuerSecurity | undefined,
     options?: RequestOptions,
-  ): Promise<WorkloadIdentityPolicy> {
+  ): Promise<RegisteredWorkloadIssuerPolicy> {
     return unwrapAsync(workloadIdentitiesRegisterIssuer(
       this,
       request,

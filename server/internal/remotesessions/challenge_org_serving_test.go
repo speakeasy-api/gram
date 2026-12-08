@@ -68,7 +68,7 @@ func TestCompleteRemoteLogin_RefusesUnservedOrganization(t *testing.T) {
 
 // TestHandleRemoteLoginCallback_ConcurrentOrgServingChangeRejectsGrant verifies
 // that a callback waiting on publication locks inside the grant-write
-// transaction does not persist a grant or its upstream tokens when the
+// transaction does not persist a grant or its outbound tokens when the
 // organization is disabled or unwhitelisted concurrently.
 func TestHandleRemoteLoginCallback_ConcurrentOrgServingChangeRejectsGrant(t *testing.T) {
 	t.Parallel()

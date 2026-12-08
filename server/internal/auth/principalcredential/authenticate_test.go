@@ -128,3 +128,29 @@ func TestAuthenticateRevalidatesADifferentToken(t *testing.T) {
 	_, err = issuer.Authenticate(first, foreign)
 	require.ErrorIs(t, err, principalcredential.ErrInvalid)
 }
+
+func TestAuthenticateRejectsCrossOrganizationProject(t *testing.T) {
+	t.Parallel()
+	db, err := infra.CloneTestDatabase(t, "principal_credential_cross_org")
+	require.NoError(t, err)
+	project := seedTenant(t, db, "user-1")
+	issuer := principalcredential.New(newSigner(t), db)
+	_, err = issuer.Authenticate(t.Context(), mintFor(t, issuer, project, "user-1"))
+	require.NoError(t, err)
+	_, err = orgrepo.New(db).UpsertOrganizationMetadata(t.Context(), orgrepo.UpsertOrganizationMetadataParams{ID: "org-other", Name: "Other organization", Slug: "other-organization"})
+	require.NoError(t, err)
+	other, err := projectsrepo.New(db).CreateProject(t.Context(), projectsrepo.CreateProjectParams{Name: "Other project", Slug: "other-project", OrganizationID: "org-other"})
+	require.NoError(t, err)
+	for _, tt := range []struct {
+		name, org string
+		project   uuid.UUID
+	}{
+		{name: "altered organization", org: "org-other", project: project},
+		{name: "altered project", org: "org-test", project: other.ID},
+	} {
+		raw, _, err := issuer.Mint(principalcredential.Credential{OrganizationID: tt.org, ProjectID: tt.project, AuthorizerUserID: "user-1", Principal: urn.NewPrincipal(urn.PrincipalTypeAgent, uuid.NewString())})
+		require.NoError(t, err)
+		_, err = issuer.Authenticate(t.Context(), raw)
+		require.ErrorIs(t, err, principalcredential.ErrInvalid, tt.name)
+	}
+}

@@ -358,7 +358,7 @@ func clientScopes(ctx context.Context, db *pgxpool.Pool, projectID uuid.UUID, or
 		OrganizationWide:    false,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list remote session clients: %w", err)
+		return nil, fmt.Errorf("list outbound session clients: %w", err)
 	}
 	var owners map[uuid.UUID]bool
 	if discover && len(rows) > 0 {

@@ -19,7 +19,7 @@ var _ = Service("adminAssets", func() {
 	shared.DeclareErrorResponses()
 
 	Method("uploadPlatformImage", func() {
-		Description("Upload a platform-tier image (e.g. a global remote identity provider logo). Requires platform admin.")
+		Description("Upload a platform-tier image (e.g. a global Authorization Server logo). Requires platform admin.")
 
 		Payload(UploadPlatformImageForm)
 

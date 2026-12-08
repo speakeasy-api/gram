@@ -59,6 +59,15 @@ WHERE key_hash = @key_hash
   AND deleted IS FALSE
   AND (expires_at IS NULL OR expires_at > clock_timestamp());
 
+-- name: GetInactiveAPIKeyStateByKeyHash :one
+-- Runs only after GetAPIKeyByKeyHash finds no live key, so a caller holding a
+-- revoked or expired key gets a clear error instead of "not found". It never
+-- authenticates anything.
+SELECT deleted
+     , (expires_at IS NOT NULL AND expires_at <= clock_timestamp())::boolean AS expired
+FROM api_keys
+WHERE key_hash = @key_hash;
+
 -- name: GetIdleRevokedAPIKeyByKeyHash :one
 -- When a key fails to authenticate, tells whether the idle API key revocation
 -- job revoked it, so the error can say why and what to do. Only someone
@@ -105,6 +114,37 @@ WHERE id = @id
   AND deleted IS FALSE
   AND subject_urn IS NULL
   AND (expires_at IS NULL OR expires_at > clock_timestamp());
+
+-- name: GetChatSessionAuthority :one
+-- Always return one decision, including when tenant, project, or key is missing.
+-- Materialize the clock so expiry and the caller's cache bound share one instant.
+WITH observed AS MATERIALIZED (
+    SELECT clock_timestamp()::timestamptz AS observed_at
+)
+SELECT COALESCE(
+    organization_metadata.id IS NOT NULL
+    AND organization_metadata.disabled_at IS NULL
+    AND projects.id IS NOT NULL
+    AND projects.organization_id = @organization_id::text
+    AND projects.deleted IS FALSE
+    AND (NOT @has_api_key::boolean OR (
+        organization_metadata.whitelisted IS TRUE
+        AND api_keys.id IS NOT NULL
+        AND api_keys.organization_id = @organization_id::text
+        AND api_keys.deleted IS FALSE
+        AND api_keys.subject_urn IS NULL
+        AND (api_keys.expires_at IS NULL OR api_keys.expires_at > observed.observed_at)
+        AND (api_keys.project_id IS NULL OR api_keys.project_id = @project_id::uuid)
+        AND api_keys.scopes && ARRAY['chat', 'producer']::text[]
+    )),
+    FALSE
+)::boolean AS allowed,
+api_keys.expires_at::timestamptz AS key_expires_at,
+observed.observed_at::timestamptz AS observed_at
+FROM observed
+LEFT JOIN organization_metadata ON organization_metadata.id = @organization_id::text
+LEFT JOIN projects ON projects.id = @project_id::uuid
+LEFT JOIN api_keys ON @has_api_key::boolean AND api_keys.id = @api_key_id::uuid;
 
 -- name: CurrentDatabaseTime :one
 -- The database clock, used as the cutoff a credential rotation retires keys
@@ -419,6 +459,84 @@ WHERE organization_id = @organization_id
   AND id = ANY(@ids::uuid[])
   AND deleted IS FALSE;
 
+-- name: StaffListAPIKeysForRevocation :many
+-- Describes the live keys a staff revocation target matches. Callers set
+-- exactly one of the four target filters; the project and organization filters
+-- each take one or more IDs. It takes no locks, so a preview
+-- never holds up authentication's usage writes; the revoke path first locks
+-- with StaffLockAPIKeysForRevocation and then passes those IDs as key_ids.
+SELECT k.id
+     , k.organization_id
+     , k.project_id
+     , k.name
+     , k.key_prefix
+     , k.scopes
+     , k.subject_urn
+     , k.created_at
+     , k.last_accessed_at
+     , k.expires_at
+     , u.email AS created_by_email
+     , p.name AS project_name
+     , p.slug AS project_slug
+     , li.name AS litellm_instance_name
+FROM api_keys k
+LEFT JOIN users u ON u.id = k.created_by_user_id
+LEFT JOIN projects p ON p.id = k.project_id
+-- Revoking a managed key retires its instance, so the preview names it.
+LEFT JOIN litellm_instances li ON li.api_key_id = k.id AND li.deleted IS FALSE
+WHERE k.deleted IS FALSE
+  -- Live means what authentication admits: an expired key no longer
+  -- authenticates, so it neither counts toward the cap nor needs revoking.
+  -- Keys passed as key_ids were already locked by StaffRevokeAPIKeysTx, which
+  -- checks their expires_at against one cutoff taken after locking, so every
+  -- locked key is described whether or not it has expired since.
+  AND (sqlc.narg(key_ids)::uuid[] IS NOT NULL OR k.expires_at IS NULL OR k.expires_at > clock_timestamp())
+  AND (sqlc.narg(key_id)::uuid IS NULL OR k.id = sqlc.narg(key_id)::uuid)
+  AND (sqlc.narg(key_hash)::text IS NULL OR k.key_hash = sqlc.narg(key_hash)::text)
+  AND (sqlc.narg(project_ids)::uuid[] IS NULL OR k.project_id = ANY(sqlc.narg(project_ids)::uuid[]))
+  AND (sqlc.narg(organization_ids)::text[] IS NULL OR k.organization_id = ANY(sqlc.narg(organization_ids)::text[]))
+  AND (sqlc.narg(key_ids)::uuid[] IS NULL OR k.id = ANY(sqlc.narg(key_ids)::uuid[]))
+ORDER BY k.organization_id, k.project_id NULLS FIRST, k.created_at
+LIMIT @row_limit;
+
+-- name: StaffLockAPIKeysForRevocation :many
+-- Locks the selected keys (key_ids) that are still live and still match a staff
+-- revocation target, with the same target filters as
+-- StaffListAPIKeysForRevocation, so the check that every selected key is
+-- revocable and the revocation see a set no concurrent change can move.
+SELECT k.id
+FROM api_keys k
+WHERE k.deleted IS FALSE
+  AND (k.expires_at IS NULL OR k.expires_at > clock_timestamp())
+  AND (sqlc.narg(key_id)::uuid IS NULL OR k.id = sqlc.narg(key_id)::uuid)
+  AND (sqlc.narg(key_hash)::text IS NULL OR k.key_hash = sqlc.narg(key_hash)::text)
+  AND (sqlc.narg(project_ids)::uuid[] IS NULL OR k.project_id = ANY(sqlc.narg(project_ids)::uuid[]))
+  AND (sqlc.narg(organization_ids)::text[] IS NULL OR k.organization_id = ANY(sqlc.narg(organization_ids)::text[]))
+  AND k.id = ANY(@key_ids::uuid[])
+ORDER BY k.id
+FOR UPDATE OF k;
+
+-- name: StaffRevokeAPIKeys :many
+-- Soft-deletes the exact keys a staff revocation locked. Every key shape is
+-- included (legacy, agent and LiteLLM-managed): staff revocation is the
+-- incident control, so nothing it names keeps authenticating.
+UPDATE api_keys
+SET deleted_at = clock_timestamp()
+  , updated_at = clock_timestamp()
+WHERE id = ANY(@ids::uuid[])
+  AND deleted IS FALSE
+RETURNING *;
+
+-- name: GetRevokedAPIKeyByProject :one
+-- A project key that is already revoked, so a lifecycle owner (a LiteLLM
+-- instance) can still rotate or retire after staff revoked its key directly.
+SELECT id, organization_id, project_id, name, key_prefix, scopes
+FROM api_keys
+WHERE id = @id
+  AND organization_id = @organization_id
+  AND project_id = @project_id
+  AND deleted IS TRUE;
+
 -- name: CountIdleAPIKeysByOrganization :many
 -- Counts idle keys per organization. A live key created before the idle
 -- window is idle when it was never used, on any plan, or when its
@@ -438,22 +556,26 @@ WHERE organization_id = @organization_id
 --   * keys an active LiteLLM instance manages, which the customer retires
 --     through the instance, as with a manual revoke.
 --
--- organization_id, when set, counts only that organization.
+-- organization_id, when set, counts only that organization. as_of, when set,
+-- is the moment the window is measured from, so a read-only report can count
+-- and list against one cutoff; runs leave it null and use clock_timestamp().
 --
 -- ListIdleAPIKeys applies the same rule. The reads take no locks;
 -- RevokeIdleAPIKeys checks the parts that can change again on the row it
 -- updates.
 SELECT k.organization_id
      , om.slug AS organization_slug
+     , om.name AS organization_name
+     , om.gram_account_type AS organization_account_type
      , count(*)::int AS idle_keys
 FROM api_keys k
 LEFT JOIN organization_metadata om ON om.id = k.organization_id
 WHERE k.deleted IS FALSE
-  AND k.created_at < clock_timestamp() - (sqlc.arg(idle_days)::int * interval '1 day')
+  AND k.created_at < COALESCE(sqlc.narg(as_of)::timestamptz, clock_timestamp()) - (sqlc.arg(idle_days)::int * interval '1 day')
   AND (
     k.last_accessed_at IS NULL
     OR (
-      k.last_accessed_at < clock_timestamp() - (sqlc.arg(idle_days)::int * interval '1 day')
+      k.last_accessed_at < COALESCE(sqlc.narg(as_of)::timestamptz, clock_timestamp()) - (sqlc.arg(idle_days)::int * interval '1 day')
       AND EXISTS (
         SELECT 1
         FROM organization_metadata idle_om
@@ -462,7 +584,7 @@ WHERE k.deleted IS FALSE
       )
     )
   )
-  AND (k.expires_at IS NULL OR k.expires_at > clock_timestamp() + (sqlc.arg(idle_days)::int * interval '1 day'))
+  AND (k.expires_at IS NULL OR k.expires_at > COALESCE(sqlc.narg(as_of)::timestamptz, clock_timestamp()) + (sqlc.arg(idle_days)::int * interval '1 day'))
   AND NOT (
     k.name ~ '^plugins-(mcp|hooks|hooks-download|claude-web-hooks)-[0-9]{8}-[0-9]{6}-[0-9a-f]{6}$'
     AND right(k.key_prefix, 5) = left(substring(k.name from '[0-9a-f]{6}$'), 5)
@@ -476,16 +598,14 @@ WHERE k.deleted IS FALSE
       AND li.deleted IS FALSE
   )
   AND (sqlc.narg(organization_id)::text IS NULL OR k.organization_id = sqlc.narg(organization_id)::text)
-GROUP BY k.organization_id, om.slug
+GROUP BY k.organization_id, om.slug, om.name, om.gram_account_type
 ORDER BY k.organization_id;
 
 -- name: ListIdleAPIKeys :many
 -- One page of the given organizations' idle keys, oldest first, at most
 -- max_keys of them, under the rule documented on
--- CountIdleAPIKeysByOrganization. With include_used_keys false it lists only
--- keys with no recorded use, for an organization whose free plan billing could
--- not confirm. after_created_at and after_id continue after the last key of
--- the previous page; leave them null for the first page.
+-- CountIdleAPIKeysByOrganization. after_created_at and after_id continue after
+-- the last key of the previous page; leave them null for the first page.
 SELECT k.id
      , k.organization_id
      , k.project_id
@@ -493,15 +613,16 @@ SELECT k.id
      , k.created_at
      , k.last_accessed_at
      , k.expires_at
+     , k.name
+     , k.key_prefix
 FROM api_keys k
 WHERE k.organization_id = ANY(@organization_ids::text[])
   AND k.deleted IS FALSE
-  AND k.created_at < clock_timestamp() - (sqlc.arg(idle_days)::int * interval '1 day')
+  AND k.created_at < COALESCE(sqlc.narg(as_of)::timestamptz, clock_timestamp()) - (sqlc.arg(idle_days)::int * interval '1 day')
   AND (
     k.last_accessed_at IS NULL
     OR (
-      sqlc.arg(include_used_keys)::bool
-      AND k.last_accessed_at < clock_timestamp() - (sqlc.arg(idle_days)::int * interval '1 day')
+      k.last_accessed_at < COALESCE(sqlc.narg(as_of)::timestamptz, clock_timestamp()) - (sqlc.arg(idle_days)::int * interval '1 day')
       AND EXISTS (
         SELECT 1
         FROM organization_metadata idle_om
@@ -510,7 +631,7 @@ WHERE k.organization_id = ANY(@organization_ids::text[])
       )
     )
   )
-  AND (k.expires_at IS NULL OR k.expires_at > clock_timestamp() + (sqlc.arg(idle_days)::int * interval '1 day'))
+  AND (k.expires_at IS NULL OR k.expires_at > COALESCE(sqlc.narg(as_of)::timestamptz, clock_timestamp()) + (sqlc.arg(idle_days)::int * interval '1 day'))
   AND NOT (
     k.name ~ '^plugins-(mcp|hooks|hooks-download|claude-web-hooks)-[0-9]{8}-[0-9]{6}-[0-9a-f]{6}$'
     AND right(k.key_prefix, 5) = left(substring(k.name from '[0-9a-f]{6}$'), 5)

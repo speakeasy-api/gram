@@ -21,13 +21,13 @@ type Recorder interface {
 }
 
 // PostRegistrationCommitFailureRecorder receives bounded notifications that an
-// upstream registration succeeded but its local transaction did not commit.
+// outbound registration succeeded but its local transaction did not commit.
 type PostRegistrationCommitFailureRecorder interface {
 	RecordPostRegistrationCommitFailure(ctx context.Context, method Method)
 }
 
 // RecordPostRegistrationCommitFailure notifies recorder, when it supports it,
-// that an upstream registration succeeded but its local transaction did not
+// that an outbound registration succeeded but its local transaction did not
 // commit. The provider may have no portable delete API, so the issued client
 // is left behind upstream. The signal survives caller cancellation.
 func RecordPostRegistrationCommitFailure(ctx context.Context, recorder Recorder, method Method) {
@@ -60,7 +60,7 @@ func NewMetrics(logger *slog.Logger, meterProvider metric.MeterProvider) *Metric
 	metrics.failures = failures
 	postRegistrationCommitFailures, err := meterProvider.Meter("github.com/speakeasy-api/gram/server/internal/oauth/registration").Int64Counter(
 		postRegistrationCommitFailureMetric,
-		metric.WithDescription("Upstream OAuth client registrations that succeeded but could not be committed locally"),
+		metric.WithDescription("Outbound OAuth client registrations that succeeded but could not be committed locally"),
 		metric.WithUnit("{failure}"),
 	)
 	if err != nil && logger != nil {

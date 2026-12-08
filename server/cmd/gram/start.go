@@ -1475,6 +1475,11 @@ func newStartCommand() *cli.Command {
 			hooksArtifactRoutes := middleware.NewRecovery(logger)(hooksArtifactServer.Routes())
 
 			mux := goahttp.NewMuxer()
+			// Outermost, so every response, including health checks, the
+			// proxies dispatched below, and recovery's error pages, gets the
+			// safe defaults, and outside ResponseCompression, which can hold
+			// the status until it has seen the body.
+			mux.Use(middleware.SafeResponseHeaders)
 			// Stamp the serving-policy contract and strip private-ingress authority
 			// at the outermost public-listener boundary, before short-circuit
 			// handlers, tracing, or logging.
@@ -1631,7 +1636,7 @@ func newStartCommand() *cli.Command {
 				WithNewStateReportLimiter(ratelimit.New(ratelimit.NewRedisStore(redisClient), "agent-report-state-new", agent.NewStateReportRate, ratelimit.WithMetrics(meterProvider)))
 			agent.Attach(mux, agentService)
 			upstreamRevoker := remotesessions.NewUpstreamRevoker(logger, tracerProvider, meterProvider, db, encryptionClient, clientSecrets, upstreamTokens, guardianPolicy, tunnelHTTPClient, clientAssertionSigner)
-			agentmanagement.Attach(mux, agentmanagement.NewService(logger, tracerProvider, db, sessionManager, authzEngine, auditLogger, chatSessionsManager, upstreamRevoker).WithRuntimeGateway(featureFlags, orgHosts))
+			agentmanagement.Attach(mux, agentmanagement.NewService(logger, tracerProvider, db, sessionManager, authzEngine, auditLogger, chatSessionsManager, upstreamRevoker).WithRuntimeGateway(orgHosts))
 			assistants.Attach(mux, assistantsSvc)
 			assistantmemories.Attach(mux, assistantmemories.NewService(
 				logger,
@@ -2490,7 +2495,7 @@ func newStartCommand() *cli.Command {
 
 				// The callbacks that start automatic remote-session verifications are
 				// drained; the probes they detached still write verdicts and close
-				// upstream sessions, so drain them before runShutdown closes the pool.
+				// outbound sessions, so drain them before runShutdown closes the pool.
 				// Keep their separate budget after graceCtx users so probe waiting
 				// cannot consume time reserved for realtime recording flushes.
 				drainCtx, cancelDrain := context.WithTimeout(context.WithoutCancel(ctx), probeDrainTimeout)

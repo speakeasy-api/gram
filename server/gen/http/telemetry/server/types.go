@@ -9709,12 +9709,13 @@ type ToolUsageTraceSummaryResponseBody struct {
 	AuthorizerUserID *string `form:"authorizer_user_id,omitempty" json:"authorizer_user_id,omitempty" xml:"authorizer_user_id,omitempty"`
 	// Email of the authorizer when they resolve to a known user
 	AuthorizerLabel *string `form:"authorizer_label,omitempty" json:"authorizer_label,omitempty" xml:"authorizer_label,omitempty"`
-	// Type of the auth client that signed an agent's gateway call in to its
-	// upstream server, such as remote_session for a person's connection or
-	// service_account for a shared credential; absent for calls recorded before it
-	// was tracked
+	// Type of the auth client that signed an agent's gateway call in to the
+	// resource behind the MCP server, such as remote_session for a person's
+	// connection or service_account for a shared credential; absent for calls
+	// recorded before it was tracked
 	AuthClientType *string `form:"auth_client_type,omitempty" json:"auth_client_type,omitempty" xml:"auth_client_type,omitempty"`
-	// Auth client that signed an agent's gateway call in to its upstream server
+	// Auth client that signed an agent's gateway call in to the resource behind
+	// the MCP server
 	AuthClientID *string `form:"auth_client_id,omitempty" json:"auth_client_id,omitempty" xml:"auth_client_id,omitempty"`
 	// Person whose own connection signed an agent's gateway call in; absent for a
 	// shared credential

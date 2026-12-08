@@ -55,7 +55,7 @@ export type FetchGlobalRemoteSessionIssuerMetadataMutationError =
  * fetchGlobalIssuerMetadata adminRemoteSessions
  *
  * @remarks
- * Hit an upstream issuer's RFC 8414 .well-known/oauth-authorization-server document and return a draft suitable for createGlobalIssuer. Keyed by issuer URL; no record need exist and nothing is persisted. Requires platform admin.
+ * Hit an Authorization Server's RFC 8414 .well-known/oauth-authorization-server document and return a draft suitable for createGlobalIssuer. Keyed by issuer URL; no record need exist and nothing is persisted. Requires platform admin.
  */
 export function useFetchGlobalRemoteSessionIssuerMetadataMutation(
   options?: MutationHookOptions<

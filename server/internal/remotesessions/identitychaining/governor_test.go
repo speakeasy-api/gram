@@ -374,7 +374,7 @@ func TestGovernor_RefreshDecisionNotConfigured(t *testing.T) {
 	g := NewGovernor(testenv.NewLogger(t), f.db, f.chainer.tokens, f.chainer.delegation)
 	other := f.req
 	other.UserSessionIssuerID = uuid.New()
-	require.Equal(t, RefreshNotChained, g.RefreshDecision(t.Context(), other).Decision, "a user session issuer without bindings is not chained")
+	require.Equal(t, RefreshNotChained, g.RefreshDecision(t.Context(), other).Decision, "an inbound session issuer without bindings is not chained")
 }
 
 func TestGovernor_RefreshDecisionConfigurationFailureUnderTheCurrentRegistration(t *testing.T) {

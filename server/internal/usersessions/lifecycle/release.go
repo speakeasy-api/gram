@@ -23,7 +23,7 @@ type ReleaseActor struct {
 	DisplayName *string
 }
 
-// ReleaseUnownedIssuer deletes the project user session issuer issuerID once
+// ReleaseUnownedIssuer deletes the project inbound session issuer issuerID once
 // the caller's deletion leaves no live MCP server or gateway using it. It
 // retires that issuer's sessions, consents, attachments and orphaned grants by
 // provenance, leaving compatibility parents intact. It returns the grants'
@@ -33,7 +33,7 @@ type ReleaseActor struct {
 func ReleaseUnownedIssuer(ctx context.Context, tx pgx.Tx, revoker *remotesessions.UpstreamRevoker, auditLogger *audit.Logger, actor ReleaseActor, organizationID string, projectID, issuerID uuid.UUID) ([]remotesessions.RevokedCredentials, error) {
 	q := repo.New(tx)
 	if err := q.LockUserSessionIssuerForOwnerBinding(ctx, issuerID); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "lock user session issuer for owner binding")
+		return nil, oops.E(oops.CodeUnexpected, err, "lock MCP sign-in for owner binding")
 	}
 	// Lock the issuer row before the ownership check. A concurrent gateway
 	// attach holds this same row lock while writing its reference, so the
@@ -44,14 +44,14 @@ func ReleaseUnownedIssuer(ctx context.Context, tx pgx.Tx, revoker *remotesession
 		return nil, nil
 	}
 	if lockErr != nil {
-		return nil, oops.E(oops.CodeUnexpected, lockErr, "lock user session issuer")
+		return nil, oops.E(oops.CodeUnexpected, lockErr, "lock MCP sign-in")
 	}
 	owned, err := q.UserSessionIssuerHasActiveOwner(ctx, repo.UserSessionIssuerHasActiveOwnerParams{
 		ProjectID:           projectID,
 		UserSessionIssuerID: issuerID,
 	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "check user session issuer ownership")
+		return nil, oops.E(oops.CodeUnexpected, err, "check MCP sign-in ownership")
 	}
 	if owned {
 		return nil, nil
@@ -64,17 +64,17 @@ func ReleaseUnownedIssuer(ctx context.Context, tx pgx.Tx, revoker *remotesession
 		return nil, nil
 	}
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "delete user session issuer")
+		return nil, oops.E(oops.CodeUnexpected, err, "delete MCP sign-in")
 	}
 	creds, err := revoker.RetireDeletedUserSessionIssuer(ctx, tx, deleted.ID, projectID, organizationID)
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "retire grants for deleted user session issuer")
+		return nil, oops.E(oops.CodeUnexpected, err, "retire grants for deleted MCP sign-in")
 	}
 	if _, err := q.SoftDeleteUserSessionsByIssuerID(ctx, deleted.ID); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "delete user session issuer sessions")
+		return nil, oops.E(oops.CodeUnexpected, err, "delete MCP sessions")
 	}
 	if _, err := q.SoftDeleteUserSessionConsentsByIssuerID(ctx, deleted.ID); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "delete user session issuer consents")
+		return nil, oops.E(oops.CodeUnexpected, err, "delete MCP sign-in consents")
 	}
 	if err := auditLogger.LogUserSessionIssuerDelete(ctx, tx, audit.LogUserSessionIssuerDeleteEvent{
 		OrganizationID:       organizationID,
@@ -85,7 +85,7 @@ func ReleaseUnownedIssuer(ctx context.Context, tx pgx.Tx, revoker *remotesession
 		UserSessionIssuerURN: urn.NewUserSessionIssuer(deleted.ID),
 		Slug:                 deleted.Slug,
 	}); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "log user session issuer deletion")
+		return nil, oops.E(oops.CodeUnexpected, err, "log MCP sign-in deletion")
 	}
 	return creds, nil
 }

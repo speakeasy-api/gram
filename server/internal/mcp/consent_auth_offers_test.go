@@ -175,7 +175,7 @@ func TestGatewayOfferCapabilityTunneledHeaderClient(t *testing.T) {
 	metadata, err := f.service.loadGatewayOfferMetadata(t.Context(), f.orgID, []metaMember{member}, offers)
 	require.NoError(t, err)
 	require.Contains(t, metadata.selections, [2]uuid.UUID{f.serverID, id})
-	require.False(t, gatewayOfferCapability(member, offers[f.serverID], metadata), "a tunnel cannot send the headers required for upstream authentication")
+	require.False(t, gatewayOfferCapability(member, offers[f.serverID], metadata), "a tunnel cannot send the headers required for outbound authentication")
 }
 
 func TestConfiguredAuthOffersMissingIsNotNoAuth(t *testing.T) {

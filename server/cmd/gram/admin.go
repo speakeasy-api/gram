@@ -44,6 +44,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
+	"github.com/speakeasy-api/gram/server/internal/keys"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
@@ -477,6 +478,8 @@ func newAdminCommand() *cli.Command {
 			}
 
 			mux := goahttp.NewMuxer()
+			// Outermost, so every admin response gets the safe defaults.
+			mux.Use(middleware.SafeResponseHeaders)
 			mux.Use(func(h http.Handler) http.Handler {
 				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					if r.Method == http.MethodGet && r.URL.Path == "/healthz" {
@@ -579,6 +582,23 @@ func newAdminCommand() *cli.Command {
 			adminService.SetPluginRepositoryGitHub(pluginGitHub)
 
 			adminService.SetProviderHealth(mcpconnectionattempts.NewProviderHealth(logger, chDB))
+			// Staff preview and run the idle API key revocation with the job the
+			// daily run uses: the same flag provider and audit log.
+			adminService.SetIdleAPIKeyRevocation(keys.IdleAPIKeyRevocation{
+				DB:                   db,
+				Audit:                audit.NewLogger(),
+				Flags:                newFeatureFlags(ctx, c, logger, posthogClient),
+				Logger:               logger,
+				InternalOrganization: staffOrg,
+				PageSize:             1000,
+				// A run on demand holds its request open, so it gets less
+				// time than a scheduled one; out_of_time tells staff to run
+				// again.
+				TimeBudget:      2 * time.Minute,
+				ReportBudget:    30 * time.Second,
+				Now:             time.Now,
+				ListRevokedKeys: false,
+			})
 			var projectRedeployer admin.ProjectRedeployer
 			if temporalEnv != nil {
 				projectRedeployer = deployments.NewStaffRedeployer(logger, tracerProvider, db, temporalEnv, audit.NewLogger())

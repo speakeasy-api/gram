@@ -31,7 +31,7 @@ type Deployment struct {
 	// The external ID to refer to the deployment. This can be a git commit hash
 	// for example.
 	ExternalID *string
-	// The upstream URL a deployment can refer to. This can be a github url to a
+	// The source URL a deployment can refer to. This can be a github url to a
 	// commit hash or pull request.
 	ExternalURL *string
 	// The ID of the deployment that this deployment was cloned from.

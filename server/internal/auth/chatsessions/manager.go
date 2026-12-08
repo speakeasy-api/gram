@@ -9,6 +9,7 @@ import (
 
 	redisCache "github.com/go-redis/cache/v9"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
@@ -31,8 +32,10 @@ type SessionEpochChecker interface {
 type Manager struct {
 	logger             *slog.Logger
 	revokedTokensCache cache.TypedCacheObject[RevokedToken]
+	db                 *pgxpool.Pool
 	jwtSecret          string
 	sessionEpochs      SessionEpochChecker
+	authority          *authorityCache
 }
 
 // RevokedToken represents a revoked chat session token in the cache
@@ -52,15 +55,26 @@ func (r RevokedToken) TTL() time.Duration {
 }
 
 // NewManager creates a new chat sessions manager
-func NewManager(logger *slog.Logger, redisClient *redis.Client, jwtSecret string, sessionEpochs SessionEpochChecker) *Manager {
+func NewManager(logger *slog.Logger, db *pgxpool.Pool, redisClient *redis.Client, jwtSecret string, sessionEpochs SessionEpochChecker) *Manager {
 	logger = logger.With(attr.SlogComponent("chat_sessions"))
 
-	return &Manager{
+	// Budget distinct authority loads against a quarter of the shared pool,
+	// with a minimum of one and cap of 16. This does not reserve connections;
+	// actual production sizing and contention still need measurement.
+	maxLoads := 1
+	if db != nil {
+		maxLoads = max(1, min(16, int(db.Config().MaxConns)/4))
+	}
+	m := &Manager{
 		logger:             logger,
+		db:                 db,
 		revokedTokensCache: cache.NewTypedObjectCache[RevokedToken](logger.With(attr.SlogCacheNamespace("chat_session_revoked")), cache.NewRedisCacheAdapter(redisClient), cache.SuffixNone),
 		jwtSecret:          jwtSecret,
 		sessionEpochs:      sessionEpochs,
+		authority:          newAuthorityCache(maxLoads),
 	}
+	m.authority.load = m.readAuthority
+	return m
 }
 
 // RevokeToken adds a token JTI to the revoked tokens cache
@@ -147,6 +161,19 @@ func (m *Manager) Authorize(ctx context.Context, token string) (context.Context,
 	projectID, err := uuid.Parse(claims.ProjectID)
 	if err != nil {
 		return ctx, fmt.Errorf("failed to parse project ID: %w", err)
+	}
+
+	if err := m.checkAuthority(ctx, claims, projectID); err != nil {
+		return ctx, err
+	}
+
+	// A bounded refresh can block past JWT expiry. Never establish auth from
+	// a token that expired while waiting, even if its shared authority is valid.
+	if claims.ExpiresAt != nil && !time.Now().Before(claims.ExpiresAt.Time) {
+		return ctx, oops.C(oops.CodeUnauthorized)
+	}
+	if err := ctx.Err(); err != nil {
+		return ctx, fmt.Errorf("authorize chat session: %w", err)
 	}
 
 	// Set auth context from JWT claims

@@ -18,9 +18,12 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authztest"
 	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
+	keysservice "github.com/speakeasy-api/gram/server/internal/keys"
 	keysrepo "github.com/speakeasy-api/gram/server/internal/keys/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
+	"github.com/speakeasy-api/gram/server/internal/testenv"
+	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
 func TestInstanceLifecycle(t *testing.T) {
@@ -202,4 +205,117 @@ func requireOops(t *testing.T, err error, code oops.Code) {
 	var shareable *oops.ShareableError
 	require.ErrorAs(t, err, &shareable)
 	require.Equal(t, code, shareable.Code)
+}
+
+// Staff can revoke an instance's key directly from the admin API key revocation
+// page. The instance must still rotate to a fresh key and retire afterwards,
+// without writing a second revoke audit entry for the key staff already revoked.
+func TestInstanceLifecycleAfterStaffRevokedItsKey(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newRealTestService(t, nil)
+
+	for _, step := range []string{"rotate", "revoke"} {
+		created, err := ti.service.CreateInstance(ctx, &gen.CreateInstancePayload{Name: "staff-revoked-" + step, FailurePosture: ""})
+		require.NoError(t, err)
+		hash, err := auth.GetAPIKeyHash(created.Key)
+		require.NoError(t, err)
+		key, err := keysrepo.New(ti.conn).GetAPIKeyByKeyHash(ctx, hash)
+		require.NoError(t, err)
+		staffRevoked, err := keysrepo.New(ti.conn).StaffRevokeAPIKeys(ctx, []uuid.UUID{key.ID})
+		require.NoError(t, err)
+		require.Len(t, staffRevoked, 1)
+		revokesBefore, err := audittest.AuditLogCountByAction(ctx, ti.conn, audit.ActionKeyRevoke)
+		require.NoError(t, err)
+
+		switch step {
+		case "rotate":
+			rotated, err := ti.service.RotateInstanceKey(ctx, &gen.RotateInstanceKeyPayload{ID: created.Instance.ID})
+			require.NoError(t, err)
+			newHash, err := auth.GetAPIKeyHash(rotated.Key)
+			require.NoError(t, err)
+			_, err = keysrepo.New(ti.conn).GetAPIKeyByKeyHash(ctx, newHash)
+			require.NoError(t, err, "the rotated key authenticates")
+		case "revoke":
+			require.NoError(t, ti.service.RevokeInstance(ctx, &gen.RevokeInstancePayload{ID: created.Instance.ID}))
+			listed, err := ti.service.ListInstances(ctx, &gen.ListInstancesPayload{})
+			require.NoError(t, err)
+			require.False(t, instanceByName(t, listed, "staff-revoked-revoke").Active)
+		}
+		requireAuditCount(t, ctx, ti, audit.ActionKeyRevoke, revokesBefore)
+	}
+}
+
+// Staff revocation of a managed key retires the instance with it, so the
+// dashboard never lists a live instance without a working credential, and the
+// customer can create a replacement under the same name.
+func TestStaffRevocationRetiresTheInstanceItsKeyBelongsTo(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newRealTestService(t, nil)
+
+	created, err := ti.service.CreateInstance(ctx, &gen.CreateInstancePayload{Name: "incident", FailurePosture: ""})
+	require.NoError(t, err)
+	hash, err := auth.GetAPIKeyHash(created.Key)
+	require.NoError(t, err)
+	key, err := keysrepo.New(ti.conn).GetAPIKeyByKeyHash(ctx, hash)
+	require.NoError(t, err)
+
+	tx, err := ti.conn.Begin(ctx) //nolint:glint // notestingrawsql: StaffRevokeAPIKeysTx runs in the caller's transaction, as the admin handler does.
+	require.NoError(t, err)
+	preview, err := keysservice.StaffListAPIKeysForRevocationTx(ctx, tx, keysservice.StaffKeyIDTarget(key.ID))
+	require.NoError(t, err)
+	require.Len(t, preview, 1)
+	require.Equal(t, "incident", preview[0].LitellmInstanceName.String, "the preview names the instance the revocation retires")
+	revoked, err := keysservice.StaffRevokeAPIKeysTx(ctx, tx, audit.NewLogger(), keysservice.StaffKeyIDTarget(key.ID), []uuid.UUID{key.ID}, urn.NewPrincipal(urn.PrincipalTypeUser, "staff"), nil)
+	require.NoError(t, err)
+	require.Len(t, revoked, 1)
+	require.NoError(t, tx.Commit(ctx))
+
+	listed, err := ti.service.ListInstances(ctx, &gen.ListInstancesPayload{})
+	require.NoError(t, err)
+	require.False(t, instanceByName(t, listed, "incident").Active)
+	requireAuditCount(t, ctx, ti, audit.ActionLiteLLMInstanceRevoke, 1)
+
+	// Telemetry accepted before the cutoff still resolves to the retired instance.
+	coldResolver := NewInstanceResolver(testenv.NewLogger(t), ti.conn)
+	instanceID, managed := coldResolver.Resolve(ctx, key.OrganizationID, key.ProjectID.UUID.String(), key.ID.String())
+	require.True(t, managed)
+	require.Equal(t, created.Instance.ID, instanceID.String())
+
+	replacement, err := ti.service.CreateInstance(ctx, &gen.CreateInstancePayload{Name: "incident", FailurePosture: ""})
+	require.NoError(t, err, "the retired instance's name is free for a replacement")
+	require.True(t, replacement.Instance.Active)
+}
+
+// Staff choose which of a target's keys to revoke. An unselected managed key
+// keeps working and its instance stays active.
+func TestStaffRevocationLeavesUnselectedInstancesActive(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newRealTestService(t, nil)
+
+	keyFor := func(name string) keysrepo.GetAPIKeyByKeyHashRow {
+		created, err := ti.service.CreateInstance(ctx, &gen.CreateInstancePayload{Name: name, FailurePosture: ""})
+		require.NoError(t, err)
+		hash, err := auth.GetAPIKeyHash(created.Key)
+		require.NoError(t, err)
+		key, err := keysrepo.New(ti.conn).GetAPIKeyByKeyHash(ctx, hash)
+		require.NoError(t, err)
+		return key
+	}
+	selected := keyFor("selected")
+	unselected := keyFor("unselected")
+
+	tx, err := ti.conn.Begin(ctx) //nolint:glint // notestingrawsql: StaffRevokeAPIKeysTx runs in the caller's transaction, as the admin handler does.
+	require.NoError(t, err)
+	target := keysservice.StaffProjectsTarget(selected.ProjectID.UUID)
+	revoked, err := keysservice.StaffRevokeAPIKeysTx(ctx, tx, audit.NewLogger(), target, []uuid.UUID{selected.ID}, urn.NewPrincipal(urn.PrincipalTypeUser, "staff"), nil)
+	require.NoError(t, err)
+	require.Len(t, revoked, 1)
+	require.NoError(t, tx.Commit(ctx))
+
+	listed, err := ti.service.ListInstances(ctx, &gen.ListInstancesPayload{})
+	require.NoError(t, err)
+	require.False(t, instanceByName(t, listed, "selected").Active)
+	require.True(t, instanceByName(t, listed, "unselected").Active, "an unselected key's instance is untouched")
+	_, err = keysrepo.New(ti.conn).GetAPIKeyByKeyHash(ctx, unselected.KeyHash)
+	require.NoError(t, err, "an unselected key keeps authenticating")
 }

@@ -15,13 +15,14 @@ import (
 	"goa.design/goa/v3/security"
 )
 
-// Manage remote_session_issuer records — upstream Authorization Server
-// identity records that Speakeasy talks to as an OAuth client.
+// Manage remote_session_issuer records — Authorization Server records that
+// Speakeasy talks to as an OAuth client.
 type Service interface {
-	// Hit an upstream issuer's RFC 8414 .well-known/oauth-authorization-server
-	// document and return a draft suitable for createRemoteSessionIssuer. Keyed by
-	// issuer URL; no record need exist and nothing is persisted. Use
-	// refreshMetadata to re-discover and persist against an existing issuer.
+	// Hit an Authorization Server's RFC 8414
+	// .well-known/oauth-authorization-server document and return a draft suitable
+	// for createRemoteSessionIssuer. Keyed by issuer URL; no record need exist and
+	// nothing is persisted. Use refreshMetadata to re-discover and persist against
+	// an existing issuer.
 	FetchRemoteSessionIssuerMetadata(context.Context, *FetchRemoteSessionIssuerMetadataPayload) (res *types.RemoteSessionIssuerDraft, err error)
 	// Re-fetch an existing remote_session_issuer's RFC 8414 metadata document and
 	// persist the discovered values. Keyed by issuer id. Only RFC 8414-derived
@@ -39,17 +40,17 @@ type Service interface {
 	// first; the search, upstream_host and tier filters narrow the listing without
 	// changing its order or cursor.
 	ListRemoteSessionIssuers(context.Context, *ListRemoteSessionIssuersPayload) (res *ListRemoteSessionIssuersResult, err error)
-	// Get a remote_session_issuer by id, by slug, or by upstream issuer URL.
-	// Provide exactly one.
+	// Get a remote_session_issuer by id, by slug, or by an Authorization Server's
+	// issuer URL. Provide exactly one.
 
 	// Looking up by issuer is how an automatic setup flow decides whether an
-	// upstream authorization server already has an identity provider before
-	// creating one: a 404 means nothing describes that URL yet, so create it.
-	// Unlike id and slug, which address at most one record, several issuers may
-	// legitimately describe the same URL — a project may keep its own alongside
-	// one inherited from its organization or from the platform catalog. This
-	// returns the one this project would use, preferring project over organization
-	// over platform and, within a tier, the oldest.
+	// Authorization Server already has an identity provider before creating one: a
+	// 404 means nothing describes that URL yet, so create it. Unlike id and slug,
+	// which address at most one record, several issuers may legitimately describe
+	// the same URL — a project may keep its own alongside one inherited from its
+	// organization or from the platform catalog. This returns the one this project
+	// would use, preferring project over organization over platform and, within a
+	// tier, the oldest.
 
 	// The issuer URL is canonicalized before matching: scheme and host are
 	// lowercased, the scheme's default port is dropped, and trailing slashes are
@@ -60,10 +61,10 @@ type Service interface {
 	// unusual spelling may not be found and a duplicate is created instead, which
 	// is the safe direction to fail.
 	GetRemoteSessionIssuer(context.Context, *GetRemoteSessionIssuerPayload) (res *types.RemoteSessionIssuer, err error)
-	// Report the existing remote_session_issuers that already describe an upstream
-	// issuer URL, so a create or edit form can warn before it duplicates one.
-	// Covers this project's own issuers plus those inherited from the organization
-	// and the platform catalog.
+	// Report the existing remote_session_issuers that already describe an
+	// Authorization Server's issuer URL, so a create or edit form can warn before
+	// it duplicates one. Covers this project's own issuers plus those inherited
+	// from the organization and the platform catalog.
 
 	// Advisory only. Duplicating an issuer URL is legitimate — a project may want
 	// its own record so it can attach different documentation, branding or scopes
@@ -119,16 +120,17 @@ type CreateRemoteSessionIssuerPayload struct {
 	// URL of OAuth client setup documentation shown when creating clients.
 	// Manually set, not RFC 8414; rejected unless an absolute http(s) URL.
 	ClientSetupDocumentationURL *string
-	// Upstream authorization endpoint.
+	// The Authorization Server's authorization endpoint.
 	AuthorizationEndpoint *string
-	// Upstream token endpoint.
+	// The Authorization Server's token endpoint.
 	TokenEndpoint *string
-	// Upstream RFC 7009 revocation endpoint; absent for issuers that advertise
-	// none.
+	// The Authorization Server's RFC 7009 revocation endpoint; absent for issuers
+	// that advertise none.
 	RevocationEndpoint *string
-	// Upstream RFC 7591 registration endpoint; absent for issuers without DCR.
+	// The Authorization Server's RFC 7591 registration endpoint; absent for
+	// issuers without DCR.
 	RegistrationEndpoint *string
-	// Upstream JWKS URI.
+	// The Authorization Server's JWKS URI.
 	JwksURI *string
 	// RFC 8414 service_documentation; developer documentation for the issuer.
 	// Discovered from the issuer metadata document; rejected unless an absolute
@@ -192,9 +194,9 @@ type CreateRemoteSessionIssuerPayload struct {
 	// Whether the issuer includes the RFC 9207 iss parameter in authorization
 	// responses. Omitting the field stores null ("not captured").
 	AuthorizationResponseIssParameterSupported *bool
-	// Operator-pinned scope request. When set, it is sent verbatim on the upstream
-	// authorize redirect in place of the resolved scope set. Omit or send an empty
-	// array to leave it unset.
+	// Operator-pinned scope request. When set, it is sent verbatim on the
+	// authorize redirect to the Authorization Server in place of the resolved
+	// scope set. Omit or send an empty array to leave it unset.
 	ScopeOverride []string
 	// When true, a login that would otherwise request the authorization server's
 	// whole scopes_supported omits the scope parameter so the server applies its
@@ -230,8 +232,8 @@ type FetchRemoteSessionIssuerMetadataPayload struct {
 // GetRemoteSessionIssuerDuplicatePreflightPayload is the payload type of the
 // remoteSessionIssuers service getRemoteSessionIssuerDuplicatePreflight method.
 type GetRemoteSessionIssuerDuplicatePreflightPayload struct {
-	// The upstream issuer URL being entered (e.g. https://login.linear.app). Empty
-	// or unparseable returns no matches.
+	// The Authorization Server's issuer URL being entered (e.g.
+	// https://login.linear.app). Empty or unparseable returns no matches.
 	Issuer           *string
 	SessionToken     *string
 	ApikeyToken      *string
@@ -245,8 +247,9 @@ type GetRemoteSessionIssuerPayload struct {
 	ID *string
 	// The remote_session_issuer slug.
 	Slug *string
-	// The upstream issuer URL (e.g. https://login.linear.app). Returns the issuer
-	// this project would use for that URL, or 404 when none describes it.
+	// The Authorization Server's issuer URL (e.g. https://login.linear.app).
+	// Returns the issuer this project would use for that URL, or 404 when none
+	// describes it.
 	Issuer           *string
 	SessionToken     *string
 	ApikeyToken      *string
@@ -263,7 +266,7 @@ type ListRemoteSessionIssuersPayload struct {
 	// Only issuers whose name, slug or issuer URL contains this text, ignoring
 	// case.
 	Search *string
-	// Only issuers that could sign users in to an upstream at this host (e.g.
+	// Only issuers that could sign users in to a service at this host (e.g.
 	// mcp.linear.app): those whose issuer URL host equals it or is one of its
 	// parent domains (linear.app). Host only, optionally with a port; no scheme or
 	// path.
@@ -316,15 +319,15 @@ type UpdateRemoteSessionIssuerPayload struct {
 	// clients. An empty string clears it to NULL; any other value must be an
 	// absolute http(s) URL.
 	ClientSetupDocumentationURL *string
-	// Upstream authorization endpoint.
+	// The Authorization Server's authorization endpoint.
 	AuthorizationEndpoint *string
-	// Upstream token endpoint.
+	// The Authorization Server's token endpoint.
 	TokenEndpoint *string
-	// Upstream RFC 7009 revocation endpoint.
+	// The Authorization Server's RFC 7009 revocation endpoint.
 	RevocationEndpoint *string
-	// Upstream RFC 7591 registration endpoint.
+	// The Authorization Server's RFC 7591 registration endpoint.
 	RegistrationEndpoint *string
-	// Upstream JWKS URI.
+	// The Authorization Server's JWKS URI.
 	JwksURI *string
 	// Set or clear RFC 8414 service_documentation. An empty string clears it to
 	// NULL; any other value must be an absolute http(s) URL.

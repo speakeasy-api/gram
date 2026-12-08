@@ -167,10 +167,7 @@ export function mcpRowViews(
     rows.push({
       row: { kind: "project", projectId: group.projectId },
       name: group.projectName,
-      detail:
-        group.servers.length === 1
-          ? "1 server"
-          : `${group.servers.length} servers`,
+      detail: serverCountLabel(group.servers),
       depth: 1,
     });
     for (const server of group.servers) {
@@ -538,6 +535,8 @@ export interface OtherMcpRule {
 export function otherMcpRules(
   grants: Record<string, RoleGrant>,
   rows: McpRow[],
+  /** Rows drawn with a View cell only, such as gateways. */
+  viewOnly: ReadonlySet<string> = new Set(),
 ): OtherMcpRule[] {
   const result: OtherMcpRule[] = [];
   for (const level of LEVELS) {
@@ -548,7 +547,8 @@ export function otherMcpRules(
           ? isPlainRowSelector(s, row) ||
             // A denied tool has its own row under its server.
             (level === "use" && isToolBlockSelector(s, row))
-          : cellSelectors(row, level)(s),
+          : (level === "view" || !viewOnly.has(mcpRowKey(row))) &&
+            cellSelectors(row, level)(s),
       );
     for (const [blocked, list] of [
       [false, flat.allow],
@@ -966,6 +966,15 @@ export function setPlatformAreaDenied(
   return next;
 }
 
+/** Gateways are drawn with a View cell only: Connect is checked on members. */
+export function viewOnlyRows(rowViews: McpRowView[]): Set<string> {
+  return new Set(
+    rowViews
+      .filter((view) => view.server?.gateway)
+      .map((view) => mcpRowKey(view.row)),
+  );
+}
+
 // ─── Explicit denies ────────────────────────────────────────────────────────
 
 /** One standing refusal the role stores, as the editor lists it. */
@@ -1002,17 +1011,30 @@ export function roleDenies(
   grants: Record<string, RoleGrant>,
   rows: McpRow[] | null,
   areas: PlatformArea[],
+  /** Rows drawn with a View cell only, such as gateways. */
+  viewOnly: ReadonlySet<string> = new Set(),
 ): RoleDeny[] {
   const result: RoleDeny[] = [];
   for (const row of rows ?? []) {
     const levels = LEVELS.filter((level) => mcpBlocks(grants, row, level));
-    if (levels.length > 0) {
-      result.push({
-        kind: "mcp-row",
-        key: `row:${mcpRowKey(row)}`,
-        row,
-        levels,
-      });
+    const key = mcpRowKey(row);
+    // A row without cells for some levels lists each partial deny on its own,
+    // so lifting one does not lift the others.
+    if (
+      viewOnly.has(key) &&
+      levels.length > 0 &&
+      levels.length < LEVELS.length
+    ) {
+      for (const level of levels) {
+        result.push({
+          kind: "mcp-row",
+          key: `row:${key}:${level}`,
+          row,
+          levels: [level],
+        });
+      }
+    } else if (levels.length > 0) {
+      result.push({ kind: "mcp-row", key: `row:${key}`, row, levels });
     }
     if (row.kind !== "server") continue;
     for (const tool of mcpBlockedTools(grants, row)) {
@@ -1025,7 +1047,7 @@ export function roleDenies(
     }
   }
   if (rows) {
-    for (const rule of otherMcpRules(grants, rows)) {
+    for (const rule of otherMcpRules(grants, rows, viewOnly)) {
       if (rule.blocked) {
         result.push({ kind: "mcp-other", key: `other:${rule.key}`, rule });
       }
@@ -1170,4 +1192,10 @@ export function excludeMcpRow(
     }
   }
   return setMcpAllow(next, row, level, false);
+}
+
+/** Counts a project's servers; its gateways are counted in their own group. */
+function serverCountLabel(servers: Server[]): string {
+  const count = servers.filter((server) => !server.gateway).length;
+  return count === 1 ? "1 server" : `${count} servers`;
 }

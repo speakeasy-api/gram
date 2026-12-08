@@ -67,7 +67,7 @@ func TestConsentValidationVerifiesAnOfferedGatewayMemberBesideAnotherProvidersDu
 	require.Empty(t, sibling.drain(), "the other member must not be probed")
 }
 
-// Where upstream auth is enforced, a gateway member's typed auth client
+// Where outbound auth is enforced, a gateway member's typed auth client
 // decides its credential, so a card that client offers verifies even when the
 // sign-in also binds another client of the same authorization server, with
 // its own grant for the member's upstream.

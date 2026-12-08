@@ -26,7 +26,7 @@ export type ServerClientAssociationScope = OpenEnum<
 >;
 
 /**
- * One upstream OAuth client an MCP server is associated with. Client secrets are never returned.
+ * One Client an MCP server is associated with. Client secrets are never returned.
  */
 export type ServerClientAssociation = {
   /**
@@ -38,23 +38,23 @@ export type ServerClientAssociation = {
    */
   clientId: string;
   /**
-   * Display name of the remote session issuer, if set.
+   * Display name of the Authorization Server, if set.
    */
   issuerName?: string | undefined;
   /**
-   * Slug of the remote session issuer.
+   * Slug of the Authorization Server.
    */
   issuerSlug: string;
   /**
-   * The remote session issuer's issuer identifier.
+   * The Authorization Server's issuer identifier.
    */
   issuerUrl: string;
   /**
-   * The associated remote session client.
+   * The associated Client.
    */
   remoteSessionClientId: string;
   /**
-   * The client's remote session issuer: the upstream authorization server it signs in with.
+   * The client's Authorization Server: the one it signs in with.
    */
   remoteSessionIssuerId: string;
   /**

@@ -42,7 +42,7 @@ import { Result } from "../types/fp.js";
  * getClientDelegationStatus organizationRemoteSessionClients
  *
  * @remarks
- * Read sanitized delegation observations for the current upstream configuration in the last 30 days. Requires org:admin. Never exercises credentials; presence is not proof of future refresh success.
+ * Read sanitized delegation observations for the current authentication configuration in the last 30 days. Requires org:admin. Never exercises credentials; presence is not proof of future refresh success.
  */
 export function organizationRemoteSessionClientsGetDelegationStatus(
   client: GramCore,

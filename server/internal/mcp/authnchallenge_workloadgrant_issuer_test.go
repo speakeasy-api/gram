@@ -48,7 +48,7 @@ func (f workloadGrantFixture) fixtureContext(t *testing.T) context.Context {
 }
 
 // seedToolsetOnIssuer creates another MCP server in the fixture's project,
-// attached to the fixture's user session issuer, and returns the endpoint the
+// attached to the fixture's inbound session issuer, and returns the endpoint the
 // MCP side resolves for it.
 func (f workloadGrantFixture) seedToolsetOnIssuer(t *testing.T) *mcp.ResolvedMcpEndpoint {
 	t.Helper()

@@ -856,6 +856,160 @@ func (q *Queries) GetWorkloadIssuerNameFixture(ctx context.Context, id uuid.UUID
 	return name, err
 }
 
+const listAgentWorkloadAdmissions = `-- name: ListAgentWorkloadAdmissions :many
+SELECT
+  a.id, a.organization_id, a.project_id, a.workload_issuer_id, a.subject, a.match_kind, a.name, a.tags, a.created_at, a.updated_at, a.deleted_at, a.deleted,
+  p.slug AS project_slug,
+  i.project_id AS issuer_project_id,
+  i.issuer AS issuer_url,
+  i.name AS issuer_name,
+  i.allow_wildcard_admission,
+  g.agent_id,
+  ag.name AS agent_name
+FROM workload_agent_assignments g
+JOIN agents ag
+  ON ag.organization_id = g.organization_id
+ AND ag.id = g.agent_id
+ AND ag.deleted IS FALSE
+JOIN workload_identity_admissions a
+  ON a.organization_id = g.organization_id
+ AND a.workload_issuer_id = g.workload_issuer_id
+ AND a.match_kind = g.match_kind
+ AND a.subject = g.subject
+ AND a.deleted IS FALSE
+JOIN workload_issuers i
+  ON i.organization_id = a.organization_id
+ AND i.id = a.workload_issuer_id
+ AND i.deleted IS FALSE
+ AND (i.project_id IS NULL OR i.project_id = a.project_id)
+LEFT JOIN projects p
+  ON p.organization_id = a.organization_id
+ AND p.id = a.project_id
+ AND p.deleted IS FALSE
+WHERE g.organization_id = $1
+  AND g.agent_id = $2
+  AND g.deleted IS FALSE
+  -- A deleted project's rules are not reported; the organization's always are.
+  AND (a.project_id IS NULL OR p.id IS NOT NULL)
+  AND (
+    $3::uuid IS NULL
+    OR a.project_id IS NULL
+    OR a.project_id = $3::uuid
+  )
+ORDER BY (a.project_id IS NULL) DESC, p.slug, i.name, a.subject
+`
+
+type ListAgentWorkloadAdmissionsParams struct {
+	OrganizationID string
+	AgentID        uuid.UUID
+	ProjectID      uuid.NullUUID
+}
+
+type ListAgentWorkloadAdmissionsRow struct {
+	ID                     uuid.UUID
+	OrganizationID         string
+	ProjectID              uuid.NullUUID
+	WorkloadIssuerID       uuid.UUID
+	Subject                string
+	MatchKind              string
+	Name                   pgtype.Text
+	Tags                   []string
+	CreatedAt              pgtype.Timestamptz
+	UpdatedAt              pgtype.Timestamptz
+	DeletedAt              pgtype.Timestamptz
+	Deleted                bool
+	ProjectSlug            pgtype.Text
+	IssuerProjectID        uuid.NullUUID
+	IssuerUrl              string
+	IssuerName             string
+	AllowWildcardAdmission bool
+	AgentID                uuid.UUID
+	AgentName              string
+}
+
+// Every rule that signs a workload in as one agent, across the organization
+// tier and every project, or only the organization tier and @project_id when
+// it is set. A project-tier rule is otherwise listed only in its own project.
+func (q *Queries) ListAgentWorkloadAdmissions(ctx context.Context, arg ListAgentWorkloadAdmissionsParams) ([]ListAgentWorkloadAdmissionsRow, error) {
+	rows, err := q.db.Query(ctx, listAgentWorkloadAdmissions, arg.OrganizationID, arg.AgentID, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAgentWorkloadAdmissionsRow
+	for rows.Next() {
+		var i ListAgentWorkloadAdmissionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.ProjectID,
+			&i.WorkloadIssuerID,
+			&i.Subject,
+			&i.MatchKind,
+			&i.Name,
+			&i.Tags,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DeletedAt,
+			&i.Deleted,
+			&i.ProjectSlug,
+			&i.IssuerProjectID,
+			&i.IssuerUrl,
+			&i.IssuerName,
+			&i.AllowWildcardAdmission,
+			&i.AgentID,
+			&i.AgentName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProjectWorkloadIssuerURLs = `-- name: ListProjectWorkloadIssuerURLs :many
+SELECT project_id, issuer
+FROM workload_issuers
+WHERE organization_id = $1
+  AND project_id = ANY($2::uuid[])
+  AND deleted IS FALSE
+`
+
+type ListProjectWorkloadIssuerURLsParams struct {
+	OrganizationID string
+	ProjectIds     []uuid.UUID
+}
+
+type ListProjectWorkloadIssuerURLsRow struct {
+	ProjectID uuid.NullUUID
+	Issuer    string
+}
+
+// The stored URLs of the live project-tier issuers in the given projects, to
+// tell which inherited organization issuers each project overrides.
+func (q *Queries) ListProjectWorkloadIssuerURLs(ctx context.Context, arg ListProjectWorkloadIssuerURLsParams) ([]ListProjectWorkloadIssuerURLsRow, error) {
+	rows, err := q.db.Query(ctx, listProjectWorkloadIssuerURLs, arg.OrganizationID, arg.ProjectIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListProjectWorkloadIssuerURLsRow
+	for rows.Next() {
+		var i ListProjectWorkloadIssuerURLsRow
+		if err := rows.Scan(&i.ProjectID, &i.Issuer); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWorkloadAdmissions = `-- name: ListWorkloadAdmissions :many
 SELECT
   a.id, a.organization_id, a.project_id, a.workload_issuer_id, a.subject, a.match_kind, a.name, a.tags, a.created_at, a.updated_at, a.deleted_at, a.deleted,

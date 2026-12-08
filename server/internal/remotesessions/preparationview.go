@@ -23,7 +23,7 @@ func preparationDiagnostic(state string) *PreparationResult {
 		r.Remediation = "The provider registered the client without reporting its grants. Check in the provider that the client allows the JWT-bearer grant (some providers also require an owner to approve it by signing in once), then confirm its grants."
 	case PreparationStateManualSetupRequired:
 		r.Stage = PreparationStageRegistration
-		r.Remediation = "Configure a separate downstream client with JWT-bearer and a supported authentication method."
+		r.Remediation = "Configure a separate Client with JWT-bearer and a supported authentication method."
 	case PreparationStateConfigurationRequired:
 		r.Remediation = "Select an explicit client or unlink/rebind using the current binding generation."
 	case PreparationStateInProgress:

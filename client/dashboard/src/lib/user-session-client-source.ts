@@ -1,7 +1,7 @@
 import type { UserSession } from "@gram/client/models/components/usersession.js";
 import type { UserSessionClient } from "@gram/client/models/components/usersessionclient.js";
 
-// How a client came to be registered against a user-session issuer. This is
+// How a client came to be registered against an inbound session issuer. This is
 // INBOUND: Speakeasy is the authorization server and the client is a third-party
 // agent connecting to a Speakeasy MCP server. Do not reuse the outbound
 // CLIENT_TYPE_LABELS from issuerFormUtils — those describe the mirror-image

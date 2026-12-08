@@ -214,9 +214,10 @@ var AdminOrganizationMember = Type("AdminOrganizationMember", func() {
 })
 
 var AdminListOrganizationMembersResult = Type("AdminListOrganizationMembersResult", func() {
-	Required("members")
+	Required("members", "truncated")
 
-	Attribute("members", ArrayOf(AdminOrganizationMember), "The members of the organization.")
+	Attribute("members", ArrayOf(AdminOrganizationMember), "The members of the organization, ordered by email, at most 200.")
+	Attribute("truncated", Boolean, "True when the organization has more members than were returned.")
 })
 
 var AdminListOrganizationProjectsResult = Type("AdminListOrganizationProjectsResult", func() {
@@ -232,7 +233,7 @@ var AdminMcpServer = Type("AdminMcpServer", func() {
 	Attribute("id", String, "The mcp_servers row ID, or the toolset ID for a toolset-only server.")
 	Attribute("name", String, "Display name of the server.")
 	Attribute("url", String, "The URL clients connect to. Omitted when the server has no routable address.")
-	Attribute("upstream_url", String, "The upstream URL for a remote MCP server. Omitted for other server types.")
+	Attribute("upstream_url", String, "The URL of a remote MCP server. Omitted for other server types.")
 	Attribute("visibility", String, "The visibility of the server.", func() {
 		Enum("disabled", "private", "public")
 	})
@@ -1601,8 +1602,9 @@ var _ = Service("admin", func() {
 	mcpAuthBackfillMethods()
 	mcpConnectBackfillMethods()
 	secretBackfillMethods()
-	riskResultsPlaintextMethods()
 	projectRedeployMethods()
+	apiKeyRevocationMethods()
+	idleAPIKeyRevocationMethods()
 	customDomainMethods()
 	platformExternalCredentialMethods()
 	memoryEvalMethods()

@@ -1,6 +1,6 @@
 package remotesessionmetrics
 
-// RefreshOutcome labels the upstream-refresh metric series. The values
+// RefreshOutcome labels the outbound refresh metric series. The values
 // partition every return from a refresh attempt, so a breakdown by outcome
 // accounts for every attempt, and they are also the outcome vocabulary the
 // remotesessions package hands back to callers and writes to logs, so a log

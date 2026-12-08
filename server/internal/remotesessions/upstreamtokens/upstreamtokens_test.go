@@ -275,7 +275,7 @@ func TestBackfillVerifyAndFinalizeMoveTokensToTheOrganizationKey(t *testing.T) {
 	ti.enroll(t)
 	result, err := ti.runner(t).Run(t.Context(), ti.orgID, orgencryption.UseCaseOAuthSessionTokens, stores)
 	require.NoError(t, err)
-	require.Equal(t, int64(4), result.Converted, "tokens of revoked sessions are backfilled too, for upstream revocation")
+	require.Equal(t, int64(4), result.Converted, "tokens of revoked sessions are backfilled too, for outbound revocation")
 
 	sealed := ti.stored(t, live.ID)
 	require.True(t, sealed.AccessTokenOrgEncrypted.Valid)
@@ -557,7 +557,7 @@ func TestCopyStoreClearClassifiesTheVersionItClears(t *testing.T) {
 	require.False(t, ti.stored(t, session.ID).AccessTokenEncrypted.Valid)
 }
 
-// remoteSessionStores are the CopyStores of the remote session columns.
+// remoteSessionStores are the CopyStores of the outbound session columns.
 func remoteSessionStores(conn *pgxpool.Pool) []orgencryption.CopyStore {
 	var stores []orgencryption.CopyStore
 	for _, store := range upstreamtokens.CopyStores(conn) {

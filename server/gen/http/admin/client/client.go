@@ -484,14 +484,6 @@ type Client struct {
 	// requests to the runRunnerKeyOrganizationBackfill endpoint.
 	RunRunnerKeyOrganizationBackfillDoer goahttp.Doer
 
-	// GetRiskResultsPlaintextCleanup Doer is the HTTP client used to make requests
-	// to the getRiskResultsPlaintextCleanup endpoint.
-	GetRiskResultsPlaintextCleanupDoer goahttp.Doer
-
-	// RunRiskResultsPlaintextCleanup Doer is the HTTP client used to make requests
-	// to the runRiskResultsPlaintextCleanup endpoint.
-	RunRiskResultsPlaintextCleanupDoer goahttp.Doer
-
 	// GetProjectRedeployPreview Doer is the HTTP client used to make requests to
 	// the getProjectRedeployPreview endpoint.
 	GetProjectRedeployPreviewDoer goahttp.Doer
@@ -499,6 +491,26 @@ type Client struct {
 	// RedeployProject Doer is the HTTP client used to make requests to the
 	// redeployProject endpoint.
 	RedeployProjectDoer goahttp.Doer
+
+	// SearchAPIKeyRevocationTargets Doer is the HTTP client used to make requests
+	// to the searchAPIKeyRevocationTargets endpoint.
+	SearchAPIKeyRevocationTargetsDoer goahttp.Doer
+
+	// PreviewAPIKeyRevocation Doer is the HTTP client used to make requests to the
+	// previewAPIKeyRevocation endpoint.
+	PreviewAPIKeyRevocationDoer goahttp.Doer
+
+	// RevokeAPIKeys Doer is the HTTP client used to make requests to the
+	// revokeAPIKeys endpoint.
+	RevokeAPIKeysDoer goahttp.Doer
+
+	// PreviewIdleAPIKeyRevocation Doer is the HTTP client used to make requests to
+	// the previewIdleAPIKeyRevocation endpoint.
+	PreviewIdleAPIKeyRevocationDoer goahttp.Doer
+
+	// RunIdleAPIKeyRevocation Doer is the HTTP client used to make requests to the
+	// runIdleAPIKeyRevocation endpoint.
+	RunIdleAPIKeyRevocationDoer goahttp.Doer
 
 	// ListCustomDomains Doer is the HTTP client used to make requests to the
 	// listCustomDomains endpoint.
@@ -777,10 +789,13 @@ func NewClient(
 		GetSecretBackfillsDoer:                         doer,
 		RunMarketplaceTokenBackfillDoer:                doer,
 		RunRunnerKeyOrganizationBackfillDoer:           doer,
-		GetRiskResultsPlaintextCleanupDoer:             doer,
-		RunRiskResultsPlaintextCleanupDoer:             doer,
 		GetProjectRedeployPreviewDoer:                  doer,
 		RedeployProjectDoer:                            doer,
+		SearchAPIKeyRevocationTargetsDoer:              doer,
+		PreviewAPIKeyRevocationDoer:                    doer,
+		RevokeAPIKeysDoer:                              doer,
+		PreviewIdleAPIKeyRevocationDoer:                doer,
+		RunIdleAPIKeyRevocationDoer:                    doer,
 		ListCustomDomainsDoer:                          doer,
 		ListPlatformExternalCredentialsDoer:            doer,
 		GetGcpIamPlatformCredentialDoer:                doer,
@@ -3637,54 +3652,6 @@ func (c *Client) RunRunnerKeyOrganizationBackfill() goa.Endpoint {
 	}
 }
 
-// GetRiskResultsPlaintextCleanup returns an endpoint that makes HTTP requests
-// to the admin service getRiskResultsPlaintextCleanup server.
-func (c *Client) GetRiskResultsPlaintextCleanup() goa.Endpoint {
-	var (
-		encodeRequest  = EncodeGetRiskResultsPlaintextCleanupRequest(c.encoder)
-		decodeResponse = DecodeGetRiskResultsPlaintextCleanupResponse(c.decoder, c.RestoreResponseBody)
-	)
-	return func(ctx context.Context, v any) (any, error) {
-		req, err := c.BuildGetRiskResultsPlaintextCleanupRequest(ctx, v)
-		if err != nil {
-			return nil, err
-		}
-		err = encodeRequest(req, v)
-		if err != nil {
-			return nil, err
-		}
-		resp, err := c.GetRiskResultsPlaintextCleanupDoer.Do(req)
-		if err != nil {
-			return nil, goahttp.ErrRequestError("admin", "getRiskResultsPlaintextCleanup", err)
-		}
-		return decodeResponse(resp)
-	}
-}
-
-// RunRiskResultsPlaintextCleanup returns an endpoint that makes HTTP requests
-// to the admin service runRiskResultsPlaintextCleanup server.
-func (c *Client) RunRiskResultsPlaintextCleanup() goa.Endpoint {
-	var (
-		encodeRequest  = EncodeRunRiskResultsPlaintextCleanupRequest(c.encoder)
-		decodeResponse = DecodeRunRiskResultsPlaintextCleanupResponse(c.decoder, c.RestoreResponseBody)
-	)
-	return func(ctx context.Context, v any) (any, error) {
-		req, err := c.BuildRunRiskResultsPlaintextCleanupRequest(ctx, v)
-		if err != nil {
-			return nil, err
-		}
-		err = encodeRequest(req, v)
-		if err != nil {
-			return nil, err
-		}
-		resp, err := c.RunRiskResultsPlaintextCleanupDoer.Do(req)
-		if err != nil {
-			return nil, goahttp.ErrRequestError("admin", "runRiskResultsPlaintextCleanup", err)
-		}
-		return decodeResponse(resp)
-	}
-}
-
 // GetProjectRedeployPreview returns an endpoint that makes HTTP requests to
 // the admin service getProjectRedeployPreview server.
 func (c *Client) GetProjectRedeployPreview() goa.Endpoint {
@@ -3728,6 +3695,126 @@ func (c *Client) RedeployProject() goa.Endpoint {
 		resp, err := c.RedeployProjectDoer.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("admin", "redeployProject", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// SearchAPIKeyRevocationTargets returns an endpoint that makes HTTP requests
+// to the admin service searchAPIKeyRevocationTargets server.
+func (c *Client) SearchAPIKeyRevocationTargets() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeSearchAPIKeyRevocationTargetsRequest(c.encoder)
+		decodeResponse = DecodeSearchAPIKeyRevocationTargetsResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildSearchAPIKeyRevocationTargetsRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.SearchAPIKeyRevocationTargetsDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "searchAPIKeyRevocationTargets", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// PreviewAPIKeyRevocation returns an endpoint that makes HTTP requests to the
+// admin service previewAPIKeyRevocation server.
+func (c *Client) PreviewAPIKeyRevocation() goa.Endpoint {
+	var (
+		encodeRequest  = EncodePreviewAPIKeyRevocationRequest(c.encoder)
+		decodeResponse = DecodePreviewAPIKeyRevocationResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildPreviewAPIKeyRevocationRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.PreviewAPIKeyRevocationDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "previewAPIKeyRevocation", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// RevokeAPIKeys returns an endpoint that makes HTTP requests to the admin
+// service revokeAPIKeys server.
+func (c *Client) RevokeAPIKeys() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeRevokeAPIKeysRequest(c.encoder)
+		decodeResponse = DecodeRevokeAPIKeysResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildRevokeAPIKeysRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.RevokeAPIKeysDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "revokeAPIKeys", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// PreviewIdleAPIKeyRevocation returns an endpoint that makes HTTP requests to
+// the admin service previewIdleAPIKeyRevocation server.
+func (c *Client) PreviewIdleAPIKeyRevocation() goa.Endpoint {
+	var (
+		encodeRequest  = EncodePreviewIdleAPIKeyRevocationRequest(c.encoder)
+		decodeResponse = DecodePreviewIdleAPIKeyRevocationResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildPreviewIdleAPIKeyRevocationRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.PreviewIdleAPIKeyRevocationDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "previewIdleAPIKeyRevocation", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// RunIdleAPIKeyRevocation returns an endpoint that makes HTTP requests to the
+// admin service runIdleAPIKeyRevocation server.
+func (c *Client) RunIdleAPIKeyRevocation() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeRunIdleAPIKeyRevocationRequest(c.encoder)
+		decodeResponse = DecodeRunIdleAPIKeyRevocationResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildRunIdleAPIKeyRevocationRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.RunIdleAPIKeyRevocationDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "runIdleAPIKeyRevocation", err)
 		}
 		return decodeResponse(resp)
 	}

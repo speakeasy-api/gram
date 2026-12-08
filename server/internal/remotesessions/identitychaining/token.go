@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// Token is a downstream access token obtained by identity chaining. It formats
+// Token is an outbound access token obtained by identity chaining. It formats
 // redacted; only Value exposes the credential.
 type Token struct {
 	value     string

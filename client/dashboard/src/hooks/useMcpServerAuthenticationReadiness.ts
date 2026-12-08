@@ -1,9 +1,9 @@
-import { findPassThroughAuthorizationHeader } from "@/lib/remote-identity/model/headers";
+import { findPassThroughAuthorizationHeader } from "@/lib/authorization-servers/model/headers";
 import { useRemoteMcpServerHeaders } from "@gram/client/react-query/remoteMcpServerHeaders.js";
 import {
   useAllRemoteSessionClients,
   useUpstreamProbe,
-} from "@/lib/remote-identity";
+} from "@/lib/authorization-servers";
 import type { McpServer } from "@gram/client/models/components/mcpserver.js";
 import { useMcpServerAuthentication } from "@gram/client/react-query/mcpServerAuthentication.js";
 
@@ -28,7 +28,7 @@ export function useMcpServerAuthenticationReadiness(
   const unproxied = !!mcpServer?.unproxiedMcpServerId;
   const hosted = !!mcpServer && !remote && !tunneled && !unproxied;
   const userSessionIssuerId = mcpServer?.userSessionIssuerId;
-  // This remains a downstream sign-in read for hosted servers only.
+  // This remains an inbound sign-in read for hosted servers only.
   const hostedSignIn = useAllRemoteSessionClients(
     { userSessionIssuerId },
     {
@@ -78,21 +78,21 @@ export function useMcpServerAuthenticationReadiness(
     identityProbeStatus === "available";
 
   let description =
-    "Attach an authorization server so users can access the upstream service.";
+    "Attach an Authorization Server so users can access the resource behind this MCP server.";
   if (unproxied) {
     description =
       "Not applicable — the customer connects directly using the vendor's own credentials.";
   } else if (remote) {
     description = configured
-      ? "Credentials are set up for the upstream service."
+      ? "Credentials are set up for the resource behind this MCP server."
       : acceptsAnonymous
-        ? "The upstream service accepts requests without credentials."
-        : "Add a credential so Speakeasy can sign in to the upstream service.";
+        ? "The resource behind this MCP server accepts requests without credentials."
+        : "Add a credential so Speakeasy can sign in to the resource behind this MCP server.";
   } else if (hostedReady) {
-    description = "An authorization server is attached to this server.";
+    description = "An Authorization Server is attached to this server.";
   } else if (tunneled) {
     description =
-      "Speakeasy authentication is configured; upstream authorization servers are optional.";
+      "MCP sign-in is configured; Authorization Servers are optional.";
   }
 
   return {

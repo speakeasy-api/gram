@@ -51,7 +51,7 @@ export type AdminRunUpstreamOAuthMigrationMutationError =
  * runUpstreamOAuthMigration admin
  *
  * @remarks
- * Retired. Rejects authenticated calls and does not change upstream authentication configuration.
+ * Retired. Rejects authenticated calls and does not change authentication configuration.
  */
 export function useAdminRunUpstreamOAuthMigrationMutation(
   options?: MutationHookOptions<

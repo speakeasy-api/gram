@@ -564,7 +564,7 @@ func NewResolvedMcpEndpointFromMcpServer(
 }
 
 // proxiedServerID is the MCP server this endpoint serves directly when that
-// server's upstream clients are the ones its callers need. It is invalid for a
+// server's outbound clients are the ones its callers need. It is invalid for a
 // gateway, and for a hosted server, whose tools dispatch through every client
 // the issuer binds.
 func (e *ResolvedMcpEndpoint) proxiedServerID() uuid.NullUUID {

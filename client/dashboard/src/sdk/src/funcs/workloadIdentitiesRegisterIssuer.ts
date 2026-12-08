@@ -13,9 +13,9 @@ import { RequestOptions } from "../lib/sdks.js";
 import { resolveSecurity } from "../lib/security.js";
 import { pathToFunc } from "../lib/url.js";
 import {
-  WorkloadIdentityPolicy,
-  WorkloadIdentityPolicy$inboundSchema,
-} from "../models/components/workloadidentitypolicy.js";
+  RegisteredWorkloadIssuerPolicy,
+  RegisteredWorkloadIssuerPolicy$inboundSchema,
+} from "../models/components/registeredworkloadissuerpolicy.js";
 import { GramError } from "../models/errors/gramerror.js";
 import {
   ConnectionError,
@@ -42,7 +42,7 @@ import { Result } from "../types/fp.js";
  * registerIssuer workloadIdentities
  *
  * @remarks
- * Trust an external issuer to vouch for workloads. Requires workload:write. Returns the whole policy, so a caller replaces its view rather than merging into it.
+ * Trust an external issuer to vouch for workloads. Requires workload:write. Returns the whole policy, so a caller replaces its view rather than merging into it, and the id of the issuer registered.
  */
 export function workloadIdentitiesRegisterIssuer(
   client: GramCore,
@@ -51,7 +51,7 @@ export function workloadIdentitiesRegisterIssuer(
   options?: RequestOptions,
 ): APIPromise<
   Result<
-    WorkloadIdentityPolicy,
+    RegisteredWorkloadIssuerPolicy,
     | ServiceError
     | GramError
     | ResponseValidationError
@@ -79,7 +79,7 @@ async function $do(
 ): Promise<
   [
     Result<
-      WorkloadIdentityPolicy,
+      RegisteredWorkloadIssuerPolicy,
       | ServiceError
       | GramError
       | ResponseValidationError
@@ -194,7 +194,7 @@ async function $do(
   };
 
   const [result] = await M.match<
-    WorkloadIdentityPolicy,
+    RegisteredWorkloadIssuerPolicy,
     | ServiceError
     | GramError
     | ResponseValidationError
@@ -205,7 +205,7 @@ async function $do(
     | UnexpectedClientError
     | SDKValidationError
   >(
-    M.json(200, WorkloadIdentityPolicy$inboundSchema),
+    M.json(200, RegisteredWorkloadIssuerPolicy$inboundSchema),
     M.jsonErr([400, 401, 403, 404, 409, 415, 422], ServiceError$inboundSchema),
     M.jsonErr([500, 502], ServiceError$inboundSchema),
     M.fail("4XX"),

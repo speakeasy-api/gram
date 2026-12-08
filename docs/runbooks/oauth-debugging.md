@@ -60,10 +60,10 @@ curl -fsS "$RESOURCE_METADATA" | jq '{resource, authorization_servers}'
 | Mode             | `resource`       | `authorization_servers`    |
 | ---------------- | ---------------- | -------------------------- |
 | Speakeasy-hosted | MCP resource URL | MCP resource URL           |
-| Upstream issuer  | MCP resource URL | Configured upstream issuer |
+| Outbound issuer  | MCP resource URL | Configured outbound issuer |
 
 Speakeasy owns the MCP resource and its RFC 9728 metadata in both modes. In upstream
-mode, only authorization-server discovery moves to the upstream issuer.
+mode, only authorization-server discovery moves to the outbound issuer.
 
 ### 3. Check the authorization server metadata
 

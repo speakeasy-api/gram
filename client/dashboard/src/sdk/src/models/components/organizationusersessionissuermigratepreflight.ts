@@ -41,7 +41,7 @@ export type OrganizationUserSessionIssuerMigratePreflight = {
    */
   conflictingClientIds: Array<string>;
   /**
-   * User-session consents that would move.
+   * MCP session consents that would move.
    */
   consentCount: number;
   /**
@@ -77,11 +77,11 @@ export type OrganizationUserSessionIssuerMigratePreflight = {
    */
   remoteSessionCount: number;
   /**
-   * The MCP servers whose upstream OAuth clients consolidation would change, and those it would pin. A server whose clients do not change and that is not pinned is not listed.
+   * The MCP servers whose Clients consolidation would change, and those it would pin. A server whose clients do not change and that is not pinned is not listed.
    */
   serverImpacts: Array<UserSessionIssuerMigrationServerImpact>;
   /**
-   * User sessions that would move.
+   * MCP sessions that would move.
    */
   sessionCount: number;
   /**

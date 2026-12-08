@@ -187,7 +187,7 @@ func TestAuthClientAudienceOnPersonalClients(t *testing.T) {
 			inherited = entry
 		}
 	}
-	require.NotNil(t, inherited, "the personal default reaches every remote session client")
+	require.NotNil(t, inherited, "the personal default reaches every outbound session client")
 	require.Equal(t, authclients.NoteActingForOwnerOnly, *inherited.ConnectionNote)
 
 	saved, err := ti.service.SetAuthClientAudience(ctx, &gen.SetAuthClientAudiencePayload{

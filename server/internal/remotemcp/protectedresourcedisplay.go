@@ -29,7 +29,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
-// resourceClient is a remote session client registered for the resource a
+// resourceClient is an outbound session client registered for the resource a
 // remote MCP server serves.
 type resourceClient struct {
 	targetID uuid.UUID
@@ -132,7 +132,7 @@ func (s *Service) claimProtectedResource(ctx context.Context, dbtx pgx.Tx, authC
 			if errors.Is(err, pgx.ErrNoRows) {
 				continue
 			}
-			return nil, fmt.Errorf("re-read remote session client: %w", err)
+			return nil, fmt.Errorf("re-read outbound session client: %w", err)
 		}
 		if existing.UpstreamRejectedAt.Valid || existing.ResourceIdentifier != rc.client.ResourceIdentifier {
 			continue
@@ -230,7 +230,7 @@ func (s *Service) refreshProtectedResourceDisplay(ctx context.Context, logger *s
 
 	for _, rc := range clients {
 		if err := s.writeDiscoveredDisplay(ctx, authCtx, serverID, rc, display); err != nil {
-			logger.ErrorContext(ctx, "update remote session client resource display", attr.SlogError(err))
+			logger.ErrorContext(ctx, "update outbound session client resource display", attr.SlogError(err))
 		}
 	}
 }
@@ -283,7 +283,7 @@ func (s *Service) writeDiscoveredDisplay(ctx context.Context, authCtx *contextva
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("re-read remote session client: %w", err)
+		return fmt.Errorf("re-read outbound session client: %w", err)
 	}
 	recorded := recordedDisplay(existing)
 	if existing.UpstreamRejectedAt.Valid || recorded.identifier != display.identifier || recorded == display {

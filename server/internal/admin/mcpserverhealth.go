@@ -258,7 +258,7 @@ func healthServerSource(server repo.AdminGetMcpServerAuthRow) string {
 	}
 }
 
-// legacyAuth names the authentication a server without a user session issuer
+// legacyAuth names the authentication a server without an inbound session issuer
 // relies on.
 func legacyAuth(server repo.AdminGetMcpServerAuthRow) *string {
 	var mode string
@@ -285,7 +285,7 @@ func (s *Service) readUserSessionIssuer(ctx context.Context, queries *repo.Queri
 	case errors.Is(err, pgx.ErrNoRows):
 		return nil, nil
 	case err != nil:
-		return nil, fmt.Errorf("read user session issuer: %w", err)
+		return nil, fmt.Errorf("read inbound session issuer: %w", err)
 	}
 
 	switch row.Classification {
@@ -389,7 +389,7 @@ func (s *Service) readRemoteSessionClients(ctx context.Context, queries *repo.Qu
 		OrganizationID:      organizationID,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list remote session clients: %w", err)
+		return nil, fmt.Errorf("list outbound session clients: %w", err)
 	}
 	if len(rows) == 0 {
 		return []*gen.AdminMcpServerHealthRemoteSessionClient{}, nil

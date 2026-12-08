@@ -9,7 +9,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/sessiontokens"
 )
 
-// errTokenHostMismatch: a per-endpoint user-session token was presented on a
+// errTokenHostMismatch: a per-endpoint inbound session token was presented on a
 // host other than the one that minted it.
 var errTokenHostMismatch = errors.New("user-session token was minted on another host")
 
@@ -17,12 +17,12 @@ var errTokenHostMismatch = errors.New("user-session token was minted on another 
 // host cutover can be watched for clients that carry a token across hosts.
 const issuerGateReasonIssuerMismatch = "issuer_mismatch"
 
-// checkPerEndpointTokenHost binds a per-endpoint user-session token to the
+// checkPerEndpointTokenHost binds a per-endpoint inbound session token to the
 // host that minted it. The token endpoint stamps `iss` with the issuer the
 // request's origin derives (issuerURL over the platform host, the server URL
 // or the custom domain), so the token's `iss` origin must match the origin
 // this request would mint under. The audience alone does not bind the host:
-// it names the endpoint's user session issuer (or, before the issuer
+// it names the endpoint's inbound session issuer (or, before the issuer
 // migration, the toolset), which every host shares.
 //
 // Scope: callers apply this only to tokens accepted on the issuer-scoped

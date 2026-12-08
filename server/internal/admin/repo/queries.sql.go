@@ -2515,7 +2515,7 @@ type AdminListIssuerRemoteSessionClientsRow struct {
 	IssuerJwksLastErrorAt               pgtype.Timestamptz
 }
 
-// Live registrations with consent provenance under this downstream issuer,
+// Live registrations with consent provenance under this inbound issuer,
 // or used directly for its trusted login. Offered clients are reported by the
 // separate upstream authentication section. Never expose secrets or errors.
 func (q *Queries) AdminListIssuerRemoteSessionClients(ctx context.Context, arg AdminListIssuerRemoteSessionClientsParams) ([]AdminListIssuerRemoteSessionClientsRow, error) {
@@ -2897,8 +2897,9 @@ FROM organization_user_relationships our
 JOIN users u ON u.id = our.user_id
 WHERE our.organization_id = $1
   AND our.deleted IS FALSE
+  AND u.deleted_at IS NULL
 ORDER BY u.email ASC
-LIMIT 200
+LIMIT 201
 `
 
 type AdminListOrganizationMembersRow struct {
@@ -2910,6 +2911,7 @@ type AdminListOrganizationMembersRow struct {
 	UpdatedAt   pgtype.Timestamptz
 }
 
+// One past the 200 returned, so the caller can report a truncated list.
 func (q *Queries) AdminListOrganizationMembers(ctx context.Context, organizationID string) ([]AdminListOrganizationMembersRow, error) {
 	rows, err := q.db.Query(ctx, adminListOrganizationMembers, organizationID)
 	if err != nil {
@@ -3899,7 +3901,7 @@ type AdminListUpstreamOAuthMigrationOrganizationsRow struct {
 }
 
 // The organizations the upstream OAuth migration writes for: those with a
-// live MCP server on a live user session issuer of its own tenant, or a live
+// live MCP server on a live inbound session issuer of its own tenant, or a live
 // proxied server fronted by a gateway issuer. servers counts those servers.
 func (q *Queries) AdminListUpstreamOAuthMigrationOrganizations(ctx context.Context) ([]AdminListUpstreamOAuthMigrationOrganizationsRow, error) {
 	rows, err := q.db.Query(ctx, adminListUpstreamOAuthMigrationOrganizations)
@@ -4241,9 +4243,9 @@ type AdminRemoteSessionStatsRow struct {
 	FirstLinkedAt         pgtype.Timestamptz
 }
 
-// Per client: distinct users with a live upstream session, fresh
+// Per client: distinct users with a live outbound session, fresh
 // authorizations beyond each session's first, and the first link. Scope
-// the stats to this downstream issuer's recorded consent provenance.
+// the stats to this inbound issuer's recorded consent provenance.
 func (q *Queries) AdminRemoteSessionStats(ctx context.Context, arg AdminRemoteSessionStatsParams) ([]AdminRemoteSessionStatsRow, error) {
 	rows, err := q.db.Query(ctx, adminRemoteSessionStats, arg.RemoteSessionClientIds, arg.UserSessionIssuerID)
 	if err != nil {
@@ -4612,6 +4614,184 @@ func (q *Queries) AdminRetirePluginRepositoryBinding(ctx context.Context, arg Ad
 	return result.RowsAffected(), nil
 }
 
+const adminSearchAPIKeyRevocationOrganizations = `-- name: AdminSearchAPIKeyRevocationOrganizations :many
+WITH search AS (
+    SELECT
+        $2::text AS term,
+        '%' || replace(replace(replace($2::text, '\', '\\'), '%', '\%'), '_', '\_') || '%' AS pattern
+)
+SELECT
+    om.id,
+    om.name,
+    om.slug,
+    (
+        SELECT count(*)
+        FROM api_keys k
+        WHERE k.organization_id = om.id
+          AND k.deleted IS FALSE
+          AND (k.expires_at IS NULL OR k.expires_at > statement_timestamp())
+    )::bigint AS live_key_count
+FROM organization_metadata om
+CROSS JOIN search
+WHERE (
+        search.term IS NULL
+        AND EXISTS (
+            SELECT 1
+            FROM api_keys k
+            WHERE k.organization_id = om.id
+              AND k.deleted IS FALSE
+              AND (k.expires_at IS NULL OR k.expires_at > statement_timestamp())
+        )
+    )
+   OR om.name ILIKE search.pattern
+   OR om.slug ILIKE search.pattern
+   OR lower(om.id) = lower(search.term)
+ORDER BY (lower(om.id) = lower(coalesce(search.term, ''))) DESC,
+         (lower(om.slug) = lower(coalesce(search.term, ''))) DESC,
+         lower(om.name), om.id
+LIMIT $1
+`
+
+type AdminSearchAPIKeyRevocationOrganizationsParams struct {
+	RowLimit int32
+	Q        pgtype.Text
+}
+
+type AdminSearchAPIKeyRevocationOrganizationsRow struct {
+	ID           string
+	Name         string
+	Slug         string
+	LiveKeyCount int64
+}
+
+// Organizations a staff API key revocation can target, matched by name or slug
+// substring or by exact ID, each with the number of live keys it holds. Live
+// means what authentication admits: not revoked and not expired. With no
+// search term only organizations that hold a live key are listed, so the
+// first page is worth browsing; a term matches every organization. Liveness
+// uses statement_timestamp() so the browse filter and the count share one
+// cutoff and a listed organization never reports zero live keys.
+// An exact ID ranks first, then an exact slug, so a deep link's target is
+// never pushed past the limit by organizations that only contain the term.
+func (q *Queries) AdminSearchAPIKeyRevocationOrganizations(ctx context.Context, arg AdminSearchAPIKeyRevocationOrganizationsParams) ([]AdminSearchAPIKeyRevocationOrganizationsRow, error) {
+	rows, err := q.db.Query(ctx, adminSearchAPIKeyRevocationOrganizations, arg.RowLimit, arg.Q)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminSearchAPIKeyRevocationOrganizationsRow
+	for rows.Next() {
+		var i AdminSearchAPIKeyRevocationOrganizationsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Slug,
+			&i.LiveKeyCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminSearchAPIKeyRevocationProjects = `-- name: AdminSearchAPIKeyRevocationProjects :many
+WITH search AS (
+    SELECT
+        $2::text AS term,
+        '%' || replace(replace(replace($2::text, '\', '\\'), '%', '\%'), '_', '\_') || '%' AS pattern
+)
+SELECT
+    p.id,
+    p.name,
+    p.slug,
+    p.organization_id,
+    om.name AS organization_name,
+    om.slug AS organization_slug,
+    (
+        SELECT count(*)
+        FROM api_keys k
+        WHERE k.project_id = p.id
+          AND k.deleted IS FALSE
+          AND (k.expires_at IS NULL OR k.expires_at > statement_timestamp())
+    )::bigint AS live_key_count
+FROM projects p
+JOIN organization_metadata om ON om.id = p.organization_id
+CROSS JOIN search
+WHERE p.deleted IS FALSE
+  AND (
+      (
+          search.term IS NULL
+          AND EXISTS (
+              SELECT 1
+              FROM api_keys k
+              WHERE k.project_id = p.id
+                AND k.deleted IS FALSE
+                AND (k.expires_at IS NULL OR k.expires_at > statement_timestamp())
+          )
+      )
+      OR p.name ILIKE search.pattern
+      OR p.slug ILIKE search.pattern
+      OR om.name ILIKE search.pattern
+      OR om.slug ILIKE search.pattern
+      OR p.id::text = lower(search.term)
+      OR lower(om.id) = lower(search.term)
+  )
+ORDER BY (p.id::text = lower(coalesce(search.term, ''))) DESC, lower(om.name), lower(p.name), p.id
+LIMIT $1
+`
+
+type AdminSearchAPIKeyRevocationProjectsParams struct {
+	RowLimit int32
+	Q        pgtype.Text
+}
+
+type AdminSearchAPIKeyRevocationProjectsRow struct {
+	ID               uuid.UUID
+	Name             string
+	Slug             string
+	OrganizationID   string
+	OrganizationName string
+	OrganizationSlug string
+	LiveKeyCount     int64
+}
+
+// Projects a staff API key revocation can target, matched by project or
+// organization name or slug substring, or by exact project or organization ID,
+// each with its organization and the number of live keys bound to it. With no
+// search term only projects that hold a live key are listed. Liveness uses
+// statement_timestamp() so the browse filter and the count share one cutoff.
+func (q *Queries) AdminSearchAPIKeyRevocationProjects(ctx context.Context, arg AdminSearchAPIKeyRevocationProjectsParams) ([]AdminSearchAPIKeyRevocationProjectsRow, error) {
+	rows, err := q.db.Query(ctx, adminSearchAPIKeyRevocationProjects, arg.RowLimit, arg.Q)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminSearchAPIKeyRevocationProjectsRow
+	for rows.Next() {
+		var i AdminSearchAPIKeyRevocationProjectsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Slug,
+			&i.OrganizationID,
+			&i.OrganizationName,
+			&i.OrganizationSlug,
+			&i.LiveKeyCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const adminSetOrganizationAdoptionDashboardURL = `-- name: AdminSetOrganizationAdoptionDashboardURL :one
 UPDATE organization_metadata
 SET
@@ -4716,20 +4896,6 @@ SELECT pg_try_advisory_xact_lock(hashtextextended('secret-backfill:' || $1::text
 // when another run holds it. The lock is released when the transaction ends.
 func (q *Queries) AdminTryLockSecretBackfill(ctx context.Context, backfill string) (bool, error) {
 	row := q.db.QueryRow(ctx, adminTryLockSecretBackfill, backfill)
-	var locked bool
-	err := row.Scan(&locked)
-	return locked, err
-}
-
-const adminTryLockSecretBackfillSession = `-- name: AdminTryLockSecretBackfillSession :one
-SELECT pg_try_advisory_lock(hashtextextended('secret-backfill:' || $1::text, 0)) AS locked
-`
-
-// Takes the same lock as AdminTryLockSecretBackfill for the whole session, for
-// a run that commits on the same connection. Closing the connection releases
-// it.
-func (q *Queries) AdminTryLockSecretBackfillSession(ctx context.Context, backfill string) (bool, error) {
-	row := q.db.QueryRow(ctx, adminTryLockSecretBackfillSession, backfill)
 	var locked bool
 	err := row.Scan(&locked)
 	return locked, err

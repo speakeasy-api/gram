@@ -35,8 +35,8 @@ type selection struct {
 	// bounds an ID-JAG's scope when filtering left none to request.
 	configuredScopes []string
 
-	// trustedIssuerID and trustedClientID are the user session issuer's
-	// upstream identity provider registration, filled in by authorize.
+	// trustedIssuerID and trustedClientID are the inbound session issuer's
+	// outbound identity provider registration, filled in by authorize.
 	trustedIssuerID uuid.UUID
 	trustedClientID uuid.UUID
 

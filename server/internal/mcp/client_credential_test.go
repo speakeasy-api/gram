@@ -30,8 +30,8 @@ import (
 )
 
 // selfClientMisconfiguredDescription is the text an MCP client sees when
-// the MCP server's own upstream credential cannot be used.
-const selfClientMisconfiguredDescription = "The upstream credential this MCP server uses is misconfigured or was rejected by the upstream. Contact the MCP server administrator."
+// the MCP server's own outbound credential cannot be used.
+const selfClientMisconfiguredDescription = "The credential this MCP server uses is misconfigured or was rejected by the resource behind it. Contact the MCP server administrator."
 
 // scriptedClientCredentials answers Credential from scripted answers, in
 // order with the last repeating, and counts Forget calls. err fails every

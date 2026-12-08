@@ -107,8 +107,8 @@ func dedupeServers(serverIDs []uuid.UUID) []uuid.UUID {
 }
 
 // SyncServerAssociations records the typed auth clients and server links the
-// given servers' upstream OAuth associations need, then brings the credential
-// header copies on those servers' upstream OAuth and EMA clients in line, all
+// given servers' outbound OAuth associations need, then brings the credential
+// header copies on those servers' outbound OAuth and EMA clients in line, all
 // inside the caller's transaction. Every write that adds an association runs
 // it for the servers it associated, so a registration set up after an
 // organization's backfill run is served by a typed client straight away
@@ -186,7 +186,7 @@ func SyncServerAssociations(ctx context.Context, tx pgx.Tx, organizationID strin
 			break
 		}
 		if attempt == serverAssociationAttempts-1 {
-			return oops.E(oops.CodeUnavailable, errRace, "upstream OAuth associations changed concurrently; retry the transaction")
+			return oops.E(oops.CodeUnavailable, errRace, "Client associations changed concurrently; retry the transaction")
 		}
 	}
 	if err := q.RetireServerStaleBackfillLinks(ctx, RetireServerStaleBackfillLinksParams{OrganizationID: organizationID, McpServerIds: servers}); err != nil {
@@ -216,7 +216,7 @@ func recordServerOAuthClients(ctx context.Context, tx pgx.Tx, q *Queries, opts O
 			PageSize:         defaultPageSize,
 		})
 		if err != nil {
-			return false, fmt.Errorf("list upstream OAuth associations of written servers: %w", err)
+			return false, fmt.Errorf("list outbound OAuth associations of written servers: %w", err)
 		}
 		for _, row := range rows {
 			result, err := decideAndWrite(ctx, tx, q, opts, row, decided, report)

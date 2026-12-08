@@ -1,7 +1,7 @@
 import type { AuthClientHeader } from "@gram/client/models/components/authclientheader.js";
 import type { AuthClientHeaderInput } from "@gram/client/models/components/authclientheaderinput.js";
 
-// Never forward the caller's authentication or cookies as an upstream credential.
+// Never forward the caller's authentication or cookies as an outbound credential.
 const DENIED_PASS_THROUGH_SOURCES: ReadonlySet<string> = new Set([
   "authorization",
   "cookie",
@@ -9,7 +9,7 @@ const DENIED_PASS_THROUGH_SOURCES: ReadonlySet<string> = new Set([
   "proxy-authorization",
 ]);
 
-/** One header an upstream credential sends, as it is being edited. */
+/** One header an outbound credential sends, as it is being edited. */
 export type HeaderDraft = {
   key: string;
   name: string;
@@ -138,7 +138,7 @@ export function headerDraftProblem(
       key === "x-speakeasy-identity" ||
       isMCPProtocolHeader(key)
     ) {
-      return `“${name}” is reserved and cannot be sent upstream.`;
+      return `“${name}” is reserved and cannot be sent to the server.`;
     }
     if (draft.source === "forwarded") {
       const from = draft.fromHeader.trim();
@@ -150,7 +150,7 @@ export function headerDraftProblem(
         DENIED_PASS_THROUGH_SOURCES.has(fromKey) ||
         isProtectedInboundHeader(fromKey)
       ) {
-        return `The caller's “${from}” header is never forwarded upstream. Have callers send the value in a header of its own.`;
+        return `The caller's “${from}” header is never forwarded to the server. Have callers send the value in a header of its own.`;
       }
       if (key === "cookie") {
         return "Cookie can only hold a stored value.";

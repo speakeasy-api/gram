@@ -1178,8 +1178,7 @@ type MCPSetupGuideResponseBody struct {
 	// How the lookup matched this guide. The most specific kind, when both lookup
 	// keys matched it.
 	MatchKind *string `form:"match_kind,omitempty" json:"match_kind,omitempty" xml:"match_kind,omitempty"`
-	// Markdown instructions for the setup work that happens in the upstream
-	// provider
+	// Markdown instructions for the setup work that happens at the provider
 	ExternalMarkdown *string `form:"external_markdown,omitempty" json:"external_markdown,omitempty" xml:"external_markdown,omitempty"`
 	// Markdown instructions for the setup work that happens in Speakeasy
 	SpeakeasyMarkdown *string `form:"speakeasy_markdown,omitempty" json:"speakeasy_markdown,omitempty" xml:"speakeasy_markdown,omitempty"`

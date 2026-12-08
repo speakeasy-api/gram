@@ -574,6 +574,8 @@ func runMCPServer(c *cli.Context, shutdown *mcpServerShutdown) error {
 // omits the marketplace, hooks, and management-API layers.
 func newMCPServerMux(c *cli.Context, logger *slog.Logger, db *pgxpool.Pool, serverURL *url.URL, aiCatalog *aivendors.Store, authenticationHost *mcp.AuthenticationHost, platformHosts map[string]string, chatSessions middleware.ChatSessionValidator, publishers *background.Publishers) (goahttp.Muxer, error) {
 	mux := goahttp.NewMuxer()
+	// Outermost and outside ResponseCompression, as in the `gram start` chain.
+	mux.Use(middleware.SafeResponseHeaders)
 	mux.Use(middleware.NetworkServingPolicyVersion)
 	mux.Use(middleware.StripPrivateIngressHeaders)
 	mux.Use(middleware.SpeakeasyAIHeaders(otel.GetMeterProvider()))

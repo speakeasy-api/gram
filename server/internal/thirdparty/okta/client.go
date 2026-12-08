@@ -49,7 +49,7 @@ const hardMaxPages = 500
 // defaultScopes are requested on every normal token mint.
 var defaultScopes = []string{"okta.apps.read"}
 
-// Config identifies the Okta org and the remote session client whose
+// Config identifies the Okta org and the outbound session client whose
 // credential authenticates against it.
 type Config struct {
 	// OrgURL is the Okta org base URL, for example https://example.okta.com.

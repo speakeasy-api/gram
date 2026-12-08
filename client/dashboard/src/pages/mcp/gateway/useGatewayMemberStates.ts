@@ -263,7 +263,7 @@ export const MEMBER_STATE_LABEL: Record<MemberViewerState["kind"], string> = {
  * on text because the error carries no code.
  */
 export const NEEDS_CREDENTIAL =
-  /requires authentication and has no credential|rejected the stored credential|rejected the credential configured|upstream credential that is misconfigured or was rejected/i;
+  /requires authentication and has no credential|rejected the stored credential|rejected the credential configured|(?:upstream )?credential that is misconfigured or was rejected/i;
 
 /**
  * The gateway's wording when a member's sign-in runs through an

@@ -68,7 +68,7 @@ func TestServePublic_UserSessionIssuerRemoteSessionNoRowsChallenges(t *testing.T
 // TestServePublic_UserSessionIssuerRemoteSessionValidTokenResolvesOAuthInput
 // pins the green half of the resolver contract: when a non-expired
 // remote_sessions row exists for the subject extracted from the
-// user-session JWT, the resolver must surface that exchanged token as the
+// inbound session JWT, the resolver must surface that exchanged token as the
 // OAuth input for the request — satisfying the toolset's oauth2 scheme so
 // initialize succeeds without a WWW-Authenticate challenge.
 //

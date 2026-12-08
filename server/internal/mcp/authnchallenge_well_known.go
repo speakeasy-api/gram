@@ -318,11 +318,11 @@ func (s *Service) serveLegacyToolsetProtectedResource(ctx context.Context, w htt
 // keys the emitted issuer / endpoint URLs onto the legacy /oauth/{slug}
 // surface.
 func (s *Service) serveLegacyToolsetAuthorizationServer(ctx context.Context, w http.ResponseWriter, r *http.Request, logger *slog.Logger, toolset *toolsets_repo.Toolset, oauthSlug, resourceURL string) error {
-	// Only a toolset with no user session issuer reaches this path. Its
+	// Only a toolset with no inbound session issuer reaches this path. Its
 	// metadata describes the legacy OAuth configuration (an external
 	// authorization server), and it has no issuer to set
 	// use_authentication_host on, so the authentication host never serves it.
-	// A toolset gated by a user session issuer is served through
+	// A toolset gated by an inbound session issuer is served through
 	// ServeGetAuthorizationServer like every other backend.
 	if OnAuthenticationHost(ctx) {
 		return oops.E(oops.CodeNotFound, nil, "no OAuth configuration found")
@@ -388,7 +388,7 @@ func (s *Service) ServeGetAuthorizationServer(w http.ResponseWriter, r *http.Req
 		oauthwire.GrantTypeAuthorizationCode,
 		oauthwire.GrantTypeRefreshToken,
 	}
-	if s.assistantWorkloadTokens != nil && !endpoint.IsOrganizationGateway() {
+	if s.assistantWorkloadTokens != nil && !endpoint.gatewayKind().derived() {
 		grantTypes = append(grantTypes, "client_credentials")
 	}
 	var grantProfiles []string

@@ -1099,7 +1099,7 @@ type AuthPermissionProvision struct {
 	// @access: confidential
 	Scope string
 	// The grant's selector, as in principal_grants.selectors.
-	// @access: opaque-restricted
+	// @access: restricted
 	Selectors []byte
 	// Which default the grant belongs to: personal_default, shared_client, api_key or attachment from the backfill, or creation_default for the personal default written when the organization was created. Validated in application code.
 	// @access: confidential
@@ -6189,8 +6189,8 @@ type PrincipalGrant struct {
 	// Deprecated. Formerly '*' = unrestricted. Nullable, scheduled for removal.
 	// @access: confidential
 	DropResource pgtype.Text
-	// JSON selector constraints attached to a grant. Must be a non-empty JSONB object. Wildcard/unrestricted grants use {"resource_kind":"*","resource_id":"*"}.
-	// @access: opaque-restricted
+	// JSON selector constraints attached to a grant. Must be a non-empty JSONB object. Wildcard/unrestricted grants use {"resource_kind":"*","resource_id":"*"}. Keys come from the authz registry; values are resource ids, enums, tool names and MCP server URLs.
+	// @access: restricted
 	Selectors []byte
 	// When a temporary grant stops authorizing new requests. NULL = permanent. A row whose expires_at has passed grants nothing and is ignored by every reader.
 	// @access: confidential
@@ -6637,6 +6637,8 @@ type RemoteSession struct {
 	// @access: secret-restricted
 	RefreshTokenOrgEncrypted pgtype.Text
 	// @access: confidential
+	AuthorizedAt pgtype.Timestamptz
+	// @access: confidential
 	AuthorizationExpiresAt pgtype.Timestamptz
 	// @access: confidential
 	RefreshExpiresAt pgtype.Timestamptz
@@ -6707,6 +6709,12 @@ type RemoteSessionClient struct {
 	Scope []string
 	// @access: opaque-confidential
 	GrantTypes []string
+	// Outbound session inactivity limit, in seconds. NULL means no limit.
+	// @access: confidential
+	SessionInactivityTimeoutSeconds pgtype.Int4
+	// Outbound session maximum duration, in seconds. NULL means no limit.
+	// @access: confidential
+	SessionMaximumDurationSeconds pgtype.Int4
 	// @access: restricted
 	Audience pgtype.Text
 	// @access: confidential
@@ -9294,6 +9302,11 @@ type UserSession struct {
 	RefreshExpiresAt pgtype.Timestamptz
 	// @access: confidential
 	ExpiresAt pgtype.Timestamptz
+	// Inactivity limit copied from the issuer at issuance, in seconds. NULL marks a legacy fixed-duration session.
+	// @access: confidential
+	SessionInactivityTimeoutSeconds pgtype.Int4
+	// @access: confidential
+	SessionAbsoluteExpiresAt pgtype.Timestamptz
 	// @access: opaque-restricted
 	ToolSelection []byte
 	// @access: confidential
@@ -9408,6 +9421,9 @@ type UserSessionConsentResource struct {
 	ToolSelection []byte
 	// @access: confidential
 	SessionDurationHours int32
+	// Inactivity limit the person chose on the consent screen, in hours. NULL when no choice was made.
+	// @access: confidential
+	SessionInactivityHours pgtype.Int4
 	// @access: confidential
 	CreatedAt pgtype.Timestamptz
 	// @access: confidential
@@ -9433,6 +9449,9 @@ type UserSessionIssuer struct {
 	AuthnChallengeMode string
 	// @access: confidential
 	SessionDuration pgtype.Interval
+	// Sliding inactivity limit for issued sessions, in seconds. NULL keeps the legacy fixed-duration behavior.
+	// @access: confidential
+	SessionInactivityTimeoutSeconds pgtype.Int4
 	// @access: confidential
 	Classification string
 	// @access: confidential

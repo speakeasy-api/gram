@@ -38,9 +38,9 @@ type Service interface {
 	// server-side slug. The id and visibility fields are required; exactly one of
 	// remote_mcp_server_id, tunneled_mcp_server_id, or toolset_id must be provided.
 	UpdateMcpServer(context.Context, *UpdateMcpServerPayload) (res *types.McpServer, err error)
-	// Mark the upstream provider's manual setup guide for an MCP server as done,
-	// or clear that mark. Marking it done again keeps the original completion
-	// time. Requires the same access as updateMcpServer.
+	// Mark the provider's manual setup guide for an MCP server as done, or clear
+	// that mark. Marking it done again keeps the original completion time.
+	// Requires the same access as updateMcpServer.
 	SetSetupGuideCompleted(context.Context, *SetSetupGuideCompletedPayload) (res *types.McpServer, err error)
 	// List the tool filter scopes (tags) available on an MCP server and the tools
 	// under each, including tools excluded from all filters. Exactly one of id or
@@ -74,8 +74,8 @@ type Service interface {
 	DeleteMcpServer(context.Context, *DeleteMcpServerPayload) (err error)
 	// Preview who a breaking change to an MCP server affects: the server's active
 	// signed-in connections and when each subject last used them. Authorizes the
-	// caller as updateMcpServer does. Only sessions issued by the server's user
-	// session issuer are counted, so servers without sign-in report
+	// caller as updateMcpServer does. Only sessions issued by the server's MCP
+	// sign-in are counted, so servers without sign-in report
 	// sign_in_required=false and no subjects.
 	GetMcpServerUsageImpact(context.Context, *GetMcpServerUsageImpactPayload) (res *types.McpServerUsageImpact, err error)
 }
@@ -143,9 +143,9 @@ type CreateMcpServerPayload struct {
 	// The ID of the tool variations group enabling MCP tool filtering for this
 	// server. Omit to leave filtering disabled.
 	ToolVariationsGroupID *string
-	// The ID of an existing project- or organization-owned user session issuer to
-	// attach. Omit to preserve the legacy create behavior, which mints an issuer
-	// for remote and tunneled backends.
+	// The ID of an existing project- or organization-owned MCP sign-in to attach.
+	// Omit to preserve the legacy create behavior, which mints an issuer for
+	// remote and tunneled backends.
 	UserSessionIssuerID *string
 	// The visibility of the server
 	Visibility types.McpServerVisibility
@@ -360,11 +360,11 @@ type UpdateMcpServerPayload struct {
 	// server. Omit to disable filtering (cleared to null, consistent with the
 	// full-record replace semantics of the other UUID references).
 	ToolVariationsGroupID *string
-	// The ID of an existing project- or organization-owned user session issuer to
-	// attach. Omit to preserve the current issuer.
+	// The ID of an existing project- or organization-owned MCP sign-in to attach.
+	// Omit to preserve the current issuer.
 	UserSessionIssuerID *string
-	// Detach the current user session issuer, so the server no longer requires
-	// user sessions. Must not be true when user_session_issuer_id is set.
+	// Detach the current MCP sign-in, so the server no longer requires MCP
+	// sessions. Must not be true when user_session_issuer_id is set.
 	ClearUserSessionIssuer *bool
 	// The visibility of the server
 	Visibility types.McpServerVisibility

@@ -23,7 +23,7 @@ import (
 )
 
 // TestServePublic_IssuerGated_TokenBoundToMintHost drives the issuer gate with
-// per-endpoint user-session tokens minted on one host and presented on
+// per-endpoint inbound session tokens minted on one host and presented on
 // another (GRW-26). The audience is the issuer URN on every host, so only the
 // `iss` origin tells the hosts apart.
 func TestServePublic_IssuerGated_TokenBoundToMintHost(t *testing.T) {

@@ -33,7 +33,7 @@ export class AdminOpenRouterKeys extends ClientSDK {
    * disableKey adminOpenRouterKeys
    *
    * @remarks
-   * Lock down an organization's platform OpenRouter key, upstream and locally. Requires platform admin.
+   * Lock down an organization's platform OpenRouter key, at OpenRouter and locally. Requires platform admin.
    */
   async disableKey(
     request: DisableAdminOpenRouterKeyRequest,
@@ -52,7 +52,7 @@ export class AdminOpenRouterKeys extends ClientSDK {
    * enableKey adminOpenRouterKeys
    *
    * @remarks
-   * Reinstate a disabled platform OpenRouter key, upstream and locally, keeping its recorded credit ceiling. Requires platform admin.
+   * Reinstate a disabled platform OpenRouter key, at OpenRouter and locally, keeping its recorded credit ceiling. Requires platform admin.
    */
   async enableKey(
     request: EnableAdminOpenRouterKeyRequest,

@@ -29,7 +29,7 @@ const (
 	GrantAPIKey GrantKind = "api_key"
 
 	// GrantAttachment is mcp:auth for an agent on the one connection an
-	// attachment binds it to: that user's connection through that upstream
+	// attachment binds it to: that user's connection through that outbound
 	// OAuth client, whichever auth client uses it.
 	GrantAttachment GrantKind = "attachment"
 )
@@ -57,10 +57,10 @@ const (
 	// active member.
 	AttachmentAgentInactive = "agent_inactive"
 	// AttachmentConfigurationGone is an attachment whose sign-in, project,
-	// upstream client or issuer was removed, or no longer reaches the
+	// outbound client or issuer was removed, or no longer reaches the
 	// attachment's project.
 	AttachmentConfigurationGone = "configuration_gone"
-	// AttachmentClientUnrecorded is an attachment whose upstream OAuth client
+	// AttachmentClientUnrecorded is an attachment whose outbound OAuth client
 	// no personal auth client in the organization uses yet.
 	AttachmentClientUnrecorded = "client_unrecorded"
 )
@@ -428,7 +428,7 @@ func planAPIKeyGrants(ctx context.Context, q *Queries, opts Options, uses []List
 
 // planAttachmentGrants carries each attachment over to the grant that serves
 // the same access without it: the agent may use its authorizing user's
-// connection through the attached upstream OAuth client. The connection owner
+// connection through the attached outbound OAuth client. The connection owner
 // is that user, concretely, so the grant never reaches another user's
 // connection. An attachment the runtime would no longer serve, or whose client
 // is not recorded, is reported for remediation instead.

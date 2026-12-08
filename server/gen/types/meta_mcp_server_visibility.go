@@ -8,5 +8,5 @@
 package types
 
 // The visibility of a meta MCP server. Disabled refuses traffic; private
-// requires a user session.
+// requires an MCP session.
 type MetaMcpServerVisibility string

@@ -126,7 +126,7 @@ func TestCommitAddsAnotherProviderAlongsideAServersClient(t *testing.T) {
 }
 
 // A retried commit, and a second server for the same provider, reuse the bound
-// client: no upstream registration and nothing removed.
+// client: no outbound registration and nothing removed.
 func TestCommitReusesItsOwnTypedOffer(t *testing.T) {
 	t.Parallel()
 
@@ -182,7 +182,7 @@ func TestCommitAutomaticRegistrationKeepsTheServersOwnClient(t *testing.T) {
 	require.Zero(t, requests.Load())
 }
 
-// Two servers that share downstream sign-in can offer distinct registrations.
+// Two servers that share inbound sign-in can offer distinct registrations.
 func TestCommitKeepsDistinctClientsForServersSharingAnIssuer(t *testing.T) {
 	t.Parallel()
 

@@ -6,7 +6,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 )
 
-// TokenEndpointRegistration is a stored remote session client registration and
+// TokenEndpointRegistration is a stored outbound session client registration and
 // the issuer token endpoint it authenticates at.
 type TokenEndpointRegistration struct {
 	// ClientID is the remote_session_clients row.

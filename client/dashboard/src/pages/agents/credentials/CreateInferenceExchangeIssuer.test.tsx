@@ -29,7 +29,7 @@ vi.mock("@/hooks/useRBAC", () => ({
       mocks.permitted && scope === "project:write" && id === "project_one",
   }),
 }));
-vi.mock("@/pages/user-session-issuers/invalidateIssuers", () => ({
+vi.mock("@/pages/mcp-sign-in/invalidateIssuers", () => ({
   invalidateIssuers: mocks.refreshOrganization,
 }));
 afterEach(cleanup);

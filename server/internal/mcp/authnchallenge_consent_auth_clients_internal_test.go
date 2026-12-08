@@ -226,7 +226,7 @@ func TestConsentAuthChoices(t *testing.T) {
 		require.True(t, auth.Approvable())
 		require.Nil(t, auth.Selected())
 
-		// An upstream OAuth client no auth client records yet.
+		// An outbound OAuth client no auth client records yet.
 		f.attach()
 		auth = choices(t, f, user, nil, uuid.Nil)
 		require.Equal(t, consentAuthSetupIncomplete, auth.Status)

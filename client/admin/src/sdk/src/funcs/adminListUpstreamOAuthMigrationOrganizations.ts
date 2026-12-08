@@ -33,7 +33,7 @@ import { Result } from "../types/fp.js";
  * listUpstreamOAuthMigrationOrganizations admin
  *
  * @remarks
- * Lists every organization the upstream OAuth migration applies to, so staff can check and migrate them one by one.
+ * Lists every organization the Client migration applies to, so staff can check and migrate them one by one.
  */
 export function adminListUpstreamOAuthMigrationOrganizations(
   client: GramCore,

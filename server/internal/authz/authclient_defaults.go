@@ -40,7 +40,7 @@ func AuthClientSelector(clientID, projectID string) Selector {
 }
 
 // ConnectionAuthClientSelector names one logical connection: ownerUserID's
-// connection through the upstream OAuth client, whichever personal auth
+// connection through the outbound session client, whichever personal auth
 // client uses it.
 func ConnectionAuthClientSelector(upstreamClientID, ownerUserID string) Selector {
 	return Selector{

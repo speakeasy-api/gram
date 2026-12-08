@@ -209,7 +209,7 @@ func (s *seeder) postflightCore(ctx context.Context) error {
 		{
 			what:  "security audit logs",
 			count: byOrg(s.q.PostflightCountSecurityAuditLogs),
-			fail:  postflightMustEqual(6, "expected 6 security audit logs, found %d"),
+			fail:  postflightMustEqual(8, "expected 8 security audit logs, found %d"),
 		},
 		{
 			what:  "auth client associations",

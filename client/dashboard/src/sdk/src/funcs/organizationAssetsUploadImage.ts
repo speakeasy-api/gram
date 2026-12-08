@@ -42,7 +42,7 @@ import { Result } from "../types/fp.js";
  * uploadOrganizationImage organizationAssets
  *
  * @remarks
- * Upload an organization-tier image (e.g. a remote identity provider logo). Requires org:admin.
+ * Upload an organization-tier image (e.g. an Authorization Server logo). Requires org:admin.
  */
 export function organizationAssetsUploadImage(
   client: GramCore,

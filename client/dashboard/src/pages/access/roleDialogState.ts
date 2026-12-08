@@ -16,7 +16,7 @@ export interface SaveButtonInput {
   isEditing: boolean;
   /** True when the role being edited is a system role (Member/Admin) */
   isSystemRole: boolean;
-  /** True when the upstream credential rules differ from the saved role */
+  /** True when the outbound credential rules differ from the saved role */
   credentialsChanged?: boolean;
   /** Current form values */
   name: string;

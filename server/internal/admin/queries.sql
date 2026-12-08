@@ -570,8 +570,10 @@ FROM organization_user_relationships our
 JOIN users u ON u.id = our.user_id
 WHERE our.organization_id = @organization_id
   AND our.deleted IS FALSE
+  AND u.deleted_at IS NULL
 ORDER BY u.email ASC
-LIMIT 200;
+-- One past the 200 returned, so the caller can report a truncated list.
+LIMIT 201;
 
 -- name: AdminListOrganizationMembersPage :many
 SELECT
@@ -1064,7 +1066,7 @@ FROM user_sessions
 WHERE user_session_issuer_id = @user_session_issuer_id;
 
 -- name: AdminListIssuerRemoteSessionClients :many
--- Live registrations with consent provenance under this downstream issuer,
+-- Live registrations with consent provenance under this inbound issuer,
 -- or used directly for its trusted login. Offered clients are reported by the
 -- separate upstream authentication section. Never expose secrets or errors.
 SELECT
@@ -1107,9 +1109,9 @@ WHERE usi.id = @user_session_issuer_id
 ORDER BY c.created_at, c.id;
 
 -- name: AdminRemoteSessionStats :many
--- Per client: distinct users with a live upstream session, fresh
+-- Per client: distinct users with a live outbound session, fresh
 -- authorizations beyond each session's first, and the first link. Scope
--- the stats to this downstream issuer's recorded consent provenance.
+-- the stats to this inbound issuer's recorded consent provenance.
 SELECT
     remote_session_client_id,
     count(DISTINCT subject_urn) FILTER (WHERE deleted IS FALSE)::bigint AS linked_subjects,
@@ -1184,7 +1186,7 @@ WHERE id = @id RETURNING *;
 
 -- name: AdminListUpstreamOAuthMigrationOrganizations :many
 -- The organizations the upstream OAuth migration writes for: those with a
--- live MCP server on a live user session issuer of its own tenant, or a live
+-- live MCP server on a live inbound session issuer of its own tenant, or a live
 -- proxied server fronted by a gateway issuer. servers counts those servers.
 WITH reached AS (
     SELECT p.organization_id, s.id AS server_id
@@ -1889,12 +1891,6 @@ RETURNING id, url;
 -- when another run holds it. The lock is released when the transaction ends.
 SELECT pg_try_advisory_xact_lock(hashtextextended('secret-backfill:' || @backfill::text, 0)) AS locked;
 
--- name: AdminTryLockSecretBackfillSession :one
--- Takes the same lock as AdminTryLockSecretBackfill for the whole session, for
--- a run that commits on the same connection. Closing the connection releases
--- it.
-SELECT pg_try_advisory_lock(hashtextextended('secret-backfill:' || @backfill::text, 0)) AS locked;
-
 -- name: AdminListAssistantSlackMigrationTargets :many
 -- Every live assistant in live projects of an organization, with its live bound
 -- dedicated agent ID when present. Locked in assistant ID order so concurrent
@@ -2195,3 +2191,99 @@ SET installation_id = @installation_id,
     repo_name = @repo_name,
     updated_at = clock_timestamp()
 WHERE project_id = @project_id;
+
+-- name: AdminSearchAPIKeyRevocationOrganizations :many
+-- Organizations a staff API key revocation can target, matched by name or slug
+-- substring or by exact ID, each with the number of live keys it holds. Live
+-- means what authentication admits: not revoked and not expired. With no
+-- search term only organizations that hold a live key are listed, so the
+-- first page is worth browsing; a term matches every organization. Liveness
+-- uses statement_timestamp() so the browse filter and the count share one
+-- cutoff and a listed organization never reports zero live keys.
+WITH search AS (
+    SELECT
+        sqlc.narg('q')::text AS term,
+        '%' || replace(replace(replace(sqlc.narg('q')::text, '\', '\\'), '%', '\%'), '_', '\_') || '%' AS pattern
+)
+SELECT
+    om.id,
+    om.name,
+    om.slug,
+    (
+        SELECT count(*)
+        FROM api_keys k
+        WHERE k.organization_id = om.id
+          AND k.deleted IS FALSE
+          AND (k.expires_at IS NULL OR k.expires_at > statement_timestamp())
+    )::bigint AS live_key_count
+FROM organization_metadata om
+CROSS JOIN search
+WHERE (
+        search.term IS NULL
+        AND EXISTS (
+            SELECT 1
+            FROM api_keys k
+            WHERE k.organization_id = om.id
+              AND k.deleted IS FALSE
+              AND (k.expires_at IS NULL OR k.expires_at > statement_timestamp())
+        )
+    )
+   OR om.name ILIKE search.pattern
+   OR om.slug ILIKE search.pattern
+   OR lower(om.id) = lower(search.term)
+-- An exact ID ranks first, then an exact slug, so a deep link's target is
+-- never pushed past the limit by organizations that only contain the term.
+ORDER BY (lower(om.id) = lower(coalesce(search.term, ''))) DESC,
+         (lower(om.slug) = lower(coalesce(search.term, ''))) DESC,
+         lower(om.name), om.id
+LIMIT @row_limit;
+
+-- name: AdminSearchAPIKeyRevocationProjects :many
+-- Projects a staff API key revocation can target, matched by project or
+-- organization name or slug substring, or by exact project or organization ID,
+-- each with its organization and the number of live keys bound to it. With no
+-- search term only projects that hold a live key are listed. Liveness uses
+-- statement_timestamp() so the browse filter and the count share one cutoff.
+WITH search AS (
+    SELECT
+        sqlc.narg('q')::text AS term,
+        '%' || replace(replace(replace(sqlc.narg('q')::text, '\', '\\'), '%', '\%'), '_', '\_') || '%' AS pattern
+)
+SELECT
+    p.id,
+    p.name,
+    p.slug,
+    p.organization_id,
+    om.name AS organization_name,
+    om.slug AS organization_slug,
+    (
+        SELECT count(*)
+        FROM api_keys k
+        WHERE k.project_id = p.id
+          AND k.deleted IS FALSE
+          AND (k.expires_at IS NULL OR k.expires_at > statement_timestamp())
+    )::bigint AS live_key_count
+FROM projects p
+JOIN organization_metadata om ON om.id = p.organization_id
+CROSS JOIN search
+WHERE p.deleted IS FALSE
+  AND (
+      (
+          search.term IS NULL
+          AND EXISTS (
+              SELECT 1
+              FROM api_keys k
+              WHERE k.project_id = p.id
+                AND k.deleted IS FALSE
+                AND (k.expires_at IS NULL OR k.expires_at > statement_timestamp())
+          )
+      )
+      OR p.name ILIKE search.pattern
+      OR p.slug ILIKE search.pattern
+      OR om.name ILIKE search.pattern
+      OR om.slug ILIKE search.pattern
+      OR p.id::text = lower(search.term)
+      OR lower(om.id) = lower(search.term)
+  )
+ORDER BY (p.id::text = lower(coalesce(search.term, ''))) DESC, lower(om.name), lower(p.name), p.id
+LIMIT @row_limit;

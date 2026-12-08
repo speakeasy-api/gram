@@ -51,7 +51,7 @@ export type AdminSetMcpServerScopePinMutationError =
  * setMcpServerScopePin admin
  *
  * @remarks
- * Sets or clears the scopes pinned on the protected resource behind a remote-backed MCP server (admin view, no auth scoping). The pin applies to every live server in the project with the same upstream URL. Audited as the staff member.
+ * Sets or clears the scopes pinned on the protected resource behind a remote-backed MCP server (admin view, no auth scoping). The pin applies to every live server in the project with the same remote URL. Audited as the staff member.
  */
 export function useAdminSetMcpServerScopePinMutation(
   options?: MutationHookOptions<

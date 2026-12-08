@@ -69,7 +69,7 @@ type UpstreamListingRefusalError struct {
 	// returned. It is nil when the upstream answered with a refusal instead.
 	Cause error
 
-	// Response carries the status and headers of an upstream auth refusal, and
+	// Response carries the status and headers of an outbound auth refusal, and
 	// is nil when Cause is set. Its body is not retained.
 	Response *http.Response
 

@@ -111,7 +111,7 @@ func TestGatewayMemberAtHostWhoseLookupFails(t *testing.T) {
 	text, row := callMemberAt(t, "https://"+missingMemberHost+"/mcp", guardian.WithResolver(resolver))
 
 	require.Equal(t, mcpconnectionattempts.CodeProviderUnreachable.String(), row.Reason)
-	require.Equal(t, `server "member" did not answer: upstream unreachable or timed out`+contextvalues.ConnectionReferenceMarker+row.AttemptID.String(), text)
+	require.Equal(t, `server "member" did not answer: it is unreachable or timed out`+contextvalues.ConnectionReferenceMarker+row.AttemptID.String(), text)
 }
 
 // A sign-in provider whose address egress policy refuses reads as the admin's on every surface, on the

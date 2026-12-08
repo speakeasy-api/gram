@@ -22,7 +22,7 @@ export type GetRemoteSessionIssuerDuplicatePreflightSecurity = {
 
 export type GetRemoteSessionIssuerDuplicatePreflightRequest = {
   /**
-   * The upstream issuer URL being entered (e.g. https://login.linear.app). Empty or unparseable returns no matches.
+   * The Authorization Server's issuer URL being entered (e.g. https://login.linear.app). Empty or unparseable returns no matches.
    */
   issuer?: string | undefined;
   /**

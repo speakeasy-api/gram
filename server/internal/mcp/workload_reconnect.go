@@ -24,13 +24,13 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
-var errWorkloadReconnectRequired = errors.New("workload upstream connection requires owner action")
+var errWorkloadReconnectRequired = errors.New("workload outbound connection requires owner action")
 
 // WorkloadReconnectBinding restricts the existing first-party consent flow.
 // It grants no workload authority: retries still perform live admission and
-// resolve the current owner's tenant-scoped upstream credential.
+// resolve the current owner's tenant-scoped outbound credential.
 type WorkloadReconnectBinding struct {
-	// ClientID pins the already-selected upstream registration.
+	// ClientID pins the already-selected outbound registration.
 	ClientID uuid.UUID `json:"client_id"`
 	// OwnerUserID comes from live workload admission, never request parameters.
 	OwnerUserID string `json:"owner_user_id"`
@@ -85,7 +85,7 @@ func (s *Service) consumeWorkloadReconnect(r *http.Request, endpoint *ResolvedMc
 
 func (s *Service) serveWorkloadReconnect(w http.ResponseWriter, r *http.Request, authentication *issuerGateAuthentication, selection *toolfilter.SessionSelection) error {
 	if r.Method != http.MethodPost {
-		return oops.E(oops.CodeFailedPrecondition, nil, "The workload owner's upstream connection requires sign-in. Retry an MCP request to obtain a connection link.")
+		return oops.E(oops.CodeFailedPrecondition, nil, "The workload owner's Authorization Server connection requires sign-in. Retry an MCP request to obtain a connection link.")
 	}
 	prepared := prepareMCPRequest(w, r, 1<<20, mcpversions.SupportedHostedToolset())
 	req := prepared.request
@@ -97,7 +97,7 @@ func (s *Service) serveWorkloadReconnect(w http.ResponseWriter, r *http.Request,
 	}
 	endpoint := authentication.endpoint
 	if !authentication.chosenClient.Valid {
-		return oops.E(oops.CodeFailedPrecondition, nil, "The workload upstream client must be configured before its owner can connect it.")
+		return oops.E(oops.CodeFailedPrecondition, nil, "The workload's Client must be configured before its owner can connect it.")
 	}
 	ctx := r.Context()
 	// Credential resolution precedes the proxy's call interceptors. Perform
@@ -127,7 +127,7 @@ func (s *Service) serveWorkloadReconnect(w http.ResponseWriter, r *http.Request,
 		return fmt.Errorf("authorize workload owner project access: %w", err)
 	}
 	if !allowed || admission.OwnerUserID == "" {
-		return oops.E(oops.CodeForbidden, nil, "The workload owner must have access to this project before connecting its upstream.")
+		return oops.E(oops.CodeForbidden, nil, "The workload owner must have access to this project before connecting its Authorization Server.")
 	}
 	ref, err := endpoint.EndpointRef(ctx, s.db, s.BaseURLForRequest(r))
 	if err != nil {
@@ -181,7 +181,7 @@ func (s *Service) serveWorkloadReconnect(w http.ResponseWriter, r *http.Request,
 // readable message carries the same link for clients without an elicitation
 // UI. Completing sign-in does not retry or execute the original operation.
 func writeWorkloadReconnectResponse(w http.ResponseWriter, id mcpjsonrpc.ID, link, elicitationID string) error {
-	message := fmt.Sprintf("The workload is authenticated, but its owner must connect the upstream: %s\nOnly the owner can complete this link. After connecting, explicitly retry the original request; it has not been executed.", link)
+	message := fmt.Sprintf("The workload is authenticated, but its owner must connect the Authorization Server: %s\nOnly the owner can complete this link. After connecting, explicitly retry the original request; it has not been executed.", link)
 	source := sdk.URLElicitationRequiredError([]*sdk.ElicitParams{{Meta: nil, RequestedSchema: nil, Mode: "url", Message: message, URL: link, ElicitationID: elicitationID}})
 	var rpcErr *jsonrpc.Error
 	if !errors.As(source, &rpcErr) {

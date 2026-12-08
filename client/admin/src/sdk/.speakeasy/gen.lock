@@ -96,7 +96,6 @@ trackedFiles:
   src/funcs/adminGetRegistryEntry.ts: {}
   src/funcs/adminGetRegistryOktaCandidates.ts: {}
   src/funcs/adminGetRegistryPromotionCandidate.ts: {}
-  src/funcs/adminGetRiskResultsPlaintextCleanup.ts: {}
   src/funcs/adminGetSecretBackfills.ts: {}
   src/funcs/adminGetSelfServeStatus.ts: {}
   src/funcs/adminGetSession.ts: {}
@@ -142,6 +141,8 @@ trackedFiles:
   src/funcs/adminMigrateOrganizationAssistantSlack.ts: {}
   src/funcs/adminMigrateOrganizationAssistantsToKit.ts: {}
   src/funcs/adminMigrateToGlobalIssuer.ts: {}
+  src/funcs/adminPreviewAPIKeyRevocation.ts: {}
+  src/funcs/adminPreviewIdleAPIKeyRevocation.ts: {}
   src/funcs/adminPromoteRegistryCandidate.ts: {}
   src/funcs/adminRearmTrial.ts: {}
   src/funcs/adminRedeployProject.ts: {}
@@ -152,14 +153,16 @@ trackedFiles:
   src/funcs/adminResolveOrganizations.ts: {}
   src/funcs/adminResumeStripeSubscription.ts: {}
   src/funcs/adminRetryRegistryPromotionDocs.ts: {}
+  src/funcs/adminRevokeAPIKeys.ts: {}
   src/funcs/adminRollbackOrganizationEncryption.ts: {}
+  src/funcs/adminRunIdleAPIKeyRevocation.ts: {}
   src/funcs/adminRunMarketplaceTokenBackfill.ts: {}
   src/funcs/adminRunOrganizationEncryption.ts: {}
-  src/funcs/adminRunRiskResultsPlaintextCleanup.ts: {}
   src/funcs/adminRunRunnerKeyOrganizationBackfill.ts: {}
   src/funcs/adminRunTailscaleOAuthMigrationStep.ts: {}
   src/funcs/adminRunUpstreamOAuthMigration.ts: {}
   src/funcs/adminSaveRegistryEntry.ts: {}
+  src/funcs/adminSearchAPIKeyRevocationTargets.ts: {}
   src/funcs/adminServeImage.ts: {}
   src/funcs/adminSetAdoptionDashboardUrl.ts: {}
   src/funcs/adminSetHooksRolloutDefault.ts: {}
@@ -205,6 +208,10 @@ trackedFiles:
   src/models/components/adminaiproduct.ts: {}
   src/models/components/adminaiproductdocument.ts: {}
   src/models/components/adminaiproductsummary.ts: {}
+  src/models/components/adminapikeyrevocationpreview.ts: {}
+  src/models/components/adminapikeyrevocationresult.ts: {}
+  src/models/components/adminapikeyrevocationtarget.ts: {}
+  src/models/components/adminapikeyrevocationtargets.ts: {}
   src/models/components/adminassistantagentnamerepairresult.ts: {}
   src/models/components/adminassistantagentnamerepairrun.ts: {}
   src/models/components/adminassistantbuiltingrantbackfillresult.ts: {}
@@ -249,6 +256,10 @@ trackedFiles:
   src/models/components/adminhooksrolloutoverride.ts: {}
   src/models/components/adminhooksrolloutpin.ts: {}
   src/models/components/adminhooksrolloutsource.ts: {}
+  src/models/components/adminidleapikey.ts: {}
+  src/models/components/adminidleapikeyorganization.ts: {}
+  src/models/components/adminidleapikeyrevocationpreview.ts: {}
+  src/models/components/adminidleapikeyrevocationrun.ts: {}
   src/models/components/admininferencehookcell.ts: {}
   src/models/components/admininferencekey.ts: {}
   src/models/components/admininferencekeycause.ts: {}
@@ -344,8 +355,8 @@ trackedFiles:
   src/models/components/adminregistrysummary.ts: {}
   src/models/components/adminresolvedorganization.ts: {}
   src/models/components/adminresolveorganizationsresult.ts: {}
-  src/models/components/adminriskresultsplaintextcleanup.ts: {}
-  src/models/components/adminriskresultsplaintextcleanuprun.ts: {}
+  src/models/components/adminrevocableapikey.ts: {}
+  src/models/components/adminrevokedidleapikey.ts: {}
   src/models/components/adminrunnerkeyorganizationbackfill.ts: {}
   src/models/components/adminsecretbackfillorganization.ts: {}
   src/models/components/adminsecretbackfills.ts: {}
@@ -430,6 +441,7 @@ trackedFiles:
   src/models/components/migrateorganizationassistantstokitrequestbody.ts: {}
   src/models/components/migrateremotesessionissuerrequestbody.ts: {}
   src/models/components/migrateremotesessionissuerresult.ts: {}
+  src/models/components/previewapikeyrevocationrequestbody.ts: {}
   src/models/components/productfeatures.ts: {}
   src/models/components/promoteregistrycandidaterequestbody.ts: {}
   src/models/components/rearmtrialrequestbody.ts: {}
@@ -445,11 +457,11 @@ trackedFiles:
   src/models/components/resolveorganizationsrequestbody.ts: {}
   src/models/components/resumestripesubscriptionrequestbody.ts: {}
   src/models/components/retryregistrypromotiondocsrequestbody.ts: {}
+  src/models/components/revokeapikeysrequestbody.ts: {}
   src/models/components/riskidrequestbody.ts: {}
   src/models/components/rollbackorganizationencryptionrequestbody.ts: {}
   src/models/components/runmarketplacetokenbackfillrequestbody.ts: {}
   src/models/components/runorganizationencryptionrequestbody.ts: {}
-  src/models/components/runriskresultsplaintextcleanuprequestbody.ts: {}
   src/models/components/runrunnerkeyorganizationbackfillrequestbody.ts: {}
   src/models/components/runtailscaleoauthmigrationsteprequestbody.ts: {}
   src/models/components/runupstreamoauthmigrationrequestbody.ts: {}
@@ -550,6 +562,7 @@ trackedFiles:
   src/models/operations/adminlistregistrypromotioncandidates.ts: {}
   src/models/operations/adminlistuserorganizations.ts: {}
   src/models/operations/adminlistusers.ts: {}
+  src/models/operations/adminsearchapikeyrevocationtargets.ts: {}
   src/models/operations/adminserveimage.ts: {}
   src/react-query/_context.tsx: {}
   src/react-query/_types.ts: {}
@@ -634,8 +647,6 @@ trackedFiles:
   src/react-query/adminGetRegistryOktaCandidates.core.ts: {}
   src/react-query/adminGetRegistryOktaCandidates.ts: {}
   src/react-query/adminGetRegistryPromotionCandidate.ts: {}
-  src/react-query/adminGetRiskResultsPlaintextCleanup.core.ts: {}
-  src/react-query/adminGetRiskResultsPlaintextCleanup.ts: {}
   src/react-query/adminGetSecretBackfills.core.ts: {}
   src/react-query/adminGetSecretBackfills.ts: {}
   src/react-query/adminGetSelfServeStatus.core.ts: {}
@@ -728,6 +739,9 @@ trackedFiles:
   src/react-query/adminOrganizationOnboardingPlaybook.ts: {}
   src/react-query/adminOrganizationOnboardingStack.core.ts: {}
   src/react-query/adminOrganizationOnboardingStack.ts: {}
+  src/react-query/adminPreviewAPIKeyRevocation.ts: {}
+  src/react-query/adminPreviewIdleAPIKeyRevocation.core.ts: {}
+  src/react-query/adminPreviewIdleAPIKeyRevocation.ts: {}
   src/react-query/adminPromoteRegistryCandidate.ts: {}
   src/react-query/adminRearmTrial.ts: {}
   src/react-query/adminRedeployProject.ts: {}
@@ -738,14 +752,17 @@ trackedFiles:
   src/react-query/adminResolveOrganizations.ts: {}
   src/react-query/adminResumeStripeSubscription.ts: {}
   src/react-query/adminRetryRegistryPromotionDocs.ts: {}
+  src/react-query/adminRevokeAPIKeys.ts: {}
   src/react-query/adminRollbackOrganizationEncryption.ts: {}
+  src/react-query/adminRunIdleAPIKeyRevocation.ts: {}
   src/react-query/adminRunMarketplaceTokenBackfill.ts: {}
   src/react-query/adminRunOrganizationEncryption.ts: {}
-  src/react-query/adminRunRiskResultsPlaintextCleanup.ts: {}
   src/react-query/adminRunRunnerKeyOrganizationBackfill.ts: {}
   src/react-query/adminRunTailscaleOAuthMigrationStep.ts: {}
   src/react-query/adminRunUpstreamOAuthMigration.ts: {}
   src/react-query/adminSaveRegistryEntry.ts: {}
+  src/react-query/adminSearchAPIKeyRevocationTargets.core.ts: {}
+  src/react-query/adminSearchAPIKeyRevocationTargets.ts: {}
   src/react-query/adminServeImage.core.ts: {}
   src/react-query/adminServeImage.ts: {}
   src/react-query/adminSetAdoptionDashboardUrl.ts: {}
@@ -1612,15 +1629,6 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
-  adminGetRiskResultsPlaintextCleanup:
-    speakeasy-default-admin-get-risk-results-plaintext-cleanup:
-      responses:
-        "200":
-          application/json: {"account_emails": 906628, "plaintext": 442542, "shadow_mcp_locations": 750987}
-        "400":
-          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
-        "500":
-          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
   adminGetSecretBackfills:
     speakeasy-default-admin-get-secret-backfills:
       responses:
@@ -1922,7 +1930,7 @@ examples:
           organization_id: "<id>"
       responses:
         "200":
-          application/json: {"members": [{"created_at": "2026-07-04T02:21:20.209Z", "display_name": "June17", "email": "Eleanora.Wintheiser@hotmail.com", "id": "<id>", "updated_at": "2025-11-26T08:20:41.649Z"}]}
+          application/json: {"members": [{"created_at": "2026-07-04T02:21:20.209Z", "display_name": "June17", "email": "Eleanora.Wintheiser@hotmail.com", "id": "<id>", "updated_at": "2025-11-26T08:20:41.649Z"}], "truncated": false}
         "400":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
         "500":
@@ -2154,6 +2162,17 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+  adminPreviewAPIKeyRevocation:
+    speakeasy-default-admin-preview-API-key-revocation:
+      requestBody:
+        application/json: {"scope": "key", "values": ["<value 1>"]}
+      responses:
+        "200":
+          application/json: {"keys": [{"created_at": "2024-10-09T11:08:32.582Z", "id": "<id>", "key_prefix": "<value>", "kind": "legacy", "name": "<value>", "organization_id": "<id>", "organization_internal": false, "scopes": ["<value 1>", "<value 2>", "<value 3>"]}]}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
   adminPreviewExternalMcpMigration:
     speakeasy-default-admin-preview-external-mcp-migration:
       requestBody:
@@ -2161,6 +2180,15 @@ examples:
       responses:
         "200":
           application/json: {"outcomes": [{"actions": ["<value 1>"], "migration_status": "failed", "toolset_id": "469e0370-3974-478d-bcfe-43d0fb8dd83f", "warnings": ["<value 1>", "<value 2>"]}]}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
+  adminPreviewIdleAPIKeyRevocation:
+    speakeasy-default-admin-preview-idle-API-key-revocation:
+      responses:
+        "200":
+          application/json: {"as_of": "2024-05-05T03:01:37.160Z", "idle_keys": 297542, "organizations": [], "truncated": true}
         "400":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
         "500":
@@ -2286,6 +2314,17 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+  adminRevokeAPIKeys:
+    speakeasy-default-admin-revoke-API-keys:
+      requestBody:
+        application/json: {"key_ids": ["<value 1>", "<value 2>", "<value 3>"], "scope": "project", "values": []}
+      responses:
+        "200":
+          application/json: {"revoked_count": 279093, "revoked_keys": [{"created_at": "2025-06-25T12:08:22.221Z", "id": "<id>", "key_prefix": "<value>", "kind": "legacy", "name": "<value>", "organization_id": "<id>", "organization_internal": false, "scopes": ["<value 1>"]}]}
+        "400":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+        "500":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
   adminRollbackOrganizationEncryption:
     speakeasy-default-admin-rollback-organization-encryption:
       requestBody:
@@ -2297,6 +2336,15 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
+  adminRunIdleAPIKeyRevocation:
+    speakeasy-default-admin-run-idle-API-key-revocation:
+      responses:
+        "200":
+          application/json: {"logged_only": 3360, "out_of_time": false, "revoked": 742633, "revoked_keys": [], "stopped_on_error": false}
+        "400":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+        "500":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
   adminRunMarketplaceTokenBackfill:
     speakeasy-default-admin-run-marketplace-token-backfill:
       requestBody:
@@ -2319,17 +2367,6 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
-  adminRunRiskResultsPlaintextCleanup:
-    speakeasy-default-admin-run-risk-results-plaintext-cleanup:
-      requestBody:
-        application/json: {}
-      responses:
-        "200":
-          application/json: {"scanned": 604082, "scrubbed": 5460}
-        "400":
-          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
-        "500":
-          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
   adminRunRunnerKeyOrganizationBackfill:
     speakeasy-default-admin-run-runner-key-organization-backfill:
       requestBody:
@@ -2374,6 +2411,19 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+  adminSearchAPIKeyRevocationTargets:
+    speakeasy-default-admin-search-API-key-revocation-targets:
+      parameters:
+        query:
+          scope: "organization"
+          limit: 20
+      responses:
+        "200":
+          application/json: {"targets": [{"id": "<id>", "internal": false, "live_key_count": 405367, "name": "<value>", "organization_id": "<id>", "organization_name": "<value>", "organization_slug": "<value>", "slug": "<value>"}]}
+        "400":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
+        "500":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
   adminServeImage:
     speakeasy-default-admin-serve-image:
       parameters:

@@ -23,7 +23,7 @@ func ValidateAndLock(ctx context.Context, tx pgx.Tx, issuerID, projectID uuid.UU
 		return repo.UserSessionIssuer{}, ErrNotFound
 	}
 	if tx == nil || projectID == uuid.Nil || organizationID == "" {
-		return repo.UserSessionIssuer{}, fmt.Errorf("invalid user session issuer binding input")
+		return repo.UserSessionIssuer{}, fmt.Errorf("invalid inbound session issuer binding input")
 	}
 
 	queries := repo.New(tx)
@@ -36,10 +36,10 @@ func ValidateAndLock(ctx context.Context, tx pgx.Tx, issuerID, projectID uuid.UU
 		if errors.Is(err, pgx.ErrNoRows) {
 			return repo.UserSessionIssuer{}, ErrNotFound
 		}
-		return repo.UserSessionIssuer{}, fmt.Errorf("load user session issuer: %w", err)
+		return repo.UserSessionIssuer{}, fmt.Errorf("load inbound session issuer: %w", err)
 	}
 	if err := queries.LockUserSessionIssuerForOwnerBinding(ctx, issuerID); err != nil {
-		return repo.UserSessionIssuer{}, fmt.Errorf("lock user session issuer for owner binding: %w", err)
+		return repo.UserSessionIssuer{}, fmt.Errorf("lock inbound session issuer for owner binding: %w", err)
 	}
 
 	issuer, err := queries.GetUserSessionIssuerByID(ctx, params)
@@ -47,7 +47,7 @@ func ValidateAndLock(ctx context.Context, tx pgx.Tx, issuerID, projectID uuid.UU
 		if errors.Is(err, pgx.ErrNoRows) {
 			return repo.UserSessionIssuer{}, ErrNotFound
 		}
-		return repo.UserSessionIssuer{}, fmt.Errorf("recheck user session issuer: %w", err)
+		return repo.UserSessionIssuer{}, fmt.Errorf("recheck inbound session issuer: %w", err)
 	}
 	return issuer, nil
 }

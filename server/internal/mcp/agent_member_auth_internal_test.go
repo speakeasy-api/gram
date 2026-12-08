@@ -303,7 +303,7 @@ func (f *agentMemberOutageTokens) ResolveAuthClientAccessTokens(ctx context.Cont
 	return f.ResolveClientAccessTokens(ctx, req.Attribution, req.ProjectID, req.OrganizationID, req.UserSessionIssuerID, req.Subject, req.RegistrationID, req.SkipUnusable)
 }
 
-// A handback to the upstream client choice reads the connection the permit
+// A handback to the outbound client choice reads the connection the permit
 // was decided for: the unattached agent key's authorizer, directly and for a
 // gateway member, typed or not; any other caller keeps its own subject.
 func TestAgentKeyHandbackReadsTheAuthorizersConnection(t *testing.T) {

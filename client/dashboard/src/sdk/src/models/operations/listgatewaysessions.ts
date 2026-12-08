@@ -60,11 +60,11 @@ export type ListGatewaySessionsRequest = {
    */
   search?: string | undefined;
   /**
-   * Filter by an upstream account associated with this member server.
+   * Filter by an account at an Authorization Server associated with this member server.
    */
   serverId?: string | undefined;
   /**
-   * Filter by upstream provider issuer.
+   * Filter by Authorization Server.
    */
   providerId?: string | undefined;
   /**

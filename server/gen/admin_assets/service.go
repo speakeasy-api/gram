@@ -19,7 +19,7 @@ import (
 // every organization (project_id NULL, organization_id NULL). Speakeasy-staff
 // only; every method requires the platform-admin flag.
 type Service interface {
-	// Upload a platform-tier image (e.g. a global remote identity provider logo).
+	// Upload a platform-tier image (e.g. a global Authorization Server logo).
 	// Requires platform admin.
 	UploadPlatformImage(context.Context, *UploadPlatformImageForm, io.ReadCloser) (res *UploadImageResult, err error)
 }

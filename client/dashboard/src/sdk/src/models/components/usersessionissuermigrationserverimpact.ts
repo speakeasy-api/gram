@@ -45,7 +45,7 @@ export const Reasons = {
 export type Reasons = OpenEnum<typeof Reasons>;
 
 /**
- * How consolidation changes the upstream OAuth clients one MCP server uses. A server's clients are the ones its callers must have connected: on an organization enforcing upstream auth, the clients its auth clients offer; otherwise, for a server on a user session issuer, the clients serving requires of it, and for any other server, its associated clients.
+ * How consolidation changes the Clients one MCP server uses. A server's clients are the ones its callers must have connected: on an organization enforcing auth clients, the clients its auth clients offer; otherwise, for a server on an MCP sign-in, the clients serving requires of it, and for any other server, its associated clients.
  */
 export type UserSessionIssuerMigrationServerImpact = {
   /**
@@ -57,7 +57,7 @@ export type UserSessionIssuerMigrationServerImpact = {
    */
   clientsBefore: Array<UserSessionIssuerMigrationClient>;
   /**
-   * True for a hosted server on an organization not enforcing upstream auth, which uses every OAuth client its user session issuer binds rather than the ones associated with it. Changing its clients then means changing that issuer's bindings; when enforcement is on, its clients are its auth clients' offers instead and this is false.
+   * True for a hosted server on an organization not enforcing auth clients, which uses every OAuth client its MCP sign-in binds rather than the ones associated with it. Changing its clients then means changing that issuer's bindings; when enforcement is on, its clients are its auth clients' offers instead and this is false.
    */
   hosted: boolean;
   /**
@@ -77,7 +77,7 @@ export type UserSessionIssuerMigrationServerImpact = {
    */
   mcpServerSlug: string;
   /**
-   * Remote session clients consolidation associates with the server before the move.
+   * Clients consolidation associates with the server before the move.
    */
   pinnedClientIds: Array<string>;
   /**
@@ -89,7 +89,7 @@ export type UserSessionIssuerMigrationServerImpact = {
    */
   projectName: string;
   /**
-   * Why the server is listed. multiple_clients_for_provider (blocker): it would use two or more clients of one provider. provider_not_in_metadata (blocker): it would gain a client whose provider its upstream's protected resource metadata does not list. gains_client: it uses no client today and would use some. loses_client: it would use none. changes_provider: the providers it uses would change. changes_clients: the same providers, different clients. pinned: consolidation associates it with the clients its current configuration proves it uses, so they stay its own after the move.
+   * Why the server is listed. multiple_clients_for_provider (blocker): it would use two or more clients of one provider. provider_not_in_metadata (blocker): it would gain a client whose provider its protected resource metadata does not list. gains_client: it uses no client today and would use some. loses_client: it would use none. changes_provider: the providers it uses would change. changes_clients: the same providers, different clients. pinned: consolidation associates it with the clients its current configuration proves it uses, so they stay its own after the move.
    */
   reasons: Array<Reasons>;
 };

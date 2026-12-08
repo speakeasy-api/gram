@@ -57,7 +57,7 @@ type mintTarget struct {
 	logAttr    slog.Attr
 }
 
-// MintUserSession issues a user-session JWT against an issuer-gated audience —
+// MintUserSession issues an inbound session JWT against an issuer-gated audience —
 // either a toolset or an MCP server — on behalf of the
 // authenticated dashboard user. Exactly one of toolset_id / mcp_server_id must
 // be set. The resulting JWT has the same shape as the one /token would emit
@@ -220,7 +220,7 @@ func (s *Service) MintUserSession(ctx context.Context, payload *gen.MintUserSess
 			}
 			return nil, oops.E(oops.CodeNotFound, err, "user_session_issuer not found").LogError(ctx, s.logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "persist user session").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "persist MCP session").LogError(ctx, s.logger)
 	}
 	if _, err := txRepo.RecordIssuedAuthClientChoices(ctx, repo.RecordIssuedAuthClientChoicesParams{
 		UserSessionIssuerID: target.issuerID,
@@ -233,10 +233,10 @@ func (s *Service) MintUserSession(ctx context.Context, payload *gen.MintUserSess
 		ExcludeMcpServerIds: nil,
 		AllowSoleOffer:      true,
 	}); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "record upstream client selections").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "record Client selections").LogError(ctx, s.logger)
 	}
 	if err := dbtx.Commit(ctx); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "commit user session").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "commit MCP session").LogError(ctx, s.logger)
 	}
 
 	// Spread the attrs (incl. the per-target audience attr) so loggercheck

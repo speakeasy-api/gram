@@ -137,7 +137,7 @@ export type UserSessionIssuer = {
     | Array<UserSessionIssuerRegisteredRedirectClient>
     | undefined;
   /**
-   * Maximum issued user session lifetime, in hours.
+   * Maximum issued MCP session lifetime, in hours.
    */
   sessionDurationHours: number;
   /**

@@ -39,14 +39,14 @@ export type MetaMcpServerNetworkAccessMode = OpenEnum<
 >;
 
 /**
- * The visibility of a meta MCP server. Disabled refuses traffic; private requires a user session.
+ * The visibility of a meta MCP server. Disabled refuses traffic; private requires an MCP session.
  */
 export const MetaMcpServerVisibility = {
   Disabled: "disabled",
   Private: "private",
 } as const;
 /**
- * The visibility of a meta MCP server. Disabled refuses traffic; private requires a user session.
+ * The visibility of a meta MCP server. Disabled refuses traffic; private requires an MCP session.
  */
 export type MetaMcpServerVisibility = OpenEnum<typeof MetaMcpServerVisibility>;
 
@@ -55,7 +55,7 @@ export type MetaMcpServerVisibility = OpenEnum<typeof MetaMcpServerVisibility>;
  */
 export type MetaMcpServer = {
   /**
-   * Whether this gateway can select Code Mode. True only when the code runtime is available, the organization has Code Mode, and the gateway requires sign-in through a user session issuer.
+   * Whether this gateway can select Code Mode. True only when the code runtime is available, the organization has Code Mode, and the gateway requires sign-in through an MCP sign-in.
    */
   codeModeEnabled?: boolean | undefined;
   /**
@@ -99,11 +99,11 @@ export type MetaMcpServer = {
    */
   updatedAt: Date;
   /**
-   * The ID of the user session issuer used to authenticate callers. Null when no issuer is attached.
+   * The ID of the MCP sign-in used to authenticate callers. Null when no issuer is attached.
    */
   userSessionIssuerId?: string | undefined;
   /**
-   * The visibility of a meta MCP server. Disabled refuses traffic; private requires a user session.
+   * The visibility of a meta MCP server. Disabled refuses traffic; private requires an MCP session.
    */
   visibility: MetaMcpServerVisibility;
 };

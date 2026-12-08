@@ -31,7 +31,7 @@ import (
 )
 
 // seedTwoClientConsentEndpoint is a remote-backed endpoint whose server
-// offers two upstream clients.
+// offers two outbound clients.
 func seedTwoClientConsentEndpoint(t *testing.T, tag string) (context.Context, consentActionFixture) {
 	t.Helper()
 	ctx, fx := standaloneConsent(t, tag, consentChainedUpstream, func(ctx context.Context, ti *testInstance, projectID, issuerID uuid.UUID, slug string) uuid.UUID {
@@ -80,7 +80,7 @@ func approveConsent(t *testing.T, ctx context.Context, fx consentActionFixture) 
 }
 
 // A registration linked to the sign-in is not a typed offer and cannot pick
-// upstream authentication for a newly approved credential.
+// outbound authentication for a newly approved credential.
 func TestConsentPost_DoesNotInferChoiceFromSignInLink(t *testing.T) {
 	t.Parallel()
 	ctx, fx := seedTwoClientConsentEndpoint(t, "pick-linked")

@@ -17,7 +17,7 @@ import (
 
 // Managing unproxied MCP servers. These are vendor MCP servers that Speakeasy
 // lists and can attach to a plugin but never proxies, so there is no OAuth
-// callback or upstream allowlisting involved.
+// callback or allowlisting involved.
 type Service interface {
 	// Create a new unproxied MCP server. Restricted to callers whose email is on
 	// the speakeasy.com or speakeasyapi.dev domain.

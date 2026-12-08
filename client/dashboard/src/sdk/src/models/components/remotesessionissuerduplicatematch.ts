@@ -24,7 +24,7 @@ export const Tier = {
 export type Tier = OpenEnum<typeof Tier>;
 
 /**
- * An existing remote_session_issuer that already describes the upstream authorization server a caller is about to add.
+ * An existing remote_session_issuer that already describes the Authorization Server a caller is about to add.
  */
 export type RemoteSessionIssuerDuplicateMatch = {
   /**
@@ -32,7 +32,7 @@ export type RemoteSessionIssuerDuplicateMatch = {
    */
   id: string;
   /**
-   * The matching issuer's stored upstream URL. May differ in spelling from the URL that was looked up, since canonicalization is applied to the supplied URL only.
+   * The matching issuer's stored issuer URL. May differ in spelling from the URL that was looked up, since canonicalization is applied to the supplied URL only.
    */
   issuer: string;
   /**

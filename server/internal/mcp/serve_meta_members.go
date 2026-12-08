@@ -50,7 +50,7 @@ type metaMember struct {
 	// configuration is loaded with the request's approved member set.
 	configuration memberConfiguration
 
-	// otherConfiguration is configuration with the upstream issuer from the
+	// otherConfiguration is configuration with the outbound issuer from the
 	// source the organization's flag does not make authoritative.
 	otherConfiguration memberConfiguration
 	// The member's own project. A stored gateway's members all share the
@@ -74,12 +74,12 @@ type metaMember struct {
 	// so NULL or stale degrades to an anonymous call, never a wrong bearer.
 	remoteSessionIssuerID uuid.NullUUID
 
-	// upstreamIssuer holds both of the member server's upstream issuer
+	// upstreamIssuer holds both of the member server's outbound issuer
 	// sources, its column and its client associations, as listed. It does not
 	// change when a choice replaces remoteSessionIssuerID.
 	upstreamIssuer upstreamIssuerKeys
 
-	// upstreamIssuerFromAssociations is the organization's upstream issuer
+	// upstreamIssuerFromAssociations is the organization's outbound issuer
 	// flag: remoteSessionIssuerID starts as the associations' provider when
 	// set, and as the column otherwise.
 	upstreamIssuerFromAssociations bool
@@ -94,13 +94,13 @@ type metaMember struct {
 	// description are loaded only when it is true.
 	feedbackToolEnabled bool
 
-	// chosenClientID is the upstream client the request's credential chose
+	// chosenClientID is the outbound client the request's credential chose
 	// for a proxied member, when serving reads credential choices. When set,
 	// remoteSessionIssuerID is that client's issuer rather than the derived
 	// one.
 	chosenClientID uuid.NullUUID
 
-	// upstreamNoAuth reports that the credential chose no upstream
+	// upstreamNoAuth reports that the credential chose no outbound
 	// authentication for this member.
 	upstreamNoAuth bool
 
@@ -109,7 +109,7 @@ type metaMember struct {
 	upstreamUnavailable error
 	authClient          *authClientResolution
 
-	// associatedClients is a proxied member's associated upstream clients;
+	// associatedClients is a proxied member's associated outbound clients;
 	// nil for a hosted member, which matches clients by authorization server
 	// instead.
 	associatedClients map[uuid.UUID]bool
@@ -172,7 +172,7 @@ type metaMemberCandidate struct {
 	feedbackToolEnabled        bool
 }
 
-// memberUpstreamIssuer is a listed member's two upstream issuer sources: its
+// memberUpstreamIssuer is a listed member's two outbound issuer sources: its
 // column, and the providers its live client associations name.
 func memberUpstreamIssuer(column uuid.NullUUID, associationProviderIDs []uuid.UUID) upstreamIssuerKeys {
 	association := remotesessions.AssociationIssuerFromProviders(associationProviderIDs)

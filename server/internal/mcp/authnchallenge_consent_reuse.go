@@ -355,7 +355,7 @@ type consentBackendHashes struct {
 
 // consentBackendFingerprint binds discovery to access-relevant configuration.
 // Display names and update timestamps do not change the authorization surface.
-// A proxied server's typed offers do not depend on its derived upstream
+// A proxied server's typed offers do not depend on its derived outbound
 // issuer. Keep the issuer-inclusive form only for legacy evidence comparisons.
 func (s *Service) consentBackendFingerprint(ctx context.Context, endpoint *ResolvedMcpEndpoint) (consentBackendHashes, error) {
 	evidence, err := s.consentBackendEvidence(ctx, endpoint)
@@ -371,9 +371,9 @@ func (s *Service) consentBackendFingerprint(ctx context.Context, endpoint *Resol
 }
 
 // consentBackendConfigurations are an endpoint's consent backend fingerprints
-// in both enforcement modes, with the upstream issuer from each source.
+// in both enforcement modes, with the outbound issuer from each source.
 type consentBackendConfigurations struct {
-	// decided takes the upstream issuer from the source the organization's
+	// decided takes the outbound issuer from the source the organization's
 	// flag makes authoritative.
 	decided memberConfiguration
 
@@ -385,8 +385,8 @@ type consentBackendConfigurations struct {
 }
 
 // consentBackendEvidence fingerprints the endpoint's access-relevant
-// configuration in both modes and from both upstream issuer sources, from the
-// same reads. The typed form omits a proxied server's upstream issuer. A
+// configuration in both modes and from both outbound issuer sources, from the
+// same reads. The typed form omits a proxied server's outbound issuer. A
 // hosted server is routed by that issuer, so both forms cover it.
 func (s *Service) consentBackendEvidence(ctx context.Context, endpoint *ResolvedMcpEndpoint) (consentBackendConfigurations, error) {
 	var none consentBackendConfigurations

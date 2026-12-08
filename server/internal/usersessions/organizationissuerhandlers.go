@@ -40,7 +40,7 @@ func (s *Service) requireOrganizationIssuerScope(ctx context.Context, permission
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 	if authCtx.APIKeyID != "" {
-		return nil, oops.E(oops.CodeForbidden, nil, "organization user session issuer management requires a user session")
+		return nil, oops.E(oops.CodeForbidden, nil, "organization MCP sign-in management requires a signed-in user, not an API key")
 	}
 	if err := s.authz.Require(ctx, permission(authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)))); err != nil {
 		return nil, err
@@ -49,9 +49,9 @@ func (s *Service) requireOrganizationIssuerScope(ctx context.Context, permission
 	return authCtx, nil
 }
 
-var errTrustedRemoteSessionClientConfiguration = errors.New("invalid trusted remote session client configuration")
+var errTrustedRemoteSessionClientConfiguration = errors.New("invalid trusted inbound identity provider client configuration")
 
-var errTrustedRemoteSessionIssuerHasNoJWKS = errors.New("trusted remote session issuer has no jwks_uri")
+var errTrustedRemoteSessionIssuerHasNoJWKS = errors.New("trusted inbound identity provider has no jwks_uri")
 
 // lockTrustedRemoteSessionIssuer locks an inbound-only link's issuer; requireJWKS refuses one inbound EMA cannot verify.
 func lockTrustedRemoteSessionIssuer(ctx context.Context, q *remotesessionsrepo.Queries, issuerID uuid.UUID, organizationID string, requireJWKS bool) error {
@@ -60,17 +60,17 @@ func lockTrustedRemoteSessionIssuer(ctx context.Context, q *remotesessionsrepo.Q
 		OrganizationID: organizationID,
 	}
 	if _, err := q.GetTrustedRemoteSessionIssuerForOrganization(ctx, getParams); err != nil {
-		return fmt.Errorf("get trusted remote session issuer before lock: %w", err)
+		return fmt.Errorf("get trusted inbound identity provider before lock: %w", err)
 	}
 	if err := q.LockRemoteSessionIssuerForClientBinding(ctx, issuerID); err != nil {
-		return fmt.Errorf("lock trusted remote session issuer: %w", err)
+		return fmt.Errorf("lock trusted inbound identity provider: %w", err)
 	}
 	locked, err := q.LockTrustedRemoteSessionIssuerForOrganization(ctx, remotesessionsrepo.LockTrustedRemoteSessionIssuerForOrganizationParams{
 		ID:             issuerID,
 		OrganizationID: organizationID,
 	})
 	if err != nil {
-		return fmt.Errorf("lock trusted remote session issuer row: %w", err)
+		return fmt.Errorf("lock trusted inbound identity provider row: %w", err)
 	}
 	if requireJWKS && !idjag.JWKSURIConfigured(locked.JwksUri) {
 		return errTrustedRemoteSessionIssuerHasNoJWKS
@@ -79,7 +79,7 @@ func lockTrustedRemoteSessionIssuer(ctx context.Context, q *remotesessionsrepo.Q
 }
 
 // lockTrustedRemoteSessionPair uses one eligibility predicate before and after
-// locking. The global order is an existing user-session issuer row first, then
+// locking. The global order is an existing inbound session issuer row first, then
 // the remote issuer advisory lock, then the remote issuer and client row locks.
 func lockTrustedRemoteSessionPair(ctx context.Context, q *remotesessionsrepo.Queries, issuerID, clientID uuid.UUID, organizationID string) error {
 	getParams := remotesessionsrepo.GetTrustedRemoteSessionClientForOrganizationParams{
@@ -89,13 +89,13 @@ func lockTrustedRemoteSessionPair(ctx context.Context, q *remotesessionsrepo.Que
 	}
 	before, err := q.GetTrustedRemoteSessionClientForOrganization(ctx, getParams)
 	if err != nil {
-		return fmt.Errorf("get trusted remote session client before lock: %w", err)
+		return fmt.Errorf("get trusted inbound identity provider client before lock: %w", err)
 	}
 	if err := remotesessions.ValidateTrustedIdentityProviderClient(before.RemoteSessionClient, before.RemoteSessionIssuer); err != nil {
 		return fmt.Errorf("%w: %w", errTrustedRemoteSessionClientConfiguration, err)
 	}
 	if err := q.LockRemoteSessionIssuerForClientBinding(ctx, issuerID); err != nil {
-		return fmt.Errorf("lock trusted remote session issuer: %w", err)
+		return fmt.Errorf("lock trusted inbound identity provider: %w", err)
 	}
 	locked, err := q.LockTrustedRemoteSessionClientForOrganization(ctx, remotesessionsrepo.LockTrustedRemoteSessionClientForOrganizationParams{
 		ClientID:       clientID,
@@ -103,7 +103,7 @@ func lockTrustedRemoteSessionPair(ctx context.Context, q *remotesessionsrepo.Que
 		OrganizationID: organizationID,
 	})
 	if err != nil {
-		return fmt.Errorf("lock trusted remote session client: %w", err)
+		return fmt.Errorf("lock trusted inbound identity provider client: %w", err)
 	}
 	if err := remotesessions.ValidateTrustedIdentityProviderClient(locked.RemoteSessionClient, locked.RemoteSessionIssuer); err != nil {
 		return fmt.Errorf("%w: %w", errTrustedRemoteSessionClientConfiguration, err)
@@ -192,7 +192,7 @@ func (s *Service) CreateIssuer(ctx context.Context, payload *orggen.CreateIssuer
 	// every row lock.
 	reconcileScope, err := upstreamclients.LockOrganizationScope(ctx, dbtx, authCtx.ActiveOrganizationID)
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "lock organization upstream client writer scope").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "lock organization Client writer scope").LogError(ctx, logger)
 	}
 
 	if trustedIssuerID.Valid {
@@ -204,15 +204,15 @@ func (s *Service) CreateIssuer(ctx context.Context, payload *orggen.CreateIssuer
 		}
 		if trustErr != nil {
 			if errors.Is(trustErr, pgx.ErrNoRows) {
-				return nil, oops.E(oops.CodeNotFound, trustErr, "trusted remote session issuer or issuer/client pair not found").LogError(ctx, logger)
+				return nil, oops.E(oops.CodeNotFound, trustErr, "trusted identity provider or issuer/client pair not found").LogError(ctx, logger)
 			}
 			if errors.Is(trustErr, errTrustedRemoteSessionIssuerHasNoJWKS) {
 				return nil, oops.E(oops.CodeBadRequest, trustErr, "This identity provider has no key set URL, so Speakeasy can't check what it signs. Add its JWKS URL first.").LogWarn(ctx, logger)
 			}
 			if errors.Is(trustErr, errTrustedRemoteSessionClientConfiguration) {
-				return nil, oops.E(oops.CodeBadRequest, trustErr, "trusted remote session client is not eligible for identity-provider login: %v", trustErr).LogError(ctx, logger)
+				return nil, oops.E(oops.CodeBadRequest, trustErr, "trusted identity provider client is not eligible for identity-provider login: %v", trustErr).LogError(ctx, logger)
 			}
-			return nil, oops.E(oops.CodeUnexpected, trustErr, "validate trusted remote session issuer or issuer/client pair").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeUnexpected, trustErr, "validate trusted identity provider or issuer/client pair").LogError(ctx, logger)
 		}
 	}
 
@@ -226,7 +226,7 @@ func (s *Service) CreateIssuer(ctx context.Context, payload *orggen.CreateIssuer
 		TrustedRemoteSessionClientID: trustedClientID,
 	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "create organization user session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "create organization MCP sign-in").LogError(ctx, logger)
 	}
 
 	if err := s.audit.LogUserSessionIssuerCreate(ctx, dbtx, audit.LogUserSessionIssuerCreateEvent{
@@ -239,13 +239,13 @@ func (s *Service) CreateIssuer(ctx context.Context, payload *orggen.CreateIssuer
 		Slug:                           row.Slug,
 		UserSessionIssuerSnapshotAfter: UserSessionIssuerView(row),
 	}); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "log organization user session issuer creation").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "log organization MCP sign-in creation").LogError(ctx, logger)
 	}
 	if err := upstreamclients.ReconcileOrganizationInLockedTransaction(ctx, dbtx, authCtx.ActiveOrganizationID, reconcileScope); err != nil {
 		if errors.Is(err, upstreamclients.ErrScopeChanged) {
 			return nil, err //nolint:wrapcheck // oops errors pass through.
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "reconcile organization upstream clients").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "reconcile organization Clients").LogError(ctx, logger)
 	}
 
 	if err := dbtx.Commit(ctx); err != nil {
@@ -281,7 +281,7 @@ func (s *Service) ListIssuers(ctx context.Context, payload *orggen.ListIssuersPa
 		LimitValue:             limit,
 	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "list organization user session issuers").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "list organization MCP sign-ins").LogError(ctx, s.logger)
 	}
 
 	items := make([]*types.UserSessionIssuer, len(rows))
@@ -316,9 +316,9 @@ func (s *Service) GetIssuer(ctx context.Context, payload *orggen.GetIssuerPayloa
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "user session issuer not found").LogWarn(ctx, s.logger)
+			return nil, oops.E(oops.CodeNotFound, err, "MCP sign-in not found").LogWarn(ctx, s.logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get organization user session issuer").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get organization MCP sign-in").LogError(ctx, s.logger)
 	}
 	view := s.organizationIssuerView(ctx, row.UserSessionIssuer, row.ProjectName)
 	if payload.IncludeRegisteredRedirectClients == nil || !*payload.IncludeRegisteredRedirectClients {
@@ -365,9 +365,9 @@ func (s *Service) ListMcpServers(ctx context.Context, payload *orggen.ListMcpSer
 		OrganizationID: authCtx.ActiveOrganizationID,
 	}); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "user session issuer not found").LogWarn(ctx, s.logger)
+			return nil, oops.E(oops.CodeNotFound, err, "MCP sign-in not found").LogWarn(ctx, s.logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get organization user session issuer").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get organization MCP sign-in").LogError(ctx, s.logger)
 	}
 
 	rows, err := q.ListOrganizationManagedUserSessionIssuerMCPServers(ctx, repo.ListOrganizationManagedUserSessionIssuerMCPServersParams{
@@ -377,7 +377,7 @@ func (s *Service) ListMcpServers(ctx context.Context, payload *orggen.ListMcpSer
 		LimitValue:          limit,
 	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "list user session issuer MCP servers").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "list MCP sign-in MCP servers").LogError(ctx, s.logger)
 	}
 
 	items := make([]*orggen.UserSessionIssuerMcpServer, len(rows))
@@ -461,9 +461,9 @@ func (s *Service) updateIssuer(ctx context.Context, payload *orggen.UpdateIssuer
 		OrganizationID: authCtx.ActiveOrganizationID,
 	}); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "user session issuer not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "MCP sign-in not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get organization user session issuer before lock").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get organization MCP sign-in before lock").LogError(ctx, logger)
 	}
 
 	dbtx, err := s.db.Begin(ctx)
@@ -473,14 +473,14 @@ func (s *Service) updateIssuer(ctx context.Context, payload *orggen.UpdateIssuer
 	defer o11y.NoLogDefer(func() error { return dbtx.Rollback(ctx) })
 	txRepo := repo.New(dbtx)
 	if err := txRepo.LockUserSessionIssuerForOwnerBinding(ctx, id); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "lock organization user session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "lock organization MCP sign-in").LogError(ctx, logger)
 	}
 	existing, err := txRepo.LockOrganizationUserSessionIssuer(ctx, repo.LockOrganizationUserSessionIssuerParams{ID: id, OrganizationID: authCtx.ActiveOrganizationID})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "user session issuer not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "MCP sign-in not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get organization user session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get organization MCP sign-in").LogError(ctx, logger)
 	}
 	if expectedTrustedIssuerID != nil {
 		currentTrusted := ""
@@ -520,15 +520,15 @@ func (s *Service) updateIssuer(ctx context.Context, payload *orggen.UpdateIssuer
 		}
 		if trustErr != nil {
 			if errors.Is(trustErr, pgx.ErrNoRows) {
-				return nil, oops.E(oops.CodeNotFound, trustErr, "trusted remote session issuer or issuer/client pair not found").LogError(ctx, logger)
+				return nil, oops.E(oops.CodeNotFound, trustErr, "trusted identity provider or issuer/client pair not found").LogError(ctx, logger)
 			}
 			if errors.Is(trustErr, errTrustedRemoteSessionIssuerHasNoJWKS) {
 				return nil, oops.E(oops.CodeBadRequest, trustErr, "This identity provider has no key set URL, so Speakeasy can't check what it signs. Add its JWKS URL first.").LogWarn(ctx, logger)
 			}
 			if errors.Is(trustErr, errTrustedRemoteSessionClientConfiguration) {
-				return nil, oops.E(oops.CodeBadRequest, trustErr, "trusted remote session client is not eligible for identity-provider login: %v", trustErr).LogError(ctx, logger)
+				return nil, oops.E(oops.CodeBadRequest, trustErr, "trusted identity provider client is not eligible for identity-provider login: %v", trustErr).LogError(ctx, logger)
 			}
-			return nil, oops.E(oops.CodeUnexpected, trustErr, "validate trusted remote session issuer or issuer/client pair").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeUnexpected, trustErr, "validate trusted identity provider or issuer/client pair").LogError(ctx, logger)
 		}
 	}
 	var trustedIssuerIDParam pgtype.Text
@@ -560,9 +560,9 @@ func (s *Service) updateIssuer(ctx context.Context, payload *orggen.UpdateIssuer
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "user session issuer not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "MCP sign-in not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "update organization user session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "update organization MCP sign-in").LogError(ctx, logger)
 	}
 	afterView := UserSessionIssuerView(updated)
 
@@ -577,7 +577,7 @@ func (s *Service) updateIssuer(ctx context.Context, payload *orggen.UpdateIssuer
 		UserSessionIssuerSnapshotBefore: beforeView,
 		UserSessionIssuerSnapshotAfter:  afterView,
 	}); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "log organization user session issuer update").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "log organization MCP sign-in update").LogError(ctx, logger)
 	}
 	if err := dbtx.Commit(ctx); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "commit transaction").LogError(ctx, logger)
@@ -600,9 +600,9 @@ func (s *Service) GetIssuerDeletePreflight(ctx context.Context, payload *orggen.
 	q := repo.New(s.db)
 	if _, err := q.GetOrganizationUserSessionIssuerByID(ctx, repo.GetOrganizationUserSessionIssuerByIDParams{ID: id, OrganizationID: authCtx.ActiveOrganizationID}); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "user session issuer not found").LogError(ctx, s.logger)
+			return nil, oops.E(oops.CodeNotFound, err, "MCP sign-in not found").LogError(ctx, s.logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get organization user session issuer").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get organization MCP sign-in").LogError(ctx, s.logger)
 	}
 
 	return organizationIssuerDeletePreflight(ctx, s.logger, q, remotesessionsrepo.New(s.db), s.db, id, authCtx.ActiveOrganizationID)
@@ -632,20 +632,20 @@ func (s *Service) DeleteIssuer(ctx context.Context, payload *orggen.DeleteIssuer
 	// every row lock.
 	reconcileScope, err := upstreamclients.LockOrganizationScope(ctx, dbtx, authCtx.ActiveOrganizationID)
 	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "lock organization upstream client writer scope").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "lock organization Client writer scope").LogError(ctx, logger)
 	}
 	txRepo := repo.New(dbtx)
 	if err := guardUserIssuerEMABindings(ctx, dbtx, authCtx.ActiveOrganizationID, id); err != nil {
 		return err
 	}
 	if err := txRepo.LockUserSessionIssuerForOwnerBinding(ctx, id); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "lock user session issuer for owner binding").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "lock MCP sign-in for owner binding").LogError(ctx, logger)
 	}
 	if _, err := txRepo.LockOrganizationUserSessionIssuer(ctx, repo.LockOrganizationUserSessionIssuerParams{ID: id, OrganizationID: authCtx.ActiveOrganizationID}); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return oops.E(oops.CodeNotFound, err, "user session issuer not found").LogError(ctx, logger)
+			return oops.E(oops.CodeNotFound, err, "MCP sign-in not found").LogError(ctx, logger)
 		}
-		return oops.E(oops.CodeUnexpected, err, "lock organization user session issuer").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "lock organization MCP sign-in").LogError(ctx, logger)
 	}
 
 	preflight, err := organizationIssuerDeletePreflight(ctx, logger, txRepo, remotesessionsrepo.New(dbtx), dbtx, id, authCtx.ActiveOrganizationID)
@@ -653,26 +653,26 @@ func (s *Service) DeleteIssuer(ctx context.Context, payload *orggen.DeleteIssuer
 		return err
 	}
 	if !preflight.CanDelete {
-		return oops.E(oops.CodeConflict, nil, "user session issuer is still in use by an active MCP server or toolset")
+		return oops.E(oops.CodeConflict, nil, "MCP sign-in is still in use by an active MCP server or toolset")
 	}
 
 	deleted, err := txRepo.DeleteOrganizationUserSessionIssuer(ctx, repo.DeleteOrganizationUserSessionIssuerParams{ID: id, OrganizationID: authCtx.ActiveOrganizationID})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return oops.E(oops.CodeConflict, err, "user session issuer became referenced during deletion").LogError(ctx, logger)
+			return oops.E(oops.CodeConflict, err, "MCP sign-in became referenced during deletion").LogError(ctx, logger)
 		}
-		return oops.E(oops.CodeUnexpected, err, "delete organization user session issuer").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "delete organization MCP sign-in").LogError(ctx, logger)
 	}
 
 	orphanCreds, err := s.revoker.RetireDeletedUserSessionIssuer(ctx, dbtx, deleted.ID, uuid.Nil, authCtx.ActiveOrganizationID)
 	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "retire grants for deleted organization user session issuer").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "retire grants for deleted organization MCP sign-in").LogError(ctx, logger)
 	}
 	if _, err := txRepo.SoftDeleteUserSessionsByIssuerID(ctx, deleted.ID); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "delete child user sessions").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "delete child MCP sessions").LogError(ctx, logger)
 	}
 	if _, err := txRepo.SoftDeleteUserSessionConsentsByIssuerID(ctx, deleted.ID); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "delete child user session consents").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "delete child MCP session consents").LogError(ctx, logger)
 	}
 	if err := s.audit.LogUserSessionIssuerDelete(ctx, dbtx, audit.LogUserSessionIssuerDeleteEvent{
 		OrganizationID:       authCtx.ActiveOrganizationID,
@@ -683,13 +683,13 @@ func (s *Service) DeleteIssuer(ctx context.Context, payload *orggen.DeleteIssuer
 		UserSessionIssuerURN: urn.NewUserSessionIssuer(deleted.ID),
 		Slug:                 deleted.Slug,
 	}); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "log organization user session issuer deletion").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "log organization MCP sign-in deletion").LogError(ctx, logger)
 	}
 	if err := upstreamclients.ReconcileOrganizationInLockedTransaction(ctx, dbtx, authCtx.ActiveOrganizationID, reconcileScope); err != nil {
 		if errors.Is(err, upstreamclients.ErrScopeChanged) {
 			return err //nolint:wrapcheck // oops errors pass through.
 		}
-		return oops.E(oops.CodeUnexpected, err, "reconcile organization upstream clients").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "reconcile organization Clients").LogError(ctx, logger)
 	}
 	if err := dbtx.Commit(ctx); err != nil {
 		return oops.E(oops.CodeUnexpected, err, "commit transaction").LogError(ctx, logger)
@@ -714,19 +714,19 @@ func organizationIssuerDeletePreflight(ctx context.Context, logger *slog.Logger,
 	}
 	clients, err := q.CountOrganizationUserSessionIssuerClients(ctx, repo.CountOrganizationUserSessionIssuerClientsParams{UserSessionIssuerID: id, OrganizationID: organizationID})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "count organization user session issuer clients").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "count organization MCP sign-in clients").LogError(ctx, logger)
 	}
 	sessions, err := q.CountOrganizationUserSessionIssuerLiveSessions(ctx, repo.CountOrganizationUserSessionIssuerLiveSessionsParams{UserSessionIssuerID: id, OrganizationID: organizationID})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "count organization user session issuer live sessions").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "count organization MCP sign-in live sessions").LogError(ctx, logger)
 	}
 	mcpRows, err := q.ListOrganizationUserSessionIssuerMCPServers(ctx, repo.ListOrganizationUserSessionIssuerMCPServersParams{UserSessionIssuerID: id, OrganizationID: organizationID})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "list organization user session issuer MCP servers").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "list organization MCP sign-in MCP servers").LogError(ctx, logger)
 	}
 	toolsetRows, err := q.ListOrganizationUserSessionIssuerToolsets(ctx, repo.ListOrganizationUserSessionIssuerToolsetsParams{UserSessionIssuerID: id, OrganizationID: organizationID})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "list organization user session issuer toolsets").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "list organization MCP sign-in toolsets").LogError(ctx, logger)
 	}
 
 	mcpServers := make([]*orggen.OrganizationUserSessionIssuerReference, 0, len(mcpRows))

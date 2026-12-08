@@ -215,7 +215,7 @@ func TestAmbiguousMemberCredentialStaysMemberScoped(t *testing.T) {
 	require.ErrorIs(t, err, errAmbiguousMemberCredential)
 	memberErr, ok := errors.AsType[*metaMemberError](err)
 	require.True(t, ok, "dispatch still renders it member-scoped")
-	require.Contains(t, memberErr.Error(), `server "linear" has 2 upstream credentials`)
+	require.Contains(t, memberErr.Error(), `server "linear" has 2 credentials`)
 }
 
 func TestConsentTemplateValidationStates(t *testing.T) {

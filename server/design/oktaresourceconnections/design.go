@@ -9,7 +9,7 @@ import (
 )
 
 var ResourceConnectionServer = Type("OktaResourceConnectionServer", func() {
-	Description("One MCP server and the Okta resource connection recorded for its upstream, with the derived Cross App Access state and the exact values the administrator enters in the identity provider console. Servers that share an upstream resource share one Okta resource connection.")
+	Description("One MCP server and the Okta resource connection recorded for the resource behind it, with the derived Cross App Access state and the exact values the administrator enters in the identity provider console. Servers that share a resource share one Okta resource connection.")
 	Required("mcp_server_id", "project_id", "project_slug", "server_name", "server_slug", "state", "pending", "resource_indicator", "scopes", "client_binding")
 	Attribute("mcp_server_id", String, "MCP server ID.", func() {
 		Format(FormatUUID)
@@ -20,7 +20,7 @@ var ResourceConnectionServer = Type("OktaResourceConnectionServer", func() {
 	Attribute("project_slug", String)
 	Attribute("server_name", String, "Server display name; admin-editable, never a key.")
 	Attribute("server_slug", String)
-	Attribute("state", String, "Derived readiness. not_applicable: see not_applicable_reason; needs_agent: no AI agent recorded on the connection; needs_connection: the agent-to-resource connection has not been confirmed for this server's upstream, or an exchange since confirmation found it missing; broken: confirmed but known not to work, see broken_reason; connected: the administrator confirmed it and no conclusive exchange has run since; verified: an exchange since confirmation succeeded.", func() {
+	Attribute("state", String, "Derived readiness. not_applicable: see not_applicable_reason; needs_agent: no AI agent recorded on the connection; needs_connection: the agent-to-resource connection has not been confirmed for the resource behind this server, or an exchange since confirmation found it missing; broken: confirmed but known not to work, see broken_reason; connected: the administrator confirmed it and no conclusive exchange has run since; verified: an exchange since confirmation succeeded.", func() {
 		Enum("not_applicable", "needs_agent", "needs_connection", "broken", "connected", "verified")
 	})
 	Attribute("not_applicable_reason", String, "no_idjag: the server's authorization server metadata does not advertise the identity assertion grant.", func() {
@@ -36,7 +36,7 @@ var ResourceConnectionServer = Type("OktaResourceConnectionServer", func() {
 		Format(FormatDateTime)
 	})
 	Attribute("pending", Boolean, "Whether the administrator still has a step to do for this server.")
-	Attribute("issuer_id", String, "The upstream authorization server ID. Together with the resource indicator, identifies the shared readiness confirmation; independent of the confirmed identity assertion audience.", func() {
+	Attribute("issuer_id", String, "The Authorization Server ID. Together with the resource indicator, identifies the shared readiness confirmation; independent of the confirmed identity assertion audience.", func() {
 		Format(FormatUUID)
 	})
 	Attribute("authorization_server_issuer", String, "The server's authorization server issuer; the Issuer URL to enter when enabling Cross App Access on a resource app. Omitted when unknown.")
@@ -48,9 +48,9 @@ var ResourceConnectionServer = Type("OktaResourceConnectionServer", func() {
 	Attribute("scopes", ArrayOf(String), "Scopes Speakeasy requests at the resource.")
 	Attribute("deep_link", String, "Link to the add-resource-connection form of the AI agent in the identity provider console. Omitted until an agent is recorded or when the org uses a custom domain.")
 	Attribute("audience", String, "The resource app's Cross App Access issuer URL as configured in the identity provider; the audience of the identity assertion. Present once confirmed.")
-	Attribute("okta_application_id", String, "The identity provider app instance the administrator picked for this upstream, when recorded.")
+	Attribute("okta_application_id", String, "The identity provider app instance the administrator picked for this service, when recorded.")
 	Attribute("okta_application_label", String, "Label of that app instance in the latest applications snapshot; omitted when the instance is no longer there.")
-	Attribute("confirmed_at", String, "When the administrator confirmed the connection for this server's upstream.", func() {
+	Attribute("confirmed_at", String, "When the administrator confirmed the connection for the resource behind this server.", func() {
 		Format(FormatDateTime)
 	})
 })
@@ -71,7 +71,7 @@ var ListResult = Type("ListOktaResourceConnectionsResult", func() {
 var Confirmation = Type("OktaResourceConnectionConfirmation", func() {
 	Description("One server the administrator connected in the identity provider console, with the values they configured there.")
 	Required("mcp_server_id", "audience")
-	Attribute("mcp_server_id", String, "Server whose upstream was connected.", func() {
+	Attribute("mcp_server_id", String, "Server whose service was connected.", func() {
 		Format(FormatUUID)
 	})
 	Attribute("audience", String, "The issuer URL entered on the resource app's Cross App Access settings; the identity assertion audience. Must be an https URL without query or fragment.", func() {
@@ -79,7 +79,7 @@ var Confirmation = Type("OktaResourceConnectionConfirmation", func() {
 		Pattern(`^https://[^?#]+$`)
 		MaxLength(512)
 	})
-	Attribute("okta_application_id", String, "The identity provider app instance picked for this upstream, from the applications snapshot.", func() {
+	Attribute("okta_application_id", String, "The identity provider app instance picked for this service, from the applications snapshot.", func() {
 		MaxLength(64)
 	})
 })
@@ -135,7 +135,7 @@ var _ = Service("oktaResourceConnections", func() {
 	})
 
 	Method("confirm", func() {
-		Description("Record that the administrator created the agent-to-resource connections for these servers in the identity provider console, with the audience each resource app is configured with. Servers that share an upstream share one Okta resource connection. Confirmation is the administrator's word; Speakeasy cannot check it. The connection must be verified or degraded. Requires org:admin.")
+		Description("Record that the administrator created the agent-to-resource connections for these servers in the identity provider console, with the audience each resource app is configured with. Servers that share a service share one Okta resource connection. Confirmation is the administrator's word; Speakeasy cannot check it. The connection must be verified or degraded. Requires org:admin.")
 
 		Security(security.Session)
 
@@ -163,7 +163,7 @@ var _ = Service("oktaResourceConnections", func() {
 	})
 
 	Method("reset", func() {
-		Description("Delete the Okta resource connection for this server's upstream so it, and every server sharing that upstream, shows as pending again. Requires org:admin.")
+		Description("Delete the Okta resource connection for the resource behind this server so it, and every server sharing that service, shows as pending again. Requires org:admin.")
 
 		Security(security.Session)
 

@@ -24,11 +24,11 @@ export type DuplicateOrganizationRemoteSessionClientFormTokenEndpointAuthMethod 
   >;
 
 /**
- * Form for an org admin to duplicate a remote_session_client. Omit client_id to copy the source's client_id and stored secret; supply it, with the rest of a Dynamic Client Registration response, to give the copy its own upstream registration.
+ * Form for an org admin to duplicate a remote_session_client. Omit client_id to copy the source's client_id and stored secret; supply it, with the rest of a Dynamic Client Registration response, to give the copy its own registration at the Authorization Server.
  */
 export type DuplicateOrganizationRemoteSessionClientForm = {
   /**
-   * client_id of a fresh upstream registration, e.g. from /oauth/proxy-register. Omit to copy the source's client_id and secret.
+   * client_id of a fresh registration at the Authorization Server, e.g. from /oauth/proxy-register. Omit to copy the source's client_id and secret.
    */
   clientId?: string | undefined;
   /**

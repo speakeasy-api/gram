@@ -26,7 +26,7 @@ type Service interface {
 	// Get a remote_session_client in the caller's organization by id. Requires
 	// org:read.
 	GetClient(context.Context, *GetClientPayload) (res *types.RemoteSessionClient, err error)
-	// Read sanitized delegation observations for the current upstream
+	// Read sanitized delegation observations for the current authentication
 	// configuration in the last 30 days. Requires org:admin. Never exercises
 	// credentials; presence is not proof of future refresh success.
 	GetClientDelegationStatus(context.Context, *GetClientDelegationStatusPayload) (res *OrganizationClientDelegationStatus, err error)
@@ -82,13 +82,13 @@ type Service interface {
 	// set, scopes, audience, and callback, and by default reuses its client_id and
 	// stored secret, so no secret is re-entered. A client metadata document (CIMD)
 	// client gets a new hosted document and client_id. To give the copy its own
-	// upstream registration instead, register one through /oauth/proxy-register
-	// and pass the returned credentials; this is refused for credential_owner self
-	// clients. A private_key_jwt client that is not a CIMD client cannot be
-	// duplicated, because the provider knows only the source's key set URL. The
-	// source is unchanged and the copy has no user_session_issuer attachments.
-	// Clients managed by an identity provider connection cannot be duplicated.
-	// Requires org:admin.
+	// registration at the Authorization Server instead, register one through
+	// /oauth/proxy-register and pass the returned credentials; this is refused for
+	// credential_owner self clients. A private_key_jwt client that is not a CIMD
+	// client cannot be duplicated, because the provider knows only the source's
+	// key set URL. The source is unchanged and the copy has no user_session_issuer
+	// attachments. Clients managed by an identity provider connection cannot be
+	// duplicated. Requires org:admin.
 	DuplicateClient(context.Context, *DuplicateClientPayload) (res *types.RemoteSessionClient, err error)
 	// Soft-delete a remote_session_client in the caller's organization. Cascades
 	// to the remote_sessions minted against it. Requires org:admin.
@@ -145,11 +145,10 @@ type CreateCimdClientPayload struct {
 	// or to create an organization-level client (no project, attachable by every
 	// project) under an organization-level issuer.
 	ProjectID *string
-	// Explicit upstream OAuth scopes the dance should request for this client.
-	// Omit to fall back to the issuer's scopes_supported.
+	// Explicit OAuth scopes the dance should request for this client. Omit to fall
+	// back to the issuer's scopes_supported.
 	Scope []string
-	// Optional upstream OAuth audience to send on the authorize redirect and token
-	// exchange.
+	// Optional OAuth audience to send on the authorize redirect and token exchange.
 	Audience *string
 }
 
@@ -183,19 +182,18 @@ type CreateClientPayload struct {
 	// otherwise, as with attachKeySet. Must belong to the caller's organization,
 	// which needs the customer-managed encryption keys entitlement.
 	JSONWebKeySetID *string
-	// Explicit upstream OAuth scopes the dance should request for this client.
-	// Omit to fall back to the issuer's scopes_supported.
+	// Explicit OAuth scopes the dance should request for this client. Omit to fall
+	// back to the issuer's scopes_supported.
 	Scope []string
-	// Optional upstream OAuth audience to send on the authorize redirect and token
-	// exchange.
+	// Optional OAuth audience to send on the authorize redirect and token exchange.
 	Audience *string
-	// Who the upstream access credential belongs to, fixed at creation. subject
-	// (the default) means each caller connects their own upstream account through
-	// the client. self means the client obtains a credential for itself with the
-	// client_credentials grant and every caller shares it; it requires
-	// token_endpoint_auth_method client_secret_basic, client_secret_post (both
-	// with client_secret) or private_key_jwt (with json_web_key_set_id), and an
-	// issuer with a token_endpoint.
+	// Who the access credential belongs to, fixed at creation. subject (the
+	// default) means each caller connects their own account at the Authorization
+	// Server through the client. self means the client obtains a credential for
+	// itself with the client_credentials grant and every caller shares it; it
+	// requires token_endpoint_auth_method client_secret_basic, client_secret_post
+	// (both with client_secret) or private_key_jwt (with json_web_key_set_id), and
+	// an issuer with a token_endpoint.
 	CredentialOwner string
 	// When the issuer reported issuing the client_id (RFC 7591
 	// client_id_issued_at). Omit to record the time of this call.
@@ -249,8 +247,8 @@ type DuplicateClientPayload struct {
 	ApikeyToken  *string
 	// The remote_session_client id to duplicate.
 	ID string
-	// client_id of a fresh upstream registration, e.g. from /oauth/proxy-register.
-	// Omit to copy the source's client_id and secret.
+	// client_id of a fresh registration at the Authorization Server, e.g. from
+	// /oauth/proxy-register. Omit to copy the source's client_id and secret.
 	ClientID *string
 	// client_secret of the fresh registration. Only with client_id. Speakeasy
 	// encrypts before persisting; the plaintext is never returned.
@@ -347,8 +345,8 @@ type OrganizationClientDeletePreflight struct {
 	SessionCount int
 	// Display names of MCP servers this client is attached to.
 	McpServerNames []string
-	// Organization-owned user-session issuers that use this client for
-	// identity-provider login and block deletion.
+	// Organization-owned MCP sign-ins that use this client for identity-provider
+	// login and block deletion.
 	TrustedUserSessionIssuers []*TrustedClientUserSessionIssuerReference
 	// Whether the client can be deleted now.
 	CanDelete bool
@@ -409,7 +407,7 @@ type RotateClientPayload struct {
 	ApikeyToken  *string
 }
 
-// An organization-owned user-session issuer that uses this client for
+// An organization-owned MCP sign-in that uses this client for
 // identity-provider login.
 type TrustedClientUserSessionIssuerReference struct {
 	// The user_session_issuer id.
@@ -440,11 +438,10 @@ type UpdateClientPayload struct {
 	// Change the aud claim format used in private_key_jwt assertions. Omit to
 	// leave unchanged.
 	TokenEndpointAuthAudienceFormat *string
-	// Replace the explicit upstream OAuth scopes for this client. Omit to leave
-	// unchanged.
+	// Replace the explicit OAuth scopes for this client. Omit to leave unchanged.
 	Scope []string
-	// Replace the upstream OAuth audience sent for this client. Pass an empty
-	// string to clear it. Omit to leave unchanged.
+	// Replace the OAuth audience sent for this client. Pass an empty string to
+	// clear it. Omit to leave unchanged.
 	Audience *string
 	// Send the connecting MCP client's self-reported name to this provider as
 	// speakeasy_client_name on /authorize. Only sent for anonymous sessions. Omit

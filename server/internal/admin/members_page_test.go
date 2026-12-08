@@ -1,10 +1,12 @@
 package admin
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	gen "github.com/speakeasy-api/gram/server/gen/admin"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
@@ -62,4 +64,40 @@ func TestOrganizationMembersPageRequiresStaffAndValidBounds(t *testing.T) {
 	}
 	_, err = svc.ListOrganizationMembersPage(ctx, "", "", 1)
 	require.Error(t, err)
+}
+
+// The dashboard roster stops at 200 members and says when it stopped early,
+// so the revocation page can show that its member list is incomplete.
+func TestListOrganizationMembersReportsTruncation(t *testing.T) {
+	t.Parallel()
+	ctx, svc, db := newTestAdminService(t)
+	seedOrg(t, ctx, db, orgFixture{id: "org_roster_full", name: "Example Full", slug: "roster-full"})
+	seedOrg(t, ctx, db, orgFixture{id: "org_roster_over", name: "Example Over", slug: "roster-over"})
+	queries := testrepo.New(db)
+	for i := range maxListedOrganizationMembers + 1 {
+		userID := fmt.Sprintf("user_roster_%03d", i)
+		require.NoError(t, queries.InsertUserFixture(ctx, testrepo.InsertUserFixtureParams{ID: userID, Email: userID + "@example.test", DisplayName: "Example Member"}))
+		seedMembership(t, ctx, db, "org_roster_over", userID)
+		if i < maxListedOrganizationMembers {
+			seedMembership(t, ctx, db, "org_roster_full", userID)
+		}
+	}
+
+	// A deleted account with a live membership is not a member to contact.
+	require.NoError(t, queries.InsertUserFixture(ctx, testrepo.InsertUserFixtureParams{ID: "user_roster_deleted", Email: "aaa-deleted@example.test", DisplayName: "Deleted Member"}))
+	seedMembership(t, ctx, db, "org_roster_full", "user_roster_deleted")
+	require.NoError(t, queries.ForceSoftDeleteUser(ctx, "user_roster_deleted"))
+
+	full, err := svc.ListOrganizationMembers(ctx, &gen.ListOrganizationMembersPayload{OrganizationID: "org_roster_full"})
+	require.NoError(t, err)
+	require.Len(t, full.Members, maxListedOrganizationMembers)
+	require.False(t, full.Truncated)
+	for _, member := range full.Members {
+		require.NotEqual(t, "user_roster_deleted", member.ID)
+	}
+
+	over, err := svc.ListOrganizationMembers(ctx, &gen.ListOrganizationMembersPayload{OrganizationID: "org_roster_over"})
+	require.NoError(t, err)
+	require.Len(t, over.Members, maxListedOrganizationMembers)
+	require.True(t, over.Truncated)
 }

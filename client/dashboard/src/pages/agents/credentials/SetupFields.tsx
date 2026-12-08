@@ -12,6 +12,7 @@ import {
   SelectValue,
 } from "@/components/ui/Select";
 import { Stack } from "@/components/ui/Stack";
+import { RadioCard, RadioCardGroup } from "@/components/ui/RadioCard";
 import { Text } from "@/components/ui/Text";
 import { mcpServerRouteParam } from "@/lib/sources";
 import { useRoutes } from "@/routes";
@@ -642,6 +643,54 @@ export function ShadowingIssuers({
         Projects you can&apos;t open weren&apos;t checked.
       </p>
     </SetupWarning>
+  );
+}
+
+/** Where a new catalog rule applies: this project, or every project. */
+export function RuleReach({
+  projectName,
+  organizationName,
+  platformName,
+  organizationWide,
+  canChooseOrganization,
+  disabled,
+  onChange,
+}: {
+  projectName: string;
+  organizationName: string;
+  platformName: string;
+  organizationWide: boolean;
+  canChooseOrganization: boolean;
+  disabled: boolean;
+  onChange: (organizationWide: boolean) => void;
+}): JSX.Element {
+  return (
+    <div className="space-y-2">
+      <Text as="div" className="font-medium">
+        Where this rule applies
+      </Text>
+      <RadioCardGroup
+        aria-label="Where this rule applies"
+        size="sm"
+        value={organizationWide ? "organization" : "project"}
+        disabled={disabled}
+        onValueChange={(value: string) => onChange(value === "organization")}
+      >
+        <RadioCard value="project" title={`Only ${projectName}`}>
+          Jobs can reach this project&apos;s MCP servers. Other projects are not
+          affected.
+        </RadioCard>
+        <RadioCard
+          value="organization"
+          disabled={!canChooseOrganization}
+          title={`Every project in ${organizationName}`}
+        >
+          {canChooseOrganization
+            ? `For organization admins. A project with its own ${platformName} setup still uses its own.`
+            : "Only an organization admin can choose this."}
+        </RadioCard>
+      </RadioCardGroup>
+    </div>
   );
 }
 

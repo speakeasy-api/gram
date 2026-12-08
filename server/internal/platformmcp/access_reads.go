@@ -647,7 +647,7 @@ func (s *AccessReadService) GetMCPAccess(ctx context.Context, principal Principa
 	now := s.now().UTC()
 	upstream, err := authclients.ReadServerAuthentication(ctx, s.db, principal.OrganizationID, mcpID)
 	if err != nil {
-		return GetMCPAccessOutput{}, fmt.Errorf("read MCP upstream authentication: %w", err)
+		return GetMCPAccessOutput{}, fmt.Errorf("read MCP outbound authentication: %w", err)
 	}
 	sharedRoles := make([]MCPRoleSharedAuthClients, 0)
 	for _, role := range roles.Roles {

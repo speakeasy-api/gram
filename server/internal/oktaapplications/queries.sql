@@ -30,7 +30,7 @@ ORDER BY o.applications_synced_at ASC NULLS FIRST, c.id ASC
 LIMIT @limit_count;
 
 -- The credential configuration a run needs; the managed client is the
--- org-level remote session client provisioned for the connection.
+-- org-level outbound session client provisioned for the connection.
 -- name: GetSyncTarget :one
 SELECT
     c.id AS connection_id

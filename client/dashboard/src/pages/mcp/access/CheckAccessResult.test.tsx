@@ -199,7 +199,7 @@ it("flags a person who can connect but has no credential to sign in with", () =>
   );
   expect(
     screen.getByText(
-      "Example person can connect but has no credential to sign in upstream with.",
+      "Example person can connect but has no credential to sign in with.",
     ),
   ).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Show 2 credentials" }));

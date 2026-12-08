@@ -40,7 +40,7 @@ import {
 } from "./key-policy";
 
 /**
- * What an ordinary key may reach on MCP servers, and which upstream
+ * What an ordinary key may reach on MCP servers, and which outbound
  * credentials it may use there. A key holds only what is listed: it never
  * acts as the person who created it.
  */
@@ -179,9 +179,9 @@ export function KeyPolicySheet({
         <SheetHeader>
           <SheetTitle>MCP access for {apiKey.name}</SheetTitle>
           <SheetDescription>
-            The servers this key may reach and the upstream credentials it may
-            use there. The key holds only what is listed, never its
-            creator&apos;s access. Only organization admins can change this.
+            The servers this key may reach and the credentials it may use there.
+            The key holds only what is listed, never its creator&apos;s access.
+            Only organization admins can change this.
           </SheetDescription>
         </SheetHeader>
 
@@ -205,7 +205,7 @@ export function KeyPolicySheet({
                     <Text muted small className="block">
                       {grantKind(grant) === "server"
                         ? "Server access"
-                        : "Upstream credential"}
+                        : "Credential"}
                     </Text>
                   </div>
                   <SegmentedControl<Effect>
@@ -278,7 +278,8 @@ export function KeyPolicySheet({
           <section className="space-y-2">
             <h3 className="text-sm font-medium">Add a credential</h3>
             <Text muted small className="block">
-              A key reaches an upstream only through a credential named here.
+              A key reaches the resource behind a server only through a
+              credential named here.
             </Text>
             <div className="flex gap-2">
               <Select

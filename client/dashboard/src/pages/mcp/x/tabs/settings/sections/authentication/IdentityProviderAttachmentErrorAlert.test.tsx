@@ -1,4 +1,4 @@
-import { ProxyRegistrationError } from "@/lib/proxyRegisterUpstreamClient";
+import { ProxyRegistrationError } from "@/lib/proxyRegisterOutboundClient";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IdentityProviderAttachmentErrorAlert } from "./IdentityProviderAttachmentErrorAlert";

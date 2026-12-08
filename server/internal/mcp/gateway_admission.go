@@ -14,7 +14,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
-	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/mcp/toolfilter"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -104,7 +103,7 @@ func (s *Service) admitGatewayCaller(
 	if err != nil {
 		if target.kind == gatewayKindOrganization {
 			if callerKind, ok := s.rejectedMachineCallerKind(ctx, authToken, endpoint.OrganizationID); ok {
-				decision, decisionErr := target.admits(newGatewayCaller(callerKind), endpoint.ProjectID, false)
+				decision, decisionErr := target.admits(newGatewayCaller(callerKind), endpoint.ProjectID)
 				if decisionErr == nil {
 					s.metrics.RecordGatewayAdmission(ctx, callerKind.String(), target.kind.String(), decision.admitted, string(decision.refusalReason))
 				}
@@ -126,14 +125,7 @@ func (s *Service) admitGatewayCaller(
 	if err != nil {
 		return ctx, nil, err
 	}
-	machineAccess := false
-	if caller.kind != gatewayCallerPerson {
-		machineAccess, err = s.gatewayMachineAccess(ctx, target)
-		if err != nil {
-			return ctx, nil, fmt.Errorf("check gateway machine access rollout: %w", err)
-		}
-	}
-	decision, err := target.admits(caller, endpoint.ProjectID, machineAccess)
+	decision, err := target.admits(caller, endpoint.ProjectID)
 	if err != nil {
 		return ctx, nil, fmt.Errorf("evaluate gateway target: %w", err)
 	}
@@ -204,26 +196,6 @@ func (s *Service) rejectedMachineCallerKind(ctx context.Context, token, organiza
 		return 0, false
 	}
 	return gatewayCallerAgent, true
-}
-
-func (s *Service) gatewayMachineAccess(ctx context.Context, target gatewayTarget) (bool, error) {
-	if s.features == nil {
-		return false, nil
-	}
-	var flag feature.Flag
-	switch target.kind {
-	case gatewayKindStored:
-		flag = feature.FlagStoredGatewayMachineAccess
-	case gatewayKindProject:
-		flag = feature.FlagProjectGatewayMachineAccess
-	default:
-		return false, nil
-	}
-	enabled, err := s.features.IsFlagEnabledLocal(ctx, flag, target.organizationID, nil, nil)
-	if err != nil {
-		return false, fmt.Errorf("evaluate %s rollout: %w", flag, err)
-	}
-	return enabled, nil
 }
 
 func gatewayCallerFromContext(ctx context.Context, subject urn.SessionSubject) (gatewayCaller, error) {

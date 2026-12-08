@@ -1,4 +1,4 @@
-// Client registration logic for the user-session OAuth Authorization Server
+// Client registration logic for the inbound session OAuth Authorization Server
 // surface. Defines the RFC 7591 §3.1 request shape and the validate /
 // defaults rules that determine which clients are accepted by
 // /mcp/{slug}/register. Errors are reported as the shared
@@ -43,13 +43,13 @@ var (
 	}
 
 	// SupportedResponseTypes, SupportedAuthMethods and
-	// SupportedCodeChallengeMethods are the OAuth values the user-session AS
+	// SupportedCodeChallengeMethods are the OAuth values the inbound session AS
 	// supports. Mirrored into the RFC 8414 metadata document by
 	// mcp.HandleGetAuthorizationServer; enforced on the /register and
 	// /authorize handlers by the typed request Validate methods.
 	SupportedResponseTypes = []string{oauthwire.ResponseTypeCode}
 
-	// SupportedAuthMethods is the user-session AS's own accepted
+	// SupportedAuthMethods is the inbound session AS's own accepted
 	// token_endpoint_auth_method set, and is not shared policy: the other
 	// authorization servers that reuse RegistrationRequest declare their own
 	// and pass it to Validate. A method added here therefore changes this

@@ -82,7 +82,7 @@ func (l *Logger) LogRemoteSessionClientCreate(ctx context.Context, dbtx repo.DBT
 }
 
 // RemoteSessionClientDuplicateRegistration names where a duplicated client's
-// upstream credentials came from.
+// outbound credentials came from.
 type RemoteSessionClientDuplicateRegistration string
 
 const (
@@ -117,7 +117,7 @@ type LogRemoteSessionClientDuplicateEvent struct {
 	// from, which is left unchanged.
 	SourceRemoteSessionClientURN urn.RemoteSessionClient
 
-	// Registration records where the new client's upstream credentials came from.
+	// Registration records where the new client's outbound credentials came from.
 	Registration RemoteSessionClientDuplicateRegistration
 
 	// SnapshotAfter is the created client.
@@ -287,7 +287,7 @@ func (l *Logger) LogRemoteSessionClientAttachMcpServer(ctx context.Context, dbtx
 
 // LogRemoteSessionClientDetachMcpServer records that a remote_session_client
 // was detached from an MCP server, either by an organization admin removing
-// the binding from the server's user session issuer or by removing the
+// the binding from the server's inbound session issuer or by removing the
 // server's own client association. The affected MCP server is captured in
 // metadata so the audit trail names the server whose authentication changed.
 func (l *Logger) LogRemoteSessionClientDetachMcpServer(ctx context.Context, dbtx repo.DBTX, event LogRemoteSessionClientDetachMcpServerEvent) error {
@@ -534,7 +534,7 @@ func remoteSessionClientAttachmentRow(a remoteSessionClientAttachment) repo.Inse
 }
 
 // LogRemoteSessionClientIdentityChainingEvent records a change to the identity
-// chaining binding that routes a user session issuer's users to a resource
+// chaining binding that routes an inbound session issuer's users to a resource
 // through this client. The binding is captured in metadata; scopes carry the
 // requested scopes after the change and, for a scope update, before it.
 type LogRemoteSessionClientIdentityChainingEvent struct {

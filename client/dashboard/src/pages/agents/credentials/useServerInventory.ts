@@ -26,6 +26,11 @@ export interface InventoryServer {
    * addressable endpoint.
    */
   mcpUrl?: string;
+  /**
+   * Which of the public and private networks the server answers on. A gateway
+   * reaches it only on a network both of them answer on.
+   */
+  networkAccessMode?: string;
   upstreamUrl?: string;
   description?: string;
   toolsetSlug?: string;
@@ -34,7 +39,7 @@ export interface InventoryServer {
   projectName: string;
   projectSlug: string;
   /**
-   * The server's user session issuer, when it has one. An issuer can be
+   * The server's inbound session issuer, when it has one. An issuer can be
    * shared across the organization, so whether the server asks each person
    * to sign in comes from its own auth clients (see offersPersonalSignIn).
    */
@@ -166,6 +171,7 @@ export function useServerInventory({
         (server.platformEndpointSlug
           ? platformMcpUrl(server.platformEndpointSlug)
           : undefined),
+      networkAccessMode: server.networkAccessMode,
       activityTarget: server.toolsetId
         ? `hosted_mcp_server:${toolsets.data?.toolsets?.find((toolset) => toolset.id === server.toolsetId)?.slug ?? ""}`
         : `tunneled_mcp_server:${server.slug ?? ""}`,

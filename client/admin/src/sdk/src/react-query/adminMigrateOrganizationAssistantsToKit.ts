@@ -51,7 +51,7 @@ export type AdminMigrateOrganizationAssistantsToKitMutationError =
  * migrateOrganizationAssistantsToKit admin
  *
  * @remarks
- * Moves assistants of one organization from the default runtime to Kit. Only an assistant with a usable dedicated agent, a shared user-session issuer in its project, no work in flight, and no runtime still inside its warm window is switched; its previous runtimes are retired and stopped by the runtime janitor. Every other assistant is left unchanged and reported. Idempotent, so it is safe to run again.
+ * Moves assistants of one organization from the default runtime to Kit. Only an assistant with a usable dedicated agent, a shared MCP sign-in in its project, no work in flight, and no runtime still inside its warm window is switched; its previous runtimes are retired and stopped by the runtime janitor. Every other assistant is left unchanged and reported. Idempotent, so it is safe to run again.
  */
 export function useAdminMigrateOrganizationAssistantsToKitMutation(
   options?: MutationHookOptions<

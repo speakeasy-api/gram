@@ -1,3 +1,4 @@
+import type { Toolset } from "@/lib/toolTypes";
 import type { McpServer } from "@gram/client/models/components/mcpserver.js";
 import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
@@ -25,10 +26,10 @@ vi.mock("./sections/authentication/AuthenticationSection", () => ({
       <h2>Sign-in method</h2>
     ),
 }));
-vi.mock("./sections/authentication/UpstreamCredentialsSection", () => ({
+vi.mock("./sections/authentication/CredentialsSection", () => ({
   UPSTREAM_CREDENTIALS_SECTION_ID: "upstream-credentials",
-  UpstreamCredentialsSection: () => (
-    <h2 data-testid="upstream-credentials-section">Upstream credentials</h2>
+  CredentialsSection: () => (
+    <h2 data-testid="upstream-credentials-section">Credentials</h2>
   ),
 }));
 
@@ -75,8 +76,50 @@ vi.mock("./sections/VisibilitySection", () => ({
   AvailabilitySection: () => <h2>Availability</h2>,
   VisibilitySection: () => <h2>Visibility</h2>,
 }));
-vi.mock("@/hooks/useRBAC", () => ({
-  useRBAC: () => ({ hasScope: () => true }),
+const permissionState = vi.hoisted(() => ({
+  grants: undefined as
+    | Array<{
+        scope: string;
+        selectors: Array<Record<string, string>>;
+      }>
+    | undefined,
+}));
+vi.mock("@/hooks/useRBAC", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/hooks/useRBAC")>();
+  return {
+    ...actual,
+    useRBAC: () => ({
+      hasScope: (
+        ...args: Parameters<ReturnType<typeof actual.useRBAC>["hasScope"]>
+      ) =>
+        permissionState.grants === undefined ||
+        actual.hasScopeInGrants(permissionState.grants, ...args),
+    }),
+  };
+});
+vi.mock("@/pages/mcp/MCPEnvironmentSettings", () => ({
+  MCPAuthenticationTab: () => <button>Change default environment</button>,
+  ToolsetOAuthSection: () => <h2>Hosted sign-in</h2>,
+}));
+vi.mock("@/pages/mcp/MCPPerformanceTab", () => ({
+  MCPPerformanceTab: () => <h2>Performance</h2>,
+}));
+vi.mock("@/pages/mcp/x/hosted/ExportJsonSection", () => ({
+  ExportJsonSection: () => <h2>Export</h2>,
+}));
+vi.mock("@gram/client/react-query/getMcpMetadata.js", () => ({
+  useGetMcpMetadata: () => ({ data: { metadata: {} } }),
+}));
+vi.mock("@/components/mcp_install_page/useMcpMetadataForm", () => ({
+  useMcpMetadataMetadataForm: () => ({
+    isLoading: false,
+    instructionsDirty: true,
+    instructionsHandlers: { value: "Existing instructions", onChange: vi.fn() },
+    saveAsync: vi.fn(),
+  }),
+}));
+vi.mock("@/hooks/useOpenRouterModel", () => ({
+  useOpenRouterModel: () => ({}),
 }));
 vi.mock("@/hooks/usePluginWriteAccess", () => ({
   usePluginWriteAccess: () => true,
@@ -169,11 +212,12 @@ function renderAreas(mcpServer: McpServer): Record<string, string[]> {
   );
 }
 
-function renderTab(mcpServer: McpServer): void {
+function renderTab(mcpServer: McpServer, hostedToolset?: Toolset): void {
   render(
     <MemoryRouter>
       <SettingsTab
         mcpServer={mcpServer}
+        hostedToolset={hostedToolset}
         endpoints={[]}
         isLoadingEndpoints={false}
       />
@@ -183,6 +227,7 @@ function renderTab(mcpServer: McpServer): void {
 
 afterEach(() => {
   cleanup();
+  permissionState.grants = undefined;
 });
 
 describe("SettingsTab", () => {
@@ -234,7 +279,7 @@ describe("SettingsTab", () => {
       // server has no Access area.
       General: ["Availability", "General"],
       Plugins: ["Plugins"],
-      "Sign-in": ["Upstream credentials", "MCP sign-in", "Identity chaining"],
+      "Sign-in": ["Credentials", "MCP sign-in", "Identity chaining"],
       Connection: ["Server URL", "Remote URL", "Network Access"],
       Tools: ["Tool Filtering"],
       "Danger zone": ["Danger Zone"],
@@ -251,7 +296,7 @@ describe("SettingsTab", () => {
       Plugins: ["Plugins"],
       "Sign-in": [
         "Sign-in method",
-        "Upstream credentials",
+        "Credentials",
         "Resource Identifier",
         "Caller Identity",
       ],
@@ -307,14 +352,14 @@ const remoteServer = () =>
     userSessionIssuerId: "issuer-1",
   });
 
-describe("SettingsTab typed upstream identity", () => {
+describe("SettingsTab typed outbound identity", () => {
   it("shows typed credentials and keeps sessions on a proxied server", () => {
     const mcpServer = remoteServer();
     expect(renderSettings(mcpServer)).toEqual([
       "Availability",
       "General",
       "Plugins",
-      "Upstream credentials",
+      "Credentials",
       "MCP sign-in",
       "Identity chaining",
       "Server URL",
@@ -325,7 +370,7 @@ describe("SettingsTab typed upstream identity", () => {
     ]);
     expect(screen.getByTestId("upstream-credentials-section")).toBeTruthy();
     expect(screen.queryByTestId("legacy-identity-section")).toBeNull();
-    // The legacy anchor resolves to upstream credentials, not downstream sessions.
+    // The legacy anchor resolves to outbound credentials, not inbound sessions.
     const upstream = document.getElementById("authentication");
     const sessions = screen.getByRole("heading", { name: "MCP sign-in" });
     expect(
@@ -335,7 +380,7 @@ describe("SettingsTab typed upstream identity", () => {
     expect(sessions.getAttribute("data-server-id")).toBe(mcpServer.id);
   });
 
-  it("keeps tunneled caller authentication alongside upstream credentials", () => {
+  it("keeps tunneled caller authentication alongside outbound credentials", () => {
     const headings = renderSettings(
       server({ tunneledMcpServerId: "tunneled-source-1" }),
     );
@@ -346,12 +391,12 @@ describe("SettingsTab typed upstream identity", () => {
       "Public Rate Limits",
       "Plugins",
       "Sign-in method",
-      "Upstream credentials",
+      "Credentials",
     ]);
     expect(screen.getByTestId("upstream-credentials-section")).toBeTruthy();
   });
 
-  it("never offers upstream identity on unproxied or toolset-backed servers", () => {
+  it("never offers outbound identity on unproxied or toolset-backed servers", () => {
     expect(
       renderSettings(server({ unproxiedMcpServerId: "unproxied-source-1" })),
     ).toEqual([
@@ -369,6 +414,43 @@ describe("SettingsTab typed upstream identity", () => {
           toolsetId: "toolset-1",
         }),
       ),
-    ).not.toContain("Upstream credentials");
+    ).not.toContain("Credentials");
   });
+});
+
+describe("SettingsTab hosted metadata permissions", () => {
+  it.each([
+    ["project-2", false],
+    ["project-1", true],
+  ])(
+    "enables hosted editors only for a wildcard in the displayed project (%s)",
+    (projectId, allowed) => {
+      permissionState.grants = [
+        {
+          scope: "mcp:write",
+          selectors: [{ resourceKind: "mcp", resourceId: "*", projectId }],
+        },
+      ];
+      renderTab(server({ id: "toolset-1", toolsetId: "toolset-1" }), {
+        id: "toolset-1",
+        projectId: "project-1",
+        name: "Hosted tools",
+        tools: [],
+      } as unknown as Toolset);
+
+      const instructions = screen.getByRole("textbox") as HTMLTextAreaElement;
+      expect(instructions.value).toBe("Existing instructions");
+      expect(instructions.disabled).toBe(!allowed);
+      expect(screen.queryByRole("button", { name: "Save" }) !== null).toBe(
+        allowed,
+      );
+      expect(
+        screen.queryByRole("button", { name: "Generate with AI" }) !== null,
+      ).toBe(allowed);
+      expect(
+        screen.queryByRole("button", { name: "Change default environment" }) !==
+          null,
+      ).toBe(allowed);
+    },
+  );
 });

@@ -384,8 +384,8 @@ export function VisibilitySection({
           {goingPublic && isTunneled ? (
             <Alert variant="warning" dismissible={false}>
               Anyone on the internet will be able to call every tool this tunnel
-              exposes, with no sign-in. Only make it public if the upstream
-              server is safe to expose.
+              exposes, with no sign-in. Only make it public if the MCP server
+              behind it is safe to expose.
             </Alert>
           ) : null}
         </SettingsSection.Body>

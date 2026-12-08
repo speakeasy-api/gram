@@ -17,7 +17,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oops"
 )
 
-// recordAgentKeyAuthClientChoices records the upstream credential an agent
+// recordAgentKeyAuthClientChoices records the outbound credential an agent
 // key uses on each MCP server it names. A choice must be a shared credential
 // the server offers enabled, or no upstream authentication on a server that
 // needs none. The choice grants nothing: every request still checks that the

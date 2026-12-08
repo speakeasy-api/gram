@@ -23,7 +23,7 @@ import (
 	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
 
-// policyRow is a saved provider: an external remote session issuer or the
+// policyRow is a saved provider: an external outbound session issuer or the
 // organization's internal session issuer.
 type policyRow struct {
 	remoteIssuer   uuid.UUID

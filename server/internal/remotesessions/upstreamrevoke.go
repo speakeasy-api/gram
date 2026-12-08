@@ -1,9 +1,9 @@
 // upstreamrevoke.go is the client side of RFC 7009. Speakeasy already implements the
 // *server* side — internal/mcp/authnchallenge_revoke.go answers /revoke for the
 // MCP clients Speakeasy issues tokens to. This file is the mirror image: telling the
-// upstream authorization server that a Remote Session's credentials are dead.
+// outbound authorization server that an outbound session's credentials are dead.
 //
-// Without it, revoking a Remote Session is local-only. The row is soft-deleted
+// Without it, revoking an outbound session is local-only. The row is soft-deleted
 // and Speakeasy stops presenting the token, but the upstream still holds a live
 // access/refresh pair that keeps working anywhere else it is presented until it
 // expires on its own clock — which, for a refresh token, can be months.
@@ -54,7 +54,7 @@ const (
 	// upstreamRevokeTimeout bounds one RFC 7009 POST. Deliberately tighter than
 	// the refresh path's budget: a refresh has to succeed for the session to
 	// keep working, so it is worth waiting on, whereas a revocation that does
-	// not land costs nothing beyond the upstream token living out its natural
+	// not land costs nothing beyond the outbound token living out its natural
 	// lifetime. The caller is already blocked post-commit, so the shorter the
 	// better.
 	upstreamRevokeTimeout = 5 * time.Second
@@ -72,7 +72,7 @@ const (
 	bulkRevokeConcurrency = 8
 )
 
-// UpstreamRevoker pushes RFC 7009 revocations to the issuers Speakeasy holds Remote
+// UpstreamRevoker pushes RFC 7009 revocations to the issuers Speakeasy holds Outbound
 // Session tokens against.
 //
 // It is a separate type from Service rather than a set of methods on it so the
@@ -132,7 +132,7 @@ func NewUpstreamRevoker(logger *slog.Logger, tracerProvider trace.TracerProvider
 	}
 }
 
-// RevokedCredentials is the minimum an upstream revocation needs from a session
+// RevokedCredentials is the minimum an outbound revocation needs from a session
 // that has just been soft-deleted: which client the grant belongs to, and the
 // stored token material.
 //
@@ -200,19 +200,19 @@ func revokedCredentials(rows []repo.SoftDeleteRemoteSessionsByClientIDRow) []Rev
 }
 
 // SoftDeleteSubjectSessions retires grants proven by issuer provenance or the
-// exact downstream session's stored typed choice. It returns credentials for
-// best-effort upstream revocation only after the caller's transaction commits.
+// exact inbound session's stored typed choice. It returns credentials for
+// best-effort outbound revocation only after the caller's transaction commits.
 func (r *UpstreamRevoker) SoftDeleteSubjectSessions(ctx context.Context, tx repo.DBTX, subject urn.SessionSubject, userSessionIssuerID uuid.UUID, projectID uuid.UUID, organizationID string, downstreamSessionID uuid.UUID) ([]RevokedCredentials, error) {
 	return r.SoftDeleteSubjectSessionsForCredentials(ctx, tx, subject, userSessionIssuerID, projectID, organizationID, []uuid.UUID{downstreamSessionID})
 }
 
 // SoftDeleteSubjectSessionsForCredentials batches the recorded choices of
-// cascaded downstream sessions sharing one subject and issuer.
+// cascaded inbound sessions sharing one subject and issuer.
 func (r *UpstreamRevoker) SoftDeleteSubjectSessionsForCredentials(ctx context.Context, tx repo.DBTX, subject urn.SessionSubject, userSessionIssuerID uuid.UUID, projectID uuid.UUID, organizationID string, downstreamSessionIDs []uuid.UUID) ([]RevokedCredentials, error) {
 	return r.softDeleteSubjectSessions(ctx, tx, subject, userSessionIssuerID, projectID, organizationID, downstreamSessionIDs, pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false}, false)
 }
 
-// SoftDeleteAgentSubjectSessions uses the persisted user-session deletion time
+// SoftDeleteAgentSubjectSessions uses the persisted inbound session deletion time
 // to retry only the original grants after a failed post-commit cache push.
 // Ordinary session revocation must use SoftDeleteSubjectSessions instead.
 func (r *UpstreamRevoker) SoftDeleteAgentSubjectSessions(ctx context.Context, tx repo.DBTX, subject urn.SessionSubject, userSessionIssuerID uuid.UUID, projectID uuid.UUID, organizationID string, downstreamSessionID uuid.UUID, revokedAt pgtype.Timestamptz, alreadyRevoked bool) ([]RevokedCredentials, error) {
@@ -233,7 +233,7 @@ func (r *UpstreamRevoker) softDeleteSubjectSessions(ctx context.Context, tx repo
 		DownstreamSessionIds: downstreamSessionIDs,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("soft delete remote sessions for subject: %w", err)
+		return nil, fmt.Errorf("soft delete outbound sessions for subject: %w", err)
 	}
 
 	creds := make([]RevokedCredentials, 0, len(rows))
@@ -278,7 +278,7 @@ func (r *UpstreamRevoker) RetireDeletedUserSessionIssuer(ctx context.Context, tx
 	return creds, nil
 }
 
-// RevokeDetached runs the upstream revocation for an already-soft-deleted
+// RevokeDetached runs the outbound revocation for an already-soft-deleted
 // session, off the caller's cancellation and under its own deadline.
 //
 // Call it *after* the local transaction commits. Two reasons, and both are
@@ -286,12 +286,12 @@ func (r *UpstreamRevoker) RetireDeletedUserSessionIssuer(ctx context.Context, tx
 //
 //   - The POST is a network round trip to a third party. Running it inside the
 //     transaction would hold a pooled connection open for its duration, and a
-//     rollback would then leave a live local session whose upstream token Speakeasy
+//     rollback would then leave a live local session whose outbound token Speakeasy
 //     had already asked to have destroyed.
 //   - The row is already committed as deleted, so a caller that disconnects
 //     between the commit and this call must not take the revocation with it.
 //     context.WithoutCancel is what keeps a closed browser tab from leaving the
-//     upstream token live.
+//     outbound token live.
 //
 // Same shape as the post-commit jti push in internal/usersessions, with one
 // deliberate difference: that one returns an error when the push fails, because
@@ -322,7 +322,7 @@ func (r *UpstreamRevoker) RevokeUnstoredDetached(ctx context.Context, clientID u
 	r.revoke(revokeCtx, clientID, nil, revocationTokens{access: accessToken, refresh: refreshToken, stored: nil})
 }
 
-// RevokeAllDetached runs upstream revocations for a batch of sessions that have
+// RevokeAllDetached runs outbound revocations for a batch of sessions that have
 // already been soft-deleted together — every session on a client (operator
 // revoke or client delete), or every session across the clients one issuer
 // deletion orphaned, which may span several upstream hosts.
@@ -649,9 +649,9 @@ func (r *UpstreamRevoker) tokenToRevoke(ctx context.Context, tokens revocationTo
 		return "", "", remotesessionmetrics.RevokeOutcomeSkipped
 	case err != nil:
 		// The token could not be opened right now. The revocation is not
-		// retried, so the upstream grant stays live until it expires; the local
+		// retried, so the outbound grant stays live until it expires; the local
 		// revoke has already taken effect.
-		r.logger.ErrorContext(ctx, "upstream revoke: stored token could not be opened right now; the upstream grant stays live",
+		r.logger.ErrorContext(ctx, "upstream revoke: stored token could not be opened right now; the outbound grant stays live",
 			attr.SlogOAuthGrant(hint),
 			attr.SlogOrganizationID(stored.OrganizationID.String),
 			attr.SlogError(fmt.Errorf("open %s: %w", hint, err)),

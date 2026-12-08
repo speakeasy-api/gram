@@ -13,7 +13,7 @@ import {
 } from "./trustedusersessionissuerreference.js";
 
 /**
- * Authoritative impact summary for deleting a remote_session_issuer: its client, trusted user-session-issuer, and active identity-chaining binding references.
+ * Authoritative impact summary for deleting a remote_session_issuer: its client, trusted MCP sign-in, and active identity-chaining binding references.
  */
 export type OrganizationIssuerDeletePreflight = {
   /**

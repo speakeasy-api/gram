@@ -341,7 +341,7 @@ export interface AgentPolicyView {
 }
 
 /**
- * Which upstream credentials the agent may use shares the policy but is
+ * Which outbound credentials the agent may use shares the policy but is
  * listed and edited in its own panel, so the permission editor neither shows
  * nor rewrites it.
  */

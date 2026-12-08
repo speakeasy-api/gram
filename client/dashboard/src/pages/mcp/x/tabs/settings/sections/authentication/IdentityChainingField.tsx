@@ -33,10 +33,10 @@ import { useProjectSlugForRequests } from "@/contexts/Sdk";
 import { useRBAC } from "@/hooks/useRBAC";
 import { isKnownEnumValue } from "@/lib/enum";
 import { mapWithConcurrency } from "@/lib/bounded-concurrency";
-import { useRemoteSessionIssuersByIds } from "@/lib/remote-identity";
+import { useRemoteSessionIssuersByIds } from "@/lib/authorization-servers";
 import { formatRelativeTime } from "@/lib/dates";
 import { cn } from "@/lib/utils";
-import { useProtectedResourceMetadata } from "@/lib/remote-identity/queries/useProtectedResourceMetadata";
+import { useProtectedResourceMetadata } from "@/lib/authorization-servers/queries/useProtectedResourceMetadata";
 import {
   acceptanceLabel,
   issuerDisplayName,
@@ -1127,7 +1127,7 @@ export function IdentityChainingField({
           )}
         </ChainLink>
 
-        <ChainLink label="Remote session client" tone={clientTone}>
+        <ChainLink label="Client" tone={clientTone}>
           {candidates.length > 1 ? (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               <ClientPicker

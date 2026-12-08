@@ -18,9 +18,9 @@ import (
 )
 
 // clientTemplate is what a new client takes from the stored client it is
-// created from: the upstream registration, never anything a person or an
+// created from: the outbound registration, never anything a person or an
 // agent did through it. The new client is its own row, so sessions, grants,
-// user session issuer attachments and MCP server associations stay with the
+// inbound session issuer attachments and MCP server associations stay with the
 // template, and the template row is only read.
 type clientTemplate struct {
 	// sourceID is the template client.
@@ -41,7 +41,7 @@ type clientTemplate struct {
 	clientSecretExpiresAt pgtype.Timestamptz
 
 	// legacyCallbackURL and callbackBaseURL locate the redirect URI the
-	// upstream registration lists. A client created now would otherwise
+	// outbound registration lists. A client created now would otherwise
 	// record today's callback origin, which the provider was never given.
 	legacyCallbackURL bool
 	callbackBaseURL   pgtype.Text
@@ -53,7 +53,7 @@ type clientTemplate struct {
 // stale. A refusal is an *IdentityError whose message is safe to show the
 // caller.
 //
-// The stored secret belongs to one upstream registration, so it is only
+// The stored secret belongs to one outbound registration, so it is only
 // handed to a client with the template's own issuer and client_id. Templates
 // whose credentials cannot stand in a second row are refused:
 //
@@ -76,15 +76,15 @@ func loadClientTemplate(ctx context.Context, q *repo.Queries, projectID uuid.UUI
 		OrganizationID: conv.ToPGText(organizationID),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return clientTemplate{}, identityRefusal(ErrIdentityNotFound, err, "template remote session client not found")
+		return clientTemplate{}, identityRefusal(ErrIdentityNotFound, err, "template Client not found")
 	}
 	if err != nil {
-		return clientTemplate{}, fmt.Errorf("get template remote session client: %w", err)
+		return clientTemplate{}, fmt.Errorf("get template outbound session client: %w", err)
 	}
 
 	switch {
 	case source.RemoteSessionIssuerID != issuerID:
-		return clientTemplate{}, identityRefusal(ErrIdentityInvalid, nil, "the template client belongs to a different Remote Identity Provider")
+		return clientTemplate{}, identityRefusal(ErrIdentityInvalid, nil, "the template client belongs to a different Authorization Server")
 	case source.ClientIDMetadataUri.Valid:
 		return clientTemplate{}, identityRefusal(ErrIdentityInvalid, nil, "a client metadata document client has no credentials to copy; register a new client instead")
 	case TokenEndpointAuthMethod(source.TokenEndpointAuthMethod.String) == TokenEndpointAuthMethodPrivateKeyJWT:

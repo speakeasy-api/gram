@@ -65,9 +65,9 @@ func lockOrganizationClientForAuthMethodWrite(ctx context.Context, logger *slog.
 func interpretClientLock(ctx context.Context, logger *slog.Logger, err error) error {
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
-		return oops.E(oops.CodeNotFound, err, "remote session client not found").LogError(ctx, logger)
+		return oops.E(oops.CodeNotFound, err, "Client not found").LogError(ctx, logger)
 	case err != nil:
-		return oops.E(oops.CodeUnexpected, err, "lock remote session client").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "lock Client").LogError(ctx, logger)
 	}
 
 	return nil

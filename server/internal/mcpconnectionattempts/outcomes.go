@@ -92,7 +92,7 @@ type AttemptSummary struct {
 	// SignedIn says the person signed in during the attempt.
 	SignedIn bool `ch:"signed_in"`
 
-	// Touched are the server, members, auth client, issuers and remote session client the attempt used.
+	// Touched are the server, members, auth client, issuers and outbound session client the attempt used.
 	Touched []string `ch:"touched"`
 }
 

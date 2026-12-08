@@ -42,7 +42,7 @@ import { Result } from "../types/fp.js";
  * listFacets userSessions
  *
  * @remarks
- * List available user session facet values (clients, users, servers) in the caller's project.
+ * List available MCP session facet values (clients, users, servers) in the caller's project.
  */
 export function userSessionsListFacets(
   client: GramCore,

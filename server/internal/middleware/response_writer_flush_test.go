@@ -41,7 +41,8 @@ func TestResponseWriterWrappersForwardFlush(t *testing.T) {
 			wroteHeader:    false,
 			replaced:       false,
 		},
-		"compression.compressResponseWriter": &compressResponseWriter{ResponseWriter: inner, declaredLength: -1},
+		"compression.compressResponseWriter":      &compressResponseWriter{ResponseWriter: inner, declaredLength: -1},
+		"safe_response_headers.safeHeadersWriter": &safeHeadersWriter{ResponseWriter: inner, status: 0, committed: false},
 	}
 
 	for name, w := range wrappers {

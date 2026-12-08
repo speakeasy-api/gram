@@ -137,12 +137,12 @@ type LogUserSessionIssuerMigrateEvent struct {
 	CimdClientsMigrated    int64
 	RemoteSessionsMigrated int64
 
-	// PinnedAssociations are the MCP server upstream client associations the
+	// PinnedAssociations are the MCP server outbound client associations the
 	// consolidation wrote before moving the servers, because their current
 	// configuration proved them.
 	PinnedAssociations []UserSessionIssuerMigrationPin
 
-	// DroppedClientLinks are the remote session clients the source bound that
+	// DroppedClientLinks are the outbound session clients the source bound that
 	// the consolidation did not carry to the target.
 	DroppedClientLinks []uuid.UUID
 
@@ -151,7 +151,7 @@ type LogUserSessionIssuerMigrateEvent struct {
 	MergedClientIDs []string
 
 	// ServerImpacts summarize how the consolidation changed each affected MCP
-	// server's upstream clients.
+	// server's outbound clients.
 	ServerImpacts []UserSessionIssuerMigrationServerImpact
 
 	UserSessionIssuerSnapshotBefore *types.UserSessionIssuer
@@ -164,12 +164,12 @@ type UserSessionIssuerMigrationPin struct {
 	// MCPServerID is the server associated.
 	MCPServerID uuid.UUID `json:"mcp_server_id"`
 
-	// RemoteSessionClientID is the upstream client associated with it.
+	// RemoteSessionClientID is the outbound client associated with it.
 	RemoteSessionClientID uuid.UUID `json:"remote_session_client_id"`
 }
 
 // UserSessionIssuerMigrationServerImpact is how a consolidation changed one
-// MCP server's upstream clients.
+// MCP server's outbound clients.
 type UserSessionIssuerMigrationServerImpact struct {
 	// MCPServerID is the server.
 	MCPServerID uuid.UUID `json:"mcp_server_id"`
@@ -180,10 +180,10 @@ type UserSessionIssuerMigrationServerImpact struct {
 	// Reasons say why the server was listed.
 	Reasons []string `json:"reasons"`
 
-	// ClientsBefore are the remote session clients it used before.
+	// ClientsBefore are the outbound session clients it used before.
 	ClientsBefore []uuid.UUID `json:"clients_before"`
 
-	// ClientsAfter are the remote session clients it uses after.
+	// ClientsAfter are the outbound session clients it uses after.
 	ClientsAfter []uuid.UUID `json:"clients_after"`
 }
 

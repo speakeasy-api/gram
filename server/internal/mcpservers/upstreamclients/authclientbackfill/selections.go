@@ -59,16 +59,16 @@ const (
 	SelectionNoClient SelectionOutcome = "no_client"
 
 	// SelectionStaleNoAuth is a no-auth choice, or one naming the server's
-	// headers, on a server that now has an upstream OAuth client association
+	// headers, on a server that now has an outbound OAuth client association
 	// or offers an enabled OAuth-backed client. It is already unusable, or is
 	// once the typed resolver is enabled; the credential reconnects. A later
 	// issuance replaces only an untyped no-auth choice, never one naming an
 	// auth client.
 	SelectionStaleNoAuth SelectionOutcome = "stale_no_auth"
 
-	// SelectionUnusable is an OAuth choice the upstream client choice already
+	// SelectionUnusable is an OAuth choice the outbound client choice already
 	// rejects, because its registration is no longer associated with the
-	// server or bound to the credential's user session issuer, or a choice
+	// server or bound to the credential's inbound session issuer, or a choice
 	// naming an auth client that is no longer usable for its server. A named
 	// client is never replaced by another, so the credential reconnects.
 	SelectionUnusable SelectionOutcome = "unusable"
@@ -279,7 +279,7 @@ func decideSelectionRow(ctx context.Context, q *Queries, opts Options, write boo
 // mapSelection names clientID on a choice decided as SelectionMap, after
 // locking what the decision reads against the writers that change it and
 // deciding again from a read taken after the locks: an auth client enabled,
-// disabled or detached, an upstream OAuth client association or a credential
+// disabled or detached, an outbound OAuth client association or a credential
 // header changed concurrently either commits before the read or waits for
 // this phase to commit. It returns whether it wrote and the choice's outcome.
 // The locks are held until the phase commits.
@@ -330,7 +330,7 @@ func mapSelection(ctx context.Context, q *Queries, organizationID string, issuer
 // selections using only current typed offers rather than issuer-client links.
 func ReconcileTypedUserSessionSelectionsForServersInLockedTransaction(ctx context.Context, tx pgx.Tx, organizationID string, issuerID uuid.UUID, serverIDs []uuid.UUID) (int64, error) {
 	if tx == nil || organizationID == "" || issuerID == uuid.Nil {
-		return 0, errors.New("reconcile typed user session selections: no transaction or tenant scope")
+		return 0, errors.New("reconcile typed inbound session selections: no transaction or tenant scope")
 	}
 	if serverIDs != nil && len(serverIDs) == 0 {
 		return 0, nil

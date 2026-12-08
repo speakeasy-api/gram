@@ -1,4 +1,4 @@
-// Proxy handling for the upstream credential a self remote session client
+// Proxy handling for the outbound credential a self outbound session client
 // holds for itself: one retry with a replacement when the upstream rejects
 // it, and an answer naming the administrator when the rejection survives.
 
@@ -74,7 +74,7 @@ func (s *Service) renewClientCredentialOnRejection(p *proxy.Proxy, logger *slog.
 		case err != nil:
 			// The rejection stands, answered with the replacement's remedy.
 			renewal.err = err
-			logger.WarnContext(ctx, "replace upstream client credential after rejection",
+			logger.WarnContext(ctx, "replace outbound client credential after rejection",
 				attr.SlogRemoteSessionClientID(upstream.RemoteSessionClientID.String()),
 				attr.SlogError(err),
 			)
@@ -172,14 +172,14 @@ func metaMemberClientCredentialError(member metaMember, err error) error {
 		return newMemberUnavailableError(fmt.Sprintf("server %q can't get its credential right now. Retry shortly. If it keeps happening, ask your administrator to check its sign-in provider, then contact Speakeasy support", member.slug), nil)
 	}
 
-	return &metaMemberError{message: fmt.Sprintf("server %q has an upstream credential that is misconfigured or was rejected. Ask an admin of the server's project to fix the server's credential, then retry", member.slug)}
+	return &metaMemberError{message: fmt.Sprintf("server %q has a credential that is misconfigured or was rejected. Ask an admin of the server's project to fix the server's credential, then retry", member.slug)}
 }
 
-// memberSignInUnreadableError is a member whose saved sign-in can't be read; cause names the remote session.
+// memberSignInUnreadableError is a member whose saved sign-in can't be read; cause names the outbound session.
 type memberSignInUnreadableError struct {
 	memberConnectionError
 
-	// cause is the resolution failure, which carries the remote session.
+	// cause is the resolution failure, which carries the outbound session.
 	cause error
 }
 
@@ -264,7 +264,7 @@ type memberChoiceGapError struct{ memberCredentialError }
 
 func (e memberChoiceGapError) Unwrap() error { return e.memberCredentialError }
 
-// subjectConnectedClients returns the clients that do not hold their upstream
+// subjectConnectedClients returns the clients that do not hold their outbound
 // credential for themselves, leaving clients untouched. The consent and
 // connect flows show, connect, verify and refresh a subject's own
 // connections, and nobody connects a self client: its credential is presented

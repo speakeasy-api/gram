@@ -43,7 +43,7 @@ const (
 	// AuthClientBackfillPhaseKey names a typed auth client backfill phase.
 	AuthClientBackfillPhaseKey = attribute.Key("gram.auth_client_backfill.phase")
 
-	// AuthClientBackfillKindKey names the kind of configured upstream identity a typed auth client backfill count covers.
+	// AuthClientBackfillKindKey names the kind of configured outbound identity a typed auth client backfill count covers.
 	AuthClientBackfillKindKey = attribute.Key("gram.auth_client_backfill.kind")
 
 	// AuthClientBackfillDecidedKey counts configured identities and server links a typed auth client backfill decided.
@@ -70,7 +70,7 @@ const (
 	// AuthClientBackfillUnresolvedKey counts configured identities a typed auth client backfill could not record without a guess.
 	AuthClientBackfillUnresolvedKey = attribute.Key("gram.auth_client_backfill.unresolved")
 
-	// AuthClientIDKey identifies the typed auth client a request resolved its upstream credential through.
+	// AuthClientIDKey identifies the typed auth client a request resolved its outbound credential through.
 	AuthClientIDKey = attribute.Key("gram.auth_client.id")
 
 	// AuthClientTypeKey is the type of the typed auth client a request resolved through.
@@ -86,22 +86,22 @@ const (
 	// AuthClientReasonKey is why resolving a request's typed auth client did not succeed.
 	AuthClientReasonKey = attribute.Key("gram.auth_client.reason")
 
-	// UpstreamIssuerSurfaceKey is the serving surface an upstream issuer comparison ran on.
+	// UpstreamIssuerSurfaceKey is the serving surface an outbound issuer comparison ran on.
 	UpstreamIssuerSurfaceKey = attribute.Key("gram.upstream_issuer.surface")
 
-	// UpstreamIssuerSiteKey is the code site an upstream issuer comparison or re-consent forecast ran at.
+	// UpstreamIssuerSiteKey is the code site an outbound issuer comparison or re-consent forecast ran at.
 	UpstreamIssuerSiteKey = attribute.Key("gram.upstream_issuer.site")
 
-	// UpstreamIssuerOutcomeKey is how the server's column and association upstream issuers compared at a site.
+	// UpstreamIssuerOutcomeKey is how the server's column and association outbound issuers compared at a site.
 	UpstreamIssuerOutcomeKey = attribute.Key("gram.upstream_issuer.outcome")
 
-	// UpstreamIssuerSourceKey is which upstream issuer was authoritative: the column or the associations.
+	// UpstreamIssuerSourceKey is which outbound issuer was authoritative: the column or the associations.
 	UpstreamIssuerSourceKey = attribute.Key("gram.upstream_issuer.source")
 
-	// UpstreamIssuerAssociationProviderKey is the one remote session issuer an MCP server's client associations name, if any.
+	// UpstreamIssuerAssociationProviderKey is the one outbound session issuer an MCP server's client associations name, if any.
 	UpstreamIssuerAssociationProviderKey = attribute.Key("gram.upstream_issuer.association_provider")
 
-	// UpstreamIssuerAssociationProvidersKey is how many distinct remote session issuers an MCP server's client associations name.
+	// UpstreamIssuerAssociationProvidersKey is how many distinct outbound session issuers an MCP server's client associations name.
 	UpstreamIssuerAssociationProvidersKey = attribute.Key("gram.upstream_issuer.association_providers")
 
 	// UpstreamIssuerConsenterKey identifies whose consent a re-consent forecast is about, such as a user session.
@@ -729,7 +729,7 @@ const (
 	// gram.remote_session.upstream_refresh.
 	OAuthRefreshTriggerKey = attribute.Key("gram.oauth.refresh_trigger")
 
-	// OAuthStoredTokenKey names which stored upstream token, access or
+	// OAuthStoredTokenKey names which stored outbound token, access or
 	// refresh, could not be decrypted.
 	OAuthStoredTokenKey = attribute.Key("gram.oauth.stored_token")
 
@@ -785,7 +785,7 @@ const (
 	// dimension on gram.remote_session.validation.
 	OAuthValidationTriggerKey = attribute.Key("gram.oauth.validation_trigger")
 
-	// OAuthIssuerMetadataRefreshReasonKey names why a remote session issuer's
+	// OAuthIssuerMetadataRefreshReasonKey names why an outbound session issuer's
 	// metadata was refreshed: the on-use cadence or an upstream signal that the
 	// stored endpoints drifted. Used as a metric dimension on
 	// gram.remote_session_issuer.metadata_refresh.
@@ -1433,8 +1433,11 @@ const (
 	// the stream with Last-Event-ID to resume an earlier one.
 	RemoteMCPProxyStreamResumeRequestedKey = attribute.Key("gram.remote_mcp.proxy.stream.resume_requested")
 	RemoteMCPServerIDKey                   = attribute.Key("gram.remote_mcp_server.id")
-	RemoteMCPServerURLKey                  = attribute.Key("gram.remote_mcp_server.url")
-	TunneledMCPServerIDKey                 = attribute.Key("gram.tunneled_mcp_server.id")
+	// SessionToolWitnessMissKey is why a live-annotation tools/call found no
+	// matching listing witness for its consent grant.
+	SessionToolWitnessMissKey = attribute.Key("gram.session_tool_witness.miss")
+	RemoteMCPServerURLKey     = attribute.Key("gram.remote_mcp_server.url")
+	TunneledMCPServerIDKey    = attribute.Key("gram.tunneled_mcp_server.id")
 	// TunnelPublicRejectionReasonKey names why the anonymous public tunnel
 	// path rejected a request before proxying. Closed set, see
 	// mcpmetrics.TunnelPublicRejectReason.
@@ -1493,7 +1496,7 @@ func SlogAuthClientBackfillPhase(v string) slog.Attr {
 	return slog.String(string(AuthClientBackfillPhaseKey), v)
 }
 
-// SlogAuthClientBackfillKind names the kind of configured upstream identity a count covers.
+// SlogAuthClientBackfillKind names the kind of configured outbound identity a count covers.
 func SlogAuthClientBackfillKind(v string) slog.Attr {
 	return slog.String(string(AuthClientBackfillKindKey), v)
 }
@@ -1565,19 +1568,19 @@ func SlogAuthClientReason(v string) slog.Attr { return slog.String(string(AuthCl
 
 func UpstreamIssuerSurface(v string) attribute.KeyValue { return UpstreamIssuerSurfaceKey.String(v) }
 
-// SlogUpstreamIssuerSurface is the serving surface of an upstream issuer comparison.
+// SlogUpstreamIssuerSurface is the serving surface of an outbound issuer comparison.
 func SlogUpstreamIssuerSurface(v string) slog.Attr {
 	return slog.String(string(UpstreamIssuerSurfaceKey), v)
 }
 
 func UpstreamIssuerSite(v string) attribute.KeyValue { return UpstreamIssuerSiteKey.String(v) }
 
-// SlogUpstreamIssuerSite is the code site of an upstream issuer comparison.
+// SlogUpstreamIssuerSite is the code site of an outbound issuer comparison.
 func SlogUpstreamIssuerSite(v string) slog.Attr { return slog.String(string(UpstreamIssuerSiteKey), v) }
 
 func UpstreamIssuerOutcome(v string) attribute.KeyValue { return UpstreamIssuerOutcomeKey.String(v) }
 
-// SlogUpstreamIssuerOutcome is how an upstream issuer comparison came out.
+// SlogUpstreamIssuerOutcome is how an outbound issuer comparison came out.
 func SlogUpstreamIssuerOutcome(v string) slog.Attr {
 	return slog.String(string(UpstreamIssuerOutcomeKey), v)
 }
@@ -3922,6 +3925,10 @@ func SlogRemoteMCPConfiguredHeaderName(v string) slog.Attr {
 func RemoteMCPServerID(v string) attribute.KeyValue { return RemoteMCPServerIDKey.String(v) }
 func SlogRemoteMCPServerID(v string) slog.Attr {
 	return slog.String(string(RemoteMCPServerIDKey), v)
+}
+
+func SlogSessionToolWitnessMiss[V ~string](v V) slog.Attr {
+	return slog.String(string(SessionToolWitnessMissKey), string(v))
 }
 
 func RemoteMCPServerURL(v string) attribute.KeyValue { return RemoteMCPServerURLKey.String(v) }

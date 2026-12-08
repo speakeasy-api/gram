@@ -133,6 +133,12 @@ func Parse(raw string) (Canonical, error) {
 	}, nil
 }
 
+// Raw is the caller-supplied spelling with surrounding whitespace trimmed: the
+// iss an assertion carries, which signature verification compares exactly.
+func (c Canonical) Raw() string {
+	return c.raw
+}
+
 // String renders the canonical form. It is the advisory-lock key for a resolve,
 // so two spellings that name one upstream also serialize against each other.
 func (c Canonical) String() string {

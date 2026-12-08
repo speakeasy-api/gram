@@ -114,7 +114,7 @@ func (s *Service) prepareIdentityChaining(ctx context.Context, in PreparationInp
 		return nil, err
 	}
 	if _, err = q.LockEMAUserIssuer(ctx, repo.LockEMAUserIssuerParams{ID: in.UserSessionIssuerID, ProjectID: conv.ToNullUUID(project), OrganizationID: conv.ToPGText(org)}); err != nil {
-		return nil, preparationLookupError(err, "user session issuer not found")
+		return nil, preparationLookupError(err, "MCP sign-in not found")
 	}
 	issuer, err := q.LockEMAIssuer(ctx, repo.LockEMAIssuerParams{ID: in.RemoteSessionIssuerID, ProjectID: conv.ToNullUUID(project), OrganizationID: conv.ToPGText(org)})
 	if err != nil {

@@ -42,7 +42,7 @@ import { Result } from "../types/fp.js";
  * listExecutionProfiles assistants
  *
  * @remarks
- * List the upstream credentials an assistant's turns use on each MCP server it reaches, per root trigger and per whether the turn acts for a user. Each server shows its current choice, or why it has none, and the credentials that can be chosen. Requires assistant read access.
+ * List the credentials an assistant's turns use on each MCP server it reaches, per root trigger and per whether the turn acts for a user. Each server shows its current choice, or why it has none, and the credentials that can be chosen. Requires assistant read access.
  */
 export function assistantsListExecutionProfiles(
   client: GramCore,

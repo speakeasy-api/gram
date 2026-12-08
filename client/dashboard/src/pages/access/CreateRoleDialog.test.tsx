@@ -155,6 +155,7 @@ vi.mock("./useOrgMcpServers", () => ({
         servers: [
           { id: "server-a", name: "GitHub", slug: "github" },
           { id: "server-b", name: "Linear", slug: "linear" },
+          { id: "gateway-a", name: "Team", slug: "", gateway: true },
         ],
       },
     ],
@@ -834,6 +835,10 @@ describe("the access grid", () => {
     return mocks.update.mock.calls[0]![0].request.updateRoleForm;
   }
 
+  function openGateways() {
+    fireEvent.click(screen.getByRole("button", { name: /^Gateways/ }));
+  }
+
   it("grants one level on one server", () => {
     show(role);
     fireEvent.click(screen.getByRole("button", { name: "Manage GitHub" }));
@@ -1062,6 +1067,101 @@ describe("the access grid", () => {
         .getByRole("button", { name: "All tools on GitHub" })
         .getAttribute("aria-pressed"),
     ).toBe("false");
+  });
+
+  it("offers a gateway View only, with no tools or credentials", () => {
+    show({
+      ...role,
+      grants: [
+        {
+          scope: "mcp:read",
+          selectors: [{ resourceKind: "mcp", resourceId: "gateway-a" }],
+        },
+      ],
+    });
+    // Gateways fold in their own group, apart from the project's servers.
+    expect(
+      screen.queryByRole("button", { name: "View Team gateway" }),
+    ).toBeNull();
+    openGateways();
+    expect(
+      screen
+        .getByRole("button", { name: "View Team gateway" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(
+      screen.queryByRole("button", { name: "Connect Team gateway" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Manage Team gateway" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "All tools on Team gateway" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Show tools of Team" }),
+    ).toBeNull();
+  });
+
+  it("lists a Connect rule stored on a gateway under Other rules, with its tool", () => {
+    show({
+      ...role,
+      grants: [
+        {
+          scope: "mcp:connect",
+          selectors: [
+            { resourceKind: "mcp", resourceId: "gateway-a", tool: "search" },
+          ],
+        },
+      ],
+    });
+    openGateways();
+    // Connect is checked on member servers, so the gateway has no Connect cell.
+    expect(
+      screen.queryByRole("button", { name: "Connect Team gateway" }),
+    ).toBeNull();
+    const remove = screen.getByRole("button", {
+      name: "Remove rule: Allows Connect · Team gateway · the search tool",
+    });
+    fireEvent.click(remove);
+    expect(remove.isConnected).toBe(false);
+  });
+
+  it("lists each partial deny on a gateway on its own", () => {
+    show({
+      ...role,
+      grants: [
+        {
+          scope: "mcp:blocked_read",
+          selectors: [{ resourceKind: "mcp", resourceId: "gateway-a" }],
+        },
+        {
+          scope: "mcp:blocked_write",
+          selectors: [{ resourceKind: "mcp", resourceId: "gateway-a" }],
+        },
+      ],
+    });
+    const manage = screen.getByRole("button", {
+      name: "Remove deny: MCP access · Manage on Team gateway",
+    });
+    fireEvent.click(manage);
+    expect(manage.isConnected).toBe(false);
+    expect(
+      screen.getByRole("button", {
+        name: "Remove deny: MCP access · View on Team gateway",
+      }),
+    ).toBeTruthy();
+  });
+
+  it("keeps a gateway's View when Manage on every server is narrowed", () => {
+    show({ ...role, grants: [{ scope: "mcp:write" }] });
+    openGateways();
+    fireEvent.click(screen.getByRole("button", { name: "Manage GitHub" }));
+    expect(
+      screen
+        .getByRole("button", { name: "View Team gateway" })
+        .getAttribute("aria-disabled"),
+    ).toBe("true");
   });
 
   it("marks what a project row passes down to its servers", () => {

@@ -63,7 +63,7 @@ func (s *Service) guardSingleClientPerRemoteIssuer(
 	// Serialize against any other writer binding a client to this remote issuer,
 	// including migrateIssuer's re-point, before reading the current bindings.
 	if err := txRepo.LockRemoteSessionIssuerForClientBinding(ctx, remoteSessionIssuerID); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "lock remote session issuer for client binding").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "lock Authorization Server for client binding").LogError(ctx, logger)
 	}
 
 	// Two rows are enough to detect a conflict: at most one row can be
@@ -78,11 +78,11 @@ func (s *Service) guardSingleClientPerRemoteIssuer(
 		LimitValue:            2,
 	})
 	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "list remote session clients for user/remote issuer").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "list Clients for user/remote issuer").LogError(ctx, logger)
 	}
 	for _, c := range bound {
 		if c.RemoteSessionClient.ID != excludeClientID {
-			return oops.E(oops.CodeConflict, nil, "a remote session client is already bound to this user session issuer for the same remote session issuer").LogError(ctx, logger)
+			return oops.E(oops.CodeConflict, nil, "a Client is already bound to this MCP sign-in for the same Authorization Server").LogError(ctx, logger)
 		}
 	}
 	return nil
@@ -125,16 +125,16 @@ func lockUserSessionIssuersForClientBinding(
 ) error {
 	err := lockUserSessionIssuers(ctx, dbtx, txRepo, projectID, organizationID, userIssuerIDs)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return oops.E(oops.CodeNotFound, err, "user session issuer not found").LogError(ctx, logger)
+		return oops.E(oops.CodeNotFound, err, "MCP sign-in not found").LogError(ctx, logger)
 	}
 	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "lock user session issuers for client binding").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "lock MCP sign-ins for client binding").LogError(ctx, logger)
 	}
 	return nil
 }
 
 // lockUserSessionIssuers is lockUserSessionIssuersForClientBinding without the
-// oops mapping. A user session issuer outside the tenant, or deleted before or
+// oops mapping. An inbound session issuer outside the tenant, or deleted before or
 // while its lock was taken, is reported as a wrapped pgx.ErrNoRows.
 func lockUserSessionIssuers(
 	ctx context.Context,
@@ -152,7 +152,7 @@ func lockUserSessionIssuers(
 			OrganizationID: organizationID,
 		}
 		if _, err := txRepo.GetUserSessionIssuerForProject(ctx, param); err != nil {
-			return fmt.Errorf("get user session issuer: %w", err)
+			return fmt.Errorf("get inbound session issuer: %w", err)
 		}
 		params = append(params, param)
 	}
@@ -160,10 +160,10 @@ func lockUserSessionIssuers(
 	userSessionRepo := usersessionsrepo.New(dbtx)
 	for _, param := range params {
 		if err := userSessionRepo.LockUserSessionIssuerForOwnerBinding(ctx, param.ID); err != nil {
-			return fmt.Errorf("lock user session issuer for client binding: %w", err)
+			return fmt.Errorf("lock inbound session issuer for client binding: %w", err)
 		}
 		if _, err := txRepo.GetUserSessionIssuerForProject(ctx, param); err != nil {
-			return fmt.Errorf("recheck user session issuer: %w", err)
+			return fmt.Errorf("recheck inbound session issuer: %w", err)
 		}
 	}
 
@@ -195,7 +195,7 @@ func (s *Service) GetNewClientCallbackURL(ctx context.Context, _ *gen.GetNewClie
 func (s *Service) clientView(row repo.RemoteSessionClient, userSessionIssuerIDs []uuid.UUID) (*types.RemoteSessionClient, error) {
 	view, err := mv.BuildRemoteSessionClientView(row, userSessionIssuerIDs)
 	if err != nil {
-		return nil, fmt.Errorf("build remote session client view: %w", err)
+		return nil, fmt.Errorf("build outbound session client view: %w", err)
 	}
 	view.CallbackURL = s.clientCallbackURL(row)
 	view.FederatedCallbackURL = s.origins.ClientFederatedCallbackURL(row)
@@ -326,7 +326,7 @@ func (s *Service) CreateRemoteSessionClient(ctx context.Context, payload *gen.Cr
 			err = template.requireSecret(conv.PtrValOr(authMethod, ""), hasSecret)
 		}
 		if err != nil {
-			return nil, identityOopsError(err, "read template remote session client").LogError(ctx, logger)
+			return nil, identityOopsError(err, "read template Client").LogError(ctx, logger)
 		}
 		if !hasSecret {
 			secretTemplate = &template
@@ -361,7 +361,7 @@ func (s *Service) CreateRemoteSessionClient(ctx context.Context, payload *gen.Cr
 		CredentialOwner:                 conv.ToPGText(string(owner)),
 	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "create remote session client").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "create Client").LogError(ctx, logger)
 	}
 
 	switch {
@@ -462,7 +462,7 @@ func (s *Service) CreateCimd(ctx context.Context, payload *gen.CreateCimdPayload
 		CallbackBaseUrl:       callbackBaseURL,
 	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "create remote session client").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "create Client").LogError(ctx, logger)
 	}
 
 	return s.finalizeClientCreate(ctx, logger, dbtx, txRepo, *authCtx, scope, created, userIssuerIDs, uuid.NullUUID{UUID: uuid.Nil, Valid: false})
@@ -502,7 +502,7 @@ func (s *Service) validateNewClientIssuers(
 	// client is inserted and the migration re-points it. The per-user-issuer
 	// guard below re-acquires the same lock, which is a harmless no-op.
 	if err := txRepo.LockRemoteSessionIssuerForClientBinding(ctx, issuerID); err != nil {
-		return repo.RemoteSessionIssuer{}, oops.E(oops.CodeUnexpected, err, "lock remote session issuer for client binding").LogError(ctx, logger)
+		return repo.RemoteSessionIssuer{}, oops.E(oops.CodeUnexpected, err, "lock Authorization Server for client binding").LogError(ctx, logger)
 	}
 
 	// The lookup accepts the project's own issuers, organization-level issuers,
@@ -518,9 +518,9 @@ func (s *Service) validateNewClientIssuers(
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return repo.RemoteSessionIssuer{}, oops.E(oops.CodeNotFound, err, "remote session issuer not found").LogError(ctx, logger)
+			return repo.RemoteSessionIssuer{}, oops.E(oops.CodeNotFound, err, "Authorization Server not found").LogError(ctx, logger)
 		}
-		return repo.RemoteSessionIssuer{}, oops.E(oops.CodeUnexpected, err, "get remote session issuer").LogError(ctx, logger)
+		return repo.RemoteSessionIssuer{}, oops.E(oops.CodeUnexpected, err, "get Authorization Server").LogError(ctx, logger)
 	}
 
 	// Reject any pairing that would put a second client on the same
@@ -556,11 +556,11 @@ func (s *Service) finalizeClientCreate(
 		ID: created.ID, ProjectID: *authCtx.ProjectID, OrganizationID: authCtx.ActiveOrganizationID,
 	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "read created remote session client placements").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "read created Client placements").LogError(ctx, logger)
 	}
 	snapshot, err := mv.BuildRemoteSessionClientView(created, placed.UserSessionIssuerIds)
 	if err != nil {
-		return nil, oops.E(oops.CodeInvariantViolation, err, "build remote session client view").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeInvariantViolation, err, "build Client view").LogError(ctx, logger)
 	}
 
 	if templateID.Valid {
@@ -589,7 +589,7 @@ func (s *Service) finalizeClientCreate(
 		})
 	}
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "log remote session client creation").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "log Client creation").LogError(ctx, logger)
 	}
 
 	if err := dbtx.Commit(ctx); err != nil {
@@ -598,7 +598,7 @@ func (s *Service) finalizeClientCreate(
 
 	view, err := s.clientView(created, placed.UserSessionIssuerIds)
 	if err != nil {
-		return nil, oops.E(oops.CodeInvariantViolation, err, "build remote session client view").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeInvariantViolation, err, "build Client view").LogError(ctx, logger)
 	}
 
 	return view, nil
@@ -654,16 +654,16 @@ func (s *Service) UpdateRemoteSessionClient(ctx context.Context, payload *gen.Up
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "remote session client not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "Client not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get remote session client").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get Client").LogError(ctx, logger)
 	}
 
 	// An update never changes issuer attachments; the same set frames both
 	// the before and after views.
 	beforeView, err := mv.BuildRemoteSessionClientView(existing.RemoteSessionClient, existing.UserSessionIssuerIds)
 	if err != nil {
-		return nil, oops.E(oops.CodeInvariantViolation, err, "build remote session client view").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeInvariantViolation, err, "build Client view").LogError(ctx, logger)
 	}
 
 	if err := requirePrivateKeyJWTKeySet(payload.TokenEndpointAuthMethod, existing.RemoteSessionClient.JsonWebKeySetID); err != nil {
@@ -703,9 +703,9 @@ func (s *Service) UpdateRemoteSessionClient(ctx context.Context, payload *gen.Up
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "remote session client not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "Client not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "update remote session client").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "update Client").LogError(ctx, logger)
 	}
 
 	// A replaced secret takes no expiry: the update carries none, and keeping
@@ -723,13 +723,13 @@ func (s *Service) UpdateRemoteSessionClient(ctx context.Context, payload *gen.Up
 	if newClientID.Valid {
 		revokedSessions, err = txRepo.SoftDeleteRemoteSessionsByClientID(ctx, updated.ID)
 		if err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "revoke remote sessions of the corrected client").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeUnexpected, err, "revoke Authorization Server sessions of the corrected client").LogError(ctx, logger)
 		}
 	}
 
 	afterView, err := mv.BuildRemoteSessionClientView(updated, existing.UserSessionIssuerIds)
 	if err != nil {
-		return nil, oops.E(oops.CodeInvariantViolation, err, "build remote session client view").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeInvariantViolation, err, "build Client view").LogError(ctx, logger)
 	}
 
 	if err := s.auditLogger.LogRemoteSessionClientUpdate(ctx, dbtx, audit.LogRemoteSessionClientUpdateEvent{
@@ -743,7 +743,7 @@ func (s *Service) UpdateRemoteSessionClient(ctx context.Context, payload *gen.Up
 		SnapshotBefore:         beforeView,
 		SnapshotAfter:          afterView,
 	}); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "log remote session client update").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "log Client update").LogError(ctx, logger)
 	}
 
 	if err := dbtx.Commit(ctx); err != nil {
@@ -789,14 +789,14 @@ func (s *Service) ListRemoteSessionClients(ctx context.Context, payload *gen.Lis
 
 	rows, err := s.listRemoteSessionClientsByProjectID(ctx, *authCtx.ProjectID, authCtx.ActiveOrganizationID, issuerFilter, userIssuerFilter, cursor, limit)
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "list remote session clients").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "list Clients").LogError(ctx, logger)
 	}
 
 	items := make([]*types.RemoteSessionClient, 0, len(rows))
 	for _, row := range rows {
 		item, err := s.clientView(row.Client, row.UserSessionIssuerIDs)
 		if err != nil {
-			return nil, oops.E(oops.CodeInvariantViolation, err, "build remote session client view").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeInvariantViolation, err, "build Client view").LogError(ctx, logger)
 		}
 		items = append(items, item)
 	}
@@ -837,21 +837,21 @@ func (s *Service) GetRemoteSessionClient(ctx context.Context, payload *gen.GetRe
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "remote session client not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "Client not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get remote session client").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get Client").LogError(ctx, logger)
 	}
 
 	view, err := s.clientView(client.RemoteSessionClient, client.UserSessionIssuerIds)
 	if err != nil {
-		return nil, oops.E(oops.CodeInvariantViolation, err, "build remote session client view").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeInvariantViolation, err, "build Client view").LogError(ctx, logger)
 	}
 
 	return view, nil
 }
 
 // DeleteRemoteSessionClient soft-deletes a client and cascades the soft-delete
-// to the upstream-token rows pointing at it in the same transaction. The FK
+// to the outbound token rows pointing at it in the same transaction. The FK
 // has ON DELETE CASCADE, but since we soft-delete the parent, dependent rows
 // would otherwise stay reachable; force them out of any active set here.
 func (s *Service) DeleteRemoteSessionClient(ctx context.Context, payload *gen.DeleteRemoteSessionClientPayload) error {
@@ -903,7 +903,7 @@ func (s *Service) DeleteRemoteSessionClient(ctx context.Context, payload *gen.De
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
-		return oops.E(oops.CodeUnexpected, err, "lock project remote session client").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "lock project Client").LogError(ctx, logger)
 	}
 
 	stamps, err := ReadClientBindingServers(ctx, dbtx, authCtx.ActiveOrganizationID, clientID)
@@ -922,7 +922,7 @@ func (s *Service) DeleteRemoteSessionClient(ctx context.Context, payload *gen.De
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
-		return oops.E(oops.CodeUnexpected, err, "delete remote session client").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "delete Client").LogError(ctx, logger)
 	}
 
 	if err := txRepo.RetirePrincipalAttachmentsForDeletedRegistration(ctx, repo.RetirePrincipalAttachmentsForDeletedRegistrationParams{ID: deleted.ID, OrganizationID: conv.ToPGText(authCtx.ActiveOrganizationID), ProjectID: conv.ToNullUUID(*authCtx.ProjectID)}); err != nil {
@@ -931,7 +931,7 @@ func (s *Service) DeleteRemoteSessionClient(ctx context.Context, payload *gen.De
 
 	cascaded, err := txRepo.SoftDeleteRemoteSessionsByClientID(ctx, deleted.ID)
 	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "soft-delete dependent remote sessions").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "soft-delete dependent Authorization Server sessions").LogError(ctx, logger)
 	}
 
 	if err := s.auditLogger.LogRemoteSessionClientDelete(ctx, dbtx, audit.LogRemoteSessionClientDeleteEvent{
@@ -943,7 +943,7 @@ func (s *Service) DeleteRemoteSessionClient(ctx context.Context, payload *gen.De
 		RemoteSessionClientURN: urn.NewRemoteSessionClient(deleted.ID),
 		ClientID:               deleted.ClientID,
 	}); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "log remote session client deletion").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "log Client deletion").LogError(ctx, logger)
 	}
 
 	// The deleted client's associations and the typed links derived from them
@@ -965,7 +965,7 @@ func (s *Service) DeleteRemoteSessionClient(ctx context.Context, payload *gen.De
 	}
 
 	// Deleting the client cascaded a soft-delete to its sessions, so their
-	// upstream tokens are revoked on the same best-effort terms as an explicit
+	// outbound tokens are revoked on the same best-effort terms as an explicit
 	// revoke: post-commit, bounded, never surfaced to the caller.
 	s.revoker.RevokeAllDetached(ctx, revokedCredentials(cascaded))
 

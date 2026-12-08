@@ -48,7 +48,7 @@ const (
 // sessionLivenessKey identifies a session row the way the serve path
 // addresses it.
 type sessionLivenessKey struct {
-	// issuerID is the user session issuer that minted the token.
+	// issuerID is the inbound session issuer that minted the token.
 	issuerID uuid.UUID
 
 	// jti is the access token's identifier.

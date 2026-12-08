@@ -3,30 +3,27 @@ package agentmanagement
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/url"
 
 	"github.com/jackc/pgx/v5"
 
 	gen "github.com/speakeasy-api/gram/server/gen/agents"
 	"github.com/speakeasy-api/gram/server/internal/customdomains"
-	"github.com/speakeasy-api/gram/server/internal/feature"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	"github.com/speakeasy-api/gram/server/internal/orggateway"
 	"github.com/speakeasy-api/gram/server/internal/orghost"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 )
 
-const (
-	runtimeGatewayProjectRequired = "project_assignment_required"
-	runtimeGatewayMachineDisabled = "machine_access_disabled"
-)
+const runtimeGatewayProjectRequired = "project_assignment_required"
 
-// WithRuntimeGateway configures the server-side dependencies used to resolve
-// an agent's runtime endpoint. Without both dependencies the lookup fails
-// closed and never returns a URL.
-func (s *Service) WithRuntimeGateway(flags feature.Provider, hosts *orghost.Resolver) *Service {
-	s.runtimeGatewayFlags = flags
+// errRuntimeGatewayUnconfigured is returned when the server was started without
+// the host resolver that builds an agent's runtime endpoint.
+var errRuntimeGatewayUnconfigured = errors.New("runtime gateway host resolver is not configured")
+
+// WithRuntimeGateway configures the host resolver used to build an agent's
+// runtime endpoint. Without it the lookup fails closed and never returns a URL.
+func (s *Service) WithRuntimeGateway(hosts *orghost.Resolver) *Service {
 	s.runtimeGatewayHosts = hosts
 	return s
 }
@@ -47,15 +44,8 @@ func (s *Service) GetRuntimeGateway(ctx context.Context, payload *gen.GetRuntime
 	if !agent.ProjectID.Valid {
 		return unavailableRuntimeGateway(runtimeGatewayProjectRequired), nil
 	}
-	if s.runtimeGatewayFlags == nil || s.runtimeGatewayHosts == nil {
-		return unavailableRuntimeGateway(runtimeGatewayMachineDisabled), nil
-	}
-	machineAccess, err := s.runtimeGatewayFlags.IsFlagEnabledLocal(ctx, feature.FlagProjectGatewayMachineAccess, agent.OrganizationID, nil, nil)
-	if err != nil {
-		return nil, s.serviceError(ctx, fmt.Errorf("evaluate project gateway machine access: %w", err), "resolve agent runtime gateway")
-	}
-	if !machineAccess {
-		return unavailableRuntimeGateway(runtimeGatewayMachineDisabled), nil
+	if s.runtimeGatewayHosts == nil {
+		return nil, s.serviceError(ctx, errRuntimeGatewayUnconfigured, "resolve agent runtime gateway")
 	}
 
 	project, err := projectsrepo.New(s.db).GetProjectByIDAndOrganizationID(ctx, projectsrepo.GetProjectByIDAndOrganizationIDParams{

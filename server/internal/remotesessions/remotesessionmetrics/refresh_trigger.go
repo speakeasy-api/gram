@@ -1,6 +1,6 @@
 package remotesessionmetrics
 
-// RefreshTrigger names which caller initiated an upstream refresh attempt.
+// RefreshTrigger names which caller initiated an outbound refresh attempt.
 type RefreshTrigger string
 
 const (

@@ -127,8 +127,8 @@ vi.mock("@gram/client/react-query/createAuthClient.js", () => ({
   },
 }));
 
-vi.mock("@/lib/remote-identity", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/remote-identity")>()),
+vi.mock("@/lib/authorization-servers", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/authorization-servers")>()),
   useAllRemoteSessionClients: () => ({
     items: mocks.registrations,
     isLoading: false,

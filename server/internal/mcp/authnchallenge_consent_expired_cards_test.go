@@ -566,7 +566,7 @@ func TestServeConsentAction_TypedRegistrationCardActionsWithoutASignInLink(t *te
 				req := httptest.NewRequest(http.MethodPost, "/mcp/"+fx.endpoint.Slug+"/connect/remote-session", strings.NewReader(form.Encode()))
 				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 				refused := httptest.NewRecorder()
-				require.ErrorContains(t, fx.ti.service.ServeConsentAction(refused, req, fx.endpoint), "unknown remote session client for this MCP server")
+				require.ErrorContains(t, fx.ti.service.ServeConsentAction(refused, req, fx.endpoint), "unknown Client for this MCP server")
 				require.Empty(t, refused.Header().Get("Location"))
 			}
 

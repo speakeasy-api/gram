@@ -4,8 +4,8 @@ import {
   useAllRemoteSessionClients,
   useProtectedResourceMetadata,
   useRemoteSessionIssuersByIds,
-} from "@/lib/remote-identity";
-import { remoteSessionClientDisplayName } from "@/pages/remote-identity-providers/clientDisplay";
+} from "@/lib/authorization-servers";
+import { remoteSessionClientDisplayName } from "@/pages/authorization-servers/clientDisplay";
 import type { RemoteSessionClient } from "@gram/client/models/components/remotesessionclient.js";
 import type { RemoteSessionIssuer } from "@gram/client/models/components/remotesessionissuer.js";
 import { useState } from "react";

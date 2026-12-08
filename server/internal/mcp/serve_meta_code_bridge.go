@@ -44,7 +44,7 @@ type metaCodeBackend struct {
 
 // metaCodeGateRefresher must re-run endpoint binding and issuer admission using
 // the original request credentials, without writing a public HTTP response.
-// Session revocation, expiry, policy, and upstream tokens are checked here.
+// Session revocation, expiry, policy, and outbound tokens are checked here.
 type metaCodeGateRefresher func(context.Context) (context.Context, *metaGateContext, error)
 
 var _ codemode.Backend = (*metaCodeBackend)(nil)

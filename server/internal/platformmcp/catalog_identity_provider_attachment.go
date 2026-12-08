@@ -77,7 +77,7 @@ func NewCatalogIdentityProviderAttachmentService(logger *slog.Logger, meterProvi
 }
 
 // Attach discovers the exact provider advertised by the lifecycle-owned Remote
-// MCP source, creates a project-owned remote-session issuer/client when needed,
+// MCP source, creates a project-owned outbound session issuer/client when needed,
 // and offers it on the registered server. Retrying recognizes an existing
 // offer for the discovered provider on that exact server.
 func (s *CatalogIdentityProviderAttachmentService) Attach(ctx context.Context, principal Principal, project ResolvedProject, registrationID uuid.UUID) (CatalogIdentityProviderAttachmentResult, error) {
@@ -87,7 +87,7 @@ func (s *CatalogIdentityProviderAttachmentService) Attach(ctx context.Context, p
 
 	// A dynamic registration may not have a portable delete API. Serialize the
 	// exact user/project/registration operation across server processes so two
-	// simultaneous confirmations cannot register duplicate upstream clients.
+	// simultaneous confirmations cannot register duplicate outbound session clients.
 	lockTx, err := s.db.Begin(ctx)
 	if err != nil {
 		return CatalogIdentityProviderAttachmentResult{}, fmt.Errorf("begin identity-provider attachment lock: %w", err)
@@ -162,7 +162,7 @@ func (s *CatalogIdentityProviderAttachmentService) attachLocked(ctx context.Cont
 	}
 
 	// Resolved before registering so a provider this flow cannot serve costs no
-	// upstream client: a dynamic registration may have no portable delete API,
+	// outbound session client: a dynamic registration may have no portable delete API,
 	// so one made and then abandoned is a client left behind at the provider.
 	existing, reuse, err := s.reusableIssuer(ctx, principal, project, metadata.Issuer)
 	if err != nil {
@@ -479,7 +479,7 @@ func sameIssuerURL(a, b string) bool {
 // client from a provider without manual setup: through dynamic client
 // registration it can use, or through a Client ID Metadata Document under the
 // predicate the dashboard's automatic setup uses. An issuer offering neither is
-// skipped before any upstream client is registered.
+// skipped before any outbound session client is registered.
 func supportsAutomaticClientRegistration(registrationEndpoint string, clientIDMetadataDocumentSupported bool, tokenEndpointAuthMethodsSupported []string) bool {
 	return attachmentCanUseDynamicRegistration(registrationEndpoint, tokenEndpointAuthMethodsSupported) || remotesessions.SupportsClientIDMetadataDocument(clientIDMetadataDocumentSupported, tokenEndpointAuthMethodsSupported)
 }

@@ -397,7 +397,7 @@ func (s *Service) UpdateServer(ctx context.Context, payload *gen.UpdateServerPay
 		if shared, ok := errors.AsType[*oops.ShareableError](err); ok && shared.Code == oops.CodeConflict {
 			return nil, shared.LogWarn(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "claim protected resource for remote session clients").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "claim protected resource for Clients").LogError(ctx, logger)
 	}
 
 	if err := authclientbackfill.SyncEMASources(ctx, dbtx, authCtx.ActiveOrganizationID, []uuid.UUID{updatedServer.ID}); err != nil {
@@ -1065,7 +1065,7 @@ func validateHeaderWrite(name string, value *string, valueFromRequestHeader *str
 	case err == nil:
 		return headerName, source, nil
 	case errors.Is(err, proxy.ErrAuthorizationSource):
-		return "", nil, fmt.Errorf("header %q cannot read request header %q: it may carry the caller's Speakeasy credential, so it is never forwarded to remote MCP servers. Have callers send the upstream credential in a separate request header and read it from there", headerName, *source)
+		return "", nil, fmt.Errorf("header %q cannot read request header %q: it may carry the caller's Speakeasy credential, so it is never forwarded to remote MCP servers. Have callers send the credential for the resource behind the MCP server in a separate request header and read it from there", headerName, *source)
 	case errors.Is(err, proxy.ErrProtectedSource):
 		return "", nil, fmt.Errorf("header %q cannot read request header %q: Speakeasy credentials and cookies are never forwarded to remote MCP servers", headerName, *source)
 	case errors.Is(err, proxy.ErrProtectedDestination):

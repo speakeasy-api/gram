@@ -4,10 +4,10 @@ import { RadioCard, RadioCardGroup } from "@/components/ui/RadioCard";
 import { Text } from "@/components/ui/Text";
 import { Info } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { AgentIdentityRow } from "@/lib/remote-identity";
-import { IdentityExplainerCallout } from "@/lib/remote-identity";
-import { identityModeCards } from "@/lib/remote-identity";
-import type { AgentCredentialFields } from "@/lib/remote-identity";
+import { AgentIdentityRow } from "@/lib/authorization-servers";
+import { IdentityExplainerCallout } from "@/lib/authorization-servers";
+import { identityModeCards } from "@/lib/authorization-servers";
+import type { AgentCredentialFields } from "@/lib/authorization-servers";
 
 export type CreationIdentityMode = "user" | "agent" | "none";
 

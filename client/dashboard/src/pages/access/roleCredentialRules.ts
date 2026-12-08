@@ -8,7 +8,7 @@ import {
   isCredentialScope,
 } from "./credentialAccessModel";
 
-/** Every upstream credential rule a role stores, one per selector. */
+/** Every outbound credential rule a role stores, one per selector. */
 export function credentialRulesFromRole(
   role: Role | undefined,
 ): CredentialRule[] {

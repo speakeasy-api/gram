@@ -25,7 +25,7 @@ import (
 )
 
 // seedPersonalConnection gives userID a live connection through a new
-// upstream OAuth client that the organization offers as a personal client.
+// outbound session client that the organization offers as a personal client.
 func seedPersonalConnection(t *testing.T, conn *pgxpool.Pool, organizationID, userID string) uuid.UUID {
 	t.Helper()
 	_, issuerID := seedManagedSession(t, conn, organizationID, "user:"+userID)

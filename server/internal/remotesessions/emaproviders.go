@@ -50,7 +50,7 @@ const (
 )
 
 // EMAProvider is one entry in a vendor's EMA provider order. An external
-// entry with no remote session issuer stands for the endpoint's trusted
+// entry with no outbound session issuer stands for the endpoint's trusted
 // issuer in the default order.
 type EMAProvider struct {
 	Kind                    EMAProviderKind
@@ -196,7 +196,7 @@ func ResolveEMAProviders(ctx context.Context, q *repo.Queries, organizationID, v
 }
 
 // EndpointEMAProviders resolves vendorIssuer's order for one endpoint, whose
-// external provider is the user session issuer's trusted issuer. The
+// external provider is the inbound session issuer's trusted issuer. The
 // management API and identity chaining both read the order through it.
 func EndpointEMAProviders(ctx context.Context, q *repo.Queries, organizationID string, userSessionIssuerID uuid.UUID, vendorIssuer string, speakeasySigns bool) (EMAProviderOrder, error) {
 	trusted := uuid.NullUUID{UUID: uuid.Nil, Valid: false}
@@ -204,7 +204,7 @@ func EndpointEMAProviders(ctx context.Context, q *repo.Queries, organizationID s
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
-		return EMAProviderOrder{VendorIssuer: vendorIssuer, IsDefault: false, Providers: nil}, fmt.Errorf("read identity chaining user session issuer: %w", err)
+		return EMAProviderOrder{VendorIssuer: vendorIssuer, IsDefault: false, Providers: nil}, fmt.Errorf("read identity chaining inbound session issuer: %w", err)
 	default:
 		trusted = issuer.TrustedRemoteSessionIssuerID
 	}
@@ -261,7 +261,7 @@ func ServingLastAccepted(order EMAProviderOrder, accepted EMAVendorAcceptance) *
 }
 
 // emaAcceptanceKey names one provider's evidence: an external issuer by its
-// remote session issuer, Speakeasy by its internal session issuer.
+// outbound session issuer, Speakeasy by its internal session issuer.
 type emaAcceptanceKey struct {
 	kind     EMAProviderKind
 	issuerID uuid.UUID

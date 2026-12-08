@@ -1,40 +1,54 @@
 // Listing-witnessed live enforcement for proxied backends. tools/call
 // requests carry no annotation hints, so live annotation grants against
 // remote/tunneled servers are authorized by WITNESS: the tools/list rows
-// this exact MCP session was shown (post-RBAC, post-consent filtering),
+// relayed under a consent grant (post-RBAC, post-consent filtering),
 // recorded before relay and consulted at call time. Anything unwitnessed
 // falls back to the frozen name grant — fail narrow.
 //
+// The record is keyed by the consent grant alone. The client-sent
+// Mcp-Session-Id is deliberately not part of the key: it is client input,
+// and with a long TTL a client could otherwise mint unbounded keys against a
+// stateless upstream. Every connection on one grant shares one record, and
+// any listing on the grant replaces it.
+//
 // Freshness contract, deliberately weaker than "the most recent listing":
-// a tool this session was witnessed carrying a matching hint within the
-// witness TTL may remain callable even if a newer listing dropped it —
-// cursor-mismatched pages drop the record rather than merging, and a fresh
-// first page replaces it wholesale, but there is no cross-page atomicity.
-// Live grants inherently trust the upstream's declared hints (the labels
-// are author-provided and the freeze toggle is the pinning mechanism);
-// within that boundary the residual is a tool the upstream itself listed
-// with matching hints inside the TTL window.
+// the record lives for sessionToolWitnessTTL after it was written, and every
+// call it authorizes slides that window forward, so a grant that keeps
+// calling without re-listing keeps its record indefinitely. A tool witnessed
+// carrying a matching hint therefore stays callable until the next listing
+// on the grant drops or relabels it, or until the grant goes a full TTL
+// without listing or an authorized call. Cursor-mismatched pages drop the
+// record rather than merging, and a fresh first page replaces it wholesale,
+// but there is no cross-page atomicity. Live grants inherently trust the
+// upstream's declared hints (the labels are author-provided and the freeze
+// toggle is the pinning mechanism); within that boundary the accepted
+// residual is a tool the upstream itself listed with matching hints, which
+// the upstream has since dropped or relabeled while the grant kept calling
+// without listing again.
 
 package toolfilter
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
 	"time"
+
+	redisCache "github.com/go-redis/cache/v9"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 )
 
 const (
-	// sessionToolWitnessTTL bounds how long a witnessed row may authorize
-	// calls. Live sessions re-list on every client connection and on
-	// list_changed notifications, each rebuilding the record wholesale.
-	sessionToolWitnessTTL = 15 * time.Minute
+	// sessionToolWitnessTTL is how long a grant's record survives without a
+	// listing or an authorized call; each of those restarts it. Long-lived
+	// clients list once per connection and then call for hours, so the window
+	// must outlast a working day of calls between listings. One record per
+	// grant keeps the total small (about 1.5 KB for a typical record).
+	sessionToolWitnessTTL = 24 * time.Hour
 
 	// sessionToolWitnessMaxNameBytes mirrors the consent snapshot per-name cap.
 	sessionToolWitnessMaxNameBytes = 200
@@ -45,24 +59,22 @@ const (
 	sessionToolWitnessMaxCursorBytes = 2048
 )
 
-// WitnessedTool is one listing row this session was shown, with the
+// WitnessedTool is one listing row relayed under the grant, with the
 // vocabulary values whose hints the upstream declared explicitly true.
 type WitnessedTool struct {
 	Name        string   `json:"name"`
 	Annotations []string `json:"annotations"`
 }
 
-// sessionToolWitness is the listing witness for one (grant, MCP session)
-// pair: rows accumulate in cursor order from a first page onward and the
-// record is replaced wholesale by the next first page.
+// sessionToolWitness is the listing witness for one consent grant: rows
+// accumulate in cursor order from a first page onward and the record is
+// replaced wholesale by the next first page.
 type sessionToolWitness struct {
 	// GrantID is the consent grant identity, stable across refresh-token
 	// rotations.
 	GrantID string `json:"grant_id"`
 
-	// SessionKey is the hashed client-facing MCP session id.
-	SessionKey string `json:"session_key"`
-
+	// Tools are the live-matched rows relayed since the last first page.
 	Tools []WitnessedTool `json:"tools"`
 
 	// ExpectedCursor is the cursor the next witnessed page must carry;
@@ -73,21 +85,41 @@ type sessionToolWitness struct {
 	Complete bool `json:"complete"`
 }
 
-// sessionKey hashes the client-supplied MCP session id into a bounded key
-// segment so unbounded client input never lands in Redis keys verbatim. An
-// empty id is the stable grant-scoped fallback for stateless upstreams.
-func sessionKey(sessionID string) string {
-	sum := sha256.Sum256([]byte(sessionID))
-	return base64.RawURLEncoding.EncodeToString(sum[:16])
-}
+// WitnessMatch is the outcome of a call-time witness lookup.
+type WitnessMatch string
 
-func sessionToolWitnessCacheKey(grantID, sessionKeyHash string) string {
-	return fmt.Sprintf("sessionToolWitness:%s:%s", grantID, sessionKeyHash)
+const (
+	// WitnessMatched means the record holds the tool with a matching hint.
+	WitnessMatched WitnessMatch = "matched"
+
+	// WitnessNotEligible means the lookup had no grant, tool name, or live
+	// annotation to match against.
+	WitnessNotEligible WitnessMatch = "not_eligible"
+
+	// WitnessRecordMissing means the grant has no record: it never listed,
+	// the record expired, or a malformed page dropped it. The store cannot
+	// tell these apart.
+	WitnessRecordMissing WitnessMatch = "record_missing"
+
+	// WitnessToolNotListed means the record exists but holds no row for the
+	// tool.
+	WitnessToolNotListed WitnessMatch = "tool_not_listed"
+
+	// WitnessHintNotMatched means the record holds the tool, but none of its
+	// declared hints is a live annotation of the grant.
+	WitnessHintNotMatched WitnessMatch = "hint_not_matched"
+
+	// WitnessStoreFailed means the record could not be read.
+	WitnessStoreFailed WitnessMatch = "store_failed"
+)
+
+func sessionToolWitnessCacheKey(grantID string) string {
+	return fmt.Sprintf("sessionToolWitness:%s", grantID)
 }
 
 // CacheKey implements cache.CacheableObject.
 func (w sessionToolWitness) CacheKey() string {
-	return sessionToolWitnessCacheKey(w.GrantID, w.SessionKey)
+	return sessionToolWitnessCacheKey(w.GrantID)
 }
 
 // AdditionalCacheKeys implements cache.CacheableObject.
@@ -112,32 +144,30 @@ func NewSessionToolWitnessStore(logger *slog.Logger, adapter cache.Cache) *Sessi
 	}
 }
 
-// WitnessPage records one relayed tools/list page for the grant/session
-// pair. requestCursor is the cursor the client requested (empty for a first
+// WitnessPage records one relayed tools/list page for the grant.
+// requestCursor is the cursor the client requested (empty for a first
 // page, which replaces the record wholesale); nextCursor is the upstream's
 // continuation (empty completes the listing). Callers commit the filtered
 // result first and witness after, so a page that failed filtering never
 // leaves authorization behind. Errors are logged, never surfaced — a
 // witness failure narrows live matching, it must not fail the relay.
-func (s *SessionToolWitnessStore) WitnessPage(ctx context.Context, grantID, sessionID, requestCursor string, tools []WitnessedTool, nextCursor string) {
+func (s *SessionToolWitnessStore) WitnessPage(ctx context.Context, grantID, requestCursor string, tools []WitnessedTool, nextCursor string) {
 	if grantID == "" {
 		return
 	}
-	key := sessionKey(sessionID)
 
 	var witness sessionToolWitness
 	if requestCursor == "" {
 		witness = sessionToolWitness{
 			GrantID:        grantID,
-			SessionKey:     key,
 			Tools:          nil,
 			ExpectedCursor: "",
 			Complete:       false,
 		}
 	} else {
-		cached, err := s.cache.Get(ctx, sessionToolWitnessCacheKey(grantID, key))
+		cached, err := s.cache.Get(ctx, sessionToolWitnessCacheKey(grantID))
 		if err != nil || cached.ExpectedCursor != requestCursor || cached.Complete {
-			s.drop(ctx, grantID, key)
+			s.drop(ctx, grantID)
 			return
 		}
 		witness = cached
@@ -149,19 +179,19 @@ func (s *SessionToolWitnessStore) WitnessPage(ctx context.Context, grantID, sess
 	}
 	for _, tool := range tools {
 		if tool.Name == "" || len(tool.Name) > sessionToolWitnessMaxNameBytes || seen[tool.Name] {
-			s.drop(ctx, grantID, key)
+			s.drop(ctx, grantID)
 			return
 		}
 		seen[tool.Name] = true
 		witness.Tools = append(witness.Tools, tool)
 	}
 	if len(witness.Tools) > MaxTools {
-		s.drop(ctx, grantID, key)
+		s.drop(ctx, grantID)
 		return
 	}
 
 	if len(nextCursor) > sessionToolWitnessMaxCursorBytes {
-		s.drop(ctx, grantID, key)
+		s.drop(ctx, grantID)
 		return
 	}
 	witness.ExpectedCursor = nextCursor
@@ -172,32 +202,50 @@ func (s *SessionToolWitnessStore) WitnessPage(ctx context.Context, grantID, sess
 	}
 }
 
-func (s *SessionToolWitnessStore) drop(ctx context.Context, grantID, sessionKeyHash string) {
-	if err := s.cache.DeleteByKey(ctx, sessionToolWitnessCacheKey(grantID, sessionKeyHash)); err != nil {
+func (s *SessionToolWitnessStore) drop(ctx context.Context, grantID string) {
+	if err := s.cache.DeleteByKey(ctx, sessionToolWitnessCacheKey(grantID)); err != nil {
 		s.logger.DebugContext(ctx, "drop session tool witness", attr.SlogError(err))
 	}
 }
 
-// MatchesWitnessed reports whether this session was witnessed a listing row
+// MatchesWitnessed reports whether the grant's record holds a listing row
 // for the named tool carrying a hint matching any of the given annotation
-// values. Any miss or store failure reads as no match.
-func (s *SessionToolWitnessStore) MatchesWitnessed(ctx context.Context, grantID, sessionID, name string, values []string) bool {
+// values. Anything but [WitnessMatched] is a refusal, and the outcome names
+// why. A match slides the record's TTL forward so a grant that keeps calling
+// keeps its record; a failed refresh is logged and does not revoke the
+// match it was refreshing.
+func (s *SessionToolWitnessStore) MatchesWitnessed(ctx context.Context, grantID, name string, values []string) WitnessMatch {
 	if grantID == "" || name == "" || len(values) == 0 {
-		return false
+		return WitnessNotEligible
 	}
-	witness, err := s.cache.Get(ctx, sessionToolWitnessCacheKey(grantID, sessionKey(sessionID)))
-	if err != nil {
-		return false
+	key := sessionToolWitnessCacheKey(grantID)
+
+	witness, err := s.cache.Get(ctx, key)
+	switch {
+	case errors.Is(err, redisCache.ErrCacheMiss):
+		return WitnessRecordMissing
+	case err != nil:
+		s.logger.WarnContext(ctx, "read session tool witness", attr.SlogError(err))
+		return WitnessStoreFailed
 	}
+
+	outcome := WitnessToolNotListed
 	for _, tool := range witness.Tools {
 		if tool.Name != name {
 			continue
 		}
-		for _, value := range tool.Annotations {
-			if slices.Contains(values, value) {
-				return true
-			}
+		outcome = WitnessHintNotMatched
+		if slices.ContainsFunc(tool.Annotations, func(value string) bool { return slices.Contains(values, value) }) {
+			outcome = WitnessMatched
+			break
 		}
 	}
-	return false
+	if outcome != WitnessMatched {
+		return outcome
+	}
+
+	if err := s.cache.Expire(ctx, key, sessionToolWitnessTTL); err != nil {
+		s.logger.WarnContext(ctx, "refresh session tool witness ttl", attr.SlogError(err))
+	}
+	return WitnessMatched
 }

@@ -342,7 +342,7 @@ describe("ClientsAndSessionsTab", () => {
 
     renderTab(<ClientsAndSessionsTab issuerId="issuer-1" />);
 
-    expect(screen.getByText(/no upstreams/)).toBeDefined();
+    expect(screen.getByText(/no Authorization Servers/)).toBeDefined();
   });
 
   it("groups connections by person and can regroup by provider", () => {
@@ -366,7 +366,7 @@ describe("ClientsAndSessionsTab", () => {
 
     // Neither session has an upstream, so both file under the same group and
     // the person headings give way to it.
-    expect(screen.getByText("No upstream provider")).toBeDefined();
+    expect(screen.getByText("No Authorization Server")).toBeDefined();
   });
 
   it("flags a connection whose upstream has lost its refresh grant", () => {

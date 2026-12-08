@@ -90,8 +90,8 @@ func NewProjectGatewayEvaluator(cfg ProjectGatewayEvaluatorConfig) *ProjectGatew
 }
 
 // EvaluateProjectGatewayForTurnCredential runs the Project Gateway's own
-// availability, HTTPS URL, machine-access, turn-credential admission, and
-// derived member resolution checks.
+// availability, HTTPS URL, turn-credential admission, and derived member
+// resolution checks.
 func (e *ProjectGatewayEvaluator) EvaluateProjectGatewayForTurnCredential(
 	ctx context.Context,
 	organizationID string,
@@ -103,10 +103,10 @@ func (e *ProjectGatewayEvaluator) EvaluateProjectGatewayForTurnCredential(
 }
 
 // EvaluateProjectGatewayForTurnCredential runs the Project Gateway's own
-// availability, HTTPS URL, machine-access, turn-credential admission, and
-// member resolution path for a single assistant turn credential, so callers
-// deciding whether to route a turn to the Project Gateway can never disagree
-// with what the gateway will admit or serve.
+// availability, HTTPS URL, turn-credential admission, and member resolution
+// path for a single assistant turn credential, so callers deciding whether to
+// route a turn to the Project Gateway can never disagree with what the gateway
+// will admit or serve.
 func (s *Service) EvaluateProjectGatewayForTurnCredential(
 	ctx context.Context,
 	organizationID string,
@@ -126,7 +126,6 @@ func (s *Service) EvaluateProjectGatewayForTurnCredential(
 		ProjectID:               projectID,
 		ServerURL:               serverURL,
 		OrgHosts:                nil,
-		Features:                s.features,
 		RequireSharedIssuerMode: false,
 	})
 	if err != nil {
@@ -179,7 +178,7 @@ func (s *Service) EvaluateProjectGatewayForTurnCredential(
 	if err != nil {
 		return deny("invalid_caller"), nil
 	}
-	decision, err := target.admits(caller, resolved.ProjectID, true)
+	decision, err := target.admits(caller, resolved.ProjectID)
 	if err != nil {
 		return deny(""), err
 	}

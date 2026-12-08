@@ -111,7 +111,7 @@ func TestMemberAuthFailure_AgentAsksAnEditor(t *testing.T) {
 	require.ErrorContains(t, memberAuthFailure(member, memberDial{configuredHeaders: true, fix: fix}, http.StatusUnauthorized, false, true), "Ask someone who can edit this agent to open "+testAgentSignIn+" and reconnect it")
 }
 
-// A 403 to a connection the upstream accepted is the upstream account's
+// A 403 to a connection the upstream accepted is the outbound account's
 // permissions: signing in again as the same account does not change them.
 func TestMemberAuthFailure_AgentForbiddenIsNotReauthentication(t *testing.T) {
 	t.Parallel()

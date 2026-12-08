@@ -39,15 +39,15 @@ type Service interface {
 	// Report the scope state of the protected resource a remote-backed MCP
 	// server's logins are for: the operator pin, which belongs to the protected
 	// resource and so is shared by every server in the project with the same
-	// upstream URL, the scopes the resource advertises and last challenged with,
-	// the organization's resource scope discovery flag, and what a login through
-	// each bound client would request now. Requires read access to the server
-	// only. Reads cached state only; never contacts the resource.
+	// remote URL, the scopes the resource advertises and last challenged with, the
+	// organization's resource scope discovery flag, and what a login through each
+	// bound client would request now. Requires read access to the server only.
+	// Reads cached state only; never contacts the resource.
 	GetServerScopes(context.Context, *GetServerScopesPayload) (res *RemoteMcpServerScopes, err error)
 	// Pin the scopes logins to a remote-backed MCP server's protected resource
 	// request, or clear the pin with an empty list. The pin belongs to the
 	// protected resource, so it applies to every server in the project with the
-	// same upstream URL, and the caller needs write access to all of them. Returns
+	// same remote URL, and the caller needs write access to all of them. Returns
 	// the scope state re-read after the write.
 	SetServerScopePin(context.Context, *SetServerScopePinPayload) (res *RemoteMcpServerScopes, err error)
 	// Probe a candidate remote MCP server URL by issuing an MCP initialize request
@@ -109,9 +109,9 @@ type CreateServerAndMcpServerPayload struct {
 	// The transport type for the remote MCP server (e.g. streamable-http)
 	TransportType string
 	// For createServerAndMcpServer, the ID of an existing project- or
-	// organization-owned user session issuer to attach to the linked MCP server.
-	// Omit to mint a project issuer. The source-only createServer method rejects
-	// this field.
+	// organization-owned MCP sign-in to attach to the linked MCP server. Omit to
+	// mint a project issuer. The source-only createServer method rejects this
+	// field.
 	UserSessionIssuerID *string
 }
 
@@ -160,9 +160,9 @@ type CreateServerPayload struct {
 	// The transport type for the remote MCP server (e.g. streamable-http)
 	TransportType string
 	// For createServerAndMcpServer, the ID of an existing project- or
-	// organization-owned user session issuer to attach to the linked MCP server.
-	// Omit to mint a project issuer. The source-only createServer method rejects
-	// this field.
+	// organization-owned MCP sign-in to attach to the linked MCP server. Omit to
+	// mint a project issuer. The source-only createServer method rejects this
+	// field.
 	UserSessionIssuerID *string
 }
 
@@ -319,7 +319,7 @@ type ProtectedResourceMetadata struct {
 // ProtectedResourceMetadataDiscovery is the result type of the remoteMcp
 // service discoverProtectedResourceMetadata method.
 type ProtectedResourceMetadataDiscovery struct {
-	// True when the upstream advertised an RFC 9728 document. False for any
+	// True when the MCP server advertised an RFC 9728 document. False for any
 	// unavailability reason — see the unavailable field for the cause.
 	Available bool
 	// Parsed RFC 9728 document. Present when available is true.
@@ -347,7 +347,7 @@ type ProtectedResourceMetadataUnavailable struct {
 // What a login through one client bound to the MCP server would request now,
 // resolved from cached state.
 type RemoteMcpServerClientScopes struct {
-	// The remote session client's ID.
+	// The Client's ID.
 	ClientID string
 	// The configured name of the client's authorization server; absent when it has
 	// none.
@@ -370,10 +370,10 @@ type RemoteMcpServerClientScopes struct {
 // RemoteMcpServerScopes is the result type of the remoteMcp service
 // getServerScopes method.
 type RemoteMcpServerScopes struct {
-	// The protected resource: the server's upstream URL.
+	// The protected resource: the URL of the resource behind the server.
 	ResourceURL string
 	// The operator's scope pin on the protected resource, shared by servers with
-	// the same upstream URL; empty when unset.
+	// the same remote URL; empty when unset.
 	PinnedScopes []string
 	// Whether a read of the resource's metadata within the last good window
 	// captured an advertised list.
@@ -387,13 +387,13 @@ type RemoteMcpServerScopes struct {
 	// Whether the organization's logins consult the protected resource (challenge
 	// scopes, pin, advertised list). Off, the pin is stored but not applied.
 	DiscoveryEnabled bool
-	// One entry per client bound to the server's user session issuer.
+	// One entry per client bound to the server's MCP sign-in.
 	Clients []*RemoteMcpServerClientScopes
-	// How many other live MCP servers in the project share this upstream URL, and
-	// so this pin.
+	// How many other live MCP servers in the project share this remote URL, and so
+	// this pin.
 	SharedServerCount int
 	// Whether the caller may change the pin: write access to this server and every
-	// server in the project with the same upstream URL.
+	// server in the project with the same remote URL.
 	CanPin bool
 }
 
@@ -403,7 +403,7 @@ type SetServerScopePinPayload struct {
 	// The ID of the remote-backed MCP server.
 	McpServerID string
 	// Scopes to pin on the server's protected resource, shared by servers with the
-	// same upstream URL, in request order. Whitespace is trimmed, blanks and
+	// same remote URL, in request order. Whitespace is trimmed, blanks and
 	// duplicates are dropped, and at most 100 scopes may remain; an empty list
 	// clears the pin.
 	Scopes           []string

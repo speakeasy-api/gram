@@ -173,7 +173,7 @@ var _ = Service("remoteMcp", func() {
 	})
 
 	Method("getServerScopes", func() {
-		Description("Report the scope state of the protected resource a remote-backed MCP server's logins are for: the operator pin, which belongs to the protected resource and so is shared by every server in the project with the same upstream URL, the scopes the resource advertises and last challenged with, the organization's resource scope discovery flag, and what a login through each bound client would request now. Requires read access to the server only. Reads cached state only; never contacts the resource.")
+		Description("Report the scope state of the protected resource a remote-backed MCP server's logins are for: the operator pin, which belongs to the protected resource and so is shared by every server in the project with the same remote URL, the scopes the resource advertises and last challenged with, the organization's resource scope discovery flag, and what a login through each bound client would request now. Requires read access to the server only. Reads cached state only; never contacts the resource.")
 
 		Payload(func() {
 			Attribute("mcp_server_id", String, "The ID of the remote-backed MCP server.", func() {
@@ -202,7 +202,7 @@ var _ = Service("remoteMcp", func() {
 	})
 
 	Method("setServerScopePin", func() {
-		Description("Pin the scopes logins to a remote-backed MCP server's protected resource request, or clear the pin with an empty list. The pin belongs to the protected resource, so it applies to every server in the project with the same upstream URL, and the caller needs write access to all of them. Returns the scope state re-read after the write.")
+		Description("Pin the scopes logins to a remote-backed MCP server's protected resource request, or clear the pin with an empty list. The pin belongs to the protected resource, so it applies to every server in the project with the same remote URL, and the caller needs write access to all of them. Returns the scope state re-read after the write.")
 
 		Payload(func() {
 			Attribute("mcp_server_id", String, "The ID of the remote-backed MCP server.", func() {
@@ -210,7 +210,7 @@ var _ = Service("remoteMcp", func() {
 			})
 			Attribute("scopes", ArrayOf(String, func() {
 				MaxLength(256)
-			}), "Scopes to pin on the server's protected resource, shared by servers with the same upstream URL, in request order. Whitespace is trimmed, blanks and duplicates are dropped, and at most 100 scopes may remain; an empty list clears the pin.", func() {
+			}), "Scopes to pin on the server's protected resource, shared by servers with the same remote URL, in request order. Whitespace is trimmed, blanks and duplicates are dropped, and at most 100 scopes may remain; an empty list clears the pin.", func() {
 				MaxLength(1000)
 			})
 			Required("mcp_server_id", "scopes")
@@ -454,7 +454,7 @@ var CreateServerForm = Type("CreateServerForm", func() {
 		Format(FormatURI)
 	})
 	Attribute("transport_type", String, "The transport type for the remote MCP server (e.g. streamable-http)")
-	Attribute("user_session_issuer_id", String, "For createServerAndMcpServer, the ID of an existing project- or organization-owned user session issuer to attach to the linked MCP server. Omit to mint a project issuer. The source-only createServer method rejects this field.", func() {
+	Attribute("user_session_issuer_id", String, "For createServerAndMcpServer, the ID of an existing project- or organization-owned MCP sign-in to attach to the linked MCP server. Omit to mint a project issuer. The source-only createServer method rejects this field.", func() {
 		Format(FormatUUID)
 	})
 
@@ -529,9 +529,9 @@ var ProtectedResourceMetadataUnavailable = Type("ProtectedResourceMetadataUnavai
 })
 
 var ProtectedResourceMetadataDiscovery = Type("ProtectedResourceMetadataDiscovery", func() {
-	Description("Outcome of an RFC 9728 protected resource metadata probe against a remote MCP server. available=true exposes the parsed metadata; available=false exposes a typed unavailability reason. Always returned with HTTP 200 — probe failures (including 404 from upstream) are not errors at this layer because non-OAuth resource servers are an expected, normal outcome.")
+	Description("Outcome of an RFC 9728 protected resource metadata probe against a remote MCP server. available=true exposes the parsed metadata; available=false exposes a typed unavailability reason. Always returned with HTTP 200 — probe failures (including 404 from the MCP server) are not errors at this layer because non-OAuth resource servers are an expected, normal outcome.")
 
-	Attribute("available", Boolean, "True when the upstream advertised an RFC 9728 document. False for any unavailability reason — see the unavailable field for the cause.")
+	Attribute("available", Boolean, "True when the MCP server advertised an RFC 9728 document. False for any unavailability reason — see the unavailable field for the cause.")
 	Attribute("metadata", ProtectedResourceMetadata, "Parsed RFC 9728 document. Present when available is true.")
 	Attribute("unavailable", ProtectedResourceMetadataUnavailable, "Reason the probe was unavailable. Present when available is false.")
 	Attribute("discovery_warnings", ArrayOf(String), "Informational deviations from RFC 9728 detected on a successful probe (e.g. missing resource field, mismatched resource value). Empty when available is false.")
@@ -670,7 +670,7 @@ var ListServerHeadersResult = Type("ListServerHeadersResult", func() {
 var RemoteMcpServerClientScopes = Type("RemoteMcpServerClientScopes", func() {
 	Description("What a login through one client bound to the MCP server would request now, resolved from cached state.")
 
-	Attribute("client_id", String, "The remote session client's ID.", func() {
+	Attribute("client_id", String, "The Client's ID.", func() {
 		Format(FormatUUID)
 	})
 	Attribute("issuer_name", String, "The configured name of the client's authorization server; absent when it has none.")
@@ -688,17 +688,17 @@ var RemoteMcpServerClientScopes = Type("RemoteMcpServerClientScopes", func() {
 var RemoteMcpServerScopes = Type("RemoteMcpServerScopes", func() {
 	Description("Scope state of the protected resource a remote-backed MCP server's logins are for.")
 
-	Attribute("resource_url", String, "The protected resource: the server's upstream URL.", func() {
+	Attribute("resource_url", String, "The protected resource: the URL of the resource behind the server.", func() {
 		Format(FormatURI)
 	})
-	Attribute("pinned_scopes", ArrayOf(String), "The operator's scope pin on the protected resource, shared by servers with the same upstream URL; empty when unset.")
+	Attribute("pinned_scopes", ArrayOf(String), "The operator's scope pin on the protected resource, shared by servers with the same remote URL; empty when unset.")
 	Attribute("advertised_scopes_known", Boolean, "Whether a read of the resource's metadata within the last good window captured an advertised list.")
 	Attribute("advertised_scopes", ArrayOf(String), "The resource's advertised scopes_supported from that read. Absent when unknown or empty; see advertised_scopes_known.")
 	Attribute("challenge_scopes", ArrayOf(String), "The scope parameter of the resource's last WWW-Authenticate challenge; empty when none was seen.")
 	Attribute("discovery_enabled", Boolean, "Whether the organization's logins consult the protected resource (challenge scopes, pin, advertised list). Off, the pin is stored but not applied.")
-	Attribute("clients", ArrayOf(RemoteMcpServerClientScopes), "One entry per client bound to the server's user session issuer.")
-	Attribute("shared_server_count", Int, "How many other live MCP servers in the project share this upstream URL, and so this pin.")
-	Attribute("can_pin", Boolean, "Whether the caller may change the pin: write access to this server and every server in the project with the same upstream URL.")
+	Attribute("clients", ArrayOf(RemoteMcpServerClientScopes), "One entry per client bound to the server's MCP sign-in.")
+	Attribute("shared_server_count", Int, "How many other live MCP servers in the project share this remote URL, and so this pin.")
+	Attribute("can_pin", Boolean, "Whether the caller may change the pin: write access to this server and every server in the project with the same remote URL.")
 
 	Required("resource_url", "pinned_scopes", "advertised_scopes_known", "challenge_scopes", "discovery_enabled", "clients", "shared_server_count", "can_pin")
 })

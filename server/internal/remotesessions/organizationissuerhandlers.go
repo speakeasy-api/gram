@@ -187,7 +187,7 @@ func (s *Service) CreateIssuer(ctx context.Context, payload *orgissuersgen.Creat
 		if isRemoteSessionIssuerSlugConflict(err) || isGlobalRemoteSessionIssuerSlugConflict(err) {
 			return nil, oops.E(oops.CodeConflict, err, "an issuer with this slug already exists").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "create organization admin remote session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "create organization admin Authorization Server").LogError(ctx, logger)
 	}
 
 	if err := s.auditLogger.LogRemoteSessionIssuerCreate(ctx, dbtx, audit.LogRemoteSessionIssuerCreateEvent{
@@ -201,7 +201,7 @@ func (s *Service) CreateIssuer(ctx context.Context, payload *orgissuersgen.Creat
 		IssuerURL:              issuer.Issuer,
 		Name:                   conv.FromPGText[string](issuer.Name),
 	}); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "log organization admin remote session issuer creation").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "log organization admin Authorization Server creation").LogError(ctx, logger)
 	}
 
 	if err := dbtx.Commit(ctx); err != nil {
@@ -241,7 +241,7 @@ func (s *Service) ListIssuers(ctx context.Context, payload *orgissuersgen.ListIs
 		LimitValue:             limit,
 	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "list organization admin remote session issuers").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "list organization admin Authorization Servers").LogError(ctx, s.logger)
 	}
 
 	items := make([]*orgissuersgen.OrganizationRemoteSessionIssuer, 0, len(rows))
@@ -293,9 +293,9 @@ func (s *Service) GetIssuer(ctx context.Context, payload *orgissuersgen.GetIssue
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "remote session issuer not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "Authorization Server not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get organization admin remote session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get organization admin Authorization Server").LogError(ctx, logger)
 	}
 
 	view := mv.BuildRemoteSessionIssuerView(issuer)
@@ -309,7 +309,7 @@ func (s *Service) GetIssuer(ctx context.Context, payload *orgissuersgen.GetIssue
 }
 
 // GetIssuerDeletePreflight returns the authoritative impact of deleting an
-// issuer: client attachments and user-session issuers that trust it.
+// issuer: client attachments and inbound session issuers that trust it.
 func (s *Service) GetIssuerDeletePreflight(ctx context.Context, payload *orgissuersgen.GetIssuerDeletePreflightPayload) (*orgissuersgen.OrganizationIssuerDeletePreflight, error) {
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil {
@@ -338,14 +338,14 @@ func (s *Service) GetIssuerDeletePreflight(ctx context.Context, payload *orgissu
 		IncludeGlobal:  false,
 	}); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "remote session issuer not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "Authorization Server not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get organization admin remote session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get organization admin Authorization Server").LogError(ctx, logger)
 	}
 
 	clientCount, err := r.CountRemoteSessionClientsByIssuerID(ctx, issuerID)
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "count remote session clients").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "count Clients").LogError(ctx, logger)
 	}
 
 	nameRows, err := r.ListOrganizationMcpServersUsingRegistration(ctx, repo.ListOrganizationMcpServersUsingRegistrationParams{
@@ -367,7 +367,7 @@ func (s *Service) GetIssuerDeletePreflight(ctx context.Context, payload *orgissu
 		OrganizationID:        authCtx.ActiveOrganizationID,
 	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "list user session issuers that trust issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "list MCP sign-ins that trust issuer").LogError(ctx, logger)
 	}
 	trusted := make([]*orgissuersgen.TrustedUserSessionIssuerReference, 0, len(trustedRows))
 	for _, row := range trustedRows {
@@ -388,7 +388,7 @@ func (s *Service) GetIssuerDeletePreflight(ctx context.Context, payload *orgissu
 }
 
 // GetIssuerDuplicatePreflight reports the issuers an organization administrator
-// can already see that describe a given upstream authorization server, so a
+// can already see that describe a given outbound authorization server, so a
 // create or edit form can warn before adding a second record for one issuer.
 //
 // The organization arm is the wide one — every record in the organization,
@@ -427,7 +427,7 @@ func (s *Service) GetIssuerDuplicatePreflight(ctx context.Context, payload *orgi
 		PerTierLimit:   maxIssuerDuplicateMatchesPerTier,
 	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "list organization remote session issuers by issuer url").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "list organization Authorization Servers by issuer url").LogError(ctx, logger)
 	}
 
 	rows := make([]issuerDuplicateCandidate, 0, len(candidates))
@@ -514,9 +514,9 @@ func (s *Service) UpdateIssuer(ctx context.Context, payload *orgissuersgen.Updat
 		IncludeGlobal:  false,
 	}); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "remote session issuer not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "Authorization Server not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get organization admin remote session issuer before lock").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get organization admin Authorization Server before lock").LogError(ctx, logger)
 	}
 
 	if err := validateRemoteSessionProviderURLChanges(payload.Issuer, remoteSessionProviderEndpoints{
@@ -539,13 +539,13 @@ func (s *Service) UpdateIssuer(ctx context.Context, payload *orgissuersgen.Updat
 
 	txRepo := repo.New(dbtx)
 	if err := txRepo.LockRemoteSessionIssuerForClientBinding(ctx, issuerID); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "lock organization remote session issuer configuration").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "lock organization Authorization Server configuration").LogError(ctx, logger)
 	}
 
 	// Advisory lock before the row lock, matching client creation's order, so
 	// the managed-client count below cannot race a provisioning insert.
 	if err := txRepo.LockRemoteSessionIssuerForClientBinding(ctx, issuerID); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "lock remote session issuer for client binding").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "lock Authorization Server for client binding").LogError(ctx, logger)
 	}
 
 	// A tenant must never edit a platform issuer: it is shared across every
@@ -558,9 +558,9 @@ func (s *Service) UpdateIssuer(ctx context.Context, payload *orgissuersgen.Updat
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "remote session issuer not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "Authorization Server not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get organization admin remote session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get organization admin Authorization Server").LogError(ctx, logger)
 	}
 	if err := requireIssuerWithoutManagedClients(ctx, logger, txRepo, issuerID, authCtx.ActiveOrganizationID); err != nil {
 		return nil, err
@@ -612,9 +612,9 @@ func (s *Service) UpdateIssuer(ctx context.Context, payload *orgissuersgen.Updat
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "remote session issuer not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "Authorization Server not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "update organization admin remote session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "update organization admin Authorization Server").LogError(ctx, logger)
 	}
 	if issuerBindingConfigurationChanged(existing, updated) {
 		if err := guardEMABindingsForIssuer(ctx, txRepo, authCtx.ActiveOrganizationID, existing.ProjectID.UUID, issuerID); err != nil {
@@ -630,7 +630,7 @@ func (s *Service) UpdateIssuer(ctx context.Context, payload *orgissuersgen.Updat
 		if errors.Is(err, errTrustedIdentityProviderClientIneligible) {
 			return nil, oops.E(oops.CodeBadRequest, err, "update would make a client ineligible for identity-provider login: %v", err).LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "validate clients that trust organization remote session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "validate clients that trust organization Authorization Server").LogError(ctx, logger)
 	}
 
 	afterView := mv.BuildRemoteSessionIssuerView(updated)
@@ -648,7 +648,7 @@ func (s *Service) UpdateIssuer(ctx context.Context, payload *orgissuersgen.Updat
 		SnapshotBefore:         beforeView,
 		SnapshotAfter:          afterView,
 	}); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "log organization admin remote session issuer update").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "log organization admin Authorization Server update").LogError(ctx, logger)
 	}
 
 	if err := dbtx.Commit(ctx); err != nil {
@@ -658,7 +658,7 @@ func (s *Service) UpdateIssuer(ctx context.Context, payload *orgissuersgen.Updat
 	return afterView, nil
 }
 
-// FetchIssuerMetadata fetches an upstream issuer's RFC 8414 metadata document
+// FetchIssuerMetadata fetches an outbound issuer's RFC 8414 metadata document
 // and returns a draft suitable for CreateIssuer. Keyed by issuer URL, so no
 // record need exist and nothing is persisted.
 //
@@ -705,7 +705,7 @@ func (s *Service) FetchIssuerMetadata(ctx context.Context, payload *orgissuersge
 // document and persists the discovered values, returning the updated issuer
 // alongside any warnings.
 //
-// One endpoint serves both tables on the Remote Identity Providers page:
+// One endpoint serves both tables on the outbound session issuers page:
 // GetOrganizationRemoteSessionIssuerByID matches organizational and
 // project-specific rows alike, and org:admin covers both.
 func (s *Service) RefreshIssuerMetadata(ctx context.Context, payload *orgissuersgen.RefreshIssuerMetadataPayload) (*types.RemoteSessionIssuerRefresh, error) {
@@ -741,9 +741,9 @@ func (s *Service) RefreshIssuerMetadata(ctx context.Context, payload *orgissuers
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "remote session issuer not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "Authorization Server not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get organization admin remote session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get organization admin Authorization Server").LogError(ctx, logger)
 	}
 
 	params, warnings, err := refreshIssuerMetadata(ctx, s.policy, s.jwksResolver, s.tunnels, existing)
@@ -759,7 +759,7 @@ func (s *Service) RefreshIssuerMetadata(ctx context.Context, payload *orgissuers
 
 	txRepo := repo.New(dbtx)
 	if err := txRepo.LockRemoteSessionIssuerForClientBinding(ctx, issuerID); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "lock organization remote session issuer configuration").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "lock organization Authorization Server configuration").LogError(ctx, logger)
 	}
 
 	// Re-read under a row lock rather than reusing the pre-discovery read: an
@@ -775,7 +775,7 @@ func (s *Service) RefreshIssuerMetadata(ctx context.Context, payload *orgissuers
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, oops.E(oops.CodeConflict, err, "%s", refreshConflictMessage).LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "lock organization admin remote session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "lock organization admin Authorization Server").LogError(ctx, logger)
 	}
 	if !sameMetadataRefreshSnapshot(locked, existing) {
 		return nil, oops.E(oops.CodeConflict, nil, "%s", refreshConflictMessage).LogError(ctx, logger)
@@ -795,13 +795,13 @@ func (s *Service) RefreshIssuerMetadata(ctx context.Context, payload *orgissuers
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, oops.E(oops.CodeConflict, err, "%s", refreshConflictMessage).LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "update organization admin remote session issuer discovered metadata").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "update organization admin Authorization Server discovered metadata").LogError(ctx, logger)
 	}
 	if err := validateTrustedIdentityProviderIssuerClients(ctx, txRepo, updated); err != nil {
 		if errors.Is(err, errTrustedIdentityProviderClientIneligible) {
 			return nil, oops.E(oops.CodeBadRequest, err, "refreshed metadata would make a client ineligible for identity-provider login: %v", err).LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "validate clients after refreshing organization remote session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "validate clients after refreshing organization Authorization Server").LogError(ctx, logger)
 	}
 
 	afterView := mv.BuildRemoteSessionIssuerView(updated)
@@ -819,7 +819,7 @@ func (s *Service) RefreshIssuerMetadata(ctx context.Context, payload *orgissuers
 		SnapshotBefore:         beforeView,
 		SnapshotAfter:          afterView,
 	}); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "log organization admin remote session issuer update").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "log organization admin Authorization Server update").LogError(ctx, logger)
 	}
 
 	if err := dbtx.Commit(ctx); err != nil {
@@ -856,9 +856,9 @@ func (s *Service) DeleteIssuer(ctx context.Context, payload *orgissuersgen.Delet
 		IncludeGlobal:  false,
 	}); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return oops.E(oops.CodeNotFound, err, "remote session issuer not found").LogError(ctx, logger)
+			return oops.E(oops.CodeNotFound, err, "Authorization Server not found").LogError(ctx, logger)
 		}
-		return oops.E(oops.CodeUnexpected, err, "get organization admin remote session issuer before lock").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "get organization admin Authorization Server before lock").LogError(ctx, logger)
 	}
 
 	dbtx, err := s.db.Begin(ctx)
@@ -873,7 +873,7 @@ func (s *Service) DeleteIssuer(ctx context.Context, payload *orgissuersgen.Delet
 	// established advisory-before-row order, then revalidate after any wait.
 	if _, err := txRepo.GetOrganizationRemoteSessionIssuerByID(ctx, repo.GetOrganizationRemoteSessionIssuerByIDParams{ID: issuerID, OrganizationID: conv.ToPGText(authCtx.ActiveOrganizationID), IncludeGlobal: false}); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return oops.E(oops.CodeNotFound, err, "remote session issuer not found")
+			return oops.E(oops.CodeNotFound, err, "Authorization Server not found")
 		}
 		return oops.E(oops.CodeUnexpected, err, "authorize issuer deletion")
 	}
@@ -887,7 +887,7 @@ func (s *Service) DeleteIssuer(ctx context.Context, payload *orgissuersgen.Delet
 	// row lock also matches the order the create paths use, so neither can
 	// deadlock against the other.
 	if err := txRepo.LockRemoteSessionIssuerForClientBinding(ctx, issuerID); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "lock remote session issuer for client binding").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "lock Authorization Server for client binding").LogError(ctx, logger)
 	}
 
 	// Establish org ownership of the issuer before counting clients or deleting,
@@ -902,9 +902,9 @@ func (s *Service) DeleteIssuer(ctx context.Context, payload *orgissuersgen.Delet
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return oops.E(oops.CodeNotFound, err, "remote session issuer not found").LogError(ctx, logger)
+			return oops.E(oops.CodeNotFound, err, "Authorization Server not found").LogError(ctx, logger)
 		}
-		return oops.E(oops.CodeUnexpected, err, "get organization admin remote session issuer").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "get organization admin Authorization Server").LogError(ctx, logger)
 	}
 
 	if err := guardEMABindingsForIssuer(ctx, txRepo, authCtx.ActiveOrganizationID, existing.ProjectID.UUID, issuerID); err != nil {
@@ -913,17 +913,17 @@ func (s *Service) DeleteIssuer(ctx context.Context, payload *orgissuersgen.Delet
 
 	clientCount, err := txRepo.CountRemoteSessionClientsByIssuerID(ctx, issuerID)
 	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "count remote session clients").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "count Clients").LogError(ctx, logger)
 	}
 	if clientCount > 0 {
-		return oops.E(oops.CodeConflict, nil, "remote session issuer has active clients; delete the clients first").LogError(ctx, logger)
+		return oops.E(oops.CodeConflict, nil, "Authorization Server has active clients; delete the clients first").LogError(ctx, logger)
 	}
 	trustedCount, err := txRepo.CountTrustedUserSessionIssuersByRemoteSessionIssuerID(ctx, issuerID)
 	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "count user session issuers that trust issuer").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "count MCP sign-ins that trust issuer").LogError(ctx, logger)
 	}
 	if trustedCount > 0 {
-		return oops.E(oops.CodeConflict, nil, "remote session issuer is trusted by active user session issuers; unlink them first").LogError(ctx, logger)
+		return oops.E(oops.CodeConflict, nil, "Authorization Server is trusted by active MCP sign-ins; unlink them first").LogError(ctx, logger)
 	}
 
 	deleted, err := txRepo.DeleteOrganizationRemoteSessionIssuer(ctx, repo.DeleteOrganizationRemoteSessionIssuerParams{
@@ -934,7 +934,7 @@ func (s *Service) DeleteIssuer(ctx context.Context, payload *orgissuersgen.Delet
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
-		return oops.E(oops.CodeUnexpected, err, "delete organization admin remote session issuer").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "delete organization admin Authorization Server").LogError(ctx, logger)
 	}
 
 	if err := s.auditLogger.LogRemoteSessionIssuerDelete(ctx, dbtx, audit.LogRemoteSessionIssuerDeleteEvent{
@@ -948,7 +948,7 @@ func (s *Service) DeleteIssuer(ctx context.Context, payload *orgissuersgen.Delet
 		IssuerURL:              deleted.Issuer,
 		Name:                   conv.FromPGText[string](deleted.Name),
 	}); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "log organization admin remote session issuer deletion").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "log organization admin Authorization Server deletion").LogError(ctx, logger)
 	}
 
 	if err := dbtx.Commit(ctx); err != nil {
@@ -1018,12 +1018,12 @@ func (s *Service) MoveIssuer(ctx context.Context, payload *orgissuersgen.MoveIss
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "remote session issuer not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "Authorization Server not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get organization admin remote session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get organization admin Authorization Server").LogError(ctx, logger)
 	}
 	if err := txRepo.LockRemoteSessionIssuerForClientBinding(ctx, issuerID); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "lock remote session issuer references").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "lock Authorization Server references").LogError(ctx, logger)
 	}
 
 	// Re-check ownership after taking the advisory lock. A concurrent platform
@@ -1036,9 +1036,9 @@ func (s *Service) MoveIssuer(ctx context.Context, payload *orgissuersgen.MoveIss
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeConflict, err, "remote session issuer changed while it was being locked; retry the move").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeConflict, err, "Authorization Server changed while it was being locked; retry the move").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "recheck organization admin remote session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "recheck organization admin Authorization Server").LogError(ctx, logger)
 	}
 
 	if err := requireIssuerWithoutManagedClients(ctx, logger, txRepo, issuerID, authCtx.ActiveOrganizationID); err != nil {
@@ -1055,10 +1055,10 @@ func (s *Service) MoveIssuer(ctx context.Context, payload *orgissuersgen.MoveIss
 	if projectID.Valid {
 		trustedCount, err := txRepo.CountTrustedUserSessionIssuersByRemoteSessionIssuerID(ctx, issuerID)
 		if err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "count user session issuers that trust issuer").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeUnexpected, err, "count MCP sign-ins that trust issuer").LogError(ctx, logger)
 		}
 		if trustedCount > 0 {
-			return nil, oops.E(oops.CodeConflict, nil, "remote session issuer is trusted by active user session issuers; unlink them before moving it to a project").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeConflict, nil, "Authorization Server is trusted by active MCP sign-ins; unlink them before moving it to a project").LogError(ctx, logger)
 		}
 	}
 
@@ -1076,9 +1076,9 @@ func (s *Service) MoveIssuer(ctx context.Context, payload *orgissuersgen.MoveIss
 			return nil, oops.E(oops.CodeConflict, err, "an issuer with this slug already exists in the target project; rename the slug first").LogError(ctx, logger)
 		}
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "remote session issuer not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "Authorization Server not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "move organization admin remote session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "move organization admin Authorization Server").LogError(ctx, logger)
 	}
 
 	afterView := mv.BuildRemoteSessionIssuerView(updated)
@@ -1096,7 +1096,7 @@ func (s *Service) MoveIssuer(ctx context.Context, payload *orgissuersgen.MoveIss
 		SnapshotBefore:         beforeView,
 		SnapshotAfter:          afterView,
 	}); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "log organization admin remote session issuer move").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "log organization admin Authorization Server move").LogError(ctx, logger)
 	}
 
 	if err := dbtx.Commit(ctx); err != nil {
@@ -1154,17 +1154,17 @@ func loadMigrationPair(ctx context.Context, r *repo.Queries, logger *slog.Logger
 	source, err = loadIssuer(sourceID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return source, target, oops.E(oops.CodeNotFound, err, "source remote session issuer not found").LogError(ctx, logger)
+			return source, target, oops.E(oops.CodeNotFound, err, "source Authorization Server not found").LogError(ctx, logger)
 		}
-		return source, target, oops.E(oops.CodeUnexpected, err, "get source remote session issuer").LogError(ctx, logger)
+		return source, target, oops.E(oops.CodeUnexpected, err, "get source Authorization Server").LogError(ctx, logger)
 	}
 
 	target, err = loadIssuer(targetID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return source, target, oops.E(oops.CodeNotFound, err, "target remote session issuer not found").LogError(ctx, logger)
+			return source, target, oops.E(oops.CodeNotFound, err, "target Authorization Server not found").LogError(ctx, logger)
 		}
-		return source, target, oops.E(oops.CodeUnexpected, err, "get target remote session issuer").LogError(ctx, logger)
+		return source, target, oops.E(oops.CodeUnexpected, err, "get target Authorization Server").LogError(ctx, logger)
 	}
 
 	var scopeErr migrationScopeError
@@ -1201,7 +1201,7 @@ func (s *Service) GetIssuerMigratePreflight(ctx context.Context, payload *orgiss
 
 	preflight, err := buildMigratePreflight(ctx, r, source, target)
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "build remote session issuer migrate preflight").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "build Authorization Server migrate preflight").LogError(ctx, logger)
 	}
 
 	return &orgissuersgen.OrganizationIssuerMigratePreflight{
@@ -1226,7 +1226,7 @@ func trustedUserSessionIssuerReferenceViews(refs []trustedUserSessionIssuerRefer
 
 // MigrateIssuer consolidates the source issuer onto the target: every active
 // client is re-pointed onto the target and the now-empty source is soft-deleted,
-// in one transaction. Remote sessions reference the client rather than the
+// in one transaction. Outbound sessions reference the client rather than the
 // issuer, so they survive the re-point untouched and no user re-authenticates.
 //
 // Re-pointing strictly precedes the soft-delete because the runtime resolution
@@ -1295,7 +1295,7 @@ func (s *Service) MigrateIssuer(ctx context.Context, payload *orgissuersgen.Migr
 		OrganizationID: conv.ToPGText(authCtx.ActiveOrganizationID),
 	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "soft-delete migrated remote session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "soft-delete migrated Authorization Server").LogError(ctx, logger)
 	}
 
 	targetView := mv.BuildRemoteSessionIssuerView(target)
@@ -1321,7 +1321,7 @@ func (s *Service) MigrateIssuer(ctx context.Context, payload *orgissuersgen.Migr
 		SnapshotBefore: mv.BuildRemoteSessionIssuerView(source),
 		SnapshotAfter:  targetView,
 	}); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "log remote session issuer migration").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "log Authorization Server migration").LogError(ctx, logger)
 	}
 
 	if err := dbtx.Commit(ctx); err != nil {

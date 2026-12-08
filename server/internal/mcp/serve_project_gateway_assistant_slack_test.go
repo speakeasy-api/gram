@@ -17,7 +17,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authclients"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
-	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/mcp/metamcp"
 	"github.com/speakeasy-api/gram/server/internal/platformtools"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
@@ -35,7 +34,6 @@ func TestServeProjectGateway_BuiltinAssistantSlackToolset(t *testing.T) {
 
 	fixture := seedOrganizationGateway(t, ctx, ti)
 	grantProjectRead(t, ti, authCtx)
-	ti.features.SetFlag(feature.FlagProjectGatewayMachineAccess, authCtx.ActiveOrganizationID, true)
 
 	// Record outbound Slack API calls made by the assistant-slack built-in.
 	var mu sync.Mutex

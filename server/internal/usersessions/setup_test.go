@@ -123,7 +123,7 @@ func newTestServiceWithHosts(t *testing.T, hosts authserver.Hosts, revoker users
 
 	billingClient := billing.NewStubClient(logger, tracerProvider)
 	sessionManager := testenv.NewTestManager(t, logger, tracerProvider, conn, redisClient, cache.Suffix("gram-local"), billingClient)
-	chatSessionsManager := chatsessions.NewManager(logger, redisClient, "test-jwt-secret", sessionManager)
+	chatSessionsManager := chatsessions.NewManager(logger, conn, redisClient, "test-jwt-secret", sessionManager)
 
 	ctx = authztest.InitAuthContext(t, ctx, conn, sessionManager)
 	authzEngine := authz.NewEngine(logger, conn, authztest.ChallengeLoggingAlwaysDisabled, workos.NewStubClient())
@@ -288,7 +288,7 @@ func seedUserSessionClient(t *testing.T, ctx context.Context, conn *pgxpool.Pool
 		TokenEndpointAuthMethod: "none",
 	})
 	if err != nil {
-		return repo.UserSessionClient{}, fmt.Errorf("seed user session client: %w", err)
+		return repo.UserSessionClient{}, fmt.Errorf("seed inbound session client: %w", err)
 	}
 	return row, nil
 }
@@ -315,7 +315,7 @@ func seedUserSessionClientWithAuth(t *testing.T, ctx context.Context, conn *pgxp
 		ClientJwksUri:           pgtype.Text{String: "https://example.com/jwks.json", Valid: authMethod == "private_key_jwt"},
 	})
 	if err != nil {
-		return repo.UserSessionClient{}, fmt.Errorf("seed user session client with auth: %w", err)
+		return repo.UserSessionClient{}, fmt.Errorf("seed inbound session client with auth: %w", err)
 	}
 	return row, nil
 }
@@ -338,7 +338,7 @@ func seedCimdUserSessionClient(t *testing.T, ctx context.Context, conn *pgxpool.
 		TokenEndpointAuthMethod: "none",
 	})
 	if err != nil {
-		return repo.UserSessionClient{}, fmt.Errorf("seed cimd user session client: %w", err)
+		return repo.UserSessionClient{}, fmt.Errorf("seed cimd inbound session client: %w", err)
 	}
 	return row, nil
 }
@@ -412,7 +412,7 @@ func seedUserSessionConsent(t *testing.T, ctx context.Context, conn *pgxpool.Poo
 }
 
 // requireOrganizationID asserts that a row carries the organization tenancy of
-// the test's auth context. Every user-session row is written with its
+// the test's auth context. Every inbound session row is written with its
 // organization alongside its project, either supplied by the writer or derived
 // from the row's parent, so a NULL here means a write path skipped it.
 func requireOrganizationID(t *testing.T, ctx context.Context, got pgtype.Text) {

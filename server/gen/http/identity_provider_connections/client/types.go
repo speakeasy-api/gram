@@ -118,8 +118,8 @@ type CreateResponseBody struct {
 	ClientID *string `form:"client_id,omitempty" json:"client_id,omitempty" xml:"client_id,omitempty"`
 	// Whether the real Okta client ID has replaced the provisioning placeholder.
 	ClientIDSubmitted *bool `form:"client_id_submitted,omitempty" json:"client_id_submitted,omitempty" xml:"client_id_submitted,omitempty"`
-	// Organization remote session issuer that backs this connection. Omitted until
-	// the managed client is provisioned.
+	// The organization-level issuer record for the Okta org that backs this
+	// connection. Omitted until the managed client is provisioned.
 	RemoteSessionIssuerID *string `form:"remote_session_issuer_id,omitempty" json:"remote_session_issuer_id,omitempty" xml:"remote_session_issuer_id,omitempty"`
 	// Whether Okta issued a DPoP-bound token at the last verification.
 	DpopRequired *bool `form:"dpop_required,omitempty" json:"dpop_required,omitempty" xml:"dpop_required,omitempty"`
@@ -180,8 +180,8 @@ type SubmitClientIDResponseBody struct {
 	ClientID *string `form:"client_id,omitempty" json:"client_id,omitempty" xml:"client_id,omitempty"`
 	// Whether the real Okta client ID has replaced the provisioning placeholder.
 	ClientIDSubmitted *bool `form:"client_id_submitted,omitempty" json:"client_id_submitted,omitempty" xml:"client_id_submitted,omitempty"`
-	// Organization remote session issuer that backs this connection. Omitted until
-	// the managed client is provisioned.
+	// The organization-level issuer record for the Okta org that backs this
+	// connection. Omitted until the managed client is provisioned.
 	RemoteSessionIssuerID *string `form:"remote_session_issuer_id,omitempty" json:"remote_session_issuer_id,omitempty" xml:"remote_session_issuer_id,omitempty"`
 	// Whether Okta issued a DPoP-bound token at the last verification.
 	DpopRequired *bool `form:"dpop_required,omitempty" json:"dpop_required,omitempty" xml:"dpop_required,omitempty"`
@@ -243,8 +243,8 @@ type ReplaceClientSecretResponseBody struct {
 	ClientID *string `form:"client_id,omitempty" json:"client_id,omitempty" xml:"client_id,omitempty"`
 	// Whether the real Okta client ID has replaced the provisioning placeholder.
 	ClientIDSubmitted *bool `form:"client_id_submitted,omitempty" json:"client_id_submitted,omitempty" xml:"client_id_submitted,omitempty"`
-	// Organization remote session issuer that backs this connection. Omitted until
-	// the managed client is provisioned.
+	// The organization-level issuer record for the Okta org that backs this
+	// connection. Omitted until the managed client is provisioned.
 	RemoteSessionIssuerID *string `form:"remote_session_issuer_id,omitempty" json:"remote_session_issuer_id,omitempty" xml:"remote_session_issuer_id,omitempty"`
 	// Whether Okta issued a DPoP-bound token at the last verification.
 	DpopRequired *bool `form:"dpop_required,omitempty" json:"dpop_required,omitempty" xml:"dpop_required,omitempty"`
@@ -305,8 +305,8 @@ type SetSetupMethodResponseBody struct {
 	ClientID *string `form:"client_id,omitempty" json:"client_id,omitempty" xml:"client_id,omitempty"`
 	// Whether the real Okta client ID has replaced the provisioning placeholder.
 	ClientIDSubmitted *bool `form:"client_id_submitted,omitempty" json:"client_id_submitted,omitempty" xml:"client_id_submitted,omitempty"`
-	// Organization remote session issuer that backs this connection. Omitted until
-	// the managed client is provisioned.
+	// The organization-level issuer record for the Okta org that backs this
+	// connection. Omitted until the managed client is provisioned.
 	RemoteSessionIssuerID *string `form:"remote_session_issuer_id,omitempty" json:"remote_session_issuer_id,omitempty" xml:"remote_session_issuer_id,omitempty"`
 	// Whether Okta issued a DPoP-bound token at the last verification.
 	DpopRequired *bool `form:"dpop_required,omitempty" json:"dpop_required,omitempty" xml:"dpop_required,omitempty"`
@@ -367,8 +367,8 @@ type VerifyResponseBody struct {
 	ClientID *string `form:"client_id,omitempty" json:"client_id,omitempty" xml:"client_id,omitempty"`
 	// Whether the real Okta client ID has replaced the provisioning placeholder.
 	ClientIDSubmitted *bool `form:"client_id_submitted,omitempty" json:"client_id_submitted,omitempty" xml:"client_id_submitted,omitempty"`
-	// Organization remote session issuer that backs this connection. Omitted until
-	// the managed client is provisioned.
+	// The organization-level issuer record for the Okta org that backs this
+	// connection. Omitted until the managed client is provisioned.
 	RemoteSessionIssuerID *string `form:"remote_session_issuer_id,omitempty" json:"remote_session_issuer_id,omitempty" xml:"remote_session_issuer_id,omitempty"`
 	// Whether Okta issued a DPoP-bound token at the last verification.
 	DpopRequired *bool `form:"dpop_required,omitempty" json:"dpop_required,omitempty" xml:"dpop_required,omitempty"`
@@ -436,8 +436,8 @@ type RecordAgentResponseBody struct {
 	ClientID *string `form:"client_id,omitempty" json:"client_id,omitempty" xml:"client_id,omitempty"`
 	// Whether the real Okta client ID has replaced the provisioning placeholder.
 	ClientIDSubmitted *bool `form:"client_id_submitted,omitempty" json:"client_id_submitted,omitempty" xml:"client_id_submitted,omitempty"`
-	// Organization remote session issuer that backs this connection. Omitted until
-	// the managed client is provisioned.
+	// The organization-level issuer record for the Okta org that backs this
+	// connection. Omitted until the managed client is provisioned.
 	RemoteSessionIssuerID *string `form:"remote_session_issuer_id,omitempty" json:"remote_session_issuer_id,omitempty" xml:"remote_session_issuer_id,omitempty"`
 	// Whether Okta issued a DPoP-bound token at the last verification.
 	DpopRequired *bool `form:"dpop_required,omitempty" json:"dpop_required,omitempty" xml:"dpop_required,omitempty"`
@@ -498,8 +498,8 @@ type RevokeResponseBody struct {
 	ClientID *string `form:"client_id,omitempty" json:"client_id,omitempty" xml:"client_id,omitempty"`
 	// Whether the real Okta client ID has replaced the provisioning placeholder.
 	ClientIDSubmitted *bool `form:"client_id_submitted,omitempty" json:"client_id_submitted,omitempty" xml:"client_id_submitted,omitempty"`
-	// Organization remote session issuer that backs this connection. Omitted until
-	// the managed client is provisioned.
+	// The organization-level issuer record for the Okta org that backs this
+	// connection. Omitted until the managed client is provisioned.
 	RemoteSessionIssuerID *string `form:"remote_session_issuer_id,omitempty" json:"remote_session_issuer_id,omitempty" xml:"remote_session_issuer_id,omitempty"`
 	// Whether Okta issued a DPoP-bound token at the last verification.
 	DpopRequired *bool `form:"dpop_required,omitempty" json:"dpop_required,omitempty" xml:"dpop_required,omitempty"`
@@ -561,8 +561,8 @@ type SyncApplicationsResponseBody struct {
 	ClientID *string `form:"client_id,omitempty" json:"client_id,omitempty" xml:"client_id,omitempty"`
 	// Whether the real Okta client ID has replaced the provisioning placeholder.
 	ClientIDSubmitted *bool `form:"client_id_submitted,omitempty" json:"client_id_submitted,omitempty" xml:"client_id_submitted,omitempty"`
-	// Organization remote session issuer that backs this connection. Omitted until
-	// the managed client is provisioned.
+	// The organization-level issuer record for the Okta org that backs this
+	// connection. Omitted until the managed client is provisioned.
 	RemoteSessionIssuerID *string `form:"remote_session_issuer_id,omitempty" json:"remote_session_issuer_id,omitempty" xml:"remote_session_issuer_id,omitempty"`
 	// Whether Okta issued a DPoP-bound token at the last verification.
 	DpopRequired *bool `form:"dpop_required,omitempty" json:"dpop_required,omitempty" xml:"dpop_required,omitempty"`
@@ -2994,8 +2994,8 @@ type OktaIdentityProviderConnectionResponseBody struct {
 	ClientID *string `form:"client_id,omitempty" json:"client_id,omitempty" xml:"client_id,omitempty"`
 	// Whether the real Okta client ID has replaced the provisioning placeholder.
 	ClientIDSubmitted *bool `form:"client_id_submitted,omitempty" json:"client_id_submitted,omitempty" xml:"client_id_submitted,omitempty"`
-	// Organization remote session issuer that backs this connection. Omitted until
-	// the managed client is provisioned.
+	// The organization-level issuer record for the Okta org that backs this
+	// connection. Omitted until the managed client is provisioned.
 	RemoteSessionIssuerID *string `form:"remote_session_issuer_id,omitempty" json:"remote_session_issuer_id,omitempty" xml:"remote_session_issuer_id,omitempty"`
 	// Whether Okta issued a DPoP-bound token at the last verification.
 	DpopRequired *bool `form:"dpop_required,omitempty" json:"dpop_required,omitempty" xml:"dpop_required,omitempty"`

@@ -40,7 +40,7 @@ type emaProvidersFixture struct {
 }
 
 // newEMAProvidersFixture seeds a vendor issuer, an external issuer an
-// organization user session issuer trusts, and the internal session issuer,
+// organization inbound session issuer trusts, and the internal session issuer,
 // and turns the rollout on.
 func newEMAProvidersFixture(t *testing.T, ctx context.Context, ti *testInstance) emaProvidersFixture {
 	t.Helper()

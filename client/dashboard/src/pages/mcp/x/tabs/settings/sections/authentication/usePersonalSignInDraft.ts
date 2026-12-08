@@ -2,13 +2,13 @@ import { useIsPlatformAdmin } from "@/contexts/Auth";
 import { useFetcher } from "@/contexts/Fetcher";
 import { useProjectSlugForRequests, useSdkClient } from "@/contexts/Sdk";
 import {
-  proxyRegisterUpstreamClient,
+  proxyRegisterOutboundClient,
   registrationProvenance,
-} from "@/lib/proxyRegisterUpstreamClient";
+} from "@/lib/proxyRegisterOutboundClient";
 import {
   copyableAuthMethod,
   usableAsClientTemplate,
-} from "@/lib/remote-identity/model/clientConfiguration";
+} from "@/lib/authorization-servers/model/clientConfiguration";
 import type { CreateRemoteSessionClientFormTokenEndpointAuthMethod } from "@gram/client/models/components/createremotesessionclientform.js";
 import type { RemoteSessionClient } from "@gram/client/models/components/remotesessionclient.js";
 import { useRemoteSessionIssuer } from "@gram/client/react-query/remoteSessionIssuer.js";
@@ -56,7 +56,7 @@ type AuthMethod = CreateRemoteSessionClientFormTokenEndpointAuthMethod | "";
  * The sign-in a new personal credential gets: always a registration of its
  * own, configured from scratch or started from a stored one. A stored
  * registration is never attached to a second credential, because a person
- * holds one upstream grant per registration and sharing one lets a sign-in on
+ * holds one outbound grant per registration and sharing one lets a sign-in on
  * one server replace the grant another server obtained.
  */
 export type PersonalSignInDraft = {
@@ -350,7 +350,7 @@ export function usePersonalSignInDraft({
       });
     }
     if (clientType === "dcr") {
-      const registered = await proxyRegisterUpstreamClient(authedFetch, {
+      const registered = await proxyRegisterOutboundClient(authedFetch, {
         registrationEndpoint: target.registrationEndpoint ?? "",
         // RFC 7591 §2: scope is a space-separated string at registration.
         scope: scope.length > 0 ? scope.join(" ") : undefined,

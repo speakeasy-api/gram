@@ -24,13 +24,13 @@ type Service interface {
 	List(context.Context, *ListPayload) (res *ListOktaResourceConnectionsResult, err error)
 	// Record that the administrator created the agent-to-resource connections for
 	// these servers in the identity provider console, with the audience each
-	// resource app is configured with. Servers that share an upstream share one
-	// Okta resource connection. Confirmation is the administrator's word;
-	// Speakeasy cannot check it. The connection must be verified or degraded.
-	// Requires org:admin.
+	// resource app is configured with. Servers that share a service share one Okta
+	// resource connection. Confirmation is the administrator's word; Speakeasy
+	// cannot check it. The connection must be verified or degraded. Requires
+	// org:admin.
 	Confirm(context.Context, *ConfirmPayload) (res *ConfirmOktaResourceConnectionsResult, err error)
-	// Delete the Okta resource connection for this server's upstream so it, and
-	// every server sharing that upstream, shows as pending again. Requires
+	// Delete the Okta resource connection for the resource behind this server so
+	// it, and every server sharing that service, shows as pending again. Requires
 	// org:admin.
 	Reset(context.Context, *ResetPayload) (res *OktaResourceConnectionServer, err error)
 }
@@ -107,12 +107,12 @@ type ListPayload struct {
 // One server the administrator connected in the identity provider console,
 // with the values they configured there.
 type OktaResourceConnectionConfirmation struct {
-	// Server whose upstream was connected.
+	// Server whose service was connected.
 	McpServerID string
 	// The issuer URL entered on the resource app's Cross App Access settings; the
 	// identity assertion audience. Must be an https URL without query or fragment.
 	Audience string
-	// The identity provider app instance picked for this upstream, from the
+	// The identity provider app instance picked for this service, from the
 	// applications snapshot.
 	OktaApplicationID *string
 }
@@ -130,8 +130,8 @@ type OktaResourceConnectionServer struct {
 	ServerSlug string
 	// Derived readiness. not_applicable: see not_applicable_reason; needs_agent:
 	// no AI agent recorded on the connection; needs_connection: the
-	// agent-to-resource connection has not been confirmed for this server's
-	// upstream, or an exchange since confirmation found it missing; broken:
+	// agent-to-resource connection has not been confirmed for the resource behind
+	// this server, or an exchange since confirmation found it missing; broken:
 	// confirmed but known not to work, see broken_reason; connected: the
 	// administrator confirmed it and no conclusive exchange has run since;
 	// verified: an exchange since confirmation succeeded.
@@ -155,7 +155,7 @@ type OktaResourceConnectionServer struct {
 	ObservedAt *string
 	// Whether the administrator still has a step to do for this server.
 	Pending bool
-	// The upstream authorization server ID. Together with the resource indicator,
+	// The Authorization Server ID. Together with the resource indicator,
 	// identifies the shared readiness confirmation; independent of the confirmed
 	// identity assertion audience.
 	IssuerID *string
@@ -182,12 +182,13 @@ type OktaResourceConnectionServer struct {
 	// provider; the audience of the identity assertion. Present once confirmed.
 	Audience *string
 	// The identity provider app instance the administrator picked for this
-	// upstream, when recorded.
+	// service, when recorded.
 	OktaApplicationID *string
 	// Label of that app instance in the latest applications snapshot; omitted when
 	// the instance is no longer there.
 	OktaApplicationLabel *string
-	// When the administrator confirmed the connection for this server's upstream.
+	// When the administrator confirmed the connection for the resource behind this
+	// server.
 	ConfirmedAt *string
 }
 

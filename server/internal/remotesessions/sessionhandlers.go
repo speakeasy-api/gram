@@ -66,7 +66,7 @@ func (s *Service) ListRemoteSessions(ctx context.Context, payload *gen.ListRemot
 			Cursor: cursor, ClientFilter: clientFilter, LimitValue: pgtype.Int4{Int32: limit, Valid: true},
 		})
 		if err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "list eligible remote sessions").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeUnexpected, err, "list eligible Authorization Server sessions").LogError(ctx, logger)
 		}
 		for _, row := range candidates {
 			if subjectFilter.Valid && row.RemoteSession.SubjectUrn.String() != subjectFilter.String {
@@ -85,7 +85,7 @@ func (s *Service) ListRemoteSessions(ctx context.Context, payload *gen.ListRemot
 		})
 	}
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "list remote sessions").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "list Authorization Server sessions").LogError(ctx, logger)
 	}
 
 	items := make([]*types.RemoteSession, 0, len(rows))
@@ -128,7 +128,7 @@ func (s *Service) CountRemoteSessions(ctx context.Context, payload *gen.CountRem
 		RemoteSessionClientID: clientID,
 	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "count remote sessions").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "count Authorization Server sessions").LogError(ctx, logger)
 	}
 
 	return &gen.CountRemoteSessionsResult{Subjects: subjects}, nil
@@ -168,7 +168,7 @@ func (s *Service) RevokeRemoteSession(ctx context.Context, payload *gen.RevokeRe
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
-		return oops.E(oops.CodeUnexpected, err, "revoke remote session").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "revoke Authorization Server session").LogError(ctx, logger)
 	}
 
 	if err := s.auditLogger.LogRemoteSessionDelete(ctx, dbtx, audit.LogRemoteSessionDeleteEvent{
@@ -180,7 +180,7 @@ func (s *Service) RevokeRemoteSession(ctx context.Context, payload *gen.RevokeRe
 		RemoteSessionURN: urn.NewRemoteSession(revoked.ID),
 		SubjectURN:       revoked.SubjectUrn,
 	}); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "log remote session revoke").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "log Authorization Server session revoke").LogError(ctx, logger)
 	}
 
 	if err := dbtx.Commit(ctx); err != nil {

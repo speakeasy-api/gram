@@ -36,7 +36,7 @@ const (
 	// existing settings.
 	SourceBackfill = "backfill"
 
-	// maxHeadersPerClient bounds the headers one client sends. Upstream
+	// maxHeadersPerClient bounds the headers one client sends. Outbound
 	// credentials need one or two; the bound keeps one request from writing an
 	// unbounded number of rows.
 	maxHeadersPerClient = 32
@@ -70,7 +70,7 @@ func (s *Service) CreateAuthClient(ctx context.Context, payload *gen.CreateAuthC
 	}
 	registrationID, err := parseOptionalUUID(payload.RemoteSessionClientID)
 	if err != nil {
-		return nil, oops.E(oops.CodeBadRequest, err, "invalid remote session client id").LogWarn(ctx, logger)
+		return nil, oops.E(oops.CodeBadRequest, err, "invalid Client id").LogWarn(ctx, logger)
 	}
 	if len(payload.McpServerIds) > maxServersPerCreate {
 		return nil, oops.E(oops.CodeBadRequest, nil, "a client can be offered on at most %d servers when it is created", maxServersPerCreate).LogWarn(ctx, logger)
@@ -581,7 +581,7 @@ func validateClientHeaders(clientType string, inputs []*gen.AuthClientHeaderInpu
 		switch err := proxy.CheckRemoteHeader(check); {
 		case err == nil:
 		case errors.Is(err, proxy.ErrAuthorizationSource):
-			return nil, fmt.Errorf("header %q cannot read request header %q: it may carry the caller's Speakeasy credential, so it is never forwarded. Have callers send the upstream credential in a separate request header and read it from there", name, source)
+			return nil, fmt.Errorf("header %q cannot read request header %q: it may carry the caller's Speakeasy credential, so it is never forwarded. Have callers send the credential for the resource behind the MCP server in a separate request header and read it from there", name, source)
 		case errors.Is(err, proxy.ErrProtectedSource):
 			return nil, fmt.Errorf("header %q cannot read request header %q: Speakeasy credentials and cookies are never forwarded", name, source)
 		case errors.Is(err, proxy.ErrProtectedDestination):

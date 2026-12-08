@@ -308,6 +308,9 @@ func newPrivateIngressHandler(
 	attach func(goahttp.Muxer),
 ) goahttp.Muxer {
 	mux := goahttp.NewMuxer()
+	// Outermost, so rejected admissions and recovery's error pages get the
+	// safe defaults too.
+	mux.Use(middleware.SafeResponseHeaders)
 	mux.Use(middleware.NetworkServingPolicyVersion)
 	mux.Use(netingress.RouteGuard)
 	mux.Use(middleware.DropInboundOTelBaggage)

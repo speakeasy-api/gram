@@ -15,7 +15,7 @@ const userSessionIssuerMCPServersPrefix = "user_session_issuer_mcp_servers"
 // no RFC 8707 resource: the default resource indicator RFC 9068 §3 calls for,
 // which each of the issuer's MCP servers recognises as its own.
 type UserSessionIssuerMCPServers struct {
-	// ID is the user session issuer.
+	// ID is the inbound session issuer.
 	ID uuid.UUID
 
 	checked bool

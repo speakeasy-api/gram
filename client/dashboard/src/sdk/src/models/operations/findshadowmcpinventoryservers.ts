@@ -12,7 +12,7 @@ export type FindShadowMCPInventoryServersSecurity = {
 export type FindShadowMCPInventoryServersRequest = {
   projectId: string;
   /**
-   * The upstream URLs to look for.
+   * The remote URLs to look for.
    */
   serverUrls: Array<string>;
   /**

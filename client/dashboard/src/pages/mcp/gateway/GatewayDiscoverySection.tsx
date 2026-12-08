@@ -15,7 +15,7 @@ import {
 import { Field, FieldError, FieldLabel } from "@/components/ui/Field";
 import { ReleaseStageBadge } from "@/components/release-stage-badge";
 import { Text } from "@/components/ui/Text";
-import { RadioRows } from "@/lib/remote-identity/components/RadioRows";
+import { RadioRows } from "@/lib/authorization-servers/components/RadioRows";
 import { useRBAC } from "@/hooks/useRBAC";
 import { useOrganization } from "@/contexts/Auth";
 import { useProductFeatures } from "@gram/client/react-query/productFeatures.js";

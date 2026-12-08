@@ -121,4 +121,5 @@ var All = []outbox.EventRegistration{
 	WorkloadAdmissionV1,
 	WorkloadDeviceJoinTokenV1,
 	WorkloadIssuerV1,
+	WorkloadV1,
 }

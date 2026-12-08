@@ -200,8 +200,8 @@ type AuthnChallengeState struct {
 	// FirstParty marks a challenge minted by the dashboard for its own user
 	// (via ServeFirstPartyConnect) rather than by a DCR-registered MCP client's
 	// /authorize. First-party challenges carry no ClientID/RedirectURI: the
-	// consent page renders the remote-session cards so the user can link
-	// upstream providers, but there is no client to approve or redirect back to
+	// consent page renders the outbound session cards so the user can link
+	// outbound providers, but there is no client to approve or redirect back to
 	// — completing the connections is terminal.
 	FirstParty bool `json:"first_party,omitempty"`
 	// BindingRefreshAttemptID survives challenge ID rotation and links the exact dashboard attachment decision.
@@ -213,7 +213,7 @@ type AuthnChallengeState struct {
 	// CodeReconnect binds a code-mode browser sign-in to its requesting user.
 	CodeReconnect *CodeReconnectBinding `json:"code_reconnect,omitempty"`
 	// AutoConnectDone records that the consent page has already sent this
-	// challenge straight to an upstream provider without the user clicking
+	// challenge straight to an outbound provider without the user clicking
 	// Connect (see maybeAutoConnect). It is a latch, not a success flag: it is
 	// set before the redirect and also by an explicit disconnect, so a denied
 	// or failed upstream leg — and a deliberate disconnect — return the user to
@@ -246,7 +246,7 @@ func (a AuthnChallengeState) TTL() time.Duration { return 10 * time.Minute }
 // the resuming request, because a challenge can be resumed on an origin other
 // than the one it was minted under. HandleIDPCallback is mounted at the global
 // server URL and carries no customdomains.Context at all, and the upstream
-// remote-session login returns the user to the platform origin, so even the
+// outbound session login returns the user to the platform origin, so even the
 // consent POST — which does carry a custom-domain context — can be serving a
 // challenge minted under a different one. A client that recorded
 // https://<custom-domain>/mcp/<slug> as the issuer rejects a response carrying
@@ -307,7 +307,7 @@ type UserSessionGrant struct {
 	SignInID *uuid.UUID `json:"sign_in_id,omitempty"`
 	// GatewayPolicy is cached only in the versioned gateway grant namespace.
 	GatewayPolicy *toolfilter.SessionPolicy `json:"gateway_policy,omitempty"`
-	// UpstreamClientPicks is the upstream OAuth client the subject chose on
+	// UpstreamClientPicks is the outbound OAuth client the subject chose on
 	// the consent page for each MCP server offering several, keyed by server.
 	// The credential this grant mints records it as its choice.
 	UpstreamClientPicks map[uuid.UUID]uuid.UUID `json:"upstream_client_picks,omitempty"`
@@ -401,51 +401,51 @@ const (
 	issuerGateReasonRevocationUnavailable = "revocation_check_unavailable"
 
 	// issuerGateReasonInvalidRemoteSession: the bearer token was accepted but
-	// a required upstream remote session for the issuer is missing or
+	// a required upstream outbound session for the issuer is missing or
 	// unusable, so the runtime challenged the client to reconnect.
 	issuerGateReasonInvalidRemoteSession = "invalid_remote_session"
 
 	// issuerGateReasonRemoteSessionUnavailable: the bearer token was accepted
-	// but a required upstream token could not be refreshed for a reason that
+	// but a required outbound token could not be refreshed for a reason that
 	// clears on its own, so the runtime answered 503 for the client to retry.
 	// Separate from invalid_remote_session so an upstream outage does not read
 	// as a wave of users needing to reconnect.
 	issuerGateReasonRemoteSessionUnavailable = "remote_session_unavailable"
 
 	// issuerGateReasonRemoteSessionMisconfigured: the bearer token was accepted
-	// but a required upstream token could not be refreshed because the issuer
+	// but a required outbound token could not be refreshed because the issuer
 	// or client configuration is broken, which only an administrator repairs.
 	issuerGateReasonRemoteSessionMisconfigured = "remote_session_misconfigured"
 
 	// issuerGateReasonClientCredentialMisconfigured: the bearer token was
-	// accepted but the upstream credential a self client holds for itself
+	// accepted but the outbound credential a self client holds for itself
 	// could not be obtained, which only an administrator repairs. Separate
 	// from remote_session_misconfigured because no caller connects that
 	// credential, so the answer carries no challenge.
 	issuerGateReasonClientCredentialMisconfigured = "client_credential_misconfigured"
 
 	// issuerGateReasonRemoteSessionResolveFailed: the bearer token was
-	// accepted but resolving the upstream remote session failed with a 500.
+	// accepted but resolving the upstream outbound session failed with a 500.
 	// Only the connection row carries it; it is not counted as a rejection.
 	issuerGateReasonRemoteSessionResolveFailed = "remote_session_resolve_failed"
 )
 
 // The texts the issuer gate returns when the bearer token was accepted but a
-// required upstream remote session cannot be used. Each doubles as an RFC 6750
+// required upstream outbound session cannot be used. Each doubles as an RFC 6750
 // error_description, so it must stay printable ASCII without '"' or '\'.
 const (
-	// remoteSessionReconnectDescription tells the user the upstream grant is
+	// remoteSessionReconnectDescription tells the user the outbound grant is
 	// gone and that authorizing the MCP server again reconnects it.
-	remoteSessionReconnectDescription = "The upstream connection for this MCP server is missing or expired. Reauthorize the MCP server to reconnect it."
+	remoteSessionReconnectDescription = "The Authorization Server connection for this MCP server is missing or expired. Reauthorize the MCP server to reconnect it."
 
 	// remoteSessionMisconfiguredDescription tells the user that reconnecting
 	// cannot help and who can.
-	remoteSessionMisconfiguredDescription = "The upstream connection for this MCP server is misconfigured. Contact the MCP server administrator."
+	remoteSessionMisconfiguredDescription = "The Authorization Server connection for this MCP server is misconfigured. Contact the MCP server administrator."
 
 	// selfClientMisconfiguredDescription tells the caller that the
 	// credential the MCP server presents upstream on everyone's behalf cannot
 	// be used, which nothing the caller does repairs.
-	selfClientMisconfiguredDescription = "The upstream credential this MCP server uses is misconfigured or was rejected by the upstream. Contact the MCP server administrator."
+	selfClientMisconfiguredDescription = "The credential this MCP server uses is misconfigured or was rejected by the resource behind it. Contact the MCP server administrator."
 
 	// remoteSessionUnavailableMessage tells the client the failure is
 	// temporary and the request can be retried unchanged.
@@ -521,7 +521,7 @@ const issuerGateReasonWorkloadSessionOutOfReach = "workload_session_out_of_reach
 // is no longer admitted.
 const issuerGateReasonInvalidBearerToken = "invalid_bearer_token"
 
-// issuerGateReasonOrganizationMismatch: an organization that enforces upstream
+// issuerGateReasonOrganizationMismatch: an organization that enforces outbound
 // auth refused a caller authenticated to another organization.
 const issuerGateReasonOrganizationMismatch = "organization_mismatch"
 
@@ -627,10 +627,9 @@ func (s *Service) validateUserSessionToken(ctx context.Context, token, baseURL s
 			return ctx, nil, nil, false, err
 		}
 	}
-	// The organization-wide gateway serves the organization's users, each with
-	// the servers their own access reaches. Machine callers use project-scoped
-	// gateways instead and are refused here before session state is read.
-	if endpoint.IsOrganizationWideGateway() && session.Subject().Kind != urn.SessionSubjectKindUser {
+	// A gateway that serves people only refuses machine callers here, before
+	// session state is read.
+	if !endpoint.gatewayKind().admitsMachineCallers() && session.Subject().Kind != urn.SessionSubjectKindUser {
 		return ctx, nil, nil, false, fmt.Errorf("%w: the organization gateway accepts user sessions only", errCredentialRejected)
 	}
 	if endpoint.IsProjectGateway() && session.Subject().Kind == urn.SessionSubjectKindAnonymous {
@@ -1068,24 +1067,24 @@ type issuerGateAuthentication struct {
 	// client the issuer binds unless chosenNoAuth is set.
 	chosenClient uuid.NullUUID
 
-	// chosenNoAuth reports that the credential chose no upstream
+	// chosenNoAuth reports that the credential chose no outbound
 	// authentication for the endpoint's server, so nothing is resolved.
 	chosenNoAuth bool
 
 	// authClient is the typed auth client resolution that governs the
 	// endpoint when the resolver is authoritative for the organization; nil
-	// keeps the upstream client choice.
+	// keeps the outbound client choice.
 	authClient *authClientResolution
 
 	// chainingAuthClient is the typed auth client whose registration the
-	// upstream client choice serves because it may chain an identity; the
+	// outbound client choice serves because it may chain an identity; the
 	// request sends its headers in place of the server's.
 	chainingAuthClient *authClientResolution
 
-	// attachedSession is the exact remote session an attached agent's auth
+	// attachedSession is the exact outbound session an attached agent's auth
 	// client permit was decided for. It is kept apart from authClient, which
 	// selects how the request is served, so a compatibility handback to the
-	// upstream client choice still serves only that connection.
+	// outbound client choice still serves only that connection.
 	attachedSession uuid.UUID
 
 	// authorizerOwner is the validated authorizer whose own connection an
@@ -1109,7 +1108,7 @@ type issuerGateAuthentication struct {
 	// does not serve itself, which authorizes it without a sign-in link.
 	checkedRegistration bool
 
-	// serverAssociation is the upstream issuer the proxied server's client
+	// serverAssociation is the outbound issuer the proxied server's client
 	// associations give, read when its own clients' tokens were resolved.
 	// Nil when this request resolved tokens another way.
 	serverAssociation *remotesessions.ServerAssociationIssuer
@@ -1117,9 +1116,9 @@ type issuerGateAuthentication struct {
 
 // authenticateIssuerGate runs the issuer-gated authentication branch shared by
 // the toolset-keyed and mcp_server-keyed MCP runtime
-// paths. It validates the bearer token as a user-session JWT, an admitted
+// paths. It validates the bearer token as an inbound session JWT, an admitted
 // principal credential, or an admitted agent principal API key scoped to the
-// endpoint's tenant. Upstream remote-session credentials are deliberately
+// endpoint's tenant. Upstream outbound session credentials are deliberately
 // resolved by a separate step so hosted tool calls can evaluate kill switches
 // first.
 //
@@ -1164,11 +1163,11 @@ func (s *Service) authenticateIssuerGate(
 		refreshable   bool
 		valErr        error
 	)
-	// The organization-wide gateway serves the organization's users and refuses
-	// machine credentials. Other endpoints continue through their own admission.
-	organizationWideGateway := endpoint.IsOrganizationWideGateway()
+	// A gateway that serves people only refuses machine credentials. Other
+	// endpoints continue through their own admission.
+	machineCallers := endpoint.gatewayKind().admitsMachineCallers()
 	switch {
-	case principalcredential.IsToken(authToken) && !organizationWideGateway:
+	case principalcredential.IsToken(authToken) && machineCallers:
 		newCtx, subject, valErr = s.authenticateIssuerGatePrincipalCredential(ctx, authToken, endpoint)
 	case principalcredential.IsToken(authToken):
 		valErr = fmt.Errorf("%w: the organization gateway accepts user sessions only", errCredentialRejected)
@@ -1176,7 +1175,7 @@ func (s *Service) authenticateIssuerGate(
 		newCtx, subject, toolSelection, refreshable, valErr = s.validateUserSessionToken(ctx, authToken, baseURL, endpoint)
 	}
 	refreshableUserSession := subject != nil && refreshable
-	if subject == nil && !organizationWideGateway && strings.HasPrefix(authToken, "gram_") {
+	if subject == nil && machineCallers && strings.HasPrefix(authToken, "gram_") {
 		newCtx, subject, valErr = s.authenticateIssuerGateAgentKey(ctx, authToken, endpoint)
 		var denied *oops.ShareableError
 		if errors.As(valErr, &denied) && denied.Code == oops.CodeNotFound {
@@ -1288,7 +1287,7 @@ func (s *Service) resolveIssuerGateAccessTokens(ctx context.Context, w http.Resp
 	}
 
 	// The Speakeasy credential is valid in every rejection below; only the upstream
-	// remote session behind it is not. The specific broken upstream and the
+	// outbound session behind it is not. The specific broken upstream and the
 	// answer its token endpoint gave are logged by remotesessions.
 	tokens, err := s.resolveAccessTokens(ctx, authentication, false)
 	if err != nil {
@@ -1298,7 +1297,7 @@ func (s *Service) resolveIssuerGateAccessTokens(ctx context.Context, w http.Resp
 }
 
 // rejectRemoteSession answers a ResolveAccessTokens failure. The Speakeasy
-// credential is valid in every rejection; only an upstream remote session
+// credential is valid in every rejection; only an upstream outbound session
 // behind it is not.
 func (s *Service) rejectRemoteSession(ctx context.Context, w http.ResponseWriter, authentication *issuerGateAuthentication, err error) error {
 	switch {
@@ -1311,22 +1310,22 @@ func (s *Service) rejectRemoteSession(ctx context.Context, w http.ResponseWriter
 		s.recordRemoteSessionRejection(ctx, authentication, "mcp issuer gate rejected: "+err.Error(), issuerGateReasonUpstreamSelectionUnavailable, mcpconnectionattempts.CodeInvalidRemoteSession, err)
 		return s.writeRemoteSessionReconnectChallenge(ctx, w, authentication)
 	case errors.Is(err, remotesessions.ErrRemoteSessionUnavailable):
-		// The upstream token endpoint failed in a way that clears on its own.
+		// The outbound token endpoint failed in a way that clears on its own.
 		// A 401 would send the user through reauthorization over an outage, so
 		// the client is told to retry the same request instead.
-		s.recordRemoteSessionRejection(ctx, authentication, "mcp issuer gate deferred: upstream remote session temporarily unavailable", issuerGateReasonRemoteSessionUnavailable, resolveFailureHappened(err), err)
+		s.recordRemoteSessionRejection(ctx, authentication, "mcp issuer gate deferred: outbound session temporarily unavailable", issuerGateReasonRemoteSessionUnavailable, resolveFailureHappened(err), err)
 		return remoteSessionUnavailableError(w, err)
 	case errors.Is(err, remotesessions.ErrClientCredentialMisconfigured):
 		// No authorization the caller performs supplies a self client's
 		// credential, so a challenge would only loop the client through
 		// reauthorization. Name the administrator instead.
-		s.recordRemoteSessionRejection(ctx, authentication, "mcp issuer gate rejected: upstream client credential misconfigured", issuerGateReasonClientCredentialMisconfigured, mcpconnectionattempts.CodeCredentialMisconfigured, err)
+		s.recordRemoteSessionRejection(ctx, authentication, "mcp issuer gate rejected: outbound client credential misconfigured", issuerGateReasonClientCredentialMisconfigured, mcpconnectionattempts.CodeCredentialMisconfigured, err)
 		return clientCredentialMisconfiguredError(err)
 	case errors.Is(err, remotesessions.ErrRemoteSessionMisconfigured):
 		// Reauthorizing goes through the same broken issuer or client
 		// configuration, so the challenge omits invalid_token and names who
 		// can repair it instead.
-		s.recordRemoteSessionRejection(ctx, authentication, "mcp issuer gate rejected: upstream remote session misconfigured", issuerGateReasonRemoteSessionMisconfigured, mcpconnectionattempts.CodeCredentialMisconfigured, err)
+		s.recordRemoteSessionRejection(ctx, authentication, "mcp issuer gate rejected: outbound session misconfigured", issuerGateReasonRemoteSessionMisconfigured, mcpconnectionattempts.CodeCredentialMisconfigured, err)
 		header := bearerErrorChallengeHeader(authentication.protectedResourceURL, "", remoteSessionMisconfiguredDescription)
 		return writeChallenge(w, header, remoteSessionMisconfiguredDescription)
 	case errors.Is(err, remotesessions.ErrNoValidToken):
@@ -1335,7 +1334,7 @@ func (s *Service) rejectRemoteSession(ctx context.Context, w http.ResponseWriter
 		if recoveryErr, ok := s.connectionRecoveryError(ctx, authentication, err); ok {
 			return recoveryErr
 		}
-		s.recordRemoteSessionRejection(ctx, authentication, "mcp issuer gate rejected: upstream remote session missing or unusable", issuerGateReasonInvalidRemoteSession, resolveFailureHappened(err), err)
+		s.recordRemoteSessionRejection(ctx, authentication, "mcp issuer gate rejected: outbound session missing or unusable", issuerGateReasonInvalidRemoteSession, resolveFailureHappened(err), err)
 		if authentication.directWorkloadHandoff && authentication.subject.Kind == urn.SessionSubjectKindWorkload {
 			return errWorkloadReconnectRequired
 		}
@@ -1346,7 +1345,7 @@ func (s *Service) rejectRemoteSession(ctx context.Context, w http.ResponseWriter
 }
 
 // clientCredentialMisconfiguredError is the answer when a self client's
-// upstream credential cannot be obtained or the upstream rejects it: a
+// outbound credential cannot be obtained or the upstream rejects it: a
 // precondition failure naming the administrator, never a challenge.
 func clientCredentialMisconfiguredError(err error) *oops.ShareableError {
 	return oops.E(oops.CodeFailedPrecondition, err, "%s", selfClientMisconfiguredDescription)
@@ -1377,7 +1376,7 @@ func setOutageRetryAfter(w http.ResponseWriter) {
 }
 
 // recordRemoteSessionRejection logs and counts an issuer-gate rejection whose
-// bearer token was accepted but whose upstream remote session was not. The
+// bearer token was accepted but whose upstream outbound session was not. The
 // response itself is byte-identical to other rejections of the same status,
 // so this line is what tells them apart in production.
 func (s *Service) recordRemoteSessionRejection(ctx context.Context, authentication *issuerGateAuthentication, message, reason string, code mcpconnectionattempts.Code, causes ...error) {
@@ -1393,14 +1392,14 @@ func (s *Service) recordRemoteSessionRejection(ctx context.Context, authenticati
 	s.recordRemoteSessionOutcome(ctx, authentication, reason, code, causes...)
 }
 
-// remoteSessionResolveFailed records an upstream remote session the gate
+// remoteSessionResolveFailed records an upstream outbound session the gate
 // could not resolve and returns the logged 500.
 func (s *Service) remoteSessionResolveFailed(ctx context.Context, logger *slog.Logger, authentication *issuerGateAuthentication, err error) error {
 	s.recordRemoteSessionOutcome(ctx, authentication, issuerGateReasonRemoteSessionResolveFailed, resolveFailureHappened(err), err)
-	return oops.E(oops.CodeUnexpected, err, "resolve remote session").LogError(ctx, logger)
+	return oops.E(oops.CodeUnexpected, err, "resolve Authorization Server session").LogError(ctx, logger)
 }
 
-// recordRemoteSessionOutcome writes the request row for an upstream remote
+// recordRemoteSessionOutcome writes the request row for an upstream outbound
 // session the gate could not use, unless a refresh already wrote it.
 func (s *Service) recordRemoteSessionOutcome(ctx context.Context, authentication *issuerGateAuthentication, reason string, code mcpconnectionattempts.Code, causes ...error) {
 	// Only a fresh, admitted standalone refresh row replaces this gate row.
@@ -1423,7 +1422,7 @@ func (s *Service) recordRemoteSessionOutcome(ctx context.Context, authentication
 }
 
 // writeRemoteSessionReconnectChallenge answers a request whose required
-// upstream remote session is missing or its grant is gone, which only the
+// upstream outbound session is missing or its grant is gone, which only the
 // person reconnecting it at {routeBase}/{slug}/connect repairs. Without an error
 // code, clients tend to replay the token they hold indefinitely; RFC 6750 section
 // 3.1 lets invalid_token prompt a refresh, which the token endpoint refuses for
@@ -1433,7 +1432,7 @@ func (s *Service) recordRemoteSessionOutcome(ctx context.Context, authentication
 // challenge with no error code, since telling it to discard a credential it cannot replace, or an
 // agent session whose attached credential belongs to someone else, would
 // strand it. This controls the MCP challenge only. Under auth-client
-// enforcement, an explicit refresh is still refused when its chosen upstream
+// enforcement, an explicit refresh is still refused when its chosen outbound
 // grant is unusable, including an agent session on a compatibility registration.
 // Its connection owner must repair the grant; a new session cannot bypass it.
 func (s *Service) writeRemoteSessionReconnectChallenge(ctx context.Context, w http.ResponseWriter, authentication *issuerGateAuthentication) error {
@@ -1472,7 +1471,7 @@ func (s *Service) subjectReauthorizesToReconnect(ctx context.Context, organizati
 	}
 }
 
-// ApplyIssuerGate authenticates and immediately resolves upstream credentials.
+// ApplyIssuerGate authenticates and immediately resolves outbound credentials.
 // Hosted toolset dispatch uses the split operations so kill-switch evaluation
 // can run between authentication and protected credential work.
 func (s *Service) ApplyIssuerGate(
@@ -1504,7 +1503,7 @@ func oauthAuthorityError(err error) *oops.ShareableError {
 
 // errUserSessionIssuerRetired identifies a resolved endpoint whose issuer is
 // no longer live, independently of an unknown endpoint or an unserved host.
-var errUserSessionIssuerRetired = errors.New("user session issuer is no longer live")
+var errUserSessionIssuerRetired = errors.New("inbound session issuer is no longer live")
 
 // RequireUserSessionIssuer verifies the endpoint's user_session_issuer_id
 // FK still resolves to a live row, and stamps the issuer configuration the

@@ -104,14 +104,14 @@ it("reads typed state per proxied member without offering a gateway mutation", (
     ["incomplete"],
     ["failed"],
   ]);
-  expect(screen.getByText("Upstream credentials configured")).toBeTruthy();
-  expect(screen.getByText("Upstream credential setup incomplete")).toBeTruthy();
-  expect(screen.getByText("Upstream sign-in status unavailable")).toBeTruthy();
+  expect(screen.getByText("Credentials configured")).toBeTruthy();
+  expect(screen.getByText("Credential setup incomplete")).toBeTruthy();
+  expect(screen.getByText("Credential status unavailable")).toBeTruthy();
   expect(screen.queryByText("Hosted member")).toBeNull();
   expect(screen.queryByRole("button", { name: /link|unlink/i })).toBeNull();
   expect(
     screen
-      .getByRole("link", { name: "Repair upstream credentials" })
+      .getByRole("link", { name: "Repair credentials" })
       .getAttribute("href"),
   ).toBe("/servers/incomplete#upstream-credentials");
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
@@ -121,7 +121,7 @@ it("reads typed state per proxied member without offering a gateway mutation", (
 it("does not link to management for non-admin readers", () => {
   mocks.admin = false;
   renderField();
-  expect(screen.getByText("Upstream credentials configured")).toBeTruthy();
+  expect(screen.getByText("Credentials configured")).toBeTruthy();
   expect(screen.queryByRole("link")).toBeNull();
 });
 
@@ -132,10 +132,10 @@ it("explains the organization read requirement without retry or management for a
   expect(screen.getByText("Configured member")).toBeTruthy();
   expect(
     screen.getAllByText(
-      "Organization read access is required to view upstream sign-in status.",
+      "Organization read access is required to view credential status.",
     ),
   ).toHaveLength(3);
-  expect(screen.queryByText("Upstream credentials configured")).toBeNull();
+  expect(screen.queryByText("Credentials configured")).toBeNull();
   expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   expect(screen.queryByRole("link")).toBeNull();
   expect(mocks.retry).not.toHaveBeenCalled();

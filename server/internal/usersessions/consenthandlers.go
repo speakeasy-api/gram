@@ -57,7 +57,7 @@ func (s *Service) ListUserSessionConsents(ctx context.Context, payload *gen.List
 		LimitValue:          limit,
 	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "list user session consents").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "list MCP session consents").LogError(ctx, s.logger)
 	}
 
 	items := make([]*types.UserSessionConsent, len(rows))
@@ -121,7 +121,7 @@ func (s *Service) RevokeUserSessionConsent(ctx context.Context, payload *gen.Rev
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return oops.E(oops.CodeNotFound, err, "user session consent not found").LogWarn(ctx, logger)
+			return oops.E(oops.CodeNotFound, err, "MCP session consent not found").LogWarn(ctx, logger)
 		}
 		return oops.E(oops.CodeUnexpected, err, "load consent for withdrawal").LogError(ctx, logger)
 	}
@@ -129,7 +129,7 @@ func (s *Service) RevokeUserSessionConsent(ctx context.Context, payload *gen.Rev
 		UserSessionClientID: selected.UserSessionClientID, ProjectID: *authCtx.ProjectID, OrganizationID: authCtx.ActiveOrganizationID,
 	}); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return oops.E(oops.CodeNotFound, err, "user session consent not found").LogWarn(ctx, logger)
+			return oops.E(oops.CodeNotFound, err, "MCP session consent not found").LogWarn(ctx, logger)
 		}
 		return oops.E(oops.CodeUnexpected, err, "lock consent for withdrawal").LogError(ctx, logger)
 	}
@@ -138,7 +138,7 @@ func (s *Service) RevokeUserSessionConsent(ctx context.Context, payload *gen.Rev
 		ID: id, ProjectID: *authCtx.ProjectID, OrganizationID: authCtx.ActiveOrganizationID,
 	}); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return oops.E(oops.CodeNotFound, err, "user session consent not found").LogWarn(ctx, logger)
+			return oops.E(oops.CodeNotFound, err, "MCP session consent not found").LogWarn(ctx, logger)
 		}
 		return oops.E(oops.CodeUnexpected, err, "recheck consent for withdrawal").LogError(ctx, logger)
 	}
@@ -159,7 +159,7 @@ func (s *Service) RevokeUserSessionConsent(ctx context.Context, payload *gen.Rev
 			UserSessionConsentURN: urn.NewUserSessionConsent(consent.ID),
 			Principal:             selected.SubjectUrn,
 		}); err != nil {
-			return oops.E(oops.CodeUnexpected, err, "log user session consent revocation").LogError(ctx, logger)
+			return oops.E(oops.CodeUnexpected, err, "log MCP session consent revocation").LogError(ctx, logger)
 		}
 	}
 

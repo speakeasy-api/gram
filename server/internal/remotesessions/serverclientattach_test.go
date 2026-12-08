@@ -479,7 +479,7 @@ func TestAttachServerClientAssociation_RefusesClientAtAnotherAddress(t *testing.
 	require.NoError(t, err)
 
 	_, err = f.attach(ctx, different, client)
-	requireConflict(t, err, "different upstream address")
+	requireConflict(t, err, "different address")
 	require.Empty(t, associatedClients(t, ctx, f.ti.conn, f.projectID, different))
 }
 

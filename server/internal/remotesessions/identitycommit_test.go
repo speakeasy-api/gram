@@ -138,7 +138,7 @@ func TestIdentityCommitReuseBoundSkipsRegistrationForBoundClient(t *testing.T) {
 	require.Equal(t, []uuid.UUID{userIssuerID}, res.Bindings, "only the live scoped placement is reported")
 }
 
-// seedLiveAgentBinding attaches a new agent to the caller's remote session
+// seedLiveAgentBinding attaches a new agent to the caller's outbound session
 // through clientID's binding to userIssuerID.
 func seedLiveAgentBinding(t *testing.T, ctx context.Context, ti *testInstance, clientID, userIssuerID uuid.UUID) {
 	t.Helper()
@@ -205,7 +205,7 @@ func lockIdentityCommit(t *testing.T, ctx context.Context, ti *testInstance, pla
 }
 
 // linkPlan binds the stored client clientID of providerID, replacing the
-// clients bound for the user session issuer's current provider.
+// clients bound for the inbound session issuer's current provider.
 func linkPlan(t *testing.T, ctx context.Context, ti *testInstance, userIssuerID, providerID, clientID uuid.UUID) remotesessions.IdentityPlan {
 	t.Helper()
 	return remotesessions.IdentityPlan{

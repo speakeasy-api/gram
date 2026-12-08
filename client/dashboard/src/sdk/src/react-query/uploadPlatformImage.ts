@@ -54,7 +54,7 @@ export type UploadPlatformImageMutationError =
  * uploadPlatformImage adminAssets
  *
  * @remarks
- * Upload a platform-tier image (e.g. a global remote identity provider logo). Requires platform admin.
+ * Upload a platform-tier image (e.g. a global Authorization Server logo). Requires platform admin.
  */
 export function useUploadPlatformImageMutation(
   options?: MutationHookOptions<

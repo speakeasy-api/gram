@@ -62,8 +62,8 @@ vi.mock("@/hooks/useEffectiveUserSessionIssuers", () => ({
     useEffectiveUserSessionIssuers(...args),
 }));
 
-vi.mock("./UserSessionIssuerField", () => ({
-  UserSessionIssuerField: ({ issuers }: { issuers: Array<{ id: string }> }) => (
+vi.mock("./McpSignInField", () => ({
+  McpSignInField: ({ issuers }: { issuers: Array<{ id: string }> }) => (
     <output>issuers-{issuers.map(({ id }) => id).join(",")}</output>
   ),
 }));
@@ -79,20 +79,23 @@ vi.mock("@gram/client/react-query/serverClientAssociations.js", () => ({
     useServerClientAssociations(...args),
 }));
 
-vi.mock("@/lib/remote-identity/queries/useRemoteSessionIssuersByIds", () => ({
-  useRemoteSessionIssuersByIds: (...args: unknown[]) =>
-    useRemoteSessionIssuersByIds(...args),
-}));
+vi.mock(
+  "@/lib/authorization-servers/queries/useRemoteSessionIssuersByIds",
+  () => ({
+    useRemoteSessionIssuersByIds: (...args: unknown[]) =>
+      useRemoteSessionIssuersByIds(...args),
+  }),
+);
 
-vi.mock("./AttachRemoteIdentityProviderSheet", () => ({
-  AttachRemoteIdentityProviderSheet: (props: { open: boolean }) => {
+vi.mock("./AttachAuthorizationServerSheet", () => ({
+  AttachAuthorizationServerSheet: (props: { open: boolean }) => {
     attachSheet(props);
     return props.open ? <output>Attach identity provider</output> : null;
   },
 }));
 
-vi.mock("./RemoteIdentityProvidersField", () => ({
-  RemoteIdentityProvidersField: ({
+vi.mock("./AuthorizationServersField", () => ({
+  AuthorizationServersField: ({
     associatedIssuers,
     isError,
     onAdd,
@@ -122,12 +125,12 @@ vi.mock("./AuthenticationSetupActions", () => ({
   }) => <>{additionalAction}</>,
 }));
 
-vi.mock("./DeleteRemoteIdentityProviderDialog", () => ({
-  DeleteRemoteIdentityProviderDialog: () => null,
+vi.mock("./DeleteAuthorizationServerDialog", () => ({
+  DeleteAuthorizationServerDialog: () => null,
 }));
 
-vi.mock("./ModifyRemoteIdentityProviderSheet", () => ({
-  ModifyRemoteIdentityProviderSheet: () => null,
+vi.mock("./ModifyAuthorizationServerSheet", () => ({
+  ModifyAuthorizationServerSheet: () => null,
 }));
 
 vi.mock("./UserSessionDurationField", () => ({
@@ -257,7 +260,7 @@ describe("AuthenticationSectionBody", () => {
     );
 
     fireEvent.click(
-      screen.getByRole("button", { name: "No upstream authentication" }),
+      screen.getByRole("button", { name: "No Authorization Server" }),
     );
 
     expect(saveNoUpstream).toHaveBeenCalledTimes(1);
@@ -279,11 +282,9 @@ describe("AuthenticationSectionBody", () => {
     render(
       <AuthenticationSectionBody target={standardTargetWithSessionIssuer} />,
     );
+    expect(screen.getByText(/No Authorization Server required/)).toBeTruthy();
     expect(
-      screen.getByText(/No upstream authentication required/),
-    ).toBeTruthy();
-    expect(
-      screen.queryByRole("button", { name: "No upstream authentication" }),
+      screen.queryByRole("button", { name: "No Authorization Server" }),
     ).toBeNull();
   });
 
@@ -306,12 +307,12 @@ describe("AuthenticationSectionBody", () => {
       });
       render(<AuthenticationSectionBody target={target} />);
       expect(
-        screen.queryByRole("button", { name: "No upstream authentication" }),
+        screen.queryByRole("button", { name: "No Authorization Server" }),
       ).toBeNull();
     },
   );
 
-  it("shows a saved upstream registration before downstream sign-in is configured", () => {
+  it("shows a saved outbound registration before inbound sign-in is configured", () => {
     useServerClientAssociations.mockReturnValue({
       data: { associations: [{ remoteSessionIssuerId: "saved-provider" }] },
       isLoading: false,
@@ -321,7 +322,7 @@ describe("AuthenticationSectionBody", () => {
     );
     expect(screen.getByText("attached-saved-provider")).toBeDefined();
     expect(
-      screen.queryByRole("button", { name: "No upstream authentication" }),
+      screen.queryByRole("button", { name: "No Authorization Server" }),
     ).toBeNull();
   });
 

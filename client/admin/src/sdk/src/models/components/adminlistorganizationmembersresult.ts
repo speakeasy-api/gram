@@ -13,9 +13,13 @@ import {
 
 export type AdminListOrganizationMembersResult = {
   /**
-   * The members of the organization.
+   * The members of the organization, ordered by email, at most 200.
    */
   members: Array<AdminOrganizationMember>;
+  /**
+   * True when the organization has more members than were returned.
+   */
+  truncated: boolean;
 };
 
 /** @internal */
@@ -24,6 +28,7 @@ export const AdminListOrganizationMembersResult$inboundSchema: z.ZodMiniType<
   unknown
 > = z.object({
   members: z.array(AdminOrganizationMember$inboundSchema),
+  truncated: z.boolean(),
 });
 
 export function adminListOrganizationMembersResultFromJSON(

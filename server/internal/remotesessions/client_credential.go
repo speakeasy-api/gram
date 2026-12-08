@@ -14,7 +14,7 @@ import (
 	remotesessions_repo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 )
 
-// CredentialOwner is who the upstream credential a remote session client
+// CredentialOwner is who the outbound credential an outbound session client
 // obtains belongs to, as stored in remote_session_clients.credential_owner.
 type CredentialOwner string
 
@@ -35,11 +35,11 @@ const (
 var ErrClientCredentialClientNotFound = errors.New("remotesessions: client credentials client not found in organization")
 
 // ErrSelfCredentialClient reports a subject connection attempted against a
-// client that holds its upstream credential for itself. Nobody connects such a
+// client that holds its outbound credential for itself. Nobody connects such a
 // client, so there is no authorize redirect to mint.
-var ErrSelfCredentialClient = errors.New("remotesessions: client holds its own upstream credential and is not connected by subjects")
+var ErrSelfCredentialClient = errors.New("remotesessions: client holds its own outbound credential and is not connected by subjects")
 
-// ErrIssuerNoAuthorizationEndpoint means the upstream authorization server
+// ErrIssuerNoAuthorizationEndpoint means the outbound authorization server
 // advertises no authorization endpoint, so nobody can sign in to it.
 var ErrIssuerNoAuthorizationEndpoint = errors.New("remotesessions: authorization server has no authorization endpoint")
 
@@ -57,18 +57,18 @@ var ErrClientCredentialMisconfigured = fmt.Errorf("%w: client credential misconf
 // succeed later.
 var ErrClientCredentialUnavailable = fmt.Errorf("%w: client credential temporarily unavailable", ErrRemoteSessionUnavailable)
 
-// ClientCredentialSource obtains the upstream credential a remote session
+// ClientCredentialSource obtains the outbound credential an outbound session
 // client holds for itself rather than for a session subject. The client
 // credentials grant is one source; a stored credential, such as an API key,
 // can be another.
 type ClientCredentialSource interface {
-	// Credential returns a usable upstream credential for the request. Errors
+	// Credential returns a usable outbound credential for the request. Errors
 	// a caller can classify: ErrClientCredentialClientNotFound,
 	// ErrTokenEndpointConfiguration, and *TokenEndpointError.
 	Credential(ctx context.Context, req ClientCredentialRequest) (ClientCredential, error)
 }
 
-// ClientCredentialRequest names the client whose upstream credential is
+// ClientCredentialRequest names the client whose outbound credential is
 // wanted.
 type ClientCredentialRequest struct {
 	// OrganizationID is the tenant the client must belong to.
@@ -92,7 +92,7 @@ const (
 	ClientCredentialSchemeBearer ClientCredentialScheme = "Bearer"
 )
 
-// ClientCredential is an upstream credential a client holds for itself. It
+// ClientCredential is an outbound credential a client holds for itself. It
 // formats redacted; only Value exposes the secret.
 type ClientCredential struct {
 	// value is the secret presented upstream.
@@ -182,7 +182,7 @@ func (m *ChallengeManager) resolveClientCredential(ctx context.Context, req Clie
 	if err != nil {
 		classified := classifyClientCredentialError(err)
 		// The source logs the grant's own failure; callers log the remedy.
-		m.logger.DebugContext(ctx, "remote session client credential unavailable",
+		m.logger.DebugContext(ctx, "outbound session client credential unavailable",
 			attr.SlogOrganizationID(req.OrganizationID),
 			attr.SlogRemoteSessionClientID(req.ClientID.String()),
 			attr.SlogError(err),

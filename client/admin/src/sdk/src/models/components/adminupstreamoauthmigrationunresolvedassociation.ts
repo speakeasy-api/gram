@@ -13,7 +13,7 @@ import { SDKValidationError } from "../errors/sdkvalidationerror.js";
  */
 export type AdminUpstreamOAuthMigrationUnresolvedAssociation = {
   /**
-   * The server to upstream OAuth client association ID, for an oauth association.
+   * The server to Client association ID, for an oauth association.
    */
   associationId: string;
   /**
@@ -41,19 +41,19 @@ export type AdminUpstreamOAuthMigrationUnresolvedAssociation = {
    */
   reason: string;
   /**
-   * The upstream OAuth client ID, for oauth and ema.
+   * The Client ID, for oauth and ema.
    */
   remoteSessionClientId: string;
   /**
-   * The servers concerned, for an upstream OAuth client shared across sources.
+   * The servers concerned, for a Client shared across sources.
    */
   serverIds: Array<string>;
   /**
-   * The sources concerned, for an upstream OAuth client shared across sources.
+   * The sources concerned, for a Client shared across sources.
    */
   sourceIds: Array<string>;
   /**
-   * The association, source, upstream OAuth client or first binding decided.
+   * The association, source, Client or first binding decided.
    */
   subjectId: string;
 };

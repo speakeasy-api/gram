@@ -926,7 +926,7 @@ func TestServePublic_MetaEndpoint_ToolSelectionSessionRejected(t *testing.T) {
 
 // A meta session holding several member credentials — the normal state once
 // per-member consent qualifies one credential per member — must not break
-// hosted execution: the hosted member simply runs without a remote-session
+// hosted execution: the hosted member simply runs without an outbound session
 // token instead of failing the whole call.
 func TestServePublic_MetaEndpoint_ExecuteTool_HostedMember_MultiCredentialSession(t *testing.T) {
 	t.Parallel()

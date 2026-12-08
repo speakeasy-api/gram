@@ -36,7 +36,7 @@ func issuerLive(t *testing.T, ctx context.Context, ti *testInstance, issuerID uu
 }
 
 // Tombstoning a member stops it from being a gateway member but does not
-// delete the gateway's downstream issuer.
+// delete the gateway's inbound issuer.
 func TestDeleteMcpServer_LeavesGatewayIssuerAndRemovesMember(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestService(t)

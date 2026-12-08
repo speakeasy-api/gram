@@ -67,7 +67,7 @@ var AdminAssistantKitMigrationResult = Type("AdminAssistantKitMigrationResult", 
 	Attribute("assistant_id", String, "The assistant ID.", func() { Format(FormatUUID) })
 	Attribute("project_id", String, "The assistant's project ID.", func() { Format(FormatUUID) })
 	Attribute("name", String, "The assistant name.")
-	Attribute("outcome", String, "switched when the run moved the assistant to Kit, already_kit when it already ran on Kit, needs_identity when it has no usable dedicated agent, ineligible when its project has no shared user-session issuer, busy when it has work in flight or a runtime that may still be finishing a turn, and failed when the switch failed. Running again retries busy and failed assistants.", func() {
+	Attribute("outcome", String, "switched when the run moved the assistant to Kit, already_kit when it already ran on Kit, needs_identity when it has no usable dedicated agent, ineligible when its project has no shared MCP sign-in, busy when it has work in flight or a runtime that may still be finishing a turn, and failed when the switch failed. Running again retries busy and failed assistants.", func() {
 		Enum("switched", "already_kit", "needs_identity", "ineligible", "busy", "failed")
 	})
 })
@@ -80,7 +80,7 @@ var AdminAssistantKitMigrationRun = Type("AdminAssistantKitMigrationRun", func()
 	Attribute("switched", Int64, "Assistants the run moved to Kit.")
 	Attribute("already_kit", Int64, "Assistants that already ran on Kit.")
 	Attribute("needs_identity", Int64, "Assistants left on their runtime because they have no usable dedicated agent.")
-	Attribute("ineligible", Int64, "Assistants left on their runtime because their project has no shared user-session issuer.")
+	Attribute("ineligible", Int64, "Assistants left on their runtime because their project has no shared MCP sign-in.")
 	Attribute("busy", Int64, "Assistants left on their runtime because they may still be working.")
 	Attribute("failed", Int64, "Assistants whose switch failed.")
 	Attribute("results", ArrayOf(AdminAssistantKitMigrationResult), "One result per selected assistant.")
@@ -196,7 +196,7 @@ func assistantMethods() {
 	})
 
 	Method("migrateOrganizationAssistantsToKit", func() {
-		Description("Moves assistants of one organization from the default runtime to Kit. Only an assistant with a usable dedicated agent, a shared user-session issuer in its project, no work in flight, and no runtime still inside its warm window is switched; its previous runtimes are retired and stopped by the runtime janitor. Every other assistant is left unchanged and reported. Idempotent, so it is safe to run again.")
+		Description("Moves assistants of one organization from the default runtime to Kit. Only an assistant with a usable dedicated agent, a shared MCP sign-in in its project, no work in flight, and no runtime still inside its warm window is switched; its previous runtimes are retired and stopped by the runtime janitor. Every other assistant is left unchanged and reported. Idempotent, so it is safe to run again.")
 
 		Payload(func() {
 			security.AdminAuthPayload()

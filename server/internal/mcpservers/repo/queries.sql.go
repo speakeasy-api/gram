@@ -404,7 +404,7 @@ type GetMCPServerByIDAndOrganizationIDParams struct {
 
 // Fetch an MCP server by id scoped to an organization via its project's
 // organization_id. For organization-administrator flows that span projects but
-// must stay within the caller's org (e.g. remote session client detach).
+// must stay within the caller's org (e.g. outbound session client detach).
 func (q *Queries) GetMCPServerByIDAndOrganizationID(ctx context.Context, arg GetMCPServerByIDAndOrganizationIDParams) (McpServer, error) {
 	row := q.db.QueryRow(ctx, getMCPServerByIDAndOrganizationID, arg.ID, arg.OrganizationID)
 	var i McpServer
@@ -1076,7 +1076,7 @@ type ListMCPServerConsentConfigurationsRow struct {
 // Hash stored routing configuration in one tenant-scoped read. Header secrets
 // remain ciphertext; tool definitions are deliberately outside this boundary.
 //
-// configuration_hash takes the upstream issuer from the column and
+// configuration_hash takes the outbound issuer from the column and
 // association_configuration_hash from the server's associations: their one
 // provider, or null with several or none. jsonb stores its keys sorted, so
 // adding the issuer to the rest renders the same text as building every key
@@ -1084,7 +1084,7 @@ type ListMCPServerConsentConfigurationsRow struct {
 //
 // The typed hashes are what an approval is compared on where typed auth
 // clients choose upstream authentication: they leave out a proxied server's
-// upstream issuer, which decides nothing there, so resynchronizing it changes
+// outbound issuer, which decides nothing there, so resynchronizing it changes
 // nothing an approval covers. A hosted server is still routed by that issuer,
 // so its typed hashes cover it.
 func (q *Queries) ListMCPServerConsentConfigurations(ctx context.Context, arg ListMCPServerConsentConfigurationsParams) ([]ListMCPServerConsentConfigurationsRow, error) {
@@ -1128,8 +1128,8 @@ type ListMCPServerIDsByUserSessionIssuerIDParams struct {
 	UserSessionIssuerID uuid.NullUUID
 }
 
-// Every live MCP server in the project bound to one user session issuer.
-// A user session issuer is not unique per MCP server, so an operation that
+// Every live MCP server in the project bound to one inbound session issuer.
+// An inbound session issuer is not unique per MCP server, so an operation that
 // mutates the issuer's client binding reaches every server listed here.
 func (q *Queries) ListMCPServerIDsByUserSessionIssuerID(ctx context.Context, arg ListMCPServerIDsByUserSessionIssuerIDParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listMCPServerIDsByUserSessionIssuerID, arg.ProjectID, arg.UserSessionIssuerID)
@@ -1741,7 +1741,7 @@ type ListProjectsSharingOrganizationUserSessionIssuersParams struct {
 }
 
 // Projects of the organization with a live MCP server on one of the named
-// organization-level user session issuers. Their servers share the issuer's
+// organization-level inbound session issuers. Their servers share the issuer's
 // client bindings, so a binding change on it is resynced in each of them.
 func (q *Queries) ListProjectsSharingOrganizationUserSessionIssuers(ctx context.Context, arg ListProjectsSharingOrganizationUserSessionIssuersParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listProjectsSharingOrganizationUserSessionIssuers, arg.UserSessionIssuerIds, arg.OrganizationID)
@@ -2674,7 +2674,7 @@ type SyncHostedMCPServerParams struct {
 }
 
 // Projects a toolset's hosting columns onto its canonical wrapper (id = toolset id).
-// Unsetting the issuer clears the derived remote issuer, which no resync can reach.
+// Unsetting the issuer clears the derived outbound issuer, which no resync can reach.
 func (q *Queries) SyncHostedMCPServer(ctx context.Context, arg SyncHostedMCPServerParams) (McpServer, error) {
 	row := q.db.QueryRow(ctx, syncHostedMCPServer,
 		arg.Name,
@@ -2723,7 +2723,7 @@ SET
         WHEN $4::boolean THEN NULL
         ELSE COALESCE($5, user_session_issuer_id)
     END,
-    -- Detaching the issuer clears the derived remote issuer, which no resync can reach.
+    -- Detaching the issuer clears the derived outbound issuer, which no resync can reach.
     remote_session_issuer_id = CASE
         WHEN $4::boolean THEN NULL
         ELSE remote_session_issuer_id

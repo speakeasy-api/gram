@@ -1,0 +1,9 @@
+// Tab sets for the outbound session issuer and client detail
+// pages. The resolver that turns a pathname into one of these lives in
+// @/lib/detail-tabs.
+
+export const ISSUER_TABS = ["overview", "clients", "settings"] as const;
+export type IssuerTab = (typeof ISSUER_TABS)[number];
+
+export const CLIENT_TABS = ["overview", "mcp-servers", "sessions"] as const;
+export type ClientTab = (typeof CLIENT_TABS)[number];

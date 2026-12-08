@@ -23,7 +23,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
-	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/mcp"
 	"github.com/speakeasy-api/gram/server/internal/mcp/metamcp"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients"
@@ -79,7 +78,6 @@ func TestServeProjectGateway_PersonalConnectionRecovery(t *testing.T) {
 	require.NotNil(t, authCtx.ProjectID)
 
 	fixture := seedOrganizationGateway(t, ctx, ti)
-	ti.features.SetFlag(feature.FlagProjectGatewayMachineAccess, authCtx.ActiveOrganizationID, true)
 	ti.service.SetAuthClientPermitted(true)
 
 	// Separate the represented user from the agent owner so tests prove the
@@ -327,7 +325,6 @@ func TestServeProjectGateway_ServiceAccountClientSkipsPersonalRecovery(t *testin
 	require.NotNil(t, authCtx.ProjectID)
 
 	fixture := seedOrganizationGateway(t, ctx, ti)
-	ti.features.SetFlag(feature.FlagProjectGatewayMachineAccess, authCtx.ActiveOrganizationID, true)
 	ti.service.SetAuthClientPermitted(true)
 
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -423,7 +420,6 @@ func TestServeProjectGateway_WorkloadTurnKeepsAgentFix(t *testing.T) {
 	require.NotNil(t, authCtx.ProjectID)
 
 	fixture := seedOrganizationGateway(t, f.ctx, f.ti)
-	f.ti.features.SetFlag(feature.FlagProjectGatewayMachineAccess, authCtx.ActiveOrganizationID, true)
 	f.ti.service.SetAuthClientPermitted(true)
 
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -495,7 +491,6 @@ func TestServeProjectGateway_TurnCredentialChatIDFallback(t *testing.T) {
 	require.NotNil(t, authCtx.ProjectID)
 
 	fixture := seedOrganizationGateway(t, ctx, ti)
-	ti.features.SetFlag(feature.FlagProjectGatewayMachineAccess, authCtx.ActiveOrganizationID, true)
 	grantProjectRead(t, ti, authCtx)
 
 	agent, err := agentsrepo.New(ti.conn).CreateAgent(ctx, agentsrepo.CreateAgentParams{

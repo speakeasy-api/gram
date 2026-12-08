@@ -66,8 +66,8 @@ func TestPreparationLifecycle_OrganizationDetachAbsentJoinIgnoresEMABinding(t *t
 func TestPreparationLifecycle_DeletePreflightsReportLiveEMABindings(t *testing.T) {
 	t.Parallel()
 	ctx, ti, in := preparationFixture(t)
-	// The trusted upstream IdP is distinct from the downstream resource AS.
-	// Preflights must count the EMA binding on the downstream issuer only.
+	// The trusted inbound identity provider is distinct from the outbound resource authorization server.
+	// Preflights must count the EMA binding on the outbound issuer only.
 	auth, _ := contextvalues.GetAuthContext(ctx)
 	upstream := seedRemoteIssuerWithURL(t, ctx, ti.conn, uuid.NullUUID{UUID: uuid.Nil, Valid: false}, conv.ToPGText(auth.ActiveOrganizationID), "preflight-upstream-idp", "https://upstream.example.com")
 	require.NotEqual(t, upstream, in.RemoteSessionIssuerID)
@@ -89,10 +89,10 @@ func TestPreparationLifecycle_DeletePreflightsReportLiveEMABindings(t *testing.T
 	require.NoError(t, err)
 	require.EqualValues(t, 1, issuer.EmaBindingCount)
 	require.Empty(t, issuer.McpServerNames)
-	require.Empty(t, issuer.TrustedUserSessionIssuers, "downstream issuer is not the trusted IdP")
+	require.Empty(t, issuer.TrustedUserSessionIssuers, "outbound issuer is not the trusted IdP")
 	upstreamPreflight, err := ti.service.GetIssuerDeletePreflight(ctx, &orgissuersgen.GetIssuerDeletePreflightPayload{ID: upstream.String()})
 	require.NoError(t, err)
-	require.Zero(t, upstreamPreflight.EmaBindingCount, "upstream trust must not be counted as a downstream EMA binding")
+	require.Zero(t, upstreamPreflight.EmaBindingCount, "identity provider trust must not be counted as an outbound EMA binding")
 	in.ExpectedGeneration = prepared.Generation
 	_, err = ti.service.UnlinkIdentityChaining(ctx, in)
 	require.NoError(t, err)

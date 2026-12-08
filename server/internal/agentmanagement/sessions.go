@@ -151,7 +151,7 @@ func (s *Service) RevokeSession(ctx context.Context, payload *gen.RevokeSessionP
 	}
 	upstream, err := s.sessionRevoker.SoftDeleteAgentSubjectSessions(ctx, tx, subject, row.UserSessionIssuerID, issuerProjectID, human.Auth.ActiveOrganizationID, row.ID, row.DeletedAt, row.AlreadyRevoked)
 	if err != nil {
-		return fmt.Errorf("revoke agent upstream sessions: %w", err)
+		return fmt.Errorf("revoke agent outbound sessions: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit agent session revocation: %w", err)

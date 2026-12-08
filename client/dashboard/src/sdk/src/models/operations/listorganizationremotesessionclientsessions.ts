@@ -19,7 +19,7 @@ export type ListOrganizationRemoteSessionClientSessionsSecurity = {
 };
 
 /**
- * Filter by effective upstream authorization status. Access expiry alone does not expire a refreshable account.
+ * Filter by effective authorization status. Access expiry alone does not expire a refreshable account.
  */
 export const QueryParamStatus = {
   Active: "active",
@@ -27,7 +27,7 @@ export const QueryParamStatus = {
   All: "all",
 } as const;
 /**
- * Filter by effective upstream authorization status. Access expiry alone does not expire a refreshable account.
+ * Filter by effective authorization status. Access expiry alone does not expire a refreshable account.
  */
 export type QueryParamStatus = ClosedEnum<typeof QueryParamStatus>;
 
@@ -55,7 +55,7 @@ export type ListOrganizationRemoteSessionClientSessionsRequest = {
    */
   search?: string | undefined;
   /**
-   * Filter by effective upstream authorization status. Access expiry alone does not expire a refreshable account.
+   * Filter by effective authorization status. Access expiry alone does not expire a refreshable account.
    */
   status?: QueryParamStatus | undefined;
   /**

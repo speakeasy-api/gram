@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/speakeasy-api/gram/server/internal/demoseed/repo"
+	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
 // activityMinutes, activityHours and activityDays are intervals subtracted
@@ -402,6 +403,34 @@ func (s *seeder) seedActivity(ctx context.Context) error {
 			Age:                r.age,
 		}); err != nil {
 			return fmt.Errorf("insert demo security audit log %s: %w", r.key, err)
+		}
+	}
+
+	// The payments pipeline signing in as its agent: one run today and one
+	// yesterday, so the Access tab and the agent's recent actions both show
+	// the action. Sign-ins fold to one entry per workload, agent and hour, so
+	// two runs are two entries.
+	ciIssuer := s.det("workload-issuer-1")
+	workload := urn.NewWorkloadPrincipal(ciIssuer, demoPaymentsSubject)
+	for _, r := range []struct {
+		key string
+		age pgtype.Interval
+	}{
+		{"workload-sign-in-1", activityDays(1)},
+		{"workload-sign-in-2", activityHours(2)},
+	} {
+		if err := s.q.ActivityInsertWorkloadSignInAuditLog(ctx, repo.ActivityInsertWorkloadSignInAuditLogParams{
+			ID:               s.det("audit-" + r.key),
+			OrganizationID:   org,
+			ProjectID:        proj,
+			ActorID:          s.det("managed-agent-1").String(),
+			SubjectID:        workload.ID,
+			Subject:          demoPaymentsSubject,
+			Issuer:           demoCIIssuer,
+			WorkloadIssuerID: ciIssuer.String(),
+			Age:              r.age,
+		}); err != nil {
+			return fmt.Errorf("insert demo workload sign-in %s: %w", r.key, err)
 		}
 	}
 

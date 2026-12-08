@@ -36,7 +36,6 @@ func (k gatewayKind) String() string {
 type gatewayRefusalReason string
 
 const (
-	gatewayRefusalMachineAccessDisabled  gatewayRefusalReason = "machine_access_disabled"
 	gatewayRefusalUnsupportedGatewayType gatewayRefusalReason = "unsupported_gateway_type"
 	gatewayRefusalMissingProject         gatewayRefusalReason = "missing_project"
 	gatewayRefusalProjectScopeMismatch   gatewayRefusalReason = "project_scope_mismatch"
@@ -82,7 +81,7 @@ func gatewayTargetFromEndpoint(endpoint *ResolvedMcpEndpoint) (gatewayTarget, er
 }
 
 func (t gatewayTarget) authorizationTarget(projectID uuid.UUID) (*AgentAuthorizationTarget, bool) {
-	if (t.kind != gatewayKindStored && t.kind != gatewayKindProject) || t.id == uuid.Nil || projectID == uuid.Nil {
+	if !t.kind.admitsMachineCallers() || t.id == uuid.Nil || projectID == uuid.Nil {
 		return nil, false
 	}
 	return &AgentAuthorizationTarget{
@@ -96,15 +95,12 @@ func (t gatewayTarget) authorizationTarget(projectID uuid.UUID) (*AgentAuthoriza
 
 // admits reports only whether the credential may enter this gateway. It does
 // not authorize any member.
-func (t gatewayTarget) admits(caller gatewayCaller, projectID uuid.UUID, machineAccess bool) (gatewayAdmissionDecision, error) {
+func (t gatewayTarget) admits(caller gatewayCaller, projectID uuid.UUID) (gatewayAdmissionDecision, error) {
 	if caller.kind == gatewayCallerPerson {
 		return admitGateway(), nil
 	}
-	if t.kind != gatewayKindStored && t.kind != gatewayKindProject {
+	if !t.kind.admitsMachineCallers() {
 		return refuseGateway(gatewayRefusalUnsupportedGatewayType), nil
-	}
-	if !machineAccess {
-		return refuseGateway(gatewayRefusalMachineAccessDisabled), nil
 	}
 	if projectID == uuid.Nil {
 		return refuseGateway(gatewayRefusalMissingProject), nil

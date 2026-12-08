@@ -55,7 +55,7 @@ func TestCodeMemberSessionWaitFailuresStayMemberScoped(t *testing.T) {
 				require.Equal(t, refusal.message, memberErr.message)
 			} else {
 				require.ErrorIs(t, err, context.DeadlineExceeded)
-				require.Equal(t, `server "remote" did not answer: upstream unreachable`, memberErr.message)
+				require.Equal(t, `server "remote" did not answer: it is unreachable`, memberErr.message)
 			}
 			require.Equal(t, memberErr.message, err.Error(), "tools/call exposes only the member's public refusal")
 			body, marshalErr := marshalMetaToolError(t.Context(), logger, mcpjsonrpc.NumberID(1), err.Error())

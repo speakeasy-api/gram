@@ -1,5 +1,5 @@
 // tokenservice_resolve_test.go covers ResolveAccessTokens, the multi-client
-// MCP-runtime resolver that returns one upstream token per
+// MCP-runtime resolver that returns one outbound token per
 // remote_session_issuer linked to a user_session_issuer (keyed by
 // remote_session_issuer_id), and its "any attached session missing/invalid →
 // ErrNoValidToken" rule.
@@ -398,9 +398,9 @@ func TestResolveAccessTokens_ExpiredAuthorizationRejectsUnexpiredAccessToken(t *
 	require.Nil(t, tokens)
 }
 
-// TestResolveAccessTokens_TenantClientOnPlatformIssuer proves an existing remote
+// TestResolveAccessTokens_TenantClientOnPlatformIssuer proves an existing outbound
 // session on a tenant client that points at a platform issuer resolves its
-// upstream token through the unchanged runtime path.
+// outbound token through the unchanged runtime path.
 func TestResolveAccessTokens_TenantClientOnPlatformIssuer(t *testing.T) {
 	t.Parallel()
 

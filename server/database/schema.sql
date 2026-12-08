@@ -4211,8 +4211,8 @@ COMMENT ON COLUMN tunneled_mcp_servers.deleted_at IS 'Soft-delete timestamp for 
 COMMENT ON COLUMN tunneled_mcp_servers.deleted IS 'Generated soft-delete flag derived from deleted_at and used by partial indexes.
 @access: confidential';
 
--- Remote Session Issuers are references to external authorization servers
--- that will mint tokens that can be passed on behalf of a Gram session to an
+-- Remote session issuers (outbound session issuers) are references to external authorization servers
+-- that will mint tokens that can be passed on behalf of a Speakeasy session to an
 -- MCP backend
 CREATE TABLE IF NOT EXISTS remote_session_issuers (
   id uuid NOT NULL DEFAULT generate_uuidv7(),
@@ -4499,8 +4499,8 @@ WHERE internal_session_issuer_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS remote_session_issuers_attachment_scope_key
 ON remote_session_issuers (id, issuer, attachment_scope);
 
--- Remote Session Clients are records of Gram's client registrations with
--- upstream authorization servers
+-- Remote session clients (outbound session clients) are records of Speakeasy's client registrations with
+-- outbound authorization servers
 CREATE TABLE IF NOT EXISTS remote_session_clients (
   id uuid NOT NULL DEFAULT generate_uuidv7(),
   project_id uuid,
@@ -4534,6 +4534,10 @@ CREATE TABLE IF NOT EXISTS remote_session_clients (
   -- Recorded registration grant types, not authoritative provider policy.
   -- NULL means unknown; an empty array means explicitly recorded empty.
   grant_types TEXT[],
+  -- Outbound session policy. NULL inactivity or NULL maximum means the
+  -- authorization has no Speakeasy-imposed limit of that kind.
+  session_inactivity_timeout_seconds INTEGER,
+  session_maximum_duration_seconds INTEGER,
   -- Provider-specific OAuth audience request parameter on authorize/token
   -- requests, not the ID-JAG resource-AS issuer audience or RFC 8707 resource.
   -- The signed assertion uses token_endpoint_auth_audience_format instead.
@@ -4677,7 +4681,7 @@ CREATE TABLE IF NOT EXISTS remote_session_clients (
       AND client_id = client_id_metadata_uri
     )
   ),
-  -- Structural rules for a client that owns its upstream credential: it must
+  -- Structural rules for a client that owns its outbound credential: it must
   -- be project or organization scoped (no platform-global shared credential),
   -- must not publish a CIMD document or use the legacy callback, and must
   -- authenticate at the token endpoint with an explicit method other than
@@ -4711,6 +4715,10 @@ COMMENT ON COLUMN remote_session_clients.token_endpoint_auth_method IS '@access:
 COMMENT ON COLUMN remote_session_clients.json_web_key_set_id IS '@access: confidential';
 COMMENT ON COLUMN remote_session_clients.scope IS '@access: opaque-restricted';
 COMMENT ON COLUMN remote_session_clients.grant_types IS '@access: opaque-confidential';
+COMMENT ON COLUMN remote_session_clients.session_inactivity_timeout_seconds IS 'Outbound session inactivity limit, in seconds. NULL means no limit.
+@access: confidential';
+COMMENT ON COLUMN remote_session_clients.session_maximum_duration_seconds IS 'Outbound session maximum duration, in seconds. NULL means no limit.
+@access: confidential';
 COMMENT ON COLUMN remote_session_clients.audience IS '@access: restricted';
 COMMENT ON COLUMN remote_session_clients.token_endpoint_auth_audience_format IS '@access: confidential';
 COMMENT ON COLUMN remote_session_clients.client_id_metadata_uri IS '@access: confidential';
@@ -4970,7 +4978,7 @@ COMMENT ON COLUMN okta_application_reconcile_runs.updated_at IS '@access: confid
 CREATE INDEX IF NOT EXISTS okta_application_reconcile_runs_connection_started_at_idx
 ON okta_application_reconcile_runs (organization_id, identity_provider_connection_id, started_at DESC);
 
--- User Session Issuers house configuration for when Gram acts as an Authorization Server for MCP Clients
+-- User session issuers (inbound session issuers) house configuration for when Speakeasy acts as an Authorization Server for MCP Clients
 -- See: https://datatracker.ietf.org/doc/html/rfc8414
 CREATE TABLE IF NOT EXISTS user_session_issuers (
   id uuid NOT NULL DEFAULT generate_uuidv7(),
@@ -4986,6 +4994,9 @@ CREATE TABLE IF NOT EXISTS user_session_issuers (
   slug TEXT NOT NULL CHECK (slug <> '' AND CHAR_LENGTH(slug) <= 100),
   authn_challenge_mode TEXT NOT NULL, -- One of ('chain', 'interactive'). chain exists for backwards compatibility and should be phased out. interactive will be the main mode going forward
   session_duration INTERVAL NOT NULL,
+  -- Sliding inactivity limit for sessions issued by this sign-in. NULL keeps
+  -- the legacy fixed-duration behavior.
+  session_inactivity_timeout_seconds INTEGER,
   classification TEXT NOT NULL DEFAULT 'custom' CHECK (classification IN ('custom', 'project_default_idp')), -- 'project_default_idp' is the auto-provisioned implicit Gram issuer for private servers; 'custom' is user-configured
 
   -- Chooses which CIMD clients this issuer permits.
@@ -5036,6 +5047,8 @@ COMMENT ON COLUMN user_session_issuers.attachment_scope IS '@access: confidentia
 COMMENT ON COLUMN user_session_issuers.slug IS '@access: confidential';
 COMMENT ON COLUMN user_session_issuers.authn_challenge_mode IS '@access: confidential';
 COMMENT ON COLUMN user_session_issuers.session_duration IS '@access: confidential';
+COMMENT ON COLUMN user_session_issuers.session_inactivity_timeout_seconds IS 'Sliding inactivity limit for issued sessions, in seconds. NULL keeps the legacy fixed-duration behavior.
+@access: confidential';
 COMMENT ON COLUMN user_session_issuers.classification IS '@access: confidential';
 COMMENT ON COLUMN user_session_issuers.client_id_metadata_admission_mode IS '@access: confidential';
 COMMENT ON COLUMN user_session_issuers.dynamic_client_registration_admission_mode IS '@access: confidential';
@@ -5841,7 +5854,7 @@ ON trigger_workload_bindings (assistant_binding_ref_organization_id, assistant_b
 CREATE INDEX IF NOT EXISTS trigger_workload_bindings_issuer_ref_idx
 ON trigger_workload_bindings (workload_issuer_ref_organization_id, workload_issuer_ref_project_id, workload_issuer_id);
 
--- User Session Clients are MCP Clients that have registered themselves with Speakeasy
+-- User session clients (inbound session clients) are MCP Clients that have registered themselves with Speakeasy
 -- See: https://datatracker.ietf.org/doc/html/rfc6749#section-1.1
 CREATE TABLE IF NOT EXISTS user_session_clients (
   id uuid NOT NULL DEFAULT generate_uuidv7(),
@@ -6168,6 +6181,7 @@ CREATE TABLE IF NOT EXISTS user_session_consent_resources (
   remote_set_hash text NOT NULL,
   tool_selection jsonb,
   session_duration_hours integer NOT NULL,
+  session_inactivity_hours integer,
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   deleted_at timestamptz,
@@ -6188,6 +6202,8 @@ COMMENT ON COLUMN user_session_consent_resources.remote_set_hash IS 'Fingerprint
 @access: confidential';
 COMMENT ON COLUMN user_session_consent_resources.tool_selection IS '@access: opaque-restricted';
 COMMENT ON COLUMN user_session_consent_resources.session_duration_hours IS '@access: confidential';
+COMMENT ON COLUMN user_session_consent_resources.session_inactivity_hours IS 'Inactivity limit the person chose on the consent screen, in hours. NULL when no choice was made.
+@access: confidential';
 COMMENT ON COLUMN user_session_consent_resources.created_at IS '@access: confidential';
 COMMENT ON COLUMN user_session_consent_resources.updated_at IS '@access: confidential';
 COMMENT ON COLUMN user_session_consent_resources.deleted_at IS '@access: confidential';
@@ -6370,6 +6386,10 @@ CREATE TABLE IF NOT EXISTS user_sessions (
   refresh_token_hash TEXT,
   refresh_expires_at timestamptz NOT NULL,
   expires_at timestamptz NOT NULL,
+  -- Policy copied when the session is issued. NULL marks a legacy fixed-duration
+  -- session. The absolute deadline never slides with activity.
+  session_inactivity_timeout_seconds INTEGER,
+  session_absolute_expires_at timestamptz,
   -- Tool selection the subject chose on the consent screen, carried across
   -- refresh-grant slides. NULL means all tools. Shape and mode values are
   -- validated in application code.
@@ -6422,6 +6442,9 @@ COMMENT ON COLUMN user_sessions.jti IS '@access: secret-restricted';
 COMMENT ON COLUMN user_sessions.refresh_token_hash IS '@access: secret-restricted';
 COMMENT ON COLUMN user_sessions.refresh_expires_at IS '@access: confidential';
 COMMENT ON COLUMN user_sessions.expires_at IS '@access: confidential';
+COMMENT ON COLUMN user_sessions.session_inactivity_timeout_seconds IS 'Inactivity limit copied from the issuer at issuance, in seconds. NULL marks a legacy fixed-duration session.
+@access: confidential';
+COMMENT ON COLUMN user_sessions.session_absolute_expires_at IS '@access: confidential';
 COMMENT ON COLUMN user_sessions.tool_selection IS '@access: opaque-restricted';
 COMMENT ON COLUMN user_sessions.last_used_at IS '@access: confidential';
 COMMENT ON COLUMN user_sessions.resource IS '@access: restricted';
@@ -6787,6 +6810,9 @@ CREATE TABLE IF NOT EXISTS remote_sessions (
   access_expires_at timestamptz,
   refresh_token_encrypted TEXT,
   refresh_token_org_encrypted TEXT,
+  -- Start of the current upstream authorization grant. NULL on grants created
+  -- before session policy began recording it. Token refresh does not move it.
+  authorized_at timestamptz,
   -- Absolute upstream authorization deadline reported via
   -- authorization_expires_in. Separate from the sliding refresh-token idle
   -- deadline because exchanging a token resets only the latter.
@@ -6801,13 +6827,13 @@ CREATE TABLE IF NOT EXISTS remote_sessions (
   -- Automated keepalive claim time. Kept separate from updated_at because
   -- updated_at is both the refresh-token CAS version and the 24-hour due clock.
   last_refresh_attempt_at timestamptz,
-  -- Last time this upstream token was used to serve a proxied call, as opposed
+  -- Last time this outbound token was used to serve a proxied call, as opposed
   -- to being refreshed. Distinct from last_refresh_attempt_at (keepalive) and
   -- updated_at (refresh-token CAS version): only this column reports that the
   -- brokered connection carried real traffic.
   last_used_at timestamptz,
 
-  -- Who the upstream token belongs to at the provider, as learned from a
+  -- Who the outbound token belongs to at the provider, as learned from a
   -- session-enrichment interface (an ID token, userinfo, introspection, a
   -- verified JWT access token, or the token response itself). All nullable:
   -- NULL means no interface has told Gram yet. identity_source names the
@@ -6862,6 +6888,7 @@ COMMENT ON COLUMN remote_sessions.access_token_org_encrypted IS '@access: secret
 COMMENT ON COLUMN remote_sessions.access_expires_at IS '@access: confidential';
 COMMENT ON COLUMN remote_sessions.refresh_token_encrypted IS '@access: secret-restricted';
 COMMENT ON COLUMN remote_sessions.refresh_token_org_encrypted IS '@access: secret-restricted';
+COMMENT ON COLUMN remote_sessions.authorized_at IS '@access: confidential';
 COMMENT ON COLUMN remote_sessions.authorization_expires_at IS '@access: confidential';
 COMMENT ON COLUMN remote_sessions.refresh_expires_at IS '@access: confidential';
 COMMENT ON COLUMN remote_sessions.scopes IS '@access: opaque-restricted';
@@ -10468,8 +10495,8 @@ COMMENT ON COLUMN principal_grants.scope IS 'The scope being granted, e.g. "buil
 @access: confidential';
 COMMENT ON COLUMN principal_grants.drop_resource IS 'Deprecated. Formerly ''*'' = unrestricted. Nullable, scheduled for removal.
 @access: confidential';
-COMMENT ON COLUMN principal_grants.selectors IS 'JSON selector constraints attached to a grant. Must be a non-empty JSONB object. Wildcard/unrestricted grants use {"resource_kind":"*","resource_id":"*"}.
-@access: opaque-restricted';
+COMMENT ON COLUMN principal_grants.selectors IS 'JSON selector constraints attached to a grant. Must be a non-empty JSONB object. Wildcard/unrestricted grants use {"resource_kind":"*","resource_id":"*"}. Keys come from the authz registry; values are resource ids, enums, tool names and MCP server URLs.
+@access: restricted';
 COMMENT ON COLUMN principal_grants.expires_at IS 'When a temporary grant stops authorizing new requests. NULL = permanent. A row whose expires_at has passed grants nothing and is ignored by every reader.
 @access: confidential';
 
@@ -10515,7 +10542,7 @@ COMMENT ON COLUMN auth_permission_provisions.principal_urn IS 'The principal the
 COMMENT ON COLUMN auth_permission_provisions.scope IS 'The granted scope, mcp:auth or mcp:connect.
 @access: confidential';
 COMMENT ON COLUMN auth_permission_provisions.selectors IS 'The grant''s selector, as in principal_grants.selectors.
-@access: opaque-restricted';
+@access: restricted';
 COMMENT ON COLUMN auth_permission_provisions.kind IS 'Which default the grant belongs to: personal_default, shared_client, api_key or attachment from the backfill, or creation_default for the personal default written when the organization was created. Validated in application code.
 @access: confidential';
 COMMENT ON COLUMN auth_permission_provisions.taken_over_at IS 'When an admin wrote the same grant, making it theirs: a rollback leaves it. NULL while it is still provisioned.
@@ -10527,7 +10554,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS auth_permission_provisions_org_principal_scope
 ON auth_permission_provisions (organization_id, principal_urn, scope, selectors);
 
 -- Agents a connection owner blocked from their own connection: one row per
--- agent, owner and upstream OAuth client, recording that the mcp:blocked_auth
+-- agent, owner and outbound session client, recording that the mcp:blocked_auth
 -- grant for it was written under the owner's authority. The owner can remove
 -- only blocks recorded here, and never one an agent manager has since written
 -- the same grant for.
@@ -10672,7 +10699,7 @@ ON audit_logs (organization_id, subject_id, seq DESC);
 
 -- security_audit_logs records security activity that is not a configuration
 -- decision: machine access such as a runtime admitting its own workload
--- identity on every start, and session events such as upstream token
+-- identity on every start, and session events such as outbound token
 -- refreshes. These happen far more often than configuration changes, so they
 -- are kept out of audit_logs, which holds only changes a person or the
 -- Speakeasy team made to an organization's configuration. The columns mirror
@@ -11169,10 +11196,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS mcp_servers_project_id_builtin_backend_key
 ON mcp_servers (project_id, builtin_backend)
 WHERE builtin_backend IS NOT NULL AND deleted IS FALSE;
 
--- Upstream OAuth clients an MCP server is configured to use. Many-to-many:
+-- Outbound session clients an MCP server is configured to use. Many-to-many:
 -- one client can serve several servers, and one server can offer several
--- clients. Each client keeps its single remote session issuer, so the
--- association, not a server-level issuer field, names the upstream path.
+-- clients. Each client keeps its single outbound session issuer, so the
+-- association, not a server-level issuer field, names the outbound path.
 -- Detaching a server removes only its row; the client and its other
 -- associations are untouched. Associating a client grants no access.
 CREATE TABLE IF NOT EXISTS mcp_server_remote_session_clients (
@@ -11360,10 +11387,10 @@ ON mcp_server_auth_clients (auth_client_id);
 CREATE INDEX IF NOT EXISTS mcp_server_auth_clients_project_id_idx
 ON mcp_server_auth_clients (project_id);
 
--- The upstream OAuth client one inbound credential uses for one MCP server,
+-- The outbound session client one inbound credential uses for one MCP server,
 -- or an explicit choice that the server needs none. It is chosen when the
 -- credential is issued and kept for the credential's lifetime: refreshing the
--- credential, or the upstream token, never changes it, and nothing pins a
+-- credential, or the outbound token, never changes it, and nothing pins a
 -- token or grant generation. A missing row is not a choice; serving treats it
 -- as a gap rather than inferring one.
 --
@@ -11556,9 +11583,9 @@ ON execution_selection_profile_versions (profile_id, version);
 CREATE INDEX IF NOT EXISTS execution_selection_profile_versions_project_id_idx
 ON execution_selection_profile_versions (project_id);
 
--- Which upstream credential a headless caller's session uses on each MCP
+-- Which outbound credential a headless caller's session uses on each MCP
 -- server, for callers that cannot pick one in a browser: a standard
--- jwt-bearer client, or a workload subject, signing in through one user
+-- jwt-bearer client, or a workload subject, signing in through one inbound
 -- session issuer. The choices themselves are upstream_client_selections rows
 -- of credential_kind 'issuance_profile' naming this row; issuance copies the
 -- ones that validate onto the new session. A profile grants nothing: issuance
@@ -11566,7 +11593,7 @@ ON execution_selection_profile_versions (project_id);
 CREATE TABLE IF NOT EXISTS issuance_selection_profiles (
   id uuid NOT NULL DEFAULT generate_uuidv7(),
   organization_id TEXT NOT NULL,
-  -- The user session issuer's project; NULL for an organization issuer.
+  -- The inbound session issuer's project; NULL for an organization issuer.
   project_id uuid,
   user_session_issuer_id uuid NOT NULL,
   -- Exactly one of a client, or a workload issuer and subject, is set;
@@ -12836,16 +12863,10 @@ CREATE TABLE IF NOT EXISTS risk_results (
   found BOOLEAN NOT NULL,
   rule_id TEXT,
   description TEXT,
-  match TEXT,
   start_pos INT,
   end_pos INT,
   confidence DOUBLE PRECISION,
   tags TEXT[],
-
-  -- All matched spans attributed to this one finding, as a JSON array of
-  -- {match,field,path,start_pos,end_pos}. match/start_pos/end_pos above mirror
-  -- the primary (first) span; spans is the full set. NULL for legacy/empty rows.
-  spans jsonb,
 
   -- Populated on rows that represent a message the scanner could not analyze
   -- after exhausting its retry budget
@@ -12907,7 +12928,6 @@ COMMENT ON COLUMN risk_results.found IS 'Whether the scan found a risk in the an
 COMMENT ON COLUMN risk_results.rule_id IS 'Detection rule that matched. Security finding.
 @access: restricted';
 COMMENT ON COLUMN risk_results.description IS '@access: opaque-restricted';
-COMMENT ON COLUMN risk_results.match IS '@access: secret-restricted';
 COMMENT ON COLUMN risk_results.start_pos IS 'Start offset of the primary match in the scanned content. Security finding.
 @access: restricted';
 COMMENT ON COLUMN risk_results.end_pos IS 'End offset of the primary match in the scanned content. Security finding.
@@ -12916,7 +12936,6 @@ COMMENT ON COLUMN risk_results.confidence IS 'Detector confidence for the findin
 @access: restricted';
 COMMENT ON COLUMN risk_results.tags IS 'Detector tags for the finding. Security finding.
 @access: restricted';
-COMMENT ON COLUMN risk_results.spans IS '@access: secret-restricted';
 COMMENT ON COLUMN risk_results.dead_letter_reason IS '@access: opaque-restricted';
 COMMENT ON COLUMN risk_results.excluded_at IS '@access: confidential';
 COMMENT ON COLUMN risk_results.excluded_exclusion_id IS '@access: confidential';

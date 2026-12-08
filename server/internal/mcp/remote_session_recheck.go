@@ -169,7 +169,7 @@ func (s *Service) StartRemoteSessionRecheck(ctx context.Context) {
 	r := s.remoteSessionRecheck
 	logger := s.logger.With(attr.SlogComponent("remote_session_recheck"))
 	if r.interval <= 0 {
-		logger.InfoContext(ctx, "remote session re-check disabled by configuration")
+		logger.InfoContext(ctx, "outbound session re-check disabled by configuration")
 		return
 	}
 	admitted := r.admit(func() {
@@ -186,16 +186,16 @@ func (s *Service) StartRemoteSessionRecheck(ctx context.Context) {
 		for sleepUnlessStopped(loopCtx, wait) {
 			checked, err := s.SweepRemoteSessionRechecks(loopCtx)
 			if err != nil && loopCtx.Err() == nil {
-				logger.ErrorContext(loopCtx, "remote session re-check pass failed", attr.SlogError(err))
+				logger.ErrorContext(loopCtx, "outbound session re-check pass failed", attr.SlogError(err))
 			}
 			if checked > 0 {
-				logger.InfoContext(loopCtx, "remote session re-check pass finished", attr.SlogRemoteSessionRecheckCount(checked))
+				logger.InfoContext(loopCtx, "outbound session re-check pass finished", attr.SlogRemoteSessionRecheckCount(checked))
 			}
 			wait = remoteSessionRecheckTick - remoteSessionRecheckTickJitter + randomDuration(2*remoteSessionRecheckTickJitter)
 		}
 	})
 	if !admitted {
-		logger.InfoContext(ctx, "remote session re-check not started: shutting down")
+		logger.InfoContext(ctx, "outbound session re-check not started: shutting down")
 	}
 }
 
@@ -228,7 +228,7 @@ func (s *Service) SweepRemoteSessionRechecks(ctx context.Context) (int, error) {
 			LimitValue:    r.batch,
 		})
 		if err != nil {
-			return int(probed.Load()), fmt.Errorf("claim due remote session re-check candidates: %w", err)
+			return int(probed.Load()), fmt.Errorf("claim due outbound session re-check candidates: %w", err)
 		}
 		var wg sync.WaitGroup
 		for i, row := range rows {
@@ -319,7 +319,7 @@ func (s *Service) releaseRemoteSessionRecheckLeases(ctx context.Context, logger 
 			ClaimedAt:       row.ClaimedAt,
 			NowTs:           conv.ToPGTimestamptz(time.Now()),
 		}); err != nil {
-			logger.WarnContext(detached, "release unprobed remote session re-check lease", attr.SlogRemoteSessionID(row.ID.String()), attr.SlogError(err))
+			logger.WarnContext(detached, "release unprobed outbound session re-check lease", attr.SlogRemoteSessionID(row.ID.String()), attr.SlogError(err))
 			return
 		}
 	}
@@ -336,7 +336,7 @@ func (s *Service) recheckRemoteSession(ctx context.Context, logger *slog.Logger,
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			outcome = recheckSkipped
-			logger.ErrorContext(ctx, "remote session re-check panicked", attr.SlogError(fmt.Errorf("%v", recovered)))
+			logger.ErrorContext(ctx, "outbound session re-check panicked", attr.SlogError(fmt.Errorf("%v", recovered)))
 		}
 	}()
 
@@ -349,10 +349,10 @@ func (s *Service) recheckRemoteSession(ctx context.Context, logger *slog.Logger,
 	})
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
-		logger.InfoContext(ctx, "remote session re-check skipped: no longer due")
+		logger.InfoContext(ctx, "outbound session re-check skipped: no longer due")
 		return recheckSkipped
 	case err != nil:
-		logger.ErrorContext(ctx, "reload remote session for re-check", attr.SlogError(err))
+		logger.ErrorContext(ctx, "reload outbound session for re-check", attr.SlogError(err))
 		return recheckSkipped
 	}
 	sess := candidate.RemoteSession
@@ -365,14 +365,14 @@ func (s *Service) recheckRemoteSession(ctx context.Context, logger *slog.Logger,
 	}
 	placements, err := q.GetRemoteSessionRecheckEndpoints(ctx, placementParams)
 	if err != nil {
-		logger.ErrorContext(ctx, "find endpoint for remote session re-check", attr.SlogError(err))
+		logger.ErrorContext(ctx, "find endpoint for outbound session re-check", attr.SlogError(err))
 		return recheckSkipped
 	}
 	for _, placement := range placements {
 		logger := logger.With(attr.SlogOrganizationID(placement.OrganizationID))
 		ref, endpoint := s.placeRemoteSessionRecheck(ctx, logger, placement.OrganizationID, placement)
 		if endpoint == nil || endpoint.OrganizationID != placement.OrganizationID || (!placement.OrganizationGateway && endpoint.ProjectID != placement.ReachProjectID) {
-			logger.InfoContext(ctx, "remote session re-check skipped: no endpoint serves this grant")
+			logger.InfoContext(ctx, "outbound session re-check skipped: no endpoint serves this grant")
 			continue
 		}
 		subject := sess.SubjectUrn
@@ -406,21 +406,21 @@ func (s *Service) recheckRemoteSession(ctx context.Context, logger *slog.Logger,
 		}
 		hosted, probeErr := s.recheckHostedRemoteSession(ctx, logger, endpoint, state, sess, row.OrganizationIds)
 		if probeErr != nil && !errors.Is(probeErr, pgx.ErrNoRows) && !errors.Is(probeErr, errRemoteSessionUnroutable) && !errors.Is(probeErr, remotesessions.ErrRemoteSessionMisconfigured) && !errors.Is(probeErr, errRemoteSessionRecheckRateLimited) && !errors.Is(probeErr, errRemoteSessionVerdictNotRecorded) && !errors.Is(probeErr, errHostedValidationPlacementChanged) {
-			logger.ErrorContext(ctx, "check exact hosted placement for remote session re-check", attr.SlogError(probeErr))
+			logger.ErrorContext(ctx, "check exact hosted placement for outbound session re-check", attr.SlogError(probeErr))
 			continue
 		}
 		if !hosted && probeErr == nil {
 			clients, err := s.remoteChallengeMgr.ListAuthClientRegistrations(ctx, placement.ReachProjectID, placement.OrganizationID, []uuid.UUID{sess.RemoteSessionClientID})
 			if err != nil || len(clients) != 1 || clients[0].CredentialOwner != remotesessions.CredentialOwnerSubject {
 				if err != nil {
-					logger.ErrorContext(ctx, "load registration for remote session re-check", attr.SlogError(err))
+					logger.ErrorContext(ctx, "load registration for outbound session re-check", attr.SlogError(err))
 				}
 				continue
 			}
 			client := clients[0]
 			entry, err := s.remoteChallengeMgr.OpenRecheckToken(ctx, sess)
 			if err != nil {
-				logger.InfoContext(ctx, "remote session re-check skipped: exact grant is unusable", attr.SlogError(err))
+				logger.InfoContext(ctx, "outbound session re-check skipped: exact grant is unusable", attr.SlogError(err))
 				return recheckSkipped
 			}
 			tokens := map[uuid.UUID]remotesessions.UpstreamToken{client.RemoteSessionIssuerID: entry}
@@ -430,7 +430,7 @@ func (s *Service) recheckRemoteSession(ctx context.Context, logger *slog.Logger,
 			scope := recheckMemberScope{projectID: placement.ReachProjectID, typedOffer: placement.TypedOffer, serverID: placement.ServerID, registrationID: sess.RemoteSessionClientID}
 			probeCtx, target, err := s.resolveValidationTarget(ctx, logger, endpoint, state, client, tokens, memberTokens, &scope)
 			if err != nil {
-				logger.InfoContext(ctx, "remote session re-check endpoint cannot present this grant", attr.SlogError(err))
+				logger.InfoContext(ctx, "outbound session re-check endpoint cannot present this grant", attr.SlogError(err))
 				continue
 			}
 			// Recheck exact generation and the placement's live reach after target
@@ -438,7 +438,7 @@ func (s *Service) recheckRemoteSession(ctx context.Context, logger *slog.Logger,
 			placementParams.NowTs = conv.ToPGTimestamptz(time.Now())
 			current, err := q.GetRemoteSessionRecheckEndpoints(ctx, placementParams)
 			if err != nil {
-				logger.ErrorContext(ctx, "revalidate remote session re-check placement", attr.SlogError(err))
+				logger.ErrorContext(ctx, "revalidate outbound session re-check placement", attr.SlogError(err))
 				return recheckSkipped
 			}
 			if !slices.Contains(current, placement) {
@@ -455,15 +455,15 @@ func (s *Service) recheckRemoteSession(ctx context.Context, logger *slog.Logger,
 				ClaimedAt:       row.ClaimedAt,
 				NowTs:           conv.ToPGTimestamptz(time.Now()),
 			}); err != nil {
-				logger.ErrorContext(ctx, "release remote session re-check lease", attr.SlogError(err))
+				logger.ErrorContext(ctx, "release outbound session re-check lease", attr.SlogError(err))
 			}
 			return recheckRateLimited
 		case errors.Is(probeErr, errRemoteSessionVerdictNotRecorded):
-			logger.InfoContext(ctx, "remote session re-check did not record a verdict", attr.SlogError(probeErr))
+			logger.InfoContext(ctx, "outbound session re-check did not record a verdict", attr.SlogError(probeErr))
 			return recheckProbed
 		case probeErr != nil:
 			// Nothing was dialled or written: this endpoint cannot route, reach, or authorize the grant; a sibling may. The claim lease paces the retry.
-			logger.InfoContext(ctx, "remote session re-check endpoint cannot present this grant", attr.SlogError(probeErr))
+			logger.InfoContext(ctx, "outbound session re-check endpoint cannot present this grant", attr.SlogError(probeErr))
 			continue
 		}
 		return recheckProbed
@@ -563,14 +563,14 @@ func (s *Service) placeRemoteSessionRecheck(ctx context.Context, logger *slog.Lo
 		endpoint, err = s.loadResolvedMcpEndpointByRef(ctx, ref)
 	}
 	if err != nil {
-		logger.InfoContext(ctx, "remote session re-check endpoint not resolved", attr.SlogError(err))
+		logger.InfoContext(ctx, "outbound session re-check endpoint not resolved", attr.SlogError(err))
 		return EndpointRef{}, nil //nolint:exhaustruct_v5 // no placement
 	}
 	return ref, endpoint
 }
 
 // errRemoteSessionRecheckRateLimited is a pre-probe refusal: the caller releases the lease.
-var errRemoteSessionRecheckRateLimited = errors.New("remote session re-check issuer host rate limited")
+var errRemoteSessionRecheckRateLimited = errors.New("outbound session re-check issuer host rate limited")
 
 func (s *Service) admitRemoteSessionRecheck(ctx context.Context, logger *slog.Logger, issuerURL string) error {
 	if s.remoteSessionRecheck.limiter == nil {
@@ -578,7 +578,7 @@ func (s *Service) admitRemoteSessionRecheck(ctx context.Context, logger *slog.Lo
 	}
 	res, err := s.remoteSessionRecheck.limiter.Allow(ctx, issuerHost(issuerURL))
 	if err != nil {
-		logger.WarnContext(ctx, "remote session re-check limiter unavailable; allowing", attr.SlogError(err))
+		logger.WarnContext(ctx, "outbound session re-check limiter unavailable; allowing", attr.SlogError(err))
 		return nil
 	}
 	if !res.Allowed {

@@ -79,7 +79,7 @@ func TestRefreshNow_RacingLazyResolves_SingleUpstreamCall(t *testing.T) {
 	}
 
 	require.Equal(t, 1, upstream.refreshAttempts(),
-		"scheduled and lazy callers for one session must collapse into a single upstream refresh")
+		"scheduled and lazy callers for one session must collapse into a single outbound refresh")
 	require.Zero(t, upstream.consumedReplays(),
 		"a consumed refresh token was presented upstream %d time(s)", upstream.consumedReplays())
 }

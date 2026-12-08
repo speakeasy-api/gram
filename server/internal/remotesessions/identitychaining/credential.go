@@ -22,7 +22,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
-// credential is an acquired downstream credential awaiting publish.
+// credential is an acquired outbound credential awaiting publish.
 type credential struct {
 	accessToken     string
 	expiresAt       time.Time

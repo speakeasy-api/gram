@@ -36,7 +36,7 @@ export type Change = ClosedEnum<typeof Change>;
 
 export type GetServerIdentityImpactRequest = {
   /**
-   * The user session issuer whose client bindings change.
+   * The MCP sign-in whose client bindings change.
    */
   userSessionIssuerId: string;
   /**
@@ -48,7 +48,7 @@ export type GetServerIdentityImpactRequest = {
    */
   change: Change;
   /**
-   * The Remote Identity Provider of the client being bound. Omit for a new provider.
+   * The Authorization Server of the client being bound. Omit for a new provider.
    */
   providerId?: string | undefined;
   /**

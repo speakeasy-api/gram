@@ -15,7 +15,7 @@ import (
 // likes and walk straight around that decision.
 //
 // Authorization is denied for the same reason: it may carry the credential
-// the caller authenticated to Speakeasy with. An upstream credential supplied
+// the caller authenticated to Speakeasy with. An outbound credential supplied
 // by the caller must arrive in a header of its own.
 func IsDeniedPassThroughSource(name string) bool {
 	switch headerKey(name) {

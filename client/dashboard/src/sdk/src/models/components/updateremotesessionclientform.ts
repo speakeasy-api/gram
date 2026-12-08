@@ -42,7 +42,7 @@ export type UpdateRemoteSessionClientFormTokenEndpointAuthMethod = ClosedEnum<
  */
 export type UpdateRemoteSessionClientForm = {
   /**
-   * Replace the upstream OAuth audience sent for this client. Pass an empty string to clear it. Omit to leave unchanged.
+   * Replace the OAuth audience sent for this client. Pass an empty string to clear it. Omit to leave unchanged.
    */
   audience?: string | undefined;
   /**
@@ -70,7 +70,7 @@ export type UpdateRemoteSessionClientForm = {
    */
   legacyCallbackUrl?: boolean | undefined;
   /**
-   * Replace the explicit upstream OAuth scopes for this client. Omit to leave unchanged.
+   * Replace the explicit OAuth scopes for this client. Omit to leave unchanged.
    */
   scope?: Array<string> | undefined;
   /**

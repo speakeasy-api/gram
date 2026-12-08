@@ -241,7 +241,7 @@ func (s *Service) memberSignInStatus(ctx context.Context, logger *slog.Logger, g
 				errors.Is(err, remotesessions.ErrStoredSignInUnreadable), errors.Is(err, remotesessions.ErrRemoteSessionUnavailable):
 				return memberFailureSignIn(ctx, *gate, member, metaMemberClientCredentialError(member, err))
 			case errors.Is(err, remotesessions.ErrChosenClientUnbound), errors.Is(err, remotesessions.ErrRemoteSessionMisconfigured):
-				return signInRow(metamcp.SignInActionRequired, "Ask an administrator to check this server's upstream registration.", nil)
+				return signInRow(metamcp.SignInActionRequired, "Ask an administrator to check this server's Client.", nil)
 			case errors.Is(err, remotesessions.ErrNoValidToken):
 				return notConnectedRow(gate, true)
 			default:
@@ -294,7 +294,7 @@ func (s *Service) memberSignInStatus(ctx context.Context, logger *slog.Logger, g
 	// that sends none is refused upstream, so it is not ready.
 	required, err := requiresAuth(ctx, member)
 	if err != nil {
-		logger.ErrorContext(ctx, "check member upstream authentication", attr.SlogError(err))
+		logger.ErrorContext(ctx, "check member outbound authentication", attr.SlogError(err))
 		return signInRow(metamcp.SignInError, "could not check this server", nil)
 	}
 	if required {
@@ -316,7 +316,7 @@ func assignedHostedToken(tokens map[uuid.UUID]remotesessions.UpstreamToken, regi
 			continue
 		}
 		if found {
-			// A registration belongs to one upstream issuer, the map key used
+			// A registration belongs to one outbound issuer, the map key used
 			// by the resolver. Refuse inconsistent results rather than using
 			// either credential.
 			var none remotesessions.UpstreamToken

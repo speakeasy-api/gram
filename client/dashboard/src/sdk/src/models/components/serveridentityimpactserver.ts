@@ -11,7 +11,7 @@ import { Result as SafeParseResult } from "../../types/fp.js";
 import { SDKValidationError } from "../errors/sdkvalidationerror.js";
 
 /**
- * repoint: its upstream authorization server changes to another single provider. clear: it is left with no single provider and loses its upstream. resignin: its upstream is unchanged but its client is replaced, so everyone signs in again. client_removed: a gateway loses a provider client its members sign in through.
+ * repoint: its Authorization Server changes to another single provider. clear: it is left with no single provider and loses its Authorization Server. resignin: its Authorization Server is unchanged but its client is replaced, so everyone signs in again. client_removed: a gateway loses a provider client its members sign in through.
  */
 export const ServerIdentityImpactServerImpact = {
   Repoint: "repoint",
@@ -20,7 +20,7 @@ export const ServerIdentityImpactServerImpact = {
   ClientRemoved: "client_removed",
 } as const;
 /**
- * repoint: its upstream authorization server changes to another single provider. clear: it is left with no single provider and loses its upstream. resignin: its upstream is unchanged but its client is replaced, so everyone signs in again. client_removed: a gateway loses a provider client its members sign in through.
+ * repoint: its Authorization Server changes to another single provider. clear: it is left with no single provider and loses its Authorization Server. resignin: its Authorization Server is unchanged but its client is replaced, so everyone signs in again. client_removed: a gateway loses a provider client its members sign in through.
  */
 export type ServerIdentityImpactServerImpact = OpenEnum<
   typeof ServerIdentityImpactServerImpact
@@ -49,7 +49,7 @@ export type ServerIdentityImpactServer = {
    */
   id: string;
   /**
-   * repoint: its upstream authorization server changes to another single provider. clear: it is left with no single provider and loses its upstream. resignin: its upstream is unchanged but its client is replaced, so everyone signs in again. client_removed: a gateway loses a provider client its members sign in through.
+   * repoint: its Authorization Server changes to another single provider. clear: it is left with no single provider and loses its Authorization Server. resignin: its Authorization Server is unchanged but its client is replaced, so everyone signs in again. client_removed: a gateway loses a provider client its members sign in through.
    */
   impact: ServerIdentityImpactServerImpact;
   /**

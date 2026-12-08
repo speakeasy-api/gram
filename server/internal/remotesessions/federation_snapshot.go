@@ -19,15 +19,20 @@ type federatedClientSnapshot struct {
 	// when finalize clears the platform-key copy, so they stay out of the
 	// fingerprint. ClientSecretGeneration changes whenever the secret is set,
 	// replaced or cleared.
-	ClientSecretEncrypted           pgtype.Text        `json:"-"`
-	ClientSecretOrgEncrypted        pgtype.Text        `json:"-"`
-	ClientSecretGeneration          int64              `json:"ClientSecretGeneration"`
-	ClientIDIssuedAt                pgtype.Timestamptz `json:"ClientIDIssuedAt"`
-	ClientSecretExpiresAt           pgtype.Timestamptz `json:"ClientSecretExpiresAt"`
-	TokenEndpointAuthMethod         pgtype.Text        `json:"TokenEndpointAuthMethod"`
-	JsonWebKeySetID                 uuid.NullUUID      `json:"JsonWebKeySetID"`
-	Scope                           []string           `json:"Scope"`
-	GrantTypes                      []string           `json:"GrantTypes"`
+	ClientSecretEncrypted    pgtype.Text        `json:"-"`
+	ClientSecretOrgEncrypted pgtype.Text        `json:"-"`
+	ClientSecretGeneration   int64              `json:"ClientSecretGeneration"`
+	ClientIDIssuedAt         pgtype.Timestamptz `json:"ClientIDIssuedAt"`
+	ClientSecretExpiresAt    pgtype.Timestamptz `json:"ClientSecretExpiresAt"`
+	TokenEndpointAuthMethod  pgtype.Text        `json:"TokenEndpointAuthMethod"`
+	JsonWebKeySetID          uuid.NullUUID      `json:"JsonWebKeySetID"`
+	Scope                    []string           `json:"Scope"`
+	GrantTypes               []string           `json:"GrantTypes"`
+	// Omitted while unset so clients without a session policy keep the
+	// fingerprint they had before these columns existed; otherwise in-flight
+	// logins are rejected as configuration drift across a deploy.
+	SessionInactivityTimeoutSeconds pgtype.Int4        `json:"SessionInactivityTimeoutSeconds,omitzero"`
+	SessionMaximumDurationSeconds   pgtype.Int4        `json:"SessionMaximumDurationSeconds,omitzero"`
 	Audience                        pgtype.Text        `json:"Audience"`
 	TokenEndpointAuthAudienceFormat pgtype.Text        `json:"TokenEndpointAuthAudienceFormat"`
 	ClientIDMetadataUri             pgtype.Text        `json:"ClientIDMetadataUri"`

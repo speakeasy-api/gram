@@ -25,13 +25,13 @@ type PrepareEMARequestBody struct {
 	// The scopes this preparation request supplies, which a DCR registration
 	// always asks for. Turning identity chaining on records the server
 	// connection's scopes (what an interactive sign-in through the selected client
-	// requests) and ignores these, unless the client is not linked to the user
-	// session issuer, no single remote MCP server signing in directly through it
-	// serves the resource (a gateway member qualified through another sign-in
-	// issuer is not resolved), or the connection names only OpenID Connect scopes
-	// while these name others; then these are recorded, and a scope outside the
-	// client's registered scope reports manual_setup_required. With neither naming
-	// a scope, nothing is recorded and identity chaining requests no scope.
+	// requests) and ignores these, unless the client is not linked to the MCP
+	// sign-in, no single remote MCP server signing in directly through it serves
+	// the resource (a gateway member qualified through another sign-in issuer is
+	// not resolved), or the connection names only OpenID Connect scopes while
+	// these name others; then these are recorded, and a scope outside the client's
+	// registered scope reports manual_setup_required. With neither naming a scope,
+	// nothing is recorded and identity chaining requests no scope.
 	Scopes    []string `form:"scopes,omitempty" json:"scopes,omitempty" xml:"scopes,omitempty"`
 	Mechanism string   `form:"mechanism" json:"mechanism" xml:"mechanism"`
 	// Explicit DCR authentication method.
@@ -84,11 +84,11 @@ type CreateRemoteSessionClientRequestBody struct {
 	// client_secret supplied by the caller. Speakeasy encrypts before persisting.
 	ClientSecret *string `form:"client_secret,omitempty" json:"client_secret,omitempty" xml:"client_secret,omitempty"`
 	// An existing remote_session_client of the same issuer, visible to the
-	// project, whose upstream registration the new client reuses. The new client
-	// is an independent record with its own id: it copies the template's stored
-	// client_secret, unless client_secret is supplied, and the callback the
-	// template's registration lists. client_id must equal the template's.
-	// Sessions, grants, user_session_issuer attachments and MCP server
+	// project, whose registration at the Authorization Server the new client
+	// reuses. The new client is an independent record with its own id: it copies
+	// the template's stored client_secret, unless client_secret is supplied, and
+	// the callback the template's registration lists. client_id must equal the
+	// template's. Sessions, grants, user_session_issuer attachments and MCP server
 	// associations are not copied, and the template is unchanged. Refused for a
 	// client metadata document client, a private_key_jwt client, a
 	// credential_owner self client, a client managed by an identity provider
@@ -107,19 +107,18 @@ type CreateRemoteSessionClientRequestBody struct {
 	// otherwise, as with attachKeySet. Must belong to the caller's organization,
 	// which needs the customer-managed encryption keys entitlement.
 	JSONWebKeySetID *string `form:"json_web_key_set_id,omitempty" json:"json_web_key_set_id,omitempty" xml:"json_web_key_set_id,omitempty"`
-	// Explicit upstream OAuth scopes the dance should request for this client.
-	// Omit to fall back to the issuer's scopes_supported.
+	// Explicit OAuth scopes the dance should request for this client. Omit to fall
+	// back to the issuer's scopes_supported.
 	Scope []string `form:"scope,omitempty" json:"scope,omitempty" xml:"scope,omitempty"`
-	// Optional upstream OAuth audience to send on the authorize redirect and token
-	// exchange.
+	// Optional OAuth audience to send on the authorize redirect and token exchange.
 	Audience *string `form:"audience,omitempty" json:"audience,omitempty" xml:"audience,omitempty"`
-	// Who the upstream access credential belongs to, fixed at creation. subject
-	// (the default) means each caller connects their own upstream account through
-	// the client. self means the client obtains a credential for itself with the
-	// client_credentials grant and every caller shares it; it requires
-	// token_endpoint_auth_method client_secret_basic, client_secret_post (both
-	// with client_secret) or private_key_jwt (with json_web_key_set_id), and an
-	// issuer with a token_endpoint.
+	// Who the access credential belongs to, fixed at creation. subject (the
+	// default) means each caller connects their own account at the Authorization
+	// Server through the client. self means the client obtains a credential for
+	// itself with the client_credentials grant and every caller shares it; it
+	// requires token_endpoint_auth_method client_secret_basic, client_secret_post
+	// (both with client_secret) or private_key_jwt (with json_web_key_set_id), and
+	// an issuer with a token_endpoint.
 	CredentialOwner string `form:"credential_owner" json:"credential_owner" xml:"credential_owner"`
 	// When the issuer reported issuing the client_id (RFC 7591
 	// client_id_issued_at). Omit to record the time of this call.
@@ -138,11 +137,10 @@ type CreateCimdRequestBody struct {
 	// The user_session_issuers to attach this client to via the join table. Omit
 	// or pass an empty array to create a standalone client with no attachments.
 	UserSessionIssuerIds []string `form:"user_session_issuer_ids,omitempty" json:"user_session_issuer_ids,omitempty" xml:"user_session_issuer_ids,omitempty"`
-	// Explicit upstream OAuth scopes the dance should request for this client.
-	// Omit to fall back to the issuer's scopes_supported.
+	// Explicit OAuth scopes the dance should request for this client. Omit to fall
+	// back to the issuer's scopes_supported.
 	Scope []string `form:"scope,omitempty" json:"scope,omitempty" xml:"scope,omitempty"`
-	// Optional upstream OAuth audience to send on the authorize redirect and token
-	// exchange.
+	// Optional OAuth audience to send on the authorize redirect and token exchange.
 	Audience *string `form:"audience,omitempty" json:"audience,omitempty" xml:"audience,omitempty"`
 }
 
@@ -167,11 +165,10 @@ type UpdateRemoteSessionClientRequestBody struct {
 	// Change the aud claim format used in private_key_jwt assertions. Omit to
 	// leave unchanged.
 	TokenEndpointAuthAudienceFormat *string `form:"token_endpoint_auth_audience_format,omitempty" json:"token_endpoint_auth_audience_format,omitempty" xml:"token_endpoint_auth_audience_format,omitempty"`
-	// Replace the explicit upstream OAuth scopes for this client. Omit to leave
-	// unchanged.
+	// Replace the explicit OAuth scopes for this client. Omit to leave unchanged.
 	Scope []string `form:"scope,omitempty" json:"scope,omitempty" xml:"scope,omitempty"`
-	// Replace the upstream OAuth audience sent for this client. Pass an empty
-	// string to clear it. Omit to leave unchanged.
+	// Replace the OAuth audience sent for this client. Pass an empty string to
+	// clear it. Omit to leave unchanged.
 	Audience *string `form:"audience,omitempty" json:"audience,omitempty" xml:"audience,omitempty"`
 	// Send the connecting MCP client's self-reported name to this provider as
 	// speakeasy_client_name on /authorize. Only sent for anonymous sessions. Omit
@@ -391,34 +388,33 @@ type CreateRemoteSessionClientResponseBody struct {
 	// administrators manage directly. A managed client is changed through its
 	// connection and cannot be duplicated or used as a template.
 	IdentityProviderConnectionID *string `form:"identity_provider_connection_id,omitempty" json:"identity_provider_connection_id,omitempty" xml:"identity_provider_connection_id,omitempty"`
-	// Explicit upstream OAuth scopes the dance requests for this client. Null
-	// falls back to the issuer's scopes_supported.
+	// Explicit OAuth scopes the dance requests for this client. Null falls back to
+	// the issuer's scopes_supported.
 	Scope []string `form:"scope,omitempty" json:"scope,omitempty" xml:"scope,omitempty"`
-	// Upstream OAuth audience sent on the authorize redirect and token exchange.
-	// Null omits the audience parameter.
+	// OAuth audience sent on the authorize redirect and token exchange. Null omits
+	// the audience parameter.
 	Audience *string `form:"audience,omitempty" json:"audience,omitempty" xml:"audience,omitempty"`
 	// Whether the connecting MCP client's self-reported name is sent to this
 	// provider as speakeasy_client_name on /authorize. Only sent for anonymous
 	// sessions.
 	ForwardClientName *bool `form:"forward_client_name,omitempty" json:"forward_client_name,omitempty" xml:"forward_client_name,omitempty"`
-	// Whether the client was registered upstream with the legacy callback URL. The
-	// authorize leg then sends that URL and a JSON state instead of the current
-	// callback. Cleared when the client is rotated.
+	// Whether the client was registered at the Authorization Server with the
+	// legacy callback URL. The authorize leg then sends that URL and a JSON state
+	// instead of the current callback. Cleared when the client is rotated.
 	LegacyCallbackURL *bool `form:"legacy_callback_url,omitempty" json:"legacy_callback_url,omitempty" xml:"legacy_callback_url,omitempty"`
-	// Who the upstream access credential belongs to. subject means each caller
-	// connects their own upstream account; self means the client holds one
-	// credential for itself, obtained with the client_credentials grant, that
+	// Who the access credential belongs to. subject means each caller connects
+	// their own account at the Authorization Server; self means the client holds
+	// one credential for itself, obtained with the client_credentials grant, that
 	// every caller shares.
 	CredentialOwner *string `form:"credential_owner,omitempty" json:"credential_owner,omitempty" xml:"credential_owner,omitempty"`
-	// The redirect URI this client registers with its upstream provider. It never
-	// changes after the client is created. Absent on global clients and on clients
-	// with credential_owner self, which have no callback.
+	// The redirect URI this client registers with its Authorization Server. It
+	// never changes after the client is created. Absent on global clients and on
+	// clients with credential_owner self, which have no callback.
 	CallbackURL *string `form:"callback_url,omitempty" json:"callback_url,omitempty" xml:"callback_url,omitempty"`
 	// The redirect URI to register in the customer identity provider's app when
-	// this client is a user session issuer's trusted sign-in client. Present only
-	// on organization-owned clients outside any project and not managed by an
-	// identity provider connection, the only clients a user session issuer can
-	// trust.
+	// this client is an MCP sign-in's trusted sign-in client. Present only on
+	// organization-owned clients outside any project and not managed by an
+	// identity provider connection, the only clients an MCP sign-in can trust.
 	FederatedCallbackURL *string `form:"federated_callback_url,omitempty" json:"federated_callback_url,omitempty" xml:"federated_callback_url,omitempty"`
 	CreatedAt            *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 	UpdatedAt            *string `form:"updated_at,omitempty" json:"updated_at,omitempty" xml:"updated_at,omitempty"`
@@ -473,34 +469,33 @@ type CreateCimdResponseBody struct {
 	// administrators manage directly. A managed client is changed through its
 	// connection and cannot be duplicated or used as a template.
 	IdentityProviderConnectionID *string `form:"identity_provider_connection_id,omitempty" json:"identity_provider_connection_id,omitempty" xml:"identity_provider_connection_id,omitempty"`
-	// Explicit upstream OAuth scopes the dance requests for this client. Null
-	// falls back to the issuer's scopes_supported.
+	// Explicit OAuth scopes the dance requests for this client. Null falls back to
+	// the issuer's scopes_supported.
 	Scope []string `form:"scope,omitempty" json:"scope,omitempty" xml:"scope,omitempty"`
-	// Upstream OAuth audience sent on the authorize redirect and token exchange.
-	// Null omits the audience parameter.
+	// OAuth audience sent on the authorize redirect and token exchange. Null omits
+	// the audience parameter.
 	Audience *string `form:"audience,omitempty" json:"audience,omitempty" xml:"audience,omitempty"`
 	// Whether the connecting MCP client's self-reported name is sent to this
 	// provider as speakeasy_client_name on /authorize. Only sent for anonymous
 	// sessions.
 	ForwardClientName *bool `form:"forward_client_name,omitempty" json:"forward_client_name,omitempty" xml:"forward_client_name,omitempty"`
-	// Whether the client was registered upstream with the legacy callback URL. The
-	// authorize leg then sends that URL and a JSON state instead of the current
-	// callback. Cleared when the client is rotated.
+	// Whether the client was registered at the Authorization Server with the
+	// legacy callback URL. The authorize leg then sends that URL and a JSON state
+	// instead of the current callback. Cleared when the client is rotated.
 	LegacyCallbackURL *bool `form:"legacy_callback_url,omitempty" json:"legacy_callback_url,omitempty" xml:"legacy_callback_url,omitempty"`
-	// Who the upstream access credential belongs to. subject means each caller
-	// connects their own upstream account; self means the client holds one
-	// credential for itself, obtained with the client_credentials grant, that
+	// Who the access credential belongs to. subject means each caller connects
+	// their own account at the Authorization Server; self means the client holds
+	// one credential for itself, obtained with the client_credentials grant, that
 	// every caller shares.
 	CredentialOwner *string `form:"credential_owner,omitempty" json:"credential_owner,omitempty" xml:"credential_owner,omitempty"`
-	// The redirect URI this client registers with its upstream provider. It never
-	// changes after the client is created. Absent on global clients and on clients
-	// with credential_owner self, which have no callback.
+	// The redirect URI this client registers with its Authorization Server. It
+	// never changes after the client is created. Absent on global clients and on
+	// clients with credential_owner self, which have no callback.
 	CallbackURL *string `form:"callback_url,omitempty" json:"callback_url,omitempty" xml:"callback_url,omitempty"`
 	// The redirect URI to register in the customer identity provider's app when
-	// this client is a user session issuer's trusted sign-in client. Present only
-	// on organization-owned clients outside any project and not managed by an
-	// identity provider connection, the only clients a user session issuer can
-	// trust.
+	// this client is an MCP sign-in's trusted sign-in client. Present only on
+	// organization-owned clients outside any project and not managed by an
+	// identity provider connection, the only clients an MCP sign-in can trust.
 	FederatedCallbackURL *string `form:"federated_callback_url,omitempty" json:"federated_callback_url,omitempty" xml:"federated_callback_url,omitempty"`
 	CreatedAt            *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 	UpdatedAt            *string `form:"updated_at,omitempty" json:"updated_at,omitempty" xml:"updated_at,omitempty"`
@@ -556,34 +551,33 @@ type UpdateRemoteSessionClientResponseBody struct {
 	// administrators manage directly. A managed client is changed through its
 	// connection and cannot be duplicated or used as a template.
 	IdentityProviderConnectionID *string `form:"identity_provider_connection_id,omitempty" json:"identity_provider_connection_id,omitempty" xml:"identity_provider_connection_id,omitempty"`
-	// Explicit upstream OAuth scopes the dance requests for this client. Null
-	// falls back to the issuer's scopes_supported.
+	// Explicit OAuth scopes the dance requests for this client. Null falls back to
+	// the issuer's scopes_supported.
 	Scope []string `form:"scope,omitempty" json:"scope,omitempty" xml:"scope,omitempty"`
-	// Upstream OAuth audience sent on the authorize redirect and token exchange.
-	// Null omits the audience parameter.
+	// OAuth audience sent on the authorize redirect and token exchange. Null omits
+	// the audience parameter.
 	Audience *string `form:"audience,omitempty" json:"audience,omitempty" xml:"audience,omitempty"`
 	// Whether the connecting MCP client's self-reported name is sent to this
 	// provider as speakeasy_client_name on /authorize. Only sent for anonymous
 	// sessions.
 	ForwardClientName *bool `form:"forward_client_name,omitempty" json:"forward_client_name,omitempty" xml:"forward_client_name,omitempty"`
-	// Whether the client was registered upstream with the legacy callback URL. The
-	// authorize leg then sends that URL and a JSON state instead of the current
-	// callback. Cleared when the client is rotated.
+	// Whether the client was registered at the Authorization Server with the
+	// legacy callback URL. The authorize leg then sends that URL and a JSON state
+	// instead of the current callback. Cleared when the client is rotated.
 	LegacyCallbackURL *bool `form:"legacy_callback_url,omitempty" json:"legacy_callback_url,omitempty" xml:"legacy_callback_url,omitempty"`
-	// Who the upstream access credential belongs to. subject means each caller
-	// connects their own upstream account; self means the client holds one
-	// credential for itself, obtained with the client_credentials grant, that
+	// Who the access credential belongs to. subject means each caller connects
+	// their own account at the Authorization Server; self means the client holds
+	// one credential for itself, obtained with the client_credentials grant, that
 	// every caller shares.
 	CredentialOwner *string `form:"credential_owner,omitempty" json:"credential_owner,omitempty" xml:"credential_owner,omitempty"`
-	// The redirect URI this client registers with its upstream provider. It never
-	// changes after the client is created. Absent on global clients and on clients
-	// with credential_owner self, which have no callback.
+	// The redirect URI this client registers with its Authorization Server. It
+	// never changes after the client is created. Absent on global clients and on
+	// clients with credential_owner self, which have no callback.
 	CallbackURL *string `form:"callback_url,omitempty" json:"callback_url,omitempty" xml:"callback_url,omitempty"`
 	// The redirect URI to register in the customer identity provider's app when
-	// this client is a user session issuer's trusted sign-in client. Present only
-	// on organization-owned clients outside any project and not managed by an
-	// identity provider connection, the only clients a user session issuer can
-	// trust.
+	// this client is an MCP sign-in's trusted sign-in client. Present only on
+	// organization-owned clients outside any project and not managed by an
+	// identity provider connection, the only clients an MCP sign-in can trust.
 	FederatedCallbackURL *string `form:"federated_callback_url,omitempty" json:"federated_callback_url,omitempty" xml:"federated_callback_url,omitempty"`
 	CreatedAt            *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 	UpdatedAt            *string `form:"updated_at,omitempty" json:"updated_at,omitempty" xml:"updated_at,omitempty"`
@@ -638,34 +632,33 @@ type AttachKeySetResponseBody struct {
 	// administrators manage directly. A managed client is changed through its
 	// connection and cannot be duplicated or used as a template.
 	IdentityProviderConnectionID *string `form:"identity_provider_connection_id,omitempty" json:"identity_provider_connection_id,omitempty" xml:"identity_provider_connection_id,omitempty"`
-	// Explicit upstream OAuth scopes the dance requests for this client. Null
-	// falls back to the issuer's scopes_supported.
+	// Explicit OAuth scopes the dance requests for this client. Null falls back to
+	// the issuer's scopes_supported.
 	Scope []string `form:"scope,omitempty" json:"scope,omitempty" xml:"scope,omitempty"`
-	// Upstream OAuth audience sent on the authorize redirect and token exchange.
-	// Null omits the audience parameter.
+	// OAuth audience sent on the authorize redirect and token exchange. Null omits
+	// the audience parameter.
 	Audience *string `form:"audience,omitempty" json:"audience,omitempty" xml:"audience,omitempty"`
 	// Whether the connecting MCP client's self-reported name is sent to this
 	// provider as speakeasy_client_name on /authorize. Only sent for anonymous
 	// sessions.
 	ForwardClientName *bool `form:"forward_client_name,omitempty" json:"forward_client_name,omitempty" xml:"forward_client_name,omitempty"`
-	// Whether the client was registered upstream with the legacy callback URL. The
-	// authorize leg then sends that URL and a JSON state instead of the current
-	// callback. Cleared when the client is rotated.
+	// Whether the client was registered at the Authorization Server with the
+	// legacy callback URL. The authorize leg then sends that URL and a JSON state
+	// instead of the current callback. Cleared when the client is rotated.
 	LegacyCallbackURL *bool `form:"legacy_callback_url,omitempty" json:"legacy_callback_url,omitempty" xml:"legacy_callback_url,omitempty"`
-	// Who the upstream access credential belongs to. subject means each caller
-	// connects their own upstream account; self means the client holds one
-	// credential for itself, obtained with the client_credentials grant, that
+	// Who the access credential belongs to. subject means each caller connects
+	// their own account at the Authorization Server; self means the client holds
+	// one credential for itself, obtained with the client_credentials grant, that
 	// every caller shares.
 	CredentialOwner *string `form:"credential_owner,omitempty" json:"credential_owner,omitempty" xml:"credential_owner,omitempty"`
-	// The redirect URI this client registers with its upstream provider. It never
-	// changes after the client is created. Absent on global clients and on clients
-	// with credential_owner self, which have no callback.
+	// The redirect URI this client registers with its Authorization Server. It
+	// never changes after the client is created. Absent on global clients and on
+	// clients with credential_owner self, which have no callback.
 	CallbackURL *string `form:"callback_url,omitempty" json:"callback_url,omitempty" xml:"callback_url,omitempty"`
 	// The redirect URI to register in the customer identity provider's app when
-	// this client is a user session issuer's trusted sign-in client. Present only
-	// on organization-owned clients outside any project and not managed by an
-	// identity provider connection, the only clients a user session issuer can
-	// trust.
+	// this client is an MCP sign-in's trusted sign-in client. Present only on
+	// organization-owned clients outside any project and not managed by an
+	// identity provider connection, the only clients an MCP sign-in can trust.
 	FederatedCallbackURL *string `form:"federated_callback_url,omitempty" json:"federated_callback_url,omitempty" xml:"federated_callback_url,omitempty"`
 	CreatedAt            *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 	UpdatedAt            *string `form:"updated_at,omitempty" json:"updated_at,omitempty" xml:"updated_at,omitempty"`
@@ -720,34 +713,33 @@ type DetachKeySetResponseBody struct {
 	// administrators manage directly. A managed client is changed through its
 	// connection and cannot be duplicated or used as a template.
 	IdentityProviderConnectionID *string `form:"identity_provider_connection_id,omitempty" json:"identity_provider_connection_id,omitempty" xml:"identity_provider_connection_id,omitempty"`
-	// Explicit upstream OAuth scopes the dance requests for this client. Null
-	// falls back to the issuer's scopes_supported.
+	// Explicit OAuth scopes the dance requests for this client. Null falls back to
+	// the issuer's scopes_supported.
 	Scope []string `form:"scope,omitempty" json:"scope,omitempty" xml:"scope,omitempty"`
-	// Upstream OAuth audience sent on the authorize redirect and token exchange.
-	// Null omits the audience parameter.
+	// OAuth audience sent on the authorize redirect and token exchange. Null omits
+	// the audience parameter.
 	Audience *string `form:"audience,omitempty" json:"audience,omitempty" xml:"audience,omitempty"`
 	// Whether the connecting MCP client's self-reported name is sent to this
 	// provider as speakeasy_client_name on /authorize. Only sent for anonymous
 	// sessions.
 	ForwardClientName *bool `form:"forward_client_name,omitempty" json:"forward_client_name,omitempty" xml:"forward_client_name,omitempty"`
-	// Whether the client was registered upstream with the legacy callback URL. The
-	// authorize leg then sends that URL and a JSON state instead of the current
-	// callback. Cleared when the client is rotated.
+	// Whether the client was registered at the Authorization Server with the
+	// legacy callback URL. The authorize leg then sends that URL and a JSON state
+	// instead of the current callback. Cleared when the client is rotated.
 	LegacyCallbackURL *bool `form:"legacy_callback_url,omitempty" json:"legacy_callback_url,omitempty" xml:"legacy_callback_url,omitempty"`
-	// Who the upstream access credential belongs to. subject means each caller
-	// connects their own upstream account; self means the client holds one
-	// credential for itself, obtained with the client_credentials grant, that
+	// Who the access credential belongs to. subject means each caller connects
+	// their own account at the Authorization Server; self means the client holds
+	// one credential for itself, obtained with the client_credentials grant, that
 	// every caller shares.
 	CredentialOwner *string `form:"credential_owner,omitempty" json:"credential_owner,omitempty" xml:"credential_owner,omitempty"`
-	// The redirect URI this client registers with its upstream provider. It never
-	// changes after the client is created. Absent on global clients and on clients
-	// with credential_owner self, which have no callback.
+	// The redirect URI this client registers with its Authorization Server. It
+	// never changes after the client is created. Absent on global clients and on
+	// clients with credential_owner self, which have no callback.
 	CallbackURL *string `form:"callback_url,omitempty" json:"callback_url,omitempty" xml:"callback_url,omitempty"`
 	// The redirect URI to register in the customer identity provider's app when
-	// this client is a user session issuer's trusted sign-in client. Present only
-	// on organization-owned clients outside any project and not managed by an
-	// identity provider connection, the only clients a user session issuer can
-	// trust.
+	// this client is an MCP sign-in's trusted sign-in client. Present only on
+	// organization-owned clients outside any project and not managed by an
+	// identity provider connection, the only clients an MCP sign-in can trust.
 	FederatedCallbackURL *string `form:"federated_callback_url,omitempty" json:"federated_callback_url,omitempty" xml:"federated_callback_url,omitempty"`
 	CreatedAt            *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 	UpdatedAt            *string `form:"updated_at,omitempty" json:"updated_at,omitempty" xml:"updated_at,omitempty"`
@@ -766,7 +758,7 @@ type ListRemoteSessionClientsResponseBody struct {
 // "remoteSessionClients" service "getNewClientCallbackUrl" endpoint HTTP
 // response body.
 type GetNewClientCallbackURLResponseBody struct {
-	// The redirect URI to register on the upstream provider's OAuth app.
+	// The redirect URI to register on the Authorization Server's OAuth app.
 	CallbackURL *string `form:"callback_url,omitempty" json:"callback_url,omitempty" xml:"callback_url,omitempty"`
 }
 
@@ -819,34 +811,33 @@ type GetRemoteSessionClientResponseBody struct {
 	// administrators manage directly. A managed client is changed through its
 	// connection and cannot be duplicated or used as a template.
 	IdentityProviderConnectionID *string `form:"identity_provider_connection_id,omitempty" json:"identity_provider_connection_id,omitempty" xml:"identity_provider_connection_id,omitempty"`
-	// Explicit upstream OAuth scopes the dance requests for this client. Null
-	// falls back to the issuer's scopes_supported.
+	// Explicit OAuth scopes the dance requests for this client. Null falls back to
+	// the issuer's scopes_supported.
 	Scope []string `form:"scope,omitempty" json:"scope,omitempty" xml:"scope,omitempty"`
-	// Upstream OAuth audience sent on the authorize redirect and token exchange.
-	// Null omits the audience parameter.
+	// OAuth audience sent on the authorize redirect and token exchange. Null omits
+	// the audience parameter.
 	Audience *string `form:"audience,omitempty" json:"audience,omitempty" xml:"audience,omitempty"`
 	// Whether the connecting MCP client's self-reported name is sent to this
 	// provider as speakeasy_client_name on /authorize. Only sent for anonymous
 	// sessions.
 	ForwardClientName *bool `form:"forward_client_name,omitempty" json:"forward_client_name,omitempty" xml:"forward_client_name,omitempty"`
-	// Whether the client was registered upstream with the legacy callback URL. The
-	// authorize leg then sends that URL and a JSON state instead of the current
-	// callback. Cleared when the client is rotated.
+	// Whether the client was registered at the Authorization Server with the
+	// legacy callback URL. The authorize leg then sends that URL and a JSON state
+	// instead of the current callback. Cleared when the client is rotated.
 	LegacyCallbackURL *bool `form:"legacy_callback_url,omitempty" json:"legacy_callback_url,omitempty" xml:"legacy_callback_url,omitempty"`
-	// Who the upstream access credential belongs to. subject means each caller
-	// connects their own upstream account; self means the client holds one
-	// credential for itself, obtained with the client_credentials grant, that
+	// Who the access credential belongs to. subject means each caller connects
+	// their own account at the Authorization Server; self means the client holds
+	// one credential for itself, obtained with the client_credentials grant, that
 	// every caller shares.
 	CredentialOwner *string `form:"credential_owner,omitempty" json:"credential_owner,omitempty" xml:"credential_owner,omitempty"`
-	// The redirect URI this client registers with its upstream provider. It never
-	// changes after the client is created. Absent on global clients and on clients
-	// with credential_owner self, which have no callback.
+	// The redirect URI this client registers with its Authorization Server. It
+	// never changes after the client is created. Absent on global clients and on
+	// clients with credential_owner self, which have no callback.
 	CallbackURL *string `form:"callback_url,omitempty" json:"callback_url,omitempty" xml:"callback_url,omitempty"`
 	// The redirect URI to register in the customer identity provider's app when
-	// this client is a user session issuer's trusted sign-in client. Present only
-	// on organization-owned clients outside any project and not managed by an
-	// identity provider connection, the only clients a user session issuer can
-	// trust.
+	// this client is an MCP sign-in's trusted sign-in client. Present only on
+	// organization-owned clients outside any project and not managed by an
+	// identity provider connection, the only clients an MCP sign-in can trust.
 	FederatedCallbackURL *string `form:"federated_callback_url,omitempty" json:"federated_callback_url,omitempty" xml:"federated_callback_url,omitempty"`
 	CreatedAt            *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 	UpdatedAt            *string `form:"updated_at,omitempty" json:"updated_at,omitempty" xml:"updated_at,omitempty"`
@@ -3152,8 +3143,8 @@ type EMAProviderOrderResponseBody struct {
 type EMAProviderResponseBody struct {
 	// external or speakeasy.
 	Kind *string `form:"kind,omitempty" json:"kind,omitempty" xml:"kind,omitempty"`
-	// The external provider's remote session issuer. Omitted for speakeasy, and in
-	// the organization-wide default order, where an external entry stands for each
+	// The external identity provider. Omitted for speakeasy, and in the
+	// organization-wide default order, where an external entry stands for each
 	// endpoint's own trusted issuer.
 	RemoteSessionIssuerID *string `form:"remote_session_issuer_id,omitempty" json:"remote_session_issuer_id,omitempty" xml:"remote_session_issuer_id,omitempty"`
 	// The organization's internal session issuer, for speakeasy.
@@ -3225,34 +3216,33 @@ type RemoteSessionClientResponseBody struct {
 	// administrators manage directly. A managed client is changed through its
 	// connection and cannot be duplicated or used as a template.
 	IdentityProviderConnectionID *string `form:"identity_provider_connection_id,omitempty" json:"identity_provider_connection_id,omitempty" xml:"identity_provider_connection_id,omitempty"`
-	// Explicit upstream OAuth scopes the dance requests for this client. Null
-	// falls back to the issuer's scopes_supported.
+	// Explicit OAuth scopes the dance requests for this client. Null falls back to
+	// the issuer's scopes_supported.
 	Scope []string `form:"scope,omitempty" json:"scope,omitempty" xml:"scope,omitempty"`
-	// Upstream OAuth audience sent on the authorize redirect and token exchange.
-	// Null omits the audience parameter.
+	// OAuth audience sent on the authorize redirect and token exchange. Null omits
+	// the audience parameter.
 	Audience *string `form:"audience,omitempty" json:"audience,omitempty" xml:"audience,omitempty"`
 	// Whether the connecting MCP client's self-reported name is sent to this
 	// provider as speakeasy_client_name on /authorize. Only sent for anonymous
 	// sessions.
 	ForwardClientName *bool `form:"forward_client_name,omitempty" json:"forward_client_name,omitempty" xml:"forward_client_name,omitempty"`
-	// Whether the client was registered upstream with the legacy callback URL. The
-	// authorize leg then sends that URL and a JSON state instead of the current
-	// callback. Cleared when the client is rotated.
+	// Whether the client was registered at the Authorization Server with the
+	// legacy callback URL. The authorize leg then sends that URL and a JSON state
+	// instead of the current callback. Cleared when the client is rotated.
 	LegacyCallbackURL *bool `form:"legacy_callback_url,omitempty" json:"legacy_callback_url,omitempty" xml:"legacy_callback_url,omitempty"`
-	// Who the upstream access credential belongs to. subject means each caller
-	// connects their own upstream account; self means the client holds one
-	// credential for itself, obtained with the client_credentials grant, that
+	// Who the access credential belongs to. subject means each caller connects
+	// their own account at the Authorization Server; self means the client holds
+	// one credential for itself, obtained with the client_credentials grant, that
 	// every caller shares.
 	CredentialOwner *string `form:"credential_owner,omitempty" json:"credential_owner,omitempty" xml:"credential_owner,omitempty"`
-	// The redirect URI this client registers with its upstream provider. It never
-	// changes after the client is created. Absent on global clients and on clients
-	// with credential_owner self, which have no callback.
+	// The redirect URI this client registers with its Authorization Server. It
+	// never changes after the client is created. Absent on global clients and on
+	// clients with credential_owner self, which have no callback.
 	CallbackURL *string `form:"callback_url,omitempty" json:"callback_url,omitempty" xml:"callback_url,omitempty"`
 	// The redirect URI to register in the customer identity provider's app when
-	// this client is a user session issuer's trusted sign-in client. Present only
-	// on organization-owned clients outside any project and not managed by an
-	// identity provider connection, the only clients a user session issuer can
-	// trust.
+	// this client is an MCP sign-in's trusted sign-in client. Present only on
+	// organization-owned clients outside any project and not managed by an
+	// identity provider connection, the only clients an MCP sign-in can trust.
 	FederatedCallbackURL *string `form:"federated_callback_url,omitempty" json:"federated_callback_url,omitempty" xml:"federated_callback_url,omitempty"`
 	CreatedAt            *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 	UpdatedAt            *string `form:"updated_at,omitempty" json:"updated_at,omitempty" xml:"updated_at,omitempty"`

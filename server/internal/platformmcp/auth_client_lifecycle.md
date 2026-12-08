@@ -1,4 +1,4 @@
-# Upstream credential lifecycle: Platform MCP boundary
+# Outbound credential lifecycle: Platform MCP boundary
 
 ## Decision
 
@@ -41,7 +41,7 @@ No new removal tool or managed-assistant mutation is admitted here.
 
 ## Personal sign-ins on more than one server
 
-A person holds one live upstream grant per sign-in registration
+A person holds one live outbound grant per sign-in registration
 (`remote_session_client`). When two servers with different upstream resources
 use one registration, a member who signs in for one server can replace the
 grant the other server uses. Resource-qualified grants remove that limit, and
@@ -66,7 +66,7 @@ sharing keep working:
   `existing`. The hosted-server settings workflow uses the exact
   `remoteSessions.attachServerClientAssociation` operation. This names the
   hosted server and registration; hosted serving does not infer an assignment
-  from the downstream issuer’s linked clients.
+  from the inbound session issuer’s linked clients.
 
 `offer_mcp_upstream_credential` is not changed to refuse personal sign-ins: the
 agent cannot create the separate registration the dashboard offers instead,

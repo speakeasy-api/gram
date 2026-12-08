@@ -159,7 +159,7 @@ type OfferMCPUpstreamCredentialInput struct {
 }
 
 type OfferMCPUpstreamCredentialOutput struct {
-	UpstreamAuthentication *MCPUpstreamAuthentication `json:"upstream_authentication" jsonschema:"the server's upstream authentication after the change"`
+	UpstreamAuthentication *MCPUpstreamAuthentication `json:"upstream_authentication" jsonschema:"the server's authentication after the change"`
 }
 
 // OfferUpstreamCredential lets one more server offer an existing upstream
@@ -222,7 +222,7 @@ func (s *AccessRoleMutationService) OfferUpstreamCredential(ctx context.Context,
 
 	upstream, err := upstreamAuthentication(ctx, s.reads.db, principal.OrganizationID, mcpID)
 	if err != nil {
-		return OfferMCPUpstreamCredentialOutput{}, &AccessRoleMutationError{Code: unavailableCode, Message: "The credential may have been offered, but the server's current state could not be read. Read the server's upstream authentication before retrying.", Cause: fmt.Errorf("%w: %w", ErrAccessRoleMutationUnavailable, err)}
+		return OfferMCPUpstreamCredentialOutput{}, &AccessRoleMutationError{Code: unavailableCode, Message: "The credential may have been offered, but the server's current state could not be read. Read the server's authentication settings before retrying.", Cause: fmt.Errorf("%w: %w", ErrAccessRoleMutationUnavailable, err)}
 	}
 	return OfferMCPUpstreamCredentialOutput{UpstreamAuthentication: upstream}, nil
 }

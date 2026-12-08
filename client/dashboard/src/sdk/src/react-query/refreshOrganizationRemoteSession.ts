@@ -54,7 +54,7 @@ export type RefreshOrganizationRemoteSessionMutationError =
  * refreshSession organizationRemoteSessions
  *
  * @remarks
- * Force an upstream token refresh on a single remote_session in the caller's organization, regardless of current access-token expiry. Returns the updated remote_session so callers can reflect the new expiry without a refetch. Fails with a bad-request error when the session holds no refresh token. Requires org:admin.
+ * Force a token refresh on a single remote_session in the caller's organization, regardless of current access-token expiry. Returns the updated remote_session so callers can reflect the new expiry without a refetch. Fails with a bad-request error when the session holds no refresh token. Requires org:admin.
  */
 export function useRefreshOrganizationRemoteSessionMutation(
   options?: MutationHookOptions<

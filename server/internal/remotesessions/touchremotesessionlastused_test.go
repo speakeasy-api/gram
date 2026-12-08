@@ -14,7 +14,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
-// The stamp runs whenever a brokered call resolves an upstream token, so the
+// The stamp runs whenever a brokered call resolves an outbound token, so the
 // properties that matter are that it records use at all, that it coalesces
 // within the cutoff window (otherwise every proxied call writes a row), and
 // that it cannot reach a session outside its own

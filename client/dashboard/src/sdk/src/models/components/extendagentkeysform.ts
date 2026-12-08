@@ -21,7 +21,7 @@ export type ExtendAgentKeysForm = {
    */
   agentId: string;
   /**
-   * The upstream credential each key uses on the servers it gains, checked as at issuance. Recorded only on keys that gain that server.
+   * The credential each key uses on the servers it gains, checked as at issuance. Recorded only on keys that gain that server.
    */
   authClientChoices?: Array<AgentKeyAuthClientChoice> | undefined;
   /**

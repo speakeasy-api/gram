@@ -13,7 +13,7 @@ import { SDKValidationError } from "../errors/sdkvalidationerror.js";
  */
 export type RemoteSessionIssuerDraft = {
   /**
-   * Upstream authorization endpoint.
+   * The Authorization Server's authorization endpoint.
    */
   authorizationEndpoint?: string | undefined;
   /**
@@ -62,7 +62,7 @@ export type RemoteSessionIssuerDraft = {
    */
   issuer: string;
   /**
-   * Upstream JWKS URI; null when not advertised.
+   * The Authorization Server's JWKS URI; null when not advertised.
    */
   jwksUri?: string | undefined;
   /**
@@ -82,7 +82,7 @@ export type RemoteSessionIssuerDraft = {
    */
   passthrough: boolean;
   /**
-   * Upstream RFC 7591 registration endpoint; null for issuers without DCR.
+   * The Authorization Server's RFC 7591 registration endpoint; null for issuers without DCR.
    */
   registrationEndpoint?: string | undefined;
   /**
@@ -91,7 +91,7 @@ export type RemoteSessionIssuerDraft = {
   resourceIndicatorSupported?: boolean | undefined;
   responseTypesSupported?: Array<string> | undefined;
   /**
-   * Upstream RFC 7009 revocation endpoint; null when the issuer advertises none.
+   * The Authorization Server's RFC 7009 revocation endpoint; null when the issuer advertises none.
    */
   revocationEndpoint?: string | undefined;
   /**
@@ -104,7 +104,7 @@ export type RemoteSessionIssuerDraft = {
    */
   serviceDocumentation?: string | undefined;
   /**
-   * Upstream token endpoint.
+   * The Authorization Server's token endpoint.
    */
   tokenEndpoint?: string | undefined;
   tokenEndpointAuthMethodsSupported?: Array<string> | undefined;

@@ -7,7 +7,7 @@ import { remap as remap$ } from "../../lib/primitives.js";
 
 export type CreateIssuerRequestBody = {
   /**
-   * Upstream authorization endpoint.
+   * The Authorization Server's authorization endpoint.
    */
   authorizationEndpoint?: string | undefined;
   /**
@@ -59,7 +59,7 @@ export type CreateIssuerRequestBody = {
    */
   issuer: string;
   /**
-   * Upstream JWKS URI.
+   * The Authorization Server's JWKS URI.
    */
   jwksUri?: string | undefined;
   /**
@@ -95,7 +95,7 @@ export type CreateIssuerRequestBody = {
    */
   projectId?: string | undefined;
   /**
-   * Upstream RFC 7591 registration endpoint; absent for issuers without DCR.
+   * The Authorization Server's RFC 7591 registration endpoint; absent for issuers without DCR.
    */
   registrationEndpoint?: string | undefined;
   /**
@@ -107,11 +107,11 @@ export type CreateIssuerRequestBody = {
    */
   responseTypesSupported?: Array<string> | undefined;
   /**
-   * Upstream RFC 7009 revocation endpoint; absent for issuers that advertise none.
+   * The Authorization Server's RFC 7009 revocation endpoint; absent for issuers that advertise none.
    */
   revocationEndpoint?: string | undefined;
   /**
-   * Operator-pinned scope request. When set, it is sent verbatim on the upstream authorize redirect in place of the resolved scope set. Omit or send an empty array to leave it unset.
+   * Operator-pinned scope request. When set, it is sent verbatim on the authorize redirect to the Authorization Server in place of the resolved scope set. Omit or send an empty array to leave it unset.
    */
   scopeOverride?: Array<string> | undefined;
   /**
@@ -127,7 +127,7 @@ export type CreateIssuerRequestBody = {
    */
   slug: string;
   /**
-   * Upstream token endpoint.
+   * The Authorization Server's token endpoint.
    */
   tokenEndpoint?: string | undefined;
   /**

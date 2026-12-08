@@ -5,7 +5,7 @@ import { dateTimeFormatters } from "@/lib/dates";
 
 /**
  * How long a person's upstream connection keeps working without them, read
- * from the expiry fields a remote session carries.
+ * from the expiry fields an outbound session carries.
  *
  * A connection with a refresh token renews its access on use, so the deadline
  * that matters is the refresh token's, and an upstream that issues one with no

@@ -25,7 +25,7 @@ describe("stored session account identity", () => {
     expect(sessionAccountLabel(session)).toBe("Identity unavailable");
     expect(sessionAccountLabel()).toBe("Identity unavailable");
   });
-  it("uses only stored upstream name and email", () => {
+  it("uses only stored outbound name and email", () => {
     const upstream = {
       ...session,
       upstreamDisplayName: " Example user ",
@@ -39,7 +39,7 @@ describe("stored session account identity", () => {
       "Example user · upstream@example.test",
     );
   });
-  it("handles absent and blank upstream identity without claiming an identity", () => {
+  it("handles absent and blank outbound identity without claiming an identity", () => {
     const upstream = {
       ...session,
       upstreamDisplayName: "  ",

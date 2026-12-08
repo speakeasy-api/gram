@@ -13,7 +13,6 @@ import (
 	assistantrepo "github.com/speakeasy-api/gram/server/internal/assistants/repo"
 	"github.com/speakeasy-api/gram/server/internal/auth/assistanttokens"
 	"github.com/speakeasy-api/gram/server/internal/chat"
-	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/orghost"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
 	productfeaturesrepo "github.com/speakeasy-api/gram/server/internal/productfeatures/repo"
@@ -211,8 +210,6 @@ func TestKitEligibilityUsesSharedProjectGatewayPredicate(t *testing.T) {
 	origin, err := url.Parse("https://mcp.example")
 	require.NoError(t, err)
 	f.core.serverURL = origin
-	flags := &feature.InMemory{}
-	f.core.SetFeatureProvider(flags)
 	a := assistantRecord{ID: f.assistant, ProjectID: f.projectID, OrganizationID: "org-test"}
 	check := func(hosts *orghost.Resolver, want bool) {
 		t.Helper()
@@ -223,10 +220,7 @@ func TestKitEligibilityUsesSharedProjectGatewayPredicate(t *testing.T) {
 		require.Equal(t, want, eligible)
 	}
 
-	// Machine-access flag off -> ineligible even before checking issuers.
-	check(nil, false)
-	flags.SetFlag(feature.FlagProjectGatewayMachineAccess, a.OrganizationID, true)
-	// No organization-level user session issuer -> ineligible.
+	// No organization-level inbound session issuer -> ineligible.
 	check(nil, false)
 
 	fixtures := testrepo.New(f.db)

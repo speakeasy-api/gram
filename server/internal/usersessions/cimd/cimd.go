@@ -1,6 +1,6 @@
 // Package cimd implements the inbound side of OAuth Client ID Metadata
 // Documents (draft-ietf-oauth-client-id-metadata-document-02): resolving a
-// URL-shaped client_id presented to the user-session authorization server by
+// URL-shaped client_id presented to the inbound session authorization server by
 // fetching the document it names, parsing it, and validating it against the
 // spec's rules plus this server's own policy rules.
 //
@@ -104,7 +104,7 @@ const (
 var ErrDocumentTooLarge = errors.New("document exceeds size limit")
 
 // Document is the subset of a Client ID Metadata Document that the
-// user-session AS honours, plus the fields it must detect to reject a
+// inbound session AS honours, plus the fields it must detect to reject a
 // document (client_secret and friends). Unknown members are deliberately
 // tolerated (default encoding/json behavior): metadata fields come from the
 // open RFC 7591 IANA registry, -02 §4.3 allows an embedded

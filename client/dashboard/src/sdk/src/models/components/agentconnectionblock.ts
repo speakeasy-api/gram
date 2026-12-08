@@ -9,7 +9,7 @@ import { Result as SafeParseResult } from "../../types/fp.js";
 import { SDKValidationError } from "../errors/sdkvalidationerror.js";
 
 /**
- * An agent the caller blocked from their own connection through one upstream OAuth client.
+ * An agent the caller blocked from their own connection through one Client.
  */
 export type AgentConnectionBlock = {
   /**
@@ -19,7 +19,7 @@ export type AgentConnectionBlock = {
   createdAt: Date;
   id: string;
   /**
-   * The upstream OAuth client the connection uses; the block covers every auth client sharing it
+   * The Client the connection uses; the block covers every auth client sharing it
    */
   remoteSessionClientId: string;
 };

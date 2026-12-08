@@ -54,7 +54,7 @@ export type DisableAdminOpenRouterKeyMutationError =
  * disableKey adminOpenRouterKeys
  *
  * @remarks
- * Lock down an organization's platform OpenRouter key, upstream and locally. Requires platform admin.
+ * Lock down an organization's platform OpenRouter key, at OpenRouter and locally. Requires platform admin.
  */
 export function useDisableAdminOpenRouterKeyMutation(
   options?: MutationHookOptions<

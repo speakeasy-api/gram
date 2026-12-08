@@ -255,8 +255,8 @@ type OktaIdentityProviderConnection struct {
 	ClientID *string
 	// Whether the real Okta client ID has replaced the provisioning placeholder.
 	ClientIDSubmitted bool
-	// Organization remote session issuer that backs this connection. Omitted until
-	// the managed client is provisioned.
+	// The organization-level issuer record for the Okta org that backs this
+	// connection. Omitted until the managed client is provisioned.
 	RemoteSessionIssuerID *string
 	// Whether Okta issued a DPoP-bound token at the last verification.
 	DpopRequired bool

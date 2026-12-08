@@ -13,11 +13,11 @@ import {
 } from "./emaproviderorder.js";
 
 /**
- * A remote_session_issuer record — upstream Authorization Server identity that Speakeasy speaks OAuth to.
+ * A remote_session_issuer record — an Authorization Server that Speakeasy speaks OAuth to.
  */
 export type RemoteSessionIssuer = {
   /**
-   * Upstream authorization endpoint.
+   * The Authorization Server's authorization endpoint.
    */
   authorizationEndpoint?: string | undefined;
   /**
@@ -75,7 +75,7 @@ export type RemoteSessionIssuer = {
    */
   issuer: string;
   /**
-   * When the persisted JWK Set becomes stale under the upstream cache policy. Null until the first successful refresh.
+   * When the persisted JWK Set becomes stale under the Authorization Server's cache policy. Null until the first successful refresh.
    */
   jwksCacheExpiresAt?: Date | undefined;
   /**
@@ -83,7 +83,7 @@ export type RemoteSessionIssuer = {
    */
   jwksFetchedAt?: Date | undefined;
   /**
-   * Upstream JWKS URI; null when not advertised.
+   * The Authorization Server's JWKS URI; null when not advertised.
    */
   jwksUri?: string | undefined;
   /**
@@ -123,7 +123,7 @@ export type RemoteSessionIssuer = {
    */
   projectId: string;
   /**
-   * Upstream RFC 7591 registration endpoint; null for issuers without DCR.
+   * The Authorization Server's RFC 7591 registration endpoint; null for issuers without DCR.
    */
   registrationEndpoint?: string | undefined;
   /**
@@ -132,11 +132,11 @@ export type RemoteSessionIssuer = {
   resourceIndicatorSupported?: boolean | undefined;
   responseTypesSupported?: Array<string> | undefined;
   /**
-   * Upstream RFC 7009 revocation endpoint; null when the issuer advertises none.
+   * The Authorization Server's RFC 7009 revocation endpoint; null when the issuer advertises none.
    */
   revocationEndpoint?: string | undefined;
   /**
-   * Operator-pinned scope request, sent verbatim on the upstream authorize redirect in place of the resolved scope set. Null when unset.
+   * Operator-pinned scope request, sent verbatim on the authorize redirect to the Authorization Server in place of the resolved scope set. Null when unset.
    */
   scopeOverride?: Array<string> | null | undefined;
   scopesSupported?: Array<string> | undefined;
@@ -149,7 +149,7 @@ export type RemoteSessionIssuer = {
    */
   slug: string;
   /**
-   * Upstream token endpoint.
+   * The Authorization Server's token endpoint.
    */
   tokenEndpoint?: string | undefined;
   tokenEndpointAuthMethodsSupported?: Array<string> | undefined;

@@ -190,7 +190,7 @@ function errorPhase(
     return {
       name: "error",
       conflict: true,
-      message: "The upstream service is not connected.",
+      message: "The resource behind this MCP server is not connected.",
     };
   }
   return { name: "error", conflict: false, message: GENERIC_ERROR_MESSAGE };

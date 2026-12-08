@@ -230,7 +230,7 @@ func (s *Service) rejectSharedAuthorizeResource(w http.ResponseWriter, r *http.R
 	case errors.Is(err, pgx.ErrNoRows):
 		return writeAuthorizeError(ctx, w, logger, http.StatusBadRequest, authorizationErrorPage(nil, req.ClientID, ""), oautherr.CodeInvalidTarget, description)
 	case err != nil:
-		return oops.E(oops.CodeUnexpected, err, "lookup user session client").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "lookup MCP sign-in client").LogError(ctx, logger)
 	}
 	if req.ClientID == dashboardInspectClientID {
 		client.RedirectUris = s.dashboardInspectRedirectURIs()
@@ -302,7 +302,7 @@ func (s *Service) HandleSharedConsent(w http.ResponseWriter, r *http.Request) er
 	return s.ServeConsent(w, r, endpoint)
 }
 
-// HandleSharedConsentAction serves the consent page's remote session card
+// HandleSharedConsentAction serves the consent page's outbound session card
 // actions on a shared authorization server.
 func (s *Service) HandleSharedConsentAction(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()

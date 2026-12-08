@@ -41,7 +41,7 @@ func (s *Service) listRemoteSessionClientsByProjectID(
 			LimitValue:            limit,
 		})
 		if err != nil {
-			return nil, fmt.Errorf("list remote session clients by project: %w", err)
+			return nil, fmt.Errorf("list outbound session clients by project: %w", err)
 		}
 		out := make([]remoteSessionClientWithIssuers, 0, len(rows))
 		for _, row := range rows {
@@ -59,7 +59,7 @@ func (s *Service) listRemoteSessionClientsByProjectID(
 		LimitValue:            limit,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list remote session clients by project for user_session_issuer: %w", err)
+		return nil, fmt.Errorf("list outbound session clients by project for user_session_issuer: %w", err)
 	}
 	out := make([]remoteSessionClientWithIssuers, 0, len(rows))
 	for _, row := range rows {
@@ -105,7 +105,7 @@ func listRemoteSessionClientRows(
 		OrganizationWide:    organizationWide,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list remote session clients for user_session_issuer: %w", err)
+		return nil, fmt.Errorf("list outbound session clients for user_session_issuer: %w", err)
 	}
 	return rows, nil
 }

@@ -172,7 +172,7 @@ var _ = Service("mcpMetadata", func() {
 	Method("setMcpMetadata", func() {
 		Description("Create or update the metadata that powers the MCP install page. Exactly one of toolset_slug or mcp_server_id must be provided.")
 		Security(security.ByKey, security.ProjectSlug, func() {
-			Scope("consumer")
+			Scope("producer")
 		})
 		Security(security.Session, security.ProjectSlug)
 

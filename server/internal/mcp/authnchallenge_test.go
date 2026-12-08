@@ -668,7 +668,7 @@ func TestHandleConsentPost_DenyEmitsIss(t *testing.T) {
 }
 
 // A challenge minted under a custom domain can be resumed on the platform
-// origin: the remote-session return leg bounces through the server URL, so the
+// origin: the outbound session return leg bounces through the server URL, so the
 // consent POST's own custom-domain context (here, absent) is not the origin the
 // client recorded. `iss` must come from the mint-time snapshot regardless.
 func TestHandleConsentPost_IssUsesMintOriginNotRequestOrigin(t *testing.T) {

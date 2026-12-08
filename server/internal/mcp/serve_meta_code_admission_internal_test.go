@@ -6,9 +6,35 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
 	"github.com/speakeasy-api/gram/server/internal/authz"
+	"github.com/speakeasy-api/gram/server/internal/mcpjsonrpc"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
+
+// TestCodeExecutionScopeNamesOneOfProjectOrOrganization pins the coordinator's
+// scope rule for each gateway kind: exactly one of Project and
+// OrganizationWide is set.
+func TestCodeExecutionScopeNamesOneOfProjectOrOrganization(t *testing.T) {
+	t.Parallel()
+	projectID := uuid.New()
+	for _, tc := range []struct {
+		name    string
+		kind    gatewayKind
+		project uuid.UUID
+	}{
+		{name: "stored", kind: gatewayKindStored, project: projectID},
+		{name: "project", kind: gatewayKindProject, project: projectID},
+		{name: "organization", kind: gatewayKindOrganization, project: uuid.Nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			scope, err := codeExecutionScope(t.Context(), &metaGateContext{kind: tc.kind, projectID: tc.project, organizationID: "org"}, mcpjsonrpc.NumberID(1))
+			require.NoError(t, err)
+			require.Equal(t, scope.Project == uuid.Nil, scope.OrganizationWide)
+		})
+	}
+}
 
 func TestCodeBridgeAdmissionAllowsCallerOutsideOrganization(t *testing.T) {
 	t.Parallel()

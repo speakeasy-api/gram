@@ -35,10 +35,11 @@ type Service interface {
 	// user access.
 	UnlinkEMA(context.Context, *UnlinkEMAPayload) (res *IdentityChainingPreparation, err error)
 	// Register a remote_session_client by supplying a client_id and optional
-	// client_secret obtained out-of-band from the upstream issuer. With
-	// template_client_id, the new client instead reuses a stored client's upstream
-	// registration: the server copies that client's secret and callback into the
-	// new record, and neither is returned to the caller.
+	// client_secret obtained out-of-band from the Authorization Server. With
+	// template_client_id, the new client instead reuses a stored client's
+	// registration at the Authorization Server: the server copies that client's
+	// secret and callback into the new record, and neither is returned to the
+	// caller.
 	CreateRemoteSessionClient(context.Context, *CreateRemoteSessionClientPayload) (res *types.RemoteSessionClient, err error)
 	// Register a remote_session_client in Client ID Metadata Document (CIMD) mode.
 	// Speakeasy generates the client_id (the URL of a hosted client metadata
@@ -61,7 +62,7 @@ type Service interface {
 	// List remote_session_clients in the caller's project.
 	ListRemoteSessionClients(context.Context, *ListRemoteSessionClientsPayload) (res *ListRemoteSessionClientsResult, err error)
 	// Get the redirect URI a remote_session_client created now in the caller's
-	// project registers with its upstream provider.
+	// project registers with its Authorization Server.
 	GetNewClientCallbackURL(context.Context, *GetNewClientCallbackURLPayload) (res *NewClientCallbackURLResult, err error)
 	// Get a remote_session_client by id.
 	GetRemoteSessionClient(context.Context, *GetRemoteSessionClientPayload) (res *types.RemoteSessionClient, err error)
@@ -117,11 +118,10 @@ type CreateCimdPayload struct {
 	// The user_session_issuers to attach this client to via the join table. Omit
 	// or pass an empty array to create a standalone client with no attachments.
 	UserSessionIssuerIds []string
-	// Explicit upstream OAuth scopes the dance should request for this client.
-	// Omit to fall back to the issuer's scopes_supported.
+	// Explicit OAuth scopes the dance should request for this client. Omit to fall
+	// back to the issuer's scopes_supported.
 	Scope []string
-	// Optional upstream OAuth audience to send on the authorize redirect and token
-	// exchange.
+	// Optional OAuth audience to send on the authorize redirect and token exchange.
 	Audience *string
 }
 
@@ -141,11 +141,11 @@ type CreateRemoteSessionClientPayload struct {
 	// client_secret supplied by the caller. Speakeasy encrypts before persisting.
 	ClientSecret *string
 	// An existing remote_session_client of the same issuer, visible to the
-	// project, whose upstream registration the new client reuses. The new client
-	// is an independent record with its own id: it copies the template's stored
-	// client_secret, unless client_secret is supplied, and the callback the
-	// template's registration lists. client_id must equal the template's.
-	// Sessions, grants, user_session_issuer attachments and MCP server
+	// project, whose registration at the Authorization Server the new client
+	// reuses. The new client is an independent record with its own id: it copies
+	// the template's stored client_secret, unless client_secret is supplied, and
+	// the callback the template's registration lists. client_id must equal the
+	// template's. Sessions, grants, user_session_issuer attachments and MCP server
 	// associations are not copied, and the template is unchanged. Refused for a
 	// client metadata document client, a private_key_jwt client, a
 	// credential_owner self client, a client managed by an identity provider
@@ -164,19 +164,18 @@ type CreateRemoteSessionClientPayload struct {
 	// otherwise, as with attachKeySet. Must belong to the caller's organization,
 	// which needs the customer-managed encryption keys entitlement.
 	JSONWebKeySetID *string
-	// Explicit upstream OAuth scopes the dance should request for this client.
-	// Omit to fall back to the issuer's scopes_supported.
+	// Explicit OAuth scopes the dance should request for this client. Omit to fall
+	// back to the issuer's scopes_supported.
 	Scope []string
-	// Optional upstream OAuth audience to send on the authorize redirect and token
-	// exchange.
+	// Optional OAuth audience to send on the authorize redirect and token exchange.
 	Audience *string
-	// Who the upstream access credential belongs to, fixed at creation. subject
-	// (the default) means each caller connects their own upstream account through
-	// the client. self means the client obtains a credential for itself with the
-	// client_credentials grant and every caller shares it; it requires
-	// token_endpoint_auth_method client_secret_basic, client_secret_post (both
-	// with client_secret) or private_key_jwt (with json_web_key_set_id), and an
-	// issuer with a token_endpoint.
+	// Who the access credential belongs to, fixed at creation. subject (the
+	// default) means each caller connects their own account at the Authorization
+	// Server through the client. self means the client obtains a credential for
+	// itself with the client_credentials grant and every caller shares it; it
+	// requires token_endpoint_auth_method client_secret_basic, client_secret_post
+	// (both with client_secret) or private_key_jwt (with json_web_key_set_id), and
+	// an issuer with a token_endpoint.
 	CredentialOwner string
 	// When the issuer reported issuing the client_id (RFC 7591
 	// client_id_issued_at). Omit to record the time of this call.
@@ -300,7 +299,7 @@ type ListRemoteSessionClientsResult struct {
 // NewClientCallbackURLResult is the result type of the remoteSessionClients
 // service getNewClientCallbackUrl method.
 type NewClientCallbackURLResult struct {
-	// The redirect URI to register on the upstream provider's OAuth app.
+	// The redirect URI to register on the Authorization Server's OAuth app.
 	CallbackURL string
 }
 
@@ -319,13 +318,13 @@ type PrepareEMAPayload struct {
 	// The scopes this preparation request supplies, which a DCR registration
 	// always asks for. Turning identity chaining on records the server
 	// connection's scopes (what an interactive sign-in through the selected client
-	// requests) and ignores these, unless the client is not linked to the user
-	// session issuer, no single remote MCP server signing in directly through it
-	// serves the resource (a gateway member qualified through another sign-in
-	// issuer is not resolved), or the connection names only OpenID Connect scopes
-	// while these name others; then these are recorded, and a scope outside the
-	// client's registered scope reports manual_setup_required. With neither naming
-	// a scope, nothing is recorded and identity chaining requests no scope.
+	// requests) and ignores these, unless the client is not linked to the MCP
+	// sign-in, no single remote MCP server signing in directly through it serves
+	// the resource (a gateway member qualified through another sign-in issuer is
+	// not resolved), or the connection names only OpenID Connect scopes while
+	// these name others; then these are recorded, and a scope outside the client's
+	// registered scope reports manual_setup_required. With neither naming a scope,
+	// nothing is recorded and identity chaining requests no scope.
 	Scopes    []string
 	Mechanism string
 	// Explicit DCR authentication method.
@@ -393,11 +392,10 @@ type UpdateRemoteSessionClientPayload struct {
 	// Change the aud claim format used in private_key_jwt assertions. Omit to
 	// leave unchanged.
 	TokenEndpointAuthAudienceFormat *string
-	// Replace the explicit upstream OAuth scopes for this client. Omit to leave
-	// unchanged.
+	// Replace the explicit OAuth scopes for this client. Omit to leave unchanged.
 	Scope []string
-	// Replace the upstream OAuth audience sent for this client. Pass an empty
-	// string to clear it. Omit to leave unchanged.
+	// Replace the OAuth audience sent for this client. Pass an empty string to
+	// clear it. Omit to leave unchanged.
 	Audience *string
 	// Send the connecting MCP client's self-reported name to this provider as
 	// speakeasy_client_name on /authorize. Only sent for anonymous sessions. Omit

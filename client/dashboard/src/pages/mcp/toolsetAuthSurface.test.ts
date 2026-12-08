@@ -103,7 +103,7 @@ describe("mustConvertOAuthBeforePrivate", () => {
     }
   });
 
-  it("allows the flip once a user session issuer is wired (leftover config is inert)", () => {
+  it("allows the flip once an inbound session issuer is wired (leftover config is inert)", () => {
     expect(
       mustConvertOAuthBeforePrivate({
         mcpIsPublic: true,

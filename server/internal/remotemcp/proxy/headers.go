@@ -134,7 +134,7 @@ const tunnelHeaderPrefix = "x-gram-tunnel-"
 // upstream and never used as the source of a configured header.
 //
 // Authorization is not listed: the copy already drops it, a configured header
-// may still send an upstream credential under that name, and
+// may still send an outbound credential under that name, and
 // [IsDeniedPassThroughSource] refuses it as a source.
 func IsProtectedInboundHeader(name string) bool {
 	if mcpauthz.ReservedHeader(name) {
@@ -269,6 +269,10 @@ func isSkippedResponseHeader(name string) bool {
 // client connected to — and which otherwise misdirects its re-auth at the
 // upstream's authorization server instead of this server's.
 //
+// The upstream's Content-Security-Policy is replaced with
+// [constants.SandboxContentSecurityPolicy], and its X-Content-Type-Options
+// with a single nosniff.
+//
 // Callers ([writeResponse], [Proxy.relaySSEStream]) must invoke this before
 // [http.ResponseWriter.WriteHeader]; once the status line is written, header
 // mutations are silently dropped.
@@ -292,6 +296,11 @@ func applyResponseHeaders(w http.ResponseWriter, remoteResp *http.Response, wwwA
 	if replaceChallenge {
 		w.Header().Set("WWW-Authenticate", wwwAuthenticate)
 	}
+	// The upstream chooses this body and its Content-Type, so it must never
+	// render as a page on a Speakeasy origin, whatever the upstream labels it
+	// or allows in its own policy.
+	w.Header().Set(constants.HeaderContentSecurityPolicy, constants.SandboxContentSecurityPolicy)
+	w.Header().Set(constants.HeaderContentTypeOptions, "nosniff")
 }
 
 // stripConfiguredCredentials removes every credential this proxy attaches on
@@ -419,7 +428,7 @@ func (p *Proxy) applyRemoteConfiguredHeaders(ctx context.Context, userReq *http.
 		if isUnownedHeader(h.Name) {
 			continue
 		}
-		// A resolved upstream token owns Authorization. The configured row it
+		// A resolved outbound token owns Authorization. The configured row it
 		// shadows is not sent, so it cannot impose a requirement of its own.
 		if p.AuthorizationOverride != "" && headerKey(h.Name) == "authorization" {
 			continue

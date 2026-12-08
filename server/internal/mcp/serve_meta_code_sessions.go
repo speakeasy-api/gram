@@ -627,7 +627,7 @@ func pooledMemberFailure(member metaMember, err error) error {
 		case errors.Is(err, codemode.ErrToolUnavailable):
 			memberErr = &metaMemberError{message: fmt.Sprintf("server %q: %s", member.slug, codemode.ErrToolUnavailable)}
 		default:
-			memberErr = &metaMemberError{message: fmt.Sprintf("server %q did not answer: upstream unreachable", member.slug)}
+			memberErr = &metaMemberError{message: fmt.Sprintf("server %q did not answer: it is unreachable", member.slug)}
 		}
 	}
 	return &pooledMemberError{metaMemberError: memberErr, cause: err}

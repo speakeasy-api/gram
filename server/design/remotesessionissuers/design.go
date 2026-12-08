@@ -8,7 +8,7 @@ import (
 )
 
 var _ = Service("remoteSessionIssuers", func() {
-	Description("Manage remote_session_issuer records — upstream Authorization Server identity records that Speakeasy talks to as an OAuth client.")
+	Description("Manage remote_session_issuer records — Authorization Server records that Speakeasy talks to as an OAuth client.")
 	Security(security.Session, security.ProjectSlug)
 	Security(security.ByKey, security.ProjectSlug, func() {
 		Scope("producer")
@@ -16,7 +16,7 @@ var _ = Service("remoteSessionIssuers", func() {
 	shared.DeclareErrorResponses()
 
 	Method("fetchRemoteSessionIssuerMetadata", func() {
-		Description("Hit an upstream issuer's RFC 8414 .well-known/oauth-authorization-server document and return a draft suitable for createRemoteSessionIssuer. Keyed by issuer URL; no record need exist and nothing is persisted. Use refreshMetadata to re-discover and persist against an existing issuer.")
+		Description("Hit an Authorization Server's RFC 8414 .well-known/oauth-authorization-server document and return a draft suitable for createRemoteSessionIssuer. Keyed by issuer URL; no record need exist and nothing is persisted. Use refreshMetadata to re-discover and persist against an existing issuer.")
 
 		Payload(func() {
 			Attribute("issuer", String, "Issuer URL to fetch metadata for (e.g. https://login.linear.com).")
@@ -128,7 +128,7 @@ var _ = Service("remoteSessionIssuers", func() {
 			Attribute("search", String, "Only issuers whose name, slug or issuer URL contains this text, ignoring case.", func() {
 				MaxLength(256)
 			})
-			Attribute("upstream_host", String, "Only issuers that could sign users in to an upstream at this host (e.g. mcp.linear.app): those whose issuer URL host equals it or is one of its parent domains (linear.app). Host only, optionally with a port; no scheme or path.", func() {
+			Attribute("upstream_host", String, "Only issuers that could sign users in to a service at this host (e.g. mcp.linear.app): those whose issuer URL host equals it or is one of its parent domains (linear.app). Host only, optionally with a port; no scheme or path.", func() {
 				MaxLength(260)
 			})
 			Attribute("tier", String, "Only issuers from one tier: the project's own (project), inherited from its organization (organization), or from the platform catalog (platform). Omitted lists all three.", func() {
@@ -161,14 +161,14 @@ var _ = Service("remoteSessionIssuers", func() {
 	})
 
 	Method("getRemoteSessionIssuer", func() {
-		Description("Get a remote_session_issuer by id, by slug, or by upstream issuer URL. Provide exactly one.\n\nLooking up by issuer is how an automatic setup flow decides whether an upstream authorization server already has an identity provider before creating one: a 404 means nothing describes that URL yet, so create it. Unlike id and slug, which address at most one record, several issuers may legitimately describe the same URL — a project may keep its own alongside one inherited from its organization or from the platform catalog. This returns the one this project would use, preferring project over organization over platform and, within a tier, the oldest.\n\nThe issuer URL is canonicalized before matching: scheme and host are lowercased, the scheme's default port is dropped, and trailing slashes are stripped. http and https are deliberately NOT equated, path case is significant, and a URL carrying a query or fragment is rejected (RFC 8414 forbids both on issuer identifiers). Canonicalization applies to the supplied URL only, never to stored values, so an issuer recorded with an unusual spelling may not be found and a duplicate is created instead, which is the safe direction to fail.")
+		Description("Get a remote_session_issuer by id, by slug, or by an Authorization Server's issuer URL. Provide exactly one.\n\nLooking up by issuer is how an automatic setup flow decides whether an Authorization Server already has an identity provider before creating one: a 404 means nothing describes that URL yet, so create it. Unlike id and slug, which address at most one record, several issuers may legitimately describe the same URL — a project may keep its own alongside one inherited from its organization or from the platform catalog. This returns the one this project would use, preferring project over organization over platform and, within a tier, the oldest.\n\nThe issuer URL is canonicalized before matching: scheme and host are lowercased, the scheme's default port is dropped, and trailing slashes are stripped. http and https are deliberately NOT equated, path case is significant, and a URL carrying a query or fragment is rejected (RFC 8414 forbids both on issuer identifiers). Canonicalization applies to the supplied URL only, never to stored values, so an issuer recorded with an unusual spelling may not be found and a duplicate is created instead, which is the safe direction to fail.")
 
 		Payload(func() {
 			Attribute("id", String, "The remote_session_issuer id.", func() {
 				Format(FormatUUID)
 			})
 			Attribute("slug", String, "The remote_session_issuer slug.")
-			Attribute("issuer", String, "The upstream issuer URL (e.g. https://login.linear.app). Returns the issuer this project would use for that URL, or 404 when none describes it.")
+			Attribute("issuer", String, "The Authorization Server's issuer URL (e.g. https://login.linear.app). Returns the issuer this project would use for that URL, or 404 when none describes it.")
 			security.SessionPayload()
 			security.ByKeyPayload()
 			security.ProjectPayload()
@@ -193,14 +193,14 @@ var _ = Service("remoteSessionIssuers", func() {
 	})
 
 	Method("getRemoteSessionIssuerDuplicatePreflight", func() {
-		Description("Report the existing remote_session_issuers that already describe an upstream issuer URL, so a create or edit form can warn before it duplicates one. Covers this project's own issuers plus those inherited from the organization and the platform catalog.\n\nAdvisory only. Duplicating an issuer URL is legitimate — a project may want its own record so it can attach different documentation, branding or scopes — so nothing here blocks a write, and no lock is taken. A create that races another create still produces two records, which is a supported state.\n\nMatching uses the same canonicalization as getRemoteSessionIssuer. A URL that cannot be parsed as an issuer identifier returns no matches rather than an error, because a partially typed URL is the normal state of a form field.")
+		Description("Report the existing remote_session_issuers that already describe an Authorization Server's issuer URL, so a create or edit form can warn before it duplicates one. Covers this project's own issuers plus those inherited from the organization and the platform catalog.\n\nAdvisory only. Duplicating an issuer URL is legitimate — a project may want its own record so it can attach different documentation, branding or scopes — so nothing here blocks a write, and no lock is taken. A create that races another create still produces two records, which is a supported state.\n\nMatching uses the same canonicalization as getRemoteSessionIssuer. A URL that cannot be parsed as an issuer identifier returns no matches rather than an error, because a partially typed URL is the normal state of a form field.")
 
 		Payload(func() {
 			// Not Required: Goa cannot tell an absent query parameter from an
 			// empty one, so requiring it would turn a blank form field into a
 			// 400 at the transport decoder, contradicting the empty-match
 			// contract below before the handler ever runs.
-			Attribute("issuer", String, "The upstream issuer URL being entered (e.g. https://login.linear.app). Empty or unparseable returns no matches.")
+			Attribute("issuer", String, "The Authorization Server's issuer URL being entered (e.g. https://login.linear.app). Empty or unparseable returns no matches.")
 			security.SessionPayload()
 			security.ByKeyPayload()
 			security.ProjectPayload()
@@ -256,7 +256,7 @@ var _ = Service("remoteSessionIssuers", func() {
 // project in the org. Security is organization-scoped (no ProjectSlug); RBAC
 // gates writes on org:admin and reads on org:read.
 var _ = Service("organizationRemoteSessionIssuers", func() {
-	Description("Manage organization-level remote_session_issuer records — cross-project upstream Authorization Server identity records inherited by every project in the organization.")
+	Description("Manage organization-level remote_session_issuer records — cross-project Authorization Server records inherited by every project in the organization.")
 	Security(security.Session)
 	Security(security.ByKey, func() {
 		Scope("producer")
@@ -264,7 +264,7 @@ var _ = Service("organizationRemoteSessionIssuers", func() {
 	shared.DeclareErrorResponses()
 
 	// --- Organization administrator surface (AIS-119) ---
-	// These methods power the org-admin "Remote Identity Providers" UI. Reads
+	// These methods power the org-admin "Authorization Servers" UI. Reads
 	// require org:read, writes require org:admin. Unlike the methods above they
 	// span both organizational (project_id NULL) and project-specific issuers in
 	// the caller's organization, scoped exclusively by organization_id.
@@ -381,14 +381,14 @@ var _ = Service("organizationRemoteSessionIssuers", func() {
 	})
 
 	Method("getIssuerDuplicatePreflight", func() {
-		Description("Report the existing remote_session_issuers that already describe an upstream issuer URL, so a create or edit form can warn before it duplicates one. Requires org:read.\n\nCovers every issuer in the caller's organization — organization-level and project-specific alike — plus the platform catalog. The project-specific rows are the point: an organization administrator about to add an organization-level issuer most needs to know that several of their projects already configured the same URL separately, because those are exactly the records migrateIssuer can consolidate. The answer does not depend on whether the issuer being created is organization-level or project-scoped; an org administrator holds org:read either way.\n\nAdvisory only. Duplicating an issuer URL is legitimate, so nothing here blocks a write and no lock is taken. Matching uses the same canonicalization as getRemoteSessionIssuer, and a URL that cannot be parsed as an issuer identifier returns no matches rather than an error.")
+		Description("Report the existing remote_session_issuers that already describe an Authorization Server's issuer URL, so a create or edit form can warn before it duplicates one. Requires org:read.\n\nCovers every issuer in the caller's organization — organization-level and project-specific alike — plus the platform catalog. The project-specific rows are the point: an organization administrator about to add an organization-level issuer most needs to know that several of their projects already configured the same URL separately, because those are exactly the records migrateIssuer can consolidate. The answer does not depend on whether the issuer being created is organization-level or project-scoped; an org administrator holds org:read either way.\n\nAdvisory only. Duplicating an issuer URL is legitimate, so nothing here blocks a write and no lock is taken. Matching uses the same canonicalization as getRemoteSessionIssuer, and a URL that cannot be parsed as an issuer identifier returns no matches rather than an error.")
 
 		Payload(func() {
 			// Not Required: Goa cannot tell an absent query parameter from an
 			// empty one, so requiring it would turn a blank form field into a
 			// 400 at the transport decoder, contradicting the empty-match
 			// contract below before the handler ever runs.
-			Attribute("issuer", String, "The upstream issuer URL being entered (e.g. https://login.linear.app). Empty or unparseable returns no matches.")
+			Attribute("issuer", String, "The Authorization Server's issuer URL being entered (e.g. https://login.linear.app). Empty or unparseable returns no matches.")
 			security.SessionPayload()
 			security.ByKeyPayload()
 		})
@@ -517,7 +517,7 @@ var _ = Service("organizationRemoteSessionIssuers", func() {
 	})
 
 	Method("migrateIssuer", func() {
-		Description("Consolidate two remote_session_issuers that point at the same upstream authorization server: re-point every client from the source issuer onto the target issuer, then soft-delete the source. Existing remote sessions are preserved, so no user re-authenticates. Both issuers must belong to the caller's organization and agree on issuer, token_endpoint, and authorization_endpoint. The issuer identifier is compared canonically, so two spellings differing only by a trailing slash or an explicit default port count as the same upstream; the two endpoints are compared literally. The target may not be narrower in scope than the source: a project-specific issuer may migrate onto an issuer in the same project or onto an organization-level issuer, and an organization-level issuer may migrate onto another organization-level issuer. Requires org:admin.")
+		Description("Consolidate two remote_session_issuers that point at the same Authorization Server: re-point every client from the source issuer onto the target issuer, then soft-delete the source. Existing remote sessions are preserved, so no user re-authenticates. Both issuers must belong to the caller's organization and agree on issuer, token_endpoint, and authorization_endpoint. The issuer identifier is compared canonically, so two spellings differing only by a trailing slash or an explicit default port count as the same Authorization Server; the two endpoints are compared literally. The target may not be narrower in scope than the source: a project-specific issuer may migrate onto an issuer in the same project or onto an organization-level issuer, and an organization-level issuer may migrate onto another organization-level issuer. Requires org:admin.")
 
 		Payload(func() {
 			Attribute("source_id", String, "The remote_session_issuer to migrate away from; soft-deleted on success.", func() {
@@ -598,7 +598,7 @@ var _ = Service("organizationRemoteSessionIssuers", func() {
 	})
 
 	Method("fetchIssuerMetadata", func() {
-		Description("Hit an upstream issuer's RFC 8414 .well-known/oauth-authorization-server document and return a draft suitable for organizationRemoteSessionIssuers.create. Keyed by issuer URL; no record need exist and nothing is persisted. The organization-scoped counterpart of remoteSessionIssuers.fetchMetadata, so creating an organization-level issuer no longer has to borrow an unrelated project's scope. Requires org:admin.")
+		Description("Hit an Authorization Server's RFC 8414 .well-known/oauth-authorization-server document and return a draft suitable for organizationRemoteSessionIssuers.create. Keyed by issuer URL; no record need exist and nothing is persisted. The organization-scoped counterpart of remoteSessionIssuers.fetchMetadata, so creating an organization-level issuer no longer has to borrow an unrelated project's scope. Requires org:admin.")
 
 		Payload(func() {
 			Attribute("issuer", String, "Issuer URL to fetch metadata for (e.g. https://login.linear.com).")
@@ -658,11 +658,11 @@ var CreateRemoteSessionIssuerForm = Type("CreateRemoteSessionIssuerForm", func()
 		Format(FormatUUID)
 	})
 	Attribute("client_setup_documentation_url", String, "URL of OAuth client setup documentation shown when creating clients. Manually set, not RFC 8414; rejected unless an absolute http(s) URL.")
-	Attribute("authorization_endpoint", String, "Upstream authorization endpoint.")
-	Attribute("token_endpoint", String, "Upstream token endpoint.")
-	Attribute("revocation_endpoint", String, "Upstream RFC 7009 revocation endpoint; absent for issuers that advertise none.")
-	Attribute("registration_endpoint", String, "Upstream RFC 7591 registration endpoint; absent for issuers without DCR.")
-	Attribute("jwks_uri", String, "Upstream JWKS URI.")
+	Attribute("authorization_endpoint", String, "The Authorization Server's authorization endpoint.")
+	Attribute("token_endpoint", String, "The Authorization Server's token endpoint.")
+	Attribute("revocation_endpoint", String, "The Authorization Server's RFC 7009 revocation endpoint; absent for issuers that advertise none.")
+	Attribute("registration_endpoint", String, "The Authorization Server's RFC 7591 registration endpoint; absent for issuers without DCR.")
+	Attribute("jwks_uri", String, "The Authorization Server's JWKS URI.")
 	Attribute("service_documentation", String, "RFC 8414 service_documentation; developer documentation for the issuer. Discovered from the issuer metadata document; rejected unless an absolute http(s) URL.")
 	Attribute("op_policy_uri", String, "RFC 8414 op_policy_uri; the issuer's client data-usage policy. Discovered from the issuer metadata document; rejected unless an absolute http(s) URL.")
 	Attribute("op_tos_uri", String, "RFC 8414 op_tos_uri; the issuer's terms of service. Discovered from the issuer metadata document; rejected unless an absolute http(s) URL.")
@@ -685,7 +685,7 @@ var CreateRemoteSessionIssuerForm = Type("CreateRemoteSessionIssuerForm", func()
 	Attribute("claims_supported", ArrayOf(String), "Claims the issuer can return in ID tokens and from userinfo. Omitting the field stores null (\"not captured\"), distinct from an empty array (\"the issuer advertises none\").")
 	Attribute("backchannel_logout_supported", Boolean, "Whether the issuer supports OpenID Connect Back-Channel Logout. Omitting the field stores null (\"not captured\").")
 	Attribute("authorization_response_iss_parameter_supported", Boolean, "Whether the issuer includes the RFC 9207 iss parameter in authorization responses. Omitting the field stores null (\"not captured\").")
-	Attribute("scope_override", ArrayOf(String), "Operator-pinned scope request. When set, it is sent verbatim on the upstream authorize redirect in place of the resolved scope set. Omit or send an empty array to leave it unset.")
+	Attribute("scope_override", ArrayOf(String), "Operator-pinned scope request. When set, it is sent verbatim on the authorize redirect to the Authorization Server in place of the resolved scope set. Omit or send an empty array to leave it unset.")
 	Attribute("omit_scope_fallback", Boolean, "When true, a login that would otherwise request the authorization server's whole scopes_supported omits the scope parameter so the server applies its default. Omit to leave it unset: such a login requests the provider's whole scopes_supported.")
 	Attribute("resource_indicator_supported", Boolean, "Whether the issuer accepts the RFC 8707 resource parameter. Omit to leave it unset: the parameter is then sent, and a login or refresh the issuer answers with invalid_target is retried once without it. Set false to never send it.")
 
@@ -706,11 +706,11 @@ var UpdateRemoteSessionIssuerForm = Type("UpdateRemoteSessionIssuerForm", func()
 	// validates any non-empty value as a uuid.
 	Attribute("logo_asset_id", String, "Set or clear the logo asset id. An empty string clears it to NULL; any other value must be a uuid.")
 	Attribute("client_setup_documentation_url", String, "Set or clear the URL of OAuth client setup documentation shown when creating clients. An empty string clears it to NULL; any other value must be an absolute http(s) URL.")
-	Attribute("authorization_endpoint", String, "Upstream authorization endpoint.")
-	Attribute("token_endpoint", String, "Upstream token endpoint.")
-	Attribute("revocation_endpoint", String, "Upstream RFC 7009 revocation endpoint.")
-	Attribute("registration_endpoint", String, "Upstream RFC 7591 registration endpoint.")
-	Attribute("jwks_uri", String, "Upstream JWKS URI.")
+	Attribute("authorization_endpoint", String, "The Authorization Server's authorization endpoint.")
+	Attribute("token_endpoint", String, "The Authorization Server's token endpoint.")
+	Attribute("revocation_endpoint", String, "The Authorization Server's RFC 7009 revocation endpoint.")
+	Attribute("registration_endpoint", String, "The Authorization Server's RFC 7591 registration endpoint.")
+	Attribute("jwks_uri", String, "The Authorization Server's JWKS URI.")
 	Attribute("service_documentation", String, "Set or clear RFC 8414 service_documentation. An empty string clears it to NULL; any other value must be an absolute http(s) URL.")
 	Attribute("op_policy_uri", String, "Set or clear RFC 8414 op_policy_uri. An empty string clears it to NULL; any other value must be an absolute http(s) URL.")
 	Attribute("op_tos_uri", String, "Set or clear RFC 8414 op_tos_uri. An empty string clears it to NULL; any other value must be an absolute http(s) URL.")
@@ -746,7 +746,7 @@ var UpdateRemoteSessionIssuerForm = Type("UpdateRemoteSessionIssuerForm", func()
 var RemoteSessionIssuer = Type("RemoteSessionIssuer", func() {
 	Meta("struct:pkg:path", "types")
 
-	Description("A remote_session_issuer record — upstream Authorization Server identity that Speakeasy speaks OAuth to.")
+	Description("A remote_session_issuer record — an Authorization Server that Speakeasy speaks OAuth to.")
 
 	Attribute("id", String, "The remote_session_issuer id.", func() {
 		Format(FormatUUID)
@@ -762,15 +762,15 @@ var RemoteSessionIssuer = Type("RemoteSessionIssuer", func() {
 		Format(FormatUUID)
 	})
 	Attribute("client_setup_documentation_url", String, "URL of OAuth client setup documentation shown when creating clients. Manually set, not RFC 8414; null when unset.")
-	Attribute("authorization_endpoint", String, "Upstream authorization endpoint.")
-	Attribute("token_endpoint", String, "Upstream token endpoint.")
-	Attribute("revocation_endpoint", String, "Upstream RFC 7009 revocation endpoint; null when the issuer advertises none.")
-	Attribute("registration_endpoint", String, "Upstream RFC 7591 registration endpoint; null for issuers without DCR.")
-	Attribute("jwks_uri", String, "Upstream JWKS URI; null when not advertised.")
+	Attribute("authorization_endpoint", String, "The Authorization Server's authorization endpoint.")
+	Attribute("token_endpoint", String, "The Authorization Server's token endpoint.")
+	Attribute("revocation_endpoint", String, "The Authorization Server's RFC 7009 revocation endpoint; null when the issuer advertises none.")
+	Attribute("registration_endpoint", String, "The Authorization Server's RFC 7591 registration endpoint; null for issuers without DCR.")
+	Attribute("jwks_uri", String, "The Authorization Server's JWKS URI; null when not advertised.")
 	Attribute("jwks_fetched_at", String, "When Speakeasy last successfully fetched or revalidated the JWK Set. Null until the first successful refresh.", func() {
 		Format(FormatDateTime)
 	})
-	Attribute("jwks_cache_expires_at", String, "When the persisted JWK Set becomes stale under the upstream cache policy. Null until the first successful refresh.", func() {
+	Attribute("jwks_cache_expires_at", String, "When the persisted JWK Set becomes stale under the Authorization Server's cache policy. Null until the first successful refresh.", func() {
 		Format(FormatDateTime)
 	})
 	Attribute("service_documentation", String, "RFC 8414 service_documentation; developer documentation for the issuer. Null when not advertised.")
@@ -800,7 +800,7 @@ var RemoteSessionIssuer = Type("RemoteSessionIssuer", func() {
 	nullableCapability("claims_supported", "Claims the issuer can return in ID tokens and from userinfo. Null until discovery captures the field; an empty array means the field was captured and the issuer advertises none.")
 	Attribute("backchannel_logout_supported", Boolean, "Whether the issuer supports OpenID Connect Back-Channel Logout. Null until discovery captures the field.")
 	Attribute("authorization_response_iss_parameter_supported", Boolean, "Whether the issuer includes the RFC 9207 iss parameter in authorization responses. Null until discovery captures the field.")
-	nullableCapability("scope_override", "Operator-pinned scope request, sent verbatim on the upstream authorize redirect in place of the resolved scope set. Null when unset.")
+	nullableCapability("scope_override", "Operator-pinned scope request, sent verbatim on the authorize redirect to the Authorization Server in place of the resolved scope set. Null when unset.")
 	Attribute("omit_scope_fallback", Boolean, "When true, a login that would otherwise request the authorization server's whole scopes_supported omits the scope parameter so the server applies its default. Null when unset.")
 	Attribute("resource_indicator_supported", Boolean, "Whether the issuer accepts the RFC 8707 resource parameter, as an operator stated it. Null when unset; false omits the parameter on every grant.")
 	Attribute("ema_providers", shared.EMAProviderOrder, "The organization's EMA provider order for this issuer's vendor. Returned by organizationRemoteSessionIssuers.getIssuer only.")
@@ -820,11 +820,11 @@ var RemoteSessionIssuerDraft = Type("RemoteSessionIssuerDraft", func() {
 	Description("A draft remote_session_issuer returned by discover. Same shape as RemoteSessionIssuer minus id/project_id/timestamps, plus discovery_warnings describing any RFC 8414 deviations.")
 
 	Attribute("issuer", String, "Issuer URL; matches the iss claim.")
-	Attribute("authorization_endpoint", String, "Upstream authorization endpoint.")
-	Attribute("token_endpoint", String, "Upstream token endpoint.")
-	Attribute("revocation_endpoint", String, "Upstream RFC 7009 revocation endpoint; null when the issuer advertises none.")
-	Attribute("registration_endpoint", String, "Upstream RFC 7591 registration endpoint; null for issuers without DCR.")
-	Attribute("jwks_uri", String, "Upstream JWKS URI; null when not advertised.")
+	Attribute("authorization_endpoint", String, "The Authorization Server's authorization endpoint.")
+	Attribute("token_endpoint", String, "The Authorization Server's token endpoint.")
+	Attribute("revocation_endpoint", String, "The Authorization Server's RFC 7009 revocation endpoint; null when the issuer advertises none.")
+	Attribute("registration_endpoint", String, "The Authorization Server's RFC 7591 registration endpoint; null for issuers without DCR.")
+	Attribute("jwks_uri", String, "The Authorization Server's JWKS URI; null when not advertised.")
 	Attribute("service_documentation", String, "RFC 8414 service_documentation; developer documentation for the issuer. Null when not advertised or when the advertised value is not an absolute http(s) URL.")
 	Attribute("op_policy_uri", String, "RFC 8414 op_policy_uri; the issuer's client data-usage policy. Null when not advertised or when the advertised value is not an absolute http(s) URL.")
 	Attribute("op_tos_uri", String, "RFC 8414 op_tos_uri; the issuer's terms of service. Null when not advertised or when the advertised value is not an absolute http(s) URL.")
@@ -859,7 +859,7 @@ var RemoteSessionIssuerDraft = Type("RemoteSessionIssuerDraft", func() {
 var RemoteSessionIssuerRefresh = Type("RemoteSessionIssuerRefresh", func() {
 	Meta("struct:pkg:path", "types")
 
-	Description("Result of refreshMetadata: the stored remote_session_issuer as it now stands, plus any warnings raised while re-reading the upstream RFC 8414 document. Distinct from RemoteSessionIssuerDraft, which describes an issuer that may not exist yet and is never persisted.")
+	Description("Result of refreshMetadata: the stored remote_session_issuer as it now stands, plus any warnings raised while re-reading the Authorization Server's RFC 8414 document. Distinct from RemoteSessionIssuerDraft, which describes an issuer that may not exist yet and is never persisted.")
 
 	Attribute("issuer", RemoteSessionIssuer, "The remote_session_issuer after the refreshed metadata was persisted.")
 	Attribute("discovery_warnings", ArrayOf(String), "Warnings describing any RFC 8414 deviations encountered while re-reading the issuer's metadata document. A refresh that returns warnings still persisted its result; deviations severe enough to distrust the document abort the refresh with an error instead.")
@@ -879,14 +879,14 @@ var RemoteSessionIssuerRefresh = Type("RemoteSessionIssuerRefresh", func() {
 var RemoteSessionIssuerDuplicateMatch = Type("RemoteSessionIssuerDuplicateMatch", func() {
 	Meta("struct:pkg:path", "types")
 
-	Description("An existing remote_session_issuer that already describes the upstream authorization server a caller is about to add.")
+	Description("An existing remote_session_issuer that already describes the Authorization Server a caller is about to add.")
 
 	Attribute("id", String, "The matching remote_session_issuer id.", func() {
 		Format(FormatUUID)
 	})
 	Attribute("slug", String, "The matching issuer's slug.")
 	Attribute("name", String, "The matching issuer's display name. Empty when it has none, in which case a caller should fall back to the slug.")
-	Attribute("issuer", String, "The matching issuer's stored upstream URL. May differ in spelling from the URL that was looked up, since canonicalization is applied to the supplied URL only.")
+	Attribute("issuer", String, "The matching issuer's stored issuer URL. May differ in spelling from the URL that was looked up, since canonicalization is applied to the supplied URL only.")
 	Attribute("tier", String, "Which tenancy tier owns the match: project-specific, organization-level, or platform-level.", func() {
 		Enum("project-specific", "organization-level", "platform-level")
 	})
@@ -907,7 +907,7 @@ var RemoteSessionIssuerDuplicateMatch = Type("RemoteSessionIssuerDuplicateMatch"
 var RemoteSessionIssuerDuplicatePreflight = Type("RemoteSessionIssuerDuplicatePreflight", func() {
 	Meta("struct:pkg:path", "types")
 
-	Description("Existing remote_session_issuers that already describe an upstream issuer URL. Advisory: a non-empty result never blocks a create or an update.")
+	Description("Existing remote_session_issuers that already describe an Authorization Server's issuer URL. Advisory: a non-empty result never blocks a create or an update.")
 
 	Attribute("matches", ArrayOf(RemoteSessionIssuerDuplicateMatch), "The matching issuers in resolution order: project-specific first, then organization-level, then platform-level, and oldest first within a tier. The first entry is therefore the issuer this caller would resolve the URL to today. Empty when nothing describes the URL yet, and empty when the supplied URL is not a usable issuer identifier. Truncated to a fixed cap, since a warning only has to establish that duplicates exist and name a few.")
 

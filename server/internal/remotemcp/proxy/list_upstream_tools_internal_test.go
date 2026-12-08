@@ -60,7 +60,7 @@ func TestListUpstreamTools_ReadsEveryPageInItsOwnSession(t *testing.T) {
 	}
 	require.ElementsMatch(t, []string{"one", "two", "three"}, names)
 	require.False(t, callerSessionSeen.Load(), "the listing must not touch the caller's session")
-	require.Equal(t, "Bearer upstream-token", bearer.Load(), "the listing uses the resolved upstream credential")
+	require.Equal(t, "Bearer upstream-token", bearer.Load(), "the listing uses the resolved outbound credential")
 }
 
 func TestListUpstreamTools_UpstreamRejectionCarriesTheChallenge(t *testing.T) {

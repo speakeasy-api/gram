@@ -17,11 +17,11 @@ import {
 } from "./protectedresourcemetadataunavailable.js";
 
 /**
- * Outcome of an RFC 9728 protected resource metadata probe against a remote MCP server. available=true exposes the parsed metadata; available=false exposes a typed unavailability reason. Always returned with HTTP 200 — probe failures (including 404 from upstream) are not errors at this layer because non-OAuth resource servers are an expected, normal outcome.
+ * Outcome of an RFC 9728 protected resource metadata probe against a remote MCP server. available=true exposes the parsed metadata; available=false exposes a typed unavailability reason. Always returned with HTTP 200 — probe failures (including 404 from the MCP server) are not errors at this layer because non-OAuth resource servers are an expected, normal outcome.
  */
 export type ProtectedResourceMetadataDiscovery = {
   /**
-   * True when the upstream advertised an RFC 9728 document. False for any unavailability reason — see the unavailable field for the cause.
+   * True when the MCP server advertised an RFC 9728 document. False for any unavailability reason — see the unavailable field for the cause.
    */
   available: boolean;
   /**

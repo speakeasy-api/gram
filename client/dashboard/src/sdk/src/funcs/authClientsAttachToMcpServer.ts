@@ -42,7 +42,7 @@ import { Result } from "../types/fp.js";
  * attachAuthClientToMcpServer authClients
  *
  * @remarks
- * Offer an existing auth client on another MCP server instead of creating a copy. The client stays one client: changing or rotating it changes upstream behavior on every server that offers it. Offering a client grants nobody permission to use it or access to the server. Takes effect only where typed auth client resolution is enforced. Requires org:admin.
+ * Offer an existing auth client on another MCP server instead of creating a copy. The client stays one client: changing or rotating it changes behavior toward the resource behind the MCP server on every server that offers it. Offering a client grants nobody permission to use it or access to the server. Takes effect only where typed auth client resolution is enforced. Requires org:admin.
  */
 export function authClientsAttachToMcpServer(
   client: GramCore,

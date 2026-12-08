@@ -1,6 +1,6 @@
 import { useRef, useState, type JSX, type Ref } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useParams } from "@tanstack/react-router";
+import { Link, useParams } from "@tanstack/react-router";
 import { LoaderCircle } from "lucide-react";
 import { toast } from "sonner";
 
@@ -522,6 +522,23 @@ export function Overview({
                   : "border-destructive bg-destructive text-white hover:bg-destructive/90 hover:text-white"
               }
             />
+          </div>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-4 border-t pt-4">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium">Revoke API keys</p>
+              <p className="text-muted-foreground mt-0.5 text-sm">
+                Review and revoke this organization's live API keys. Revoked
+                keys stop authenticating immediately.
+              </p>
+            </div>
+            <Button variant="outline" size="sm" asChild>
+              <Link
+                to="/api-keys"
+                search={{ scope: "organization", value: org.id }}
+              >
+                Review API keys
+              </Link>
+            </Button>
           </div>
         </Panel>
       </div>

@@ -22,7 +22,7 @@ const (
 )
 
 // ProviderAuthorizationClientCredential is the Absence of an identity whose
-// authorization is the credential a self remote session client holds for
+// authorization is the credential a self outbound session client holds for
 // itself. No subject grant exists, so the client and its issuer identify it,
 // and a replaced credential is the same authorization.
 const ProviderAuthorizationClientCredential = "client_credential"

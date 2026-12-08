@@ -1,5 +1,16 @@
 # admin
 
+## 0.17.0
+
+### Minor Changes
+
+- 927dd41: Let operators turn off Dynamic Client Registration per MCP sign-in. `userSessionIssuers.updateUserSessionIssuer` and `organizationUserSessionIssuers.updateIssuer` accept `dynamic_client_registration_admission_mode` (`enabled` or `disabled`), and both issuer views report the effective mode, which is `enabled` when unset. A disabled issuer refuses `/register` on every authorization server route with HTTP 403 `access_denied`, records the refusal as `registration_disabled` in connection health and as `denied_disabled` on `dcr.registrations`, and omits `registration_endpoint` from its RFC 8414 metadata. Clients registered before the switch keep working. The Platform MCP `get_mcp_client_admission` and `set_mcp_client_admission` tools read and write the mode, the consolidation preflight reports a differing mode, assistants explain a refused registration, and admin MCP server health shows the mode read-only.
+
+### Patch Changes
+
+- 91f8056: Risk findings in Postgres no longer store their matched text. Shadow MCP blocks and skill prompt-injection scans stop writing it, shadow MCP finding descriptions no longer include the server's URL or command, and a new cleanup on the admin dashboard's Secret backfills page deletes the text already stored. Exact and regex exclusions now apply only to ClickHouse findings. The Postgres to ClickHouse findings migration command and the Postgres mode of the preset sweep are removed, since both needed the matched text.
+- d735858: Removes the risk results plaintext cleanup from the admin dashboard's Secret backfills page, since it has nothing left to clean.
+
 ## 0.16.0
 
 ### Minor Changes

@@ -11,7 +11,7 @@ import {
   SelectValue,
 } from "@/components/ui/Select";
 import { Text } from "@/components/ui/Text";
-import { ScopeMultiSelect } from "@/lib/remote-identity";
+import { ScopeMultiSelect } from "@/lib/authorization-servers";
 import { useNewRemoteSessionClientCallbackUrl } from "@gram/client/react-query/newRemoteSessionClientCallbackUrl.js";
 import { CreateRemoteSessionClientFormTokenEndpointAuthMethod } from "@gram/client/models/components/createremotesessionclientform.js";
 import {
@@ -83,15 +83,15 @@ function RedirectURICallout({
         </div>
       </div>
       <Text muted small>
-        Register this as the callback / redirect URI on the upstream
-        authorization server's OAuth app before pasting credentials below.
+        Register this as the callback / redirect URI on the Authorization
+        Server's OAuth app before pasting credentials below.
       </Text>
     </Stack>
   );
 }
 
-// Shared form-field components used by both AttachRemoteIdentityProviderSheet
-// and ModifyRemoteIdentityProviderSheet. The state lives in the parent sheet;
+// Shared form-field components used by both AttachAuthorizationServerSheet
+// and ModifyAuthorizationServerSheet. The state lives in the parent sheet;
 // these are pure presentation components. Type aliases and small helpers
 // live in issuerFormUtils.ts so this module exports components only (react
 // fast refresh requirement).
@@ -128,7 +128,7 @@ export function IssuerUrlField({
         placeholder="https://login.example.com"
       />
       <Text muted small>
-        Issuer URL of the upstream authorization server.
+        Issuer URL of the Authorization Server.
       </Text>
       {duplicateWarning}
     </Stack>
@@ -277,8 +277,8 @@ export function EndpointsFields({
   );
 }
 
-// TokenEndpointAuthMethodField is the standalone Select for the upstream
-// token endpoint auth method. It renders for the DCR client type (so operators
+// TokenEndpointAuthMethodField is the standalone Select for the outbound
+// session client's token endpoint auth method. It renders for the DCR client type (so operators
 // can override the upstream-assigned default) and inside the manual
 // ClientCredentialsFields. Extracted so the two paths stay in lockstep on the
 // enum values and placeholder copy.
@@ -502,8 +502,8 @@ export function ClientCredentialsFields({
             OAuth Client Credentials
           </Label>
           <Text muted small>
-            The platform acts as an OAuth client against the upstream issuer.
-            Register a client with the issuer out-of-band and paste the
+            The platform acts as an OAuth client against the Authorization
+            Server. Register a client with the issuer out-of-band and paste the
             credentials here.
           </Text>
         </Stack>
@@ -675,7 +675,7 @@ export function OverridesFields({
 
 // ClientTypeFields renders the Client Type selector (DCR / CIMD / Manual) and
 // the credentials inputs the chosen type needs. Used by both the org-admin
-// CreateRemoteSessionClientSheet and the Attach sheet so the two stay in
+// CreateClientSheet and the Attach sheet so the two stay in
 // lockstep on the available-types logic and per-type copy. The selector hides
 // when only one type is available (nothing to choose). The owning sheet holds
 // `clientType` so its submit handler can branch on it.

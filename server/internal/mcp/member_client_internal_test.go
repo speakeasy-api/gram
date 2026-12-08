@@ -409,8 +409,8 @@ func TestMemberClientFailureClassifiesUnansweredExchanges(t *testing.T) {
 		retryable  bool
 	}{
 		"no route":              {unroutable: true, untrusted: false, want: `server "fixture" can't be reached right now`, retryable: false},
-		"dropped reply":         {unroutable: false, untrusted: false, want: `server "fixture" did not answer: upstream unreachable or timed out`, retryable: true},
-		"untrusted certificate": {unroutable: false, untrusted: true, want: `server "fixture" did not answer: upstream unreachable or timed out`, retryable: false},
+		"dropped reply":         {unroutable: false, untrusted: false, want: `server "fixture" did not answer: it is unreachable or timed out`, retryable: true},
+		"untrusted certificate": {unroutable: false, untrusted: true, want: `server "fixture" did not answer: it is unreachable or timed out`, retryable: false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -444,7 +444,7 @@ func TestMemberClientFailureClassifiesUnansweredExchanges(t *testing.T) {
 func TestMemberClientFailureRetriesOnlyTransportFailuresARetryCanChange(t *testing.T) {
 	t.Parallel()
 
-	const noAnswer = `server "fixture" did not answer: upstream unreachable or timed out`
+	const noAnswer = `server "fixture" did not answer: it is unreachable or timed out`
 	for name, tc := range map[string]struct {
 		err       error
 		retryable bool

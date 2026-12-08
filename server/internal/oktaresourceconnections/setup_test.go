@@ -204,7 +204,7 @@ func createServer(t *testing.T, ctx context.Context, si *instance, projectID, is
 }
 
 // createServerWithBackend creates a remote-backed server; the backend URL is
-// its resource indicator. A user session issuer makes Speakeasy front the login.
+// its resource indicator. An inbound session issuer makes Speakeasy front the login.
 func createServerWithBackend(t *testing.T, ctx context.Context, si *instance, projectID, issuerID uuid.UUID, userSessionIssuerID uuid.NullUUID, name string) (uuid.UUID, uuid.UUID) {
 	t.Helper()
 	slug := strings.ToLower(name) + "-" + uuid.NewString()[:8]

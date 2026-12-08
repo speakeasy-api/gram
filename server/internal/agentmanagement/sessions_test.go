@@ -247,7 +247,7 @@ func TestAgentSessionsScopeAndRevocationCascade(t *testing.T) {
 	require.NoError(t, err)
 	preserved, err := testrepo.New(db).GetRemoteSessionDeletedFixture(ctx, humanUpstream)
 	require.NoError(t, err)
-	require.True(t, revoked, "the upstream session cascades")
+	require.True(t, revoked, "the outbound session cascades")
 	require.False(t, preserved, "the owner's credential does not cascade")
 	listed, err = service.ListSessions(ctx, &gen.ListSessionsPayload{AgentID: agent.ID.String()})
 	require.NoError(t, err)

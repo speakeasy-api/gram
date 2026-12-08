@@ -30,7 +30,7 @@ import (
 )
 
 // seedRefreshableOrgSession seeds an org-scoped issuer (token endpoint pointed
-// at handler), a client, and a session that holds an upstream refresh token but
+// at handler), a client, and a session that holds an outbound refresh token but
 // a still-valid access token — so a refresh exercises the "regardless of current
 // expiry" path. enc must share the fixed test key with the service so the seeded
 // refresh token decrypts.
@@ -88,7 +88,7 @@ func seedRefreshableOrgSession(t *testing.T, ctx context.Context, ti *testInstan
 	return row
 }
 
-// TestRefreshSession forces an upstream refresh on a session whose access token
+// TestRefreshSession forces an outbound refresh on a session whose access token
 // is still valid, persists the rotated tokens, returns the updated view, and
 // records a refresh audit event attributed to the client's project.
 func TestRefreshSession(t *testing.T) {

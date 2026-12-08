@@ -27,7 +27,7 @@ func organizationIssuers(t *testing.T, ctx context.Context, inst *e2eInstance, o
 }
 
 // Signup no longer creates an organization-level issuer: new MCP servers
-// default to one, which binds every upstream client to it.
+// default to one, which binds every outbound client to it.
 func TestRegisterCreatesNoOrganizationIssuer(t *testing.T) {
 	t.Parallel()
 	const name = "Issuer Signup Fixture"

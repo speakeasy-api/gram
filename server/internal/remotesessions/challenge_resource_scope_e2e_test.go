@@ -32,7 +32,7 @@ import (
 )
 
 // seedRemoteMcpServerForLogin binds a remote-backed MCP server at serverURL
-// to the login's user session issuer and returns its id.
+// to the login's inbound session issuer and returns its id.
 func seedRemoteMcpServerForLogin(t *testing.T, ctx context.Context, conn *pgxpool.Pool, projectID, userIssuerID uuid.UUID, slug, serverURL string) uuid.UUID {
 	t.Helper()
 	remoteServer, err := remotemcprepo.New(conn).CreateServer(ctx, remotemcprepo.CreateServerParams{

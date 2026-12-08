@@ -32,11 +32,11 @@ func (s *Service) preparationAPIInput(ctx context.Context, userID, issuerID, res
 	}
 	user, err := uuid.Parse(userID)
 	if err != nil {
-		return PreparationInput{}, oops.E(oops.CodeBadRequest, err, "invalid user session issuer id")
+		return PreparationInput{}, oops.E(oops.CodeBadRequest, err, "invalid MCP sign-in id")
 	}
 	issuer, err := uuid.Parse(issuerID)
 	if err != nil {
-		return PreparationInput{}, oops.E(oops.CodeBadRequest, err, "invalid remote session issuer id")
+		return PreparationInput{}, oops.E(oops.CodeBadRequest, err, "invalid Authorization Server id")
 	}
 	return PreparationInput{
 		UserSessionIssuerID: user, RemoteSessionIssuerID: issuer, Resource: resource,
@@ -53,7 +53,7 @@ func (s *Service) PrepareEMA(ctx context.Context, p *gen.PrepareEMAPayload) (*ge
 	if p.ClientID != nil {
 		in.ClientID, err = uuid.Parse(*p.ClientID)
 		if err != nil || in.ClientID == uuid.Nil {
-			return nil, oops.E(oops.CodeBadRequest, err, "invalid remote session client id")
+			return nil, oops.E(oops.CodeBadRequest, err, "invalid Client id")
 		}
 	}
 	in.Scopes, in.ConfirmGrants, in.Mechanism, in.ExpectedGeneration = p.Scopes, p.ConfirmGrants, p.Mechanism, p.ExpectedGeneration

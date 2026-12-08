@@ -7,7 +7,7 @@ import (
 )
 
 var _ = Service("gatewaySessions", func() {
-	Description("Sessions authorized for a project gateway or the Organization Gateway. Issuer-scoped sessions may authorize several endpoints; resource-bound sessions are restricted to the selected endpoint. Server filters describe configured upstream associations, not historical usage.")
+	Description("Sessions authorized for a project gateway or the Organization Gateway. Issuer-scoped sessions may authorize several endpoints; resource-bound sessions are restricted to the selected endpoint. Server filters describe configured Client associations, not historical usage.")
 	Security(security.Session)
 	Security(security.ByKey, func() { Scope("producer") })
 	shared.DeclareErrorResponses()
@@ -15,8 +15,8 @@ var _ = Service("gatewaySessions", func() {
 		Payload(func() {
 			gatewayScopePayload()
 			Attribute("search", String, "Case-insensitive literal search by subject URN, name, or email.", func() { MaxLength(200) })
-			Attribute("server_id", String, "Filter by an upstream account associated with this member server.", func() { Format(FormatUUID) })
-			Attribute("provider_id", String, "Filter by upstream provider issuer.", func() { Format(FormatUUID) })
+			Attribute("server_id", String, "Filter by an account at an Authorization Server associated with this member server.", func() { Format(FormatUUID) })
+			Attribute("provider_id", String, "Filter by Authorization Server.", func() { Format(FormatUUID) })
 			Attribute("status", String, "Inbound authorization status.", func() { Enum("active", "expired", "revoked", "all"); Default("active") })
 			Attribute("created_after", String, "Inclusive creation time lower bound.", func() { Format(FormatDateTime) })
 			Attribute("created_before", String, "Exclusive creation time upper bound.", func() { Format(FormatDateTime) })

@@ -21,7 +21,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
-	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -35,20 +34,6 @@ const workloadGrantTestIssuer = "https://idp.example.test"
 
 // failingWorkloadKeys answers every key lookup with err.
 type failingWorkloadKeys struct{ err error }
-
-type failingFeatureProvider struct{ err error }
-
-func (p failingFeatureProvider) IsFlagEnabled(context.Context, feature.Flag, string, map[string]string) (bool, error) {
-	return false, p.err
-}
-
-func (p failingFeatureProvider) IsFlagEnabledLocal(context.Context, feature.Flag, string, map[string]string, map[string]string) (bool, error) {
-	return false, p.err
-}
-
-func (p failingFeatureProvider) FlagPayload(context.Context, feature.Flag, string, map[string]string) ([]byte, error) {
-	return nil, p.err
-}
 
 func (k failingWorkloadKeys) VerificationKeyForAlgorithm(context.Context, jwks.Source, string, jose.SignatureAlgorithm) (*jose.JSONWebKey, error) {
 	return nil, k.err
@@ -158,29 +143,17 @@ func TestWorkloadAssertionPolicyRejectsChangedVerificationSource(t *testing.T) {
 	require.False(t, workloadAssertionPolicyMatches(issuer, verified), "an update committed before the issuance snapshot must invalidate earlier verification")
 }
 
-func TestRecheckWorkloadGrantStoredGatewayRequiresCurrentRollout(t *testing.T) {
+func TestRecheckWorkloadGrantAdmitsStoredGateway(t *testing.T) {
 	t.Parallel()
-	organizationID := "test-org"
-	flags := new(feature.InMemory)
-	service := &Service{features: flags, logger: testenv.NewLogger(t)}
+	service := &Service{logger: testenv.NewLogger(t)}
 	endpoint := &ResolvedMcpEndpoint{
-		OrganizationID:      organizationID,
+		OrganizationID:      "test-org",
 		ProjectID:           uuid.New(),
 		UserSessionIssuerID: uuid.New(),
 		MetaMcpServerID:     uuid.NullUUID{UUID: uuid.New(), Valid: true},
 	}
 	grant := workloadGrantIssuance{endpoint: endpoint}
 
-	require.ErrorIs(t, service.recheckWorkloadGrantAuthorization(t.Context(), grant), errGatewayMachineAccessDisabled)
-	lookupErr := errors.New("flag lookup failed")
-	service.features = failingFeatureProvider{err: lookupErr}
-	err := service.recheckWorkloadGrantAuthorization(t.Context(), grant)
-	require.ErrorIs(t, err, lookupErr)
-	refusal, ok := errors.AsType[*workloadGrantError](err)
-	require.True(t, ok)
-	require.Equal(t, workloadGrantUnavailable, refusal.outcome)
-	service.features = flags
-	flags.SetFlag(feature.FlagStoredGatewayMachineAccess, organizationID, true)
 	require.NoError(t, service.recheckWorkloadGrantAuthorization(t.Context(), grant))
 }
 

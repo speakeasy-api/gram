@@ -18,7 +18,7 @@ func TestCheckConfiguredChoice(t *testing.T) {
 	shared, personal := uuid.New(), uuid.New()
 	server := uuid.New()
 	// Rows as ListServerConsentAuthClients returns them: a server offering
-	// enabled clients needs upstream authentication, and one offering none
+	// enabled clients needs outbound authentication, and one offering none
 	// has a single row with no client.
 	offer := func(pending bool, clients map[uuid.UUID]string) []repo.ListServerConsentAuthClientsRow {
 		if len(clients) == 0 {

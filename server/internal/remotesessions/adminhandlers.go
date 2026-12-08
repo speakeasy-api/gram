@@ -63,7 +63,7 @@ func scopeOverride(s []string) []string {
 // can't have. Call it only after the transaction commits so the log never
 // claims a mutation that rolled back.
 func logGlobalMutation(ctx context.Context, logger *slog.Logger, authCtx globalActor, action, subject, subjectID string) {
-	logger.InfoContext(ctx, "global remote session "+subject+" "+action,
+	logger.InfoContext(ctx, "global outbound session "+subject+" "+action,
 		attr.SlogAuditAction(action),
 		attr.SlogAuditSubject(subject),
 		attr.SlogAuditSubjectID(subjectID),
@@ -196,7 +196,7 @@ func (s *Service) createGlobalIssuer(ctx context.Context, payload *adminrsgen.Cr
 		if isGlobalRemoteSessionIssuerSlugConflict(err) {
 			return nil, oops.E(oops.CodeConflict, err, "a global issuer with this slug already exists").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "create global remote session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "create global Authorization Server").LogError(ctx, logger)
 	}
 
 	if callerTx != nil {
@@ -213,7 +213,7 @@ func (s *Service) createGlobalIssuer(ctx context.Context, payload *adminrsgen.Cr
 }
 
 // GetGlobalIssuerDuplicatePreflight reports the global issuers that already
-// describe a given upstream authorization server, so the catalog create and edit
+// describe a given outbound authorization server, so the catalog create and edit
 // forms can warn before curating a second entry for one issuer.
 //
 // Scoped to the global partition. Tenant issuers naming the same URL are not
@@ -236,7 +236,7 @@ func (s *Service) GetGlobalIssuerDuplicatePreflight(ctx context.Context, payload
 		LimitValue: maxIssuerDuplicateMatchesPerTier,
 	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "list global remote session issuers by issuer url").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "list global Authorization Servers by issuer url").LogError(ctx, logger)
 	}
 
 	rows := make([]issuerDuplicateCandidate, 0, len(candidates))
@@ -266,7 +266,7 @@ func (s *Service) ListGlobalIssuers(ctx context.Context, payload *adminrsgen.Lis
 		LimitValue: limit,
 	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "list global remote session issuers").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "list global Authorization Servers").LogError(ctx, logger)
 	}
 
 	items := make([]*adminrsgen.GlobalRemoteSessionIssuer, 0, len(rows))
@@ -309,9 +309,9 @@ func (s *Service) GetGlobalIssuer(ctx context.Context, payload *adminrsgen.GetGl
 	row, err := repo.New(s.db).GetGlobalRemoteSessionIssuerWithClientCountsByID(ctx, issuerID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "global remote session issuer not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "global Authorization Server not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get global remote session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get global Authorization Server").LogError(ctx, logger)
 	}
 
 	emaCount, err := repo.New(s.db).CountActiveEMABindingsForIssuer(ctx, repo.CountActiveEMABindingsForIssuerParams{IssuerID: issuerID, OrganizationID: "", ProjectID: uuid.Nil})
@@ -421,16 +421,16 @@ func (s *Service) updateGlobalIssuer(ctx context.Context, payload *adminrsgen.Up
 
 	txRepo := repo.New(dbtx)
 	if err := txRepo.LockRemoteSessionIssuerForClientBinding(ctx, issuerID); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "lock global remote session issuer configuration").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "lock global Authorization Server configuration").LogError(ctx, logger)
 	}
 
 	// Resolve and lock only the global partition before inspecting EMA bindings.
 	existing, err := txRepo.GetGlobalRemoteSessionIssuerByIDForUpdate(ctx, issuerID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "global remote session issuer not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "global Authorization Server not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "lock global remote session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "lock global Authorization Server").LogError(ctx, logger)
 	}
 
 	updated, err := txRepo.UpdateGlobalRemoteSessionIssuer(ctx, repo.UpdateGlobalRemoteSessionIssuerParams{
@@ -476,9 +476,9 @@ func (s *Service) updateGlobalIssuer(ctx context.Context, payload *adminrsgen.Up
 			return nil, oops.E(oops.CodeConflict, err, "a global issuer with this slug already exists").LogError(ctx, logger)
 		}
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "global remote session issuer not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "global Authorization Server not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "update global remote session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "update global Authorization Server").LogError(ctx, logger)
 	}
 	if issuerBindingConfigurationChanged(existing, updated) {
 		if err := guardEMABindingsForIssuer(ctx, repo.New(dbtx), "", uuid.Nil, issuerID); err != nil {
@@ -494,7 +494,7 @@ func (s *Service) updateGlobalIssuer(ctx context.Context, payload *adminrsgen.Up
 		if errors.Is(err, errTrustedIdentityProviderClientIneligible) {
 			return nil, oops.E(oops.CodeBadRequest, err, "update would make a client ineligible for identity-provider login: %v", err).LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "validate clients that trust global remote session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "validate clients that trust global Authorization Server").LogError(ctx, logger)
 	}
 
 	if callerTx != nil {
@@ -542,7 +542,7 @@ func (s *Service) DeleteGlobalIssuer(ctx context.Context, payload *adminrsgen.De
 	// every client writer, tenant and global alike, so a client cannot be inserted
 	// between the count and the delete.
 	if err := txRepo.LockRemoteSessionIssuerForClientBinding(ctx, issuerID); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "lock remote session issuer for client binding").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "lock Authorization Server for client binding").LogError(ctx, logger)
 	}
 
 	// Establish the issuer is global before counting clients or deleting, so a
@@ -551,9 +551,9 @@ func (s *Service) DeleteGlobalIssuer(ctx context.Context, payload *adminrsgen.De
 	// which takes the same row lock.
 	if _, err := txRepo.GetGlobalRemoteSessionIssuerByIDForUpdate(ctx, issuerID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return oops.E(oops.CodeNotFound, err, "global remote session issuer not found").LogError(ctx, logger)
+			return oops.E(oops.CodeNotFound, err, "global Authorization Server not found").LogError(ctx, logger)
 		}
-		return oops.E(oops.CodeUnexpected, err, "get global remote session issuer").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "get global Authorization Server").LogError(ctx, logger)
 	}
 
 	// Count all clients as the fail-safe (a delete must never strand a live
@@ -569,12 +569,12 @@ func (s *Service) DeleteGlobalIssuer(ctx context.Context, payload *adminrsgen.De
 
 	clientCount, err := txRepo.CountRemoteSessionClientsByIssuerID(ctx, issuerID)
 	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "count remote session clients").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "count Clients").LogError(ctx, logger)
 	}
 	if clientCount > 0 {
 		tenantCount, err := txRepo.CountTenantRemoteSessionClientsByIssuerID(ctx, issuerID)
 		if err != nil {
-			return oops.E(oops.CodeUnexpected, err, "count tenant remote session clients").LogError(ctx, logger)
+			return oops.E(oops.CodeUnexpected, err, "count tenant Clients").LogError(ctx, logger)
 		}
 		globalCount := clientCount - tenantCount
 		// Name only the populations that actually block, so the message never
@@ -583,19 +583,19 @@ func (s *Service) DeleteGlobalIssuer(ctx context.Context, payload *adminrsgen.De
 		// reads as a bug in the delete rather than a fact about the data.
 		switch {
 		case tenantCount == 0:
-			return oops.E(oops.CodeConflict, nil, "global remote session issuer has %d active global client(s); delete them here first", globalCount).LogError(ctx, logger)
+			return oops.E(oops.CodeConflict, nil, "global Authorization Server has %d active global client(s); delete them here first", globalCount).LogError(ctx, logger)
 		case globalCount == 0:
-			return oops.E(oops.CodeConflict, nil, "global remote session issuer has %d active tenant-owned client(s); they must be removed by their owning organizations", tenantCount).LogError(ctx, logger)
+			return oops.E(oops.CodeConflict, nil, "global Authorization Server has %d active tenant-owned client(s); they must be removed by their owning organizations", tenantCount).LogError(ctx, logger)
 		default:
-			return oops.E(oops.CodeConflict, nil, "global remote session issuer has active clients: %d global, %d tenant-owned; delete the global client(s) here, tenant-owned clients must be removed by their owning organizations", globalCount, tenantCount).LogError(ctx, logger)
+			return oops.E(oops.CodeConflict, nil, "global Authorization Server has active clients: %d global, %d tenant-owned; delete the global client(s) here, tenant-owned clients must be removed by their owning organizations", globalCount, tenantCount).LogError(ctx, logger)
 		}
 	}
 	trustedCount, err := txRepo.CountTrustedUserSessionIssuersByRemoteSessionIssuerID(ctx, issuerID)
 	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "count user session issuers that trust global issuer").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "count MCP sign-ins that trust global issuer").LogError(ctx, logger)
 	}
 	if trustedCount > 0 {
-		return oops.E(oops.CodeConflict, nil, "global remote session issuer is trusted by %d active tenant-owned user session issuer(s); they must be unlinked by their owning organizations", trustedCount).LogError(ctx, logger)
+		return oops.E(oops.CodeConflict, nil, "global Authorization Server is trusted by %d active tenant-owned MCP sign-in(s); they must be unlinked by their owning organizations", trustedCount).LogError(ctx, logger)
 	}
 
 	deleted, err := txRepo.DeleteGlobalRemoteSessionIssuer(ctx, issuerID)
@@ -603,7 +603,7 @@ func (s *Service) DeleteGlobalIssuer(ctx context.Context, payload *adminrsgen.De
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
-		return oops.E(oops.CodeUnexpected, err, "delete global remote session issuer").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "delete global Authorization Server").LogError(ctx, logger)
 	}
 
 	if err := dbtx.Commit(ctx); err != nil {
@@ -615,7 +615,7 @@ func (s *Service) DeleteGlobalIssuer(ctx context.Context, payload *adminrsgen.De
 	return nil
 }
 
-// FetchGlobalIssuerMetadata fetches an upstream issuer's RFC 8414 metadata
+// FetchGlobalIssuerMetadata fetches an outbound issuer's RFC 8414 metadata
 // document and returns a draft suitable for CreateGlobalIssuer. Keyed by issuer
 // URL, so no record need exist and nothing is persisted.
 func (s *Service) FetchGlobalIssuerMetadata(ctx context.Context, payload *adminrsgen.FetchGlobalIssuerMetadataPayload) (*types.RemoteSessionIssuerDraft, error) {
@@ -667,9 +667,9 @@ func (s *Service) RefreshGlobalIssuerMetadata(ctx context.Context, payload *admi
 	existing, err := repo.New(s.db).GetGlobalRemoteSessionIssuerByID(ctx, issuerID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "global remote session issuer not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "global Authorization Server not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get global remote session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get global Authorization Server").LogError(ctx, logger)
 	}
 
 	params, warnings, err := refreshIssuerMetadata(ctx, s.policy, s.jwksResolver, s.tunnels, existing)
@@ -685,14 +685,14 @@ func (s *Service) RefreshGlobalIssuerMetadata(ctx context.Context, payload *admi
 
 	txRepo := repo.New(dbtx)
 	if err := txRepo.LockRemoteSessionIssuerForClientBinding(ctx, issuerID); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "lock global remote session issuer configuration").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "lock global Authorization Server configuration").LogError(ctx, logger)
 	}
 	locked, err := txRepo.GetGlobalRemoteSessionIssuerByIDForUpdate(ctx, issuerID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, oops.E(oops.CodeConflict, err, "%s", refreshConflictMessage).LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "lock global remote session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "lock global Authorization Server").LogError(ctx, logger)
 	}
 	if !sameMetadataRefreshSnapshot(locked, existing) {
 		return nil, oops.E(oops.CodeConflict, nil, "%s", refreshConflictMessage).LogError(ctx, logger)
@@ -707,13 +707,13 @@ func (s *Service) RefreshGlobalIssuerMetadata(ctx context.Context, payload *admi
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, oops.E(oops.CodeConflict, err, "%s", refreshConflictMessage).LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "update global remote session issuer discovered metadata").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "update global Authorization Server discovered metadata").LogError(ctx, logger)
 	}
 	if err := validateTrustedIdentityProviderIssuerClients(ctx, txRepo, updated); err != nil {
 		if errors.Is(err, errTrustedIdentityProviderClientIneligible) {
 			return nil, oops.E(oops.CodeBadRequest, err, "refreshed metadata would make a client ineligible for identity-provider login: %v", err).LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "validate clients after refreshing global remote session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "validate clients after refreshing global Authorization Server").LogError(ctx, logger)
 	}
 
 	if err := dbtx.Commit(ctx); err != nil {
@@ -774,9 +774,9 @@ func loadPlatformMigrationPair(ctx context.Context, r *repo.Queries, logger *slo
 			if _, globalErr := r.GetGlobalRemoteSessionIssuerByID(ctx, sourceID); globalErr == nil {
 				return source, target, oops.E(oops.CodeBadRequest, nil, "source must be an organization- or project-level issuer; consolidating one global issuer onto another is not supported here").LogError(ctx, logger)
 			}
-			return source, target, oops.E(oops.CodeNotFound, err, "source remote session issuer not found").LogError(ctx, logger)
+			return source, target, oops.E(oops.CodeNotFound, err, "source Authorization Server not found").LogError(ctx, logger)
 		}
-		return source, target, oops.E(oops.CodeUnexpected, err, "get source remote session issuer").LogError(ctx, logger)
+		return source, target, oops.E(oops.CodeUnexpected, err, "get source Authorization Server").LogError(ctx, logger)
 	}
 
 	if forUpdate {
@@ -786,9 +786,9 @@ func loadPlatformMigrationPair(ctx context.Context, r *repo.Queries, logger *slo
 	}
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return source, target, oops.E(oops.CodeNotFound, err, "target global remote session issuer not found").LogError(ctx, logger)
+			return source, target, oops.E(oops.CodeNotFound, err, "target global Authorization Server not found").LogError(ctx, logger)
 		}
-		return source, target, oops.E(oops.CodeUnexpected, err, "get target global remote session issuer").LogError(ctx, logger)
+		return source, target, oops.E(oops.CodeUnexpected, err, "get target global Authorization Server").LogError(ctx, logger)
 	}
 
 	var scopeErr migrationScopeError
@@ -802,7 +802,7 @@ func loadPlatformMigrationPair(ctx context.Context, r *repo.Queries, logger *slo
 }
 
 // ListGlobalIssuerConvergenceCandidates lists the tenant issuers that name the same
-// upstream authorization server as a given global issuer, so a platform admin
+// outbound authorization server as a given global issuer, so a platform admin
 // can see who could be consolidated onto the shared catalog entry.
 func (s *Service) ListGlobalIssuerConvergenceCandidates(ctx context.Context, payload *adminrsgen.ListGlobalIssuerConvergenceCandidatesPayload) (*adminrsgen.ListIssuerConvergenceCandidatesResult, error) {
 	_, logger, err := authorizeGlobalOperation(ctx, s.logger)
@@ -826,9 +826,9 @@ func (s *Service) ListGlobalIssuerConvergenceCandidates(ctx context.Context, pay
 	target, err := r.GetGlobalRemoteSessionIssuerByID(ctx, targetID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "global remote session issuer not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "global Authorization Server not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get global remote session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get global Authorization Server").LogError(ctx, logger)
 	}
 
 	// A stored issuer URL that does not parse is matched only by its exact
@@ -846,7 +846,7 @@ func (s *Service) ListGlobalIssuerConvergenceCandidates(ctx context.Context, pay
 		LimitValue: limit,
 	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "list tenant remote session issuers by issuer url").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "list tenant Authorization Servers by issuer url").LogError(ctx, logger)
 	}
 
 	items := make([]*adminrsgen.IssuerConvergenceCandidate, 0, len(rows))
@@ -898,7 +898,7 @@ func (s *Service) GetGlobalIssuerMigratePreflight(ctx context.Context, payload *
 
 	preflight, err := buildMigratePreflight(ctx, r, source, target)
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "build remote session issuer migrate preflight").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "build Authorization Server migrate preflight").LogError(ctx, logger)
 	}
 
 	// Reported so the dialog can say that a successful migration is effectively
@@ -907,7 +907,7 @@ func (s *Service) GetGlobalIssuerMigratePreflight(ctx context.Context, payload *
 	// organizations can clear.
 	targetTenantClients, err := r.CountTenantRemoteSessionClientsByIssuerID(ctx, target.ID)
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "count tenant remote session clients on target issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "count tenant Clients on target issuer").LogError(ctx, logger)
 	}
 
 	return &adminrsgen.IssuerMigratePreflight{
@@ -925,7 +925,7 @@ func (s *Service) GetGlobalIssuerMigratePreflight(ctx context.Context, payload *
 
 // MigrateToGlobalIssuer consolidates one organization's issuer onto a global one:
 // every active client is re-pointed onto the target and the now-empty source is
-// soft-deleted, in one transaction. Remote sessions reference the client rather
+// soft-deleted, in one transaction. Outbound sessions reference the client rather
 // than the issuer, so they survive the re-point untouched and no user
 // re-authenticates.
 //
@@ -997,7 +997,7 @@ func (s *Service) MigrateToGlobalIssuer(ctx context.Context, payload *adminrsgen
 	// tenant-facing deletes apply is satisfied by construction.
 	deleted, err := txRepo.DeleteTenantRemoteSessionIssuer(ctx, source.ID)
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "soft-delete migrated remote session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "soft-delete migrated Authorization Server").LogError(ctx, logger)
 	}
 
 	if err := dbtx.Commit(ctx); err != nil {
@@ -1074,9 +1074,9 @@ func (s *Service) CreateGlobalClient(ctx context.Context, payload *adminrsgen.Cr
 	// counting clients.
 	if _, err := txRepo.GetGlobalRemoteSessionIssuerByIDForUpdate(ctx, issuerID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "global remote session issuer not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "global Authorization Server not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get global remote session issuer").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get global Authorization Server").LogError(ctx, logger)
 	}
 
 	if err := refuseGlobalPrivateKeyJWT(payload.TokenEndpointAuthMethod); err != nil {
@@ -1107,7 +1107,7 @@ func (s *Service) CreateGlobalClient(ctx context.Context, payload *adminrsgen.Cr
 		CredentialOwner: pgtype.Text{String: "", Valid: false},
 	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "create global remote session client").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "create global Client").LogError(ctx, logger)
 	}
 
 	if hasSecret {
@@ -1150,7 +1150,7 @@ func (s *Service) ListGlobalClients(ctx context.Context, payload *adminrsgen.Lis
 		LimitValue:            limit,
 	})
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "list global remote session clients").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "list global Clients").LogError(ctx, logger)
 	}
 
 	items := make([]*types.RemoteSessionClient, 0, len(rows))
@@ -1185,9 +1185,9 @@ func (s *Service) GetGlobalClient(ctx context.Context, payload *adminrsgen.GetGl
 	client, err := repo.New(s.db).GetGlobalRemoteSessionClientByID(ctx, clientID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "global remote session client not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "global Client not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get global remote session client").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get global Client").LogError(ctx, logger)
 	}
 
 	return mv.BuildGlobalRemoteSessionClientView(client), nil
@@ -1227,9 +1227,9 @@ func (s *Service) UpdateGlobalClient(ctx context.Context, payload *adminrsgen.Up
 	// the EMA guard takes its ID-only row lock.
 	if _, err := repo.New(dbtx).GetGlobalRemoteSessionClientByID(ctx, clientID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "global remote session client not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "global Client not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "get global remote session client").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get global Client").LogError(ctx, logger)
 	}
 
 	if err := guardEMABindingsForClient(ctx, repo.New(dbtx), "", uuid.Nil, clientID); err != nil {
@@ -1247,9 +1247,9 @@ func (s *Service) UpdateGlobalClient(ctx context.Context, payload *adminrsgen.Up
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "global remote session client not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "global Client not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "update global remote session client").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "update global Client").LogError(ctx, logger)
 	}
 
 	// Global clients carry no issuer-reported secret expiry.
@@ -1332,7 +1332,7 @@ func (s *Service) DeleteGlobalClient(ctx context.Context, payload *adminrsgen.De
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
-		return oops.E(oops.CodeUnexpected, err, "get global remote session client").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "get global Client").LogError(ctx, logger)
 	}
 
 	if err := guardEMABindingsForClient(ctx, txRepo, "", uuid.Nil, clientID); err != nil {
@@ -1347,7 +1347,7 @@ func (s *Service) DeleteGlobalClient(ctx context.Context, payload *adminrsgen.De
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
-		return oops.E(oops.CodeUnexpected, err, "delete global remote session client").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "delete global Client").LogError(ctx, logger)
 	}
 
 	if err := txRepo.RetirePrincipalAttachmentsForDeletedRegistration(ctx, repo.RetirePrincipalAttachmentsForDeletedRegistrationParams{ID: deleted.ID, OrganizationID: conv.ToPGTextEmpty(""), ProjectID: deleted.ProjectID}); err != nil {
@@ -1356,7 +1356,7 @@ func (s *Service) DeleteGlobalClient(ctx context.Context, payload *adminrsgen.De
 
 	cascaded, err := txRepo.SoftDeleteRemoteSessionsByClientID(ctx, deleted.ID)
 	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "soft-delete dependent remote sessions").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "soft-delete dependent Authorization Server sessions").LogError(ctx, logger)
 	}
 
 	if _, err := upstreamclientsrepo.New(dbtx).RemoveGlobalClientAssociations(ctx, deleted.ID); err != nil {
@@ -1371,7 +1371,7 @@ func (s *Service) DeleteGlobalClient(ctx context.Context, payload *adminrsgen.De
 		return oops.E(oops.CodeUnexpected, err, "retire typed offers for deleted client").LogError(ctx, logger)
 	}
 	if err := bindingServers.Derive(ctx, dbtx); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "derive upstream issuer of the global client's servers").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "derive Authorization Server of the global client's servers").LogError(ctx, logger)
 	}
 
 	if err := dbtx.Commit(ctx); err != nil {
@@ -1379,7 +1379,7 @@ func (s *Service) DeleteGlobalClient(ctx context.Context, payload *adminrsgen.De
 	}
 
 	// Deleting the client cascaded a soft-delete to its sessions, so their
-	// upstream tokens are revoked on the same best-effort terms as an explicit
+	// outbound tokens are revoked on the same best-effort terms as an explicit
 	// revoke: post-commit, bounded, never surfaced to the caller.
 	s.revoker.RevokeAllDetached(ctx, revokedCredentials(cascaded))
 

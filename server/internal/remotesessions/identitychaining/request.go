@@ -16,7 +16,7 @@ type Request struct {
 	// ProjectID is the endpoint's project.
 	ProjectID uuid.UUID
 
-	// UserSessionIssuerID is the endpoint's user session issuer.
+	// UserSessionIssuerID is the endpoint's inbound session issuer.
 	UserSessionIssuerID uuid.UUID
 
 	// UserID is the authenticated Speakeasy human, never an agent or workload.

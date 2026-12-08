@@ -279,15 +279,80 @@ func NewKeyAuth(db *pgxpool.Pool, logger *slog.Logger, billingRepo billing.Repos
 	}
 }
 
+// InactiveAPIKeyError marks a key that exists but no longer authenticates
+// because it was revoked or has expired. Message is safe to show the caller,
+// who already holds the key. Transports that replace authentication errors
+// with a generic message keep this one (see InactiveAPIKeyMessage).
+type InactiveAPIKeyError struct {
+	Message string
+	// Cause is ErrIdleAPIKeyRevoked when the idle key revocation job revoked
+	// the key, and nil otherwise.
+	Cause error
+}
+
+func (e *InactiveAPIKeyError) Error() string {
+	return e.Message
+}
+
+func (e *InactiveAPIKeyError) Unwrap() error {
+	return e.Cause
+}
+
+// InactiveAPIKeyMessage returns the caller-facing message when err says the
+// presented API key was revoked or has expired.
+func InactiveAPIKeyMessage(err error) (string, bool) {
+	var inactive *InactiveAPIKeyError
+	if !errors.As(err, &inactive) {
+		return "", false
+	}
+	return inactive.Message, true
+}
+
+// StripBearerScheme removes an optional "Bearer " scheme in any letter case,
+// the way API key authentication reads a presented key.
+func StripBearerScheme(key string) string {
+	if len(key) >= len("bearer ") && strings.EqualFold(key[:len("bearer ")], "bearer ") {
+		return key[len("bearer "):]
+	}
+	return key
+}
+
+// inactiveAPIKeyError explains why a key has no live row. It runs only after
+// the live lookup fails, so it adds nothing to successful requests, and only
+// for values shaped like an API key, so other credentials a transport tries as
+// an API key first (chat-session tokens) cost no extra query. It only reports
+// state to a caller who already holds the key.
+func (k *ByKey) inactiveAPIKeyError(ctx context.Context, key string, keyHash string, notFound error) error {
+	if !strings.HasPrefix(key, "gram_") {
+		return oops.E(oops.CodeUnauthorized, notFound, "unauthorized: api key not found")
+	}
+	state, err := k.keyDB.GetInactiveAPIKeyStateByKeyHash(ctx, keyHash)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return oops.E(oops.CodeUnauthorized, notFound, "unauthorized: api key not found")
+	case err != nil:
+		// The caller still gets the plain answer, but an outage here must show.
+		return oops.E(oops.CodeUnauthorized, err, "unauthorized: api key not found").LogWarn(ctx, k.logger)
+	case state.Deleted:
+		if revoked := k.idleRevokedKeyError(ctx, keyHash); revoked != nil {
+			return revoked
+		}
+		const message = "unauthorized: api key has been revoked; create a new key in the dashboard"
+		return oops.E(oops.CodeUnauthorized, &InactiveAPIKeyError{Message: message, Cause: nil}, message)
+	case state.Expired:
+		const message = "unauthorized: api key has expired; create a new key in the dashboard"
+		return oops.E(oops.CodeUnauthorized, &InactiveAPIKeyError{Message: message, Cause: nil}, message)
+	}
+	return oops.E(oops.CodeUnauthorized, notFound, "unauthorized: api key not found")
+}
+
 func (k *ByKey) KeyBasedAuth(ctx context.Context, key string, requiredScopes []string) (context.Context, error) {
 	logger := k.logger
 	if key == "" {
 		return ctx, oops.C(oops.CodeUnauthorized)
 	}
 
-	if len(key) >= len("bearer ") && strings.ToLower(key[:len("bearer ")]) == "bearer " {
-		key = key[len("bearer "):]
-	}
+	key = StripBearerScheme(key)
 
 	keyHash, err := GetAPIKeyHash(key)
 	if err != nil {
@@ -297,7 +362,7 @@ func (k *ByKey) KeyBasedAuth(ctx context.Context, key string, requiredScopes []s
 	apiKey, err := k.keyDB.GetAPIKeyByKeyHash(ctx, keyHash)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
-		return ctx, k.unknownKeyError(ctx, keyHash, err)
+		return ctx, k.inactiveAPIKeyError(ctx, key, keyHash, err)
 	case err != nil:
 		return ctx, oops.E(oops.CodeUnexpected, err, "error loading api key details")
 	}

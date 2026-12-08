@@ -134,10 +134,10 @@ type Service struct {
 	// attachedConnections overrides how an attached agent's connection owner
 	// is read; nil uses remoteChallengeMgr.
 	attachedConnections attachedConnectionLookup
-	// upstreamTokens overrides how chosen clients' upstream tokens are read
+	// upstreamTokens overrides how chosen clients' outbound tokens are read
 	// for serving; nil uses remoteChallengeMgr.
 	upstreamTokens upstreamTokenSource
-	// authEnforcement says which organizations have upstream auth
+	// authEnforcement says which organizations have outbound auth
 	// enforcement enabled; the resolver is authoritative only for them.
 	authEnforcement           *authenforcement.Gate
 	logger                    *slog.Logger
@@ -191,7 +191,7 @@ type Service struct {
 	features feature.Provider
 	// mandatoryShadowLog dedupes mandatory authz shadow disagreement logs.
 	mandatoryShadowLog *onceLog
-	// upstreamIssuerParityLog dedupes upstream issuer disagreement and
+	// upstreamIssuerParityLog dedupes outbound issuer disagreement and
 	// re-consent forecast logs.
 	upstreamIssuerParityLog *onceLog
 
@@ -354,7 +354,7 @@ type Service struct {
 	replayLiveness func(ctx context.Context, endpoint *ResolvedMcpEndpoint, jti string) (string, bool, error)
 }
 
-// oauthTokenInputs is one upstream OAuth access token collected during MCP
+// oauthTokenInputs is one outbound OAuth access token collected during MCP
 // request setup, paired with the tool security schemes it may satisfy.
 // ServeToolsetResolved gathers these from the request's auth sources and tool
 // dispatch (rpc_tools_call.go / rpc_tools_list.go) injects each token into the
@@ -362,7 +362,7 @@ type Service struct {
 type oauthTokenInputs struct {
 	// remoteSessionIssuerID identifies the remote_session_issuer whose
 	// upstream this token authorizes, when the token came from the
-	// issuer-gated remote-session resolver. Invalid for tokens that aren't
+	// issuer-gated outbound session resolver. Invalid for tokens that aren't
 	// remote-session-backed. Dispatch selects a token by securityKeys; the
 	// issuer id is carried for per-tool routing (AIS-152), which will
 	// populate securityKeys from it.
@@ -392,7 +392,7 @@ type oauthTokenInputs struct {
 // appendRemoteSessionTokenInputs converts a remote_session_issuer_id -> token
 // map (resolved by ApplyIssuerGate / ResolveAccessTokens) into oauthTokenInputs
 // entries, tagging each with its remote_session_issuer_id. securityKeys is
-// left empty, so dispatch injects a remote-session token into every matching
+// left empty, so dispatch injects an outbound session token into every matching
 // oauth2 tool — correct only when a single remote issuer is bound.
 //
 // Fails closed when more than one token resolves: nothing maps a tool's
@@ -406,7 +406,7 @@ type oauthTokenInputs struct {
 // at one client was dropped in AIS-137.
 func appendRemoteSessionTokenInputs(dst []oauthTokenInputs, tokens map[uuid.UUID]remotesessions.UpstreamToken) ([]oauthTokenInputs, error) {
 	if len(tokens) > 1 {
-		return nil, fmt.Errorf("issuer-gated endpoint resolved %d remote-session upstream tokens; per-tool routing requires a security-scheme-to-issuer mapping (AGE-3285)", len(tokens))
+		return nil, fmt.Errorf("issuer-gated endpoint resolved %d remote-session outbound tokens; per-tool routing requires a security-scheme-to-issuer mapping (AGE-3285)", len(tokens))
 	}
 	for issuerID, entry := range tokens {
 		// Defensive: ResolveAccessTokens never maps an issuer to an empty
@@ -810,7 +810,7 @@ func NewService(aiCatalog *aivendors.Store,
 }
 
 // SetCallbackOrigins pins the IdP callback URLs and assistants' CIMD client
-// IDs to the origins remote session clients are pinned to: origins.Outbound,
+// IDs to the origins outbound session clients are pinned to: origins.Outbound,
 // or a federated trusted client's recorded callback origin.
 func (s *Service) SetCallbackOrigins(origins remotesessions.CallbackOrigins) {
 	s.callbackOrigins = origins
@@ -1072,14 +1072,14 @@ func (s *Service) HandleLegacyProxyCallback(w http.ResponseWriter, r *http.Reque
 // HandleClientMetadataDocument is the public outbound-CIMD document endpoint at
 // `GET /.well-known/oauth-client/{id}`. Thin passthrough to
 // remotesessions.ChallengeManager so the route mounts alongside the other
-// remote-session handlers without reaching into the unexported manager field.
+// outbound session handlers without reaching into the unexported manager field.
 func (s *Service) HandleClientMetadataDocument(w http.ResponseWriter, r *http.Request) error {
 	return s.remoteChallengeMgr.HandleClientMetadataDocument(w, r) //nolint:wrapcheck // thin passthrough; the inner handler already writes the HTTP response.
 }
 
 // HandleClientJSONWebKeySet is the public outbound-client key set endpoint at
 // `GET /.well-known/oauth-client/{id}/jwks.json`. Thin passthrough to the
-// remote-session manager that owns client key publication.
+// outbound session manager that owns client key publication.
 func (s *Service) HandleClientJSONWebKeySet(w http.ResponseWriter, r *http.Request) error {
 	return s.remoteChallengeMgr.HandleClientJSONWebKeySet(w, r) //nolint:wrapcheck // thin passthrough; the inner handler already writes the HTTP response.
 }
@@ -1204,7 +1204,7 @@ func getServerAccept(accept string) (wantsHTML, wantsSSE bool) {
 
 // HandleDeleteServer handles DELETE requests to /mcp/{mcpSlug} — Streamable
 // HTTP session termination (spec § Session Management). Proxy-backed servers
-// relay it upstream so the remote session is actually torn down; a missing
+// relay it upstream so the outbound session is actually torn down; a missing
 // or policy-denied slug answers the MCP not-found; toolset-backed servers hold
 // no upstream session state, so the method stays unsupported there.
 func (s *Service) HandleDeleteServer(w http.ResponseWriter, r *http.Request) error {
@@ -1350,7 +1350,7 @@ type hostedServing struct {
 
 	// callerGated: already authenticated by a caller-side issuer gate, so the
 	// identity-auth chain must be skipped or it would re-reject the
-	// user-session JWT it doesn't recognise.
+	// inbound session JWT it doesn't recognise.
 	callerGated bool
 
 	// rbacResourceID for mcp:connect checks: mcp_servers id or toolset id.
@@ -1383,7 +1383,7 @@ type hostedServing struct {
 // between the well-known prefix and the slug — mcproute.MCP for /mcp/{slug}, no
 // leading or trailing slashes.
 //
-// extraUpstreamTokens are the upstream remote-session access tokens
+// extraUpstreamTokens are the upstream outbound session access tokens
 // collected by a caller-side issuer gate, keyed by remote_session_issuer_id.
 // When non-empty they satisfy the toolset's oauth2 security schemes so the
 // downstream tool dispatch doesn't 401.
@@ -1449,7 +1449,7 @@ func (s *Service) serveToolsetResolved(w http.ResponseWriter, r *http.Request, t
 		}
 		tokenInputs, err = appendRemoteSessionTokenInputs(tokenInputs, gateTokens)
 		if err != nil {
-			return oops.E(oops.CodeUnexpected, err, "resolve upstream tokens for issuer-gated toolset").LogError(ctx, s.logger)
+			return oops.E(oops.CodeUnexpected, err, "resolve Authorization Server tokens for issuer-gated toolset").LogError(ctx, s.logger)
 		}
 		pendingIssuerGate = nil
 		return nil
@@ -1541,7 +1541,7 @@ func (s *Service) serveToolsetResolved(w http.ResponseWriter, r *http.Request, t
 	}
 	tokenInputs, err = appendRemoteSessionTokenInputs(tokenInputs, extraUpstreamTokens)
 	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "resolve upstream tokens for issuer-gated toolset").LogError(ctx, s.logger)
+		return oops.E(oops.CodeUnexpected, err, "resolve Authorization Server tokens for issuer-gated toolset").LogError(ctx, s.logger)
 	}
 
 	if err := resolvePendingIssuerGate(); err != nil {
@@ -2175,10 +2175,9 @@ func (s *Service) RequirePrivateIdentityAuth(ctx context.Context, w http.Respons
 			fmt.Sprintf(`Bearer resource_metadata="%s"`, wwwAuthResourceMetadataURL),
 		)
 	}
-	if errors.Is(err, auth.ErrIdleAPIKeyRevoked) {
-		return ctx, err
+	if message, ok := auth.InactiveAPIKeyMessage(err); ok {
+		return ctx, oops.E(oops.CodeUnauthorized, err, "%s", message)
 	}
-
 	return ctx, oops.E(oops.CodeUnauthorized, nil, "expired or invalid access token")
 }
 
@@ -2240,12 +2239,11 @@ func (s *Service) authenticateToken(ctx context.Context, token string, oauthReso
 	if err == nil {
 		return s.stampAuthenticatedAPIKey(ctx)
 	}
-	// A key the idle key revocation job revoked fails every strategy; its
-	// denial, from either API key attempt, says why, so it is returned in
-	// place of the generic one.
-	var idleRevoked error
-	if errors.Is(err, auth.ErrIdleAPIKeyRevoked) {
-		idleRevoked = err
+	// A revoked or expired API key fails every scope and is not a
+	// chat-session token either, so say why it stopped working now rather
+	// than look it up again under the chat scope.
+	if message, ok := auth.InactiveAPIKeyMessage(err); ok {
+		return ctx, oops.E(oops.CodeUnauthorized, err, "%s", message).LogWarn(ctx, s.logger, attr.SlogToolsetID(oauthResourceID.String()))
 	}
 
 	// Strategy 3: Try API key authentication (chat scope fallback)
@@ -2258,8 +2256,10 @@ func (s *Service) authenticateToken(ctx context.Context, token string, oauthReso
 	if err == nil {
 		return s.stampAuthenticatedAPIKey(ctx)
 	}
-	if idleRevoked == nil && errors.Is(err, auth.ErrIdleAPIKeyRevoked) {
-		idleRevoked = err
+	// The key can stop working between the two attempts: a live key that
+	// lacked the consumer scope may be revoked or expire before this one.
+	if message, ok := auth.InactiveAPIKeyMessage(err); ok {
+		return ctx, oops.E(oops.CodeUnauthorized, err, "%s", message).LogWarn(ctx, s.logger, attr.SlogToolsetID(oauthResourceID.String()))
 	}
 
 	// Strategy 4: Try Chat Sessions Token authentication
@@ -2272,10 +2272,6 @@ func (s *Service) authenticateToken(ctx context.Context, token string, oauthReso
 	if errors.As(err, &authErr) && authErr.HTTPStatus(ctx) >= http.StatusInternalServerError {
 		return ctx, err
 	}
-	if idleRevoked != nil {
-		return ctx, idleRevoked
-	}
-
 	return ctx, oops.E(oops.CodeUnauthorized, errors.New("failed to authorize token using any strategy"), "failed to authorize").LogWarn(ctx, s.logger, attr.SlogToolsetID(oauthResourceID.String()))
 }
 

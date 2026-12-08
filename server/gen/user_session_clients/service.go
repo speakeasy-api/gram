@@ -15,18 +15,18 @@ import (
 	"goa.design/goa/v3/security"
 )
 
-// Operator management of MCP clients registered against a user-session issuer
+// Operator management of MCP clients registered against an MCP sign-in
 // (user_session_clients). Registrations are written by /mcp/{slug}/register
 // (RFC 7591 DCR), resolved from a Client ID Metadata Document on
 // /mcp/{slug}/authorize (CIMD), or created by an operator through
 // createUserSessionClient; client_id_metadata_uri distinguishes CIMD clients
 // from the rest.
 type Service interface {
-	// Register a confidential client against a user-session issuer on an
-	// operator's behalf, for a client that cannot register itself. Speakeasy mints
-	// the client_id and client_secret; the secret is returned once and only its
-	// hash is stored. Requires project:write on the issuer's project, or org:admin
-	// for an organization-owned issuer.
+	// Register a confidential client against an MCP sign-in on an operator's
+	// behalf, for a client that cannot register itself. Speakeasy mints the
+	// client_id and client_secret; the secret is returned once and only its hash
+	// is stored. Requires project:write on the issuer's project, or org:admin for
+	// an organization-owned issuer.
 	CreateUserSessionClient(context.Context, *CreateUserSessionClientPayload) (res *CreateUserSessionClientResult, err error)
 	// Replace a client's redirect URIs. Applies to the next /authorize; sessions
 	// already issued are unaffected. Rejected for CIMD clients, whose metadata

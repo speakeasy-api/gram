@@ -55,7 +55,7 @@ export type SetMcpServerUpstreamAuthRequirementMutationError =
  * setMcpServerUpstreamAuthRequirement authClients
  *
  * @remarks
- * Return how an MCP server authenticates to its upstream. The requested requirement is ignored: whether the upstream needs authentication follows from the enabled auth clients the server offers. Not available for hosted toolsets. Requires org:admin.
+ * Return how an MCP server authenticates to the resource behind it. The requested requirement is ignored: whether the resource behind it needs authentication follows from the enabled auth clients the server offers. Not available for hosted toolsets. Requires org:admin.
  *
  * Deprecated: read getMcpServerAuthentication, and attach, detach, enable or disable auth clients instead.
  *

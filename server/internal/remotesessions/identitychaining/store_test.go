@@ -731,7 +731,7 @@ func TestStore_OIDCOnlyConnectionBoundsTheGrant(t *testing.T) {
 	}
 }
 
-// A binding serves only requests signed in through its own user session
+// A binding serves only requests signed in through its own inbound session
 // issuer in its own project: a server gated directly by another issuer, or a
 // gateway member in another project, never borrows it, however the auth
 // client backfill offers its EMA client.

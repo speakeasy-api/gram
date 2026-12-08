@@ -27,7 +27,7 @@ export const MatchKind = {
 export type MatchKind = OpenEnum<typeof MatchKind>;
 
 /**
- * Published setup documentation for an upstream MCP server
+ * Published setup documentation for the resource behind an MCP server
  */
 export type MCPSetupGuide = {
   /**
@@ -39,7 +39,7 @@ export type MCPSetupGuide = {
    */
   aliases: Array<string>;
   /**
-   * Markdown instructions for the setup work that happens in the upstream provider
+   * Markdown instructions for the setup work that happens at the provider
    */
   externalMarkdown: string;
   /**

@@ -25,7 +25,7 @@ func StoredTokenUnreadable(err error) bool {
 	return errors.Is(err, errStoredTokenUnreadable)
 }
 
-// storedSignInUnreadableError is ErrStoredSignInUnreadable for one remote session.
+// storedSignInUnreadableError is ErrStoredSignInUnreadable for one outbound session.
 type storedSignInUnreadableError struct {
 	// remoteSessionID is the grant nothing stored of which can be read.
 	remoteSessionID uuid.UUID
@@ -42,7 +42,7 @@ func (e *storedSignInUnreadableError) Unwrap() []error {
 	return []error{ErrStoredSignInUnreadable, e.err}
 }
 
-// UnreadableRemoteSessionID is the remote session behind an ErrStoredSignInUnreadable failure.
+// UnreadableRemoteSessionID is the outbound session behind an ErrStoredSignInUnreadable failure.
 func UnreadableRemoteSessionID(err error) (uuid.UUID, bool) {
 	unreadable, ok := errors.AsType[*storedSignInUnreadableError](err)
 	if !ok || unreadable.remoteSessionID == uuid.Nil {
@@ -192,7 +192,7 @@ func (s storedTokens) err() error {
 
 // reportUnreadable logs and counts a grant only a new sign-in can recreate.
 func (m *ChallengeManager) reportUnreadable(ctx context.Context, sess remotesessions_repo.RemoteSession, stored storedTokens) {
-	m.logger.ErrorContext(ctx, "remote session stored sign-in could not be decrypted; a new sign-in is needed", storedTokenAttrs(m.tokens, sess, stored.err())...)
+	m.logger.ErrorContext(ctx, "outbound session stored sign-in could not be decrypted; a new sign-in is needed", storedTokenAttrs(m.tokens, sess, stored.err())...)
 	if stored.accessErr != nil {
 		m.refresher.metrics.RecordStoredTokenUnreadable(ctx, remotesessionmetrics.StoredTokenAccess, remotesessionmetrics.StoredTokenNeedsSignIn)
 	}
@@ -241,7 +241,7 @@ func (s *RefreshService) refreshTokenUnreadable(ctx context.Context, sess remote
 	if readStoredTokens(ctx, s.tokens, sess, time.Now()).usable {
 		level, outcome = slog.LevelWarn, remotesessionmetrics.StoredTokenAccessStillLive
 	}
-	s.logger.Log(ctx, level, "remote session stored refresh token could not be decrypted", storedTokenAttrs(s.tokens, sess, err)...)
+	s.logger.Log(ctx, level, "outbound session stored refresh token could not be decrypted", storedTokenAttrs(s.tokens, sess, err)...)
 	s.metrics.RecordStoredTokenUnreadable(ctx, remotesessionmetrics.StoredTokenRefresh, outcome)
 }
 

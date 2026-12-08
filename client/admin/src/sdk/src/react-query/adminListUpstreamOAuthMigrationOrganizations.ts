@@ -51,7 +51,7 @@ export type AdminListUpstreamOAuthMigrationOrganizationsQueryError =
  * listUpstreamOAuthMigrationOrganizations admin
  *
  * @remarks
- * Lists every organization the upstream OAuth migration applies to, so staff can check and migrate them one by one.
+ * Lists every organization the Client migration applies to, so staff can check and migrate them one by one.
  */
 export function useAdminListUpstreamOAuthMigrationOrganizations(
   options?: QueryHookOptions<
@@ -76,7 +76,7 @@ export function useAdminListUpstreamOAuthMigrationOrganizations(
  * listUpstreamOAuthMigrationOrganizations admin
  *
  * @remarks
- * Lists every organization the upstream OAuth migration applies to, so staff can check and migrate them one by one.
+ * Lists every organization the Client migration applies to, so staff can check and migrate them one by one.
  */
 export function useAdminListUpstreamOAuthMigrationOrganizationsSuspense(
   options?: SuspenseQueryHookOptions<

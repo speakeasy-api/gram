@@ -1,5 +1,5 @@
 // Package clientsecrets seals, opens, stores and erases the client secrets of
-// remote session clients, the OAuth clients Speakeasy uses upstream.
+// outbound session clients, the OAuth clients Speakeasy uses upstream.
 //
 // A secret has two stored copies: client_secret_encrypted under the platform
 // key and client_secret_org_encrypted under the owning organization's key.
@@ -72,7 +72,7 @@ const maxWriteAttempts = 3
 var (
 	// ErrClientNotFound means the client to write does not exist, is deleted,
 	// or belongs to another organization.
-	ErrClientNotFound = errors.New("clientsecrets: remote session client not found")
+	ErrClientNotFound = errors.New("clientsecrets: outbound session client not found")
 
 	// ErrUnattributed means a project client stored without its organization
 	// cannot have its secret written because its project's organization is

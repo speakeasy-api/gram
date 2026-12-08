@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import type { WorkloadIssuer } from "@gram/client/models/components/workloadissuer.js";
 import { useUpdateWorkloadIssuerMutation } from "@gram/client/react-query/updateWorkloadIssuer.js";
+import { invalidateAllWorkloadAgentSignIn } from "@gram/client/react-query/workloadAgentSignIn.js";
 import { invalidateAllWorkloadIdentities } from "@gram/client/react-query/workloadIdentities.js";
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
@@ -52,9 +53,10 @@ export function WorkloadIssuerPolicy({
   const [allowAssertionReuse, setAllowAssertionReuse] = useState(false);
   const update = useUpdateWorkloadIssuerMutation({
     onSuccess: async () => {
-      await invalidateAllWorkloadIdentities(queryClient, {
-        refetchType: "all",
-      });
+      await Promise.all([
+        invalidateAllWorkloadIdentities(queryClient, { refetchType: "all" }),
+        invalidateAllWorkloadAgentSignIn(queryClient, { refetchType: "all" }),
+      ]);
       setOpen(false);
       toast.success("Issuer policy updated");
     },

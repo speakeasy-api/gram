@@ -27,7 +27,7 @@ export const ExecutionContext = {
 export type ExecutionContext = OpenEnum<typeof ExecutionContext>;
 
 /**
- * The upstream credentials an assistant's turns under one root trigger and execution context use.
+ * The credentials an assistant's turns under one root trigger and execution context use.
  */
 export type AssistantExecutionProfile = {
   /**

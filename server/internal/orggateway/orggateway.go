@@ -1,10 +1,10 @@
 // Package orggateway decides whether an organization is served an
 // organization gateway: one MCP URL per organization, signed in to through
-// the organization's own user session issuer, whose servers are every server
+// the organization's own inbound session issuer, whose servers are every server
 // in the organization the signed-in user can reach.
 //
 // The gateway is not stored. It exists while its organization owns exactly
-// one organization-level user session issuer, so creating, moving, or
+// one organization-level inbound session issuer, so creating, moving, or
 // deleting that issuer is what offers or withdraws it. An organization admin
 // must explicitly opt in before it is served, and can turn it off again. It is
 // served on the
@@ -44,7 +44,7 @@ const (
 	UnavailabilityNone Unavailability = ""
 
 	// UnavailabilityNoOrganizationIssuer means the organization owns no
-	// organization-level user session issuer for users to sign in through.
+	// organization-level inbound session issuer for users to sign in through.
 	UnavailabilityNoOrganizationIssuer Unavailability = "no_organization_issuer"
 
 	// UnavailabilityMultipleOrganizationIssuers means the organization owns
@@ -137,7 +137,7 @@ func Resolve(ctx context.Context, issuers IssuerLister, organizationID string) (
 		LimitValue:             issuerProbe,
 	})
 	if err != nil {
-		return uuid.Nil, UnavailabilityNone, fmt.Errorf("list organization user session issuers: %w", err)
+		return uuid.Nil, UnavailabilityNone, fmt.Errorf("list organization inbound session issuers: %w", err)
 	}
 	switch len(rows) {
 	case 0:

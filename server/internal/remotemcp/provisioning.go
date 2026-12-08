@@ -68,7 +68,7 @@ func NewRemoteMCPProvisioningService(db *pgxpool.Pool, policy *guardian.Policy, 
 
 // ProvisionDashboardRemoteMCP preserves the dashboard workflow's disabled
 // initial visibility while atomically creating the remote source, its linked
-// MCP server, and the required user-session issuer. OAuth auto-configuration
+// MCP server, and the required inbound session issuer. OAuth auto-configuration
 // and best-effort endpoint creation remain outside this core transaction.
 func (s *RemoteMCPProvisioningService) ProvisionDashboardRemoteMCP(ctx context.Context, authCtx *contextvalues.AuthContext, input DashboardRemoteMCPProvisioningInput) (RemoteMCPProvisioningResult, error) {
 	if s == nil || s.db == nil || s.policy == nil || s.audit == nil || authCtx == nil || authCtx.ProjectID == nil || input.URL == "" || !dashboardRemoteMCPTransportSupported(input.TransportType) {
@@ -124,7 +124,7 @@ func (s *RemoteMCPProvisioningService) ProvisionDashboardRemoteMCP(ctx context.C
 	})
 	if err != nil {
 		if errors.Is(err, usersessionbindings.ErrNotFound) {
-			return RemoteMCPProvisioningResult{}, oops.E(oops.CodeNotFound, err, "user session issuer not found")
+			return RemoteMCPProvisioningResult{}, oops.E(oops.CodeNotFound, err, "MCP sign-in not found")
 		}
 		return RemoteMCPProvisioningResult{}, oops.E(oops.CodeUnexpected, err, "materialize remote-backed MCP server")
 	}

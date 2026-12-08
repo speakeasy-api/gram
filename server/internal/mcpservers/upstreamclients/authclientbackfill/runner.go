@@ -1,6 +1,6 @@
-// Package authclientbackfill records a typed auth client for every upstream
+// Package authclientbackfill records a typed auth client for every outbound
 // identity an MCP server is configured with today, and links the server to it.
-// A subject-owned upstream OAuth client becomes a remote_session auth client
+// A subject-owned outbound OAuth client becomes a remote_session auth client
 // and a self-owned one a service_account auth client; a source's credential
 // headers a static_credential or pass_through client; and an identity
 // chaining upstream an ema client. A dry run decides without writing. Every
@@ -63,8 +63,8 @@ func validType(clientType string) bool {
 type Kind string
 
 const (
-	// KindOAuth is a server to upstream OAuth client association, or the
-	// credential headers copied onto an upstream OAuth client's auth client.
+	// KindOAuth is a server to outbound OAuth client association, or the
+	// credential headers copied onto an outbound OAuth client's auth client.
 	KindOAuth Kind = "oauth"
 
 	// KindHeader is a source's credential headers, or a server on that source.
@@ -131,15 +131,15 @@ func (o Outcome) Covered() bool {
 type Reason string
 
 const (
-	// ReasonUnknownOwner is an upstream OAuth client whose credential owner
+	// ReasonUnknownOwner is an outbound OAuth client whose credential owner
 	// is neither subject nor self.
 	ReasonUnknownOwner Reason = "unknown_owner"
 
-	// ReasonTypeMismatch is an upstream OAuth client whose recorded auth
+	// ReasonTypeMismatch is an outbound OAuth client whose recorded auth
 	// client has another type than its owner now implies.
 	ReasonTypeMismatch Reason = "type_mismatch"
 
-	// ReasonProjectMismatch is an upstream OAuth client whose recorded auth
+	// ReasonProjectMismatch is an outbound OAuth client whose recorded auth
 	// client belongs to another project.
 	ReasonProjectMismatch Reason = "project_mismatch"
 
@@ -162,7 +162,7 @@ const (
 	// whose credential headers are partly stored and partly forwarded.
 	ReasonMixedCredentialHeaders Reason = "mixed_credential_headers" // #nosec G101 -- a reason code, not a credential
 
-	// ReasonOAuthClientSharedAcrossSources is an upstream OAuth client used by
+	// ReasonOAuthClientSharedAcrossSources is an outbound OAuth client used by
 	// servers on more than one source while any of those sources carries
 	// credential headers: copying them onto the shared client would send one
 	// source's credentials from the others' servers.
@@ -213,8 +213,8 @@ type Options struct {
 	// PageSize overrides defaultPageSize when positive.
 	PageSize int
 
-	// TypedOnly decides credential choices without reading upstream OAuth client
-	// associations, for an organization enforcing upstream auth. The caller reads
+	// TypedOnly decides credential choices without reading outbound OAuth client
+	// associations, for an organization enforcing outbound auth. The caller reads
 	// it: this package is a dependency of the product features that hold the
 	// flag.
 	TypedOnly bool
@@ -225,7 +225,7 @@ type Result struct {
 	// Kind is the configuration decided.
 	Kind Kind `json:"kind"`
 
-	// SubjectID is what was decided: the association, source, upstream OAuth
+	// SubjectID is what was decided: the association, source, outbound OAuth
 	// client or first binding.
 	SubjectID uuid.UUID `json:"subject_id"`
 
@@ -239,7 +239,7 @@ type Result struct {
 	// ProjectID is the project the configuration belongs to.
 	ProjectID uuid.UUID `json:"project_id"`
 
-	// RemoteSessionClientID is the upstream OAuth client concerned, when one
+	// RemoteSessionClientID is the outbound OAuth client concerned, when one
 	// is.
 	RemoteSessionClientID uuid.UUID `json:"remote_session_client_id"`
 
@@ -247,11 +247,11 @@ type Result struct {
 	// KindEMA.
 	BindingIDs []uuid.UUID `json:"binding_ids,omitempty"`
 
-	// SourceIDs lists the sources concerned, for an upstream OAuth client
+	// SourceIDs lists the sources concerned, for an outbound OAuth client
 	// shared across sources.
 	SourceIDs []uuid.UUID `json:"source_ids,omitempty"`
 
-	// ServerIDs lists the servers concerned, for an upstream OAuth client
+	// ServerIDs lists the servers concerned, for an outbound OAuth client
 	// shared across sources.
 	ServerIDs []uuid.UUID `json:"server_ids,omitempty"`
 
@@ -547,7 +547,7 @@ const cleanupTimeout = 10 * time.Second
 // ErrRunInProgress means another run holds the organization's backfill lock.
 var ErrRunInProgress = errors.New("an auth client backfill is already running for this organization")
 
-// clientKey identifies one upstream client within one organization, which is
+// clientKey identifies one outbound client within one organization, which is
 // what one auth client covers.
 type clientKey struct {
 	organizationID string
@@ -568,7 +568,7 @@ type phase struct {
 	run  func(ctx context.Context, tx pgx.Tx, report *Report) error
 }
 
-// Run decides every configured upstream identity and, with Apply, writes the
+// Run decides every configured outbound identity and, with Apply, writes the
 // decisions. The run holds the organization's advisory lock on one connection
 // for all its phases, taken without waiting: when another run holds it, Run
 // returns ErrRunInProgress, dry runs included. Each phase runs in its own
@@ -839,7 +839,7 @@ func isUniqueViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation
 }
 
-// runOAuth decides every server to upstream OAuth client association.
+// runOAuth decides every server to outbound OAuth client association.
 func runOAuth(ctx context.Context, tx pgx.Tx, q *Queries, opts Options, pageSize int32, report *Report) error {
 	// Auth clients decided earlier in this run, so a client shared by several
 	// servers is recorded once. A nil id marks one decided but not written.
@@ -1032,7 +1032,7 @@ func recordAuthClient(ctx context.Context, tx pgx.Tx, row ListAuthClientBackfill
 	return id, nil
 }
 
-// DefaultName names an auth client whose upstream issuer has no name.
+// DefaultName names an auth client whose outbound issuer has no name.
 func DefaultName(clientType string) string {
 	if clientType == TypeServiceAccount {
 		return "Service account"

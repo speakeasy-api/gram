@@ -1,5 +1,5 @@
 // servepublic_oauth_integration_test.go drives the /mcp/{slug} runtime
-// against a live dev-idp instance acting as the upstream OAuth server,
+// against a live dev-idp instance acting as the outbound OAuth server,
 // covering external/passthrough mode against upstreams that do and do not
 // rotate refresh tokens.
 package mcp_test
@@ -136,8 +136,8 @@ func TestServePublic_ExternalOAuth_RefreshDoesNotRotateUpstreamPair(t *testing.T
 }
 
 // TestServePublic_ExternalOAuth21_PostRefreshTokenForwards simulates the
-// "client's upstream-token expired, refresh, retry" loop. Speakeasy doesn't
-// track upstream token lifetimes in passthrough mode, so the test value
+// "client's outbound token expired, refresh, retry" loop. Speakeasy doesn't
+// track outbound token lifetimes in passthrough mode, so the test value
 // is that the rotated token works end-to-end with no Speakeasy-side
 // cooperation needed.
 //

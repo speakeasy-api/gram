@@ -59,7 +59,7 @@ describe("keyCredentialChoices", () => {
     ).resolves.toEqual([]);
   });
 
-  it("does not record no authentication while upstream credentials await setup", async () => {
+  it("does not record no authentication while outbound credentials await setup", async () => {
     await expect(
       keyCredentialChoices(sdkWith([], "setup_incomplete"), [server]),
     ).resolves.toEqual([]);

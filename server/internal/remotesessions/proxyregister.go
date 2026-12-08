@@ -46,7 +46,7 @@ type ProxyRegisterRequest struct {
 	// instead of dialing the registration endpoint from cloud egress, for
 	// authorization servers inside a customer network. Platform admins only;
 	// the handler rejects it for everyone else. Callers use the tunnel bound to
-	// the remote session issuer they are registering.
+	// the outbound session issuer they are registering.
 	TunneledMcpServerID *string `json:"tunneled_mcp_server_id,omitempty"`
 }
 
@@ -71,7 +71,7 @@ type ProxyRegisterResponse struct {
 type DynamicClientRegistrationError = registration.HTTPError
 
 // DCRRequest is the RFC 7591 Dynamic Client Registration request Speakeasy sends to
-// an upstream provider on the caller's behalf.
+// an outbound provider on the caller's behalf.
 type DCRRequest struct {
 	RedirectURIs            []string `json:"redirect_uris"`
 	TokenEndpointAuthMethod string   `json:"token_endpoint_auth_method,omitempty"`
@@ -96,7 +96,7 @@ type DCRResponse struct {
 }
 
 // RegisterDynamicClient performs Dynamic Client Registration against an
-// upstream provider. Trusted server-side callers use it when the provider and
+// outbound provider. Trusted server-side callers use it when the provider and
 // registration endpoint were discovered from a persisted resource, never from
 // an MCP or browser input. The returned secret is transient and callers must
 // encrypt it before persistence without returning or logging it.
@@ -253,7 +253,7 @@ func RegisterDynamicClient(ctx context.Context, policy *guardian.Policy, tunnels
 	}, nil
 }
 
-// handleProxyRegister performs Dynamic Client Registration against an upstream
+// handleProxyRegister performs Dynamic Client Registration against an outbound
 // OAuth provider on behalf of the dashboard user so the dashboard can wire up
 // remote_session_clients without hitting the upstream's registration_endpoint
 // from the browser (CORS). SSRF is gated by the guardian policy's HTTP client.

@@ -1,4 +1,4 @@
-// A remote-login callback that lands after its user session issuer was
+// A remote-login callback that lands after its inbound session issuer was
 // deleted must be rejected: storing the exchanged tokens would resurrect a
 // grant the orphan-revoke cascade can no longer reach or revoke. What it must
 // not do is strand them — the pair was minted moments earlier and only the
@@ -160,7 +160,7 @@ func TestHandleRemoteLoginCallback_RejectsStateWhoseIssuerWasDeleted(t *testing.
 	spy := &revocationSpy{}
 	ctx, fx := seedRemoteLoginInFlight(t, "stale-cb", spy)
 
-	// The issuer dies while the user is off at the upstream provider. The
+	// The issuer dies while the user is off at the outbound provider. The
 	// server placement survives the forced soft delete, so the callback's
 	// rejection is keyed on issuer liveness, not removal of the placement.
 	require.NoError(t, testrepo.New(fx.ti.conn).ForceSoftDeleteUserSessionIssuer(ctx, testrepo.ForceSoftDeleteUserSessionIssuerParams{ID: fx.userIssuer, ProjectID: fx.projectID}))

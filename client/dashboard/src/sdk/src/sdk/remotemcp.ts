@@ -251,7 +251,7 @@ export class RemoteMcp extends ClientSDK {
    * getServerScopes remoteMcp
    *
    * @remarks
-   * Report the scope state of the protected resource a remote-backed MCP server's logins are for: the operator pin, which belongs to the protected resource and so is shared by every server in the project with the same upstream URL, the scopes the resource advertises and last challenged with, the organization's resource scope discovery flag, and what a login through each bound client would request now. Requires read access to the server only. Reads cached state only; never contacts the resource.
+   * Report the scope state of the protected resource a remote-backed MCP server's logins are for: the operator pin, which belongs to the protected resource and so is shared by every server in the project with the same remote URL, the scopes the resource advertises and last challenged with, the organization's resource scope discovery flag, and what a login through each bound client would request now. Requires read access to the server only. Reads cached state only; never contacts the resource.
    */
   async getServerScopes(
     request: GetRemoteMcpServerScopesRequest,
@@ -327,7 +327,7 @@ export class RemoteMcp extends ClientSDK {
    * setServerScopePin remoteMcp
    *
    * @remarks
-   * Pin the scopes logins to a remote-backed MCP server's protected resource request, or clear the pin with an empty list. The pin belongs to the protected resource, so it applies to every server in the project with the same upstream URL, and the caller needs write access to all of them. Returns the scope state re-read after the write.
+   * Pin the scopes logins to a remote-backed MCP server's protected resource request, or clear the pin with an empty list. The pin belongs to the protected resource, so it applies to every server in the project with the same remote URL, and the caller needs write access to all of them. Returns the scope state re-read after the write.
    */
   async setServerScopePin(
     request: SetRemoteMcpServerScopePinRequest,

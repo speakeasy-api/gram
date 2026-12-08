@@ -25,8 +25,8 @@ type Service interface {
 	ListCatalog(context.Context, *ListCatalogPayload) (res *ListCatalogResult, err error)
 	// Get detailed information about an MCP server including remotes
 	GetServerDetails(context.Context, *GetServerDetailsPayload) (res *types.ExternalMCPServer, err error)
-	// Get the published setup documentation for an upstream MCP server, located by
-	// endpoint URL and/or registry identifier
+	// Get the published setup documentation for the resource behind an MCP server,
+	// located by endpoint URL and/or registry identifier
 	GetSetupDocs(context.Context, *GetSetupDocsPayload) (res *GetSetupDocsResult, err error)
 }
 
@@ -77,7 +77,7 @@ type GetServerDetailsPayload struct {
 // GetSetupDocsPayload is the payload type of the mcpRegistries service
 // getSetupDocs method.
 type GetSetupDocsPayload struct {
-	// URL of the upstream MCP server endpoint
+	// URL of the MCP server endpoint
 	ServerURL *string
 	// Registry specifier for the server, as returned by listCatalog (e.g.,
 	// 'io.example/server')

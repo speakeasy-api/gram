@@ -99,7 +99,7 @@ export type UserSession = {
   subjectUrn: string;
   updatedAt: Date;
   /**
-   * The upstream providers Speakeasy holds tokens for on this session's subject, through the same issuer. Empty when the session reaches only Speakeasy-native tools. A session can have several: an issuer may have more than one remote_session_client attached.
+   * The Authorization Servers Speakeasy holds tokens for on this session's subject, through the same issuer. Empty when the session reaches only Speakeasy-native tools. A session can have several: an issuer may have more than one remote_session_client attached.
    */
   upstreams: Array<UserSessionUpstream>;
   /**

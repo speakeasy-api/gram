@@ -107,7 +107,7 @@ func NewSetMcpMetadataEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) 
 		sc := security.APIKeyScheme{
 			Name:           "apikey",
 			Scopes:         []string{"consumer", "producer", "chat", "hooks", "agent", "agent_user"},
-			RequiredScopes: []string{"consumer"},
+			RequiredScopes: []string{"producer"},
 		}
 		var key string
 		if p.ApikeyToken != nil {
@@ -118,7 +118,7 @@ func NewSetMcpMetadataEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) 
 			sc := security.APIKeyScheme{
 				Name:           "project_slug",
 				Scopes:         []string{},
-				RequiredScopes: []string{"consumer"},
+				RequiredScopes: []string{"producer"},
 			}
 			var key string
 			if p.ProjectSlugInput != nil {

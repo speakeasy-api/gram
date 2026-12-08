@@ -44,8 +44,8 @@ export type UseIssuerDiscoveryInitial = {
 //
 // "project" requires an active project and is right for the per-MCP-server
 // authentication sheets, which always operate inside one. "organization"
-// requires org:admin and no project at all, which is what the org-admin Remote
-// Identity Providers surfaces need: an organization-level issuer has no project
+// requires org:admin and no project at all, which is what the org-admin
+// Authorization Servers surfaces need: an organization-level issuer has no project
 // to authorize against, so calling the project endpoint there authorized
 // against whichever project happened to be active in the session. "platform"
 // requires the platform-admin flag and no tenant at all, for the platform
@@ -68,8 +68,8 @@ export type UseIssuerDiscoveryOptions = {
 
 // Encapsulates the Issuer URL + 4 endpoint state, RFC 8414 metadata
 // snapshot, discovery RPC call, Discover/Reset slot derivations, and the
-// endpoint-validation warnings. Used by both AttachRemoteIdentityProviderSheet
-// and ModifyRemoteIdentityProviderSheet — those sheets compose their own
+// endpoint-validation warnings. Used by both AttachAuthorizationServerSheet
+// and ModifyAuthorizationServerSheet — those sheets compose their own
 // slug / credentials / override state on top.
 function useIssuerDiscoveryImpl(
   initial: UseIssuerDiscoveryInitial,

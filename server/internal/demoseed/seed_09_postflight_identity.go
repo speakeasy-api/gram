@@ -99,10 +99,10 @@ func (s *seeder) postflightIdentity(ctx context.Context) error {
 			})
 		}, 2, "demo seed postflight: expected 2 reachable exact-session attachments, found %d"},
 		{byOrg(s.q.PostflightIDSessionBindings), 2, "demo seed postflight: expected 2 principal session bindings, found %d"},
-		{byProj(s.q.PostflightIDUserOwnedUpstreamSessions), 6, "demo seed postflight: expected 6 user-owned upstream sessions, found %d"},
+		{byProj(s.q.PostflightIDUserOwnedUpstreamSessions), 6, "demo seed postflight: expected 6 user-owned outbound sessions, found %d"},
 		{func(ctx context.Context) (int64, error) {
 			return s.q.PostflightIDPerUserUpstreamSessions(ctx, s.det("remote-identity-client-linear"))
-		}, 6, "demo seed postflight: expected 6 Example OAuth server upstream sessions (4 validated-spread, 2 attached), found %d"},
+		}, 6, "demo seed postflight: expected 6 Example OAuth server outbound sessions (4 validated-spread, 2 attached), found %d"},
 		{byOrg(s.q.PostflightIDAgents), 7, "demo seed postflight: expected 7 managed agents, found %d"},
 		{byOrg(s.q.PostflightIDAgentSessions), 1, "demo seed postflight: expected 1 managed agent session, found %d"},
 		// This External OAuth row drives the metadata recommendation. Keep its
@@ -133,7 +133,7 @@ func (s *seeder) postflightIdentity(ctx context.Context) error {
 		// Exactly one self client in the tenant.
 		{func(ctx context.Context) (int64, error) {
 			return s.q.PostflightIDSelfClients(ctx, repo.PostflightIDSelfClientsParams{ProjectID: proj, OrgID: org})
-		}, 1, "demo seed postflight: expected 1 self remote session client, found %d"},
+		}, 1, "demo seed postflight: expected 1 self outbound session client, found %d"},
 		// Its secret is the inert ciphertext.
 		{func(ctx context.Context) (int64, error) {
 			return s.q.PostflightIDJamfSelfClient(ctx, repo.PostflightIDJamfSelfClientParams{
@@ -160,18 +160,18 @@ func (s *seeder) postflightIdentity(ctx context.Context) error {
 		// independent gateway issuers, one Connections issuer, Linear's,
 		// Notion's, Support Tools' (the Shadow MCP official server) and the
 		// connection health provider's.
-		{byProj(s.q.PostflightIDProjectUserSessionIssuers), 10, "demo seed postflight: expected 10 project user session issuers, found %d"},
+		{byProj(s.q.PostflightIDProjectUserSessionIssuers), 10, "demo seed postflight: expected 10 project inbound session issuers, found %d"},
 		{byProj(s.q.PostflightIDGatewayIssuers), 4, "demo seed postflight: expected 4 distinct gateway issuers, found %d"},
 		// The workforce issuer. The local fixtures add the Enterprise Sign-In
 		// (ID-JAG) Server's own federated sign-in after this check.
-		{byOrg(s.q.PostflightIDOrgUserSessionIssuers), 1, "demo seed postflight: expected 1 organization user session issuer, found %d"},
+		{byOrg(s.q.PostflightIDOrgUserSessionIssuers), 1, "demo seed postflight: expected 1 organization inbound session issuer, found %d"},
 		// The workforce issuer shows a shared authorization server.
 		{func(ctx context.Context) (int64, error) {
 			return s.q.PostflightIDWorkforceIssuer(ctx, repo.PostflightIDWorkforceIssuerParams{
 				WorkforceIssuer: s.det("issuer-workforce"),
 				OrgID:           org,
 			})
-		}, 1, "demo seed postflight: expected the workforce user session issuer in shared mode, found %d"},
+		}, 1, "demo seed postflight: expected the workforce inbound session issuer in shared mode, found %d"},
 		{byProj(s.q.PostflightIDUserSessionClients), 9 + int64(len(healthClients)), "demo seed postflight: expected 14 registered agents, found %d"},
 		// EMA: Acme Wiki's ready binding, no cached credentials, and its
 		// saved provider order. The workforce issuer accepts ID-JAGs from the
@@ -189,10 +189,10 @@ func (s *seeder) postflightIdentity(ctx context.Context) error {
 		{byOrg(s.q.PostflightIDEMACredentials), 0, "demo seed postflight: expected no EMA credentials, found %d"},
 		{byOrg(s.q.PostflightIDTrustedIssuerSessions), 0, "demo seed postflight: expected no trusted issuer sessions, found %d"},
 		{byOrg(s.q.PostflightIDSavedEMAProviders), 1, "demo seed postflight: expected 1 saved EMA provider, found %d"},
-		// Example OAuth's remote identity provider, the identity chaining
+		// Example OAuth's outbound session issuer, the identity chaining
 		// example, Jamf Pro, Acme Wiki's authorization server, Linear and
 		// Notion.
-		{byProj(s.q.PostflightIDProjectRemoteSessionIssuers), 6, "demo seed postflight: expected 6 project remote session issuers, found %d"},
+		{byProj(s.q.PostflightIDProjectRemoteSessionIssuers), 6, "demo seed postflight: expected 6 project outbound session issuers, found %d"},
 		{func(ctx context.Context) (int64, error) {
 			return s.q.PostflightIDRemoteIdentityClients(ctx, repo.PostflightIDRemoteIdentityClientsParams{ProjectID: proj, OrgID: org})
 		}, 3, "demo seed postflight: expected 3 Remote MCP identity clients (Example OAuth's, Linear's and Notion's), found %d"},
@@ -217,7 +217,7 @@ func (s *seeder) postflightIdentity(ctx context.Context) error {
 			})
 		}, 1, "demo seed postflight: expected the Example OAuth server's protected resource on the hosted fixture with both scopes pinned, found %d matching rows"},
 		// The Example OAuth, Linear, and Notion OAuth registrations.
-		{byProj(s.q.PostflightIDServerClientAssociations), 3, "demo seed postflight: expected 3 MCP server upstream client associations, found %d"},
+		{byProj(s.q.PostflightIDServerClientAssociations), 3, "demo seed postflight: expected 3 MCP server outbound client associations, found %d"},
 		// One per server each seeded sign-in reaches: the Example OAuth server
 		// and Example Shared Credential server sign-ins on their own server, the gateway
 		// sign-ins on both members, and the organization sign-ins' no-auth
@@ -235,7 +235,7 @@ func (s *seeder) postflightIdentity(ctx context.Context) error {
 				SlackAuthClientID:  s.sharedSourceAuthClient(),
 				LinearClientID:     s.det("remote-identity-client-linear"),
 			})
-		}, 41, "demo seed postflight: expected exactly 41 matching upstream client choices, found %d"},
+		}, 41, "demo seed postflight: expected exactly 41 matching outbound client choices, found %d"},
 		{func(ctx context.Context) (int64, error) {
 			return s.q.PostflightIDHealthUpstreamClientChoices(ctx, repo.PostflightIDHealthUpstreamClientChoicesParams{ProjectID: proj, HealthIssuerID: s.healthIssuer()})
 		}, healthHeld * int64(len(healthServers)), "demo seed postflight: expected no upstream sign-in on every connection health server for each held sign-in, found %d"},
@@ -250,7 +250,7 @@ func (s *seeder) postflightIdentity(ctx context.Context) error {
 				SlackServerID:      s.det("mcpserver-slack"),
 				SlackAuthClientID:  s.sharedSourceAuthClient(),
 			})
-		}, 0, "demo seed postflight: %d upstream client choices are not the intended Example OAuth server client or Example Shared Credential server client"},
+		}, 0, "demo seed postflight: %d outbound client choices are not the intended Example OAuth server client or Example Shared Credential server client"},
 		{func(ctx context.Context) (int64, error) {
 			return s.q.PostflightIDIssuanceProfileChoices(ctx, repo.PostflightIDIssuanceProfileChoicesParams{
 				ProjectID:      proj,

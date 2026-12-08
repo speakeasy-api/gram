@@ -137,7 +137,7 @@ func TestRefreshNow_RecordsRefreshed(t *testing.T) {
 	)])
 }
 
-// upstreamRefreshDataPoints drains the reader and returns the upstream-refresh
+// upstreamRefreshDataPoints drains the reader and returns the outbound refresh
 // counter's data points keyed by their full attribute set, failing the test
 // when the instrument was never recorded.
 func upstreamRefreshDataPoints(t *testing.T, reader *sdkmetric.ManualReader) map[attribute.Set]int64 {
@@ -152,7 +152,7 @@ func upstreamRefreshDataPoints(t *testing.T, reader *sdkmetric.ManualReader) map
 				continue
 			}
 			sum, ok := m.Data.(metricdata.Sum[int64])
-			require.True(t, ok, "upstream refresh instrument must be an int64 counter")
+			require.True(t, ok, "outbound refresh instrument must be an int64 counter")
 			points := make(map[attribute.Set]int64, len(sum.DataPoints))
 			for _, dp := range sum.DataPoints {
 				points[dp.Attributes] = dp.Value

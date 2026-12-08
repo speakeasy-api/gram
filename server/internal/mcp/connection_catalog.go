@@ -77,7 +77,7 @@ const (
 	// consentRejectionMemberNotApproved is a member the approval does not name for its current server and project.
 	consentRejectionMemberNotApproved consentRejectionReason = "member_not_approved"
 
-	// consentRejectionAuthenticationChanged is a proxied member whose upstream client or registration changed.
+	// consentRejectionAuthenticationChanged is a proxied member whose outbound client or registration changed.
 	consentRejectionAuthenticationChanged consentRejectionReason = "authentication_changed"
 
 	// consentRejectionConfigurationChanged is a member whose stored configuration hash changed.
@@ -94,7 +94,7 @@ type connectionCatalogMember struct {
 	BackendHash string `json:"backend_hash"`
 	// TypedBackendHash detects the same changes without a proxied member's
 	// derived authorization server. It is what the approval is compared on
-	// where typed auth clients choose upstream authentication; an approval
+	// where typed auth clients choose outbound authentication; an approval
 	// stored before it was recorded has none.
 	TypedBackendHash string `json:"typed_backend_hash,omitempty"`
 	// TypedApproval means consent captured this member through typed offers.
@@ -107,7 +107,7 @@ type connectionCatalogMember struct {
 
 // configurationChanged reports whether the member's stored configuration
 // differs from the one approved. With typed, the organization chooses
-// upstream authentication through typed auth clients, so an approval that
+// outbound authentication through typed auth clients, so an approval that
 // recorded the fingerprint without the derived authorization server is
 // compared on that one.
 func (m connectionCatalogMember) configurationChanged(current memberConfiguration, typed bool) bool {
@@ -116,7 +116,7 @@ func (m connectionCatalogMember) configurationChanged(current memberConfiguratio
 }
 
 // typedCompared reports whether the member is compared on its typed
-// fingerprint: the organization chooses upstream authentication through typed
+// fingerprint: the organization chooses outbound authentication through typed
 // auth clients and the approval recorded one.
 func (m connectionCatalogMember) typedCompared(typed bool) bool {
 	return (typed || m.TypedApproval) && m.TypedBackendHash != ""
@@ -421,7 +421,7 @@ func (s *Service) rejectConnectionCatalog(ctx context.Context, endpoint *Resolve
 }
 
 // describeCachedMember applies current tool permissions to stored definitions.
-// It never resolves upstream tokens or starts an MCP session.
+// It never resolves outbound tokens or starts an MCP session.
 func (s *Service) describeCachedMember(ctx context.Context, gate *metaGateContext, member metaMember) (*memberCatalog, error) {
 	catalog := &memberCatalog{entries: nil, byName: map[string]*toolListEntry{}, local: nil, incomplete: false, instructions: ""}
 	checks := []authz.Check{}
@@ -562,7 +562,7 @@ func (s *Service) validateCatalogMember(ctx context.Context, gate *metaGateConte
 	}
 	typedChoices, err := s.consentAuthChoicesEnforced(ctx, gate.organizationID)
 	if err != nil {
-		s.logger.ErrorContext(ctx, "read upstream auth enforcement for an approved member", attr.SlogMcpServerID(member.serverID.String()), attr.SlogError(err))
+		s.logger.ErrorContext(ctx, "read outbound auth enforcement for an approved member", attr.SlogMcpServerID(member.serverID.String()), attr.SlogError(err))
 		return memberDiscoveryError{metaMemberError: &metaMemberError{message: connectionNotCheckedMessage}, status: 0, retryable: false, retryAfter: 0}
 	}
 	typedCompared := approved.typedCompared(typedChoices)
@@ -732,10 +732,10 @@ func (s *Service) refuseCatalogConsentCall(ctx context.Context, logger *slog.Log
 
 // memberConfiguration is one server's stored-configuration fingerprints.
 type memberConfiguration struct {
-	// hash covers the server's upstream issuer.
+	// hash covers the server's outbound issuer.
 	hash string
 
-	// typedHash leaves a proxied server's upstream issuer out.
+	// typedHash leaves a proxied server's outbound issuer out.
 	typedHash string
 }
 
@@ -748,7 +748,7 @@ func (c memberConfiguration) forMode(typed bool) string {
 }
 
 // catalogMemberConfigurations returns each server's consent configuration
-// fingerprints with its upstream issuer from the source the organization's
+// fingerprints with its outbound issuer from the source the organization's
 // flag makes authoritative, and the fingerprints from the other source for the
 // re-consent forecast.
 func (s *Service) catalogMemberConfigurations(ctx context.Context, organizationID string, ids []uuid.UUID) (map[uuid.UUID]memberConfiguration, map[uuid.UUID]memberConfiguration, error) {

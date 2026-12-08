@@ -41,7 +41,7 @@ export interface InputProps extends Omit<
   reveal?: boolean;
   /**
    * Keeps password managers out of the field. A credential you paste into a
-   * service — an upstream token, an OAuth client secret — is not the user's
+   * service — an outbound credential, an OAuth client secret — is not the user's
    * own login, so a manager offering to fill or save one is noise.
    *
    * Sends `autocomplete="new-password"` on secret fields, because browsers

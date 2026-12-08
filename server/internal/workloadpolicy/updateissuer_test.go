@@ -66,10 +66,10 @@ func updatePayload(id string) *gen.UpdateIssuerPayload {
 // on the lock would instead fail with the deadline.
 const siblingLockWait = 5 * time.Second
 
-func onlyIssuer(t *testing.T, policy *gen.WorkloadIdentityPolicy) *types.WorkloadIssuer {
+func onlyIssuer(t *testing.T, issuers []*types.WorkloadIssuer) *types.WorkloadIssuer {
 	t.Helper()
-	require.Len(t, policy.Issuers, 1)
-	return policy.Issuers[0]
+	require.Len(t, issuers, 1)
+	return issuers[0]
 }
 
 func TestUpdateIssuer_RenamesAndLeavesTheRestUnchanged(t *testing.T) {
@@ -83,7 +83,7 @@ func TestUpdateIssuer_RenamesAndLeavesTheRestUnchanged(t *testing.T) {
 	policy, err := ti.service.UpdateIssuer(ctx, payload)
 	require.NoError(t, err)
 
-	updated := onlyIssuer(t, policy)
+	updated := onlyIssuer(t, policy.Issuers)
 	require.Equal(t, "Claude in Slack", updated.Name)
 	require.Equal(t, original.Description, updated.Description)
 	require.Equal(t, original.Tags, updated.Tags)
@@ -104,7 +104,7 @@ func TestUpdateIssuer_ChangesTheDescription(t *testing.T) {
 	policy, err := ti.service.UpdateIssuer(ctx, payload)
 	require.NoError(t, err)
 
-	updated := onlyIssuer(t, policy)
+	updated := onlyIssuer(t, policy.Issuers)
 	require.Equal(t, "Claude agents across every workspace", updated.Description)
 	require.Equal(t, original.Name, updated.Name)
 	require.Equal(t, original.Tags, updated.Tags)
@@ -121,7 +121,7 @@ func TestUpdateIssuer_ClearsABlankDescription(t *testing.T) {
 	policy, err := ti.service.UpdateIssuer(ctx, payload)
 	require.NoError(t, err)
 
-	require.Empty(t, onlyIssuer(t, policy).Description)
+	require.Empty(t, onlyIssuer(t, policy.Issuers).Description)
 }
 
 func TestUpdateIssuer_ReplacesTheTags(t *testing.T) {
@@ -135,7 +135,7 @@ func TestUpdateIssuer_ReplacesTheTags(t *testing.T) {
 	policy, err := ti.service.UpdateIssuer(ctx, payload)
 	require.NoError(t, err)
 
-	updated := onlyIssuer(t, policy)
+	updated := onlyIssuer(t, policy.Issuers)
 	require.Equal(t, []string{"staging", "ci"}, updated.Tags)
 	require.Equal(t, original.Description, updated.Description)
 }
@@ -151,7 +151,7 @@ func TestUpdateIssuer_ClearsTheTagsWithAnEmptyList(t *testing.T) {
 	policy, err := ti.service.UpdateIssuer(ctx, payload)
 	require.NoError(t, err)
 
-	updated := onlyIssuer(t, policy)
+	updated := onlyIssuer(t, policy.Issuers)
 	require.NotNil(t, updated.Tags)
 	require.Empty(t, updated.Tags)
 }
@@ -211,7 +211,7 @@ func TestUpdateIssuer_ClearsTheTagsThroughTheGoClient(t *testing.T) {
 	policy, err := ti.service.UpdateIssuer(ctx, decoded)
 	require.NoError(t, err)
 
-	updated := onlyIssuer(t, policy)
+	updated := onlyIssuer(t, policy.Issuers)
 	require.Empty(t, updated.Tags)
 	require.Equal(t, original.Name, updated.Name)
 }
@@ -230,7 +230,7 @@ func TestUpdateIssuer_KeepsTheTagsWhenTheGoClientOmitsThem(t *testing.T) {
 	policy, err := ti.service.UpdateIssuer(ctx, decoded)
 	require.NoError(t, err)
 
-	updated := onlyIssuer(t, policy)
+	updated := onlyIssuer(t, policy.Issuers)
 	require.Equal(t, "Claude Tag (renamed)", updated.Name)
 	require.Equal(t, original.Tags, updated.Tags)
 }
@@ -246,7 +246,7 @@ func TestUpdateIssuer_RepointsTheJWKSURI(t *testing.T) {
 	policy, err := ti.service.UpdateIssuer(ctx, payload)
 	require.NoError(t, err)
 
-	updated := onlyIssuer(t, policy)
+	updated := onlyIssuer(t, policy.Issuers)
 	require.Equal(t, "https://keys.anthropic.com/jwks.json", updated.JwksURI)
 	require.Equal(t, anthropicIssuer, updated.Issuer)
 }
@@ -260,7 +260,7 @@ func TestUpdateIssuer_WithNoFieldsLeavesTheIssuerUnchanged(t *testing.T) {
 	policy, err := ti.service.UpdateIssuer(ctx, updatePayload(original.ID))
 	require.NoError(t, err)
 
-	updated := onlyIssuer(t, policy)
+	updated := onlyIssuer(t, policy.Issuers)
 	require.Equal(t, original.Name, updated.Name)
 	require.Equal(t, original.Description, updated.Description)
 	require.Equal(t, original.Tags, updated.Tags)
@@ -298,7 +298,7 @@ func TestUpdateIssuer_RefusesInvalidFields(t *testing.T) { //nolint:tparallel //
 
 	policy, err := ti.service.List(ctx, &gen.ListPayload{SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
 	require.NoError(t, err)
-	require.Equal(t, original, onlyIssuer(t, policy))
+	require.Equal(t, original, onlyIssuer(t, policy.Issuers))
 }
 
 func TestUpdateIssuer_RefusesANameAlreadyUsedAtTheSameTier(t *testing.T) {
@@ -440,8 +440,8 @@ func TestUpdateIssuer_RequiresWorkloadWrite(t *testing.T) {
 
 	policy, err := ti.service.List(readOnly, &gen.ListPayload{SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
 	require.NoError(t, err)
-	require.Equal(t, "Claude Tag", onlyIssuer(t, policy).Name)
-	require.False(t, onlyIssuer(t, policy).AllowAssertionReuse)
+	require.Equal(t, "Claude Tag", onlyIssuer(t, policy.Issuers).Name)
+	require.False(t, onlyIssuer(t, policy.Issuers).AllowAssertionReuse)
 }
 
 func TestUpdateIssuer_RecordsTheChangeAsADiff(t *testing.T) {
@@ -501,7 +501,7 @@ func TestUpdateIssuer_RollsBackWhenTheAuditEntryFails(t *testing.T) {
 
 	policy, err := ti.service.List(ctx, &gen.ListPayload{SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
 	require.NoError(t, err)
-	require.Equal(t, "Claude Tag", onlyIssuer(t, policy).Name)
+	require.Equal(t, "Claude Tag", onlyIssuer(t, policy.Issuers).Name)
 }
 
 //nolint:paralleltest,tparallel // Ordered updates intentionally share one issuer to test omitted-field preservation.
@@ -529,10 +529,10 @@ func TestUpdateIssuer_AssertionReuseThroughGoClient(t *testing.T) {
 			require.Equal(t, tc.value, decoded.AllowAssertionReuse)
 			policy, err := ti.service.UpdateIssuer(ctx, decoded)
 			require.NoError(t, err)
-			require.Equal(t, tc.want, onlyIssuer(t, policy).AllowAssertionReuse)
+			require.Equal(t, tc.want, onlyIssuer(t, policy.Issuers).AllowAssertionReuse)
 			listed, err := ti.service.List(ctx, &gen.ListPayload{})
 			require.NoError(t, err)
-			require.Equal(t, tc.want, onlyIssuer(t, listed).AllowAssertionReuse)
+			require.Equal(t, tc.want, onlyIssuer(t, listed.Issuers).AllowAssertionReuse)
 		})
 	}
 }

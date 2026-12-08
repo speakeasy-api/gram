@@ -14,7 +14,7 @@ import (
 )
 
 // A consent flow minted on an extra platform host (GRAM_PLATFORM_HOSTS)
-// returns there after the upstream login instead of to the server URL, where
+// returns there after the outbound login instead of to the server URL, where
 // consent would reject the state for its origin.
 func TestCompleteRemoteLogin_ReturnsToMintPlatformHost(t *testing.T) {
 	t.Parallel()

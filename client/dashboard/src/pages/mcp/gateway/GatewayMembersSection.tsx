@@ -1,7 +1,7 @@
 import { InlineEmptyState } from "@/components/inline-empty-state";
 import { mcpServerTabHref } from "@/pages/mcp/x/MCPServerDetailsRouting";
 import { SETTINGS_GROUPS } from "@/components/detail/settings-groups";
-import { AUTHORIZATION_SERVERS_FIELD_ID } from "@/pages/mcp/x/tabs/settings/sections/authentication/RemoteIdentityProvidersField";
+import { AUTHORIZATION_SERVERS_FIELD_ID } from "@/pages/mcp/x/tabs/settings/sections/authentication/AuthorizationServersField";
 import { useFunctionsAvailable } from "@/hooks/useFunctionsAvailability";
 import { Spinner } from "@/components/ui/Spinner";
 import { Page } from "@/components/page-layout";

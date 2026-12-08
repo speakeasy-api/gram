@@ -71,8 +71,8 @@ vi.mock("./useAssistantDraft", async () => {
 vi.mock("./AssistantIdentitySettings", () => ({
   AssistantIdentitySettings: () => <div>Identity settings content</div>,
 }));
-vi.mock("./AssistantUpstreamCredentials", () => ({
-  AssistantUpstreamCredentials: () => null,
+vi.mock("./AssistantCredentials", () => ({
+  AssistantCredentials: () => null,
 }));
 vi.mock("./AssistantOverviewSettings", () => ({
   AssistantOverviewSettings: () => null,

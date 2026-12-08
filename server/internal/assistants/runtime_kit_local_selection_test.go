@@ -14,7 +14,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/chat"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
-	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/platformtools"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
@@ -35,8 +34,6 @@ func TestKitLocalCompositionSelectsOnlyNewAssistants(t *testing.T) {
 	core.chatWriter = new(chat.ChatMessageWriter)
 	core.assistantTokens = assistanttokens.New("test", db, nil, nil, nil)
 	core.encryptionClient = new(encryption.Client)
-	flags := &feature.InMemory{}
-	core.SetFeatureProvider(flags)
 
 	origin, err := url.Parse("https://ai.speakeasy.com")
 	require.NoError(t, err)
@@ -60,9 +57,8 @@ func TestKitLocalCompositionSelectsOnlyNewAssistants(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 2, ineligible.RuntimeVersion)
 
-	// Enable Project Gateway with shared organization issuer + machine access.
+	// Enable Project Gateway with a shared organization issuer.
 	enableTestOrganizationGateway(t, db, "org-test")
-	flags.SetFlag(feature.FlagProjectGatewayMachineAccess, "org-test", true)
 	fixtures := testrepo.New(db)
 	issuerID, err := fixtures.InsertOrganizationTierUserSessionIssuerFixture(t.Context(), testrepo.InsertOrganizationTierUserSessionIssuerFixtureParams{
 		OrganizationID:     pgtype.Text{String: "org-test", Valid: true},

@@ -15,7 +15,7 @@ import (
 // choose its own discovery mode: stored gateways and the organization gateway.
 // Ungated endpoints never reach a consent page.
 func gatewayDiscoveryOptionsOffered(endpoint *ResolvedMcpEndpoint) bool {
-	return endpoint.MetaMcpServerID.Valid
+	return endpoint.isGateway()
 }
 
 // consentGatewayPolicy records the discovery mode a gateway connection is
@@ -68,11 +68,11 @@ func (s *Service) consentGatewayPolicy(ctx context.Context, endpoint *ResolvedMc
 }
 
 // gatewayDefaultDiscoveryMode returns the discovery mode a gateway offers
-// connections that do not choose one. The organization gateway has no stored
-// default and offers Progressive.
+// connections that do not choose one. A derived gateway has no stored
+// default and offers derivedGatewayDiscoveryMode.
 func (s *Service) gatewayDefaultDiscoveryMode(ctx context.Context, endpoint *ResolvedMcpEndpoint) (metamcp.DiscoveryMode, error) {
-	if endpoint.IsOrganizationGateway() {
-		return metamcp.DiscoveryModeProgressive, nil
+	if endpoint.gatewayKind().derived() {
+		return derivedGatewayDiscoveryMode, nil
 	}
 	metaServer, err := metamcprepo.New(s.db).GetMetaMCPServer(ctx, metamcprepo.GetMetaMCPServerParams{
 		ID: endpoint.MetaMcpServerID.UUID, ProjectID: endpoint.ProjectID, OrganizationID: endpoint.OrganizationID,

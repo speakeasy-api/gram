@@ -942,7 +942,7 @@ type OAuthSectionProps = {
 };
 
 /**
- * Dispatches between the user-sessions surface and the External OAuth section
+ * Dispatches between the inbound session surface and the External OAuth section
  * by the toolset's auth state (see toolsetAuthSurface). A wired issuer or a
  * clean slate gets the shared section; External OAuth keeps its configuration
  * UI plus a convert path.

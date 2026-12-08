@@ -1,5 +1,5 @@
 // remotelogin_integration_test.go drives the /mcp/{slug}/remote_login_callback
-// handler against a live dev-idp instance acting as the upstream OAuth
+// handler against a live dev-idp instance acting as the outbound OAuth
 // authorization server. Covers the two subject shapes the callback must
 // attribute remote_sessions rows to:
 //

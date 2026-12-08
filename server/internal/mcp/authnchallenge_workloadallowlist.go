@@ -244,7 +244,7 @@ func (a *workloadIssuerAdmission) admit(ctx context.Context, tenancy workloadTen
 //
 // Two callers share a key exactly when they would share a result, so the key is
 // what the lookup consumes: the tenancy it resolves under and the spelling it
-// resolves. Tenancy is the organization and project, not the user session
+// resolves. Tenancy is the organization and project, not the inbound session
 // issuer — one issuer can back endpoints in different projects.
 //
 // Keyed on the supplied spelling rather than a canonical form: lookup matches a

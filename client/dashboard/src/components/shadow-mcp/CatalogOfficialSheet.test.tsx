@@ -51,7 +51,7 @@ vi.mock("@/hooks/useRBAC", () => ({
     isLoading: false,
   }),
 }));
-vi.mock("@/lib/remote-identity", () => ({
+vi.mock("@/lib/authorization-servers", () => ({
   useAgentCredentialFields: () => ({ authorizationValue: "" }),
 }));
 vi.mock("@/pages/catalog/CatalogLogo", () => ({ CatalogLogo: () => null }));
@@ -60,8 +60,8 @@ vi.mock(
   () => ({ CreationIdentityChoice: () => <div>identity choice</div> }),
 );
 vi.mock(
-  "@/pages/mcp/x/tabs/settings/sections/authentication/UpstreamCredentialsSection",
-  () => ({ UpstreamCredentialsSection: () => <div>identity settings</div> }),
+  "@/pages/mcp/x/tabs/settings/sections/authentication/CredentialsSection",
+  () => ({ CredentialsSection: () => <div>identity settings</div> }),
 );
 vi.mock("@gram/client/react-query/getMcpServer.js", () => ({
   useGetMcpServer: () => ({
@@ -356,7 +356,7 @@ describe("CatalogOfficialSheet", () => {
     expect((turnOn as HTMLButtonElement).disabled).toBe(true);
     expect(
       screen.getByText(
-        "Add or turn on an upstream credential above to enable this server.",
+        "Add or turn on a credential above to enable this server.",
       ),
     ).toBeTruthy();
   });
@@ -377,9 +377,7 @@ describe("CatalogOfficialSheet", () => {
     expect(
       await screen.findByText(/Ask an organization admin to open this server/),
     ).toBeTruthy();
-    expect(
-      screen.queryByText(/Add or turn on an upstream credential above/),
-    ).toBeNull();
+    expect(screen.queryByText(/Add or turn on a credential above/)).toBeNull();
     const turnOn = screen.getByRole("button", {
       name: "Turn on and make official",
     });
@@ -480,7 +478,11 @@ describe("CatalogOfficialSheet", () => {
       name: "Turn on and make official",
     });
     expect((turnOn as HTMLButtonElement).disabled).toBe(false);
-    expect(screen.getByText("Could not verify upstream sign-in.")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Could not verify sign-in to the resource behind this server.",
+      ),
+    ).toBeTruthy();
   });
 
   it("keeps Add and make official off while the catalog entry loads", () => {

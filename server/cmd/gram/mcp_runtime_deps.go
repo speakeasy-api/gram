@@ -47,7 +47,7 @@ type mcpRemoteSessionDependencies struct {
 // authority checks when resuming the OAuth flows that cross their boundary.
 // newTunnelHTTPClient builds the transport that carries back-channel OAuth
 // calls (token exchange, refresh, revocation, dynamic client registration) for
-// remote session issuers bound to a tunneled MCP server, instead of dialing
+// outbound session issuers bound to a tunneled MCP server, instead of dialing
 // them from cloud egress.
 func newTunnelHTTPClient(c *cli.Context, guardianPolicy *guardian.Policy, redisClient *redis.Client) (*tunnelrouting.HTTPClient, error) {
 	// guardian.WithAllowedCIDRBlocks silently drops invalid CIDRs, so a typo

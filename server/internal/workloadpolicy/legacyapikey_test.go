@@ -124,7 +124,7 @@ func TestLegacyAPIKey_KeepsItsProjectTier(t *testing.T) {
 // admitInProject admits a subject under the organization-tier Claude Tag
 // issuer at the project tier. A session selects the project with
 // projectSlug; a legacy key names its own and passes nil.
-func admitInProject(ctx context.Context, ti *testInstance, projectSlug *string, subject string, matchKind workloadidentity.MatchKind, agentID uuid.UUID) (*gen.WorkloadIdentityPolicy, error) {
+func admitInProject(ctx context.Context, ti *testInstance, projectSlug *string, subject string, matchKind workloadidentity.MatchKind, agentID uuid.UUID) (*gen.AdmittedWorkloadSubjectPolicy, error) {
 	policy, err := ti.service.AdmitSubject(ctx, &gen.AdmitSubjectPayload{
 		SessionToken:     nil,
 		ApikeyToken:      nil,

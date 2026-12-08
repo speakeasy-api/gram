@@ -784,7 +784,7 @@ function serverUrlCheck({
       case "unreachable":
         return {
           description:
-            "Speakeasy can't reach the server behind this URL, so every connection fails. Check its upstream URL in Settings.",
+            "Speakeasy can't reach the server behind this URL, so every connection fails. Check its Remote URL in Settings.",
           ready: false,
           broken: true,
           chipLabel: "Can't reach server",
@@ -837,14 +837,13 @@ function sourceAuthenticationCheck(
 }
 
 /**
- * A tunneled server's Authentication step. Speakeasy sign-in is a choice:
+ * A tunneled server's Authentication step. Inbound sign-in is a choice:
  * without it anyone who knows the URL can connect.
  */
 function tunneledAuthenticationCheck(hasIssuer: boolean): CheckState {
   return hasIssuer
     ? {
-        description:
-          "Speakeasy sign-in is on. Upstream authorization servers are optional.",
+        description: "MCP sign-in is on. Authorization Servers are optional.",
         ready: true,
       }
     : {

@@ -161,7 +161,7 @@ func TestHandleGetAuthorizationServer_ToolsetBackendWithExternalOAuth(t *testing
 	require.Equal(t, http.StatusOK, w.Code)
 	require.Contains(t, w.Header().Get("Content-Type"), "application/json")
 
-	// External OAuth toolsets re-serve the upstream provider's captured
+	// External OAuth toolsets re-serve the outbound provider's captured
 	// metadata, but the issuer is rewritten to the Speakeasy resource URL so the
 	// document satisfies RFC 8414 §3.3 (served issuer must equal the URL the
 	// client fetched it under, i.e. the /mcp/{slug} surface). The upstream's

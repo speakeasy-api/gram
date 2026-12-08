@@ -22,6 +22,8 @@ import {
 import { useSourceTools } from "@/components/sources/useSourceQueries";
 import { Button } from "@/components/ui/Button";
 import { useProject } from "@/contexts/Auth";
+import * as authz from "@/lib/authz.gen";
+import { RequireScope } from "@/components/require-scope";
 import { useRoutes } from "@/routes";
 import { useLocation, useParams } from "react-router";
 
@@ -175,13 +177,18 @@ export default function SourceDetailRoute(): JSX.Element {
             <SourceUploadVersionButton slug={source.slug} />
           ) : null}
           {/* Arriving from a source, that source is the choice already made. */}
-          <Button variant="primary" asChild>
-            <routes.mcp.add.fromSource.Link
-              queryParams={{ source: `${kind}:${assetId}` }}
-            >
-              <Button.Text>Build a server</Button.Text>
-            </routes.mcp.add.fromSource.Link>
-          </Button>
+          <RequireScope
+            check={authz.mcpServers(project.id).write()}
+            level="component"
+          >
+            <Button variant="primary" asChild>
+              <routes.mcp.add.fromSource.Link
+                queryParams={{ source: `${kind}:${assetId}` }}
+              >
+                <Button.Text>Build a server</Button.Text>
+              </routes.mcp.add.fromSource.Link>
+            </Button>
+          </RequireScope>
         </>
       }
       sections={sections}

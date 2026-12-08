@@ -21,7 +21,7 @@ func NewValidation(logger *slog.Logger, meterProvider metric.MeterProvider) *Val
 
 	probes, err := meter.Int64Counter(
 		meterValidation,
-		metric.WithDescription("Live validation probes of stored Remote Session credentials against their upstream MCP server, by outcome, trigger and issuer URL."),
+		metric.WithDescription("Live validation probes of stored outbound session credentials against their upstream MCP server, by outcome, trigger and issuer URL."),
 		metric.WithUnit("{probe}"),
 	)
 	if err != nil {

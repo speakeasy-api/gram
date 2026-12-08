@@ -66,7 +66,6 @@ import { adminGetProjectRedeployPreview } from "../funcs/adminGetProjectRedeploy
 import { adminGetRegistryEntry } from "../funcs/adminGetRegistryEntry.js";
 import { adminGetRegistryOktaCandidates } from "../funcs/adminGetRegistryOktaCandidates.js";
 import { adminGetRegistryPromotionCandidate } from "../funcs/adminGetRegistryPromotionCandidate.js";
-import { adminGetRiskResultsPlaintextCleanup } from "../funcs/adminGetRiskResultsPlaintextCleanup.js";
 import { adminGetSecretBackfills } from "../funcs/adminGetSecretBackfills.js";
 import { adminGetSelfServeStatus } from "../funcs/adminGetSelfServeStatus.js";
 import { adminGetSession } from "../funcs/adminGetSession.js";
@@ -112,6 +111,8 @@ import { adminMigrateOrganizationAssistantIdentities } from "../funcs/adminMigra
 import { adminMigrateOrganizationAssistantSlack } from "../funcs/adminMigrateOrganizationAssistantSlack.js";
 import { adminMigrateOrganizationAssistantsToKit } from "../funcs/adminMigrateOrganizationAssistantsToKit.js";
 import { adminMigrateToGlobalIssuer } from "../funcs/adminMigrateToGlobalIssuer.js";
+import { adminPreviewAPIKeyRevocation } from "../funcs/adminPreviewAPIKeyRevocation.js";
+import { adminPreviewIdleAPIKeyRevocation } from "../funcs/adminPreviewIdleAPIKeyRevocation.js";
 import { adminPromoteRegistryCandidate } from "../funcs/adminPromoteRegistryCandidate.js";
 import { adminRearmTrial } from "../funcs/adminRearmTrial.js";
 import { adminRedeployProject } from "../funcs/adminRedeployProject.js";
@@ -122,14 +123,16 @@ import { adminReprovisionPluginRepository } from "../funcs/adminReprovisionPlugi
 import { adminResolveOrganizations } from "../funcs/adminResolveOrganizations.js";
 import { adminResumeStripeSubscription } from "../funcs/adminResumeStripeSubscription.js";
 import { adminRetryRegistryPromotionDocs } from "../funcs/adminRetryRegistryPromotionDocs.js";
+import { adminRevokeAPIKeys } from "../funcs/adminRevokeAPIKeys.js";
 import { adminRollbackOrganizationEncryption } from "../funcs/adminRollbackOrganizationEncryption.js";
+import { adminRunIdleAPIKeyRevocation } from "../funcs/adminRunIdleAPIKeyRevocation.js";
 import { adminRunMarketplaceTokenBackfill } from "../funcs/adminRunMarketplaceTokenBackfill.js";
 import { adminRunOrganizationEncryption } from "../funcs/adminRunOrganizationEncryption.js";
-import { adminRunRiskResultsPlaintextCleanup } from "../funcs/adminRunRiskResultsPlaintextCleanup.js";
 import { adminRunRunnerKeyOrganizationBackfill } from "../funcs/adminRunRunnerKeyOrganizationBackfill.js";
 import { adminRunTailscaleOAuthMigrationStep } from "../funcs/adminRunTailscaleOAuthMigrationStep.js";
 import { adminRunUpstreamOAuthMigration } from "../funcs/adminRunUpstreamOAuthMigration.js";
 import { adminSaveRegistryEntry } from "../funcs/adminSaveRegistryEntry.js";
+import { adminSearchAPIKeyRevocationTargets } from "../funcs/adminSearchAPIKeyRevocationTargets.js";
 import { adminServeImage } from "../funcs/adminServeImage.js";
 import { adminSetAdoptionDashboardUrl } from "../funcs/adminSetAdoptionDashboardUrl.js";
 import { adminSetHooksRolloutDefault } from "../funcs/adminSetHooksRolloutDefault.js";
@@ -157,6 +160,9 @@ import { adminUploadPlatformImage } from "../funcs/adminUploadPlatformImage.js";
 import { adminVerifyGcpIamPlatformCredential } from "../funcs/adminVerifyGcpIamPlatformCredential.js";
 import { ClientSDK, RequestOptions } from "../lib/sdks.js";
 import { AdminAIProduct } from "../models/components/adminaiproduct.js";
+import { AdminAPIKeyRevocationPreview } from "../models/components/adminapikeyrevocationpreview.js";
+import { AdminAPIKeyRevocationResult } from "../models/components/adminapikeyrevocationresult.js";
+import { AdminAPIKeyRevocationTargets } from "../models/components/adminapikeyrevocationtargets.js";
 import { AdminAssistantAgentNameRepairRun } from "../models/components/adminassistantagentnamerepairrun.js";
 import { AdminAssistantBuiltinGrantBackfillRun } from "../models/components/adminassistantbuiltingrantbackfillrun.js";
 import { AdminAssistantIdentityMigrationRun } from "../models/components/adminassistantidentitymigrationrun.js";
@@ -175,6 +181,8 @@ import { AdminHookClientsResult } from "../models/components/adminhookclientsres
 import { AdminHookFleetResult } from "../models/components/adminhookfleetresult.js";
 import { AdminHooksReleaseProgress } from "../models/components/adminhooksreleaseprogress.js";
 import { AdminHooksRollout } from "../models/components/adminhooksrollout.js";
+import { AdminIdleAPIKeyRevocationPreview } from "../models/components/adminidleapikeyrevocationpreview.js";
+import { AdminIdleAPIKeyRevocationRun } from "../models/components/adminidleapikeyrevocationrun.js";
 import { AdminInferenceKey } from "../models/components/admininferencekey.js";
 import { AdminInferenceKeyLimit } from "../models/components/admininferencekeylimit.js";
 import { AdminInferenceKeyRepairResult } from "../models/components/admininferencekeyrepairresult.js";
@@ -222,8 +230,6 @@ import { AdminRegistryPage } from "../models/components/adminregistrypage.js";
 import { AdminRegistryPromotionCandidate } from "../models/components/adminregistrypromotioncandidate.js";
 import { AdminRegistryPromotionCandidates } from "../models/components/adminregistrypromotioncandidates.js";
 import { AdminResolveOrganizationsResult } from "../models/components/adminresolveorganizationsresult.js";
-import { AdminRiskResultsPlaintextCleanup } from "../models/components/adminriskresultsplaintextcleanup.js";
-import { AdminRiskResultsPlaintextCleanupRun } from "../models/components/adminriskresultsplaintextcleanuprun.js";
 import { AdminRunnerKeyOrganizationBackfill } from "../models/components/adminrunnerkeyorganizationbackfill.js";
 import { AdminSecretBackfills } from "../models/components/adminsecretbackfills.js";
 import { AdminSelfServeStatus } from "../models/components/adminselfservestatus.js";
@@ -284,6 +290,7 @@ import { MigrateOrganizationAssistantSlackRequestBody } from "../models/componen
 import { MigrateOrganizationAssistantsToKitRequestBody } from "../models/components/migrateorganizationassistantstokitrequestbody.js";
 import { MigrateRemoteSessionIssuerRequestBody } from "../models/components/migrateremotesessionissuerrequestbody.js";
 import { MigrateRemoteSessionIssuerResult } from "../models/components/migrateremotesessionissuerresult.js";
+import { PreviewAPIKeyRevocationRequestBody } from "../models/components/previewapikeyrevocationrequestbody.js";
 import { ProductFeatures } from "../models/components/productfeatures.js";
 import { PromoteRegistryCandidateRequestBody } from "../models/components/promoteregistrycandidaterequestbody.js";
 import { RearmTrialRequestBody } from "../models/components/rearmtrialrequestbody.js";
@@ -298,11 +305,11 @@ import { ReprovisionPluginRepositoryRequestBody } from "../models/components/rep
 import { ResolveOrganizationsRequestBody } from "../models/components/resolveorganizationsrequestbody.js";
 import { ResumeStripeSubscriptionRequestBody } from "../models/components/resumestripesubscriptionrequestbody.js";
 import { RetryRegistryPromotionDocsRequestBody } from "../models/components/retryregistrypromotiondocsrequestbody.js";
+import { RevokeAPIKeysRequestBody } from "../models/components/revokeapikeysrequestbody.js";
 import { RiskIDRequestBody } from "../models/components/riskidrequestbody.js";
 import { RollbackOrganizationEncryptionRequestBody } from "../models/components/rollbackorganizationencryptionrequestbody.js";
 import { RunMarketplaceTokenBackfillRequestBody } from "../models/components/runmarketplacetokenbackfillrequestbody.js";
 import { RunOrganizationEncryptionRequestBody } from "../models/components/runorganizationencryptionrequestbody.js";
-import { RunRiskResultsPlaintextCleanupRequestBody } from "../models/components/runriskresultsplaintextcleanuprequestbody.js";
 import { RunRunnerKeyOrganizationBackfillRequestBody } from "../models/components/runrunnerkeyorganizationbackfillrequestbody.js";
 import { RunTailscaleOAuthMigrationStepRequestBody } from "../models/components/runtailscaleoauthmigrationsteprequestbody.js";
 import { RunUpstreamOAuthMigrationRequestBody } from "../models/components/runupstreamoauthmigrationrequestbody.js";
@@ -402,6 +409,7 @@ import { AdminListRegistryEntriesRequest } from "../models/operations/adminlistr
 import { AdminListRegistryPromotionCandidatesRequest } from "../models/operations/adminlistregistrypromotioncandidates.js";
 import { AdminListUserOrganizationsRequest } from "../models/operations/adminlistuserorganizations.js";
 import { AdminListUsersRequest } from "../models/operations/adminlistusers.js";
+import { AdminSearchAPIKeyRevocationTargetsRequest } from "../models/operations/adminsearchapikeyrevocationtargets.js";
 import {
   AdminServeImageRequest,
   AdminServeImageResponse,
@@ -438,6 +446,87 @@ export class Admin extends ClientSDK {
     options?: RequestOptions,
   ): Promise<ListAIProductsResponseBody> {
     return unwrapAsync(adminListAIProducts(
+      this,
+      request,
+      options,
+    ));
+  }
+
+  /**
+   * previewIdleAPIKeyRevocation admin
+   *
+   * @remarks
+   * Dry run of the daily idle API key revocation. Lists idle keys and stored plans from one snapshot at as_of, then evaluates each organization's kill switch separately to show which keys a run would revoke or only log. Revokes nothing.
+   */
+  async previewIdleAPIKeyRevocation(
+    options?: RequestOptions,
+  ): Promise<AdminIdleAPIKeyRevocationPreview> {
+    return unwrapAsync(adminPreviewIdleAPIKeyRevocation(
+      this,
+      options,
+    ));
+  }
+
+  /**
+   * runIdleAPIKeyRevocation admin
+   *
+   * @remarks
+   * Runs the daily idle API key revocation now, in this request, and returns every key it revoked. It applies the same rules as the daily run: the kill switch and an audit log entry for each key. It stops at a time budget (out_of_time) or on an error after revoking some keys (stopped_on_error); either way eligible keys may remain, and the keys it did revoke are still returned. The daily schedule is unchanged. Refuses while another run started here is in progress.
+   */
+  async runIdleAPIKeyRevocation(
+    options?: RequestOptions,
+  ): Promise<AdminIdleAPIKeyRevocationRun> {
+    return unwrapAsync(adminRunIdleAPIKeyRevocation(
+      this,
+      options,
+    ));
+  }
+
+  /**
+   * previewAPIKeyRevocation admin
+   *
+   * @remarks
+   * Lists the live API keys matching one key, every key in some projects, or every key in some organizations, for review before revokeAPIKeys. A POST so a full key value never lands in a URL or access log.
+   */
+  async previewAPIKeyRevocation(
+    request: PreviewAPIKeyRevocationRequestBody,
+    options?: RequestOptions,
+  ): Promise<AdminAPIKeyRevocationPreview> {
+    return unwrapAsync(adminPreviewAPIKeyRevocation(
+      this,
+      request,
+      options,
+    ));
+  }
+
+  /**
+   * searchAPIKeyRevocationTargets admin
+   *
+   * @remarks
+   * Searches the projects or organizations a staff API key revocation can name, by name or slug substring or by exact ID, with each one's live key count and whether it belongs to the Speakeasy staff organization.
+   */
+  async searchAPIKeyRevocationTargets(
+    request: AdminSearchAPIKeyRevocationTargetsRequest,
+    options?: RequestOptions,
+  ): Promise<AdminAPIKeyRevocationTargets> {
+    return unwrapAsync(adminSearchAPIKeyRevocationTargets(
+      this,
+      request,
+      options,
+    ));
+  }
+
+  /**
+   * revokeAPIKeys admin
+   *
+   * @remarks
+   * Revokes the API keys the operator selected from a preview of a target (one key, every key in some projects, or every key in some organizations): soft-deletes each selected key, removes its policy grants, retires any LiteLLM instance whose key it revokes, and writes audit entries naming the staff operator. Keys the target matches but the operator did not select stay untouched. Answers 409 and revokes nothing when any selected key is no longer live or no longer matches the target.
+   */
+  async revokeAPIKeys(
+    request: RevokeAPIKeysRequestBody,
+    options?: RequestOptions,
+  ): Promise<AdminAPIKeyRevocationResult> {
+    return unwrapAsync(adminRevokeAPIKeys(
       this,
       request,
       options,
@@ -1351,7 +1440,7 @@ export class Admin extends ClientSDK {
    * migrateOrganizationAssistantsToKit admin
    *
    * @remarks
-   * Moves assistants of one organization from the default runtime to Kit. Only an assistant with a usable dedicated agent, a shared user-session issuer in its project, no work in flight, and no runtime still inside its warm window is switched; its previous runtimes are retired and stopped by the runtime janitor. Every other assistant is left unchanged and reported. Idempotent, so it is safe to run again.
+   * Moves assistants of one organization from the default runtime to Kit. Only an assistant with a usable dedicated agent, a shared MCP sign-in in its project, no work in flight, and no runtime still inside its warm window is switched; its previous runtimes are retired and stopped by the runtime janitor. Every other assistant is left unchanged and reported. Idempotent, so it is safe to run again.
    */
   async migrateOrganizationAssistantsToKit(
     request: MigrateOrganizationAssistantsToKitRequestBody,
@@ -2097,7 +2186,7 @@ export class Admin extends ClientSDK {
    * setMcpServerScopePin admin
    *
    * @remarks
-   * Sets or clears the scopes pinned on the protected resource behind a remote-backed MCP server (admin view, no auth scoping). The pin applies to every live server in the project with the same upstream URL. Audited as the staff member.
+   * Sets or clears the scopes pinned on the protected resource behind a remote-backed MCP server (admin view, no auth scoping). The pin applies to every live server in the project with the same remote URL. Audited as the staff member.
    */
   async setMcpServerScopePin(
     request: SetMcpServerScopePinRequestBody,
@@ -2350,7 +2439,7 @@ export class Admin extends ClientSDK {
    * fetchGlobalIssuerMetadata admin
    *
    * @remarks
-   * Hit an upstream issuer's RFC 8414 .well-known/oauth-authorization-server document and return a draft suitable for createGlobalIssuer. Keyed by issuer URL; no record need exist and nothing is persisted. Requires platform admin.
+   * Hit an Authorization Server's RFC 8414 .well-known/oauth-authorization-server document and return a draft suitable for createGlobalIssuer. Keyed by issuer URL; no record need exist and nothing is persisted. Requires platform admin.
    */
   async fetchGlobalIssuerMetadata(
     request: FetchIssuerMetadataRequestBody,
@@ -2384,7 +2473,7 @@ export class Admin extends ClientSDK {
    * getGlobalIssuerDuplicatePreflight admin
    *
    * @remarks
-   * Report the global remote_session_issuers that already describe an upstream issuer URL, so the catalog create and edit forms can warn before curating a second entry for the same authorization server. Requires platform admin.
+   * Report the global remote_session_issuers that already describe an Authorization Server's issuer URL, so the catalog create and edit forms can warn before curating a second entry for the same authorization server. Requires platform admin.
    *
    * Scoped to the global partition only. Tenant issuers naming the same URL are deliberately not reported here — listGlobalIssuerConvergenceCandidates is the surface for those, and it is keyed on a global issuer that already exists.
    *
@@ -2439,7 +2528,7 @@ export class Admin extends ClientSDK {
    * listGlobalIssuerConvergenceCandidates admin
    *
    * @remarks
-   * List the organization- and project-level remote_session_issuers that describe the same upstream authorization server as a given global issuer, and so could be consolidated onto it. Matching is by canonical issuer URL, collapsing trailing-slash and default-port spellings. Each candidate carries its owning organization, the number of clients that would move, and the metadata differences that would block or accompany the migration. Requires platform admin.
+   * List the organization- and project-level remote_session_issuers that describe the same Authorization Server as a given global issuer, and so could be consolidated onto it. Matching is by canonical issuer URL, collapsing trailing-slash and default-port spellings. Each candidate carries its owning organization, the number of clients that would move, and the metadata differences that would block or accompany the migration. Requires platform admin.
    */
   async listGlobalIssuerConvergenceCandidates(
     request: AdminListGlobalIssuerConvergenceCandidatesRequest,
@@ -2524,21 +2613,6 @@ export class Admin extends ClientSDK {
   }
 
   /**
-   * getRiskResultsPlaintextCleanup admin
-   *
-   * @remarks
-   * Previews the risk results plaintext cleanup: counts what is left to clean across the whole table. Writes nothing.
-   */
-  async getRiskResultsPlaintextCleanup(
-    options?: RequestOptions,
-  ): Promise<AdminRiskResultsPlaintextCleanup> {
-    return unwrapAsync(adminGetRiskResultsPlaintextCleanup(
-      this,
-      options,
-    ));
-  }
-
-  /**
    * runMarketplaceTokenBackfill admin
    *
    * @remarks
@@ -2549,23 +2623,6 @@ export class Admin extends ClientSDK {
     options?: RequestOptions,
   ): Promise<AdminMarketplaceTokenBackfill> {
     return unwrapAsync(adminRunMarketplaceTokenBackfill(
-      this,
-      request,
-      options,
-    ));
-  }
-
-  /**
-   * runRiskResultsPlaintextCleanup admin
-   *
-   * @remarks
-   * Applies the risk results plaintext cleanup to every organization for a bounded time: clears match and spans and rewrites affected descriptions, walking risk_results in id order one page per statement. Each page commits on its own. Call again with the returned next_after_id until it is absent. There is no undo. Safe to run again. Refused while another call of it is in progress.
-   */
-  async runRiskResultsPlaintextCleanup(
-    request: RunRiskResultsPlaintextCleanupRequestBody,
-    options?: RequestOptions,
-  ): Promise<AdminRiskResultsPlaintextCleanupRun> {
-    return unwrapAsync(adminRunRiskResultsPlaintextCleanup(
       this,
       request,
       options,
@@ -2852,7 +2909,7 @@ export class Admin extends ClientSDK {
    * disableUpstreamAuthEnforcement admin
    *
    * @remarks
-   * Retired. Older staff clients can still reach this endpoint, but requests are rejected. Upstream auth enforcement cannot be turned off.
+   * Retired. Older staff clients can still reach this endpoint, but requests are rejected. Auth client enforcement cannot be turned off.
    */
   async disableUpstreamAuthEnforcement(
     request: DisableUpstreamAuthEnforcementRequestBody,
@@ -2869,7 +2926,7 @@ export class Admin extends ClientSDK {
    * enableUpstreamAuthEnforcement admin
    *
    * @remarks
-   * Enables upstream auth enforcement for one organization: its direct proxied servers and assistant turns are served by the typed auth client resolver, and using the chosen auth client requires mcp:auth. Refused unless the organization is migrated, its auth clients are recorded, its default auth permissions are granted, every credential choice that can name an auth client does, and its assistant profiles are recorded. Choices left ambiguous and profile gaps are not blocking: those credentials are asked to reconnect and those turns are refused with the reason. Shadow parity and the cross-organization denial notice are confirmed by the caller, since they are read from telemetry and communication outside the database. Enabled enforcement does not depend on the auth-client-resolver flags.
+   * Enables auth client enforcement for one organization: its direct proxied servers and assistant turns are served by the typed auth client resolver, and using the chosen auth client requires mcp:auth. Refused unless the organization is migrated, its auth clients are recorded, its default auth permissions are granted, every credential choice that can name an auth client does, and its assistant profiles are recorded. Choices left ambiguous and profile gaps are not blocking: those credentials are asked to reconnect and those turns are refused with the reason. Shadow parity and the cross-organization denial notice are confirmed by the caller, since they are read from telemetry and communication outside the database. Enabled enforcement does not depend on the auth-client-resolver flags.
    */
   async enableUpstreamAuthEnforcement(
     request: EnableUpstreamAuthEnforcementRequestBody,
@@ -2886,7 +2943,7 @@ export class Admin extends ClientSDK {
    * listUpstreamOAuthMigrationOrganizations admin
    *
    * @remarks
-   * Lists every organization the upstream OAuth migration applies to, so staff can check and migrate them one by one.
+   * Lists every organization the Client migration applies to, so staff can check and migrate them one by one.
    */
   async listUpstreamOAuthMigrationOrganizations(
     options?: RequestOptions,
@@ -2901,7 +2958,7 @@ export class Admin extends ClientSDK {
    * runUpstreamOAuthMigration admin
    *
    * @remarks
-   * Retired. Rejects authenticated calls and does not change upstream authentication configuration.
+   * Retired. Rejects authenticated calls and does not change authentication configuration.
    */
   async runUpstreamOAuthMigration(
     request: RunUpstreamOAuthMigrationRequestBody,
@@ -2918,7 +2975,7 @@ export class Admin extends ClientSDK {
    * getUpstreamOAuthMigrationStatus admin
    *
    * @remarks
-   * Reports typed upstream authentication readiness for one organization without making changes.
+   * Reports typed auth client readiness for one organization without making changes.
    */
   async getUpstreamOAuthMigrationStatus(
     request: AdminGetUpstreamOAuthMigrationStatusRequest,

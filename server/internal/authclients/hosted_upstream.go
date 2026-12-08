@@ -38,7 +38,7 @@ func (s *Service) setHostedNoUpstream(ctx context.Context, logger *slog.Logger, 
 	}
 	if err := setHostedNoUpstream(ctx, tx, auth.ActiveOrganizationID, projectID, serverID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeConflict, nil, "No-upstream authentication could not be saved for this server. Reload settings and check its registration.").LogWarn(ctx, logger)
+			return nil, oops.E(oops.CodeConflict, nil, "Authentication without an Authorization Server could not be saved for this server. Reload settings and check its registration.").LogWarn(ctx, logger)
 		}
 		return nil, oops.E(oops.CodeUnexpected, err, "save hosted authentication setup").LogError(ctx, logger)
 	}

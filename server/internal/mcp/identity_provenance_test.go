@@ -15,6 +15,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/auth/chatsessions"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/keys"
+	keysrepo "github.com/speakeasy-api/gram/server/internal/keys/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcp"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcproute"
 	"github.com/speakeasy-api/gram/server/internal/mcpidentity"
@@ -130,13 +131,15 @@ func TestTryPublicIdentityAuth_StampsCredentialProvenance(t *testing.T) {
 
 	t.Run("key-minted chat-session token records no minter", func(t *testing.T) {
 		t.Parallel()
+		key, err := keysrepo.New(ti.conn).CreateAPIKey(ctx, keysrepo.CreateAPIKeyParams{OrganizationID: authCtx.ActiveOrganizationID, ProjectID: uuid.NullUUID{UUID: *authCtx.ProjectID, Valid: true}, CreatedByUserID: authCtx.UserID, Name: "embedded-chat", KeyPrefix: "test", KeyHash: uuid.NewString(), Scopes: []string{"chat"}})
+		require.NoError(t, err)
 		sessionID := "not-a-dashboard-session"
 		token, _, err := ti.chatSessionsManager.GenerateToken(t.Context(), chatsessions.ChatSessionClaims{
 			OrgID:            authCtx.ActiveOrganizationID,
 			ProjectID:        authCtx.ProjectID.String(),
 			OrganizationSlug: authCtx.OrganizationSlug,
 			ProjectSlug:      *authCtx.ProjectSlug,
-			APIKeyID:         uuid.NewString(),
+			APIKeyID:         key.ID.String(),
 			UserID:           authCtx.UserID,
 			SessionID:        &sessionID,
 		}, "http://localhost", 3600)

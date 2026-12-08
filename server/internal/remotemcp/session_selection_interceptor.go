@@ -3,10 +3,12 @@ package remotemcp
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/speakeasy-api/gram/server/gen/types"
+	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/mcp/toolfilter"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp/proxy"
 )
@@ -27,13 +29,14 @@ const ToolNotApprovedMessage = "tool is not approved for this session"
 // A tool is in scope by exact name against the frozen name grant, or — for
 // live annotation grants — by the upstream's declared hints. tools/call
 // carries no hints, so live grants use listing-witnessed enforcement: the
-// list side records the live-matched rows each MCP session was actually
-// shown, and the call side authorizes against that witness, falling back to
-// a grant-scoped witness when a stateless upstream supplies no MCP session
-// id. Concurrent stateless clients on one grant may replace or invalidate
-// that shared record; pagination mismatches drop it, so races fail narrow,
-// never wide.
+// list side records the live-matched rows relayed under the consent grant,
+// and the call side authorizes against that witness. The record is
+// grant-scoped, not per MCP session: concurrent clients on one grant share
+// it, and any of them listing replaces it; pagination mismatches drop it, so
+// races fail narrow, never wide. Each authorized call keeps the record alive
+// for another day.
 type SessionSelectionInterceptor struct {
+	logger    *slog.Logger
 	selection *toolfilter.SessionSelection
 	store     *toolfilter.SessionToolWitnessStore
 }
@@ -49,8 +52,8 @@ var (
 // reaching here fails closed to zero tools rather than all. store may be
 // nil, which disables witnessing — live grants then narrow to the frozen
 // name grant on both sides.
-func NewSessionSelectionInterceptor(selection *toolfilter.SessionSelection, store *toolfilter.SessionToolWitnessStore) *SessionSelectionInterceptor {
-	return &SessionSelectionInterceptor{selection: selection, store: store}
+func NewSessionSelectionInterceptor(logger *slog.Logger, selection *toolfilter.SessionSelection, store *toolfilter.SessionToolWitnessStore) *SessionSelectionInterceptor {
+	return &SessionSelectionInterceptor{logger: logger, selection: selection, store: store}
 }
 
 // Name implements both interceptor interfaces.
@@ -123,13 +126,6 @@ func (i *SessionSelectionInterceptor) InterceptToolsListResponse(ctx context.Con
 		return fmt.Errorf("session tool selection: tools/list response carries neither result nor error")
 	}
 
-	// The upstream session id scopes stateful conversations. Stateless
-	// upstreams leave it empty and deliberately share the witness within this
-	// selection's grant; grant id remains part of every store key.
-	sessionID := ""
-	if list.RemoteMessage != nil && list.RemoteMessage.UserHTTPRequest != nil {
-		sessionID = list.RemoteMessage.UserHTTPRequest.Header.Get(proxy.McpSessionIDHeader)
-	}
 	live := i.selection.LiveAnnotations()
 	liveEligible := len(live) > 0 && i.store != nil
 
@@ -166,7 +162,7 @@ func (i *SessionSelectionInterceptor) InterceptToolsListResponse(ctx context.Con
 		if list.Request != nil && list.Request.Params != nil {
 			requestCursor = list.Request.Params.Cursor
 		}
-		i.store.WitnessPage(ctx, i.selection.GrantID.String(), sessionID, requestCursor, witnessed, list.Result.NextCursor)
+		i.store.WitnessPage(ctx, i.selection.GrantID.String(), requestCursor, witnessed, list.Result.NextCursor)
 	}
 	return nil
 }
@@ -184,13 +180,14 @@ func (i *SessionSelectionInterceptor) InterceptToolsCallRequest(ctx context.Cont
 	}
 	live := i.selection.LiveAnnotations()
 	if i.store != nil && len(live) > 0 {
-		sessionID := ""
-		if call.UserRequest != nil && call.UserRequest.UserHTTPRequest != nil {
-			sessionID = call.UserRequest.UserHTTPRequest.Header.Get(proxy.McpSessionIDHeader)
-		}
-		if i.store.MatchesWitnessed(ctx, i.selection.GrantID.String(), sessionID, call.Params.Name, live) {
+		match := i.store.MatchesWitnessed(ctx, i.selection.GrantID.String(), call.Params.Name, live)
+		if match == toolfilter.WitnessMatched {
 			return nil
 		}
+		i.logger.InfoContext(ctx, "live-annotation tool call has no matching listing witness",
+			attr.SlogToolName(call.Params.Name),
+			attr.SlogSessionToolWitnessMiss(match),
+		)
 	}
 	return &proxy.RejectError{
 		Code:    proxy.RejectCodeInvalidRequest,

@@ -21,35 +21,37 @@ type RemoteSession struct {
 	// Resolved email when the subject is a Speakeasy user. Absent for
 	// apikey/anonymous subjects or unresolved users.
 	SubjectEmail *string
-	// Stored email of the account at the upstream provider. Absent when no
-	// upstream identity interface supplied it; never inferred from the Speakeasy
-	// subject.
+	// Stored email of the account at the Authorization Server. Absent when no
+	// identity interface at the Authorization Server supplied it; never inferred
+	// from the Speakeasy subject.
 	UpstreamEmail *string
-	// Stored display name of the account at the upstream provider. Absent when no
-	// upstream identity interface supplied it.
+	// Stored display name of the account at the Authorization Server. Absent when
+	// no identity interface at the Authorization Server supplied it.
 	UpstreamDisplayName *string
-	// The upstream identity interface that supplied the stored account identity,
-	// such as an ID token or userinfo response. Absent when upstream identity is
-	// unknown.
+	// The identity interface at the Authorization Server that supplied the stored
+	// account identity, such as an ID token or userinfo response. Absent when the
+	// account's identity is unknown.
 	IdentitySource *string
 	// The user_session_issuer this session is bound to.
 	UserSessionIssuerID string
 	// The remote_session_client this session was minted against.
 	RemoteSessionClientID string
-	// Upstream access-token expiry. Independent of refresh_expires_at. Omitted
-	// when the upstream reported no expiry, which readers treat as non-expiring.
+	// Access-token expiry. Independent of refresh_expires_at. Omitted when the
+	// Authorization Server reported no expiry, which readers treat as non-expiring.
 	AccessExpiresAt *string
-	// Upstream refresh-token expiry. Null when the session has no refresh token.
+	// Refresh-token expiry. Null when the session has no refresh token.
 	RefreshExpiresAt *string
-	// Upstream authorization deadline. When present, the connection cannot be used
-	// or refreshed after this time even if its tokens have later expiries.
+	// Authorization deadline at the Authorization Server. When present, the
+	// connection cannot be used or refreshed after this time even if its tokens
+	// have later expiries.
 	AuthorizationExpiresAt *string
-	// Last recorded upstream request, accurate to within five minutes. Null means
-	// unknown.
+	// Last recorded use of this connection, accurate to within five minutes. Null
+	// means unknown.
 	LastUsedAt *string
-	// Whether the session holds an upstream refresh token. Gates the 'Refresh now'
-	// action; refresh_expires_at is insufficient because an upstream may issue a
-	// non-expiring refresh token. The token itself is never returned.
+	// Whether the session holds a refresh token from the Authorization Server.
+	// Gates the 'Refresh now' action; refresh_expires_at is insufficient because
+	// an Authorization Server may issue a non-expiring refresh token. The token
+	// itself is never returned.
 	HasRefreshToken bool
 	// Scopes held by this session.
 	Scopes    []string

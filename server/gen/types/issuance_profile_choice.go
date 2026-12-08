@@ -7,10 +7,10 @@
 
 package types
 
-// The upstream credential a headless caller's sessions use on one MCP server.
+// The credential a headless caller's sessions use on one MCP server.
 type IssuanceProfileChoice struct {
 	// The MCP server.
 	McpServerID string
-	// The auth client. Omit for a server whose upstream needs no authentication.
+	// The auth client. Omit for a server whose service needs no authentication.
 	AuthClientID *string
 }

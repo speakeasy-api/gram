@@ -33,7 +33,7 @@ import (
 )
 
 // attachedResource is what the Platform MCP attachment leaves behind for one
-// remote MCP server: a registration bound to a user-session issuer, and one
+// remote MCP server: a registration bound to an inbound session issuer, and one
 // client on an issuer bound to it, carrying the resource's display members.
 type attachedResource struct {
 	serverID            uuid.UUID
@@ -129,7 +129,7 @@ func offerResourceDisplayClient(t *testing.T, ctx context.Context, ti *testInsta
 }
 
 // seedIssuerClient registers one client on issuer, binds it to the
-// user-session issuer, and records stale display members for
+// inbound session issuer, and records stale display members for
 // resourceIdentifier (none when it is empty).
 func seedIssuerClient(t *testing.T, ctx context.Context, ti *testInstance, issuer remotesessionsrepo.RemoteSessionIssuer, userSessionIssuerID uuid.UUID, resourceIdentifier string) remotesessionsrepo.RemoteSessionClient {
 	t.Helper()
@@ -538,7 +538,7 @@ func TestUpdateServer_MismatchedResourceMetadataDoesNotOverwriteLinks(t *testing
 	require.NotEqual(t, "Resource A", conv.FromPGTextOrEmpty[string](client.ResourceName))
 }
 
-// A second client bound to the same user-session issuer for another resource
+// A second client bound to the same inbound session issuer for another resource
 // keeps its own display members when this server's URL changes.
 func TestUpdateServer_ReprobeLeavesOtherResourceClientUntouched(t *testing.T) {
 	t.Parallel()

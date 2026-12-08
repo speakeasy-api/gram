@@ -513,7 +513,7 @@ func TestCodeModeReconnectEndToEnd(t *testing.T) {
 	require.NoError(t, ti.service.HandleRemoteLoginCallback(completed, remoteCallback))
 	require.Equal(t, http.StatusSeeOther, completed.Code)
 	require.NotNil(t, exchanged.Load(), "real token POST reached owned OAuth provider")
-	t.Log("HANDOFF: original user identified; member-scoped OAuth callback exchanges a code and stores the upstream grant.")
+	t.Log("HANDOFF: original user identified; member-scoped OAuth callback exchanges a code and stores the outbound grant.")
 	after := execute(`await tools.servers()`, false)
 	require.Contains(t, string(after.Value), `"authentication":"unknown"`)
 	result := execute(`page = await tools.search("", server="tracker")
@@ -718,7 +718,7 @@ func TestCodeModeReconnectUpdatesFrozenCatalog(t *testing.T) {
 			require.Equal(t, member.mcpServerID, login.TypedAuthorization.ServerID)
 			remoteCallbackURL := "/mcp/remote_login_callback?state=" + url.QueryEscape(authorization.Query().Get("state")) + "&code=synthetic-approved-code"
 			if tc.otherBrowser {
-				// Another browser completing the upstream sign-in stores nothing.
+				// Another browser completing the outbound sign-in stores nothing.
 				for _, cookie := range []*http.Cookie{nil, {Name: callbackBrowser.Name, Value: "another-browser"}} {
 					stray := httptest.NewRequest(http.MethodGet, remoteCallbackURL, nil).WithContext(ctx)
 					if cookie != nil {
@@ -954,7 +954,7 @@ func TestCodeModeReconnectUpdatesFrozenCatalog(t *testing.T) {
 			require.NotContains(t, page, ">other-tracker</span>")
 
 			require.NotNil(t, exchanged.Load(), "real token POST reached owned OAuth provider")
-			t.Log("HANDOFF: original user identified; member-scoped OAuth callback exchanges a code and stores the upstream grant.")
+			t.Log("HANDOFF: original user identified; member-scoped OAuth callback exchanges a code and stores the outbound grant.")
 			after := execute(`await tools.servers()`, false)
 			require.NotContains(t, string(after.Value), `"consent":"required"`)
 			otherTools := execute(`await tools.search("", server="other-tracker")`, false)

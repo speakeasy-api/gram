@@ -54,7 +54,7 @@ const (
 )
 
 // serverClientSnapshot is what a set of MCP servers looks like at one point
-// of a consolidation: each server's details and the upstream OAuth clients it
+// of a consolidation: each server's details and the outbound OAuth clients it
 // uses.
 type serverClientSnapshot struct {
 	// servers holds each live server's details, keyed by id.
@@ -64,7 +64,7 @@ type serverClientSnapshot struct {
 	clients map[uuid.UUID][]uuid.UUID
 }
 
-// snapshotServerClients reads, through tx, the upstream OAuth clients each of
+// snapshotServerClients reads, through tx, the outbound OAuth clients each of
 // serverIDs uses, so it sees the consolidation's own uncommitted writes.
 func snapshotServerClients(ctx context.Context, tx pgx.Tx, organizationID string, serverIDs []uuid.UUID) (serverClientSnapshot, error) {
 	snapshot := serverClientSnapshot{
@@ -109,10 +109,10 @@ func (s serverClientSnapshot) sorted() serverClientSnapshot {
 	return s
 }
 
-// migrationClient is an upstream OAuth client as a consolidation preview
+// migrationClient is an outbound OAuth client as a consolidation preview
 // labels it.
 type migrationClient struct {
-	// id is the remote session client.
+	// id is the outbound session client.
 	id uuid.UUID
 
 	// clientID is its OAuth client_id at its provider.

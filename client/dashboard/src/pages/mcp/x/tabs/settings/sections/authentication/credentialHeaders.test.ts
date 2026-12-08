@@ -95,7 +95,7 @@ describe("credential header drafts", () => {
     ]) {
       expect(
         headerDraftProblem("pass_through", [forward("X-Upstream", source)]),
-      ).toMatch(/never forwarded upstream/);
+      ).toMatch(/never forwarded to the server/);
     }
     expect(
       headerDraftProblem("pass_through", [forward("Cookie", "X-Session")]),

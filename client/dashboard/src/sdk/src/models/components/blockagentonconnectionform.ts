@@ -11,7 +11,7 @@ export type BlockAgentOnConnectionForm = {
    */
   agentId: string;
   /**
-   * The upstream OAuth client of the caller's own connection
+   * The Client of the caller's own connection
    */
   remoteSessionClientId: string;
 };

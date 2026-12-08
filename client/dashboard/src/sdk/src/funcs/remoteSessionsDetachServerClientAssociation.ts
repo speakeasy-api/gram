@@ -38,7 +38,7 @@ import { Result } from "../types/fp.js";
  * detachServerClientAssociation remoteSessions
  *
  * @remarks
- * Remove one MCP server's association with an upstream OAuth client. The client, its issuer bindings, and its associations with other servers are untouched. Derived auth client links are synchronized; administrator-owned typed links are untouched. A hosted server that requires upstream authentication remains configured to require it and needs a replacement registration before it can use upstream OAuth. Requires mcp:write on the server.
+ * Remove one MCP server's association with a Client. The client, its issuer bindings, and its associations with other servers are untouched. Derived auth client links are synchronized; administrator-owned typed links are untouched. A hosted server that requires authentication remains configured to require it and needs a replacement registration before it can sign in at the Authorization Server. Requires mcp:write on the server.
  */
 export function remoteSessionsDetachServerClientAssociation(
   client: GramCore,
