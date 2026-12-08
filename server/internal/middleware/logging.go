@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -109,17 +110,27 @@ var redactedQueryParams = map[string]bool{
 	"analytics_session_id": true,
 }
 
-// logSafeURL renders a request URL for logs and observability context with
-// credentials and personal data redacted. Query parameters named in
-// redactedQueryParams are replaced with a placeholder. The public SPA page
-// /shared/skills/<token> carries a live credential as a path segment rather
-// than a parameter, so it is redacted separately.
-func logSafeURL(u *url.URL) string {
-	safe := *u
-	changed := false
+// capabilityPathPrefixes names the routes that carry a live credential as the
+// path segment right after the prefix: public skill share and handoff pages,
+// and marketplace git URLs (/marketplace/<token>.git/...).
+var capabilityPathPrefixes = []string{"/shared/skills/", "/shared/handoffs/", "/marketplace/"}
 
-	for _, prefix := range []string{"/shared/skills/", "/shared/handoffs/"} {
-		rest, ok := strings.CutPrefix(safe.Path, prefix)
+// redactCapabilityPath returns u with the credential segment of a
+// capabilityPathPrefixes route replaced, and reports whether it changed
+// anything. The query is left alone. A path that is not in canonical form
+// (empty or dot segments) can put the credential somewhere other than the
+// first segment, so when it starts with a prefix before or after cleaning,
+// everything after the prefix is redacted instead.
+func redactCapabilityPath(u *url.URL) (*url.URL, bool) {
+	cleaned := cleanRequestPath(u.Path)
+	for _, prefix := range capabilityPathPrefixes {
+		if cleaned != u.Path {
+			if strings.HasPrefix(cleaned, prefix) || strings.HasPrefix(u.Path, prefix) {
+				return withPath(u, prefix+"REDACTED"), true
+			}
+			continue
+		}
+		rest, ok := strings.CutPrefix(u.Path, prefix)
 		if !ok || rest == "" {
 			continue
 		}
@@ -128,10 +139,41 @@ func logSafeURL(u *url.URL) string {
 		} else {
 			rest = "REDACTED"
 		}
-		safe.Path = prefix + rest
-		safe.RawPath = ""
-		changed = true
+		return withPath(u, prefix+rest), true
 	}
+	return u, false
+}
+
+func withPath(u *url.URL, p string) *url.URL {
+	safe := *u
+	safe.Path = p
+	safe.RawPath = ""
+	return &safe
+}
+
+// cleanRequestPath cleans p the way http.ServeMux does before routing,
+// keeping a trailing slash.
+func cleanRequestPath(p string) string {
+	if p == "" {
+		return "/"
+	}
+	if p[0] != '/' {
+		p = "/" + p
+	}
+	np := path.Clean(p)
+	if p[len(p)-1] == '/' && np != "/" {
+		np += "/"
+	}
+	return np
+}
+
+// logSafeURL renders a request URL for logs and observability context with
+// credentials and personal data redacted. Query parameters named in
+// redactedQueryParams are replaced with a placeholder, and credential path
+// segments are redacted by redactCapabilityPath.
+func logSafeURL(u *url.URL) string {
+	safePath, changed := redactCapabilityPath(u)
+	safe := *safePath
 
 	if q, redacted := redactRawQuery(safe.RawQuery); redacted {
 		safe.RawQuery = q

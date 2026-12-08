@@ -74,6 +74,41 @@ func TestLogSafeURL(t *testing.T) {
 			want: "/shared/handoffs/REDACTED",
 		},
 		{
+			name: "marketplace token path segment redacted",
+			in:   "/marketplace/abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ.git/info/refs?service=git-upload-pack",
+			want: "/marketplace/REDACTED/info/refs?service=git-upload-pack",
+		},
+		{
+			name: "marketplace token behind empty segment redacted",
+			in:   "/marketplace//abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ.git/info/refs",
+			want: "/marketplace/REDACTED",
+		},
+		{
+			name: "marketplace token behind dot segment redacted",
+			in:   "/marketplace/./abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ.git/info/refs",
+			want: "/marketplace/REDACTED",
+		},
+		{
+			name: "marketplace reached through traversal redacted",
+			in:   "/x/../marketplace/abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ.git/info/refs",
+			want: "/marketplace/REDACTED",
+		},
+		{
+			name: "marketplace path cleaned away still redacted",
+			in:   "/marketplace/abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ.git/../../x",
+			want: "/marketplace/REDACTED",
+		},
+		{
+			name: "noncanonical path naming marketplace elsewhere untouched",
+			in:   "/docs//marketplace-guide",
+			want: "/docs//marketplace-guide",
+		},
+		{
+			name: "unrelated noncanonical path untouched",
+			in:   "/rpc//toolsets.list",
+			want: "/rpc//toolsets.list",
+		},
+		{
 			name: "unrelated shared path untouched",
 			in:   "/shared/other/value",
 			want: "/shared/other/value",

@@ -111,9 +111,6 @@ func TestIsOTelPublicEndpointTraversalIsNotReachable(t *testing.T) {
 // prefixes paired with the trust classification IsOTelPublicEndpoint applies to
 // each; it is not derived from the live mux, so it documents intent and forces a
 // deliberate decision in review rather than automatically detecting a new route.
-// /healthz and the marketplace /m/ and /p/ routes are intentionally absent:
-// they are short-circuited ahead of the otelhttp middleware and never reach the
-// predicate.
 //
 // When you add a new top-level route prefix, add it here with a deliberate
 // public/trusted decision. The unknown-future-route case asserts the
@@ -135,6 +132,9 @@ func TestIsOTelPublicEndpointKnownRouteSurface(t *testing.T) {
 		"/.well-known/oauth-authorization-server/mcp/some-slug": true,
 		"/chat/completions":                                     true,
 		"/openapi.yaml":                                         true,
+		"/healthz":                                              true,
+		"/marketplace/some-token.git/info/refs":                 true,
+		"/hooks/releases/v1.0.0/hooks-linux-amd64":              true,
 		// Safe-by-default: an unclassified future route is public.
 		"/some-future-route": true,
 	}

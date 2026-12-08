@@ -1412,18 +1412,13 @@ func newStartCommand() *cli.Command {
 			}
 
 			// Marketplace proxy routes (URL-based marketplace.json + git Smart
-			// HTTP for plugin source clones). Mounted via the outermost mux.Use
-			// middleware so /marketplace/ paths short-circuit the Goa mux. Public
-			// base URL is server-url by definition: the proxy lives on this server,
-			// so rendered plugin sources point back at it. The GitHub proxy is nil
-			// when no App is configured; local startup still serves the dedicated
-			// Platform MCP repository and, without an App, project repositories.
-			//
-			// We wrap the proxy with the recovery middleware before mounting:
-			// the dispatch happens inside the outermost mux.Use, ahead of the
-			// chain-level recovery, so without this wrap a panic in any
-			// marketplace handler (or the DB resolver) would crash the
-			// server process.
+			// HTTP for plugin source clones). Dispatched by a mux.Use middleware
+			// below the host check so /marketplace/ paths short-circuit the Goa
+			// mux. Public base URL is server-url by definition: the proxy lives
+			// on this server, so rendered plugin sources point back at it. The
+			// GitHub proxy is nil when no App is configured; local startup still
+			// serves the dedicated Platform MCP repository and, without an App,
+			// project repositories.
 			var (
 				marketplaceServer      *marketplace.Server
 				localMarketplaceServer *marketplace.LocalServer
@@ -1437,7 +1432,7 @@ func newStartCommand() *cli.Command {
 					guardianPolicy.Client(),
 					logger,
 				)
-				marketplaceRoutes = middleware.NewRecovery(logger)(marketplaceServer.Routes())
+				marketplaceRoutes = marketplaceServer.Routes()
 				logger.InfoContext(ctx, "marketplace proxy: enabled",
 					attr.SlogServerAddress(c.String("address")),
 				)
@@ -1463,17 +1458,33 @@ func newStartCommand() *cli.Command {
 					},
 					logger,
 				)
-				localMarketplaceRoutes = middleware.NewRecovery(logger)(localMarketplaceServer.Routes())
+				localMarketplaceRoutes = localMarketplaceServer.Routes()
 			}
 
 			// Hooks binary artifacts (checksum-verifying proxy in front of the
 			// pinned GitHub release). Served from this domain so bootstrap
-			// scripts never need GitHub egress; mounted like the marketplace
-			// proxy — dispatched ahead of the Goa mux with its own recovery
-			// wrap — but not gated on the GitHub App, since release assets are
+			// scripts never need GitHub egress; dispatched like the marketplace
+			// proxy but not gated on the GitHub App, since release assets are
 			// public.
 			hooksArtifactServer := plugins.NewHooksArtifactServer(logger, guardianPolicy.Client())
-			hooksArtifactRoutes := middleware.NewRecovery(logger)(hooksArtifactServer.Routes())
+			hooksArtifactRoutes := hooksArtifactServer.Routes()
+
+			// bypassProxy picks the proxy that serves r, or nil for the Goa mux.
+			// It reads the servers at request time: local startup assigns
+			// localMarketplaceServer again below.
+			bypassProxy := func(r *http.Request) http.Handler {
+				switch {
+				case localMarketplaceServer != nil && isLocalPlatformMCPMarketplaceRoute(r):
+					return localMarketplaceRoutes
+				case marketplaceServer != nil && marketplaceServer.IsMarketplaceRoute(r):
+					return marketplaceRoutes
+				case localMarketplaceServer != nil && localMarketplaceServer.IsMarketplaceRoute(r):
+					return localMarketplaceRoutes
+				case hooksArtifactServer.IsHooksReleaseRoute(r):
+					return hooksArtifactRoutes
+				}
+				return nil
+			}
 
 			mux := goahttp.NewMuxer()
 			// Outermost, so every response, including health checks, the
@@ -1487,38 +1498,20 @@ func newStartCommand() *cli.Command {
 			mux.Use(middleware.NetworkServingPolicyVersion)
 			mux.Use(middleware.StripPrivateIngressHeaders)
 			mux.Use(middleware.SpeakeasyAIHeaders(meterProvider))
-			mux.Use(func(h http.Handler) http.Handler {
-				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					if r.Method == http.MethodGet && r.URL.Path == "/healthz" {
-						w.WriteHeader(http.StatusOK)
-						return
-					}
-					// The marketplace and hooks proxies stay on the platform
-					// host; the authentication host serves OAuth routes alone.
-					if mcpAuthenticationHost.Matches(r) {
-						h.ServeHTTP(w, r)
-						return
-					}
-					if localMarketplaceServer != nil && isLocalPlatformMCPMarketplaceRoute(r) {
-						localMarketplaceRoutes.ServeHTTP(w, r)
-						return
-					}
-					if marketplaceServer != nil && marketplaceServer.IsMarketplaceRoute(r) {
-						marketplaceRoutes.ServeHTTP(w, r)
-						return
-					}
-					if localMarketplaceServer != nil && localMarketplaceServer.IsMarketplaceRoute(r) {
-						localMarketplaceRoutes.ServeHTTP(w, r)
-						return
-					}
-					if hooksArtifactServer.IsHooksReleaseRoute(r) {
-						hooksArtifactRoutes.ServeHTTP(w, r)
-						return
-					}
-
-					h.ServeHTTP(w, r)
-				})
-			})
+			// Above tracing and logging, which read r.Pattern before the proxy
+			// muxes dispatched below the host check set it.
+			mux.Use(middleware.BypassRoutePatterns(func(r *http.Request) string {
+				if r.Method == http.MethodGet && r.URL.Path == "/healthz" {
+					return "GET /healthz"
+				}
+				if mcpAuthenticationHost.Matches(r) {
+					return ""
+				}
+				if proxy := bypassProxy(r); proxy != nil {
+					return middleware.ServeMuxPattern(proxy, r)
+				}
+				return ""
+			}))
 			// Drop client-supplied baggage on public routes before otelhttp
 			// extracts inbound trace context, so untrusted baggage never enters
 			// the request context.
@@ -1549,11 +1542,23 @@ func newStartCommand() *cli.Command {
 			// carries CORS headers, and outside the bandwidth meter: handlers
 			// write uncompressed bytes into the meter, which forwards them to
 			// the compressor, so billed egress is the size of the uncompressed
-			// body. The marketplace and hooks artifact proxies dispatched above
-			// this chain keep their own body limits and are not compressed
-			// here.
+			// body. The marketplace and hooks artifact proxies also pass
+			// through both; their git and binary media types are not
+			// compressible, and upload-pack keeps its own tighter body limit.
 			mux.Use(middleware.ResponseCompression())
 			mux.Use(middleware.RequestBodyLimit(logger, constants.MaxRequestBodyBytes))
+			// Health checks are logged but answered above the host check: the
+			// control server and load balancer probes address the listener by
+			// IP or localhost, which customdomains.Middleware would refuse.
+			mux.Use(func(h http.Handler) http.Handler {
+				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.Method == http.MethodGet && r.URL.Path == "/healthz" {
+						w.WriteHeader(http.StatusOK)
+						return
+					}
+					h.ServeHTTP(w, r)
+				})
+			})
 			// Below CORS, which browser OAuth clients need on the authentication
 			// host too. Above MCPSecurity, so MCP endpoint paths answer 404 there like
 			// every route the host does not serve, and above customdomains.Middleware,
@@ -1563,6 +1568,19 @@ func newStartCommand() *cli.Command {
 			mux.Use(mcpAuthenticationHost.Middleware)
 			mux.Use(mcpSecurity)
 			mux.Use(customdomains.Middleware(logger, db, c.String("environment"), serverURL, platformHosts))
+			// Marketplace and hooks release proxies, dispatched ahead of the Goa
+			// mux. Below the host check, so unknown hosts are refused, and
+			// below the authentication host, which serves its OAuth routes
+			// alone. Above bandwidth metering, which bills MCP traffic only.
+			mux.Use(func(h http.Handler) http.Handler {
+				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if proxy := bypassProxy(r); proxy != nil {
+						proxy.ServeHTTP(w, r)
+						return
+					}
+					h.ServeHTTP(w, r)
+				})
+			})
 			// Ordering invariant: recovery and context-enrichment middleware stay
 			// outside bandwidth metering so panics and pre-handler rejections are
 			// not billable and validated custom-domain context is available.
@@ -1799,7 +1817,7 @@ func newStartCommand() *cli.Command {
 					},
 					logger,
 				)
-				localMarketplaceRoutes = middleware.NewRecovery(logger)(localMarketplaceServer.Routes())
+				localMarketplaceRoutes = localMarketplaceServer.Routes()
 				logger.InfoContext(ctx, "GitHub publishing for plugins: using local fixture publisher")
 				logger.InfoContext(ctx, "marketplace proxy: using local fixture repository")
 			}
