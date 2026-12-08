@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, type RefObject } from "react";
 import type { Chart as ChartJS, ChartType, DefaultDataPoint } from "chart.js";
-import type { ZoomPluginOptions } from "chartjs-plugin-zoom/types/options";
+import type { ZoomPluginOptions } from "chartjs-plugin-zoom";
 
 type UseChartZoomResult<TType extends ChartType, TData, TLabel> = {
   chartRef: RefObject<ChartJS<TType, TData, TLabel> | null>;
