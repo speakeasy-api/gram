@@ -129,6 +129,11 @@ export function SettingsTab({
     !!mcpServer.remoteMcpServerId || !!mcpServer.tunneledMcpServerId;
   const remoteMcpServerId = mcpServer.remoteMcpServerId;
   const { mcpUrl } = useResolvedMcpServerUrl(endpoints, isLoadingEndpoints);
+  const endpointsStatus = isLoadingEndpoints
+    ? "loading"
+    : endpointsFailed
+      ? "error"
+      : "ready";
   const { hasScope } = useRBAC();
   const canWritePlugins = usePluginWriteAccess();
   const canWriteToolset =
@@ -279,12 +284,14 @@ export function SettingsTab({
                   <NetworkAccessSection
                     mcpServer={mcpServer}
                     endpoints={endpoints}
+                    endpointsStatus={endpointsStatus}
                     toolset={hostedToolset}
                   />
                 ) : (
                   <NetworkAccessSection
                     mcpServer={mcpServer}
                     endpoints={endpoints}
+                    endpointsStatus={endpointsStatus}
                   />
                 )}
                 {toolsetSections ? (
@@ -414,6 +421,7 @@ export function SettingsTab({
                 <NetworkAccessSection
                   mcpServer={mcpServer}
                   endpoints={endpoints}
+                  endpointsStatus={endpointsStatus}
                 />
               </>
             ),
@@ -508,6 +516,7 @@ export function SettingsTab({
               <NetworkAccessSection
                 mcpServer={mcpServer}
                 endpoints={endpoints}
+                endpointsStatus={endpointsStatus}
               />
               {tunneledMcpServer ? (
                 <Fragment key={tunneledMcpServer.id}>

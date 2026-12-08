@@ -15,6 +15,7 @@ import { MemoryRouter } from "react-router";
 import { unrecognized } from "@gram/client/types/unrecognized.js";
 import type { MetaMcpServer } from "@gram/client/models/components/metamcpserver.js";
 import { NetworkAccessSection } from "@/pages/mcp/x/tabs/settings/sections/NetworkAccessSection";
+import { ServerUrlSection } from "@/pages/mcp/x/tabs/settings/sections/ServerUrlSection";
 import directInstructions from "./builtin-gateway-direct-instructions.txt?raw";
 import builtInInstructions from "./builtin-gateway-instructions.txt?raw";
 
@@ -134,7 +135,28 @@ describe("Gateway network access", () => {
     expect(vi.mocked(NetworkAccessSection).mock.calls[0]?.[0]).toEqual({
       metaMcpServer: server,
       endpoints: [],
+      endpointsStatus: "ready",
     });
+  });
+
+  it("tells the shared control when the endpoints failed to load", () => {
+    render(
+      <MemoryRouter>
+        <GatewaySettingsTab
+          metaMcpServer={server}
+          endpoints={[]}
+          isLoadingEndpoints={false}
+          endpointsFailed
+        />
+      </MemoryRouter>,
+    );
+    expect(
+      vi.mocked(NetworkAccessSection).mock.calls[0]?.[0].endpointsStatus,
+    ).toBe("error");
+    // Gateway URL says so too, instead of showing an empty address list.
+    expect(vi.mocked(ServerUrlSection).mock.calls[0]?.[0].endpointsFailed).toBe(
+      true,
+    );
   });
 
   it("does not offer private access while endpoints are loading", () => {
@@ -147,7 +169,11 @@ describe("Gateway network access", () => {
         />
       </MemoryRouter>,
     );
-    expect(NetworkAccessSection).not.toHaveBeenCalled();
+    // Still rendered, so Public only stays available, but told the
+    // addresses are loading so it offers no private mode.
+    expect(
+      vi.mocked(NetworkAccessSection).mock.calls[0]?.[0].endpointsStatus,
+    ).toBe("loading");
   });
 });
 

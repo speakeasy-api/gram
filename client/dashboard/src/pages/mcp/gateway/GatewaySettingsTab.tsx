@@ -75,10 +75,12 @@ export function GatewaySettingsTab({
   metaMcpServer,
   endpoints,
   isLoadingEndpoints,
+  endpointsFailed = false,
 }: {
   metaMcpServer: MetaMcpServer;
   endpoints: McpEndpoint[];
   isLoadingEndpoints: boolean;
+  endpointsFailed?: boolean;
 }): JSX.Element {
   useScrollToSettingsHash(SCROLLABLE_SECTION_IDS);
   const G = SETTINGS_GROUPS;
@@ -107,15 +109,23 @@ export function GatewaySettingsTab({
                 backend={{ metaMcpServerId: metaMcpServer.id }}
                 endpoints={endpoints}
                 isLoadingEndpoints={isLoadingEndpoints}
+                endpointsFailed={endpointsFailed}
                 subject="gateway"
                 mcpServer={metaMcpServer}
               />
-              {!isLoadingEndpoints && (
-                <NetworkAccessSection
-                  metaMcpServer={metaMcpServer}
-                  endpoints={endpoints}
-                />
-              )}
+              {/* Rendered while addresses load too, so Public only stays
+                  available; private modes wait for the lookup. */}
+              <NetworkAccessSection
+                metaMcpServer={metaMcpServer}
+                endpoints={endpoints}
+                endpointsStatus={
+                  isLoadingEndpoints
+                    ? "loading"
+                    : endpointsFailed
+                      ? "error"
+                      : "ready"
+                }
+              />
             </>
           ),
         },

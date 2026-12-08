@@ -100,10 +100,14 @@ function GatewayDetailsContent(): JSX.Element {
     throwOnError: isNotNotFound,
   });
 
-  const { data: endpointsResult, isLoading: isLoadingEndpoints } =
-    useMcpEndpoints({ metaMcpServerId: id }, undefined, {
-      enabled: id !== "",
-    });
+  const {
+    data: endpointsResult,
+    // Pending, not loading: a lookup paused offline has no answer yet.
+    isPending: isLoadingEndpoints,
+    isError: endpointsFailed,
+  } = useMcpEndpoints({ metaMcpServerId: id }, undefined, {
+    enabled: id !== "",
+  });
   const endpoints = endpointsResult?.mcpEndpoints ?? [];
 
   if (!id) {
@@ -177,6 +181,7 @@ function GatewayDetailsContent(): JSX.Element {
             metaMcpServer={metaMcpServer}
             endpoints={endpoints}
             isLoadingEndpoints={isLoadingEndpoints}
+            endpointsFailed={endpointsFailed}
           />
         );
     }

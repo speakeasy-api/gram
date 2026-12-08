@@ -107,7 +107,8 @@ export default function MCPServerDetails(): JSX.Element | null {
 
   const {
     data: endpointsResult,
-    isLoading: isLoadingEndpoints,
+    // Pending, not loading: a lookup paused offline has no answer yet.
+    isPending: isLoadingEndpoints,
     isError: endpointsFailed,
   } = useMcpEndpoints({ mcpServerId }, undefined, {
     enabled: mcpServerId !== "",
