@@ -62,6 +62,11 @@ type RecoveryLink struct {
 
 	// Label names the action the destination supports.
 	Label string
+
+	// Fixes marks an action that resolves the problem, such as requesting
+	// access. It sits with the advice; a link back to an application page sits
+	// at the end of the page.
+	Fixes bool
 }
 
 // AuthorizationError describes a refused browser authorization or approval

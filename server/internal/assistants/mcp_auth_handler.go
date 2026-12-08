@@ -401,6 +401,7 @@ func (s *Service) mcpAuthRecovery(ctx context.Context, projectID, assistantID, t
 	recovery := &oauthui.RecoveryLink{
 		URL:   s.core.siteURL.JoinPath("@self", "projects", "default", "assistants").String(),
 		Label: "Open assistants",
+		Fixes: false,
 	}
 	if projectID == uuid.Nil || assistantID == uuid.Nil || threadID == uuid.Nil {
 		return recovery

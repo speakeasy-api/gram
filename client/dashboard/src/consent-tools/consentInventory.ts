@@ -76,6 +76,25 @@ export function parseGatewayInventoryBootstrap(
  */
 export const CONNECTION_FAILED_HEADER = "Gram-Consent-Connection-Failed";
 
+/**
+ * A refused consent transport response carries this header, set only by the
+ * server, naming what the person lacks access to: "server" or "connection".
+ */
+export const ACCESS_DENIED_HEADER = "Gram-Consent-Access-Denied";
+
+/** What a refused preview says the person lacks access to. */
+export type ConsentAccessDenied = "server" | "connection";
+
+/** The inventory was refused because the person lacks access. */
+export class ConsentAccessDeniedError extends Error {
+  readonly denied: ConsentAccessDenied;
+  constructor(denied: ConsentAccessDenied, options?: ErrorOptions) {
+    super("consent access denied", options);
+    this.name = "ConsentAccessDeniedError";
+    this.denied = denied;
+  }
+}
+
 /** The inventory failed and the server named a connection whose card changed. */
 export class ConsentConnectionFailedError extends Error {
   readonly connection: string;
@@ -104,6 +123,7 @@ export async function fetchConsentInventory(
   authClient?: string,
 ): Promise<ConsentInventory> {
   let failedConnection = "";
+  let accessDenied: ConsentAccessDenied | "" = "";
   const transport = new StreamableHTTPClientTransport(
     new URL(toolsUrl, window.location.origin),
     {
@@ -126,9 +146,13 @@ export async function fetchConsentInventory(
                 : init?.signal,
         });
         // Only a failed POST names a connection; the SDK's optional stream GET must not clear it.
-        if (!response.ok && init?.method === "POST")
+        if (!response.ok && init?.method === "POST") {
           failedConnection =
             response.headers.get(CONNECTION_FAILED_HEADER) ?? "";
+          const denied = response.headers.get(ACCESS_DENIED_HEADER);
+          accessDenied =
+            denied === "server" || denied === "connection" ? denied : "";
+        }
         return response;
       },
       requestInit: {
@@ -185,6 +209,8 @@ export async function fetchConsentInventory(
     } while (cursor);
     return { tools, roleHiddenTools };
   } catch (err) {
+    if (accessDenied)
+      throw new ConsentAccessDeniedError(accessDenied, { cause: err });
     if (failedConnection)
       throw new ConsentConnectionFailedError(failedConnection, { cause: err });
     throw err;

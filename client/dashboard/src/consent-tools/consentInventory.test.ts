@@ -3,7 +3,9 @@ import { afterEach, expect, it, vi } from "vitest";
 import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 import {
+  ACCESS_DENIED_HEADER,
   CONNECTION_FAILED_HEADER,
+  ConsentAccessDeniedError,
   ConsentConnectionFailedError,
   fetchConsentInventory,
   parseGatewayInventoryBootstrap,
@@ -333,4 +335,37 @@ it("keeps the named connection when the SDK's stream GET fails while the listing
   ).toBe(true);
   expect(failure).toBeInstanceOf(ConsentConnectionFailedError);
   expect((failure as ConsentConnectionFailedError).connection).toBe("client-1");
+});
+
+it.each([
+  ["server", "server"],
+  ["connection", "connection"],
+  ["an unknown value", null],
+])("a refused response marked %s", async (value, want) => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => {
+      const headers = new Headers({ "Content-Type": "application/json" });
+      headers.set(ACCESS_DENIED_HEADER, want ?? "something-else");
+      return new Response('{"error":{"code":"forbidden"}}', {
+        status: 403,
+        headers,
+      });
+    }),
+  );
+  const failure = await fetchConsentInventory(
+    "/mcp/example/connect/mcp",
+    "state",
+    "csrf",
+    "attempt",
+  ).then(
+    () => null,
+    (err: unknown) => err,
+  );
+  if (want) {
+    expect(failure).toBeInstanceOf(ConsentAccessDeniedError);
+    expect((failure as ConsentAccessDeniedError).denied).toBe(value);
+  } else {
+    expect(failure).toBeInstanceOf(StreamableHTTPError);
+  }
 });

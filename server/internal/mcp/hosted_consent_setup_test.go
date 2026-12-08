@@ -45,6 +45,7 @@ func TestHostedConsentSetupPresentation(t *testing.T) {
 			hosted := setToolsetIssuer(t, ctx, ti.conn, project, toolset, issuer)
 			endpoint, stateID, subject := mintConsentEndpointState(t, ctx, ti, project, org, issuer, hosted.McpSlug.String)
 			endpoint.McpServerID, endpoint.ToolsetID = conv.ToNullUUID(toolset.ID), conv.ToNullUUID(toolset.ID)
+			endpoint.IsPublic = true
 			fx := consentActionFixture{ti: ti, endpoint: endpoint, stateID: stateID, projectID: project, orgID: org, shared: issuer, subject: subject}
 			registerPageClient(t, ctx, fx)
 			q := authclientbackfill.New(ti.conn)

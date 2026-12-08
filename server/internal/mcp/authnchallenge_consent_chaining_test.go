@@ -246,6 +246,7 @@ func TestConsentPage_DirectTunneledServiceIsManaged(t *testing.T) {
 		serverID = createTunneledServer(t, ctx, ti, projectID, issuerID, slug, identifier)
 		return serverID
 	})
+	fx.endpoint.IsPublic = true
 	fx.clientA = createConsentRemoteClient(t, ctx, fx.ti.conn, fx.projectID, fx.orgID, "aim480-tunnel-chained", "")
 	seedConsentAuthOffer(t, ctx, fx.ti, fx.orgID, fx.projectID, serverID, fx.clientA, authz.AuthClientTypeEMA)
 	issuer := clientRemoteIssuerID(t, ctx, fx.ti.conn, fx.projectID, fx.orgID, fx.clientA)

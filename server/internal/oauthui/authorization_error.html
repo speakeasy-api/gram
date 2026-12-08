@@ -130,7 +130,9 @@ consent page shows, so the person recognizes the flow they started. */ -}}
         </header>
 
         {{if ne .Kind "sign-in-not-started"}}
-        <p class="text-sm border-b px-6 py-6 sm:px-8">
+        {{- $fix := and .Recovery .Recovery.Fixes}}
+        {{if $fix}}<div class="flex flex-col items-start gap-4 border-b px-6 py-6 sm:flex-row sm:items-center sm:justify-between sm:px-8">{{end}}
+        <p class="text-sm {{if not $fix}}border-b px-6 py-6 sm:px-8{{end}}">
           {{if .Setup}}
           Return to the Speakeasy dashboard and open your organization’s setup.
           Sign in again if needed, or ask an organization administrator for help.
@@ -179,6 +181,8 @@ consent page shows, so the person recognizes the flow they started. */ -}}
           {{else if eq .Kind "check-unavailable"}}
           Try again shortly. If it keeps happening, share the technical details
           below with Speakeasy support.
+          {{else if and $fix (eq .Kind "no-server-access")}}
+          Ask your IT administrators for access, or request it here.
           {{else if or (eq .Kind "no-server-access") (eq .Kind "check-not-allowed")}}
           Ask your IT administrators for access. Share the technical details
           below with them.
@@ -208,6 +212,16 @@ consent page shows, so the person recognizes the flow they started. */ -}}
           share the technical details below with your IT administrators.
           {{end}}
         </p>
+        {{if $fix}}
+          <a
+            href="{{.Recovery.URL}}"
+            rel="noreferrer"
+            data-recovery-fix
+            class="bg-primary text-primary-foreground interact:bg-foreground focus-visible:outline-2 focus-visible:outline-offset-2 inline-flex h-10 shrink-0 items-center justify-center whitespace-nowrap px-6 text-sm"
+            >{{.Recovery.Label}}</a
+          >
+        </div>
+        {{end}}
         {{end}}
 
         {{/* Closed by default, like the consent page's configuration: the
@@ -332,7 +346,7 @@ consent page shows, so the person recognizes the flow they started. */ -}}
         </details>
 
         {{- $adminFix := or (eq .Kind "no-server-access") (eq .Kind "sign-in-setup") (eq .Kind "connection-not-allowed")}}
-        {{if .Recovery}}
+        {{if and .Recovery (not .Recovery.Fixes)}}
         <div class="flex flex-col gap-4 px-6 py-6 sm:px-8">
           {{if $adminFix}}
           <p class="text-sm text-muted-foreground">You can close this tab.</p>

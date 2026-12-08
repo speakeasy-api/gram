@@ -618,6 +618,15 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		return oops.E(oops.CodeBadRequest, nil, "authn challenge subject is not resolved").LogWarn(ctx, logger)
 	}
+	access := s.decideConsentAccess(ctx, logger, endpoint, challengeState)
+	if access.access == consentAccessRefused {
+		if offered, err := s.offerAccountSwitch(w, r, logger, endpoint, challengeState, t, clientName); offered || err != nil {
+			return err
+		}
+	}
+	if refusal := access.refusal(ctx, logger, t, false); refusal != nil {
+		return refusal
+	}
 
 	if endpoint.MetaMcpServerID.Valid {
 		if err := s.consentToolInventoryCache.DeleteByPrefix(ctx, "consentToolInventory:"+stateID+":"); err != nil {
@@ -779,7 +788,7 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 	if !challengeState.FirstParty && challengeState.AuthorizerUserID != "" {
 		if setupURL, serr := s.agentSetupURL(ctx, logger, endpoint.OrganizationID); serr != nil {
 			logger.WarnContext(ctx, "agent selection unavailable", attr.SlogError(serr))
-		} else if options, aerr := s.eligibleConsentAgents(ctx, challengeState, endpoint); aerr != nil {
+		} else if options, aerr := access.eligibleAgents(func() ([]consentAgentOption, error) { return s.eligibleConsentAgents(ctx, challengeState, endpoint) }); aerr != nil {
 			logger.WarnContext(ctx, "eligible agent selection unavailable", attr.SlogError(aerr))
 		} else {
 			agentSelectionEnabled = true
@@ -988,6 +997,12 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 		} else {
 			approvalError = problem
 		}
+	}
+	if approvalError == nil && access.access == consentAccessAgentOnly {
+		// The tool list and approval are the person's own, which they don't have.
+		showToolsIsland = false
+		consentEnabled = false
+		selfApprovalError = access.selfApprovalProblem()
 	}
 	if approvalError != nil {
 		showToolsIsland = false
@@ -1395,6 +1410,10 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 		// grant while ignoring the newly introduced agent_id field.
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError, mcpconnectionattempts.Detail("agent_action_mismatch"))
 		return oops.E(oops.CodeBadRequest, nil, "agent approval action and selection do not match").LogError(ctx, logger)
+	}
+	// One decision with the page's: a person without access approves only for an eligible agent.
+	if refusal := s.decideConsentAccess(ctx, logger, endpoint, challengeState).refusal(ctx, logger, t, selectedAgentID == ""); refusal != nil {
+		return refusal
 	}
 	// The credential the grant mints is the selected agent's for an agent
 	// approval, so its outbound client picks are judged by the agent's own

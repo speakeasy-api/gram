@@ -12,8 +12,10 @@ import { cn } from "@/lib/utils";
 import type { ConsentSelection } from "./prefill";
 import { cardShowsConnected, replaceFailedCard } from "./consentCards";
 import {
+  ConsentAccessDeniedError,
   ConsentConnectionFailedError,
   fetchConsentInventory,
+  type ConsentAccessDenied,
   type ConsentInventory,
   type ConsentTool,
   type RoleHiddenTools,
@@ -104,6 +106,8 @@ type ConsentPhase =
       permanent?: boolean;
       /** The card above was updated in place and says what to do; no actions here. */
       cardUpdated?: boolean;
+      /** The person lacks access; only an administrator can fix it, so no actions here. */
+      noAccess?: boolean;
     }
   | { name: "deferred" }
   | { name: "unrestricted"; message: string }
@@ -175,11 +179,26 @@ function cardUpdatedMessage(service: string): string {
   return `${who} stopped working. Its card above says what to do.`;
 }
 
+const NO_ACCESS_MESSAGES: Record<ConsentAccessDenied, string> = {
+  server:
+    "You don't have access to this MCP server. Ask your IT administrators for access.",
+  connection:
+    "You don't have access to the connection this server uses. Ask your IT administrators for access.",
+};
+
 function errorPhase(
   err: unknown,
   canDefer: boolean,
   hasPrefill: boolean,
 ): ConsentPhase {
+  if (err instanceof ConsentAccessDeniedError) {
+    return {
+      name: "error",
+      conflict: false,
+      message: NO_ACCESS_MESSAGES[err.denied],
+      noAccess: true,
+    };
+  }
   if (err instanceof ConsentConnectionFailedError) {
     // The card still says connected, but the server's own card for it no longer does.
     if (cardShowsConnected(err.connection)) {
@@ -553,7 +572,7 @@ function ConsentToolsSelection({
           </p>
         )}
         <div className="flex flex-wrap gap-x-3">
-          {!phase.permanent && !phase.cardUpdated && (
+          {!phase.permanent && !phase.cardUpdated && !phase.noAccess && (
             <button
               type="button"
               onClick={() => {
@@ -571,7 +590,8 @@ function ConsentToolsSelection({
           {!gateway &&
             !phase.conflict &&
             !phase.reload &&
-            !phase.cardUpdated && (
+            !phase.cardUpdated &&
+            !phase.noAccess && (
               <button
                 type="button"
                 onClick={() =>

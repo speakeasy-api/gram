@@ -19,7 +19,10 @@ import {
   ConsentToolsApp,
   type ConsentToolsAppProps,
 } from "./ConsentToolsApp";
-import { CONNECTION_FAILED_HEADER } from "./consentInventory";
+import {
+  ACCESS_DENIED_HEADER,
+  CONNECTION_FAILED_HEADER,
+} from "./consentInventory";
 import { parsePrefillBootstrap } from "./prefill";
 
 const listTools = vi.fn();
@@ -300,6 +303,53 @@ describe("ConsentToolsApp", () => {
       screen.queryByRole("button", { name: "Give access to all tools" }),
     ).toBeNull();
     expect(button.disabled).toBe(true);
+  });
+
+  describe("a preview refused for access", () => {
+    const refuse = (denied: string | null) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => {
+          const headers = new Headers({ "Content-Type": "application/json" });
+          if (denied) headers.set(ACCESS_DENIED_HEADER, denied);
+          return new Response("{}", { status: 403, headers });
+        }),
+      );
+      connect.mockImplementation(async () => {
+        const opts = transportCtor.mock.calls.at(-1)?.[1] as {
+          fetch: (input: string, init: RequestInit) => Promise<Response>;
+        };
+        await opts.fetch("/mcp/example/connect/mcp", { method: "POST" });
+        throw new StreamableHTTPError(403, "forbidden");
+      });
+    };
+
+    it.each([
+      [
+        "server",
+        "You don't have access to this MCP server. Ask your IT administrators for access.",
+      ],
+      [
+        "connection",
+        "You don't have access to the connection this server uses. Ask your IT administrators for access.",
+      ],
+    ])("says what the person lacks: %s", async (denied, message) => {
+      refuse(denied);
+      const { button } = renderApp();
+      const alert = await screen.findByText(message);
+      expect(alert.closest('[role="alert"]')).not.toBeNull();
+      for (const name of ["Reload page", "Retry", "Give access to all tools"]) {
+        expect(screen.queryByRole("button", { name })).toBeNull();
+      }
+      expect(button.disabled).toBe(true);
+    });
+
+    it("keeps an unmarked 403 on the general path", async () => {
+      refuse(null);
+      renderApp();
+      await screen.findByText("Couldn't load this server's tools.");
+      expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+    });
   });
 
   it("falls back to all tools when the inventory cannot be captured", async () => {

@@ -285,6 +285,7 @@ func (s *Service) firstPartyBrowserError(err error, popup bool) error {
 	return fmt.Errorf("recover dashboard connection: %w", oops.WithBrowserRecovery(err, &oauthui.RecoveryLink{
 		URL:   s.siteURL.JoinPath("@self").String(),
 		Label: "Return to dashboard",
+		Fixes: false,
 	}))
 }
 

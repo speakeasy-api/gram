@@ -258,7 +258,7 @@ func TestConsentIsland_FailureThatKeepsTheCardNamesNothing(t *testing.T) {
 	}
 }
 
-// Only this server names a failed connection: an upstream's own header never reaches the island.
+// Only this server names a failed connection or a refused access: an upstream's own headers never reach the island.
 func TestConsentIsland_UpstreamCannotNameAFailedConnection(t *testing.T) {
 	t.Parallel()
 
@@ -267,6 +267,7 @@ func TestConsentIsland_UpstreamCannotNameAFailedConnection(t *testing.T) {
 			t.Parallel()
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set(connectionFailedHeader, "upstream-named")
+				w.Header().Set("Gram-Consent-Access-Denied", "server")
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(status)
 				_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":{"tools":[]}}`)
@@ -285,6 +286,7 @@ func TestConsentIsland_UpstreamCannotNameAFailedConnection(t *testing.T) {
 			_ = fx.ti.service.ServeConsentMCP(w, req, fx.endpoint)
 			require.Equal(t, status, w.Code, w.Body.String())
 			require.Empty(t, w.Header().Values(connectionFailedHeader))
+			require.Empty(t, w.Header().Values("Gram-Consent-Access-Denied"))
 			require.Zero(t, fx.tokenCalls.Load())
 		})
 	}

@@ -131,6 +131,9 @@ type Service struct {
 	// when authz is configured, and the connect-equivalent rule
 	// (connectPermitter) otherwise.
 	authClientPermitter authClientPermitter
+	// consentAgentLookup overrides the eligible-agent lookup of the consent
+	// access decision; nil uses eligibleConsentAgents.
+	consentAgentLookup func(context.Context, AuthnChallengeState, *ResolvedMcpEndpoint) ([]consentAgentOption, error)
 	// attachedConnections overrides how an attached agent's connection owner
 	// is read; nil uses remoteChallengeMgr.
 	attachedConnections attachedConnectionLookup
@@ -688,6 +691,7 @@ func NewService(aiCatalog *aivendors.Store,
 		federatedLoginConsumer:    nil,
 		identityChainer:           nil,
 		authClientPermitter:       nil,
+		consentAgentLookup:        nil,
 		attachedConnections:       nil,
 		upstreamTokens:            nil,
 		authEnforcement:           authenforcement.NewGate(db),

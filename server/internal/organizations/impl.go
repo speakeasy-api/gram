@@ -1305,7 +1305,7 @@ func (s *Service) handleSetupCallback(w http.ResponseWriter, r *http.Request) {
 
 func (s *Service) writeSetupCallbackError(w http.ResponseWriter, r *http.Request, description string, status int) {
 	page := oauthui.AuthorizationError{
-		Recovery: &oauthui.RecoveryLink{URL: strings.TrimRight(s.siteURL, "/") + "/@self/setup", Label: "Open organization setup"},
+		Recovery: &oauthui.RecoveryLink{URL: strings.TrimRight(s.siteURL, "/") + "/@self/setup", Label: "Open organization setup", Fixes: false},
 		Popup:    false,
 		Setup:    true, Status: status, Reason: oauthui.ReasonDefault,
 		ErrorID: "", Code: oautherr.CodeInvalidRequest, Description: description,

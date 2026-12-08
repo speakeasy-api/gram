@@ -24,6 +24,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/hiddenmcpservers"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpmetrics"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcproute"
+	"github.com/speakeasy-api/gram/server/internal/mcpaccess"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/networkingress"
 	"github.com/speakeasy-api/gram/server/internal/oauthui"
@@ -322,6 +323,12 @@ func (s *Service) ServeConsentAction(w http.ResponseWriter, r *http.Request, end
 			http.Redirect(w, r, backURL+"&validate_unfinished="+url.QueryEscape(client.ID.String()), http.StatusSeeOther)
 			return nil
 		case err != nil:
+			switch {
+			case errors.Is(err, errAuthClientNoAccess):
+				logger.WarnContext(ctx, "verify refused: no access to this connection", attr.SlogError(err))
+			case mcpaccess.IsServerPermissionDenied(err):
+				logger.WarnContext(ctx, "verify refused: no access to this server", attr.SlogError(err))
+			}
 			return checkFailureBrowserError(ctx, err)
 		}
 		http.Redirect(w, r, backURL, http.StatusSeeOther)

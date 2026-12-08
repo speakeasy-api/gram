@@ -351,6 +351,13 @@ func (p fixedPermitter) Permitted(context.Context, authClientPermitRequest) (boo
 	return bool(p), nil
 }
 
+// FailConsentAgentLookup makes the consent access decision's eligible-agent lookup fail.
+func (s *Service) FailConsentAgentLookup(err error) {
+	s.consentAgentLookup = func(context.Context, AuthnChallengeState, *ResolvedMcpEndpoint) ([]consentAgentOption, error) {
+		return nil, err
+	}
+}
+
 // SetAuthClientPermitted answers every auth client permission check with allowed.
 func (s *Service) SetAuthClientPermitted(allowed bool) {
 	s.authClientPermitter = fixedPermitter(allowed)
