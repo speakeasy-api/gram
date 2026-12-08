@@ -1433,8 +1433,11 @@ const (
 	// the stream with Last-Event-ID to resume an earlier one.
 	RemoteMCPProxyStreamResumeRequestedKey = attribute.Key("gram.remote_mcp.proxy.stream.resume_requested")
 	RemoteMCPServerIDKey                   = attribute.Key("gram.remote_mcp_server.id")
-	RemoteMCPServerURLKey                  = attribute.Key("gram.remote_mcp_server.url")
-	TunneledMCPServerIDKey                 = attribute.Key("gram.tunneled_mcp_server.id")
+	// SessionToolWitnessMissKey is why a live-annotation tools/call found no
+	// matching listing witness for its consent grant.
+	SessionToolWitnessMissKey = attribute.Key("gram.session_tool_witness.miss")
+	RemoteMCPServerURLKey     = attribute.Key("gram.remote_mcp_server.url")
+	TunneledMCPServerIDKey    = attribute.Key("gram.tunneled_mcp_server.id")
 	// TunnelPublicRejectionReasonKey names why the anonymous public tunnel
 	// path rejected a request before proxying. Closed set, see
 	// mcpmetrics.TunnelPublicRejectReason.
@@ -3922,6 +3925,10 @@ func SlogRemoteMCPConfiguredHeaderName(v string) slog.Attr {
 func RemoteMCPServerID(v string) attribute.KeyValue { return RemoteMCPServerIDKey.String(v) }
 func SlogRemoteMCPServerID(v string) slog.Attr {
 	return slog.String(string(RemoteMCPServerIDKey), v)
+}
+
+func SlogSessionToolWitnessMiss[V ~string](v V) slog.Attr {
+	return slog.String(string(SessionToolWitnessMissKey), string(v))
 }
 
 func RemoteMCPServerURL(v string) attribute.KeyValue { return RemoteMCPServerURLKey.String(v) }

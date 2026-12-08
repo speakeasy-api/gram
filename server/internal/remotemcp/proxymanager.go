@@ -431,7 +431,7 @@ func (f *ProxyManager) BuildTarget(
 	// Session-selection enforcement runs after the RBAC interceptors above so
 	// the effective catalog is the intersection of RBAC and consent.
 	if selection != nil {
-		selectionInterceptor := NewSessionSelectionInterceptor(selection, f.witnessStore)
+		selectionInterceptor := NewSessionSelectionInterceptor(logger, selection, f.witnessStore)
 		toolsCallReqInterceptors = append(toolsCallReqInterceptors, selectionInterceptor)
 		toolsListRespInterceptors = append(toolsListRespInterceptors, selectionInterceptor)
 	}

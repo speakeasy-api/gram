@@ -145,6 +145,18 @@ func (d *TypedCacheObject[T]) DeleteByPrefix(ctx context.Context, prefix string)
 	return nil
 }
 
+// Expire refreshes the TTL of the object stored at key without rewriting its
+// value. A missing key is a no-op.
+func (d *TypedCacheObject[T]) Expire(ctx context.Context, key string, ttl time.Duration) error {
+	if d.cache == nil {
+		return errors.New("cache is not configured")
+	}
+	if err := d.cache.Expire(ctx, d.fullKey(key), ttl); err != nil {
+		return fmt.Errorf("%s: expire: %w", d.fullKey(key), err)
+	}
+	return nil
+}
+
 func (d *TypedCacheObject[T]) Get(ctx context.Context, key string) (T, error) {
 	if d.cache == nil {
 		return *new(T), errors.New("cache is not configured")
