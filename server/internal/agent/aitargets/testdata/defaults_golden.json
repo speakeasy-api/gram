@@ -232,6 +232,8 @@
         "process_names": ["Cursor"]
       },
       "gateway_client": {
+        "cimd_vendor_keys": ["cursor"],
+        "oauth_client_ids": ["https://cursor.com/oauth/mcp-client.json"],
         "client_info_names": ["Cursor", "cursor", "cursor-vscode"]
       }
     },

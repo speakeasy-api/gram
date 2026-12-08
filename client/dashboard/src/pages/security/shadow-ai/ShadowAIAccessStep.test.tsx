@@ -81,6 +81,19 @@ describe("ShadowAIAccessStep", () => {
     expect(second.onDecide).toHaveBeenCalledWith("cursor", "unreviewed");
   });
 
+  it("says a Cursor deny covers only sign-ins that set its client ID", () => {
+    renderStep();
+    expect(screen.queryByText("Blocks only configured sign-ins")).toBeNull();
+
+    cleanup();
+    renderStep(new Map([["cursor", "blocked"]]));
+    expect(screen.getByText("Blocks only configured sign-ins")).toBeTruthy();
+    // Shown inline, so it needs no hover or focus to read.
+    expect(
+      screen.getByText(/Neither are sign-ins to Platform MCP/),
+    ).toBeTruthy();
+  });
+
   it("shows a block on a removed tool and lets the admin clear it", () => {
     const { onDecide } = renderStep(new Map(), [
       scanTarget({

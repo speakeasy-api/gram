@@ -60,6 +60,11 @@ const PLATFORM_MCP_CODEX_PLUGIN_NAME = "speakeasy-codex";
 
 const PUBLIC_MARKETPLACE_NAME = "speakeasy";
 
+// Cursor's published client metadata document, admitted by the AI client
+// catalog (server/internal/aivendors/registry.go). Cursor registers
+// dynamically unless mcp.json names this URL as a static client ID.
+const CURSOR_CLIENT_ID = "https://cursor.com/oauth/mcp-client.json";
+
 // Whether a reviewed plugin package exists for this agent at all. Both packaged
 // install routes are closed without one, leaving the remote MCP configuration.
 function supportsPackages(client: ClientFamily): boolean {
@@ -100,6 +105,7 @@ function manualConfig(client: ClientFamily, mcpUrl: string): string {
         [PLATFORM_MCP_SERVER_NAME]: {
           type: "http",
           url: mcpUrl,
+          ...(client === "cursor" && { auth: { CLIENT_ID: CURSOR_CLIENT_ID } }),
         },
       },
     },
@@ -160,7 +166,7 @@ function manualSteps(client: ClientFamily, mcpUrl: string): InstallStep[] {
         {
           title: "Add Platform MCP to your Cursor profile",
           description:
-            "Open Cursor Settings → Tools & MCP and add the remote server using this configuration. This MCP-only route does not install the reviewed skill.",
+            "Open Cursor Settings → Tools & MCP and add the remote server using this configuration. This MCP-only route does not install the reviewed skill. With Cursor CLI, merge the platform entry into mcpServers in ~/.cursor/mcp.json instead. The client ID needs Cursor 3.26.13 or later (including the Grok Build app) or Cursor CLI 2026.10.22 or later. If sign-in fails on an older version, update Cursor.",
           code: manualConfig(client, mcpUrl),
           language: "json",
         },
@@ -222,6 +228,7 @@ function manualSteps(client: ClientFamily, mcpUrl: string): InstallStep[] {
 
 function marketplaceSteps(
   client: ClientFamily,
+  mcpUrl: string,
   onCopy?: () => void,
 ): InstallStep[] {
   const marketplaceURL = platformMCPMarketplaceRepoURL();
@@ -275,6 +282,16 @@ function marketplaceSteps(
         title: "Open Cursor and complete sign-in",
         description:
           "Open a Cursor agent session, ask it to list your Speakeasy projects, and complete AI Control Plane browser authorization when prompted. Restart Cursor first if it does not see Platform MCP.",
+      },
+      // The plugin's mcp.json does not set Cursor's client ID yet, and
+      // Platform MCP no longer registers clients dynamically, so plugin
+      // sign-in can fail until the generated package carries it.
+      {
+        title: "If sign-in fails, add Platform MCP with Cursor's client ID",
+        description:
+          "Turn off the plugin's Platform MCP server, then open Cursor Settings → Tools & MCP and add the remote server using this configuration. With Cursor CLI, merge the platform entry into mcpServers in ~/.cursor/mcp.json instead. The client ID needs Cursor 3.26.13 or later (including the Grok Build app) or Cursor CLI 2026.10.22 or later.",
+        code: manualConfig(client, mcpUrl),
+        language: "json",
       },
     ];
   }
@@ -393,7 +410,7 @@ export function PlatformMCPInstallWalkthrough({
 
   const steps = useMemo(() => {
     if (method === "marketplace") {
-      return marketplaceSteps(client, onInstructionIntent);
+      return marketplaceSteps(client, mcpUrl, onInstructionIntent);
     }
     return manualSteps(client, mcpUrl);
   }, [client, mcpUrl, method, onInstructionIntent]);

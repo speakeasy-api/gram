@@ -192,6 +192,7 @@ var appNames = map[string]string{
 	mcpconnectionattempts.FamilyKiro:            "Kiro",
 	mcpconnectionattempts.FamilyReplit:          "Replit",
 	mcpconnectionattempts.FamilyNotion:          "Notion",
+	mcpconnectionattempts.FamilyGrok:            "Grok",
 }
 
 // AppName is the display name of a family.

@@ -19,7 +19,13 @@ import { useSetAIToolDecisionMutation } from "@gram/client/react-query/setAITool
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { accessOf, catalogStatusNote } from "./access";
+import {
+  accessOf,
+  catalogStatusNote,
+  CONFIGURED_CLIENT_ID_TARGETS,
+  CONFIGURED_CLIENT_ID_TITLE,
+  configuredClientIDNote,
+} from "./access";
 
 // Mirrors MaxLength on the rationale attribute of setAIToolDecision in the
 // Goa design (server/design/access/design.go).
@@ -143,13 +149,25 @@ function DecisionForm({
             it, that the failure their colleagues will hit is a dead end: MCP
             clients pick their credential once at discovery and do not fall
             back when authorization refuses them. */}
-        {decision === "blocked" && accessOf(detection).enforceable ? (
+        {decision === "blocked" &&
+        accessOf(detection).enforceable &&
+        CONFIGURED_CLIENT_ID_TARGETS.has(detection.targetId) ? (
+          <Alert variant="warning" dismissible={false}>
+            <AlertTitle>{CONFIGURED_CLIENT_ID_TITLE}</AlertTitle>
+            <AlertDescription>
+              {configuredClientIDNote(
+                detection.targetId,
+                detection.displayName,
+              )}
+            </AlertDescription>
+          </Alert>
+        ) : decision === "blocked" && accessOf(detection).enforceable ? (
           <Alert variant="warning" dismissible={false}>
             <AlertTitle>Users cannot work around this</AlertTitle>
             <AlertDescription>
               {detection.displayName} will fail to authenticate with an error
-              its client cannot recover from. The error carries a link to
-              request access.
+              its client cannot recover from. Blocked users must ask an
+              organization administrator for access.
             </AlertDescription>
           </Alert>
         ) : null}

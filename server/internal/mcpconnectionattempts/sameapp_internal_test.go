@@ -6,6 +6,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/speakeasy-api/gram/server/internal/aivendors"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
@@ -31,6 +32,17 @@ func TestSameApp(t *testing.T) {
 		f := failure{a: attemptFacts{AttemptSummary: AttemptSummary{AppKey: c.failedApp, ClientFamily: c.failedFamily}}}
 		require.Equal(t, c.want, f.sameApp(c.successApp, c.successFamily), c.name)
 	}
+}
+
+// An admitted Grok failure is named, so another app's sign-in does not resolve it.
+func TestSameApp_AdmittedGrokIsNamed(t *testing.T) {
+	t.Parallel()
+	app := AppOf(aivendors.CompiledSnapshot(), "https://grok.com/oauth/mcp-client.json", ClientIDAdmitted)
+	require.Equal(t, App{"grok.com", FamilyGrok}, app)
+
+	f := failure{a: attemptFacts{AttemptSummary: AttemptSummary{AppKey: app.key, ClientFamily: app.family}}}
+	require.False(t, f.sameApp("cursor.com", FamilyCursor))
+	require.True(t, f.sameApp("grok.com", FamilyGrok))
 }
 
 func TestCredited(t *testing.T) {

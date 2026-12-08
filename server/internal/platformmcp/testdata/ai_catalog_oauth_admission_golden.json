@@ -1840,6 +1840,136 @@
     "recorded": ["denied_not_listed"]
   },
   {
+    "client_id": "https://cursor.com/oauth/mcp-client.json",
+    "denial": "",
+    "recorded": ["admitted_catalog_exact"]
+  },
+  {
+    "client_id": "https://cursor.com/oauth/mcp-client.json/",
+    "denial": "denied_not_listed",
+    "recorded": ["denied_not_listed"]
+  },
+  {
+    "client_id": "https://cursor.com/oauth/mcp-client.json?x=1",
+    "denial": "denied_not_listed",
+    "recorded": ["denied_not_listed"]
+  },
+  {
+    "client_id": "https://cursor.com/oauth/mcp-client.json#frag",
+    "denial": "denied_not_listed",
+    "recorded": ["denied_not_listed"]
+  },
+  {
+    "client_id": "HTTPS://CURSOR.COM/OAUTH/MCP-CLIENT.JSON",
+    "denial": "denied_not_listed",
+    "recorded": ["denied_not_listed"]
+  },
+  {
+    "client_id": "http://cursor.com/oauth/mcp-client.json",
+    "denial": "denied_not_listed",
+    "recorded": ["denied_not_listed"]
+  },
+  {
+    "client_id": "https://www.cursor.com/oauth/mcp-client.json",
+    "denial": "denied_not_listed",
+    "recorded": ["denied_not_listed"]
+  },
+  {
+    "client_id": "https://cursor.com/oauth/mcp-client.jsonx",
+    "denial": "denied_not_listed",
+    "recorded": ["denied_not_listed"]
+  },
+  {
+    "client_id": "https://cursor.com/oauth/mcp-client.jso",
+    "denial": "denied_not_listed",
+    "recorded": ["denied_not_listed"]
+  },
+  {
+    "client_id": "https://cursor.com//oauth/mcp-client.json",
+    "denial": "denied_not_listed",
+    "recorded": ["denied_not_listed"]
+  },
+  {
+    "client_id": "https://cursor.com:443/oauth/mcp-client.json",
+    "denial": "denied_not_listed",
+    "recorded": ["denied_not_listed"]
+  },
+  {
+    "client_id": "HTTPS://CURSOR.COM/oauth/mcp-client.json",
+    "denial": "denied_not_listed",
+    "recorded": ["denied_not_listed"]
+  },
+  {
+    "client_id": "https://cursor.com/OAUTH/MCP-CLIENT.JSON",
+    "denial": "denied_not_listed",
+    "recorded": ["denied_not_listed"]
+  },
+  {
+    "client_id": "https://grok.com/oauth/mcp-client.json",
+    "denial": "",
+    "recorded": ["admitted_catalog_exact"]
+  },
+  {
+    "client_id": "https://grok.com/oauth/mcp-client.json/",
+    "denial": "denied_not_listed",
+    "recorded": ["denied_not_listed"]
+  },
+  {
+    "client_id": "https://grok.com/oauth/mcp-client.json?x=1",
+    "denial": "denied_not_listed",
+    "recorded": ["denied_not_listed"]
+  },
+  {
+    "client_id": "https://grok.com/oauth/mcp-client.json#frag",
+    "denial": "denied_not_listed",
+    "recorded": ["denied_not_listed"]
+  },
+  {
+    "client_id": "HTTPS://GROK.COM/OAUTH/MCP-CLIENT.JSON",
+    "denial": "denied_not_listed",
+    "recorded": ["denied_not_listed"]
+  },
+  {
+    "client_id": "http://grok.com/oauth/mcp-client.json",
+    "denial": "denied_not_listed",
+    "recorded": ["denied_not_listed"]
+  },
+  {
+    "client_id": "https://www.grok.com/oauth/mcp-client.json",
+    "denial": "denied_not_listed",
+    "recorded": ["denied_not_listed"]
+  },
+  {
+    "client_id": "https://grok.com/oauth/mcp-client.jsonx",
+    "denial": "denied_not_listed",
+    "recorded": ["denied_not_listed"]
+  },
+  {
+    "client_id": "https://grok.com/oauth/mcp-client.jso",
+    "denial": "denied_not_listed",
+    "recorded": ["denied_not_listed"]
+  },
+  {
+    "client_id": "https://grok.com//oauth/mcp-client.json",
+    "denial": "denied_not_listed",
+    "recorded": ["denied_not_listed"]
+  },
+  {
+    "client_id": "https://grok.com:443/oauth/mcp-client.json",
+    "denial": "denied_not_listed",
+    "recorded": ["denied_not_listed"]
+  },
+  {
+    "client_id": "HTTPS://GROK.COM/oauth/mcp-client.json",
+    "denial": "denied_not_listed",
+    "recorded": ["denied_not_listed"]
+  },
+  {
+    "client_id": "https://grok.com/OAUTH/MCP-CLIENT.JSON",
+    "denial": "denied_not_listed",
+    "recorded": ["denied_not_listed"]
+  },
+  {
     "client_id": "https://pi.dev/oauth/client.json",
     "denial": "",
     "recorded": ["admitted_catalog_exact"]

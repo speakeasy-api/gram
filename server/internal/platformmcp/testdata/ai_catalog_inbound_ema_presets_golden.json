@@ -36,6 +36,10 @@
     "client_id": "https://api.conductor.build/oauth/client-metadata.json"
   },
   {
+    "name": "Cursor",
+    "client_id": "https://cursor.com/oauth/mcp-client.json"
+  },
+  {
     "name": "Factory Droid",
     "client_id": "https://api.factory.ai/mcp/oauth-client"
   },
@@ -46,6 +50,10 @@
   {
     "name": "Goose",
     "client_id": "https://goose-docs.ai/oauth/client-metadata.json"
+  },
+  {
+    "name": "Grok",
+    "client_id": "https://grok.com/oauth/mcp-client.json"
   },
   {
     "name": "Hermes Agent",

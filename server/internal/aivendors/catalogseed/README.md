@@ -1,6 +1,6 @@
 # AI client catalog bootstrap
 
-`catalog.json` holds 54 products and 27 CIMD documents and matches the compiled
+`catalog.json` holds 55 products and 29 CIMD documents and matches the compiled
 `aivendors` registry, which is served only when the database catalog is empty
 or invalid. `TestCatalogMatchesRegistry` fails when any field differs, including
 a field newly added to the registry. Reported-name aliases and product families

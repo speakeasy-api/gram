@@ -23,6 +23,7 @@ const (
 	FamilyKiro            = "kiro"
 	FamilyReplit          = "replit"
 	FamilyNotion          = "notion"
+	FamilyGrok            = "grok"
 )
 
 const (
@@ -50,6 +51,7 @@ var clientFamilies = []struct {
 	{FamilyKiro, []string{"kiro"}},
 	{FamilyReplit, []string{"replit-agent-mcp-client", "replit"}},
 	{FamilyNotion, []string{"notion-mcp-client"}},
+	{FamilyGrok, []string{"grok"}},
 	{FamilyVSCode, []string{"vscode", "visual-studio-code---insiders", "visual-studio-code"}},
 	{FamilyPerplexity, []string{"perplexity"}},
 	{FamilyScript, []string{"python-httpx", "python-requests", "aiohttp", "node-fetch", "undici", "axios", "node", "libcurl", "curl", "wget", "go-http-client", "okhttp", "java"}},
@@ -67,6 +69,8 @@ var productFamilies = map[string]string{
 	"zed":                FamilyZed,
 	"notion":             FamilyNotion,
 	"github-copilot-cli": FamilyCopilot,
+	"cursor":             FamilyCursor,
+	"grok":               FamilyGrok,
 }
 
 // vendorHostedRedirect lists families whose documents redirect only to the vendor's own host,

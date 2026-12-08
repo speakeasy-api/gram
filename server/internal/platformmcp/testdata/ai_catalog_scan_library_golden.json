@@ -147,7 +147,7 @@
       "category": "harness",
       "origin": "default",
       "scanned": true,
-      "blockable": false,
+      "blockable": true,
       "state": "unreviewed",
       "decision": "unreviewed"
     },

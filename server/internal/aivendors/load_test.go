@@ -35,7 +35,7 @@ func TestDatabaseCatalogPreservesShippedAdmissionAndProducts(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, snapshot.BuiltIn(), "the seeded catalog loads from the database")
 	require.Len(t, snapshot.Products(), len(aivendors.Products()))
-	require.Len(t, snapshot.Catalog(), 27)
+	require.Len(t, snapshot.Catalog(), 29)
 	// Frozen expected documents and publishers are independent of the DB reader.
 	for _, entry := range aivendors.CIMDDocuments() {
 		if !entry.Document.Enabled {
@@ -148,7 +148,7 @@ func TestLoadOmitsDisabledPatternsWithoutRealPath(t *testing.T) {
 	}
 	snapshot, err := aivendors.Load(t.Context(), db, testenv.NewLogger(t), aitargets.ValidateCatalog)
 	require.NoError(t, err)
-	require.Len(t, snapshot.Catalog(), 27)
+	require.Len(t, snapshot.Catalog(), 29)
 	for _, pattern := range patterns {
 		_, admitted := snapshot.CatalogPreset(strings.ReplaceAll(pattern, "*", "connector"))
 		require.False(t, admitted)

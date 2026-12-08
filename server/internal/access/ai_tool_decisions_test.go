@@ -132,10 +132,10 @@ func TestService_ListAIDetections_UnenforceableToolReadsUnreviewed(t *testing.T)
 
 	ctx, ti := newTestAccessService(t)
 	ctx, orgID, _ := withUniqueDetectionOrg(t, ctx, ti)
-	seedAIDetection(t, ctx, ti, orgID, "cursor", "serial-1", "alex@example.com", "installed", "harness", "", time.Now().UTC())
+	seedAIDetection(t, ctx, ti, orgID, "windsurf", "serial-1", "alex@example.com", "installed", "harness", "", time.Now().UTC())
 
 	_, err := ti.service.SetAIToolDecision(ctx, &gen.SetAIToolDecisionPayload{
-		TargetID:     "cursor",
+		TargetID:     "windsurf",
 		Decision:     "blocked",
 		Rationale:    nil,
 		SessionToken: nil,

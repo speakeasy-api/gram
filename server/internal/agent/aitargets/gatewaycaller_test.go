@@ -165,9 +165,9 @@ func TestMatchGatewayCallerIgnoresUnverifiedCallers(t *testing.T) {
 	// key, so the refusal above is the missing client_id rather than the
 	// target being unreachable.
 	matched, ok := aitargets.MatchGatewayCaller([]aitargets.Target{cursor}, aitargets.GatewayCaller{
-		OAuthClientID:  "https://cursor.com/mcp/client.json",
+		OAuthClientID:  "https://cursor.com/oauth/mcp-client.json",
 		CIMDVendorKey:  "cursor",
-		CIMDCatalogURL: "https://cursor.com/mcp/client.json",
+		CIMDCatalogURL: "https://cursor.com/oauth/mcp-client.json",
 	})
 	require.True(t, ok, "a verified caller carrying the vendor key resolves")
 	require.Equal(t, "cursor", matched.ID)

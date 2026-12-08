@@ -744,11 +744,27 @@ var registry = []Product{
 		}},
 	},
 
-	// Products below publish no CIMD document. They register dynamically or
-	// do not speak MCP to Speakeasy at all, so an access decision about them is
-	// recorded and enforces nothing — the dashboard says so rather than
-	// implying the gateway turns them away. They carry reported client names
-	// for attribution only.
+	// Verified 2026-12-06: HTTP 200, a self-referential client_id, and
+	// token_endpoint_auth_method "none". Cursor does not present this document
+	// on its own: it registers dynamically unless the user sets the URL as a
+	// static auth.CLIENT_ID in mcp.json, which desktop Cursor 3.26.13 and
+	// Cursor CLI 2026.10.22 or later honor. Sibling paths (/oauth/mcp-client,
+	// /oauth/client.json, /oauth/zzz.json) return an HTML page rather than a
+	// document, and the trailing-slash and www forms redirect (308), so an
+	// exact entry rather than a pattern is the right rule. Because Cursor's
+	// dynamically registered client_ids match no target, a decision about
+	// Cursor reaches only sign-ins that use this document.
+	//
+	// The redirect_uris are the desktop and CLI loopback listener on fixed
+	// port 8787 (localhost and 127.0.0.1), hosted callbacks on www.cursor.com,
+	// and https://grok.com/connectors-oauth-exchange-code/. The grok.com
+	// callback is cross-origin and accepted deliberately: a document is
+	// admitted as its publisher wrote it, and Cursor chose to list it. Grok's
+	// own document lists the same callback, so a grok.com connector that
+	// presents this client_id is attributed to Cursor and falls under Cursor's
+	// decision, not under a target that matches the xai vendor key. The
+	// document's client_ip_ranges_uri is not a client metadata field Speakeasy
+	// reads, and is ignored.
 	{
 		ID:          "cursor",
 		VendorKey:   "cursor",
@@ -768,8 +784,51 @@ var registry = []Product{
 			{Name: "cursor-vscode", Client: ClientIDE},
 			{Name: "cursor-cli", Client: ClientCLI},
 		},
-		Documents: nil,
+		Documents: []Document{{
+			URL:         "https://cursor.com/oauth/mcp-client.json",
+			Pattern:     false,
+			DisplayName: "Cursor",
+			Enabled:     true,
+		}},
 	},
+
+	// Verified 2026-12-08: HTTP 200, a self-referential client_id, and
+	// token_endpoint_auth_method "none". Sibling paths (/oauth/mcp-client,
+	// /oauth/client.json, /oauth/zzz.json) return 404, and the trailing-slash
+	// and www forms redirect, so an exact entry rather than a pattern is the
+	// right rule.
+	//
+	// The redirect_uris are the same-origin grok.com callback, the xAI console
+	// callback on console.x.ai, which is cross-origin and accepted deliberately
+	// because the same vendor runs it, and a loopback listener on fixed port
+	// 8787 (localhost and 127.0.0.1). This product is Grok as a hosted
+	// connector client, like Linear and Lovable, with no device signatures. A
+	// locally installed xAI client gets its own product rather than signatures
+	// here, because catalog rows are insert-only. A target that matches the xai
+	// vendor key reaches Grok only while it is xAI's sole catalog product.
+	{
+		ID:              "grok",
+		VendorKey:       "xai",
+		Family:          "",
+		DisplayName:     "Grok",
+		Category:        "",
+		Signatures:      Signatures{BundleIDs: nil, Binaries: nil, ConfigDirs: nil, ProcessNames: nil},
+		VersionPlistKey: "",
+		ClientInfoNames: nil,
+		Aliases:         nil,
+		Documents: []Document{{
+			URL:         "https://grok.com/oauth/mcp-client.json",
+			Pattern:     false,
+			DisplayName: "Grok",
+			Enabled:     true,
+		}},
+	},
+
+	// Products below publish no CIMD document. They register dynamically or
+	// do not speak MCP to Speakeasy at all, so an access decision about them is
+	// recorded and enforces nothing — the dashboard says so rather than
+	// implying the gateway turns them away. They carry reported client names
+	// for attribution only.
 	{
 		// ~/.gemini itself is shared with Google Antigravity, which keeps its
 		// state in ~/.gemini/antigravity, ~/.gemini/config and others, so the

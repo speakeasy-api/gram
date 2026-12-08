@@ -326,6 +326,32 @@
       }
     },
     {
+      "client_id": "https://cursor.com/oauth/mcp-client.json",
+      "admitted": {
+        "key": "cursor.com",
+        "family": "cursor",
+        "label": "cursor.com"
+      },
+      "not_admitted": {
+        "key": "cursor.com",
+        "family": "",
+        "label": "cursor.com"
+      }
+    },
+    {
+      "client_id": "https://grok.com/oauth/mcp-client.json",
+      "admitted": {
+        "key": "grok.com",
+        "family": "grok",
+        "label": "grok.com"
+      },
+      "not_admitted": {
+        "key": "grok.com",
+        "family": "",
+        "label": "grok.com"
+      }
+    },
+    {
       "client_id": "https://pi.dev/oauth/client.json",
       "admitted": {
         "key": "pi.dev",
@@ -517,6 +543,14 @@
     {
       "app_key": "antigravity.google",
       "label": "antigravity.google"
+    },
+    {
+      "app_key": "cursor.com",
+      "label": "cursor.com"
+    },
+    {
+      "app_key": "grok.com",
+      "label": "grok.com"
     },
     {
       "app_key": "pi.dev",

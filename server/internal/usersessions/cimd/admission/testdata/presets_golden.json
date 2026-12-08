@@ -63,6 +63,13 @@
     "pattern": false
   },
   {
+    "url": "https://cursor.com/oauth/mcp-client.json",
+    "vendor_key": "cursor",
+    "display_name": "Cursor",
+    "enabled": true,
+    "pattern": false
+  },
+  {
     "url": "https://api.factory.ai/mcp/oauth-client",
     "vendor_key": "factory",
     "display_name": "Factory Droid",
@@ -80,6 +87,13 @@
     "url": "https://goose-docs.ai/oauth/client-metadata.json",
     "vendor_key": "block",
     "display_name": "Goose",
+    "enabled": true,
+    "pattern": false
+  },
+  {
+    "url": "https://grok.com/oauth/mcp-client.json",
+    "vendor_key": "xai",
+    "display_name": "Grok",
     "enabled": true,
     "pattern": false
   },
