@@ -247,14 +247,6 @@ func Attach(mux goahttp.Muxer, service *Service) {
 	o11y.AttachHandler(mux, "GET", "/chat/turnstream", oops.ErrHandle(service.logger, service.HandleTurnStream).ServeHTTP)
 }
 
-func (s *Service) APIKeyAuth(ctx context.Context, key string, schema *security.APIKeyScheme) (context.Context, error) {
-	return s.auth.Authorize(ctx, key, schema)
-}
-
-func (s *Service) JWTAuth(ctx context.Context, token string, schema *security.JWTScheme) (context.Context, error) {
-	return s.chatSessions.Authorize(ctx, token)
-}
-
 // directAuthorize performs authentication and authorization for chat requests.
 // It tries session auth first, then API key auth, then chat session token as
 // fallback. It also validates the project header and ensures ProjectID is

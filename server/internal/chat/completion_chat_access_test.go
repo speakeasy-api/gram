@@ -17,10 +17,12 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/chat/repo"
 	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
+	keysrepo "github.com/speakeasy-api/gram/server/internal/keys/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
+	usersrepo "github.com/speakeasy-api/gram/server/internal/users/repo"
 )
 
 // completionReply is the text the scripted model streams back.
@@ -48,7 +50,7 @@ func newCompletionEndpoint(t *testing.T) *completionEndpoint {
 	require.NoError(t, err)
 
 	ti.service.TestingCompletionTokens()
-	manager := chatsessions.NewManager(testenv.NewLogger(t), redisClient, "test-secret", ti.sessions)
+	manager := chatsessions.NewManager(testenv.NewLogger(t), ti.conn, redisClient, "test-secret", ti.sessions)
 	ti.service.TestingSetChatSessions(manager)
 
 	stream := chat.NewTurnStream(redisClient)
@@ -62,13 +64,17 @@ func newCompletionEndpoint(t *testing.T) *completionEndpoint {
 func (e *completionEndpoint) endUserToken(t *testing.T, orgID string, projectID uuid.UUID, projectSlug, userIdentifier string) string {
 	t.Helper()
 
+	_, err := usersrepo.New(e.ti.conn).UpsertUser(t.Context(), usersrepo.UpsertUserParams{ID: "embed-key-creator", Email: "embed-key-creator@example.invalid", DisplayName: "Embed key creator"})
+	require.NoError(t, err)
+	key, err := keysrepo.New(e.ti.conn).CreateAPIKey(t.Context(), keysrepo.CreateAPIKeyParams{OrganizationID: orgID, ProjectID: uuid.NullUUID{UUID: projectID, Valid: true}, CreatedByUserID: "embed-key-creator", Name: "embedded-chat", KeyPrefix: "test", KeyHash: uuid.NewString(), Scopes: []string{"chat"}})
+	require.NoError(t, err)
 	token, _, err := e.manager.GenerateToken(t.Context(), chatsessions.ChatSessionClaims{
 		OrgID:            orgID,
 		ProjectID:        projectID.String(),
 		OrganizationSlug: orgID,
 		ProjectSlug:      projectSlug,
 		ExternalUserID:   &userIdentifier,
-		APIKeyID:         uuid.NewString(),
+		APIKeyID:         key.ID.String(),
 		UserID:           "embed-key-creator",
 	}, "https://shop.example", 3600)
 	require.NoError(t, err)
@@ -178,7 +184,7 @@ func TestHandleCompletion_SkipCaptureCannotReachAnotherOrganizationsTurnStream(t
 		Name:        "Attacker Org",
 		Slug:        attackerOrg,
 		WorkosID:    pgtype.Text{},
-		Whitelisted: pgtype.Bool{},
+		Whitelisted: pgtype.Bool{Bool: true, Valid: true},
 	})
 	require.NoError(t, err)
 	attackerProject, err := projectsrepo.New(ti.conn).CreateProject(t.Context(), projectsrepo.CreateProjectParams{

@@ -19,6 +19,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/feature"
+	keysrepo "github.com/speakeasy-api/gram/server/internal/keys/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpskills"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpversions"
 	"github.com/speakeasy-api/gram/server/internal/mcpidentity"
@@ -575,10 +576,12 @@ func TestServePublic_Skills_NonDashboardChatSessionIsServedNothing(t *testing.T)
 	f := newSkillsFixture(t, ctx, ti)
 	servedSkill(t, ctx, ti, f, "embed-out")
 
+	key, err := keysrepo.New(ti.conn).CreateAPIKey(ctx, keysrepo.CreateAPIKeyParams{OrganizationID: f.organizationID, ProjectID: uuid.NullUUID{UUID: f.projectID, Valid: true}, CreatedByUserID: f.authCtx.UserID, Name: "embedded-chat", KeyPrefix: "test", KeyHash: uuid.NewString(), Scopes: []string{"chat"}})
+	require.NoError(t, err)
 	externalUserID := "embedded-user"
 	cases := map[string]string{
-		"key minted":          chatSessionToken(t, ti, f, f.authCtx.UserID, uuid.NewString(), nil, nil),
-		"key minted with sid": chatSessionToken(t, ti, f, f.authCtx.UserID, uuid.NewString(), conv.PtrEmpty("sid"), nil),
+		"key minted":          chatSessionToken(t, ti, f, f.authCtx.UserID, key.ID.String(), nil, nil),
+		"key minted with sid": chatSessionToken(t, ti, f, f.authCtx.UserID, key.ID.String(), conv.PtrEmpty("sid"), nil),
 		"external user only":  chatSessionToken(t, ti, f, "", "", nil, &externalUserID),
 		"user without sid":    chatSessionToken(t, ti, f, f.authCtx.UserID, "", nil, nil),
 	}

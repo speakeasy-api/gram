@@ -106,6 +106,37 @@ WHERE id = @id
   AND subject_urn IS NULL
   AND (expires_at IS NULL OR expires_at > clock_timestamp());
 
+-- name: GetChatSessionAuthority :one
+-- Always return one decision, including when tenant, project, or key is missing.
+-- Materialize the clock so expiry and the caller's cache bound share one instant.
+WITH observed AS MATERIALIZED (
+    SELECT clock_timestamp()::timestamptz AS observed_at
+)
+SELECT COALESCE(
+    organization_metadata.id IS NOT NULL
+    AND organization_metadata.disabled_at IS NULL
+    AND projects.id IS NOT NULL
+    AND projects.organization_id = @organization_id::text
+    AND projects.deleted IS FALSE
+    AND (NOT @has_api_key::boolean OR (
+        organization_metadata.whitelisted IS TRUE
+        AND api_keys.id IS NOT NULL
+        AND api_keys.organization_id = @organization_id::text
+        AND api_keys.deleted IS FALSE
+        AND api_keys.subject_urn IS NULL
+        AND (api_keys.expires_at IS NULL OR api_keys.expires_at > observed.observed_at)
+        AND (api_keys.project_id IS NULL OR api_keys.project_id = @project_id::uuid)
+        AND api_keys.scopes && ARRAY['chat', 'producer']::text[]
+    )),
+    FALSE
+)::boolean AS allowed,
+api_keys.expires_at::timestamptz AS key_expires_at,
+observed.observed_at::timestamptz AS observed_at
+FROM observed
+LEFT JOIN organization_metadata ON organization_metadata.id = @organization_id::text
+LEFT JOIN projects ON projects.id = @project_id::uuid
+LEFT JOIN api_keys ON @has_api_key::boolean AND api_keys.id = @api_key_id::uuid;
+
 -- name: CurrentDatabaseTime :one
 -- The database clock, used as the cutoff a credential rotation retires keys
 -- against so the comparison shares a clock with api_keys.created_at.

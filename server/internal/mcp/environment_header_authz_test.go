@@ -400,12 +400,22 @@ func TestServePublic_EnvironmentHeader_ChatSessionEnforcesEnvironmentAccess(t *t
 	callBody := makeToolsCallBody("test_tool")
 
 	// API-key-minted chat session is restricted to attached environments.
+	backingKey, err := keysrepo.New(ti.conn).CreateAPIKey(ctx, keysrepo.CreateAPIKeyParams{
+		OrganizationID:  fx.authCtx.ActiveOrganizationID,
+		ProjectID:       uuid.NullUUID{UUID: *fx.authCtx.ProjectID, Valid: true},
+		CreatedByUserID: fx.authCtx.UserID,
+		Name:            "embedded-chat",
+		KeyPrefix:       "test",
+		KeyHash:         uuid.NewString(),
+		Scopes:          []string{"chat"},
+	})
+	require.NoError(t, err)
 	apiKeyChatToken, _, err := ti.chatSessionsManager.GenerateToken(ctx, chatsessions.ChatSessionClaims{
 		OrgID:            fx.authCtx.ActiveOrganizationID,
 		ProjectID:        fx.authCtx.ProjectID.String(),
 		OrganizationSlug: fx.authCtx.OrganizationSlug,
 		ProjectSlug:      *fx.authCtx.ProjectSlug,
-		APIKeyID:         uuid.NewString(),
+		APIKeyID:         backingKey.ID.String(),
 	}, "http://localhost", 3600)
 	require.NoError(t, err)
 

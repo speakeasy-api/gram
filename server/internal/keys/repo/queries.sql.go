@@ -734,6 +734,63 @@ func (q *Queries) GetActivePrincipalAPIKeyForAdmission(ctx context.Context, arg 
 	return id, err
 }
 
+const getChatSessionAuthority = `-- name: GetChatSessionAuthority :one
+WITH observed AS MATERIALIZED (
+    SELECT clock_timestamp()::timestamptz AS observed_at
+)
+SELECT COALESCE(
+    organization_metadata.id IS NOT NULL
+    AND organization_metadata.disabled_at IS NULL
+    AND projects.id IS NOT NULL
+    AND projects.organization_id = $1::text
+    AND projects.deleted IS FALSE
+    AND (NOT $2::boolean OR (
+        organization_metadata.whitelisted IS TRUE
+        AND api_keys.id IS NOT NULL
+        AND api_keys.organization_id = $1::text
+        AND api_keys.deleted IS FALSE
+        AND api_keys.subject_urn IS NULL
+        AND (api_keys.expires_at IS NULL OR api_keys.expires_at > observed.observed_at)
+        AND (api_keys.project_id IS NULL OR api_keys.project_id = $3::uuid)
+        AND api_keys.scopes && ARRAY['chat', 'producer']::text[]
+    )),
+    FALSE
+)::boolean AS allowed,
+api_keys.expires_at::timestamptz AS key_expires_at,
+observed.observed_at::timestamptz AS observed_at
+FROM observed
+LEFT JOIN organization_metadata ON organization_metadata.id = $1::text
+LEFT JOIN projects ON projects.id = $3::uuid
+LEFT JOIN api_keys ON $2::boolean AND api_keys.id = $4::uuid
+`
+
+type GetChatSessionAuthorityParams struct {
+	OrganizationID string
+	HasApiKey      bool
+	ProjectID      uuid.UUID
+	ApiKeyID       uuid.UUID
+}
+
+type GetChatSessionAuthorityRow struct {
+	Allowed      bool
+	KeyExpiresAt pgtype.Timestamptz
+	ObservedAt   pgtype.Timestamptz
+}
+
+// Always return one decision, including when tenant, project, or key is missing.
+// Materialize the clock so expiry and the caller's cache bound share one instant.
+func (q *Queries) GetChatSessionAuthority(ctx context.Context, arg GetChatSessionAuthorityParams) (GetChatSessionAuthorityRow, error) {
+	row := q.db.QueryRow(ctx, getChatSessionAuthority,
+		arg.OrganizationID,
+		arg.HasApiKey,
+		arg.ProjectID,
+		arg.ApiKeyID,
+	)
+	var i GetChatSessionAuthorityRow
+	err := row.Scan(&i.Allowed, &i.KeyExpiresAt, &i.ObservedAt)
+	return i, err
+}
+
 const getIdleRevokedAPIKeyByKeyHash = `-- name: GetIdleRevokedAPIKeyByKeyHash :one
 SELECT k.deleted_at
 FROM api_keys k

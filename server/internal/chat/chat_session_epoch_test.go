@@ -26,7 +26,7 @@ func TestChatSessionEpoch_CompletionPreservesServerError(t *testing.T) {
 	userID := uuid.NewString()
 	require.NoError(t, redisClient.Set(t.Context(), "sessions:valid_after:"+userID, "corrupt-marker", time.Minute).Err())
 
-	manager := chatsessions.NewManager(testenv.NewLogger(t), redisClient, "test-secret", ti.sessions)
+	manager := chatsessions.NewManager(testenv.NewLogger(t), ti.conn, redisClient, "test-secret", ti.sessions)
 	ti.service.TestingSetChatSessions(manager)
 	token, _, err := manager.GenerateToken(t.Context(), chatsessions.ChatSessionClaims{
 		OrgID: ti.orgID, ProjectID: ti.projectID.String(), UserID: userID, SessionID: new(uuid.NewString()),
