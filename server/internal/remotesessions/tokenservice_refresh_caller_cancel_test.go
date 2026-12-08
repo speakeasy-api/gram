@@ -154,6 +154,7 @@ func TestDrainRefreshes_WaitsForARefreshThatOutlivedItsCaller(t *testing.T) {
 type leaseSpyCache struct {
 	cache.Cache
 	lost      bool
+	onRenew   func()
 	onRelease func()
 	mu        sync.Mutex
 	owner     string
@@ -170,6 +171,9 @@ func (c *leaseSpyCache) AcquireLease(_ context.Context, _, owner string, ttl tim
 }
 
 func (c *leaseSpyCache) RenewLease(_ context.Context, _, owner string, ttl time.Duration) (bool, error) {
+	if c.onRenew != nil {
+		c.onRenew()
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.lost || owner != c.owner {

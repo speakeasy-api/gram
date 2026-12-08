@@ -381,6 +381,11 @@ type ChallengeManager struct {
 	// the ones it is associated with when its resource is derived; nil keeps
 	// its issuer bindings.
 	features feature.Provider
+
+	// beforeResolvedRecheck runs, when set by a test, between resolving a
+	// user's own grant and rechecking it, so the test can change the row in
+	// that window.
+	beforeResolvedRecheck func()
 }
 
 // RemoteGrant is a grant the remote login callback committed, keyed to the
@@ -838,6 +843,7 @@ func NewChallengeManager(
 		clientCredentials:           unconfiguredClientCredentialSource{},
 		clientCredentialBuilder:     nil,
 		features:                    nil,
+		beforeResolvedRecheck:       nil,
 	}
 	for _, option := range options {
 		option(manager)

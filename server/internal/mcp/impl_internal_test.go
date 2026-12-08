@@ -27,14 +27,14 @@ func TestAppendRemoteSessionTokenInputs_SingleTokenTaggedWithIssuer(t *testing.T
 	t.Parallel()
 
 	issuerID := uuid.New()
-	got, err := appendRemoteSessionTokenInputs(nil, map[uuid.UUID]remotesessions.UpstreamToken{
-		issuerID: {Token: "upstream-token", Resource: "https://a.example.com/mcp", RemoteSessionClientID: uuid.New()},
-	})
+	token := remotesessions.UpstreamToken{Token: "upstream-token", Resource: "https://a.example.com/mcp", RemoteSessionClientID: uuid.New()}
+	got, err := appendRemoteSessionTokenInputs(nil, map[uuid.UUID]remotesessions.UpstreamToken{issuerID: token})
 	require.NoError(t, err)
 	require.Equal(t, []oauthTokenInputs{{
 		securityKeys:          nil,
 		remoteSessionIssuerID: uuid.NullUUID{UUID: issuerID, Valid: true},
 		Token:                 "upstream-token",
+		grant:                 token,
 	}}, got)
 }
 

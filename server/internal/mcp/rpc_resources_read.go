@@ -124,7 +124,8 @@ func handleResourcesRead(
 
 	ctx, logger = o11y.EnrichToolCallContext(ctx, logger, descriptor.OrganizationSlug, descriptor.ProjectSlug)
 
-	savedConfig, userConfig, sources, err := resolveUserConfiguration(ctx, logger, env, payload, nil)
+	// No plan, so no OAuth token is attached and no grant is used.
+	savedConfig, userConfig, sources, _, err := resolveUserConfiguration(ctx, logger, env, payload, nil)
 	if err != nil {
 		return nil, err
 	}

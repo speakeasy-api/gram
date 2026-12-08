@@ -90,7 +90,7 @@ func (m *ChallengeManager) OpenRecheckToken(ctx context.Context, sess remotesess
 	}
 	return UpstreamToken{ //nolint:exhaustruct_v5 // an exact subject token is not renewable here
 		Token: token, Resource: conv.FromPGTextOrEmpty[string](sess.Resource), CredentialOwner: CredentialOwnerSubject,
-		RemoteSessionClientID: sess.RemoteSessionClientID, RemoteSessionID: sess.ID,
+		RemoteSessionClientID: sess.RemoteSessionClientID, RemoteSessionID: sess.ID, RemoteSessionGrantGeneration: sess.GrantGeneration,
 		RemoteSessionUpdatedAt: sess.UpdatedAt.Time, RemoteSessionResolvedFromUpdatedAt: sess.UpdatedAt.Time,
 	}, nil
 }

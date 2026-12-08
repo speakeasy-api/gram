@@ -49,6 +49,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/platformtools/threadcontext"
 	"github.com/speakeasy-api/gram/server/internal/rag"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/shadowmcp"
 	"github.com/speakeasy-api/gram/server/internal/shutdowndrain"
 	tm "github.com/speakeasy-api/gram/server/internal/telemetry"
@@ -326,7 +327,7 @@ func handleToolsCall(
 		}
 	}
 
-	savedConfig, userConfig, credentialSources, err := resolveUserConfiguration(ctx, logger, env, payload, plan)
+	savedConfig, userConfig, credentialSources, sentGrants, err := resolveUserConfiguration(ctx, logger, env, payload, plan)
 	if err != nil {
 		return nil, err
 	}
@@ -591,6 +592,11 @@ func handleToolsCall(
 	}
 	if invocation, ok := ctx.Value(metaCodeInvocationKey{}).(*metaCodeInvocation); ok {
 		invocation.dispatched = true
+	}
+	// The tool's request carries these grants' tokens upstream, so each is
+	// used whatever the call's outcome.
+	for _, grant := range sentGrants {
+		recordGrantUse(ctx, logger, db, grant)
 	}
 	err = toolProxy.Do(ctx, rw, bytes.NewReader(params.Arguments), toolCallEnv, plan, logAttrs)
 	if err != nil {
@@ -889,7 +895,7 @@ func resolveUserConfiguration(
 	env toolconfig.EnvironmentLoader,
 	payload *mcpInputs,
 	plan *gateway.ToolCallPlan,
-) (*toolconfig.CaseInsensitiveEnv, *toolconfig.CaseInsensitiveEnv, map[string]credentialSource, error) {
+) (*toolconfig.CaseInsensitiveEnv, *toolconfig.CaseInsensitiveEnv, map[string]credentialSource, []remotesessions.UpstreamToken, error) {
 	savedConfig := toolconfig.NewCaseInsensitiveEnv()
 	userConfig := toolconfig.NewCaseInsensitiveEnv()
 	sources := make(map[string]credentialSource)
@@ -901,6 +907,10 @@ func resolveUserConfiguration(
 		userConfig.Set(key, value)
 		sources[strings.ToLower(key)] = source
 	}
+	// The remote-session grant behind each saved token variable. A later
+	// token written to the same variable replaces the earlier one, so only
+	// the grants whose token the tool receives are reported.
+	grants := make(map[string]remotesessions.UpstreamToken)
 
 	// IMPORTANT: we must only attach gram environments to authenticated payloads. Speakeasy environments contain
 	// secrets owned by Speakeasy projects and should not be usable by public clients
@@ -908,9 +918,9 @@ func resolveUserConfiguration(
 		storedEnvVars, err := env.Load(ctx, payload.projectID, payload.environmentRef())
 		switch {
 		case errors.Is(err, toolconfig.ErrNotFound):
-			return nil, nil, nil, oops.E(oops.CodeBadRequest, err, "environment not found").LogError(ctx, logger)
+			return nil, nil, nil, nil, oops.E(oops.CodeBadRequest, err, "environment not found").LogError(ctx, logger)
 		case err != nil:
-			return nil, nil, nil, oops.E(oops.CodeUnexpected, err, "failed to load environment").LogError(ctx, logger)
+			return nil, nil, nil, nil, oops.E(oops.CodeUnexpected, err, "failed to load environment").LogError(ctx, logger)
 		}
 
 		for k, v := range storedEnvVars {
@@ -938,6 +948,7 @@ func resolveUserConfiguration(
 						}
 						setSaved(envVar, token.Token, token.source())
 						userConfig.Delete(envVar)
+						grants[strings.ToLower(envVar)] = token.grant
 					}
 				}
 			}
@@ -957,10 +968,17 @@ func resolveUserConfiguration(
 			}
 			savedConfig.Set(plan.Function.AuthInput.Variable, token.Token)
 			userConfig.Delete(plan.Function.AuthInput.Variable)
+			grants[strings.ToLower(plan.Function.AuthInput.Variable)] = token.grant
 		}
 	}
 
-	return savedConfig, userConfig, sources, nil
+	sent := make([]remotesessions.UpstreamToken, 0, len(grants))
+	for _, grant := range grants {
+		if grant.Token != "" && !slices.ContainsFunc(sent, func(t remotesessions.UpstreamToken) bool { return t.RemoteSessionID == grant.RemoteSessionID }) {
+			sent = append(sent, grant)
+		}
+	}
+	return savedConfig, userConfig, sources, sent, nil
 }
 
 // source says whose sign-in the token is.

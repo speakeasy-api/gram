@@ -7,7 +7,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/speakeasy-api/gram/server/internal/functions"
 	"github.com/speakeasy-api/gram/server/internal/gateway"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/toolconfig"
 )
@@ -53,7 +55,7 @@ func TestResolveUserConfiguration_SeparatesSavedAndUserLayers(t *testing.T) {
 		}},
 	}
 
-	savedConfig, userConfig, sources, err := resolveUserConfiguration(
+	savedConfig, userConfig, sources, sent, err := resolveUserConfiguration(
 		t.Context(),
 		testenv.NewLogger(t),
 		stubEnvLoader{vars: map[string]string{
@@ -80,6 +82,7 @@ func TestResolveUserConfiguration_SeparatesSavedAndUserLayers(t *testing.T) {
 	require.Equal(t, credentialSourceSaved, sources["acme_api_key"])
 	require.Equal(t, credentialSourceCaller, sources["acme_server_url"])
 	require.Equal(t, credentialSourceShared, sources["acme_oauth_access_token"])
+	require.Empty(t, sent, "a token with no remote-session grant records no use")
 }
 
 // A token the request itself carried stays a per-request value; it is not saved configuration.
@@ -98,7 +101,7 @@ func TestResolveUserConfiguration_PresentedTokenStaysInUserLayer(t *testing.T) {
 		},
 	}
 
-	savedConfig, userConfig, sources, err := resolveUserConfiguration(
+	savedConfig, userConfig, sources, sent, err := resolveUserConfiguration(
 		t.Context(),
 		testenv.NewLogger(t),
 		stubEnvLoader{vars: map[string]string{}},
@@ -118,4 +121,50 @@ func TestResolveUserConfiguration_PresentedTokenStaysInUserLayer(t *testing.T) {
 	require.Equal(t, "https://header.example", userConfig.Get("ACME_SERVER_URL"))
 	require.Zero(t, savedConfig.Len())
 	require.Equal(t, credentialSourcePerson, sources["acme_oauth_access_token"])
+	require.Empty(t, sent)
+}
+
+// Dispatch reports the grant of each resolved token it attaches to the
+// tool's request, and none for a request that attaches no token.
+func TestResolveUserConfiguration_ReportsTheGrantsItSends(t *testing.T) {
+	t.Parallel()
+
+	grant := remotesessions.UpstreamToken{Token: "resolved-oauth-token", RemoteSessionID: uuid.New(), RemoteSessionClientID: uuid.New(), RemoteSessionGrantGeneration: 3}
+	inputs := func() *mcpInputs {
+		return &mcpInputs{
+			projectID: uuid.New(),
+			oauthTokenInputs: []oauthTokenInputs{{
+				Token: grant.Token,
+				grant: grant,
+			}},
+		}
+	}
+	tests := []struct {
+		name string
+		plan *gateway.ToolCallPlan
+		want []remotesessions.UpstreamToken
+	}{
+		{name: "http tool", want: []remotesessions.UpstreamToken{grant}, plan: &gateway.ToolCallPlan{
+			Kind: gateway.ToolKindHTTP,
+			HTTP: &gateway.HTTPToolCallPlan{Security: []*gateway.HTTPToolSecurity{{
+				Key:          "oauth",
+				Type:         gateway.NullString{Value: "oauth2", Valid: true},
+				OAuthTypes:   []string{"authorization_code"},
+				EnvVariables: []string{"ACME_OAUTH_ACCESS_TOKEN", "ACME_OAUTH_ACCESS_TOKEN_ALT_ACCESS_TOKEN"},
+			}}},
+		}},
+		{name: "function tool", want: []remotesessions.UpstreamToken{grant}, plan: &gateway.ToolCallPlan{
+			Kind:     gateway.ToolKindFunction,
+			Function: &gateway.FunctionToolCallPlan{AuthInput: &functions.ManifestAuthInputAttributeV0{Type: "oauth2", Variable: "ACME_TOKEN"}},
+		}},
+		{name: "no tool plan", want: []remotesessions.UpstreamToken{}, plan: nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, _, _, sent, err := resolveUserConfiguration(t.Context(), testenv.NewLogger(t), stubEnvLoader{vars: map[string]string{}}, inputs(), tt.plan)
+			require.NoError(t, err)
+			require.Equal(t, tt.want, sent)
+		})
+	}
 }

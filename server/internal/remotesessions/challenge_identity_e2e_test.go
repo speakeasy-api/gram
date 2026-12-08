@@ -755,16 +755,53 @@ func TestRefreshGivesLegacySessionIdentity(t *testing.T) {
 func TestReconnectDuringRestatementKeepsItsIdentity(t *testing.T) {
 	t.Parallel()
 
+	// A request-path refresh restates identity on a detached goroutine, so the
+	// reconnect inside it races the request's post-refresh recheck. Hold the
+	// reconnect until the request has its token: the reconnect then lands after
+	// the token was released, as a restatement outliving its request does.
+	resolved, sess := reconnectDuringRestatement(t, "idtoken-reconnect-race", false)
+	require.Equal(t, "access-1", resolved, "a reconnect after the recheck leaves the released token alone")
+	require.Equal(t, "reconnect@example.com", sess.UpstreamEmail.String, "the reconnect's identity stands")
+	require.Equal(t, "Reconnected Owner", sess.UpstreamDisplayName.String)
+	require.JSONEq(t, `"reconnect@example.com"`, string(decodeEnrichment(t, sess.Enrichment).IDToken["email"]))
+	require.NotContains(t, string(sess.Enrichment), "refreshed@example.com")
+}
+
+// The other order: the detached restatement's reconnect lands before the
+// request rechecks its refreshed token. The reconnect replaced the grant the
+// token came from, so the recheck withholds it (see
+// TestResolvedTokenAcrossReconnectIsNotReleased), and the reconnect's
+// identity still stands.
+func TestReconnectDuringRestatementBeforeRecheckWithholdsTheToken(t *testing.T) {
+	t.Parallel()
+
+	resolved, sess := reconnectDuringRestatement(t, "idtoken-reconnect-first", true)
+	require.Empty(t, resolved, "a token from the replaced grant is not released")
+	require.Equal(t, "reconnect@example.com", sess.UpstreamEmail.String, "the reconnect's identity stands")
+	require.NotContains(t, string(sess.Enrichment), "refreshed@example.com")
+}
+
+// reconnectDuringRestatement refreshes a grant whose ID-token restatement
+// reconnects the grant mid-verification, between the refresh's token CAS and
+// its identity CAS, and returns the resolved token and the restated row. With
+// beforeRecheck the reconnect completes before the request's post-refresh
+// recheck; otherwise it waits until the request has returned its token.
+func reconnectDuringRestatement(t *testing.T, slugSuffix string, beforeRecheck bool) (string, repo.RemoteSession) {
+	t.Helper()
+
 	issuer := newIDTokenIssuer(t)
-	const clientID = "synthetic-cid-idtoken-reconnect-race"
+	clientID := "synthetic-cid-" + slugSuffix
 	var nonce atomic.Pointer[string]
 	var refreshes atomic.Int64
 	var refreshBody atomic.Pointer[string]
 	var env syntheticExpiryEnv
 	var armed atomic.Bool
+	// resolvedCh closes once the request has its token; reconnectedCh once
+	// the reconnect is written. Each orders the reconnect against the recheck.
+	resolvedCh := make(chan struct{})
+	reconnectedCh := make(chan struct{})
 	// reconnectErr is written inside the restatement and read after the wait hook.
 	var reconnectErr error
-	// A reconnect lands between the refresh's token CAS and its identity CAS.
 	reconnect := func(inner remotesessions.IDTokenVerifier) remotesessions.IDTokenVerifier {
 		return verifierFunc(func(ctx context.Context, raw string, expect remotesessions.IDTokenExpectation) (remotesessions.UpstreamIdentity, error) {
 			identity, err := inner.Verify(ctx, raw, expect)
@@ -773,6 +810,15 @@ func TestReconnectDuringRestatementKeepsItsIdentity(t *testing.T) {
 			}
 			if !armed.Swap(false) {
 				return identity, nil
+			}
+			defer close(reconnectedCh)
+			if !beforeRecheck {
+				select {
+				case <-resolvedCh:
+				case <-ctx.Done():
+					reconnectErr = fmt.Errorf("wait for resolution: %w", ctx.Err())
+					return identity, nil
+				}
 			}
 			current, gerr := env.q.GetActiveRemoteSession(ctx, repo.GetActiveRemoteSessionParams{SubjectUrn: env.subject, RemoteSessionClientID: env.clientID})
 			if gerr != nil {
@@ -800,7 +846,7 @@ func TestReconnectDuringRestatementKeepsItsIdentity(t *testing.T) {
 			return identity, nil
 		})
 	}
-	ctx, env := newSyntheticExpiryEnv(t, "idtoken-reconnect-race", func(w http.ResponseWriter, r *http.Request) {
+	ctx, env := newSyntheticExpiryEnv(t, slugSuffix, func(w http.ResponseWriter, r *http.Request) {
 		exchange := ""
 		if r.FormValue("grant_type") != "refresh_token" {
 			exchange = `,"id_token":"` + issuer.mint(t, issuer.claims(clientID, loadString(&nonce))) + `"`
@@ -808,6 +854,14 @@ func TestReconnectDuringRestatementKeepsItsIdentity(t *testing.T) {
 		refreshTokenHandler(t, &refreshes, exchange, &refreshBody)(w, r)
 	}, withIDTokenIssuer(issuer), observeNonce(&nonce), withIDTokenVerifierWrapper(reconnect))
 	require.Equal(t, "grant-owner@example.com", env.session.UpstreamEmail.String)
+	if beforeRecheck {
+		env.mgr.SetBeforeResolvedRecheck(func() {
+			select {
+			case <-reconnectedCh:
+			case <-time.After(30 * time.Second):
+			}
+		})
+	}
 
 	refreshed := issuer.claims(clientID, "")
 	delete(refreshed, "nonce")
@@ -816,16 +870,13 @@ func TestReconnectDuringRestatementKeepsItsIdentity(t *testing.T) {
 	refreshBody.Store(&body)
 	armed.Store(true)
 	resolved, err := env.mgr.ResolveAccessToken(ctx, remotesessions.RefreshAttribution{}, env.clientID, env.subject, "")
+	close(resolvedCh)
 	require.NoError(t, err)
-	require.Equal(t, "access-1", resolved)
 
 	sess := restatedSession(t, env)
 	require.NoError(t, reconnectErr)
 	require.False(t, armed.Load(), "the reconnect ran inside verification")
-	require.Equal(t, "reconnect@example.com", sess.UpstreamEmail.String, "the reconnect's identity stands")
-	require.Equal(t, "Reconnected Owner", sess.UpstreamDisplayName.String)
-	require.JSONEq(t, `"reconnect@example.com"`, string(decodeEnrichment(t, sess.Enrichment).IDToken["email"]))
-	require.NotContains(t, string(sess.Enrichment), "refreshed@example.com")
+	return resolved, sess
 }
 
 func TestRefreshDropsEmailVerifiedWhenEmailChanges(t *testing.T) {

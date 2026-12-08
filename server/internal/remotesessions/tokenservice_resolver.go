@@ -131,7 +131,6 @@ func (m *ChallengeManager) resolveCallerUpstreamToken(ctx context.Context, attri
 	if current.ID != source.ID || current.GrantGeneration != source.GrantGeneration {
 		return zero, nil
 	}
-	m.touchResolvedCredential(ctx, source)
 	return resolved, nil
 }
 
@@ -163,7 +162,6 @@ func (m *ChallengeManager) resolveTenantUpstreamToken(ctx context.Context, attri
 	if current.ID != sess.ID || current.GrantGeneration != sess.GrantGeneration {
 		return zero, nil
 	}
-	m.touchResolvedCredential(ctx, sess)
 	return resolved, nil
 }
 
@@ -201,7 +199,6 @@ func (m *ChallengeManager) resolveAuthorizerUpstreamToken(ctx context.Context, a
 	if current.ID != selected.ID || current.GrantGeneration != selected.GrantGeneration {
 		return zero, nil
 	}
-	m.touchResolvedCredential(ctx, selected)
 	return resolved, nil
 }
 
@@ -270,6 +267,5 @@ func (m *ChallengeManager) resolveWorkloadUpstreamToken(ctx context.Context, att
 	if session.ID != selected.ID || session.GrantGeneration != selected.GrantGeneration {
 		return zero, nil
 	}
-	m.touchResolvedCredential(ctx, selected)
 	return resolved, nil
 }

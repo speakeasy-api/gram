@@ -78,6 +78,7 @@ func (m *McpInputs) toInternal() *mcpInputs {
 			Token:                 ot.Token,
 			shared:                false,
 			presented:             false,
+			grant:                 noGrant(),
 		}
 	}
 

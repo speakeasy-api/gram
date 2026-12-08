@@ -15,6 +15,7 @@ import (
 
 	clientsgen "github.com/speakeasy-api/gram/server/gen/remote_session_clients"
 	gen "github.com/speakeasy-api/gram/server/gen/remote_sessions"
+	"github.com/speakeasy-api/gram/server/gen/types"
 	accessrepo "github.com/speakeasy-api/gram/server/internal/access/repo"
 	"github.com/speakeasy-api/gram/server/internal/agentmanagement"
 	agentrepo "github.com/speakeasy-api/gram/server/internal/agents/repo"
@@ -737,4 +738,78 @@ func TestBindingsReadUnderScopeOverrideNarrowsLiveGrants(t *testing.T) {
 	require.NoError(t, err)
 	_, err = list(previewing)
 	requireOopsCode(t, err, oops.CodeForbidden)
+}
+
+// A grant past its registration's inactivity or maximum-duration limit is
+// refused by the runtime, so it is neither offered for attachment nor
+// attachable; it stays in the project's inventory.
+func TestBindingsRefuseLocallyExpiredGrants(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		authorizedAt time.Duration
+		lastUsedAt   time.Duration
+	}{
+		{name: "inactivity", authorizedAt: -2 * time.Hour, lastUsedAt: -61 * time.Minute},
+		{name: "maximum duration", authorizedAt: -9 * time.Hour, lastUsedAt: -time.Minute},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, ti := newTestService(t)
+			auth, ok := contextvalues.GetAuthContext(ctx)
+			require.True(t, ok)
+			ctx = contextvalues.WithValidatedGramSession(ctx, auth, false)
+			authorizer := agentmanagement.NewAuthorizer(bindingOwnerOnlyEngine{})
+			ti.service.SetBindingAuthorizer(func(ctx context.Context, tx pgx.Tx, id uuid.UUID, write bool) error {
+				predicate := agentmanagement.OwnedAgentAuthorize
+				if write {
+					predicate = agentmanagement.OwnedAgentSetup
+				}
+				_, _, err := authorizer.RequireAgentOwnerForUpdate(ctx, tx, id, predicate)
+				if err != nil {
+					return fmt.Errorf("authorize attachment owner: %w", err)
+				}
+				return nil
+			})
+			agent, err := agentrepo.New(ti.conn).CreateAgent(ctx, agentrepo.CreateAgentParams{OrganizationID: auth.ActiveOrganizationID, OwnerUserID: auth.UserID, Name: "Expired grant agent"})
+			require.NoError(t, err)
+			issuer := createRemoteIssuer(t, ctx, ti, "expired-grant-provider", "")
+			config := createUserSessionIssuer(t, ctx, ti.conn, "expired-grant-config")
+			client := createRemoteClient(t, ctx, ti, issuer, config.String(), "expired-grant-client")
+			session := insertRemoteSession(t, ctx, ti.conn, urn.NewUserSubject(auth.UserID), config.String(), client)
+			q := repo.New(ti.conn)
+			projectID := uuid.NullUUID{UUID: *auth.ProjectID, Valid: true}
+			require.NoError(t, q.SetRemoteSessionClientLifetimeFixture(ctx, repo.SetRemoteSessionClientLifetimeFixtureParams{
+				SessionInactivityTimeoutSeconds: pgtype.Int4{Int32: int32((30 * time.Minute) / time.Second), Valid: true},
+				SessionMaximumDurationSeconds:   pgtype.Int4{Int32: int32((8 * time.Hour) / time.Second), Valid: true},
+				ID:                              session.RemoteSessionClientID,
+				ProjectID:                       projectID,
+			}))
+			eligible := func() []*types.RemoteSession {
+				t.Helper()
+				listed, err := ti.service.ListRemoteSessions(ctx, &gen.ListRemoteSessionsPayload{PrincipalID: conv.PtrEmpty(agent.ID.String()), UserSessionIssuerID: conv.PtrEmpty(config.String())})
+				require.NoError(t, err)
+				return listed.Items
+			}
+			require.Len(t, eligible(), 1, "a grant inside both limits is offered")
+
+			require.NoError(t, q.SetRemoteSessionLifetimeFixture(ctx, repo.SetRemoteSessionLifetimeFixtureParams{
+				AuthorizedAt: pgtype.Timestamptz{Time: time.Now().Add(tt.authorizedAt), Valid: true},
+				LastUsedAt:   pgtype.Timestamptz{Time: time.Now().Add(tt.lastUsedAt), Valid: true},
+				ID:           session.ID,
+				ProjectID:    projectID,
+			}))
+
+			require.Empty(t, eligible(), "an expired grant is not offered for attachment")
+			inventory, err := ti.service.ListRemoteSessions(ctx, &gen.ListRemoteSessionsPayload{})
+			require.NoError(t, err)
+			require.Len(t, inventory.Items, 1, "the expired grant stays in the inventory")
+			_, err = ti.service.AttachBinding(ctx, &gen.AttachBindingPayload{PrincipalID: agent.ID.String(), UserSessionIssuerID: config.String(), RemoteSessionID: session.ID.String()})
+			requireOopsCode(t, err, oops.CodeNotFound)
+			_, err = q.AttachPrincipalRemoteSessionBinding(ctx, repo.AttachPrincipalRemoteSessionBindingParams{ProjectID: *auth.ProjectID, OrganizationID: auth.ActiveOrganizationID, PrincipalID: agent.ID, UserSessionIssuerID: config, SubjectUrn: session.SubjectUrn.String(), RemoteSessionID: session.ID})
+			require.ErrorIs(t, err, pgx.ErrNoRows, "the attachment write refuses an expired grant")
+		})
+	}
 }

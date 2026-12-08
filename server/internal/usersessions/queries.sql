@@ -2678,7 +2678,19 @@ SELECT rs.id,
        ri.slug AS issuer_slug,
        rs.access_expires_at,
        rs.refresh_expires_at,
-       rs.authorization_expires_at,
+       -- The registration's session limits end the authorization locally even
+       -- while the provider's deadlines are live, so Connections shows the
+       -- grant as needing reconnection. The maximum duration is absolute and
+       -- always applies; the inactivity deadline moves with use, so it is
+       -- projected only once it has passed.
+       LEAST(
+         rs.authorization_expires_at,
+         COALESCE(rs.authorized_at, rs.created_at) + rc.session_maximum_duration_seconds * interval '1 second',
+         CASE WHEN rc.session_inactivity_timeout_seconds IS NOT NULL
+           AND COALESCE(rs.last_used_at, rs.authorized_at, rs.created_at) + GREATEST(rc.session_inactivity_timeout_seconds, 3600) * interval '1 second' <= now()
+           THEN COALESCE(rs.last_used_at, rs.authorized_at, rs.created_at) + GREATEST(rc.session_inactivity_timeout_seconds, 3600) * interval '1 second'
+         END
+       )::timestamptz AS authorization_expires_at,
        -- Cast so sqlc types this as bool rather than interface{}; the token
        -- itself is never projected, only whether a refresh grant exists.
        ((rs.refresh_token_encrypted IS NOT NULL OR rs.refresh_token_org_encrypted IS NOT NULL))::boolean AS has_refresh_token,

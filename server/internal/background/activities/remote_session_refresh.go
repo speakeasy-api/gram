@@ -127,20 +127,25 @@ func (r *RemoteSessionRefresh) Do(ctx context.Context, input RefreshRemoteSessio
 
 	scope := mcpconnectionattempts.ProviderSessionScope(input.OrganizationID, candidate.ClientProjectID.UUID, mcpconnectionattempts.AppBackground)
 	var eligibilityReadErr error
-	attribution := remotesessions.RefreshIn(scope).WithScheduledEligibility(func(ctx context.Context, locked remotesessions_repo.RemoteSession) ([]string, error) {
+	attribution := remotesessions.RefreshIn(scope).WithScheduledEligibility(func(ctx context.Context, locked remotesessions_repo.RemoteSession) (remotesessions.ScheduledEligibility, error) {
+		var none remotesessions.ScheduledEligibility
 		params.NowTs = conv.ToPGTimestamptz(time.Now())
 		current, err := q.GetDueRemoteSessionRefreshCandidate(ctx, params)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
-				return nil, pgx.ErrNoRows
+				return none, pgx.ErrNoRows
 			}
 			eligibilityReadErr = fmt.Errorf("reload scheduled grant in claimed organization: %w", err)
-			return nil, eligibilityReadErr
+			return none, eligibilityReadErr
 		}
 		if locked.ID != current.RemoteSession.ID || locked.GrantGeneration != current.RemoteSession.GrantGeneration || !locked.UpdatedAt.Time.Equal(current.RemoteSession.UpdatedAt.Time) {
-			return nil, pgx.ErrNoRows
+			return none, pgx.ErrNoRows
 		}
-		return current.Resources, nil
+		var sendBy time.Time
+		if current.LifetimeDeadline.Valid {
+			sendBy = current.LifetimeDeadline.Time
+		}
+		return remotesessions.ScheduledEligibility{Resources: current.Resources, SendBy: sendBy}, nil
 	})
 	result, err := r.refresher.RefreshNow(ctx, sess, "", remotesessionmetrics.RefreshTriggerScheduled, attribution)
 	// The eligibility callback runs before the provider POST. Unlike a failed

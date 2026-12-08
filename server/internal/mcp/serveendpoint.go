@@ -804,6 +804,9 @@ func (s *Service) serveRemoteBackend(
 	renewal := s.renewClientCredentialOnRejection(p, logger, upstream)
 	rejectSurvivingClientCredentialRejection(w, p, logger, upstream, renewal)
 
+	// The proxied request carries upstream's token, so its grant is used
+	// whatever the upstream answers.
+	recordGrantUse(ctx, logger, s.db, upstream)
 	return serveProxyBackend(w, r.WithContext(ctx), p)
 }
 
@@ -1031,6 +1034,9 @@ func (s *Service) serveTunneledBackend(
 	renewal := s.renewClientCredentialOnRejection(p, logger, upstream)
 	rejectSurvivingClientCredentialRejection(w, p, logger, upstream, renewal)
 
+	// The proxied request carries upstream's token, so its grant is used
+	// whatever the upstream answers.
+	recordGrantUse(ctx, logger, s.db, upstream)
 	return serveProxyBackend(w, r.WithContext(ctx), p)
 }
 

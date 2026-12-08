@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -17,7 +18,16 @@ type RefreshAttribution struct {
 	attempt              mcpconnectionattempts.Attempt
 	skipped              *SkippedClients
 	client               mcpconnectionattempts.Option
-	scheduledEligibility func(context.Context, remotesessions_repo.RemoteSession) ([]string, error)
+	scheduledEligibility func(context.Context, remotesessions_repo.RemoteSession) (ScheduledEligibility, error)
+}
+
+// ScheduledEligibility is a scheduled refresh's current authority to present a grant.
+type ScheduledEligibility struct {
+	// Resources come from the same typed offer or attachment reach.
+	Resources []string
+	// SendBy is the grant's earliest local lifetime deadline. The grant is not
+	// presented to the provider at or after it. Zero means no local limit.
+	SendBy time.Time
 }
 
 // RefreshIn files a refresh as its own attempt under scope.
@@ -25,9 +35,10 @@ func RefreshIn(scope mcpconnectionattempts.Scope) RefreshAttribution {
 	return RefreshAttribution{scope: scope, attempt: mcpconnectionattempts.NoAttempt, skipped: nil, client: mcpconnectionattempts.Option{}, scheduledEligibility: nil}
 }
 
-// WithScheduledEligibility reauthorizes the exact row after the refresh lock
-// and returns resources from the same typed offer or attachment reach.
-func (a RefreshAttribution) WithScheduledEligibility(check func(context.Context, remotesessions_repo.RemoteSession) ([]string, error)) RefreshAttribution {
+// WithScheduledEligibility reauthorizes the exact row after the refresh lock,
+// and again after blocking setup immediately before the provider POST. It
+// returns pgx.ErrNoRows when the row may no longer be presented.
+func (a RefreshAttribution) WithScheduledEligibility(check func(context.Context, remotesessions_repo.RemoteSession) (ScheduledEligibility, error)) RefreshAttribution {
 	a.scheduledEligibility = check
 	return a
 }

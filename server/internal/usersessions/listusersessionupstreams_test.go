@@ -696,3 +696,72 @@ type attachmentFixtureArgs struct {
 	Project, Agent, Requesting, Provenance, Client, Source, OtherClient, ForeignProject, OtherIssuer uuid.UUID
 	Organization, AgentSubject, Owner                                                                string
 }
+
+// Connections judges an upstream by its authorization deadline. The
+// registration's session limits end the authorization locally while the
+// provider's own deadlines are still live, so they are folded into it: the
+// maximum duration always, the inactivity deadline once it has passed.
+func TestListUserSessionsUpstreamsProjectLocalLifetime(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+	issuer, err := ti.service.CreateUserSessionIssuer(ctx, &issuersgen.CreateUserSessionIssuerPayload{
+		SessionToken:         nil,
+		ApikeyToken:          nil,
+		ProjectSlugInput:     nil,
+		Slug:                 "local-lifetime-issuer",
+		AuthnChallengeMode:   "chain",
+		SessionDurationHours: 24,
+	})
+	require.NoError(t, err)
+	issuerID := uuid.MustParse(issuer.ID)
+	subject := urn.NewUserSubject("local-lifetime-subject")
+	_, err = seedUserSession(t, ctx, ti.conn, issuerID, subject)
+	require.NoError(t, err)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	require.NotNil(t, authCtx.ProjectID)
+	projectID := conv.ToNullUUID(*authCtx.ProjectID)
+
+	clientID := seedUpstream(t, ctx, ti.conn, projectID, issuerID, subject, "local-lifetime.example.test")
+	q := remotesessions_repo.New(ti.conn)
+	grant, err := q.GetActiveRemoteSession(ctx, remotesessions_repo.GetActiveRemoteSessionParams{SubjectUrn: subject, RemoteSessionClientID: clientID})
+	require.NoError(t, err)
+	require.NoError(t, q.SetRemoteSessionClientLifetimeFixture(ctx, remotesessions_repo.SetRemoteSessionClientLifetimeFixtureParams{
+		SessionInactivityTimeoutSeconds: pgtype.Int4{Int32: int32(time.Hour / time.Second), Valid: true},
+		SessionMaximumDurationSeconds:   pgtype.Int4{Int32: int32((8 * time.Hour) / time.Second), Valid: true},
+		ID:                              clientID,
+		ProjectID:                       projectID,
+	}))
+	age := func(authorizedAt, lastUsedAt time.Time) {
+		t.Helper()
+		require.NoError(t, q.SetRemoteSessionLifetimeFixture(ctx, remotesessions_repo.SetRemoteSessionLifetimeFixtureParams{
+			AuthorizedAt: pgtype.Timestamptz{Time: authorizedAt, Valid: true},
+			LastUsedAt:   pgtype.Timestamptz{Time: lastUsedAt, Valid: true},
+			ID:           grant.ID,
+			ProjectID:    projectID,
+		}))
+	}
+	authorizationDeadline := func() time.Time {
+		t.Helper()
+		res, err := ti.service.ListUserSessions(ctx, &gen.ListUserSessionsPayload{})
+		require.NoError(t, err)
+		require.Len(t, res.Items, 1)
+		require.Len(t, res.Items[0].Upstreams, 1)
+		require.NotNil(t, res.Items[0].Upstreams[0].AuthorizationExpiresAt)
+		at, err := time.Parse(time.RFC3339, *res.Items[0].Upstreams[0].AuthorizationExpiresAt)
+		require.NoError(t, err)
+		return at
+	}
+
+	authorizedAt := time.Now().Add(-2 * time.Hour)
+	age(authorizedAt, time.Now().Add(-10*time.Minute))
+	require.WithinDuration(t, authorizedAt.Add(8*time.Hour), authorizationDeadline(), time.Second,
+		"a live grant shows its maximum duration, not its moving inactivity deadline")
+
+	lastUsedAt := time.Now().Add(-61 * time.Minute)
+	age(authorizedAt, lastUsedAt)
+	deadline := authorizationDeadline()
+	require.WithinDuration(t, lastUsedAt.Add(time.Hour), deadline, time.Second)
+	require.True(t, deadline.Before(time.Now()), "an inactive grant shows as needing reconnection")
+}

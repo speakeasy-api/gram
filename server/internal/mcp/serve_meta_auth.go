@@ -135,6 +135,7 @@ func (s *Service) hostedMemberAuth(ctx context.Context, member metaMember, tools
 		Token:                 "gateway-oauth-capability",
 		shared:                false,
 		presented:             false,
+		grant:                 noGrant(),
 	}}
 	satisfied, err = s.checkToolsetSecurity(ctx, toolset, public, &inputs)
 	return satisfied, satisfied, err

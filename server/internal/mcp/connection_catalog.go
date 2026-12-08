@@ -25,6 +25,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcp/toolfilter"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
+	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
@@ -193,6 +194,10 @@ func (s *Service) approveInitialConnectionCatalog(ctx context.Context, endpoint 
 	if durationHours > 0 {
 		lifetime = min(lifetime, time.Duration(durationHours)*time.Hour)
 	}
+	lifetime, err = s.gatewayMemberSessionLifetime(ctx, endpoint.OrganizationID, inventory, lifetime)
+	if err != nil {
+		return nil, err
+	}
 	catalog, err := s.freezeConnectionCatalog(ctx, endpoint, state, state.ClientID, inventory, selection, mode, now.Add(lifetime+userSessionGrantTTL))
 	if err != nil {
 		return nil, err
@@ -201,6 +206,34 @@ func (s *Service) approveInitialConnectionCatalog(ctx context.Context, endpoint 
 		return nil, err
 	}
 	return &toolfilter.CatalogReference{ID: catalog.ID, Mode: mode, AllTools: allTools}, nil
+}
+
+// gatewayMemberSessionLifetime extends lifetime to the longest maximum
+// duration of the registrations the approved members sign in with. A
+// registration is read with the reach rules member resolution uses, so a
+// platform-global registration, which has no owner, is found.
+func (s *Service) gatewayMemberSessionLifetime(ctx context.Context, organizationID string, inventory *consentToolInventory, lifetime time.Duration) (time.Duration, error) {
+	remoteSessions := remotesessionsrepo.New(s.db)
+	for _, member := range inventory.MemberBindings {
+		if member.Auth == nil || !member.Auth.RegistrationID.Valid {
+			continue
+		}
+		configured, err := remoteSessions.GetReachableRemoteSessionClientMaximumDuration(ctx, remotesessionsrepo.GetReachableRemoteSessionClientMaximumDurationParams{
+			ProjectID:             member.ProjectID,
+			OrganizationID:        organizationID,
+			RemoteSessionClientID: member.Auth.RegistrationID.UUID,
+		})
+		if err != nil {
+			return 0, fmt.Errorf("load gateway member session lifetime: %w", err)
+		}
+		if maximumDuration := time.Duration(configured.Int32) * time.Second; configured.Valid && maximumDuration > lifetime {
+			if maximumDuration > math.MaxInt64-userSessionGrantTTL {
+				return 0, fmt.Errorf("invalid gateway member session lifetime")
+			}
+			lifetime = maximumDuration
+		}
+	}
+	return lifetime, nil
 }
 
 // Publish an immutable snapshot before committing its reference. A losing

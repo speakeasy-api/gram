@@ -109,6 +109,7 @@ func tokenCredentials(tokens map[uuid.UUID]remotesessions.UpstreamToken) map[uui
 
 func tokenCredential(token remotesessions.UpstreamToken) remotesessions.UpstreamToken {
 	token.RemoteSessionID = uuid.Nil
+	token.RemoteSessionGrantGeneration = 0
 	token.RemoteSessionUpdatedAt = time.Time{}
 	token.RemoteSessionResolvedFromUpdatedAt = time.Time{}
 	return token

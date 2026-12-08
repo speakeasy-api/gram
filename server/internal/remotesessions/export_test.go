@@ -136,3 +136,6 @@ func ClientRotationLeaseKey(clientID uuid.UUID) string { return clientRotationLe
 func StoreRemoteSessionGrant(ctx context.Context, dbtx repo.DBTX, tokens *upstreamtokens.Tokens, organizationID string, params repo.UpsertRemoteSessionGrantParams, issued upstreamtokens.RemoteSessionTokens) (repo.RemoteSession, error) {
 	return storeRemoteSessionGrant(ctx, dbtx, tokens, organizationID, params, issued)
 }
+
+// SetBeforeResolvedRecheck runs f after a user's own grant is resolved and before it is rechecked.
+func (m *ChallengeManager) SetBeforeResolvedRecheck(f func()) { m.beforeResolvedRecheck = f }
