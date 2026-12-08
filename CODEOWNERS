@@ -8,3 +8,5 @@
 /server/internal/auth*/         @speakeasy-api/dev-gram
 /server/internal/oauth*/        @speakeasy-api/dev-gram
 /server/internal/access/        @speakeasy-api/dev-gram
+
+/server/internal/mcpregistry/catalogue/  @speakeasy-api/dev-gram

@@ -1,0 +1,31 @@
+{
+  "server": {
+    "name": "com.slack/mcp",
+    "title": "Slack",
+    "description": "Slack's hosted MCP server for channels, messages, and search.",
+    "version": "1.0.0",
+    "websiteUrl": "https://slack.com",
+    "icons": [
+      {
+        "mimeType": "image/png",
+        "src": "https://a.slack-edge.com/80588/marketing/img/meta/slack_hash_256.png"
+      }
+    ],
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://mcp.slack.com/mcp"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://docs.slack.dev/ai/mcp-server/"
+    },
+    "com.speakeasy.ai/okta": {
+      "oinNames": ["slack"],
+      "xaaIssuer": "https://mcp.slack.com",
+      "xaaSignOnModes": ["SAML_2_0", "OPENID_CONNECT"]
+    }
+  }
+}

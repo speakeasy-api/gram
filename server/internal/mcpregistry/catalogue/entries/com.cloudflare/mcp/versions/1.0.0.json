@@ -1,0 +1,29 @@
+{
+  "server": {
+    "name": "com.cloudflare/mcp",
+    "title": "Cloudflare",
+    "description": "Cloudflare's hosted MCP server for its developer platform.",
+    "version": "1.0.0",
+    "websiteUrl": "https://www.cloudflare.com",
+    "icons": [
+      {
+        "mimeType": "image/png",
+        "src": "https://dash.cloudflare.com/apple-touch-icon.png"
+      }
+    ],
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://mcp.cloudflare.com/mcp"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "supportsDcr": true
+    },
+    "com.speakeasy.ai/okta": {
+      "oinNames": ["cloudflare", "integrator-8026030_cloudflareone_1"]
+    }
+  }
+}

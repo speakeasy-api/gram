@@ -11,7 +11,7 @@ export function otherProjectGuideJourney(id: JourneyId): JourneyId {
 }
 
 /** Catalog entries we surface first in the automatic project-guide chooser. */
-// Exact native identities from server/internal/mcpregistry/oktaseed/oktaseed.go.
+// Exact native identities from server/internal/mcpregistry/catalogue/entries/.
 // Display titles are not identity or provenance evidence.
 export const AUTOMATIC_CATALOG_SERVER_SPECIFIERS = [
   "app.linear/mcp",

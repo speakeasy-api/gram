@@ -27,20 +27,26 @@ const createEntry = `-- name: CreateEntry :one
 INSERT INTO mcp_registry_entries(data, published, published_at)
 SELECT
     $1::jsonb,
-    true,
-    $2::timestamptz
-WHERE octet_length($1::jsonb::text) <= $3::bigint
+    $2::boolean,
+    $3::timestamptz
+WHERE octet_length($1::jsonb::text) <= $4::bigint
 RETURNING id, data, published, published_at, created_at, updated_at
 `
 
 type CreateEntryParams struct {
 	Data              []byte
+	Published         bool
 	PublishedAt       pgtype.Timestamptz
 	StoredRecordLimit int64
 }
 
 func (q *Queries) CreateEntry(ctx context.Context, arg CreateEntryParams) (McpRegistryEntry, error) {
-	row := q.db.QueryRow(ctx, createEntry, arg.Data, arg.PublishedAt, arg.StoredRecordLimit)
+	row := q.db.QueryRow(ctx, createEntry,
+		arg.Data,
+		arg.Published,
+		arg.PublishedAt,
+		arg.StoredRecordLimit,
+	)
 	var i McpRegistryEntry
 	err := row.Scan(
 		&i.ID,

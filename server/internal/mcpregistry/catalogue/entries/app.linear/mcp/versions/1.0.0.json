@@ -1,0 +1,37 @@
+{
+  "server": {
+    "name": "app.linear/mcp",
+    "title": "Linear",
+    "description": "Linear's hosted MCP server for issues, projects, and cycles.",
+    "version": "1.0.0",
+    "websiteUrl": "https://linear.app",
+    "icons": [
+      {
+        "mimeType": "image/png",
+        "src": "https://linear.app/static/apple-touch-icon.png"
+      }
+    ],
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://mcp.linear.app/mcp"
+      },
+      {
+        "type": "sse",
+        "url": "https://mcp.linear.app/sse"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://linear.app/docs/mcp",
+      "supportsDcr": true
+    },
+    "com.speakeasy.ai/okta": {
+      "oinIntegrationId": "4080826",
+      "oinNames": ["integrator-4080826_linear_1"],
+      "xaaIssuer": "https://auth.linear.com",
+      "xaaSignOnModes": ["SAML_2_0"]
+    }
+  }
+}

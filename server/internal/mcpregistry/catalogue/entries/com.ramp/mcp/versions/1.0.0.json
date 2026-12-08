@@ -1,0 +1,29 @@
+{
+  "server": {
+    "name": "com.ramp/mcp",
+    "title": "Ramp",
+    "description": "Ramp's hosted MCP server for spend and expenses.",
+    "version": "1.0.0",
+    "websiteUrl": "https://ramp.com",
+    "icons": [
+      {
+        "mimeType": "image/png",
+        "src": "https://ramp.com/apple-touch-icon.png"
+      }
+    ],
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://mcp.ramp.com/mcp"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "supportsDcr": true
+    },
+    "com.speakeasy.ai/okta": {
+      "oinNames": ["ramp", "rampcom"]
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "server": {
+    "name": "com.github/mcp",
+    "title": "GitHub",
+    "description": "GitHub's hosted MCP server for repositories, issues, and pull requests.",
+    "version": "1.0.0",
+    "websiteUrl": "https://github.com",
+    "icons": [
+      {
+        "mimeType": "image/png",
+        "src": "https://github.com/fluidicon.png"
+      }
+    ],
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://api.githubcopilot.com/mcp/"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://docs.github.com/en/copilot/how-tos/context/model-context-protocol/using-the-github-mcp-server"
+    },
+    "com.speakeasy.ai/okta": {
+      "oinNames": ["github"]
+    }
+  }
+}

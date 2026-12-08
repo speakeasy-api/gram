@@ -1,0 +1,29 @@
+{
+  "server": {
+    "name": "com.fullstory/mcp",
+    "title": "Fullstory",
+    "description": "Fullstory's hosted MCP server for behavioral analytics.",
+    "version": "1.0.0",
+    "websiteUrl": "https://www.fullstory.com",
+    "icons": [
+      {
+        "mimeType": "image/png",
+        "src": "https://www.fullstory.com/icons/icon-48x48.png?v=7cac1bc6d731746740d72903d25cd5bf"
+      }
+    ],
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://api.fullstory.com/mcp/fullstory"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "supportsDcr": true
+    },
+    "com.speakeasy.ai/okta": {
+      "oinNames": ["dev-85865693_fullstory_1"]
+    }
+  }
+}

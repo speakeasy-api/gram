@@ -90,8 +90,8 @@ FROM generate_series(1,60) n;
 INSERT INTO mcp_registry_entries(data, published, published_at)
 SELECT
     sqlc.arg(data)::jsonb,
-    true,
-    sqlc.arg(published_at)::timestamptz
+    sqlc.arg(published)::boolean,
+    sqlc.narg(published_at)::timestamptz
 WHERE octet_length(sqlc.arg(data)::jsonb::text) <= sqlc.arg(stored_record_limit)::bigint
 RETURNING *;
 

@@ -46,12 +46,23 @@ func ParseToken(token string) (time.Time, error) {
 }
 
 func (s *Service) Create(ctx context.Context, data json.RawMessage) (Entry, error) {
+	return s.create(ctx, data, true)
+}
+
+// CreateUnpublished creates an entry that has never been published: it is
+// hidden from discovery from its first commit and carries no publication
+// timestamp until staff publish it.
+func (s *Service) CreateUnpublished(ctx context.Context, data json.RawMessage) (Entry, error) {
+	return s.create(ctx, data, false)
+}
+
+func (s *Service) create(ctx context.Context, data json.RawMessage, published bool) (Entry, error) {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return Entry{}, fmt.Errorf("begin registry create: %w", err)
 	}
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
-	created, err := s.CreateTx(ctx, tx, data)
+	created, err := s.createTx(ctx, tx, data, published)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -64,10 +75,17 @@ func (s *Service) Create(ctx context.Context, data json.RawMessage) (Entry, erro
 // CreateTx creates a published entry inside the caller's transaction, so the
 // insert commits or rolls back with the caller's other writes.
 func (s *Service) CreateTx(ctx context.Context, tx pgx.Tx, data json.RawMessage) (Entry, error) {
+	return s.createTx(ctx, tx, data, true)
+}
+
+func (s *Service) createTx(ctx context.Context, tx pgx.Tx, data json.RawMessage, published bool) (Entry, error) {
 	if issues := s.validator.Validate(data); len(issues) > 0 {
 		return Entry{}, &InvalidError{Issues: issues}
 	}
-	publishedAt := time.Now().UTC().Truncate(time.Microsecond)
+	var publishedAt time.Time
+	if published {
+		publishedAt = time.Now().UTC().Truncate(time.Microsecond)
+	}
 	data, err := canonicalMetadata(data, time.Time{}, publishedAt)
 	if err != nil {
 		return Entry{}, err
@@ -81,11 +99,12 @@ func (s *Service) CreateTx(ctx context.Context, tx pgx.Tx, data json.RawMessage)
 		return Entry{}, err
 	}
 	params := repo.CreateEntryParams{
-		Data: data,
+		Data:      data,
+		Published: published,
 		PublishedAt: pgtype.Timestamptz{
 			Time:             publishedAt,
 			InfinityModifier: pgtype.Finite,
-			Valid:            true,
+			Valid:            published,
 		},
 		StoredRecordLimit: StoredRecordByteLimit,
 	}

@@ -1,0 +1,32 @@
+{
+  "server": {
+    "name": "com.canva/mcp",
+    "title": "Canva",
+    "description": "Canva's hosted MCP server for designs and brand assets.",
+    "version": "1.0.0",
+    "websiteUrl": "https://www.canva.com",
+    "icons": [
+      {
+        "mimeType": "image/png",
+        "src": "https://static.canva.com/domain-assets/canva/static/images/apple-touch-180x180-1.png"
+      }
+    ],
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://mcp.canva.com/mcp"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://www.canva.dev/docs/apps/mcp-server/",
+      "supportsDcr": true
+    },
+    "com.speakeasy.ai/okta": {
+      "oinNames": ["canva"],
+      "xaaIssuer": "https://mcp.canva.com",
+      "xaaSignOnModes": ["SAML_2_0"]
+    }
+  }
+}

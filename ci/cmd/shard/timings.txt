@@ -159,9 +159,9 @@ github.com/speakeasy-api/gram/server/internal/mcpidentity 1014
 github.com/speakeasy-api/gram/server/internal/mcpjsonrpc 1010
 github.com/speakeasy-api/gram/server/internal/mcpmetadata 18381
 github.com/speakeasy-api/gram/server/internal/mcpregistry 9686
+github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogue 2973
 github.com/speakeasy-api/gram/server/internal/mcpregistry/contract 1041
 github.com/speakeasy-api/gram/server/internal/mcpregistry/oktamatch 1012
-github.com/speakeasy-api/gram/server/internal/mcpregistry/oktaseed 2973
 github.com/speakeasy-api/gram/server/internal/mcpriskscan 1204
 github.com/speakeasy-api/gram/server/internal/mcpservers 21529
 github.com/speakeasy-api/gram/server/internal/mcpservers/tooldisposition 1071

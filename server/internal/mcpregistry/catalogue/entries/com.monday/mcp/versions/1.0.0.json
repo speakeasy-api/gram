@@ -1,0 +1,29 @@
+{
+  "server": {
+    "name": "com.monday/mcp",
+    "title": "monday.com",
+    "description": "monday.com's hosted MCP server for boards and items.",
+    "version": "1.0.0",
+    "websiteUrl": "https://monday.com",
+    "icons": [
+      {
+        "mimeType": "image/png",
+        "src": "https://cdn.prod.website-files.com/656da6fea306219773d04208/65af6bd6e742d497b5f23f69_645898132bbaac20f1963919_256x256.png"
+      }
+    ],
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://mcp.monday.com/mcp"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "supportsDcr": true
+    },
+    "com.speakeasy.ai/okta": {
+      "oinNames": ["mondaycom"]
+    }
+  }
+}

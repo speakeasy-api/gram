@@ -1,0 +1,20 @@
+{
+  "server": {
+    "name": "com.box/mcp",
+    "title": "Box",
+    "description": "Box's hosted MCP server for files and folders.",
+    "version": "1.0.0",
+    "websiteUrl": "https://www.box.com",
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://mcp.box.com"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/okta": {
+      "oinNames": ["boxnet"]
+    }
+  }
+}

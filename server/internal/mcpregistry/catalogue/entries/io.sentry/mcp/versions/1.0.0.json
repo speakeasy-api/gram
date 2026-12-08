@@ -1,0 +1,30 @@
+{
+  "server": {
+    "name": "io.sentry/mcp",
+    "title": "Sentry",
+    "description": "Sentry's hosted MCP server for errors and issues.",
+    "version": "1.0.0",
+    "websiteUrl": "https://sentry.io",
+    "icons": [
+      {
+        "mimeType": "image/png",
+        "src": "https://sentry-brand.storage.googleapis.com/sentry-glyph-black.png"
+      }
+    ],
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://mcp.sentry.dev/mcp"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://mcp.sentry.dev",
+      "supportsDcr": true
+    },
+    "com.speakeasy.ai/okta": {
+      "oinNames": ["sentry"]
+    }
+  }
+}

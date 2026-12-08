@@ -1,0 +1,29 @@
+{
+  "server": {
+    "name": "com.clickup/mcp",
+    "title": "ClickUp",
+    "description": "ClickUp's hosted MCP server for tasks and docs.",
+    "version": "1.0.0",
+    "websiteUrl": "https://clickup.com",
+    "icons": [
+      {
+        "mimeType": "image/png",
+        "src": "https://clickup.com/favicons/apple-touch-icon.png"
+      }
+    ],
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://mcp.clickup.com/mcp"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "supportsDcr": true
+    },
+    "com.speakeasy.ai/okta": {
+      "oinNames": ["clickup"]
+    }
+  }
+}

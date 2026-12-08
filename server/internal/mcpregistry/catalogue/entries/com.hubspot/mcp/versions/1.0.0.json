@@ -1,0 +1,26 @@
+{
+  "server": {
+    "name": "com.hubspot/mcp",
+    "title": "HubSpot",
+    "description": "HubSpot's hosted MCP server for CRM records.",
+    "version": "1.0.0",
+    "websiteUrl": "https://www.hubspot.com",
+    "icons": [
+      {
+        "mimeType": "image/png",
+        "src": "https://www.hubspot.com/hubfs/HubSpot_Logos/HubSpot-Inversed-Favicon.png"
+      }
+    ],
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://mcp.hubspot.com"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/okta": {
+      "oinNames": ["hubspot", "hubspotsaml"]
+    }
+  }
+}

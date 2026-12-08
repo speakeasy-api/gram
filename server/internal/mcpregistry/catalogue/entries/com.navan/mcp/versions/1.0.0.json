@@ -1,0 +1,29 @@
+{
+  "server": {
+    "name": "com.navan/mcp",
+    "title": "Navan",
+    "description": "Navan's hosted MCP server for travel and expenses.",
+    "version": "1.0.0",
+    "websiteUrl": "https://navan.com",
+    "icons": [
+      {
+        "mimeType": "image/png",
+        "src": "https://navan.com/favicon.png"
+      }
+    ],
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://mcp.navan.com/mcp"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "supportsDcr": true
+    },
+    "com.speakeasy.ai/okta": {
+      "oinNames": ["navan"]
+    }
+  }
+}

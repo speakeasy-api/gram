@@ -1,0 +1,26 @@
+{
+  "server": {
+    "name": "com.zoom/mcp",
+    "title": "Zoom",
+    "description": "Zoom's hosted MCP server for meetings.",
+    "version": "1.0.0",
+    "websiteUrl": "https://www.zoom.com",
+    "icons": [
+      {
+        "mimeType": "image/png",
+        "src": "https://www.zoom.com/apple-touch-icon.png"
+      }
+    ],
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://mcp.zoom.us/mcp/zoom/streamable"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/okta": {
+      "oinNames": ["zoomus"]
+    }
+  }
+}

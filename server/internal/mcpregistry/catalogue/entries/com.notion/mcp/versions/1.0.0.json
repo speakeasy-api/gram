@@ -1,0 +1,32 @@
+{
+  "server": {
+    "name": "com.notion/mcp",
+    "title": "Notion",
+    "description": "Notion's hosted MCP server for pages and databases.",
+    "version": "1.0.0",
+    "websiteUrl": "https://www.notion.com",
+    "icons": [
+      {
+        "mimeType": "image/png",
+        "src": "https://www.notion.com/front-static/logo-ios.png"
+      }
+    ],
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://mcp.notion.com/mcp"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://developers.notion.com/docs/mcp",
+      "supportsDcr": true
+    },
+    "com.speakeasy.ai/okta": {
+      "oinNames": ["notion"],
+      "xaaIssuer": "https://mcp.notion.com",
+      "xaaSignOnModes": ["SAML_2_0"]
+    }
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "server": {
+    "name": "com.datadoghq/mcp",
+    "title": "Datadog",
+    "description": "Datadog's hosted MCP server for monitors, logs, and incidents.",
+    "version": "1.0.0",
+    "websiteUrl": "https://www.datadoghq.com",
+    "icons": [
+      {
+        "mimeType": "image/png",
+        "src": "https://corp.dd-static.net/img/favicons/apple-touch-icon.png"
+      }
+    ],
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://mcp.datadoghq.com/v1/mcp"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://docs.datadoghq.com/bits_ai/mcp_server/",
+      "supportsDcr": true
+    },
+    "com.speakeasy.ai/okta": {
+      "oinNames": ["datadog"],
+      "xaaIssuer": "https://app.datadoghq.com",
+      "xaaSignOnModes": ["SAML_2_0"]
+    }
+  }
+}

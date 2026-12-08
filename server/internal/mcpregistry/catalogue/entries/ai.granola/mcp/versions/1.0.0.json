@@ -1,0 +1,32 @@
+{
+  "server": {
+    "name": "ai.granola/mcp",
+    "title": "Granola",
+    "description": "Granola's hosted MCP server for meeting notes.",
+    "version": "1.0.0",
+    "websiteUrl": "https://www.granola.ai",
+    "icons": [
+      {
+        "mimeType": "image/png",
+        "src": "https://www.granola.ai/favicon/apple-touch-icon.png"
+      }
+    ],
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://mcp.granola.ai/mcp"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://www.granola.ai/docs/mcp",
+      "supportsDcr": true
+    },
+    "com.speakeasy.ai/okta": {
+      "oinNames": ["integrator-4080826_granola_1"],
+      "xaaIssuer": "https://mcp-auth.granola.ai",
+      "xaaSignOnModes": ["SAML_2_0"]
+    }
+  }
+}

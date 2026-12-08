@@ -1,0 +1,32 @@
+{
+  "server": {
+    "name": "com.supabase/mcp",
+    "title": "Supabase",
+    "description": "Supabase's hosted MCP server for projects, databases, and edge functions.",
+    "version": "1.0.0",
+    "websiteUrl": "https://supabase.com",
+    "icons": [
+      {
+        "mimeType": "image/png",
+        "src": "https://supabase.com/favicon/favicon-196x196.png"
+      }
+    ],
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://mcp.supabase.com/mcp"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://supabase.com/docs/guides/getting-started/mcp",
+      "supportsDcr": true
+    },
+    "com.speakeasy.ai/okta": {
+      "oinNames": ["integrator-4080826_supabase_1"],
+      "xaaIssuer": "https://api.supabase.com",
+      "xaaSignOnModes": ["SAML_2_0"]
+    }
+  }
+}

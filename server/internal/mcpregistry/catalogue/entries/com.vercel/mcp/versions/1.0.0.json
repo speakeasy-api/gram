@@ -1,0 +1,29 @@
+{
+  "server": {
+    "name": "com.vercel/mcp",
+    "title": "Vercel",
+    "description": "Vercel's hosted MCP server for projects and deployments.",
+    "version": "1.0.0",
+    "websiteUrl": "https://vercel.com",
+    "icons": [
+      {
+        "mimeType": "image/png",
+        "src": "https://assets.vercel.com/image/upload/q_auto/front/favicon/vercel/apple-touch-icon-57x57.png"
+      }
+    ],
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://mcp.vercel.com"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "supportsDcr": true
+    },
+    "com.speakeasy.ai/okta": {
+      "oinNames": ["vercel"]
+    }
+  }
+}

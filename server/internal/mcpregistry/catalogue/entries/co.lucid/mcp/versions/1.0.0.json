@@ -1,0 +1,29 @@
+{
+  "server": {
+    "name": "co.lucid/mcp",
+    "title": "Lucid",
+    "description": "Lucid's hosted MCP server for diagrams and whiteboards.",
+    "version": "1.0.0",
+    "websiteUrl": "https://lucid.co",
+    "icons": [
+      {
+        "mimeType": "image/png",
+        "src": "https://cdn-cashy-static-assets.lucidchart.com/marketing/images/LucidSoftwareFavicon.png"
+      }
+    ],
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://mcp.lucid.app/mcp"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "supportsDcr": true
+    },
+    "com.speakeasy.ai/okta": {
+      "oinNames": ["lucid"]
+    }
+  }
+}

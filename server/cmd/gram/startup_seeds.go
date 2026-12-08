@@ -19,7 +19,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/background/activities"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
-	"github.com/speakeasy-api/gram/server/internal/mcpregistry/oktaseed"
+	"github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogue"
 	"github.com/speakeasy-api/gram/server/internal/risk/policylifecycle"
 )
 
@@ -40,15 +40,17 @@ func startupSeeds(logger *slog.Logger, db *pgxpool.Pool, assetBaseURL *url.URL, 
 			Timeout: 0,
 		},
 		{
-			Name:    "registry-okta",
-			Version: oktaseed.Version(),
+			// Replaces the "registry-okta" seed, whose entries moved into
+			// the catalogue files unchanged.
+			Name:    "mcp-catalogue",
+			Version: catalogue.Version(),
 			Apply: func(ctx context.Context) error {
 				validator, err := mcpregistry.LoadValidator()
 				if err != nil {
 					return fmt.Errorf("load registry validator: %w", err)
 				}
-				if _, err := oktaseed.Apply(ctx, logger, mcpregistry.New(db, validator).WithAssetBaseURL(assetBaseURL)); err != nil {
-					return fmt.Errorf("apply okta catalog seed: %w", err)
+				if _, err := catalogue.Apply(ctx, logger, mcpregistry.New(db, validator).WithAssetBaseURL(assetBaseURL)); err != nil {
+					return fmt.Errorf("apply mcp catalogue seed: %w", err)
 				}
 				return nil
 			},
