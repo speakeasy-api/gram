@@ -151,7 +151,7 @@ func (s *Service) headlessAuthClientPicks(ctx context.Context, endpoint *Resolve
 	}
 	// On a gateway, one member that is not connected yet leaves only itself
 	// out; a single server's session would be useless without its credential.
-	defers := endpoint.MetaMcpServerID.Valid && caller.connectsLater
+	defers := endpoint.isGateway() && caller.connectsLater
 	upstreamPicks := map[uuid.UUID]uuid.UUID{}
 	authClientPicks := map[uuid.UUID]uuid.UUID{}
 	var deferred []uuid.UUID
@@ -207,7 +207,7 @@ func (s *Service) headlessTargetServers(ctx context.Context, endpoint *ResolvedM
 		return []consentAuthServer{{id: endpoint.McpServerID.UUID, projectID: endpoint.ProjectID}}, nil
 	case caller.workloadIssuerID.Valid:
 		return caller.workloadServers, nil
-	case endpoint.MetaMcpServerID.Valid:
+	case endpoint.isGateway():
 		members, err := s.consentSubjectMembers(ctx, endpoint, AuthnChallengeState{Subject: &subject, ID: "headless:" + uuid.NewString()}) //nolint:exhaustruct_v5 // only the subject and a session-like id are read
 		if err != nil {
 			return nil, fmt.Errorf("list gateway members: %w", err)

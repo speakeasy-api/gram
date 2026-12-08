@@ -327,7 +327,7 @@ func (s *Service) probeRemoteSession(
 			if errors.Is(rerr, remotesessions.ErrChosenClientUnbound) {
 				continue
 			}
-		} else if serverID := endpoint.proxiedServerID(); serverID.Valid && !endpoint.IsOrganizationGateway() {
+		} else if serverID := endpoint.proxiedServerID(); serverID.Valid && !endpoint.isGateway() {
 			// Match runtime's server scope before checking binding ambiguity: another
 			// server's clients on the shared sign-in issuer cannot block this probe.
 			var serverTokens remotesessions.ServerAccessTokens
@@ -793,7 +793,7 @@ func (s *Service) resolveValidationTarget(
 	ctx = s.consentDiscoveryContext(ctx, challengeState)
 
 	switch {
-	case endpoint.MetaMcpServerID.Valid:
+	case endpoint.isGateway():
 		return s.metaValidationTarget(ctx, logger, endpoint, client, tokens, memberTokens, sessionID, subject, scope)
 	case endpoint.McpServerID.Valid:
 		return s.standaloneValidationTarget(ctx, logger, endpoint, challengeState, client, tokens)
@@ -853,15 +853,12 @@ func (s *Service) metaValidationTarget(
 	}
 
 	var members []metaMember
-	switch {
-	case scope == nil:
+	if scope == nil {
 		ctx, members, err = s.resolveEndpointMemberSnapshot(ctx, logger, mandatorySurfaceConsent, endpoint)
-	case endpoint.IsOrganizationGateway():
+	} else {
 		// The SQL placement already pins the issuer, tenant, and member.
 		// Use the authorized member snapshot without reading browser inventory.
-		ctx, members, _, err = s.resolveOrganizationMemberSnapshotWithRecheck(ctx, logger, mandatorySurfaceConsent, endpoint.OrganizationID, true, endpoint.UserSessionIssuerID, scope.projectID, false, scope)
-	default:
-		ctx, members, _, err = s.resolveMetaMemberSnapshot(ctx, logger, mandatorySurfaceConsent, endpoint.OrganizationID, endpoint.MetaMcpServerID.UUID, endpoint.ProjectID)
+		ctx, members, _, err = s.resolveGatewayMembers(ctx, logger, mandatorySurfaceConsent, endpoint.gatewayKind(), endpoint.OrganizationID, endpoint.MetaMcpServerID.UUID, endpoint.ProjectID, endpoint.UserSessionIssuerID, true, false, scope)
 	}
 	if err != nil {
 		return ctx, none, fmt.Errorf("resolve meta MCP member snapshot: %w", err)
