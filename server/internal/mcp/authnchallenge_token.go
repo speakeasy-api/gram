@@ -134,13 +134,17 @@ type userSessionRefreshReplayPayload struct {
 type mintSessionParams struct {
 	Audience               string
 	AuthorizationExpiresAt *time.Time
-	AuthorizerUserID       pgtype.Text
-	BaseURL                string
-	DelegatedGrants        []byte
-	DelegatedGrantsVersion pgtype.Int4
-	DesiredSessionDuration *time.Duration
-	Replayable             bool
-	Policy                 sessionIssuancePolicy
+	// SessionInactivityTimeoutSeconds is the inactivity timeout, in seconds, a
+	// rotated session recorded, carried forward. NULL on a new authorization,
+	// which takes the issuer's, and on a session that records none.
+	SessionInactivityTimeoutSeconds pgtype.Int4
+	AuthorizerUserID                pgtype.Text
+	BaseURL                         string
+	DelegatedGrants                 []byte
+	DelegatedGrantsVersion          pgtype.Int4
+	DesiredSessionDuration          *time.Duration
+	Replayable                      bool
+	Policy                          sessionIssuancePolicy
 	// SignInID links the session to the sign-in that authorized it.
 	SignInID uuid.NullUUID
 	// CredentialID continues an existing credential, as refresh rotation does;
@@ -753,23 +757,24 @@ func (s *Service) handleTokenJWTBearerGrant(
 	defer o11y.NoLogDefer(func() error { return dbtx.Rollback(ctx) })
 
 	minted, err := s.mintSession(authorizationCtx, endpoint, clientRow, usersessions_repo.New(dbtx), mintSessionParams{
-		Audience:               canonicalResource,
-		AuthorizationExpiresAt: nil,
-		AuthorizerUserID:       pgtype.Text{String: "", Valid: false},
-		BaseURL:                baseURL,
-		DelegatedGrants:        nil,
-		DelegatedGrantsVersion: pgtype.Int4{Int32: 0, Valid: false},
-		DesiredSessionDuration: nil,
-		Replayable:             false,
-		Policy:                 sessionIssuancePolicyResourceScoped,
-		SignInID:               uuid.NullUUID{UUID: uuid.Nil, Valid: false},
-		CredentialID:           uuid.NullUUID{UUID: uuid.Nil, Valid: false},
-		Subject:                result.Subject,
-		ToolSelection:          nil,
-		UpstreamClientPicks:    upstreamPicks,
-		AuthClientPicks:        authClientPicks,
-		DeferredServerIDs:      deferred,
-		Catalog:                nil,
+		Audience:                        canonicalResource,
+		AuthorizationExpiresAt:          nil,
+		SessionInactivityTimeoutSeconds: pgtype.Int4{Int32: 0, Valid: false},
+		AuthorizerUserID:                pgtype.Text{String: "", Valid: false},
+		BaseURL:                         baseURL,
+		DelegatedGrants:                 nil,
+		DelegatedGrantsVersion:          pgtype.Int4{Int32: 0, Valid: false},
+		DesiredSessionDuration:          nil,
+		Replayable:                      false,
+		Policy:                          sessionIssuancePolicyResourceScoped,
+		SignInID:                        uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+		CredentialID:                    uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+		Subject:                         result.Subject,
+		ToolSelection:                   nil,
+		UpstreamClientPicks:             upstreamPicks,
+		AuthClientPicks:                 authClientPicks,
+		DeferredServerIDs:               deferred,
+		Catalog:                         nil,
 	}, logger)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -1160,23 +1165,24 @@ func (s *Service) handleTokenAuthorizationCodeGrant(
 	t.Consumed()
 
 	minted, err := s.mintSession(ctx, endpoint, clientRow, admissionQueries, mintSessionParams{
-		Audience:               audience,
-		AuthorizationExpiresAt: nil,
-		AuthorizerUserID:       authorizerUserID,
-		BaseURL:                baseURL,
-		DelegatedGrants:        delegatedGrants,
-		DelegatedGrantsVersion: delegatedGrantsVersion,
-		DesiredSessionDuration: desiredSessionDuration,
-		Replayable:             false,
-		Policy:                 policy,
-		SignInID:               grantSignInID(grant),
-		CredentialID:           uuid.NullUUID{UUID: uuid.Nil, Valid: false},
-		Subject:                subject,
-		ToolSelection:          toolSelection,
-		UpstreamClientPicks:    grant.UpstreamClientPicks,
-		AuthClientPicks:        grant.AuthClientPicks,
-		DeferredServerIDs:      nil,
-		Catalog:                catalog,
+		Audience:                        audience,
+		AuthorizationExpiresAt:          nil,
+		SessionInactivityTimeoutSeconds: pgtype.Int4{Int32: 0, Valid: false},
+		AuthorizerUserID:                authorizerUserID,
+		BaseURL:                         baseURL,
+		DelegatedGrants:                 delegatedGrants,
+		DelegatedGrantsVersion:          delegatedGrantsVersion,
+		DesiredSessionDuration:          desiredSessionDuration,
+		Replayable:                      false,
+		Policy:                          policy,
+		SignInID:                        grantSignInID(grant),
+		CredentialID:                    uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+		Subject:                         subject,
+		ToolSelection:                   toolSelection,
+		UpstreamClientPicks:             grant.UpstreamClientPicks,
+		AuthClientPicks:                 grant.AuthClientPicks,
+		DeferredServerIDs:               nil,
+		Catalog:                         catalog,
 	}, logger)
 	if err != nil {
 		// Almost all errors here occur before the 200 is written — issuer
@@ -1663,6 +1669,7 @@ func (s *Service) rotateRefreshToken(
 	}
 
 	if !oldSession.RefreshExpiresAt.Valid || !oldSession.RefreshExpiresAt.Time.After(time.Now()) {
+		expiredReason, expiredDescription := expiredRefreshRefusal(oldSession, time.Now())
 		if err := dbtx.Commit(ctx); err != nil {
 			return false, oops.E(oops.CodeUnexpected, err, "commit expired refresh token revocation").LogError(ctx, logger)
 		}
@@ -1676,19 +1683,20 @@ func (s *Service) rotateRefreshToken(
 			replayKey,
 			clientRow.ID,
 			&oldSession.SubjectUrn,
-			"refresh_token_expired",
-			"refresh_token has expired",
+			expiredReason,
+			expiredDescription,
 			logger,
 		)
-		logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token request rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", "refresh_token_expired")
-		writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, "invalid_grant", "refresh_token has expired")
-		return published, refuseInboundRefresh(ctx, tracker, r, writeErr, "refresh_token_expired", mcpconnectionattempts.Subject(&oldSession.SubjectUrn))
+		logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token request rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", expiredReason)
+		writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, "invalid_grant", expiredDescription)
+		return published, refuseInboundRefresh(ctx, tracker, r, writeErr, expiredReason, mcpconnectionattempts.Subject(&oldSession.SubjectUrn))
 	}
 
 	// Session length is an absolute authorization lifetime. Rotation carries
 	// that deadline forward verbatim; it never opens a fresh authorization
-	// window merely because the client exchanged its refresh token.
-	authorizationExpiresAt := oldSession.RefreshExpiresAt.Time
+	// window merely because the client exchanged its refresh token. Only the
+	// refresh deadline slides, within it, by the inactivity timeout.
+	authorizationExpiresAt := sessionAbsoluteExpiresAt(oldSession)
 	// Tool selection rides refresh slides verbatim; reject malformed or
 	// cross-endpoint policies before consuming the refresh transaction.
 	oldSelection, perr := toolfilter.ParseSessionPolicy(oldSession.ToolSelection)
@@ -1729,23 +1737,24 @@ func (s *Service) rotateRefreshToken(
 		return true, oops.E(oops.CodeUnexpected, err, "select session issuance policy").LogError(ctx, logger)
 	}
 	minted, err := s.mintSession(ctx, endpoint, clientRow, txRepo, mintSessionParams{
-		Audience:               audience,
-		AuthorizationExpiresAt: &authorizationExpiresAt,
-		AuthorizerUserID:       oldSession.AuthorizerUserID,
-		BaseURL:                baseURL,
-		DelegatedGrants:        oldSession.DelegatedGrants,
-		DelegatedGrantsVersion: oldSession.DelegatedGrantsVersion,
-		DesiredSessionDuration: nil,
-		Replayable:             true,
-		Policy:                 policy,
-		SignInID:               oldSession.SignInID,
-		CredentialID:           uuid.NullUUID{UUID: sessionCredentialID(oldSession), Valid: true},
-		Subject:                oldSession.SubjectUrn,
-		ToolSelection:          oldSession.ToolSelection,
-		UpstreamClientPicks:    nil,
-		AuthClientPicks:        nil,
-		DeferredServerIDs:      nil,
-		Catalog:                nil,
+		Audience:                        audience,
+		AuthorizationExpiresAt:          &authorizationExpiresAt,
+		SessionInactivityTimeoutSeconds: oldSession.SessionInactivityTimeoutSeconds,
+		AuthorizerUserID:                oldSession.AuthorizerUserID,
+		BaseURL:                         baseURL,
+		DelegatedGrants:                 oldSession.DelegatedGrants,
+		DelegatedGrantsVersion:          oldSession.DelegatedGrantsVersion,
+		DesiredSessionDuration:          nil,
+		Replayable:                      true,
+		Policy:                          policy,
+		SignInID:                        oldSession.SignInID,
+		CredentialID:                    uuid.NullUUID{UUID: sessionCredentialID(oldSession), Valid: true},
+		Subject:                         oldSession.SubjectUrn,
+		ToolSelection:                   oldSession.ToolSelection,
+		UpstreamClientPicks:             nil,
+		AuthClientPicks:                 nil,
+		DeferredServerIDs:               nil,
+		Catalog:                         nil,
 	}, logger)
 	if err != nil {
 		return true, err
@@ -2020,6 +2029,10 @@ func (s *Service) writeRefreshTokenReplay(
 		writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, oautherr.CodeInvalidGrant, "refresh_token was issued for a different resource")
 		return refuseInboundRefresh(ctx, tracker, r, writeErr, "refresh_token_resource_mismatch", mcpconnectionattempts.Subject(payload.Subject))
 	}
+	// The successor's refresh deadline is never earlier than its access
+	// token's expiry, because the inactivity timeout is at least the access
+	// token lifetime, so a replay refused once the access token expires never
+	// hands out a refresh token that has already stopped being accepted.
 	if now := time.Now(); !payload.AccessExpiresAt.After(now) || !payload.AuthorizationExpiresAt.After(now) {
 		logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token replay rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", "refresh_token_expired")
 		writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, "invalid_grant", "refresh_token has expired")
@@ -2274,6 +2287,97 @@ func (s *Service) mintUserSessionAccessToken(params mintUserSessionAccessTokenPa
 // authorization lifetime.
 const accessTokenLifetime = 1 * time.Hour
 
+// MinimumInactivityTimeout is the shortest inactivity timeout a session is
+// held to; shorter configured values are raised to it. Inactivity is enforced
+// only through the refresh deadline, and an access token never outlives half
+// of the timeout (see mintSession), so a client that refreshes when its access
+// token expires always has time left to do so.
+const MinimumInactivityTimeout = accessTokenLifetime
+
+// minimumInactivityTimeoutSeconds is MinimumInactivityTimeout in seconds.
+const minimumInactivityTimeoutSeconds = int32(MinimumInactivityTimeout / time.Second)
+
+// refreshSessionInactivityExpired is the refusal reason for a refresh whose
+// session went unrefreshed longer than its inactivity timeout, before its
+// absolute deadline.
+const refreshSessionInactivityExpired = "session_inactivity_expired"
+
+// refreshLifetime is the lifetime a refreshable session row records.
+type refreshLifetime struct {
+	// InactivityTimeoutSeconds is the session's inactivity timeout in seconds,
+	// NULL when it has none.
+	InactivityTimeoutSeconds pgtype.Int4
+
+	// AbsoluteExpiresAt is the session's absolute deadline, which no refresh
+	// extends.
+	AbsoluteExpiresAt pgtype.Timestamptz
+
+	// RefreshExpiresAt is when the refresh token stops being accepted.
+	RefreshExpiresAt time.Time
+}
+
+// newRefreshLifetime returns the lifetime of a refreshable session issued at
+// now with the absolute deadline absoluteExpiresAt. That deadline is set at
+// sign-in and carried unchanged through every rotation, so a changed
+// session_duration, shorter or longer, applies only to new sign-ins.
+//
+// A new authorization takes the issuer's inactivity timeout. A rotated session
+// keeps the timeout it recorded, tightened to the issuer's current one: a
+// tighter issuer value applies from the session's next refresh, a looser one
+// only to new sign-ins. A rotated session that records no timeout, as one
+// signed in before inactivity timeouts existed, never adopts one. The
+// refresh deadline is the earlier of now plus the timeout, raised to
+// MinimumInactivityTimeout, and the absolute deadline; without a timeout it is
+// the absolute deadline.
+func newRefreshLifetime(now, absoluteExpiresAt time.Time, rotated bool, recorded, issuer pgtype.Int4) refreshLifetime {
+	lifetime := refreshLifetime{
+		InactivityTimeoutSeconds: pgtype.Int4{Int32: 0, Valid: false},
+		AbsoluteExpiresAt:        pgtype.Timestamptz{Time: absoluteExpiresAt, InfinityModifier: pgtype.Finite, Valid: true},
+		RefreshExpiresAt:         absoluteExpiresAt,
+	}
+	issuerTimeout, issuerOK := positiveSeconds(issuer)
+	timeout, ok := issuerTimeout, issuerOK
+	if rotated {
+		timeout, ok = positiveSeconds(recorded)
+		if ok && issuerOK {
+			timeout = min(timeout, issuerTimeout)
+		}
+	}
+	if !ok {
+		return lifetime
+	}
+	timeout = max(timeout, minimumInactivityTimeoutSeconds)
+	lifetime.InactivityTimeoutSeconds = pgtype.Int4{Int32: timeout, Valid: true}
+	if refreshExpiresAt := now.Add(time.Duration(timeout) * time.Second); refreshExpiresAt.Before(absoluteExpiresAt) {
+		lifetime.RefreshExpiresAt = refreshExpiresAt
+	}
+	return lifetime
+}
+
+// positiveSeconds returns a set, positive number of seconds.
+func positiveSeconds(seconds pgtype.Int4) (int32, bool) {
+	return seconds.Int32, seconds.Valid && seconds.Int32 > 0
+}
+
+// sessionAbsoluteExpiresAt is the absolute deadline of a session. A session
+// that records none, signed in before absolute deadlines were recorded, ends
+// at its fixed refresh deadline.
+func sessionAbsoluteExpiresAt(session usersessions_repo.UserSession) time.Time {
+	if session.SessionAbsoluteExpiresAt.Valid {
+		return session.SessionAbsoluteExpiresAt.Time
+	}
+	return session.RefreshExpiresAt.Time
+}
+
+// expiredRefreshRefusal returns the refusal reason and description for a
+// session whose refresh deadline has passed by now.
+func expiredRefreshRefusal(session usersessions_repo.UserSession, now time.Time) (string, string) {
+	if session.SessionInactivityTimeoutSeconds.Valid && sessionAbsoluteExpiresAt(session).After(now) {
+		return refreshSessionInactivityExpired, "session has expired due to inactivity"
+	}
+	return "refresh_token_expired", "refresh_token has expired"
+}
+
 // mintSession applies a typed issuance policy, mints a new access-token JWT
 // (HS256), and persists a fresh user_sessions row through queries.
 // Issuer-scoped sessions also receive an opaque refresh token. Refresh rotation
@@ -2283,9 +2387,11 @@ const accessTokenLifetime = 1 * time.Hour
 // Lifetimes:
 //   - authorization: the subject's consent choice, capped by the issuer's
 //     session_duration, and fixed for the lifetime of the grant.
-//   - refresh token: the remaining authorization lifetime. Speakeasy does not
-//     impose a separate refresh-token idle timeout.
-//   - access token: min(accessTokenLifetime, remaining authorization).
+//   - refresh token: with an inactivity timeout, until the earlier of now
+//     plus that timeout and the end of the authorization, so each refresh
+//     slides it; otherwise the remaining authorization lifetime.
+//   - access token: min(accessTokenLifetime, half the inactivity timeout,
+//     remaining authorization).
 //
 // `iss` / audience: the JWT issuer claim is built from baseURL (which the
 // caller computes from custom-domain context so it matches what the AS
@@ -2323,7 +2429,7 @@ func (s *Service) mintSession(
 		audience = params.Audience
 		resource = params.Audience
 	case sessionIssuancePolicyResourceScoped:
-		if params.Audience == "" || params.AuthorizationExpiresAt != nil || params.DesiredSessionDuration != nil || params.Replayable || params.AuthorizerUserID.Valid || params.DelegatedGrants != nil || params.DelegatedGrantsVersion.Valid || params.ToolSelection != nil {
+		if params.Audience == "" || params.AuthorizationExpiresAt != nil || params.SessionInactivityTimeoutSeconds.Valid || params.DesiredSessionDuration != nil || params.Replayable || params.AuthorizerUserID.Valid || params.DelegatedGrants != nil || params.DelegatedGrantsVersion.Valid || params.ToolSelection != nil {
 			return nil, oops.E(oops.CodeUnexpected, nil, "invalid resource-scoped session issuance parameters").LogError(ctx, logger)
 		}
 		audience = params.Audience
@@ -2355,28 +2461,29 @@ func (s *Service) mintSession(
 		return nil, oops.E(oops.CodeUnexpected, err, "build issuer URL").LogError(ctx, logger)
 	}
 	return s.issueSession(ctx, clientRow, queries, sessionIssuance{
-		UserSessionIssuerID:    endpoint.UserSessionIssuerID,
-		ProjectID:              endpoint.ProjectID,
-		OrganizationID:         endpoint.OrganizationID,
-		Issuer:                 issuerURL,
-		Audience:               audience,
-		Resource:               resource,
-		Refreshable:            refreshable,
-		StoresRefreshHash:      true,
-		Subject:                params.Subject,
-		AuthorizerUserID:       params.AuthorizerUserID,
-		DelegatedGrants:        params.DelegatedGrants,
-		DelegatedGrantsVersion: params.DelegatedGrantsVersion,
-		ToolSelection:          params.ToolSelection,
-		SignInID:               params.SignInID,
-		CredentialID:           params.CredentialID,
-		AuthorizationExpiresAt: params.AuthorizationExpiresAt,
-		DesiredSessionDuration: params.DesiredSessionDuration,
-		Replayable:             params.Replayable,
-		UpstreamClientPicks:    params.UpstreamClientPicks,
-		AuthClientPicks:        params.AuthClientPicks,
-		DeferredServerIDs:      params.DeferredServerIDs,
-		Catalog:                params.Catalog,
+		UserSessionIssuerID:             endpoint.UserSessionIssuerID,
+		ProjectID:                       endpoint.ProjectID,
+		OrganizationID:                  endpoint.OrganizationID,
+		Issuer:                          issuerURL,
+		Audience:                        audience,
+		Resource:                        resource,
+		Refreshable:                     refreshable,
+		StoresRefreshHash:               true,
+		Subject:                         params.Subject,
+		AuthorizerUserID:                params.AuthorizerUserID,
+		DelegatedGrants:                 params.DelegatedGrants,
+		DelegatedGrantsVersion:          params.DelegatedGrantsVersion,
+		ToolSelection:                   params.ToolSelection,
+		SignInID:                        params.SignInID,
+		CredentialID:                    params.CredentialID,
+		AuthorizationExpiresAt:          params.AuthorizationExpiresAt,
+		SessionInactivityTimeoutSeconds: params.SessionInactivityTimeoutSeconds,
+		DesiredSessionDuration:          params.DesiredSessionDuration,
+		Replayable:                      params.Replayable,
+		UpstreamClientPicks:             params.UpstreamClientPicks,
+		AuthClientPicks:                 params.AuthClientPicks,
+		DeferredServerIDs:               params.DeferredServerIDs,
+		Catalog:                         params.Catalog,
 	}, logger)
 }
 
@@ -2436,9 +2543,14 @@ type sessionIssuance struct {
 	// outbound client choices are recorded at issuance.
 	CredentialID uuid.NullUUID
 
-	// AuthorizationExpiresAt carries a rotated authorization's deadline
-	// forward. Nil starts a new authorization.
+	// AuthorizationExpiresAt carries a rotated authorization's absolute
+	// deadline forward. Nil starts a new authorization.
 	AuthorizationExpiresAt *time.Time
+
+	// SessionInactivityTimeoutSeconds is the inactivity timeout, in seconds, a
+	// rotated session recorded. Ignored for a new authorization, which takes
+	// the issuer's.
+	SessionInactivityTimeoutSeconds pgtype.Int4
 
 	// DesiredSessionDuration bounds a new authorization, itself bounded by the
 	// issuer's session_duration. Nil means the issuer's.
@@ -2471,8 +2583,16 @@ func (s *Service) issueSession(
 	logger *slog.Logger,
 ) (*mintedSession, error) {
 	now := time.Now()
-	if issuance.AuthorizationExpiresAt == nil {
-		// The issuer's session_duration is the maximum absolute authorization lifetime.
+	rotated := issuance.AuthorizationExpiresAt != nil
+	// A carried deadline that has passed stops issuance before any read.
+	if rotated && !issuance.AuthorizationExpiresAt.After(now) {
+		return nil, errAuthorizationExpired
+	}
+	issuerInactivityTimeout := pgtype.Int4{Int32: 0, Valid: false}
+	if !rotated || issuance.Refreshable {
+		// The issuer's session_duration is the maximum absolute authorization
+		// lifetime, and its current inactivity timeout bounds a refreshable
+		// session's refresh deadline.
 		issuer, err := queries.GetUserSessionIssuerByID(ctx, usersessions_repo.GetUserSessionIssuerByIDParams{
 			ID:             issuance.UserSessionIssuerID,
 			ProjectID:      issuance.ProjectID,
@@ -2484,25 +2604,45 @@ func (s *Service) issueSession(
 			}
 			return nil, oops.E(oops.CodeUnexpected, err, "lookup MCP sign-in").LogError(ctx, logger)
 		}
-		maxLifetime, ok := conv.PGIntervalToDuration(issuer.SessionDuration)
-		if !ok {
-			return nil, oops.E(oops.CodeUnexpected, nil, "issuer session_duration is unset or carries Months").LogError(ctx, logger)
+		issuerInactivityTimeout = issuer.SessionInactivityTimeoutSeconds
+		if !rotated {
+			maxLifetime, ok := conv.PGIntervalToDuration(issuer.SessionDuration)
+			if !ok {
+				return nil, oops.E(oops.CodeUnexpected, nil, "issuer session_duration is unset or carries Months").LogError(ctx, logger)
+			}
+			if maxLifetime <= 0 {
+				return nil, oops.E(oops.CodeUnexpected, nil, "issuer session_duration is non-positive").LogError(ctx, logger)
+			}
+			authorizationLifetime := maxLifetime
+			if issuance.DesiredSessionDuration != nil && *issuance.DesiredSessionDuration > 0 {
+				authorizationLifetime = min(*issuance.DesiredSessionDuration, maxLifetime)
+			}
+			deadline := now.Add(authorizationLifetime)
+			issuance.AuthorizationExpiresAt = &deadline
 		}
-		if maxLifetime <= 0 {
-			return nil, oops.E(oops.CodeUnexpected, nil, "issuer session_duration is non-positive").LogError(ctx, logger)
-		}
-		authorizationLifetime := maxLifetime
-		if issuance.DesiredSessionDuration != nil && *issuance.DesiredSessionDuration > 0 {
-			authorizationLifetime = min(*issuance.DesiredSessionDuration, maxLifetime)
-		}
-		deadline := now.Add(authorizationLifetime)
-		issuance.AuthorizationExpiresAt = &deadline
 	}
 	authorizationLifetime := issuance.AuthorizationExpiresAt.Sub(now)
 	if authorizationLifetime <= 0 {
 		return nil, errAuthorizationExpired
 	}
+	lifetime := refreshLifetime{
+		InactivityTimeoutSeconds: pgtype.Int4{Int32: 0, Valid: false},
+		AbsoluteExpiresAt:        pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
+		RefreshExpiresAt:         *issuance.AuthorizationExpiresAt,
+	}
+	if issuance.Refreshable {
+		lifetime = newRefreshLifetime(now, *issuance.AuthorizationExpiresAt, rotated, issuance.SessionInactivityTimeoutSeconds, issuerInactivityTimeout)
+	}
 	accessExpiresAt := now.Add(accessTokenLifetime)
+	// A session with an inactivity timeout must be refreshed before its
+	// refresh deadline, which is at most the timeout away. Keeping the access
+	// token to half of it leaves a client that refreshes on expiry at least
+	// as long again to do so.
+	if seconds, ok := positiveSeconds(lifetime.InactivityTimeoutSeconds); ok {
+		if halfTimeout := time.Duration(seconds) * time.Second / 2; now.Add(halfTimeout).Before(accessExpiresAt) {
+			accessExpiresAt = now.Add(halfTimeout)
+		}
+	}
 	if issuance.AuthorizationExpiresAt.Before(accessExpiresAt) {
 		accessExpiresAt = *issuance.AuthorizationExpiresAt
 	}
@@ -2548,21 +2688,23 @@ func (s *Service) issueSession(
 	}
 
 	session, err := queries.CreateUserSession(ctx, usersessions_repo.CreateUserSessionParams{
-		UserSessionIssuerID:    issuance.UserSessionIssuerID,
-		UserSessionClientID:    userSessionClientID,
-		SubjectUrn:             issuance.Subject,
-		AuthorizerUserID:       issuance.AuthorizerUserID,
-		DelegatedGrants:        issuance.DelegatedGrants,
-		DelegatedGrantsVersion: issuance.DelegatedGrantsVersion,
-		Jti:                    jti,
-		RefreshTokenHash:       refreshTokenHash,
-		ExpiresAt:              pgtype.Timestamptz{Time: accessExpiresAt, InfinityModifier: 0, Valid: true},
-		RefreshExpiresAt:       pgtype.Timestamptz{Time: *issuance.AuthorizationExpiresAt, InfinityModifier: 0, Valid: true},
-		ToolSelection:          issuance.ToolSelection,
-		Resource:               conv.ToPGTextEmpty(issuance.Resource),
-		SignInID:               issuance.SignInID,
-		SignInUserID:           signInUserID(issuance),
-		CredentialID:           issuance.CredentialID,
+		UserSessionIssuerID:             issuance.UserSessionIssuerID,
+		UserSessionClientID:             userSessionClientID,
+		SubjectUrn:                      issuance.Subject,
+		AuthorizerUserID:                issuance.AuthorizerUserID,
+		DelegatedGrants:                 issuance.DelegatedGrants,
+		DelegatedGrantsVersion:          issuance.DelegatedGrantsVersion,
+		Jti:                             jti,
+		RefreshTokenHash:                refreshTokenHash,
+		ExpiresAt:                       pgtype.Timestamptz{Time: accessExpiresAt, InfinityModifier: 0, Valid: true},
+		RefreshExpiresAt:                pgtype.Timestamptz{Time: lifetime.RefreshExpiresAt, InfinityModifier: 0, Valid: true},
+		SessionInactivityTimeoutSeconds: lifetime.InactivityTimeoutSeconds,
+		SessionAbsoluteExpiresAt:        lifetime.AbsoluteExpiresAt,
+		ToolSelection:                   issuance.ToolSelection,
+		Resource:                        conv.ToPGTextEmpty(issuance.Resource),
+		SignInID:                        issuance.SignInID,
+		SignInUserID:                    signInUserID(issuance),
+		CredentialID:                    issuance.CredentialID,
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

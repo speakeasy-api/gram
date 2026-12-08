@@ -65,6 +65,7 @@ func TestInboundRefreshHappened(t *testing.T) {
 		"refresh_token_unknown_or_already_used": mcpconnectionattempts.CodeRefreshTokenUnknownOrAlreadyUsed,
 		"refresh_token_client_mismatch":         mcpconnectionattempts.CodeRefreshTokenUsedByOtherApp,
 		"refresh_token_expired":                 mcpconnectionattempts.CodeRefreshTokenExpired,
+		"session_inactivity_expired":            mcpconnectionattempts.CodeRefreshTokenExpired,
 		"sign_in_revoked":                       mcpconnectionattempts.CodeSignInRevoked,
 		"sign_in_revoked_by_admin":              mcpconnectionattempts.CodeSignInRevokedByAdmin,
 		"refresh_token_revoked":                 mcpconnectionattempts.CodeRefreshTokenRevoked,

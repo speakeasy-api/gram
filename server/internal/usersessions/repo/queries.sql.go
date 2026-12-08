@@ -687,7 +687,7 @@ WITH issuer AS (
     SELECT issuer.id, issuer.project_id, COALESCE(issuer.organization_id, project.organization_id) AS organization_id
     FROM user_session_issuers AS issuer
     LEFT JOIN projects AS project ON project.id = issuer.project_id
-    WHERE issuer.id = $13
+    WHERE issuer.id = $15
       AND issuer.deleted IS FALSE
     FOR KEY SHARE OF issuer
 ),
@@ -713,8 +713,8 @@ sign_in AS (
         ) AS fenced
     FROM sign_ins AS si
     JOIN issuer ON si.organization_id = issuer.organization_id
-    WHERE si.id = $14
-      AND si.user_id = $15
+    WHERE si.id = $16
+      AND si.user_id = $17
     FOR SHARE OF si
 )
 INSERT INTO user_sessions (
@@ -730,6 +730,8 @@ INSERT INTO user_sessions (
     refresh_token_hash,
     refresh_expires_at,
     expires_at,
+    session_inactivity_timeout_seconds,
+    session_absolute_expires_at,
     tool_selection,
     resource,
     sign_in_id,
@@ -750,8 +752,10 @@ SELECT
     $9,
     $10,
     $11,
+    $12,
+    $13,
     (SELECT sign_in.id FROM sign_in),
-    $12
+    $14
 FROM issuer
 WHERE ($1::uuid IS NULL OR EXISTS (SELECT 1 FROM client))
   AND NOT EXISTS (
@@ -764,21 +768,23 @@ RETURNING id, project_id, organization_id, user_session_issuer_id, user_session_
 `
 
 type CreateUserSessionParams struct {
-	UserSessionClientID    uuid.NullUUID
-	SubjectUrn             urn.SessionSubject
-	AuthorizerUserID       pgtype.Text
-	DelegatedGrants        []byte
-	DelegatedGrantsVersion pgtype.Int4
-	Jti                    string
-	RefreshTokenHash       pgtype.Text
-	RefreshExpiresAt       pgtype.Timestamptz
-	ExpiresAt              pgtype.Timestamptz
-	ToolSelection          []byte
-	Resource               pgtype.Text
-	CredentialID           uuid.NullUUID
-	UserSessionIssuerID    uuid.UUID
-	SignInID               uuid.NullUUID
-	SignInUserID           pgtype.Text
+	UserSessionClientID             uuid.NullUUID
+	SubjectUrn                      urn.SessionSubject
+	AuthorizerUserID                pgtype.Text
+	DelegatedGrants                 []byte
+	DelegatedGrantsVersion          pgtype.Int4
+	Jti                             string
+	RefreshTokenHash                pgtype.Text
+	RefreshExpiresAt                pgtype.Timestamptz
+	ExpiresAt                       pgtype.Timestamptz
+	SessionInactivityTimeoutSeconds pgtype.Int4
+	SessionAbsoluteExpiresAt        pgtype.Timestamptz
+	ToolSelection                   []byte
+	Resource                        pgtype.Text
+	CredentialID                    uuid.NullUUID
+	UserSessionIssuerID             uuid.UUID
+	SignInID                        uuid.NullUUID
+	SignInUserID                    pgtype.Text
 }
 
 // user_session_client_id binds the session to the DCR client that minted it.
@@ -814,6 +820,8 @@ func (q *Queries) CreateUserSession(ctx context.Context, arg CreateUserSessionPa
 		arg.RefreshTokenHash,
 		arg.RefreshExpiresAt,
 		arg.ExpiresAt,
+		arg.SessionInactivityTimeoutSeconds,
+		arg.SessionAbsoluteExpiresAt,
 		arg.ToolSelection,
 		arg.Resource,
 		arg.CredentialID,
@@ -7751,6 +7759,32 @@ func (q *Queries) SetUserSessionClientCIMDFetchedAt(ctx context.Context, arg Set
 		&i.Deleted,
 	)
 	return i, err
+}
+
+const setUserSessionIssuerLifetimeFixture = `-- name: SetUserSessionIssuerLifetimeFixture :exec
+UPDATE user_session_issuers
+SET session_duration = $1,
+    session_inactivity_timeout_seconds = $2
+WHERE id = $3 AND project_id = $4
+`
+
+type SetUserSessionIssuerLifetimeFixtureParams struct {
+	SessionDuration                 pgtype.Interval
+	SessionInactivityTimeoutSeconds pgtype.Int4
+	ID                              uuid.UUID
+	ProjectID                       uuid.NullUUID
+}
+
+// Test fixture: sets an issuer's session duration and inactivity timeout,
+// which no management API writes yet.
+func (q *Queries) SetUserSessionIssuerLifetimeFixture(ctx context.Context, arg SetUserSessionIssuerLifetimeFixtureParams) error {
+	_, err := q.db.Exec(ctx, setUserSessionIssuerLifetimeFixture,
+		arg.SessionDuration,
+		arg.SessionInactivityTimeoutSeconds,
+		arg.ID,
+		arg.ProjectID,
+	)
+	return err
 }
 
 const setUserSessionIssuerMigrationPreviewLockTimeout = `-- name: SetUserSessionIssuerMigrationPreviewLockTimeout :exec

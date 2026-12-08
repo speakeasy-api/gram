@@ -2527,6 +2527,8 @@ INSERT INTO user_sessions (
     refresh_token_hash,
     refresh_expires_at,
     expires_at,
+    session_inactivity_timeout_seconds,
+    session_absolute_expires_at,
     tool_selection,
     resource,
     sign_in_id,
@@ -2545,6 +2547,8 @@ SELECT
     @refresh_token_hash,
     @refresh_expires_at,
     @expires_at,
+    sqlc.narg('session_inactivity_timeout_seconds'),
+    sqlc.narg('session_absolute_expires_at'),
     @tool_selection,
     sqlc.narg('resource'),
     (SELECT sign_in.id FROM sign_in),
@@ -4267,3 +4271,11 @@ RETURNING id;
 
 -- name: WithdrawWorkloadAdmissionFixture :exec
 UPDATE workload_identity_admissions SET deleted_at = clock_timestamp() WHERE id = @id;
+
+-- name: SetUserSessionIssuerLifetimeFixture :exec
+-- Test fixture: sets an issuer's session duration and inactivity timeout,
+-- which no management API writes yet.
+UPDATE user_session_issuers
+SET session_duration = @session_duration,
+    session_inactivity_timeout_seconds = sqlc.narg('session_inactivity_timeout_seconds')
+WHERE id = @id AND project_id = @project_id;

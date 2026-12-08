@@ -1,0 +1,5 @@
+---
+"server": minor
+---
+
+MCP sign-ins can now end sessions that go unused, once an inactivity timeout is set on the sign-in. The timeout is set through the session controls in the management API and dashboard, which ship separately; until one is set, no session expires for inactivity. With a timeout, a session's refresh token expires that long after its last refresh, and each refresh moves that forward, never past the session's own deadline: the sign-in's Session length, or the shorter duration chosen at consent. A client that keeps refreshing stays signed in until that deadline and then signs in again; one that stops refreshing is asked to sign in again sooner. Timeouts are at least one hour, and an access token lasts at most half the timeout, so a client that refreshes when its access token expires has time to do so; near the session's deadline, both tokens can expire together. Shortening the inactivity timeout applies to signed-in sessions at their next refresh, while a new Session length, shorter or longer, and a longer timeout apply only to new sign-ins. Sessions that started before a timeout was set keep their fixed length.
