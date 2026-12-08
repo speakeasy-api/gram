@@ -1,3 +1,4 @@
+import { invalidateAllGrants } from "@gram/client/react-query/grants.js";
 import { invalidateAllMcpServers } from "@gram/client/react-query/mcpServers.js";
 import {
   Collapsible,
@@ -60,6 +61,7 @@ export default function DeployStep({
   );
 
   const client = useSdkClient();
+  const queryClient = useQueryClient();
   const mounted = React.useRef(false);
   React.useEffect(() => {
     mounted.current = true;
@@ -194,6 +196,8 @@ export default function DeployStep({
               description: `Tools generated from ${assetName}`,
             },
           }));
+        // Creating a server gives its creator Manage on it.
+        void invalidateAllGrants(queryClient);
         if (!mounted.current) return;
         if (gateway?.gatewayId) stepper.meta.current.toolset = toolset;
 
@@ -251,6 +255,7 @@ export default function DeployStep({
     step.state,
     toolUrns,
     client,
+    queryClient,
     stepper.meta,
     telemetry,
     gateway,

@@ -1,3 +1,4 @@
+import { invalidateAllGrants } from "@gram/client/react-query/grants.js";
 import {
   accountCatalogProvider,
   accountSetupUrls,
@@ -998,6 +999,8 @@ export function useRemoteMcpInstallWorkflow({
           refetchType: "all",
         }),
         invalidateAllMcpServers(queryClient, { refetchType: "all" }),
+        // Creating a server gives its creator Manage on it.
+        invalidateAllGrants(queryClient),
         invalidateAllMcpEndpoints(queryClient, { refetchType: "all" }),
         // Every create links a fresh user_session_issuer.
         invalidateAllUserSessionIssuers(queryClient, { refetchType: "all" }),

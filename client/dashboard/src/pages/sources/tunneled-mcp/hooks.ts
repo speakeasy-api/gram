@@ -1,3 +1,4 @@
+import { invalidateAllGrants } from "@gram/client/react-query/grants.js";
 import { useSdkClient, useSlugs } from "@/contexts/Sdk";
 import {
   deleteSourceCascade,
@@ -99,6 +100,8 @@ export function useCreateTunneledMcpSource(): UseMutationResult<
       await Promise.all([
         invalidateAllTunneledMcpServers(queryClient, { refetchType: "all" }),
         invalidateAllMcpServers(queryClient, { refetchType: "all" }),
+        // Creating a server gives its creator Manage on it.
+        invalidateAllGrants(queryClient),
         invalidateAllMcpEndpoints(queryClient, { refetchType: "all" }),
         invalidateAllUserSessionIssuers(queryClient, { refetchType: "all" }),
       ]);

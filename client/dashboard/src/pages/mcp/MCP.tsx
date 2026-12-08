@@ -1,3 +1,5 @@
+import * as authz from "@/lib/authz.gen";
+import { useProject } from "@/contexts/Auth";
 import { RequireScope } from "@/components/require-scope";
 import { GatewayCard } from "@/components/mcp/GatewayCard";
 import { ProjectGatewayCard } from "@/components/mcp/ProjectGatewayCard";
@@ -83,6 +85,7 @@ export const MCPPage = (): JSX.Element => {
 };
 
 function MCPOverview() {
+  const project = useProject();
   const routes = useRoutes();
 
   // These listing fetches are non-critical: degrade to the last good (or empty)
@@ -325,7 +328,13 @@ function MCPOverview() {
     !showProjectGateway;
 
   const newMcpServerButton = (
-    <RequireScope scope="mcp:write" level="component">
+    <RequireScope
+      check={[
+        authz.mcpServers(project.id).create(),
+        authz.mcpServers(project.id).write(),
+      ]}
+      level="component"
+    >
       {/* h-10 matches the toolbar's own controls, which Toolbar.Actions
           leaves to its children to size. */}
       <Button size="sm" className="h-10" onClick={() => routes.mcp.add.goTo()}>

@@ -1,3 +1,4 @@
+import { invalidateAllGrants } from "@gram/client/react-query/grants.js";
 import { useIsSpeakeasyStaff } from "@/contexts/Auth";
 import { useSdkClient } from "@/contexts/Sdk";
 import { formatRemoteMcpDisplay } from "@/lib/sources";
@@ -91,6 +92,8 @@ export function useCreateUnproxiedMcpSource(): UseMutationResult<
           refetchType: "all",
         }),
         invalidateAllMcpServers(queryClient, { refetchType: "all" }),
+        // Creating a server gives its creator Manage on it.
+        invalidateAllGrants(queryClient),
       ]);
     },
   });
