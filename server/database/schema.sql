@@ -12863,16 +12863,10 @@ CREATE TABLE IF NOT EXISTS risk_results (
   found BOOLEAN NOT NULL,
   rule_id TEXT,
   description TEXT,
-  match TEXT,
   start_pos INT,
   end_pos INT,
   confidence DOUBLE PRECISION,
   tags TEXT[],
-
-  -- All matched spans attributed to this one finding, as a JSON array of
-  -- {match,field,path,start_pos,end_pos}. match/start_pos/end_pos above mirror
-  -- the primary (first) span; spans is the full set. NULL for legacy/empty rows.
-  spans jsonb,
 
   -- Populated on rows that represent a message the scanner could not analyze
   -- after exhausting its retry budget
@@ -12934,7 +12928,6 @@ COMMENT ON COLUMN risk_results.found IS 'Whether the scan found a risk in the an
 COMMENT ON COLUMN risk_results.rule_id IS 'Detection rule that matched. Security finding.
 @access: restricted';
 COMMENT ON COLUMN risk_results.description IS '@access: opaque-restricted';
-COMMENT ON COLUMN risk_results.match IS '@access: secret-restricted';
 COMMENT ON COLUMN risk_results.start_pos IS 'Start offset of the primary match in the scanned content. Security finding.
 @access: restricted';
 COMMENT ON COLUMN risk_results.end_pos IS 'End offset of the primary match in the scanned content. Security finding.
@@ -12943,7 +12936,6 @@ COMMENT ON COLUMN risk_results.confidence IS 'Detector confidence for the findin
 @access: restricted';
 COMMENT ON COLUMN risk_results.tags IS 'Detector tags for the finding. Security finding.
 @access: restricted';
-COMMENT ON COLUMN risk_results.spans IS '@access: secret-restricted';
 COMMENT ON COLUMN risk_results.dead_letter_reason IS '@access: opaque-restricted';
 COMMENT ON COLUMN risk_results.excluded_at IS '@access: confidential';
 COMMENT ON COLUMN risk_results.excluded_exclusion_id IS '@access: confidential';

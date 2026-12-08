@@ -1,4 +1,4 @@
-h1:PVd+UspDqRrvI8RaRtzpOLzLOGc6SBCFofu0MCTHNgg=
+h1:DvEmiwFWro9kpoq2ujpbV5myoULsjjLxuMjBq03m2HU=
 20250502122425_initial-tables.sql h1:Hu3O60/bB4fjZpUay8FzyOjw6vngp087zU+U/wVKn7k=
 20250502130852_initial-indexes.sql h1:oYbnwi9y9PPTqu7uVbSPSALhCY8XF3rv03nDfG4b7mo=
 20250502154250_relax-http-security-fields.sql h1:0+OYIDq7IHmx7CP5BChVwfpF2rOSrRDxnqawXio2EVo=
@@ -584,3 +584,4 @@ h1:PVd+UspDqRrvI8RaRtzpOLzLOGc6SBCFofu0MCTHNgg=
 20261206134351_user-session-issuer-dcr-admission-mode.sql h1:ag0Jmhjv3uIyr5eg8ILcVvm/OeAfDkkX01QKAXOHbm8=
 20261207174558_audit-subject-project-index.sql h1:Pj1xOLqcJjgxW9ost7M7RFYbZBuRAdonwA0qihPMCPs=
 20261207194142_improved-mcp-session-controls.sql h1:F+8OgzR1a4LfJHgaZD5KGBYT5E26DClbT9d8Lv1h5sw=
+20261208003050_risk-results-drop-match-spans.sql h1:VOLL6Gc9UcyVqvd8FvyWtrV8r/AGSI7OzY6tPQEkgyU=
