@@ -94,6 +94,63 @@ const expired = {
   accessExpiresAt: new Date(0),
 } as RemoteSession;
 
+// The address line reads elsewhere; here it only has to show which reading
+// of the server it was given.
+vi.mock("./ServerAddresses", () => ({
+  ServerAddresses: ({ server }: { server: InventoryServer }) => (
+    <div>
+      Addresses for {server.name} on {server.networkAccessMode}
+    </div>
+  ),
+}));
+
+it("gives the address line the current reading of a server, not the one selected earlier", () => {
+  const selected = { ...server, networkAccessMode: "public_only" };
+  const props = {
+    servers: [selected],
+    allServers: false,
+    showAddresses: true,
+    onRemove: vi.fn<(id: string) => void>(),
+    connections: {
+      byServer: new Map(),
+      refetch: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+    },
+  };
+  const { rerender } = render(
+    <StepAuthentication {...props} currentServers={[selected]} />,
+    { wrapper: MemoryRouter },
+  );
+  expect(
+    screen.getByText("Addresses for Example server on public_only"),
+  ).toBeTruthy();
+
+  // A later read says the server now answers only privately; the selection
+  // is the same object as before.
+  rerender(
+    <StepAuthentication
+      {...props}
+      currentServers={[{ ...selected, networkAccessMode: "private_only" }]}
+    />,
+  );
+  expect(
+    screen.getByText("Addresses for Example server on private_only"),
+  ).toBeTruthy();
+
+  // A read that answered without the server (disabled or removed since)
+  // leaves no address to copy; the row itself stays.
+  rerender(<StepAuthentication {...props} currentServers={[]} />);
+  expect(screen.queryByText(/Addresses for Example server/)).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Remove Example server" }),
+  ).toBeTruthy();
+
+  // While the read is out or has failed, the selected reading stands.
+  rerender(<StepAuthentication {...props} currentServers={undefined} />);
+  expect(
+    screen.getByText("Addresses for Example server on public_only"),
+  ).toBeTruthy();
+});
+
 it("links incomplete typed setup to the owning server's Sign-in settings", () => {
   render(
     <StepAuthentication

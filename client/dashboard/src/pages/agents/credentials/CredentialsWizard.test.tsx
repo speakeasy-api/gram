@@ -15,6 +15,7 @@ import {
 import { MemoryRouter } from "react-router";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui/Tooltip";
 import { invalidateAgentPolicy } from "../agent-policy-grants";
 import { CredentialsWizard } from "./CredentialsWizard";
 
@@ -416,6 +417,18 @@ vi.mock("@gram/client/react-query/listToolsetsForOrg.js", () => ({
 vi.mock("../agent-policy-grants", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../agent-policy-grants")>()),
   invalidateAgentPolicy: vi.fn(),
+}));
+// The gateways that serve each server are read per row on the MCP sign-in
+// tab and have their own tests; here no gateway serves any of them.
+vi.mock("./useServerGateways", () => ({
+  useServerGateways: () => new Map(),
+}));
+vi.mock("./useGatewayAddresses", () => ({
+  useReachableAddresses: (server: { mcpUrl?: string }) => ({
+    server: server.mcpUrl,
+    gateways: [],
+    settled: true,
+  }),
 }));
 // Highlighting is asynchronous and splits code into token elements; the
 // snippet's text is what these tests read.
@@ -4012,14 +4025,17 @@ describe("The MCP sign-in tab", () => {
     render(
       <MemoryRouter>
         <QueryClientProvider client={client}>
-          <CredentialsWizard
-            agent={agent}
-            section
-            grants={grants}
-            onDone={(id) => {
-              onDone(id);
-            }}
-          />
+          {/* The address under each server has a copy button with a tooltip. */}
+          <TooltipProvider>
+            <CredentialsWizard
+              agent={agent}
+              section
+              grants={grants}
+              onDone={(id) => {
+                onDone(id);
+              }}
+            />
+          </TooltipProvider>
         </QueryClientProvider>
       </MemoryRouter>,
     );
@@ -4561,14 +4577,17 @@ describe("Servers that sign in as a person", () => {
       render(
         <MemoryRouter>
           <QueryClientProvider client={client}>
-            <CredentialsWizard
-              agent={agent}
-              section
-              grants={grants}
-              onDone={(id) => {
-                onDone(id);
-              }}
-            />
+            {/* The address under each server has a copy button with a tooltip. */}
+            <TooltipProvider>
+              <CredentialsWizard
+                agent={agent}
+                section
+                grants={grants}
+                onDone={(id) => {
+                  onDone(id);
+                }}
+              />
+            </TooltipProvider>
           </QueryClientProvider>
         </MemoryRouter>,
       );

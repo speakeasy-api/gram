@@ -1,5 +1,6 @@
 import { useRoutes } from "@/routes";
 import { mcpServerRouteParam } from "@/lib/sources";
+import { ServerAddresses } from "./ServerAddresses";
 import { ServerInfoPopover } from "./ServerInfoPopover";
 import { useEffect, useRef, useState, type JSX, type ReactNode } from "react";
 import {
@@ -61,6 +62,8 @@ export function StepAuthentication({
   listAction,
   credentialChoice,
   showHeader = true,
+  showAddresses = false,
+  currentServers,
 }: {
   servers: InventoryServer[];
   connections: OwnerConnections;
@@ -93,7 +96,27 @@ export function StepAuthentication({
   };
   /** False where the page around it already titles the step. */
   showHeader?: boolean;
+  /**
+   * Shows, under each server, the addresses the agent can call it at. For an
+   * agent that exists: during setup the install step gives the address.
+   */
+  showAddresses?: boolean;
+  /**
+   * The servers as last read, absent while that read is out or has failed.
+   * `servers` can be a selection made earlier; the addresses follow the
+   * current reading of a server, so a change to the network it answers on
+   * shows without reopening the tab, and a server the read no longer lists
+   * (disabled or removed since) shows no address.
+   */
+  currentServers?: InventoryServer[];
 }): JSX.Element {
+  // The server as the address line should read it. Nothing once a read that
+  // answered leaves it out: an address built from the earlier selection would
+  // be one the runtime now refuses.
+  const addressed = (server: InventoryServer): InventoryServer | undefined =>
+    currentServers
+      ? currentServers.find((current) => current.id === server.id)
+      : server;
   const { user } = useSession();
   // The server whose sign-in popup is open, and then the one whose connection
   // is being read back after it closed.
@@ -311,6 +334,12 @@ export function StepAuthentication({
                   <X className="size-4" />
                 </Button>
               </div>
+              {showAddresses && addressed(server) && (
+                // Outside the trigger: it holds a link and copy buttons.
+                <div className="-mt-2 pb-3">
+                  <ServerAddresses server={addressed(server)!} />
+                </div>
+              )}
               <AccordionContent>
                 {credentialChoice?.show(server.id) &&
                   (server.kind === "Remote" || server.kind === "Tunneled") &&
