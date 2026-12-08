@@ -558,7 +558,7 @@ mcpFeedback.list | session+project, key(producer)+project | project:read (projec
 mcpFeedback.updateSettings | session+project, key(producer)+project | project:read (project slug), mcp:read, mcp:write
 mcpMetadata.exportMcpMetadata | key(consumer)+project, session+project | project:read (project slug)
 mcpMetadata.getMcpMetadata | key(consumer)+project, session+project | project:read (project slug)
-mcpMetadata.setMcpMetadata | key(consumer)+project, session+project | project:read (project slug)
+mcpMetadata.setMcpMetadata | key(producer)+project, session+project | project:read (project slug), mcp:write
 mcpRegistries.clearCache | session+project, key(producer)+project | project:read (project slug)
 mcpRegistries.getServerDetails | session+project, key(producer)+project | project:read (project slug), project:read
 mcpRegistries.getSetupDocs | session+project, key(producer)+project | project:read (project slug), project:read

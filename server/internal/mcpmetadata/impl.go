@@ -402,6 +402,12 @@ func (s *Service) SetMcpMetadata(ctx context.Context, payload *gen.SetMcpMetadat
 		return nil, err
 	}
 
+	// The same permission mcpServers.update asks for, checked before the save
+	// takes any lock so a caller without it cannot contend the backend lock.
+	if err := s.authz.Require(ctx, authz.MCPServer(authz.MCPServerIDFrom(backend.grantResourceID()), authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
+		return nil, err
+	}
+
 	switch {
 	case backend.toolset != nil:
 		logger = logger.With(
@@ -821,6 +827,18 @@ func (b *resolvedMetadataBackend) backendID() uuid.UUID {
 		return b.toolset.ID
 	}
 	return b.mcpServer.ID
+}
+
+// grantResourceID is the id mcp grants name the backend by: the toolset's for
+// a hosted backend under either key, the server's own otherwise.
+func (b *resolvedMetadataBackend) grantResourceID() string {
+	if b.toolset != nil {
+		return b.toolset.ID.String()
+	}
+	if b.mcpServer.ToolsetID.Valid {
+		return b.mcpServer.ToolsetID.UUID.String()
+	}
+	return b.mcpServer.ID.String()
 }
 
 // canonicalWrapperID returns the live canonical wrapper of a hosted backend whose toolset is live.

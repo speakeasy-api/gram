@@ -1,3 +1,4 @@
+import type { Toolset } from "@/lib/toolTypes";
 import type { McpServer } from "@gram/client/models/components/mcpserver.js";
 import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
@@ -75,8 +76,50 @@ vi.mock("./sections/VisibilitySection", () => ({
   AvailabilitySection: () => <h2>Availability</h2>,
   VisibilitySection: () => <h2>Visibility</h2>,
 }));
-vi.mock("@/hooks/useRBAC", () => ({
-  useRBAC: () => ({ hasScope: () => true }),
+const permissionState = vi.hoisted(() => ({
+  grants: undefined as
+    | Array<{
+        scope: string;
+        selectors: Array<Record<string, string>>;
+      }>
+    | undefined,
+}));
+vi.mock("@/hooks/useRBAC", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/hooks/useRBAC")>();
+  return {
+    ...actual,
+    useRBAC: () => ({
+      hasScope: (
+        ...args: Parameters<ReturnType<typeof actual.useRBAC>["hasScope"]>
+      ) =>
+        permissionState.grants === undefined ||
+        actual.hasScopeInGrants(permissionState.grants, ...args),
+    }),
+  };
+});
+vi.mock("@/pages/mcp/MCPEnvironmentSettings", () => ({
+  MCPAuthenticationTab: () => <button>Change default environment</button>,
+  ToolsetOAuthSection: () => <h2>Hosted sign-in</h2>,
+}));
+vi.mock("@/pages/mcp/MCPPerformanceTab", () => ({
+  MCPPerformanceTab: () => <h2>Performance</h2>,
+}));
+vi.mock("@/pages/mcp/x/hosted/ExportJsonSection", () => ({
+  ExportJsonSection: () => <h2>Export</h2>,
+}));
+vi.mock("@gram/client/react-query/getMcpMetadata.js", () => ({
+  useGetMcpMetadata: () => ({ data: { metadata: {} } }),
+}));
+vi.mock("@/components/mcp_install_page/useMcpMetadataForm", () => ({
+  useMcpMetadataMetadataForm: () => ({
+    isLoading: false,
+    instructionsDirty: true,
+    instructionsHandlers: { value: "Existing instructions", onChange: vi.fn() },
+    saveAsync: vi.fn(),
+  }),
+}));
+vi.mock("@/hooks/useOpenRouterModel", () => ({
+  useOpenRouterModel: () => ({}),
 }));
 vi.mock("@/hooks/usePluginWriteAccess", () => ({
   usePluginWriteAccess: () => true,
@@ -169,11 +212,12 @@ function renderAreas(mcpServer: McpServer): Record<string, string[]> {
   );
 }
 
-function renderTab(mcpServer: McpServer): void {
+function renderTab(mcpServer: McpServer, hostedToolset?: Toolset): void {
   render(
     <MemoryRouter>
       <SettingsTab
         mcpServer={mcpServer}
+        hostedToolset={hostedToolset}
         endpoints={[]}
         isLoadingEndpoints={false}
       />
@@ -183,6 +227,7 @@ function renderTab(mcpServer: McpServer): void {
 
 afterEach(() => {
   cleanup();
+  permissionState.grants = undefined;
 });
 
 describe("SettingsTab", () => {
@@ -371,4 +416,41 @@ describe("SettingsTab typed outbound identity", () => {
       ),
     ).not.toContain("Credentials");
   });
+});
+
+describe("SettingsTab hosted metadata permissions", () => {
+  it.each([
+    ["project-2", false],
+    ["project-1", true],
+  ])(
+    "enables hosted editors only for a wildcard in the displayed project (%s)",
+    (projectId, allowed) => {
+      permissionState.grants = [
+        {
+          scope: "mcp:write",
+          selectors: [{ resourceKind: "mcp", resourceId: "*", projectId }],
+        },
+      ];
+      renderTab(server({ id: "toolset-1", toolsetId: "toolset-1" }), {
+        id: "toolset-1",
+        projectId: "project-1",
+        name: "Hosted tools",
+        tools: [],
+      } as unknown as Toolset);
+
+      const instructions = screen.getByRole("textbox") as HTMLTextAreaElement;
+      expect(instructions.value).toBe("Existing instructions");
+      expect(instructions.disabled).toBe(!allowed);
+      expect(screen.queryByRole("button", { name: "Save" }) !== null).toBe(
+        allowed,
+      );
+      expect(
+        screen.queryByRole("button", { name: "Generate with AI" }) !== null,
+      ).toBe(allowed);
+      expect(
+        screen.queryByRole("button", { name: "Change default environment" }) !==
+          null,
+      ).toBe(allowed);
+    },
+  );
 });

@@ -132,7 +132,8 @@ export function SettingsTab({
   const { hasScope } = useRBAC();
   const canWritePlugins = usePluginWriteAccess();
   const canWriteToolset =
-    !!hostedToolset && hasScope("mcp:write", hostedToolset.id);
+    !!hostedToolset &&
+    hasScope("mcp:write", hostedToolset.id, mcpServer.projectId);
 
   // The source rows behind this server. Each section edits the source
   // directly, so they are fetched once here rather than per section.
@@ -339,6 +340,7 @@ export function SettingsTab({
                 <ServerInstructionsSection
                   mcpServerId={mcpServer.id}
                   writeResourceId={hostedToolset.id}
+                  projectId={mcpServer.projectId}
                   name={mcpServer.name || hostedToolset.name}
                   tools={hostedToolset.tools}
                 />

@@ -11,6 +11,7 @@ export function DisplayNameField({
   placeholder,
   error,
   maxLength,
+  disabled,
   overLimitMessage,
 }: {
   id: string;
@@ -24,6 +25,7 @@ export function DisplayNameField({
    * same UTF-16 units the input enforces.
    */
   maxLength?: number;
+  disabled?: boolean;
   /** Set when the draft is over the limit: warns rather than blocks typing. */
   overLimitMessage?: string;
 }): JSX.Element {
@@ -37,6 +39,7 @@ export function DisplayNameField({
       <Input
         id={id}
         value={value}
+        disabled={disabled}
         onChange={onChange}
         placeholder={placeholder}
         maxLength={maxLength}
