@@ -26,6 +26,7 @@ import (
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/serveraccess"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/tombstone"
+	metamcprepo "github.com/speakeasy-api/gram/server/internal/metamcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/mv"
 	"github.com/speakeasy-api/gram/server/internal/networkaccess"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
@@ -247,11 +248,29 @@ type endpointCreateAuthorization struct {
 }
 
 // requireEndpointCreateWrite authorizes an endpoint create: mcp:write on the server for a canonical hosted
-// server, otherwise on the project, or on the server alone for a caller who manages just that server, such as
-// the person who created it.
-func (s *Service) requireEndpointCreateWrite(ctx context.Context, logger *slog.Logger, authCtx *contextvalues.AuthContext, mcpServerID uuid.NullUUID) (endpointCreateAuthorization, error) {
+// server, otherwise on the project, or on the server or gateway alone for a caller who manages just that one,
+// such as the person who created it.
+func (s *Service) requireEndpointCreateWrite(ctx context.Context, logger *slog.Logger, authCtx *contextvalues.AuthContext, mcpServerID, metaMcpServerID uuid.NullUUID) (endpointCreateAuthorization, error) {
 	none := endpointCreateAuthorization{Hosted: false, ServerOnly: false, Server: ""}
 	project := authz.ProjectIDOf(*authCtx.ProjectID)
+	if metaMcpServerID.Valid {
+		gateway, err := metamcprepo.New(s.db).GetMetaMCPServer(ctx, metamcprepo.GetMetaMCPServerParams{ID: metaMcpServerID.UUID, OrganizationID: authCtx.ActiveOrganizationID, ProjectID: *authCtx.ProjectID})
+		switch {
+		case err == nil:
+			managesAll, err := s.authz.Decide(authz.WithoutChallenges(ctx), authz.MCPServers(project).Write())
+			if err != nil {
+				return none, err
+			}
+			if !managesAll.AllAllowed {
+				if err := s.authz.Require(ctx, authz.MCPServer(authz.MCPServerIDOf(gateway.ID), project).Write()); err != nil {
+					return none, err
+				}
+				return endpointCreateAuthorization{Hosted: false, ServerOnly: true, Server: gateway.ID.String()}, nil
+			}
+		case !errors.Is(err, pgx.ErrNoRows):
+			return none, oops.E(oops.CodeUnexpected, err, "get endpoint backing gateway").LogError(ctx, logger)
+		}
+	}
 	if mcpServerID.Valid {
 		server, err := mcpserversrepo.New(s.db).GetMCPServerByIDAndProjectID(ctx, mcpserversrepo.GetMCPServerByIDAndProjectIDParams{ID: mcpServerID.UUID, ProjectID: *authCtx.ProjectID})
 		switch {

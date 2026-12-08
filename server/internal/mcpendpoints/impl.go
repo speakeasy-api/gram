@@ -134,8 +134,8 @@ func (s *Service) CreateMcpEndpoint(ctx context.Context, payload *gen.CreateMcpE
 	}
 
 	// Like updates, a hosted endpoint create checks mcp:write on its server instead of the project, and so does one
-	// by a caller who manages only the server.
-	authorized, err := s.requireEndpointCreateWrite(ctx, logger, authCtx, mcpServerID)
+	// by a caller who manages only the server or gateway.
+	authorized, err := s.requireEndpointCreateWrite(ctx, logger, authCtx, mcpServerID, metaMcpServerID)
 	if err != nil {
 		return nil, err
 	}
@@ -202,7 +202,7 @@ func (s *Service) CreateMcpEndpoint(ctx context.Context, payload *gen.CreateMcpE
 		return nil, oops.E(oops.CodeInvalid, err, "invalid mcp endpoint").LogError(ctx, logger)
 	}
 	hosted := mcpServerID.Valid && isCanonicalHosted(mcpServer)
-	if hosted != authorized.Hosted || (authorized.ServerOnly && serveraccess.ResourceID(mcpServer.ID, mcpServer.ToolsetID).String() != authorized.Server) {
+	if hosted != authorized.Hosted || (authorized.ServerOnly && mcpServerID.Valid && serveraccess.ResourceID(mcpServer.ID, mcpServer.ToolsetID).String() != authorized.Server) {
 		return nil, oops.E(oops.CodeConflict, nil, "mcp server changed while creating its endpoint").LogWarn(ctx, logger)
 	}
 	if hosted {
