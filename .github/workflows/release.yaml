@@ -156,9 +156,105 @@ jobs:
           # Pushes the release tags and creates the GitHub releases on gram.
           github-token: ${{ secrets.GITHUB_TOKEN }}
           publish-script: mise exec --env viteprod -- aube exec changeset -- publish
+          # The tag-and-release job does these. The action would create each
+          # tag at the commit that triggered the run (GITHUB_SHA), the mirror
+          # push's tip, rather than the version commit.
+          push-git-tags: false
+          create-github-releases: false
+
+  # Tags and GitHub releases for what the release job published, at the
+  # version commit. A separate job so that "Re-run failed jobs" retries it
+  # with the release job's outputs; rerunning the release job would find
+  # nothing left to publish and skip everything after it. Safe to rerun:
+  # existing tags must already be on the version commit, and existing
+  # releases are left alone.
+  #
+  # Only re-run a failed release while it's still the newest one. Once a
+  # newer version of the CLI or tunnel agent has shipped, re-running an older
+  # run would republish that older version as latest (npm, Homebrew, the
+  # :latest image). Release an older version by hand instead.
+  tag-and-release:
+    needs: [release]
+    if: github.repository == 'speakeasy-api/gram' && needs.release.outputs.published == 'true'
+    name: Tag and release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # to create tags and releases
+    steps:
+      - name: Checkout the version commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release.outputs.versionSha }}
+          persist-credentials: false
+      - name: Create tags and releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PUBLISHED_PACKAGES: ${{ needs.release.outputs.publishedPackages }}
+          VERSION_SHA: ${{ needs.release.outputs.versionSha }}
+        run: |
+          set -euo pipefail
+          while IFS=$'\t' read -r name version; do
+            tag="$name@$version"
+
+            # Tag first, and only at the version commit. Resolving through
+            # commits/ peels annotated tags to their commit.
+            if sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$tag" --jq .sha 2>/dev/null); then
+              if [[ $sha != "$VERSION_SHA" ]]; then
+                echo "::error::Tag $tag already exists at $sha, not the version commit $VERSION_SHA. Move or delete it, then re-run this job."
+                exit 1
+              fi
+            else
+              gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$tag" -f "sha=$VERSION_SHA" --silent
+              echo "Tagged $tag at $VERSION_SHA"
+            fi
+
+            if gh release view "$tag" >/dev/null 2>&1; then
+              echo "Release $tag already exists"
+              continue
+            fi
+
+            # Same rules as changesets/action: no CHANGELOG.md means no
+            # release, the body is the entry under the version's heading, and
+            # a version with a "-" is a prerelease.
+            # shellcheck disable=SC2016 # $name is a jq variable
+            pkg=$(git ls-files -- 'package.json' '*/package.json' | xargs jq -r --arg name "$name" 'select(.name == $name) | input_filename')
+            if [[ -z $pkg || $pkg == *$'\n'* ]]; then
+              echo "::error::Expected one package.json named $name, found: ${pkg:-none}"
+              exit 1
+            fi
+            changelog="$(dirname "$pkg")/CHANGELOG.md"
+            if [[ ! -f $changelog ]]; then
+              echo "No $changelog, so no release for $tag"
+              continue
+            fi
+            awk -v version="$version" '
+              /^```/ { fence = !fence }
+              !fence && /^#+[ \t]/ {
+                match($0, /^#+/)
+                level = RLENGTH
+                title = substr($0, level + 1)
+                gsub(/^[ \t]+|[ \t]+$/, "", title)
+                if (found && level <= found) exit
+                if (!found && title == version) { found = level; next }
+              }
+              found { print }
+              END { if (!found) exit 3 }
+            ' "$changelog" >"$RUNNER_TEMP/notes.md" || {
+              # An entry can be empty (a fixed-group bump with no notes of
+              # its own); only a missing heading is an error.
+              echo "::error::No entry for $version in $changelog"
+              exit 1
+            }
+            prerelease=false
+            if [[ $version == *-* ]]; then
+              prerelease=true
+            fi
+            gh release create "$tag" --verify-tag --title "$tag" --notes-file "$RUNNER_TEMP/notes.md" --prerelease="$prerelease"
+          done < <(jq -r '.[] | [.name, .version] | @tsv' <<<"$PUBLISHED_PACKAGES")
 
   release-cli:
-    needs: [release]
+    needs: [release, tag-and-release]
     if: github.repository == 'speakeasy-api/gram' && needs.release.outputs.published == 'true' && contains(fromJSON(needs.release.outputs.publishedPackages).*.name, 'cli')
     name: Release speakeasy CLI
     # npm trusted publishing for @speakeasy-api/cli requires a GitHub-hosted
@@ -224,7 +320,7 @@ jobs:
           GORELEASER_KEY: ${{secrets.GORELEASER_PRO_LICENSE_KEY}}
 
   release-tunnel-agent:
-    needs: [release]
+    needs: [release, tag-and-release]
     if: github.repository == 'speakeasy-api/gram' && needs.release.outputs.published == 'true' && contains(fromJSON(needs.release.outputs.publishedPackages).*.name, 'tunnel')
     name: Release Speakeasy Tunnel Agent image
     runs-on: ubuntu-latest
