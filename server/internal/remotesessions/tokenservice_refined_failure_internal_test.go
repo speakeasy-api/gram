@@ -40,12 +40,12 @@ func TestRefreshErrorIs(t *testing.T) {
 		},
 		{
 			name: "upstream invalid_grant",
-			err:  newTokenRefreshErrorFromHTTP(http.StatusBadRequest, "400 Bad Request", []byte(`{"error":"invalid_grant"}`)),
+			err:  newTokenRefreshErrorFromHTTP("", http.StatusBadRequest, "400 Bad Request", []byte(`{"error":"invalid_grant"}`)),
 			want: nil,
 		},
 		{
 			name: "upstream invalid_client marks the client for re-registration",
-			err:  newTokenRefreshErrorFromHTTP(http.StatusUnauthorized, "401 Unauthorized", []byte(`{"error":"invalid_client"}`)),
+			err:  newTokenRefreshErrorFromHTTP("", http.StatusUnauthorized, "401 Unauthorized", []byte(`{"error":"invalid_client"}`)),
 			want: nil,
 		},
 		{
@@ -55,12 +55,12 @@ func TestRefreshErrorIs(t *testing.T) {
 		},
 		{
 			name: "upstream rejects the client's request",
-			err:  newTokenRefreshErrorFromHTTP(http.StatusBadRequest, "400 Bad Request", []byte(`{"error":"unauthorized_client"}`)),
+			err:  newTokenRefreshErrorFromHTTP("", http.StatusBadRequest, "400 Bad Request", []byte(`{"error":"unauthorized_client"}`)),
 			want: ErrRemoteSessionMisconfigured,
 		},
 		{
 			name: "upstream rejects without a recognizable body",
-			err:  newTokenRefreshErrorFromHTTP(http.StatusNotFound, "404 Not Found", []byte(`not found`)),
+			err:  newTokenRefreshErrorFromHTTP("", http.StatusNotFound, "404 Not Found", []byte(`not found`)),
 			want: ErrRemoteSessionMisconfigured,
 		},
 		{
@@ -85,12 +85,12 @@ func TestRefreshErrorIs(t *testing.T) {
 		},
 		{
 			name: "upstream server error",
-			err:  newTokenRefreshErrorFromHTTP(http.StatusBadGateway, "502 Bad Gateway", []byte(`upstream down`)),
+			err:  newTokenRefreshErrorFromHTTP("", http.StatusBadGateway, "502 Bad Gateway", []byte(`upstream down`)),
 			want: ErrRemoteSessionUnavailable,
 		},
 		{
 			name: "upstream rate limited",
-			err:  newTokenRefreshErrorFromHTTP(http.StatusTooManyRequests, "429 Too Many Requests", []byte(`{"error":"temporarily_unavailable"}`)),
+			err:  newTokenRefreshErrorFromHTTP("", http.StatusTooManyRequests, "429 Too Many Requests", []byte(`{"error":"temporarily_unavailable"}`)),
 			want: ErrRemoteSessionUnavailable,
 		},
 		{

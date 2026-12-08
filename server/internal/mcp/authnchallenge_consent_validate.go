@@ -176,12 +176,12 @@ const validationLimitedNotice = "Try again in a moment"
 const refreshUnavailableNotice = "Your last refresh didn't finish. Try again shortly."
 
 // refreshReconnectNotice names the card's own control for a saved sign-in that can't be renewed.
-func refreshReconnectNotice(connected bool) string {
-	if connected {
-		// A connected card offers Disconnect, not Reconnect.
-		return "Your saved sign-in can't be renewed. Disconnect this service, then connect it again."
+func refreshReconnectNotice(offersConnect bool) string {
+	if offersConnect {
+		return "Your saved sign-in can't be used anymore. Reconnect this service to fix it."
 	}
-	return "Your saved sign-in can't be used anymore. Reconnect this service to fix it."
+	// The access token still works; the card offers Reconnect once it expires.
+	return "Your saved sign-in can't be renewed. It keeps working until it expires. Then reconnect this service."
 }
 
 // newValidationLimiter builds the per-challenge verify limiter; nil without Redis.

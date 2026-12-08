@@ -1754,7 +1754,7 @@ func (s *RefreshService) postRefreshGrant(
 		return zero, fmt.Errorf("read refresh response: %w: %w: %w", errRefreshUpstreamUnreachable, errRefreshUnusableAnswer, err)
 	}
 	if resp.StatusCode/100 != 2 {
-		refreshErr := newTokenRefreshErrorFromHTTP(resp.StatusCode, resp.Status, body)
+		refreshErr := newTokenRefreshErrorFromHTTP(client.IssuerUrl, resp.StatusCode, resp.Status, body)
 		refreshErr.tunnelError = resp.Header.Get(tunnelrouting.ErrorHeader)
 		refreshErr.retryAfter = parseRetryAfter(resp.Header.Get("Retry-After"), time.Now())
 		return zero, refreshErr
@@ -1765,7 +1765,7 @@ func (s *RefreshService) postRefreshGrant(
 	}
 	tok.raw = body
 	if tok.AccessToken == "" {
-		if refreshErr, ok := newTokenRefreshErrorFromSuccessBody(resp.StatusCode, resp.Status, body); ok {
+		if refreshErr, ok := newTokenRefreshErrorFromSuccessBody(client.IssuerUrl, resp.StatusCode, resp.Status, body); ok {
 			return zero, refreshErr
 		}
 		return zero, newTokenRefreshError("the identity provider returned no access token", errRefreshUnusableAnswer, refreshRemedyAdministrator)

@@ -685,7 +685,7 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 	if reconnect := r.URL.Query().Get("refresh_reconnect"); reconnect != "" {
 		for i := range cards {
 			if cards[i].ClientID == reconnect {
-				cards[i].ValidationNotice = refreshReconnectNotice(cards[i].Connected)
+				cards[i].ValidationNotice = refreshReconnectNotice(cards[i].OffersConnect())
 			}
 		}
 	}
@@ -2039,6 +2039,11 @@ func (c remoteSessionCard) connectionDown() bool {
 // SignInAddressStatus is the card's status line when its sign-in setup stops it; the reason stays on the connection row.
 func (c remoteSessionCard) SignInAddressStatus() string {
 	return c.signInAddressFailure.CardStatus(guardian.ThisSignInAddress)
+}
+
+// OffersConnect reports whether the card shows its connect or Reconnect button.
+func (c remoteSessionCard) OffersConnect() bool {
+	return !c.Connected || (c.Unavailable && !c.UnavailableTunnel) || c.IdentityReconnect || c.AttachmentReconnect || c.Rejected || c.Inactive
 }
 
 // needsAction reports a card with a reconnect or verification still open.

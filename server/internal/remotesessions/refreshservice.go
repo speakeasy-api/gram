@@ -132,6 +132,12 @@ func RefreshStepRecorded(err error) bool {
 	return ok && failure != nil && failure.stepRecorded
 }
 
+// RefreshFoundDeadGrant reports a refresh refused with invalid_grant.
+func RefreshFoundDeadGrant(err error) bool {
+	failure, ok := errors.AsType[*RefreshError](err)
+	return ok && failure != nil && failure.Outcome == remotesessionmetrics.RefreshOutcomeInvalidGrant
+}
+
 // Is matches ErrRemoteSessionUnavailable when retrying the same request is
 // expected to succeed and ErrRemoteSessionMisconfigured when only an
 // administrator can repair the issuer or client. A failure matching neither

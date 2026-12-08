@@ -11,15 +11,13 @@ import (
 func TestIsTokenRefreshRateLimited(t *testing.T) {
 	t.Parallel()
 
-	rateLimited := newTokenRefreshErrorFromHTTP(
-		http.StatusTooManyRequests,
+	rateLimited := newTokenRefreshErrorFromHTTP("", http.StatusTooManyRequests,
 		"429 Too Many Requests",
 		[]byte(`{"error":"temporarily_unavailable"}`),
 	)
 	require.True(t, IsTokenRefreshRateLimited(fmt.Errorf("refresh failed: %w", rateLimited)))
 
-	notRateLimited := newTokenRefreshErrorFromHTTP(
-		http.StatusBadRequest,
+	notRateLimited := newTokenRefreshErrorFromHTTP("", http.StatusBadRequest,
 		"400 Bad Request",
 		[]byte(`{"error":"invalid_grant"}`),
 	)
@@ -30,8 +28,7 @@ func TestIsTokenRefreshRateLimited(t *testing.T) {
 func TestNewTokenRefreshErrorFromHTTP_RFC6749Body(t *testing.T) {
 	t.Parallel()
 
-	err := newTokenRefreshErrorFromHTTP(
-		http.StatusBadRequest,
+	err := newTokenRefreshErrorFromHTTP("", http.StatusBadRequest,
 		"400 Bad Request",
 		[]byte(`{"error":"invalid_grant","error_description":"Unknown or invalid refresh token."}`),
 	)
@@ -51,7 +48,7 @@ func TestNewTokenRefreshErrorFromHTTP_StatusFallback(t *testing.T) {
 		`{"errors":["Bad Request"]}`,
 		`{"error":{"message":"no code"}}`,
 	} {
-		err := newTokenRefreshErrorFromHTTP(http.StatusBadGateway, "502 Bad Gateway", []byte(body))
+		err := newTokenRefreshErrorFromHTTP("", http.StatusBadGateway, "502 Bad Gateway", []byte(body))
 		require.False(t, err.invalidGrant(), body)
 		require.Equal(t, "HTTP 502 Bad Gateway", err.Reason, body)
 	}

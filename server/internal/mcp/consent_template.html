@@ -591,7 +591,7 @@
                 >
                   Verify
                 </button>
-                {{end}} {{if or (not .Connected) (and .Unavailable (not .UnavailableTunnel)) .IdentityReconnect .AttachmentReconnect .Rejected .Inactive}}
+                {{end}} {{if .OffersConnect}}
                 {{if .Chained}}
                 {{/* Shown by the page script only when the check offers it. */}}
                 <button

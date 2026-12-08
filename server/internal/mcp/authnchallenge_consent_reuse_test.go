@@ -156,6 +156,19 @@ func TestSharedConsentReuseYieldsToVerifyNotice(t *testing.T) {
 	require.NotContains(t, second.pageWith(t, ctx, ti, "&consent=required"+notice), `id="consent-reuse"`)
 }
 
+// Refresh's reconnect redirect carries consent=required for the same reason.
+func TestSharedConsentReuseYieldsToRefreshReconnectNotice(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestMCPServiceWithIdentityResolver(t, &mockIdentityResolver{})
+	issuer := seedSharedIssuer(t, ctx, ti)
+	first := sharedIdentifiedConsent(t, ctx, ti, issuer, issuer.slugA)
+	first.submit(t, ctx, ti, "approve", first.inventory(t, ctx, ti), "off")
+	second := sharedIdentifiedConsent(t, ctx, ti, issuer, issuer.slugA)
+	notice := "&refresh_reconnect=" + uuid.NewString()
+	require.Contains(t, second.pageWith(t, ctx, ti, notice), `id="consent-reuse"`, "saved consent alone shows the short page")
+	require.NotContains(t, second.pageWith(t, ctx, ti, "&consent=required"+notice), `id="consent-reuse"`)
+}
+
 func TestSharedConsentReuseRequiresInitiatingBrowser(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestMCPServiceWithIdentityResolver(t, &mockIdentityResolver{})
