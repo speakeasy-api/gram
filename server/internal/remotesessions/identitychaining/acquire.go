@@ -20,6 +20,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oautherr"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/jwks"
 )
 
 // acquire issues one ID-JAG from src and redeems it for an authorized
@@ -161,7 +162,10 @@ func (c *Chainer) validateGrant(ctx context.Context, logger *slog.Logger, verifi
 	var claims grantClaims
 	header, err := verifier.VerifyAssertion(ctx, raw, &claims)
 	if err != nil {
-		if errors.Is(err, remotesessions.ErrJWTKeySetUnavailable) {
+		if errors.Is(err, jwks.ErrKeyResolverFault) {
+			logger.ErrorContext(ctx, "identity chaining assertion grant not verified; key set lookup failed inside Speakeasy", attr.SlogError(err))
+		}
+		if errors.Is(err, remotesessions.ErrJWTKeySetUnavailable) || errors.Is(err, jwks.ErrKeyResolverFault) {
 			// The provider already issued this grant.
 			outcome := newOutcome(StageValidation, ReasonTransientFailure, ConfidenceVerified, true)
 			outcome.Submitted = true

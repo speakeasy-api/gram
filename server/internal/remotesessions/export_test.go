@@ -12,6 +12,15 @@ import (
 	"github.com/google/uuid"
 )
 
+// IssuerKeySetCacheKey is the key resolver cache key for an issuer's key set read over direct egress.
+func IssuerKeySetCacheKey(jwksURI string, issuerID uuid.UUID) (string, error) {
+	source, err := issuerKeySetSource(issuerKeySet{jwksURI: jwksURI, issuerID: issuerID, tunneledMcpServerID: uuid.NullUUID{}, transport: nil})
+	if err != nil {
+		return "", err
+	}
+	return source.CacheKey(), nil
+}
+
 // WaitIdentityRestatements blocks until every detached refresh and identity restatement has finished.
 func (s *RefreshService) WaitIdentityRestatements() {
 	s.refreshes.Wait()

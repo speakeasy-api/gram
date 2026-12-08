@@ -61,6 +61,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/urls"
 	"github.com/speakeasy-api/gram/server/internal/urn"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/jwks"
 )
 
 // TokenEndpointClientAuth is the client authentication for one token endpoint
@@ -1638,18 +1639,22 @@ func (s *RefreshService) restateIdentity(
 	}
 	if tok.IDToken != "" && client.JwksUri.Valid && client.JwksUri.String != "" && transportErr == nil {
 		verified, err := s.idTokens.Verify(ctx, tok.IDToken, IDTokenExpectation{
-			issuer:      client.IssuerUrl,
-			clientID:    client.ExternalClientID,
-			jwksURI:     client.JwksUri.String,
-			fetchScope:  client.RemoteSessionIssuerID.String(),
-			transport:   idTokenTransport,
-			signingAlgs: client.IDTokenSigningAlgValuesSupported,
-			nonce:       "",
-			subject:     previousSubject,
+			issuer:              client.IssuerUrl,
+			clientID:            client.ExternalClientID,
+			jwksURI:             client.JwksUri.String,
+			issuerID:            client.RemoteSessionIssuerID,
+			tunneledMcpServerID: client.TunneledMcpServerID,
+			transport:           idTokenTransport,
+			signingAlgs:         client.IDTokenSigningAlgValuesSupported,
+			nonce:               "",
+			subject:             previousSubject,
 		})
 		switch {
 		case errors.Is(err, errIDTokenVerificationDisabled):
 			// Silence, not a rejection: the JWT step below may still run.
+		case errors.Is(err, jwks.ErrKeyResolverFault):
+			// Speakeasy's own fault, not a verdict on the token: nothing is marked rejected.
+			s.logger.LogAttrs(ctx, slog.LevelError, "refresh id token not verified; key set lookup failed inside Speakeasy", append([]slog.Attr{attr.SlogError(err)}, attrs...)...)
 		case err != nil:
 			idTokenRejected = true
 			logIdentityFailure(ctx, s.logger, "refresh id token rejected; stored identity kept", err, attrs...)

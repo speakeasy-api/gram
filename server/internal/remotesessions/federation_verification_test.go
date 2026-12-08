@@ -20,6 +20,7 @@ func TestFederatedSignatureVerification(t *testing.T) {
 	require.NoError(t, err)
 	p := federatedFixture(t)
 	p.metadata.JwksURI = rsaKeyPolicyJWKSURI
+	p.issuer.ID = rsaKeyPolicyIssuerID
 	m := &ChallengeManager{idTokens: NewIDTokenVerifier(keys)}
 	for _, test := range []struct {
 		name       string
@@ -105,6 +106,7 @@ func TestFederatedRejectsWeakRSA(t *testing.T) {
 	key, keys, _ := newRSAKeyPolicyFixture(t, 1024)
 	p := federatedFixture(t)
 	p.metadata.JwksURI = rsaKeyPolicyJWKSURI
+	p.issuer.ID = rsaKeyPolicyIssuerID
 	m := &ChallengeManager{idTokens: NewIDTokenVerifier(keys)}
 	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, (&jose.SignerOptions{}).WithHeader("kid", "example-key"))
 	require.NoError(t, err)

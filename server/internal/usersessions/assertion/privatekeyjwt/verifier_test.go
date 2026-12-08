@@ -641,7 +641,7 @@ func TestVerify_KeyResolverFaultIsNotARefusal(t *testing.T) {
 	s := newSigner(t, testKeyID)
 	source, err := jwks.NewRemoteSource("https://keys.example.test/jwks.json")
 	require.NoError(t, err)
-	expect := privatekeyjwt.ClientExpectation(testClientID, source.WithTransport(panickingDoer{}), t.Name(), privatekeyjwt.Audiences{Issuer: testIssuer, Endpoint: testTokenURL})
+	expect := privatekeyjwt.ClientExpectation(testClientID, source.WithTransport(panickingDoer{}).WithCacheKey("test-route|https://keys.example.test/jwks.json").WithRefreshNamespace("test-route").WithFetchScope("test-route"), t.Name(), privatekeyjwt.Audiences{Issuer: testIssuer, Endpoint: testTokenURL})
 
 	_, err = newVerifier(t).Verify(t.Context(), assertionFor(s.sign(t, validClaims())), expect)
 	require.ErrorIs(t, err, jwks.ErrKeyResolverFault)

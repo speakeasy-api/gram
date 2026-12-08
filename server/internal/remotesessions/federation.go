@@ -388,7 +388,7 @@ func (m *ChallengeManager) verifyFederatedIdentityMode(ctx context.Context, p *F
 	if refresh {
 		verificationNonce = ""
 	}
-	identity, err := m.idTokens.Verify(ctx, tok.IDToken, IDTokenExpectation{issuer: p.issuer.Issuer, clientID: p.client.ClientID, jwksURI: p.metadata.JwksURI, fetchScope: p.issuer.ID.String(), transport: doer, signingAlgs: p.metadata.IDTokenSigningAlgValuesSupported, nonce: verificationNonce, subject: subject})
+	identity, err := m.idTokens.Verify(ctx, tok.IDToken, IDTokenExpectation{issuer: p.issuer.Issuer, clientID: p.client.ClientID, jwksURI: p.metadata.JwksURI, issuerID: p.issuer.ID, tunneledMcpServerID: p.issuer.TunneledMcpServerID, transport: doer, signingAlgs: p.metadata.IDTokenSigningAlgValuesSupported, nonce: verificationNonce, subject: subject})
 	if err != nil {
 		// Keep dependency failures distinguishable without exposing upstream URLs,
 		// bodies, or claims. Missing/mismatched keys and bad signatures are not

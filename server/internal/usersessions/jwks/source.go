@@ -58,10 +58,10 @@ type Doer interface {
 // that reaches it, and the resolver's cache policy, screening, and telemetry
 // are unchanged.
 //
-// The transport plays no part in caching. A key set is stored under its URL
-// alone, and what a URL serves is public key material, so two issuers naming
-// the same jwks_uri share the stored document whichever transport fetched it
-// first. Nil restores the resolver's own client.
+// What a URL serves depends on the route that reads it, so a KeyResolver
+// refuses a source with a transport unless WithCacheKey, WithRefreshNamespace,
+// and WithFetchScope also name that route and the party it belongs to. Nil
+// restores the resolver's own client.
 func (s Source) WithTransport(doer Doer) Source {
 	s.doer = doer
 	return s
@@ -69,15 +69,14 @@ func (s Source) WithTransport(doer Doer) Source {
 
 // WithFetchScope returns a copy of the source whose upstream consults are
 // charged to scope's fetch budget rather than the shared one. The scope
-// plays no part in caching; the key set is still shared across every scope
-// that names the same URL.
+// plays no part in caching; only WithCacheKey separates the stored key set.
 func (s Source) WithFetchScope(scope string) Source {
 	s.fetchScope = scope
 	return s
 }
 
 // WithRefreshNamespace separates the unknown-kid refresh budget for two
-// assertion profiles that happen to publish the same key-set URL.
+// parties that happen to name the same key-set URL.
 func (s Source) WithRefreshNamespace(namespace string) Source {
 	s.refreshNamespace = namespace
 	return s
@@ -89,6 +88,20 @@ func (s Source) WithRefreshNamespace(namespace string) Source {
 func (s Source) WithCacheKey(key string) Source {
 	s.cacheKey = key
 	return s
+}
+
+// ErrTransportSourceUnscoped reports a source that reads its key set over its
+// own transport without its own cache key, refresh namespace, and fetch scope.
+// It is an ErrKeyResolverFault: the caller's wiring is at fault, not the key set.
+var ErrTransportSourceUnscoped = fmt.Errorf("key set source with its own transport is not scoped: %w", ErrKeyResolverFault)
+
+// checkTransportScope refuses a source with its own transport that would share
+// URL-keyed caching or an unscoped refresh or fetch budget.
+func (s Source) checkTransportScope() error {
+	if s.doer != nil && (s.cacheKey == "" || s.cacheKey == s.uri || s.refreshNamespace == "" || s.fetchScope == "") {
+		return ErrTransportSourceUnscoped
+	}
+	return nil
 }
 
 // NewInlineSource returns a Source backed by an inline JWK Set document, such
@@ -143,8 +156,9 @@ func ValidateURI(jwksURI string) error {
 
 // CacheKey is the storage key for this source's resolved key set. It is the
 // jwks_uri by default, so clients sharing a URI share one cache entry. A
-// trusted issuer can override it with its durable row id and URI. Empty for inline
-// sources, which never fetch and are never cached.
+// trusted issuer can override it with its durable row id and URI, and a source
+// with its own transport must. Empty for inline sources, which never fetch and
+// are never cached.
 func (s Source) CacheKey() string {
 	if s.cacheKey != "" {
 		return s.cacheKey

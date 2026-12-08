@@ -25,7 +25,9 @@ func newJWTAccessTokenEnricher(t *testing.T, issuer *idTokenIssuer) *remotesessi
 	logger := testenv.NewLogger(t)
 	policy := guardian.NewDefaultPolicy(testenv.NewTracerProvider(t))
 	cache := jwks.NewMemoryCache()
-	require.NoError(t, cache.Put(t.Context(), issuer.jwksURI, jwks.CacheState{
+	cacheKey, err := remotesessions.IssuerKeySetCacheKey(issuer.jwksURI, issuer.id)
+	require.NoError(t, err)
+	require.NoError(t, cache.Put(t.Context(), cacheKey, jwks.CacheState{
 		Document: issuer.keySet, ETag: "", ExpiresAt: time.Now().Add(time.Hour), RefreshedAt: time.Now(), LastErrorAt: time.Time{}, LastError: "", Revision: "",
 	}))
 	keys, err := jwks.NewKeyResolver(
@@ -114,7 +116,7 @@ func TestSessionEnricherJWTAccessTokenTypesAndAudience(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			target := remotesessions.JWTAccessTokenTarget{
-				IssuerID: uuid.New(), IssuerURL: issuer.issuerURL, JWKSURI: issuer.jwksURI,
+				IssuerID: issuer.id, IssuerURL: issuer.issuerURL, JWKSURI: issuer.jwksURI,
 				ExternalClientID: clientID, Resource: tt.resource,
 			}
 			result := enricher.JWTAccessToken(t.Context(), target, mintAccessToken(t, issuer, tt.typ, accessTokenClaims(issuer.issuerURL, tt.audience)))
@@ -140,7 +142,7 @@ func TestSessionEnricherJWTAccessTokenClaimsSignatureAndScope(t *testing.T) {
 	issuer := newIDTokenIssuer(t)
 	enricher := newJWTAccessTokenEnricher(t, issuer)
 	target := remotesessions.JWTAccessTokenTarget{
-		IssuerID: uuid.New(), IssuerURL: issuer.issuerURL, JWKSURI: issuer.jwksURI, ExternalClientID: "oauth-client",
+		IssuerID: issuer.id, IssuerURL: issuer.issuerURL, JWKSURI: issuer.jwksURI, ExternalClientID: "oauth-client",
 	}
 
 	t.Run("required and temporal claims", func(t *testing.T) {
@@ -240,7 +242,7 @@ func TestSessionEnricherJWTAccessTokenGenericTypeClientBinding(t *testing.T) {
 	enricher := newJWTAccessTokenEnricher(t, issuer)
 	const resource = "https://api.example.com"
 	target := remotesessions.JWTAccessTokenTarget{
-		IssuerID: uuid.New(), IssuerURL: issuer.issuerURL, JWKSURI: issuer.jwksURI, ExternalClientID: "oauth-client", Resource: resource,
+		IssuerID: issuer.id, IssuerURL: issuer.issuerURL, JWKSURI: issuer.jwksURI, ExternalClientID: "oauth-client", Resource: resource,
 	}
 	for _, tt := range []struct {
 		name   string
@@ -276,7 +278,7 @@ func TestSessionEnricherJWTAccessTokenResourceIndicatorUnsupported(t *testing.T)
 	enricher := newJWTAccessTokenEnricher(t, issuer)
 	const resource = "https://api.example.com"
 	target := remotesessions.JWTAccessTokenTarget{
-		IssuerID: uuid.New(), IssuerURL: issuer.issuerURL, JWKSURI: issuer.jwksURI, ExternalClientID: "oauth-client",
+		IssuerID: issuer.id, IssuerURL: issuer.issuerURL, JWKSURI: issuer.jwksURI, ExternalClientID: "oauth-client",
 		Resource: resource, ResourceIndicatorUnsupported: true,
 	}
 	// The resource never reached the issuer, so a dedicated token names the client.
@@ -299,14 +301,14 @@ func TestSessionEnricherJWTAccessTokenSkipsWithoutKeySet(t *testing.T) {
 	issuer := newIDTokenIssuer(t)
 	raw := mintAccessToken(t, issuer, new("at+jwt"), accessTokenClaims(issuer.issuerURL, "oauth-client"))
 
-	noJWKS := remotesessions.JWTAccessTokenTarget{IssuerID: uuid.New(), IssuerURL: issuer.issuerURL, ExternalClientID: "oauth-client"}
+	noJWKS := remotesessions.JWTAccessTokenTarget{IssuerID: issuer.id, IssuerURL: issuer.issuerURL, ExternalClientID: "oauth-client"}
 	result := newJWTAccessTokenEnricher(t, issuer).JWTAccessToken(t.Context(), noJWKS, raw)
 	require.False(t, result.Ran, "an issuer without jwks_uri is a configuration state, not a failed interface")
 	require.Empty(t, result.Reason)
 
 	policy := guardian.NewDefaultPolicy(testenv.NewTracerProvider(t))
 	noKeys := remotesessions.NewSessionEnricher(testenv.NewLogger(t), nil, policy, nil, nil, nil, nil)
-	target := remotesessions.JWTAccessTokenTarget{IssuerID: uuid.New(), IssuerURL: issuer.issuerURL, JWKSURI: issuer.jwksURI, ExternalClientID: "oauth-client"}
+	target := remotesessions.JWTAccessTokenTarget{IssuerID: issuer.id, IssuerURL: issuer.issuerURL, JWKSURI: issuer.jwksURI, ExternalClientID: "oauth-client"}
 	result = noKeys.JWTAccessToken(t.Context(), target, raw)
 	require.False(t, result.Ran, "an enricher without a key resolver never records the interface")
 
@@ -342,7 +344,7 @@ func TestSessionEnricherJWTAccessTokenTransientKeySetFailureIsNotRecorded(t *tes
 	)
 	require.NoError(t, err)
 	enricher := remotesessions.NewSessionEnricher(logger, nil, policy, keys, nil, nil, nil)
-	target := remotesessions.JWTAccessTokenTarget{IssuerID: uuid.New(), IssuerURL: issuer.issuerURL, JWKSURI: issuer.jwksURI, ExternalClientID: "oauth-client"}
+	target := remotesessions.JWTAccessTokenTarget{IssuerID: issuer.id, IssuerURL: issuer.issuerURL, JWKSURI: issuer.jwksURI, ExternalClientID: "oauth-client"}
 	result := enricher.JWTAccessToken(t.Context(), target, mintAccessToken(t, issuer, new("at+jwt"), accessTokenClaims(issuer.issuerURL, "oauth-client")))
 	require.False(t, result.Ran, "a key set that could not be consulted says nothing about the token")
 	require.Empty(t, result.Reason)
@@ -353,7 +355,7 @@ func TestSessionEnricherJWTAccessTokenRetainsAllowlistedClaimsOnly(t *testing.T)
 
 	issuer := newIDTokenIssuer(t)
 	enricher := newJWTAccessTokenEnricher(t, issuer)
-	target := remotesessions.JWTAccessTokenTarget{IssuerID: uuid.New(), IssuerURL: issuer.issuerURL, JWKSURI: issuer.jwksURI, ExternalClientID: "oauth-client"}
+	target := remotesessions.JWTAccessTokenTarget{IssuerID: issuer.id, IssuerURL: issuer.issuerURL, JWKSURI: issuer.jwksURI, ExternalClientID: "oauth-client"}
 	claims := accessTokenClaims(issuer.issuerURL, "oauth-client")
 	claims["groups"] = []string{"admins"}
 	claims["roles"] = []string{"owner"}

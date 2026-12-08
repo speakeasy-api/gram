@@ -78,6 +78,7 @@ func TestMain(m *testing.M) {
 
 	infra = res
 	remotesessions.DelegationTestDatabase = res.CloneTestDatabase
+	remotesessions.IssuerKeySetTestRedis = res.NewRedisClient
 
 	code := m.Run()
 

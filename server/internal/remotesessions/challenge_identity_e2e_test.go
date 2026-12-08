@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -49,6 +50,8 @@ type idTokenIssuer struct {
 	keySet []byte
 	// fetches counts key-set downloads.
 	fetches atomic.Int64
+	// id is the issuer row id a test target names when it does not load one from the database.
+	id uuid.UUID
 }
 
 func newIDTokenIssuer(t *testing.T) *idTokenIssuer {
@@ -104,6 +107,7 @@ func newIDTokenIssuerWithKeys(t *testing.T, sharedKid, secondES256 bool) *idToke
 	require.NoError(t, err)
 
 	issuer := &idTokenIssuer{
+		id:        uuid.New(),
 		issuerURL: "https://" + uuid.NewString() + ".idp.example.com",
 		jwksURI:   "",
 		pool:      nil,
@@ -616,6 +620,40 @@ func TestRevocationPathsClearIdentity(t *testing.T) {
 	}
 }
 
+// issuerScopedSeedCache stores seed under the first issuer-scoped direct-route
+// key read for jwksURI and records that key. The login under test creates its
+// issuer row, so the key is matched by shape and checked against the row after.
+type issuerScopedSeedCache struct {
+	*jwks.MemoryCache
+	jwksURI string
+	seed    jwks.CacheState
+	mu      sync.Mutex
+	seeded  string
+}
+
+func (c *issuerScopedSeedCache) Get(ctx context.Context, key string) (jwks.CacheState, error) {
+	c.mu.Lock()
+	if c.seeded == "" && strings.HasPrefix(key, "remote_session_issuer:") && strings.HasSuffix(key, "|direct|"+c.jwksURI) {
+		if err := c.Put(ctx, key, c.seed); err != nil {
+			c.mu.Unlock()
+			return jwks.CacheState{}, fmt.Errorf("seed key cache: %w", err)
+		}
+		c.seeded = key
+	}
+	c.mu.Unlock()
+	state, err := c.MemoryCache.Get(ctx, key)
+	if err != nil {
+		return jwks.CacheState{}, fmt.Errorf("get key cache: %w", err)
+	}
+	return state, nil
+}
+
+func (c *issuerScopedSeedCache) seededKey() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.seeded
+}
+
 func TestRemoteLoginRefetchesKeySetForUnknownKid(t *testing.T) {
 	t.Parallel()
 
@@ -623,8 +661,7 @@ func TestRemoteLoginRefetchesKeySetForUnknownKid(t *testing.T) {
 	const clientID = "synthetic-cid-idtoken-unknown-kid"
 	var nonce atomic.Pointer[string]
 	// A fresh cached set last confirmed outside the negative-cache window, so the unknown kid re-fetches.
-	keyCache := jwks.NewMemoryCache()
-	require.NoError(t, keyCache.Put(t.Context(), issuer.jwksURI, jwks.CacheState{
+	keyCache := &issuerScopedSeedCache{MemoryCache: jwks.NewMemoryCache(), jwksURI: issuer.jwksURI, seed: jwks.CacheState{
 		Document:    issuer.keySet,
 		ETag:        "",
 		ExpiresAt:   time.Now().Add(time.Hour),
@@ -632,13 +669,16 @@ func TestRemoteLoginRefetchesKeySetForUnknownKid(t *testing.T) {
 		LastErrorAt: time.Time{},
 		LastError:   "",
 		Revision:    "",
-	}))
+	}}
 	_, env := newSyntheticExpiryEnv(t, "idtoken-unknown-kid", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"access_token":"access","token_type":"Bearer","expires_in":3600,"id_token":"` +
 			issuer.mintWithKid(t, "rotated-kid", issuer.claims(clientID, loadString(&nonce))) + `","app_id":"A1"}`))
 	}, withIDTokenIssuer(issuer), observeNonce(&nonce), withIDTokenKeyCache(keyCache))
 
+	wantKey, err := remotesessions.IssuerKeySetCacheKey(issuer.jwksURI, env.issuerID)
+	require.NoError(t, err)
+	require.Equal(t, wantKey, keyCache.seededKey(), "the cached set must be read under the issuer's own key")
 	require.EqualValues(t, 1, issuer.fetches.Load(), "an unknown kid re-fetches the key set once")
 	require.False(t, env.session.UpstreamSubject.Valid)
 	require.False(t, env.session.IdentitySource.Valid)

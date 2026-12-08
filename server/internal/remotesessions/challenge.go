@@ -79,6 +79,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/requestorigin"
 	"github.com/speakeasy-api/gram/server/internal/urn"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/jwks"
 )
 
 // TypedAuthorization pins the server, typed client, registration, tenant and
@@ -3131,19 +3132,24 @@ func (m *ChallengeManager) identityFromExchange(ctx context.Context, logger *slo
 			return nil, nil, noAccess
 		}
 		identity, err := m.idTokens.Verify(ctx, tok.IDToken, IDTokenExpectation{
-			issuer:      issuer.IssuerUrl,
-			clientID:    externalClientID,
-			jwksURI:     issuer.JwksUri.String,
-			fetchScope:  issuer.RemoteSessionIssuerID.String(),
-			transport:   transport,
-			signingAlgs: issuer.IDTokenSigningAlgValuesSupported,
-			nonce:       nonce,
-			subject:     "",
+			issuer:              issuer.IssuerUrl,
+			clientID:            externalClientID,
+			jwksURI:             issuer.JwksUri.String,
+			issuerID:            issuer.RemoteSessionIssuerID,
+			tunneledMcpServerID: issuer.TunneledMcpServerID,
+			transport:           transport,
+			signingAlgs:         issuer.IDTokenSigningAlgValuesSupported,
+			nonce:               nonce,
+			subject:             "",
 		})
 		switch {
 		case err == nil:
 			selected = &identity
 		case errors.Is(err, errIDTokenVerificationDisabled):
+			return nil, nil, noAccess
+		case errors.Is(err, jwks.ErrKeyResolverFault):
+			// Speakeasy's own fault: store no identity and record no verdict on the token.
+			logger.ErrorContext(ctx, "id token not verified; key set lookup failed inside Speakeasy", attr.SlogOAuthIssuer(issuer.IssuerUrl), attr.SlogRemoteSessionClientID(clientRowID.String()), attr.SlogError(err))
 			return nil, nil, noAccess
 		default:
 			logIdentityFailure(ctx, logger, "outbound ID token rejected; session stored without identity", err, attr.SlogOAuthIssuer(issuer.IssuerUrl), attr.SlogRemoteSessionClientID(clientRowID.String()))
