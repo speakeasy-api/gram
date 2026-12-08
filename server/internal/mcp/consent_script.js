@@ -196,7 +196,6 @@
       "[data-consent-subject-display]",
     );
     var subjectMode = document.querySelector("[data-consent-subject-mode]");
-    var selfOnlySections = document.querySelectorAll("[data-agent-self-only]");
     var services = document.querySelector("[data-service-connections]");
     var connectionRevision = 0;
     var activeConnectionAgent = "";
@@ -524,9 +523,12 @@
         if (agentPolicyName) {
           agentPolicyName.textContent = authorizingAgent ? selectedDisplay : "";
         }
-        Array.prototype.forEach.call(selfOnlySections, function (section) {
-          section.hidden = authorizingAgent;
-        });
+        Array.prototype.forEach.call(
+          document.querySelectorAll("[data-agent-self-only]"),
+          function (section) {
+            section.hidden = authorizingAgent;
+          },
+        );
         var discoveryMode = document.querySelector(
           'select[name="discovery_mode"]',
         );
@@ -616,8 +618,8 @@
   }
 
   // Connect / Reconnect, Refresh and Re-check each make an upstream request; guard repeat clicks and show pending.
-  function guardActionButtons(selector, pendingLabel) {
-    var buttons = document.querySelectorAll(selector);
+  function guardActionButtons(selector, pendingLabel, root) {
+    var buttons = (root || document).querySelectorAll(selector);
     Array.prototype.forEach.call(buttons, function (actionButton) {
       actionButton.addEventListener("click", function (event) {
         if (actionButton.getAttribute("aria-disabled") === "true") {
@@ -634,10 +636,17 @@
       });
     });
   }
-  guardActionButtons("button[data-connect-link]", "Connecting…");
-  guardActionButtons("button[data-refresh-link]", "Refreshing…");
-  guardActionButtons("button[data-validate-link]", "Checking…");
-  guardActionButtons("button[data-switch-account]", "Opening sign-in…");
+  function guardCardActions(root) {
+    guardActionButtons("button[data-connect-link]", "Connecting…", root);
+    guardActionButtons("button[data-refresh-link]", "Refreshing…", root);
+    guardActionButtons("button[data-validate-link]", "Checking…", root);
+    guardActionButtons("button[data-switch-account]", "Opening sign-in…", root);
+  }
+  guardCardActions(document);
+  // The tools island replaces a failed card in place; its buttons get the same guards.
+  document.addEventListener("gram:consent-card-replaced", function (event) {
+    if (event.target instanceof Element) guardCardActions(event.target);
+  });
 
   // Back from the sign-in can restore this page with its buttons pending;
   // reload it so they work again.

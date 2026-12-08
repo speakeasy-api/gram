@@ -21,6 +21,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/hiddenmcpservers"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
@@ -461,6 +462,11 @@ func (v *gatewayConsentView) applyOutcomes(outcomes []consentMemberOutcome) {
 				server.Status = outcome.Status
 				server.address, server.signInAddress = outcome.address, outcome.signInAddress
 				server.cause, server.upstreamHost = outcome.cause, outcome.host
+				// Reconnect follows this listing. Manage opens a personal connection's page, and keeps a stored
+				// outage only while this listing still found no usable credential.
+				server.providerOutage = outcome.outage == remotesessions.RefreshOutageProvider
+				server.connectionDown = len(server.cardIDs) > 0 &&
+					(outcome.outage != remotesessions.RefreshOutageNone || outcome.signInAddress || (outcome.credentialFailed && server.connectionDown))
 				break
 			}
 		}

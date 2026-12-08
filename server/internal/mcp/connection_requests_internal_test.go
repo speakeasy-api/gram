@@ -992,7 +992,7 @@ func TestListingFailureStatus(t *testing.T) {
 		gatewayServerUnavailable:  gatewayServerUnavailable,
 		gatewayServerNoAccess:     gatewayServerUnavailable,
 	} {
-		got := listingFailureStatus(rejectedKey, configured)
+		got := listingFailureStatus(rejectedKey, gatewayServer{Status: configured}, false)
 		require.Equal(t, want, got, string(configured))
 		if got == gatewayServerNotSetUp {
 			server := gatewayServer{Status: got}
@@ -1001,8 +1001,12 @@ func TestListingFailureStatus(t *testing.T) {
 			require.Equal(t, "Sign-in not set up", server.StatusLabel())
 		}
 	}
-	require.Equal(t, gatewayServerNoAccess, listingFailureStatus(oops.E(oops.CodeForbidden, nil, "no"), gatewayServerNoSignIn))
-	require.Equal(t, gatewayServerUnavailable, listingFailureStatus(errors.New("down"), gatewayServerNoSignIn))
+	lapsed := memberCredentialError{&metaMemberError{message: "expired"}}
+	require.Equal(t, gatewayServerReconnect, listingFailureStatus(lapsed, gatewayServer{Status: gatewayServerUnavailable}, true), "a cleared grant outranks an older stored outage")
+	require.Equal(t, gatewayServerUnavailable, listingFailureStatus(lapsed, gatewayServer{Status: gatewayServerUnavailable}, false), "a retained grant keeps the stored outage")
+	require.Equal(t, gatewayServerUnavailable, listingFailureStatus(lapsed, gatewayServer{Status: gatewayServerUnavailable, signInAddress: true}, true), "reconnecting does not fix a sign-in address")
+	require.Equal(t, gatewayServerNoAccess, listingFailureStatus(oops.E(oops.CodeForbidden, nil, "no"), gatewayServer{Status: gatewayServerNoSignIn}, false))
+	require.Equal(t, gatewayServerUnavailable, listingFailureStatus(errors.New("down"), gatewayServer{Status: gatewayServerNoSignIn}, false))
 }
 
 // An agent's missing connection is not a person's sign-in to come: the listing records it, as a call does.

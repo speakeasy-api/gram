@@ -70,6 +70,23 @@ export function parseGatewayInventoryBootstrap(
 }
 
 /**
+ * A failed consent transport response carries this header when the named
+ * connection's card, as the server now renders it, no longer says it is
+ * connected.
+ */
+export const CONNECTION_FAILED_HEADER = "Gram-Consent-Connection-Failed";
+
+/** The inventory failed and the server named a connection whose card changed. */
+export class ConsentConnectionFailedError extends Error {
+  readonly connection: string;
+  constructor(connection: string, options?: ErrorOptions) {
+    super("consent connection failed", options);
+    this.name = "ConsentConnectionFailedError";
+    this.connection = connection;
+  }
+}
+
+/**
  * The island is an ordinary MCP client of the consent-scoped transport: the
  * official SDK performs initialize, paginated tools/list, and session
  * termination against the URL the page provided; state and CSRF ride
@@ -86,14 +103,15 @@ export async function fetchConsentInventory(
   signal?: AbortSignal,
   authClient?: string,
 ): Promise<ConsentInventory> {
+  let failedConnection = "";
   const transport = new StreamableHTTPClientTransport(
     new URL(toolsUrl, window.location.origin),
     {
       // The SDK replaces requestInit.signal with its own controller. Combine
       // the discovery deadline at the fetch boundary. Session termination must
       // survive discovery cancellation, but gets its own bounded deadline.
-      fetch: (input, init) =>
-        fetch(input, {
+      fetch: async (input, init) => {
+        const response = await fetch(input, {
           ...init,
           // Credentialed requests must never follow a redirect.
           redirect: "error",
@@ -106,7 +124,13 @@ export async function fetchConsentInventory(
                     ...(init?.signal ? [init.signal] : []),
                   ])
                 : init?.signal,
-        }),
+        });
+        // Only a failed POST names a connection; the SDK's optional stream GET must not clear it.
+        if (!response.ok && init?.method === "POST")
+          failedConnection =
+            response.headers.get(CONNECTION_FAILED_HEADER) ?? "";
+        return response;
+      },
       requestInit: {
         // Federated sign-ins bind the challenge to a host-only browser cookie.
         credentials: "same-origin",
@@ -160,6 +184,10 @@ export async function fetchConsentInventory(
       cursor = page.nextCursor;
     } while (cursor);
     return { tools, roleHiddenTools };
+  } catch (err) {
+    if (failedConnection)
+      throw new ConsentConnectionFailedError(failedConnection, { cause: err });
+    throw err;
   } finally {
     await transport.terminateSession().catch(() => undefined);
     await client.close().catch(() => undefined);

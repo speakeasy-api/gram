@@ -28,7 +28,7 @@ func TestConsentDirectCredentialDependencyFailureIsNotAChangedCredential(t *test
 
 	req := httptest.NewRequest(http.MethodPost, "/", nil)
 	serverRow := &mcpservers_repo.McpServer{RemoteMcpServerID: uuid.NullUUID{UUID: uuid.New(), Valid: true}}
-	err = service.serveConsentProxiedMCP(httptest.NewRecorder(), req, endpoint, AuthnChallengeState{Subject: &subject}, consentToolInventory{}, serverRow, "")
+	err = service.serveConsentProxiedMCP(&consentBrowserStateWriter{ResponseWriter: httptest.NewRecorder(), failedConnection: ""}, req, endpoint, AuthnChallengeState{Subject: &subject}, consentToolInventory{}, serverRow, "")
 	var failure *oops.ShareableError
 	require.ErrorAs(t, err, &failure)
 	require.Equal(t, oops.CodeUnavailable, failure.Code)

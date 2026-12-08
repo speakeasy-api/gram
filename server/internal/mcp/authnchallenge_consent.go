@@ -760,8 +760,8 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 
 	connectedCardCount := 0
 	for _, c := range cards {
-		// The page's count: a chained service counts once its exchange works. consentCardsApprovable decides approval.
-		if (c.Connected && !c.connectionDown()) || c.ChainCheck == chainCheckConnected {
+		// The page's count. consentCardsApprovable decides approval.
+		if c.CountsConnected() {
 			connectedCardCount++
 		}
 	}
@@ -850,7 +850,9 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 	}
 
 	autoConnect := gateway == nil || (gateway.Focus != nil && challengeState.FirstParty && challengeState.FocusServer == gateway.Focus.Slug)
-	if len(agentOptions) == 0 && autoConnect && !catalogFallback && !catalogReview {
+	// The tools island re-reads this page to update a card in place; that read must not start a sign-in.
+	cardRefresh := r.Header.Get(consentCardRefreshHeader) != ""
+	if len(agentOptions) == 0 && autoConnect && !catalogFallback && !catalogReview && !cardRefresh {
 		if redirected, err := s.maybeAutoConnect(ctx, w, r, logger, endpoint, challengeState, autoConnectCards, focusServer); err != nil {
 			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 			return err
@@ -2034,6 +2036,16 @@ func agentConnectionsOutage(outage *oops.ShareableError, err error) error {
 // connectionDown reports a connected card whose credential can't be renewed right now: an outage, or an address an admin must fix.
 func (c remoteSessionCard) connectionDown() bool {
 	return c.Unavailable || c.SignInAddress
+}
+
+// CountsConnected reports a card the page's connected count includes: linked and usable, or chained with a working exchange.
+func (c remoteSessionCard) CountsConnected() bool {
+	return (c.Connected && !c.connectionDown()) || c.ChainCheck == chainCheckConnected
+}
+
+// ShowsConnected reports a card whose status line says the service is connected; the tools island reads that line.
+func (c remoteSessionCard) ShowsConnected() bool {
+	return c.Connected && !c.connectionDown() && !c.Rejected && !c.Inactive
 }
 
 // SignInAddressStatus is the card's status line when its sign-in setup stops it; the reason stays on the connection row.

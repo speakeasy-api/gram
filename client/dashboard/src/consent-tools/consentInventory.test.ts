@@ -1,6 +1,10 @@
 import { afterEach, expect, it, vi } from "vitest";
 
+import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+
 import {
+  CONNECTION_FAILED_HEADER,
+  ConsentConnectionFailedError,
   fetchConsentInventory,
   parseGatewayInventoryBootstrap,
 } from "./consentInventory";
@@ -189,4 +193,144 @@ it.each([
   ],
 ])("rejects a gateway capture with %s", (_case, raw) => {
   expect(parseGatewayInventoryBootstrap(raw)).toBeNull();
+});
+
+it("ignores the header on a successful answer", async () => {
+  // The handshake succeeds carrying the header; the listing then fails without it.
+  let calls = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) {
+        return new Response(
+          '{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"s","version":"1"}}}',
+          {
+            status: 200,
+            headers: {
+              "Content-Type": "application/json",
+              [CONNECTION_FAILED_HEADER]: "client-1",
+            },
+          },
+        );
+      }
+      if (calls === 2) return new Response(null, { status: 202 });
+      return new Response("{}", {
+        status: 503,
+        headers: { "Content-Type": "application/json" },
+      });
+    }),
+  );
+  const failure = await fetchConsentInventory(
+    "/mcp/example/connect/mcp",
+    "state",
+    "csrf",
+    "attempt",
+  ).then(
+    () => null,
+    (err: unknown) => err,
+  );
+  expect(failure).toBeInstanceOf(Error);
+  expect(failure).not.toBeInstanceOf(ConsentConnectionFailedError);
+});
+
+it.each([
+  ["names the failed connection", "client-1"],
+  ["keeps the SDK's error without the header", null],
+])(
+  "through the SDK transport, a failed response %s",
+  async (_case, connection) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        const headers = new Headers({ "Content-Type": "application/json" });
+        if (connection) headers.set(CONNECTION_FAILED_HEADER, connection);
+        return new Response(
+          '{"error":{"code":"unavailable","message":"down"}}',
+          { status: 503, headers },
+        );
+      }),
+    );
+    const failure = await fetchConsentInventory(
+      "/mcp/example/connect/mcp",
+      "state",
+      "csrf",
+      "attempt",
+    ).then(
+      () => null,
+      (err: unknown) => err,
+    );
+    if (connection) {
+      expect(failure).toBeInstanceOf(ConsentConnectionFailedError);
+      expect((failure as ConsentConnectionFailedError).connection).toBe(
+        connection,
+      );
+      expect((failure as Error).cause).toBeInstanceOf(StreamableHTTPError);
+      expect(((failure as Error).cause as StreamableHTTPError).code).toBe(503);
+    } else {
+      expect(failure).toBeInstanceOf(StreamableHTTPError);
+    }
+  },
+);
+
+it("keeps the named connection when the SDK's stream GET fails while the listing's body is read", async () => {
+  let answerGet!: () => void;
+  const getAnswered = new Promise<Response>((resolve) => {
+    answerGet = () => resolve(new Response(null, { status: 405 }));
+  });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "GET") return getAnswered;
+      if (init?.method === "DELETE") return new Response(null, { status: 200 });
+      const method =
+        typeof init?.body === "string" ? JSON.parse(init.body).method : "";
+      if (method === "initialize") {
+        return new Response(
+          '{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"s","version":"1"}}}',
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (method === "notifications/initialized") {
+        return new Response(null, { status: 202 });
+      }
+      // The listing's headers arrive first; its body waits for the GET's 405.
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          setTimeout(() => {
+            answerGet();
+            setTimeout(() => {
+              controller.enqueue(
+                new TextEncoder().encode(
+                  '{"error":{"code":"unavailable","message":"down"}}',
+                ),
+              );
+              controller.close();
+            }, 0);
+          }, 0);
+        },
+      });
+      return new Response(body, {
+        status: 503,
+        headers: {
+          "Content-Type": "application/json",
+          [CONNECTION_FAILED_HEADER]: "client-1",
+        },
+      });
+    }),
+  );
+  const failure = await fetchConsentInventory(
+    "/mcp/example/connect/mcp",
+    "state",
+    "csrf",
+    "attempt",
+  ).then(
+    () => null,
+    (err: unknown) => err,
+  );
+  expect(
+    vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === "GET"),
+  ).toBe(true);
+  expect(failure).toBeInstanceOf(ConsentConnectionFailedError);
+  expect((failure as ConsentConnectionFailedError).connection).toBe("client-1");
 });

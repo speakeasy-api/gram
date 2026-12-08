@@ -459,6 +459,11 @@ func memberUpstreamHost(err error) string {
 	return failed.host
 }
 
+// memberRefusedCredentialError is a member's 401 or 403 to a request that carried a credential Speakeasy obtained.
+type memberRefusedCredentialError struct{ error }
+
+func (e memberRefusedCredentialError) Unwrap() error { return e.error }
+
 // upstreamFailed marks failure as the upstream's own when code says the upstream itself failed.
 func (d memberDial) upstreamFailed(failure error, code mcpconnectionattempts.Code) error {
 	switch code {
@@ -543,7 +548,11 @@ func memberClientFailure(ctx context.Context, logger *slog.Logger, rt memberOutc
 			// The message sends the person to connect first, so the row does too.
 			code = mcpconnectionattempts.CodeInvalidRemoteSession
 		}
-		return memberConnectionError{dial.upstreamFailed(memberAuthFailure(member, dial, status, sent.Configured, credentialRejected), code), code}
+		failure := dial.upstreamFailed(memberAuthFailure(member, dial, status, sent.Configured, credentialRejected), code)
+		if sent.Attached {
+			failure = memberRefusedCredentialError{failure}
+		}
+		return memberConnectionError{failure, code}
 	}
 	status := rt.status()
 	if upstreamStatusOK(status) {
