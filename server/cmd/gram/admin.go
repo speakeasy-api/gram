@@ -477,6 +477,8 @@ func newAdminCommand() *cli.Command {
 			}
 
 			mux := goahttp.NewMuxer()
+			// Outermost, so every admin response gets the safe defaults.
+			mux.Use(middleware.SafeResponseHeaders)
 			mux.Use(func(h http.Handler) http.Handler {
 				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					if r.Method == http.MethodGet && r.URL.Path == "/healthz" {

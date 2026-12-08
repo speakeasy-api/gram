@@ -1475,6 +1475,11 @@ func newStartCommand() *cli.Command {
 			hooksArtifactRoutes := middleware.NewRecovery(logger)(hooksArtifactServer.Routes())
 
 			mux := goahttp.NewMuxer()
+			// Outermost, so every response, including health checks, the
+			// proxies dispatched below, and recovery's error pages, gets the
+			// safe defaults, and outside ResponseCompression, which can hold
+			// the status until it has seen the body.
+			mux.Use(middleware.SafeResponseHeaders)
 			// Stamp the serving-policy contract and strip private-ingress authority
 			// at the outermost public-listener boundary, before short-circuit
 			// handlers, tracing, or logging.

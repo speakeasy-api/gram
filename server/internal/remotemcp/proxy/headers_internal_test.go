@@ -65,6 +65,42 @@ func TestApplyResponseHeadersStripsUpstreamCORS(t *testing.T) {
 	require.Equal(t, "text/event-stream", rec.Header().Get("Content-Type"))
 }
 
+// TestApplyResponseHeadersSandboxesUpstreamBody: an upstream picks its own
+// body and type, so a relayed HTML body with a permissive policy must still
+// be sandboxed on the Speakeasy origin.
+func TestApplyResponseHeadersSandboxesUpstreamBody(t *testing.T) {
+	t.Parallel()
+
+	upstream := &http.Response{
+		Header: http.Header{
+			"Content-Type":            []string{"text/html; charset=utf-8"},
+			"Content-Security-Policy": []string{"script-src *"},
+		},
+	}
+
+	rec := httptest.NewRecorder()
+	applyResponseHeaders(rec, upstream, "")
+
+	require.Equal(t, []string{constants.SandboxContentSecurityPolicy}, rec.Header().Values(constants.HeaderContentSecurityPolicy))
+	require.Equal(t, "text/html; charset=utf-8", rec.Header().Get("Content-Type"))
+}
+
+// TestApplyResponseHeadersKeepsSingleNosniff: the listener already sets
+// nosniff, so an upstream's own value must replace it, not join it.
+func TestApplyResponseHeadersKeepsSingleNosniff(t *testing.T) {
+	t.Parallel()
+
+	upstream := &http.Response{
+		Header: http.Header{constants.HeaderContentTypeOptions: []string{"nosniff"}},
+	}
+
+	rec := httptest.NewRecorder()
+	rec.Header().Set(constants.HeaderContentTypeOptions, "nosniff")
+	applyResponseHeaders(rec, upstream, "")
+
+	require.Equal(t, []string{"nosniff"}, rec.Header().Values(constants.HeaderContentTypeOptions))
+}
+
 func TestApplyRequestHeadersUserAuthorizationOverrideWinsConfiguredAuthorization(t *testing.T) {
 	t.Parallel()
 
