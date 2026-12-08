@@ -37,6 +37,7 @@ const testState = vi.hoisted(() => ({
 
 const handleAPIError = vi.hoisted(() => vi.fn());
 const invalidateAllProductFeatures = vi.hoisted(() => vi.fn());
+const resetSuspectedProblems = vi.hoisted(() => vi.fn());
 
 vi.mock("@/components/require-scope", () => ({
   RequireScope: ({ children }: { children: ReactNode }) =>
@@ -48,6 +49,10 @@ vi.mock("@/contexts/Auth", () => ({
 }));
 
 vi.mock("@/lib/errors", () => ({ handleAPIError }));
+
+vi.mock("@/pages/mcp-sessions/connection-health/api", () => ({
+  resetSuspectedProblems,
+}));
 
 vi.mock("@gram/client/react-query/featuresSet.js", () => ({
   useFeaturesSetMutation: (options: {
@@ -100,6 +105,8 @@ beforeEach(() => {
   handleAPIError.mockReset();
   invalidateAllProductFeatures.mockReset();
   invalidateAllProductFeatures.mockResolvedValue(undefined);
+  resetSuspectedProblems.mockReset();
+  resetSuspectedProblems.mockResolvedValue(undefined);
 });
 
 afterEach(cleanup);
@@ -229,6 +236,49 @@ describe("EnableLogsSetting", () => {
 
     expect(onEnabledChange).toHaveBeenCalledWith(true);
     expect(invalidateAllProductFeatures).toHaveBeenCalledOnce();
+    expect(resetSuspectedProblems).toHaveBeenCalledOnce();
+  });
+
+  it("clears cached connection problems before the feature refetch settles", async () => {
+    let resolveInvalidate: (() => void) | undefined;
+    invalidateAllProductFeatures.mockReturnValue(
+      new Promise<void>((resolve) => {
+        resolveInvalidate = resolve;
+      }),
+    );
+    render(<EnableLogsSetting />);
+
+    const success = testState.mutationOptions!.onSuccess!(undefined, {
+      request: {
+        setProductFeatureRequestBody: {
+          featureName: "logs",
+          enabled: false,
+        },
+      },
+    });
+
+    await Promise.resolve();
+    expect(invalidateAllProductFeatures).toHaveBeenCalledOnce();
+    expect(resetSuspectedProblems).toHaveBeenCalledOnce();
+
+    resolveInvalidate?.();
+    await success;
+  });
+
+  it("keeps cached connection problems when only tool I/O logs change", async () => {
+    render(<EnableLogsSetting />);
+
+    await testState.mutationOptions!.onSuccess!(undefined, {
+      request: {
+        setProductFeatureRequestBody: {
+          featureName: "tool_io_logs",
+          enabled: false,
+        },
+      },
+    });
+
+    expect(invalidateAllProductFeatures).toHaveBeenCalledOnce();
+    expect(resetSuspectedProblems).not.toHaveBeenCalled();
   });
 
   it("ignores a deferred mutation completion after an organization switch", async () => {
@@ -255,6 +305,7 @@ describe("EnableLogsSetting", () => {
 
     expect(onEnabledChange).not.toHaveBeenCalled();
     expect(invalidateAllProductFeatures).not.toHaveBeenCalled();
+    expect(resetSuspectedProblems).not.toHaveBeenCalled();
   });
 
   it("ignores a stale mutation error after an organization switch", () => {

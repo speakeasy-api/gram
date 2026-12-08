@@ -1,0 +1,95 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  CONNECTION_HEALTH_QUERY_ROOT,
+  resetSuspectedProblems,
+  useProjectSuspectedProblems,
+  useSuspectedProblems,
+} from "./api";
+
+const mocks = vi.hoisted(() => ({
+  scopeOverride: null as string | null,
+  listProjectSuspectedProblems: vi.fn(),
+}));
+
+vi.mock("@/contexts/Auth", () => ({
+  useProject: () => ({ id: "project-1", slug: "project" }),
+  useSession: () => ({ session: "s" }),
+}));
+vi.mock("@gram/client/react-query/_context.js", () => ({
+  useGramContext: () => ({}),
+}));
+vi.mock("@/hooks/useRBACScopeOverride", () => ({
+  useRBACScopeOverride: () => mocks.scopeOverride,
+}));
+vi.mock("./sdk", () => ({
+  listProjectSuspectedProblems: (...args: unknown[]) =>
+    mocks.listProjectSuspectedProblems(...args),
+  listSuspectedProblems: () => new Promise(() => undefined),
+}));
+
+describe("problem reads", () => {
+  beforeEach(() => {
+    mocks.scopeOverride = null;
+    mocks.listProjectSuspectedProblems.mockReset();
+    mocks.listProjectSuspectedProblems.mockReturnValue(
+      new Promise(() => undefined),
+    );
+  });
+
+  it("does not reuse project problems across role previews", async () => {
+    const client = new QueryClient();
+    const cached = { problems: [], loggingEnabled: true };
+    const fresh = { problems: [], loggingEnabled: false };
+    mocks.listProjectSuspectedProblems.mockResolvedValue(cached);
+    const { result, rerender } = renderHook(
+      () => useProjectSuspectedProblems({ limit: 6, enabled: true }),
+      {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      },
+    );
+    await waitFor(() => expect(result.current.data).toBe(cached));
+
+    mocks.listProjectSuspectedProblems.mockResolvedValue(fresh);
+    mocks.scopeOverride = "project:read";
+    rerender();
+    await waitFor(() => expect(result.current.data).toBe(fresh));
+    expect(mocks.listProjectSuspectedProblems).toHaveBeenCalledTimes(2);
+
+    await act(() => resetSuspectedProblems(client));
+    expect(mocks.listProjectSuspectedProblems).toHaveBeenCalledTimes(3);
+    expect(
+      client
+        .getQueryCache()
+        .findAll({ queryKey: [CONNECTION_HEALTH_QUERY_ROOT] })
+        .filter((q) => q.state.data === cached),
+    ).toEqual([]);
+  });
+
+  it("refetches on window focus only for the project-wide read", () => {
+    const client = new QueryClient();
+    renderHook(
+      () => {
+        useProjectSuspectedProblems({ limit: 6, enabled: true });
+        useSuspectedProblems({ providerId: "iss-1" });
+      },
+      {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      },
+    );
+    const focus = (name: string) =>
+      client
+        .getQueryCache()
+        .findAll()
+        .find((q) => q.queryKey.includes(name))?.observers[0]?.options
+        .refetchOnWindowFocus;
+    expect(focus("listProjectSuspectedProblems")).toBe(true);
+    expect(focus("listSuspectedProblems")).toBe(false);
+  });
+});
