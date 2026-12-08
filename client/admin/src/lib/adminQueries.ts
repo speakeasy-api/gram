@@ -513,6 +513,13 @@ export function aiProductsListQuery(
   return createAIProductsListQuery(request);
 }
 
+// Every list of products, whatever its filters, for invalidation.
+export const aiProductsListKey = [
+  "@gram/admin-client",
+  "admin",
+  "listAIProducts",
+] as const;
+
 // The crumb watches this key, since a product names itself displayName.
 export function aiProductNameKey(id: string): readonly [string, string] {
   return ["gram-admin-ai-product-name", id] as const;

@@ -52,7 +52,7 @@ var (
 	errPatternDotSegment      = errors.New("pattern has a dot path segment")
 )
 
-// validatePattern enforces the structural rules above. Returns nil for a
+// ValidatePattern enforces the structural rules above. Returns nil for a
 // pattern that is safe to match against.
 //
 // It deliberately validates the RAW string using the same split that
@@ -62,7 +62,7 @@ var (
 // parsed value while still being a userinfo wildcard in the string that
 // actually gets compared. Validating exactly what matching consumes
 // removes that entire class of mismatch.
-func validatePattern(pattern string) error {
+func ValidatePattern(pattern string) error {
 	prefix, rest, ok := splitAuthorityAndPath(pattern)
 	if !ok {
 		return errPatternUnparseable
@@ -113,7 +113,7 @@ func validatePattern(pattern string) error {
 }
 
 // matchesPattern reports whether a presented client_id matches a catalog
-// pattern. The pattern must already have passed validatePattern; the
+// pattern. The pattern must already have passed ValidatePattern; the
 // catalog's construction guarantees that.
 //
 // Matching operates on the RAW strings, with no normalization and no
@@ -135,7 +135,7 @@ func matchesPattern(pattern, clientID string) bool {
 	}
 
 	// Split path from query/fragment on BOTH sides, with the same cut
-	// validatePattern applies. Segmenting the raw remainder instead would let
+	// ValidatePattern applies. Segmenting the raw remainder instead would let
 	// a "/" inside a presented query act as a path separator: for the pattern
 	// /oauth/*/client.json, a client_id of /oauth/authorize?x=/client.json
 	// would split into three segments and match, even though its real path is
@@ -143,7 +143,7 @@ func matchesPattern(pattern, clientID string) bool {
 	// never named.
 	patternPath, patternSuffix := splitPathAndSuffix(patternRest)
 	clientPath, clientSuffix := splitPathAndSuffix(clientRest)
-	// Neither side may carry a wildcard here (validatePattern rejects one in
+	// Neither side may carry a wildcard here (ValidatePattern rejects one in
 	// a query or fragment), so the suffixes compare literally.
 	if patternSuffix != clientSuffix {
 		return false
@@ -231,7 +231,7 @@ func patternWithin(a, b string) bool {
 // into its path and its query/fragment suffix (the suffix keeps its leading
 // "?" or "#", so an absent one is distinguishable from an empty one).
 //
-// Both validatePattern and matchesPattern must use this same cut. When they
+// Both ValidatePattern and matchesPattern must use this same cut. When they
 // disagreed, a "/" inside a presented query was treated as a path separator
 // and a wildcard matched one segment too shallow.
 func splitPathAndSuffix(rest string) (string, string) {

@@ -1524,6 +1524,7 @@ var _ = Service("admin", func() {
 	hookFleetMethods()
 	registryDesign()
 	aiCatalogMethods()
+	aiCatalogWriteMethods()
 	cimdClientCandidateMethods()
 	onboardingStackMethods()
 	onboardingPlaybookMethods()

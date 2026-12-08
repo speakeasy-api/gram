@@ -2,7 +2,7 @@ import type { JSX } from "react";
 import { Link, Outlet, useMatchRoute } from "@tanstack/react-router";
 
 const VIEWS = [
-  { to: "/ai-clients/products", label: "Products" },
+  { to: "/ai-clients/products", label: "AI products" },
   { to: "/ai-clients/review", label: "Review queue" },
 ] as const;
 

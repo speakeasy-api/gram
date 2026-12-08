@@ -171,7 +171,7 @@ func (s *Snapshot) keepRemoved(docs []removedDocument) {
 	s.removedDocumentsOf = make(map[string]struct{})
 	patterns := make(map[string]struct{})
 	for _, d := range docs {
-		if d.Pattern && validatePattern(d.URL) != nil {
+		if d.Pattern && ValidatePattern(d.URL) != nil {
 			continue
 		}
 		// A URL a later removal already claims never resolves to this product, so it credits nothing.

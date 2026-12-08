@@ -79,9 +79,12 @@ func (s *Service) GetAIProduct(ctx context.Context, p *gen.GetAIProductPayload) 
 	if !validCatalogText(p.ID) {
 		return nil, oops.E(oops.CodeBadRequest, nil, "id must be valid UTF-8 without NUL")
 	}
+	return s.aiProductDetail(ctx, repo.New(s.db), p.ID)
+}
 
-	q := repo.New(s.db)
-	product, err := q.AdminGetAIProduct(ctx, p.ID)
+// aiProductDetail reads through q, so a write can answer from its own transaction.
+func (s *Service) aiProductDetail(ctx context.Context, q *repo.Queries, id string) (*gen.AdminAIProduct, error) {
+	product, err := q.AdminGetAIProduct(ctx, id)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return nil, oops.E(oops.CodeNotFound, nil, "product not found").LogInfo(ctx, s.logger)
@@ -110,8 +113,10 @@ func (s *Service) GetAIProduct(ctx context.Context, p *gen.GetAIProductPayload) 
 		Deleted:                  product.Deleted,
 		CreatedAt:                formatAICatalogTime(product.CreatedAt),
 		UpdatedAt:                formatAICatalogTime(product.UpdatedAt),
+		Revision:                 new(product.UpdatedAt.Time.UTC().Format(time.RFC3339Nano)),
 		BlockedOrganizationCount: int(product.BlockedOrganizationCount),
 		Documents:                make([]*gen.AdminAIProductDocument, 0, len(documents)),
+		DocumentsTurnedOff:       nil,
 	}
 	for _, d := range documents {
 		var verifiedAt *string

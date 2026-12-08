@@ -7,5 +7,5 @@ import { aiProductsSearch } from "@/pages/ai-clients/aiProductsSearch";
 export const Route = createFileRoute("/ai-clients/products")({
   component: Outlet,
   validateSearch: aiProductsSearch,
-  staticData: { crumb: "Products" },
+  staticData: { crumb: "AI products" },
 });

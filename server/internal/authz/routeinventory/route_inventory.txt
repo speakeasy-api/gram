@@ -61,6 +61,8 @@ admin.cancelStripeSubscription | admin_auth | none
 admin.changeTrialEndDate | admin_auth | none
 admin.clearOrganizationHooksRollout | admin_auth | none
 admin.cloneOnboardingPlaybook | admin_auth | none
+admin.createAIProduct | admin_auth | none
+admin.createAIProductDocument | admin_auth | none
 admin.createGcpIamPlatformCredential | admin_auth | none
 admin.createGlobalIssuer | admin_auth | none
 admin.createOnboardingPlaybook | admin_auth | none
@@ -70,6 +72,8 @@ admin.createRegistryEntry | admin_auth | none
 admin.createSignupOffer | admin_auth | none
 admin.curateRegistryPromotionCandidate | admin_auth | none
 admin.decideCIMDClientCandidate | admin_auth | none
+admin.deleteAIProduct | admin_auth | none
+admin.deleteAIProductDocument | admin_auth | none
 admin.deleteGcpIamPlatformCredential | admin_auth | none
 admin.deleteGlobalIssuer | admin_auth | none
 admin.deleteOnboardingPlaybook | admin_auth | none
@@ -171,6 +175,7 @@ admin.repairInferenceKey | admin_auth | none
 admin.repairOrganizationAssistantAgentNames | admin_auth | none
 admin.reprovisionPluginRepository | admin_auth | none
 admin.resolveOrganizations | admin_auth | none
+admin.restoreAIProduct | admin_auth | none
 admin.resumeStripeSubscription | admin_auth | none
 admin.retryRegistryPromotionDocs | admin_auth | none
 admin.revokeAPIKeys | admin_auth | none
@@ -184,6 +189,7 @@ admin.runUpstreamOAuthMigration | admin_auth | none
 admin.saveRegistryEntry | admin_auth | none
 admin.searchAPIKeyRevocationTargets | admin_auth | none
 admin.serveImage | public | none
+admin.setAIProductDocumentEnabled | admin_auth | none
 admin.setAdoptionDashboardUrl | admin_auth | none
 admin.setHooksRolloutDefault | admin_auth | none
 admin.setInferenceKeyMonthlyLimit | admin_auth | none
@@ -199,6 +205,7 @@ admin.setStripeSubscription | admin_auth | none
 admin.startMemoryEvalRun | admin_auth | none
 admin.startTrial | admin_auth | none
 admin.triggerOrganizationChatAnalysis | admin_auth | none
+admin.updateAIProduct | admin_auth | none
 admin.updateGcpIamPlatformCredential | admin_auth | none
 admin.updateGlobalIssuer | admin_auth | none
 admin.updateOnboardingPlaybook | admin_auth | none

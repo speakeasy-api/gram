@@ -160,6 +160,8 @@ const (
 	CIMDCandidateRowsSkippedKey       = attribute.Key("gram.cimd.candidate_rows_skipped")
 	CIMDCandidateRowsHeldKey          = attribute.Key("gram.cimd.candidate_rows_held")
 	CIMDClientCandidateIDKey          = attribute.Key("gram.cimd.candidate.id")
+	AIProductIDKey                    = attribute.Key("gram.ai_catalog.product.id")
+	AIProductDocumentIDKey            = attribute.Key("gram.ai_catalog.document.id")
 	AdminOIDCSubjectKey               = attribute.Key("gram.admin.oidc_subject")
 	AuthSourceKey                     = attribute.Key("gram.auth.source")
 	AuthorizationOrganizationIDKey    = attribute.Key("gram.authorization.organization_id")
@@ -4999,6 +5001,12 @@ func SlogAICatalogDecisionsLinked(v int64) slog.Attr {
 }
 func SlogCIMDClientCandidateID(v string) slog.Attr {
 	return slog.String(string(CIMDClientCandidateIDKey), v)
+}
+func SlogAIProductID(v string) slog.Attr {
+	return slog.String(string(AIProductIDKey), v)
+}
+func SlogAIProductDocumentID(v string) slog.Attr {
+	return slog.String(string(AIProductDocumentIDKey), v)
 }
 func SlogCIMDCandidateRowsScanned(v int64) slog.Attr {
 	return slog.Int64(string(CIMDCandidateRowsScannedKey), v)

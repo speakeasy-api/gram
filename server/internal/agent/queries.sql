@@ -625,6 +625,12 @@ ORDER BY id;
 -- name: AcquireAIScanTargetsLock :exec
 SELECT pg_advisory_xact_lock(hashtextextended('ai_scan_targets:' || @organization_id::text, 0));
 
+-- Shared with staff catalog writes, which take it exclusively, so an
+-- organization's own target and a catalog edit never pass their checks
+-- against each other's uncommitted state.
+-- name: AcquireAICatalogReadLock :exec
+SELECT pg_advisory_xact_lock_shared(hashtextextended('ai_products:staff-write', 0));
+
 -- Only decision-only rows may take a catalog link; an ID match is not enough.
 -- name: GetAIScanTargetCatalogState :one
 SELECT

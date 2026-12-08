@@ -236,6 +236,19 @@ func (q *Queries) AdminCountOrganizationEncryptionTransitionStates(ctx context.C
 	return items, nil
 }
 
+const adminCountOrganizationTargetsWithIDs = `-- name: AdminCountOrganizationTargetsWithIDs :one
+SELECT count(DISTINCT organization_id)::bigint FROM ai_scan_targets
+WHERE id = ANY($1::text[]) AND btrim(COALESCE(display_name, '')) <> ''
+`
+
+// Organizations with their own target under any of the ids.
+func (q *Queries) AdminCountOrganizationTargetsWithIDs(ctx context.Context, ids []string) (int64, error) {
+	row := q.db.QueryRow(ctx, adminCountOrganizationTargetsWithIDs, ids)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const adminCountOrganizations = `-- name: AdminCountOrganizations :one
 WITH search AS (
     -- Identical to AdminListOrganizations, escaping included: a pasted id that
@@ -333,6 +346,90 @@ func (q *Queries) AdminCountOrganizations(ctx context.Context, arg AdminCountOrg
 	return column_1, err
 }
 
+const adminCountOrganizationsClaiming = `-- name: AdminCountOrganizationsClaiming :one
+SELECT count(DISTINCT organization_id)::bigint FROM ai_scan_targets
+WHERE btrim(COALESCE(display_name, '')) <> ''
+  AND (oauth_client_ids && $1::text[] OR cimd_vendor_keys && $2::text[])
+`
+
+type AdminCountOrganizationsClaimingParams struct {
+	ClientIds  []string
+	VendorKeys []string
+}
+
+// Organizations' own targets already claiming a client id or vendor key a
+// write would newly give a catalog default.
+func (q *Queries) AdminCountOrganizationsClaiming(ctx context.Context, arg AdminCountOrganizationsClaimingParams) (int64, error) {
+	row := q.db.QueryRow(ctx, adminCountOrganizationsClaiming, arg.ClientIds, arg.VendorKeys)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const adminCountOrganizationsNamingVendorKey = `-- name: AdminCountOrganizationsNamingVendorKey :one
+SELECT count(DISTINCT organization_id)::bigint FROM ai_scan_targets
+WHERE $1::text = ANY(cimd_vendor_keys)
+`
+
+// Staff catalog checks read organizations' scan targets across every
+// organization and return counts only. A product joining a vendor key an
+// organization's own target names would widen that target's matcher.
+// No index serves either filter; the table is small and the writes are rare.
+func (q *Queries) AdminCountOrganizationsNamingVendorKey(ctx context.Context, vendorKey string) (int64, error) {
+	row := q.db.QueryRow(ctx, adminCountOrganizationsNamingVendorKey, vendorKey)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const adminCountOrganizationsOverTargetCap = `-- name: AdminCountOrganizationsOverTargetCap :one
+SELECT count(*)::bigint FROM (
+  SELECT organization_id FROM ai_scan_targets
+  WHERE btrim(COALESCE(display_name, '')) <> '' AND NOT (id = ANY($1::text[]))
+  GROUP BY organization_id
+  HAVING count(*) + $2::bigint > $3::bigint
+    AND count(*) + $4::bigint <= $3::bigint
+) over_cap
+`
+
+type AdminCountOrganizationsOverTargetCapParams struct {
+	DefaultIds   []string
+	DefaultCount int64
+	MaxTargets   int64
+	BeforeCount  int64
+}
+
+// Organizations whose own targets fit beside the catalog defaults before a
+// write but would exceed the device list cap after it.
+func (q *Queries) AdminCountOrganizationsOverTargetCap(ctx context.Context, arg AdminCountOrganizationsOverTargetCapParams) (int64, error) {
+	row := q.db.QueryRow(ctx, adminCountOrganizationsOverTargetCap,
+		arg.DefaultIds,
+		arg.DefaultCount,
+		arg.MaxTargets,
+		arg.BeforeCount,
+	)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const adminCountOtherLiveAIProductsWithVendorKey = `-- name: AdminCountOtherLiveAIProductsWithVendorKey :one
+SELECT count(*)::bigint FROM ai_products
+WHERE vendor_key = $1 AND id <> $2 AND deleted IS FALSE
+`
+
+type AdminCountOtherLiveAIProductsWithVendorKeyParams struct {
+	VendorKey string
+	ID        string
+}
+
+func (q *Queries) AdminCountOtherLiveAIProductsWithVendorKey(ctx context.Context, arg AdminCountOtherLiveAIProductsWithVendorKeyParams) (int64, error) {
+	row := q.db.QueryRow(ctx, adminCountOtherLiveAIProductsWithVendorKey, arg.VendorKey, arg.ID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const adminCountToolsetExternalReferences = `-- name: AdminCountToolsetExternalReferences :one
 SELECT (
     (SELECT count(*) FROM assistant_mcp_servers ams
@@ -418,6 +515,85 @@ func (q *Queries) AdminCountUsers(ctx context.Context, arg AdminCountUsersParams
 	return count, err
 }
 
+const adminCreateAIProduct = `-- name: AdminCreateAIProduct :execrows
+INSERT INTO ai_products (
+  id, vendor_key, display_name, category, bundle_ids, binaries, config_dirs,
+  process_names, version_plist_key, client_info_names, created_by, updated_by
+) VALUES (
+  $1, $2, $3, $4, $5::text[],
+  $6::text[], $7::text[], $8::text[],
+  $9, $10::text[], $11::text, $11::text
+)
+ON CONFLICT (id) DO NOTHING
+`
+
+type AdminCreateAIProductParams struct {
+	ID              string
+	VendorKey       string
+	DisplayName     string
+	Category        pgtype.Text
+	BundleIds       []string
+	Binaries        []string
+	ConfigDirs      []string
+	ProcessNames    []string
+	VersionPlistKey pgtype.Text
+	ClientInfoNames []string
+	Actor           string
+}
+
+func (q *Queries) AdminCreateAIProduct(ctx context.Context, arg AdminCreateAIProductParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adminCreateAIProduct,
+		arg.ID,
+		arg.VendorKey,
+		arg.DisplayName,
+		arg.Category,
+		arg.BundleIds,
+		arg.Binaries,
+		arg.ConfigDirs,
+		arg.ProcessNames,
+		arg.VersionPlistKey,
+		arg.ClientInfoNames,
+		arg.Actor,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const adminCreateAIProductDocument = `-- name: AdminCreateAIProductDocument :one
+INSERT INTO ai_product_cimd_documents (
+  ai_product_id, url, display_name, enabled, is_pattern, created_by, updated_by
+)
+SELECT p.id, $1, $2, $3, $4, $5::text, $5::text
+FROM ai_products p
+WHERE p.id = $6 AND p.deleted IS FALSE
+RETURNING id
+`
+
+type AdminCreateAIProductDocumentParams struct {
+	Url         string
+	DisplayName string
+	Enabled     bool
+	IsPattern   bool
+	Actor       string
+	AiProductID string
+}
+
+func (q *Queries) AdminCreateAIProductDocument(ctx context.Context, arg AdminCreateAIProductDocumentParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, adminCreateAIProductDocument,
+		arg.Url,
+		arg.DisplayName,
+		arg.Enabled,
+		arg.IsPattern,
+		arg.Actor,
+		arg.AiProductID,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const adminDecideCIMDClientCandidate = `-- name: AdminDecideCIMDClientCandidate :one
 UPDATE cimd_client_candidates
 SET
@@ -455,6 +631,27 @@ func (q *Queries) AdminDecideCIMDClientCandidate(ctx context.Context, arg AdminD
 	var i AdminDecideCIMDClientCandidateRow
 	err := row.Scan(&i.ID, &i.Url)
 	return i, err
+}
+
+const adminDeleteAIProductDocument = `-- name: AdminDeleteAIProductDocument :execrows
+UPDATE ai_product_cimd_documents d
+SET deleted_at = clock_timestamp(), updated_by = $1::text, updated_at = clock_timestamp()
+FROM ai_products p
+WHERE d.id = $2 AND p.id = d.ai_product_id
+  AND d.deleted IS FALSE AND p.deleted IS FALSE
+`
+
+type AdminDeleteAIProductDocumentParams struct {
+	Actor string
+	ID    uuid.UUID
+}
+
+func (q *Queries) AdminDeleteAIProductDocument(ctx context.Context, arg AdminDeleteAIProductDocumentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adminDeleteAIProductDocument, arg.Actor, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const adminDetachAssistantMCPServer = `-- name: AdminDetachAssistantMCPServer :execrows
@@ -552,6 +749,27 @@ func (q *Queries) AdminFindAgentSlackAuthClient(ctx context.Context, arg AdminFi
 	return id, err
 }
 
+const adminFindLiveAIProductDocumentByURL = `-- name: AdminFindLiveAIProductDocumentByURL :one
+SELECT d.ai_product_id, p.display_name AS product_display_name, p.deleted AS product_deleted
+FROM ai_product_cimd_documents d
+JOIN ai_products p ON p.id = d.ai_product_id
+WHERE d.url = $1 AND d.deleted IS FALSE
+`
+
+type AdminFindLiveAIProductDocumentByURLRow struct {
+	AiProductID        string
+	ProductDisplayName string
+	ProductDeleted     bool
+}
+
+// A live URL belongs to one document; this names its owner for the conflict.
+func (q *Queries) AdminFindLiveAIProductDocumentByURL(ctx context.Context, url string) (AdminFindLiveAIProductDocumentByURLRow, error) {
+	row := q.db.QueryRow(ctx, adminFindLiveAIProductDocumentByURL, url)
+	var i AdminFindLiveAIProductDocumentByURLRow
+	err := row.Scan(&i.AiProductID, &i.ProductDisplayName, &i.ProductDeleted)
+	return i, err
+}
+
 const adminFindPluginRepositoryID = `-- name: AdminFindPluginRepositoryID :one
 SELECT repository_id
 FROM plugin_repository_bindings
@@ -646,6 +864,55 @@ func (q *Queries) AdminGetAIProduct(ctx context.Context, id string) (AdminGetAIP
 		&i.UpdatedAt,
 		&i.Deleted,
 		&i.BlockedOrganizationCount,
+	)
+	return i, err
+}
+
+const adminGetAIProductDocumentState = `-- name: AdminGetAIProductDocumentState :one
+SELECT d.ai_product_id, d.enabled, d.deleted, p.deleted AS product_deleted
+FROM ai_product_cimd_documents d
+JOIN ai_products p ON p.id = d.ai_product_id
+WHERE d.id = $1
+`
+
+type AdminGetAIProductDocumentStateRow struct {
+	AiProductID    string
+	Enabled        bool
+	Deleted        bool
+	ProductDeleted bool
+}
+
+func (q *Queries) AdminGetAIProductDocumentState(ctx context.Context, id uuid.UUID) (AdminGetAIProductDocumentStateRow, error) {
+	row := q.db.QueryRow(ctx, adminGetAIProductDocumentState, id)
+	var i AdminGetAIProductDocumentStateRow
+	err := row.Scan(
+		&i.AiProductID,
+		&i.Enabled,
+		&i.Deleted,
+		&i.ProductDeleted,
+	)
+	return i, err
+}
+
+const adminGetAIProductState = `-- name: AdminGetAIProductState :one
+SELECT id, vendor_key, deleted, updated_at FROM ai_products WHERE id = $1
+`
+
+type AdminGetAIProductStateRow struct {
+	ID        string
+	VendorKey string
+	Deleted   bool
+	UpdatedAt pgtype.Timestamptz
+}
+
+func (q *Queries) AdminGetAIProductState(ctx context.Context, id string) (AdminGetAIProductStateRow, error) {
+	row := q.db.QueryRow(ctx, adminGetAIProductState, id)
+	var i AdminGetAIProductStateRow
+	err := row.Scan(
+		&i.ID,
+		&i.VendorKey,
+		&i.Deleted,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
@@ -1546,7 +1813,7 @@ type AdminListAIProductsRow struct {
 }
 
 // The AI client catalog is global reference data, not tenant-owned, so these
-// reads have no organization or project scope. Read-only.
+// queries have no organization or project scope.
 func (q *Queries) AdminListAIProducts(ctx context.Context, arg AdminListAIProductsParams) ([]AdminListAIProductsRow, error) {
 	rows, err := q.db.Query(ctx, adminListAIProducts, arg.IncludeDeleted, arg.Query, arg.RowLimit)
 	if err != nil {
@@ -4090,6 +4357,18 @@ func (q *Queries) AdminListUsersOrganizationPreviews(ctx context.Context, userId
 	return items, nil
 }
 
+const adminLockAICatalog = `-- name: AdminLockAICatalog :exec
+SELECT pg_advisory_xact_lock(hashtextextended('ai_products:staff-write', 0))
+`
+
+// Catalog writes are staff edits to global reference data. Every write takes
+// this lock first, so the whole-catalog check a write runs before commit sees
+// no other write in flight.
+func (q *Queries) AdminLockAICatalog(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, adminLockAICatalog)
+	return err
+}
+
 const adminLockAssistantAgentNames = `-- name: AdminLockAssistantAgentNames :exec
 SELECT a.id FROM assistants a
 JOIN projects p ON p.id = a.project_id AND p.organization_id = a.organization_id AND p.deleted IS FALSE
@@ -4792,6 +5071,51 @@ func (q *Queries) AdminSearchAPIKeyRevocationProjects(ctx context.Context, arg A
 	return items, nil
 }
 
+const adminSetAIProductDeleted = `-- name: AdminSetAIProductDeleted :execrows
+UPDATE ai_products
+SET deleted_at = CASE WHEN $1::boolean THEN clock_timestamp() ELSE NULL END,
+  updated_by = $2::text,
+  updated_at = clock_timestamp()
+WHERE id = $3 AND deleted <> $1::boolean
+`
+
+type AdminSetAIProductDeletedParams struct {
+	Deleted bool
+	Actor   string
+	ID      string
+}
+
+// Documents are left as they are, so a restore brings them back with it.
+func (q *Queries) AdminSetAIProductDeleted(ctx context.Context, arg AdminSetAIProductDeletedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adminSetAIProductDeleted, arg.Deleted, arg.Actor, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const adminSetAIProductDocumentEnabled = `-- name: AdminSetAIProductDocumentEnabled :execrows
+UPDATE ai_product_cimd_documents d
+SET enabled = $1, updated_by = $2::text, updated_at = clock_timestamp()
+FROM ai_products p
+WHERE d.id = $3 AND p.id = d.ai_product_id
+  AND d.deleted IS FALSE AND p.deleted IS FALSE AND d.enabled <> $1
+`
+
+type AdminSetAIProductDocumentEnabledParams struct {
+	Enabled bool
+	Actor   string
+	ID      uuid.UUID
+}
+
+func (q *Queries) AdminSetAIProductDocumentEnabled(ctx context.Context, arg AdminSetAIProductDocumentEnabledParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adminSetAIProductDocumentEnabled, arg.Enabled, arg.Actor, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const adminSetOrganizationAdoptionDashboardURL = `-- name: AdminSetOrganizationAdoptionDashboardURL :one
 UPDATE organization_metadata
 SET
@@ -4899,6 +5223,56 @@ func (q *Queries) AdminTryLockSecretBackfill(ctx context.Context, backfill strin
 	var locked bool
 	err := row.Scan(&locked)
 	return locked, err
+}
+
+const adminUpdateAIProduct = `-- name: AdminUpdateAIProduct :execrows
+UPDATE ai_products
+SET display_name = $1,
+  category = $2,
+  bundle_ids = $3::text[],
+  binaries = $4::text[],
+  config_dirs = $5::text[],
+  process_names = $6::text[],
+  version_plist_key = $7,
+  client_info_names = $8::text[],
+  updated_by = $9::text,
+  updated_at = clock_timestamp()
+WHERE id = $10 AND deleted IS FALSE AND updated_at = $11::timestamptz
+`
+
+type AdminUpdateAIProductParams struct {
+	DisplayName     string
+	Category        pgtype.Text
+	BundleIds       []string
+	Binaries        []string
+	ConfigDirs      []string
+	ProcessNames    []string
+	VersionPlistKey pgtype.Text
+	ClientInfoNames []string
+	Actor           string
+	ID              string
+	Revision        pgtype.Timestamptz
+}
+
+// Applies only to a live product still at the revision the edit was made from.
+func (q *Queries) AdminUpdateAIProduct(ctx context.Context, arg AdminUpdateAIProductParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adminUpdateAIProduct,
+		arg.DisplayName,
+		arg.Category,
+		arg.BundleIds,
+		arg.Binaries,
+		arg.ConfigDirs,
+		arg.ProcessNames,
+		arg.VersionPlistKey,
+		arg.ClientInfoNames,
+		arg.Actor,
+		arg.ID,
+		arg.Revision,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const adminUpdateOrganization = `-- name: AdminUpdateOrganization :exec

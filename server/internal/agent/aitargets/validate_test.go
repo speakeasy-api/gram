@@ -28,7 +28,7 @@ func validTarget() aitargets.Target {
 
 func TestValidateTargetAcceptsAValidTarget(t *testing.T) {
 	t.Parallel()
-	require.NoError(t, aitargets.ValidateTarget(aivendors.CompiledSnapshot(), validTarget()))
+	require.NoError(t, aitargets.ValidateTarget(aivendors.CompiledSnapshot(), validTarget(), nil))
 }
 
 func TestValidateTargetAcceptsEveryInstallSignatureKind(t *testing.T) {
@@ -36,23 +36,23 @@ func TestValidateTargetAcceptsEveryInstallSignatureKind(t *testing.T) {
 
 	byBinary := validTarget()
 	byBinary.Signatures = aitargets.Signatures{BundleIDs: []string{}, Binaries: []string{"claude"}, ConfigDirs: []string{}, ProcessNames: []string{"claude"}}
-	require.NoError(t, aitargets.ValidateTarget(aivendors.CompiledSnapshot(), byBinary))
+	require.NoError(t, aitargets.ValidateTarget(aivendors.CompiledSnapshot(), byBinary, nil))
 
 	byConfigDir := validTarget()
 	byConfigDir.Signatures = aitargets.Signatures{BundleIDs: []string{}, Binaries: []string{}, ConfigDirs: []string{"~/.config/opencode"}, ProcessNames: []string{}}
-	require.NoError(t, aitargets.ValidateTarget(aivendors.CompiledSnapshot(), byConfigDir))
+	require.NoError(t, aitargets.ValidateTarget(aivendors.CompiledSnapshot(), byConfigDir, nil))
 
 	byAbsoluteDir := validTarget()
 	byAbsoluteDir.Signatures = aitargets.Signatures{BundleIDs: []string{}, Binaries: []string{}, ConfigDirs: []string{"/opt/homebrew/etc/opencode"}, ProcessNames: []string{}}
-	require.NoError(t, aitargets.ValidateTarget(aivendors.CompiledSnapshot(), byAbsoluteDir))
+	require.NoError(t, aitargets.ValidateTarget(aivendors.CompiledSnapshot(), byAbsoluteDir, nil))
 
 	withHint := validTarget()
 	withHint.VersionHint = &aitargets.VersionHint{PlistKey: "CFBundleVersion"}
-	require.NoError(t, aitargets.ValidateTarget(aivendors.CompiledSnapshot(), withHint))
+	require.NoError(t, aitargets.ValidateTarget(aivendors.CompiledSnapshot(), withHint, nil))
 
 	spacedProcess := validTarget()
 	spacedProcess.Signatures.ProcessNames = []string{"LM Studio"}
-	require.NoError(t, aitargets.ValidateTarget(aivendors.CompiledSnapshot(), spacedProcess))
+	require.NoError(t, aitargets.ValidateTarget(aivendors.CompiledSnapshot(), spacedProcess, nil))
 }
 
 func TestValidateTargetRejectsEachRule(t *testing.T) {
@@ -85,7 +85,7 @@ func TestValidateTargetRejectsEachRule(t *testing.T) {
 	for name, mutate := range cases {
 		target := validTarget()
 		mutate(&target)
-		err := aitargets.ValidateTarget(aivendors.CompiledSnapshot(), target)
+		err := aitargets.ValidateTarget(aivendors.CompiledSnapshot(), target, nil)
 		require.Error(t, err, "case %q must be rejected", name)
 		require.ErrorIs(t, err, aitargets.ErrInvalidTarget, "case %q must wrap ErrInvalidTarget", name)
 	}
@@ -107,7 +107,7 @@ func TestValidateTargetAcceptsAnyConfigDirShape(t *testing.T) {
 	} {
 		target := validTarget()
 		target.Signatures.ConfigDirs = []string{dir}
-		require.NoError(t, aitargets.ValidateTarget(aivendors.CompiledSnapshot(), target), "config dir %q", dir)
+		require.NoError(t, aitargets.ValidateTarget(aivendors.CompiledSnapshot(), target, nil), "config dir %q", dir)
 	}
 }
 
@@ -163,7 +163,7 @@ func TestValidateTargetRejectsMatchersTheGatewayCannotResolve(t *testing.T) {
 				OAuthClientIDs:  []string{clientID},
 				ClientInfoNames: nil,
 			}
-			require.ErrorIsf(t, aitargets.ValidateTarget(aivendors.CompiledSnapshot(), target), aitargets.ErrInvalidTarget,
+			require.ErrorIsf(t, aitargets.ValidateTarget(aivendors.CompiledSnapshot(), target, nil), aitargets.ErrInvalidTarget,
 				"%q must not be storable as a gateway matcher", clientID)
 
 			_, err := cimd.ValidateClientIDURL(clientID)
@@ -186,7 +186,7 @@ func TestValidateTargetAcceptsALegallyEscapedMatcher(t *testing.T) {
 		OAuthClientIDs:  []string{clientID},
 		ClientInfoNames: nil,
 	}
-	require.NoError(t, aitargets.ValidateTarget(aivendors.CompiledSnapshot(), target))
+	require.NoError(t, aitargets.ValidateTarget(aivendors.CompiledSnapshot(), target, nil))
 
 	_, err := cimd.ValidateClientIDURL(clientID)
 	require.NoError(t, err, "the authorization-time gate must accept it too")

@@ -25,6 +25,7 @@ import {
   SEARCH_DEBOUNCE_MS,
   type AIProductsSearch,
 } from "./aiProductsSearch";
+import { NewProduct } from "./AIProductEdit";
 import { categoryLabel } from "./aiProductLabels";
 
 export function AIProductList(): JSX.Element {
@@ -109,7 +110,7 @@ export function AIProductList(): JSX.Element {
     <div className="flex flex-col gap-6">
       <div className="space-y-2">
         <p className="text-muted-foreground text-sm">
-          These are the products saved in the catalog. Servers may still be
+          These are the AI products saved in the catalog. Servers may still be
           using an earlier or built-in list.
         </p>
         <details className="text-muted-foreground text-sm">
@@ -119,14 +120,15 @@ export function AIProductList(): JSX.Element {
           <p className="mt-2">
             Servers load the catalog when they start. If it is missing or
             invalid, they use a built-in list. If a later change is invalid,
-            they keep their last good copy. Shadow AI finds a product on devices
-            by its signatures. Sign-in recognizes it by its documents.
+            they keep their last good copy. The device agent detects an AI
+            product by its device signatures. MCP sign-in recognizes it by its
+            CIMDs.
           </p>
         </details>
       </div>
       <div className="flex flex-wrap items-center gap-4">
         <Input
-          aria-label="Search products"
+          aria-label="Search AI products"
           placeholder="Search by name or ID"
           className="w-full sm:w-80"
           value={draft.text}
@@ -139,8 +141,11 @@ export function AIProductList(): JSX.Element {
               filter({ deleted: checked ? true : undefined })
             }
           />
-          Show deleted products
+          Show deleted AI products
         </label>
+        <div className="sm:ml-auto">
+          <NewProduct />
+        </div>
       </div>
       {error && products && (
         <div
@@ -148,7 +153,7 @@ export function AIProductList(): JSX.Element {
           className="flex flex-wrap items-center justify-between gap-2 text-sm"
         >
           <p>
-            Couldn't refresh products.{" "}
+            Couldn't refresh AI products.{" "}
             <span className="text-muted-foreground">{errorMessage(error)}</span>
           </p>
           {retry}
@@ -165,7 +170,7 @@ export function AIProductList(): JSX.Element {
         <DataTable cellPadding="condensed">
           <TableHeader className="bg-muted">
             <TableRow>
-              <TableHead scope="col">Product</TableHead>
+              <TableHead scope="col">AI product</TableHead>
               <TableHead scope="col" className="hidden w-40 sm:table-cell">
                 ID
               </TableHead>
@@ -173,10 +178,10 @@ export function AIProductList(): JSX.Element {
                 Category
               </TableHead>
               <TableHead scope="col" className="hidden w-32 sm:table-cell">
-                Vendor
+                Vendor key
               </TableHead>
               <TableHead scope="col" className="w-28 text-right">
-                Documents
+                CIMDs
               </TableHead>
               <TableHead scope="col" className="hidden w-32 sm:table-cell">
                 Last changed
@@ -186,7 +191,7 @@ export function AIProductList(): JSX.Element {
           <DataTable.Body>
             {list.isPending ? (
               <DataTable.NoResultsMessage className="text-muted-foreground">
-                Loading products…
+                Loading AI products…
               </DataTable.NoResultsMessage>
             ) : !products && !searching ? (
               <DataTable.NoResultsMessage>
@@ -195,7 +200,7 @@ export function AIProductList(): JSX.Element {
                   className="flex flex-col items-center gap-2 whitespace-normal"
                 >
                   <p>
-                    Couldn't load products.{" "}
+                    Couldn't load AI products.{" "}
                     <span className="text-muted-foreground">
                       {error ? errorMessage(error) : null}
                     </span>
@@ -211,15 +216,15 @@ export function AIProductList(): JSX.Element {
               <DataTable.NoResultsMessage className="text-muted-foreground whitespace-normal">
                 {search.q ? (
                   <div className="flex flex-col items-center gap-1">
-                    <p>No products match your search.</p>
+                    <p>No AI products match your search.</p>
                     <Button variant="link" size="sm" onClick={clearSearch}>
                       Clear search
                     </Button>
                   </div>
                 ) : search.deleted ? (
-                  "No products are saved in the catalog."
+                  "No AI products are saved in the catalog."
                 ) : (
-                  "No active products. Turn on Show deleted products to see removed ones."
+                  "No active AI products. Turn on Show deleted AI products to see removed ones."
                 )}
               </DataTable.NoResultsMessage>
             ) : (
@@ -265,8 +270,8 @@ export function AIProductList(): JSX.Element {
       </div>
       {list.data?.truncated && (
         <p className="text-muted-foreground text-sm">
-          Only the first {products?.length} products are shown. Search to find
-          the rest.
+          Only the first {products?.length} AI products are shown. Search to
+          find the rest.
         </p>
       )}
     </div>

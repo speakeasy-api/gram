@@ -206,7 +206,7 @@ func UsageCommands() []string {
 		"tunneled-mcp (create-server|list-servers|get-server|list-server-connections|get-server-metrics|update-server|rotate-server-key|delete-server)",
 		"unproxied-mcp (create-server|list-servers|get-server|delete-server)",
 		"usage (get-period-usage|get-meter-usage|get-spend-breakdown|get-tokens-under-management|set-billing-metadata|get-billing-email|set-billing-email|set-spend-cap|get-inference-spend-caps|get-usage-tiers|create-customer-session|get-stripe-checkout-status|create-stripe-checkout|create-trial-payment-method-checkout|get-stripe-subscription|get-payg-billing-summary|create-stripe-portal-session|cancel-stripe-subscription|resume-stripe-subscription|create-top-up-checkout)",
-		"admin (login|callback|logout|get-session|get-organization-features|set-organization-feature|get-organization-chat-analysis-settings|set-organization-chat-analysis-settings|trigger-organization-chat-analysis|open-organization-in-dashboard|get-project|update-organization|bulk-update-account-type|disable-organization|enable-organization|resolve-organizations|bulk-disable-organizations|get-organization|list-organization-members|list-organization-projects|list-project-mcp-servers|list-organization-activity|list-users|list-user-organizations|list-organizations|extend-trial|create-organization|rearm-trial|get-organization-stats|repair-inference-key|get-inference-keys|set-inference-key-monthly-limit|get-inference-spend-history|get-payg-billing-summary|get-stripe-customer|set-stripe-customer|set-adoption-dashboard-url|get-stripe-subscription|cancel-stripe-subscription|resume-stripe-subscription|mark-enterprise-trial-converted|create-global-issuer|get-global-issuer-duplicate-preflight|list-global-issuers|get-global-issuer|update-global-issuer|delete-global-issuer|fetch-global-issuer-metadata|refresh-global-issuer-metadata|list-global-issuer-convergence-candidates|get-global-issuer-migrate-preflight|migrate-to-global-issuer|upload-platform-image|serve-image|start-trial|change-trial-end-date|get-meter-usage|get-spend-breakdown|get-support-matrix|update-support-matrix|get-support-coverage|describe-mcp-server-health|set-mcp-server-scope-pin|get-mcp-server-tool-calls|get-hook-clients|get-organization-hook-fleet|list-registry-promotion-candidates|get-registry-promotion-candidate|promote-registry-candidate|curate-registry-promotion-candidate|retry-registry-promotion-docs|get-registry-okta-candidates|list-registry-okta-unmapped|list-registry-entries|get-registry-entry|create-registry-entry|save-registry-entry|set-registry-entry-published|list-ai-products|get-ai-product|list-cimd-client-candidates|get-cimd-client-candidate|decide-cimd-client-candidate|list-onboarding-steps|get-onboarding-stack-options|get-organization-onboarding-stack|set-organization-onboarding-stack|list-onboarding-use-cases|create-onboarding-use-case|update-onboarding-use-case|delete-onboarding-use-case|list-onboarding-playbooks|create-onboarding-playbook|update-onboarding-playbook|delete-onboarding-playbook|clone-onboarding-playbook|get-organization-onboarding-playbook|assign-organization-onboarding-playbook|list-signup-offers|create-signup-offer|update-signup-offer|get-self-serve-status|set-self-serve-disabled|list-platform-mcp-feedback|get-stripe-subscription-candidate|set-stripe-subscription|list-customer-usage|list-upstreamoauth-migration-organizations|get-upstreamoauth-migration-status|run-upstreamoauth-migration|enable-upstream-auth-enforcement|disable-upstream-auth-enforcement|backfill-mcp-auth-grants|backfill-mcp-connect-grants|get-secret-backfills|run-marketplace-token-backfill|run-runner-key-organization-backfill|get-project-redeploy-preview|redeploy-project|search-api-key-revocation-targets|preview-api-key-revocation|revoke-api-keys|preview-idle-api-key-revocation|run-idle-api-key-revocation|list-custom-domains|list-platform-external-credentials|get-gcp-iam-platform-credential|create-gcp-iam-platform-credential|update-gcp-iam-platform-credential|verify-gcp-iam-platform-credential|delete-gcp-iam-platform-credential|get-memory-eval-options|list-memory-eval-runs|get-memory-eval-run|start-memory-eval-run|list-assistant-organizations|repair-organization-assistant-agent-names|backfill-organization-assistant-builtin-grants|migrate-organization-assistant-slack|list-organization-assistants|migrate-organization-assistant-identities|migrate-organization-assistants-to-kit|get-hooks-rollout|get-hooks-release-progress|set-hooks-rollout-default|get-organization-hooks-rollout|set-organization-hooks-rollout|clear-organization-hooks-rollout|list-tailscaleoauth-migration|run-tailscaleoauth-migration-step|get-organization-encryption|list-organization-encryption-transitions|enroll-organization-encryption|rollback-organization-encryption|run-organization-encryption|finalize-organization-encryption|list-plugin-repository-migrations|apply-plugin-repository-migrations|reprovision-plugin-repository)",
+		"admin (login|callback|logout|get-session|get-organization-features|set-organization-feature|get-organization-chat-analysis-settings|set-organization-chat-analysis-settings|trigger-organization-chat-analysis|open-organization-in-dashboard|get-project|update-organization|bulk-update-account-type|disable-organization|enable-organization|resolve-organizations|bulk-disable-organizations|get-organization|list-organization-members|list-organization-projects|list-project-mcp-servers|list-organization-activity|list-users|list-user-organizations|list-organizations|extend-trial|create-organization|rearm-trial|get-organization-stats|repair-inference-key|get-inference-keys|set-inference-key-monthly-limit|get-inference-spend-history|get-payg-billing-summary|get-stripe-customer|set-stripe-customer|set-adoption-dashboard-url|get-stripe-subscription|cancel-stripe-subscription|resume-stripe-subscription|mark-enterprise-trial-converted|create-global-issuer|get-global-issuer-duplicate-preflight|list-global-issuers|get-global-issuer|update-global-issuer|delete-global-issuer|fetch-global-issuer-metadata|refresh-global-issuer-metadata|list-global-issuer-convergence-candidates|get-global-issuer-migrate-preflight|migrate-to-global-issuer|upload-platform-image|serve-image|start-trial|change-trial-end-date|get-meter-usage|get-spend-breakdown|get-support-matrix|update-support-matrix|get-support-coverage|describe-mcp-server-health|set-mcp-server-scope-pin|get-mcp-server-tool-calls|get-hook-clients|get-organization-hook-fleet|list-registry-promotion-candidates|get-registry-promotion-candidate|promote-registry-candidate|curate-registry-promotion-candidate|retry-registry-promotion-docs|get-registry-okta-candidates|list-registry-okta-unmapped|list-registry-entries|get-registry-entry|create-registry-entry|save-registry-entry|set-registry-entry-published|list-ai-products|get-ai-product|create-ai-product|update-ai-product|delete-ai-product|restore-ai-product|create-ai-product-document|set-ai-product-document-enabled|delete-ai-product-document|list-cimd-client-candidates|get-cimd-client-candidate|decide-cimd-client-candidate|list-onboarding-steps|get-onboarding-stack-options|get-organization-onboarding-stack|set-organization-onboarding-stack|list-onboarding-use-cases|create-onboarding-use-case|update-onboarding-use-case|delete-onboarding-use-case|list-onboarding-playbooks|create-onboarding-playbook|update-onboarding-playbook|delete-onboarding-playbook|clone-onboarding-playbook|get-organization-onboarding-playbook|assign-organization-onboarding-playbook|list-signup-offers|create-signup-offer|update-signup-offer|get-self-serve-status|set-self-serve-disabled|list-platform-mcp-feedback|get-stripe-subscription-candidate|set-stripe-subscription|list-customer-usage|list-upstreamoauth-migration-organizations|get-upstreamoauth-migration-status|run-upstreamoauth-migration|enable-upstream-auth-enforcement|disable-upstream-auth-enforcement|backfill-mcp-auth-grants|backfill-mcp-connect-grants|get-secret-backfills|run-marketplace-token-backfill|run-runner-key-organization-backfill|get-project-redeploy-preview|redeploy-project|search-api-key-revocation-targets|preview-api-key-revocation|revoke-api-keys|preview-idle-api-key-revocation|run-idle-api-key-revocation|list-custom-domains|list-platform-external-credentials|get-gcp-iam-platform-credential|create-gcp-iam-platform-credential|update-gcp-iam-platform-credential|verify-gcp-iam-platform-credential|delete-gcp-iam-platform-credential|get-memory-eval-options|list-memory-eval-runs|get-memory-eval-run|start-memory-eval-run|list-assistant-organizations|repair-organization-assistant-agent-names|backfill-organization-assistant-builtin-grants|migrate-organization-assistant-slack|list-organization-assistants|migrate-organization-assistant-identities|migrate-organization-assistants-to-kit|get-hooks-rollout|get-hooks-release-progress|set-hooks-rollout-default|get-organization-hooks-rollout|set-organization-hooks-rollout|clear-organization-hooks-rollout|list-tailscaleoauth-migration|run-tailscaleoauth-migration-step|get-organization-encryption|list-organization-encryption-transitions|enroll-organization-encryption|rollback-organization-encryption|run-organization-encryption|finalize-organization-encryption|list-plugin-repository-migrations|apply-plugin-repository-migrations|reprovision-plugin-repository)",
 		"user-session-clients (create-user-session-client|update-user-session-client-redirect-ur-is|list-user-session-clients|get-user-session-client|refresh-user-session-client-cimd|revoke-user-session-client)",
 		"user-session-consents (list-user-session-consents|revoke-user-session-consent)",
 		"user-session-issuers-cimd-clients (list-presets|create-user-session-issuer-cimd-client|verify-url|list-user-session-issuer-cimd-clients|get-user-session-issuer-cimd-client|delete-user-session-issuer-cimd-client)",
@@ -4956,6 +4956,34 @@ func ParseEndpoint(
 		adminGetAIProductIDFlag                = adminGetAIProductFlags.String("id", "REQUIRED", "")
 		adminGetAIProductAdminSessionTokenFlag = adminGetAIProductFlags.String("admin-session-token", "", "")
 
+		adminCreateAIProductFlags                 = flag.NewFlagSet("create-ai-product", flag.ExitOnError)
+		adminCreateAIProductBodyFlag              = adminCreateAIProductFlags.String("body", "REQUIRED", "")
+		adminCreateAIProductAdminSessionTokenFlag = adminCreateAIProductFlags.String("admin-session-token", "", "")
+
+		adminUpdateAIProductFlags                 = flag.NewFlagSet("update-ai-product", flag.ExitOnError)
+		adminUpdateAIProductBodyFlag              = adminUpdateAIProductFlags.String("body", "REQUIRED", "")
+		adminUpdateAIProductAdminSessionTokenFlag = adminUpdateAIProductFlags.String("admin-session-token", "", "")
+
+		adminDeleteAIProductFlags                 = flag.NewFlagSet("delete-ai-product", flag.ExitOnError)
+		adminDeleteAIProductBodyFlag              = adminDeleteAIProductFlags.String("body", "REQUIRED", "")
+		adminDeleteAIProductAdminSessionTokenFlag = adminDeleteAIProductFlags.String("admin-session-token", "", "")
+
+		adminRestoreAIProductFlags                 = flag.NewFlagSet("restore-ai-product", flag.ExitOnError)
+		adminRestoreAIProductBodyFlag              = adminRestoreAIProductFlags.String("body", "REQUIRED", "")
+		adminRestoreAIProductAdminSessionTokenFlag = adminRestoreAIProductFlags.String("admin-session-token", "", "")
+
+		adminCreateAIProductDocumentFlags                 = flag.NewFlagSet("create-ai-product-document", flag.ExitOnError)
+		adminCreateAIProductDocumentBodyFlag              = adminCreateAIProductDocumentFlags.String("body", "REQUIRED", "")
+		adminCreateAIProductDocumentAdminSessionTokenFlag = adminCreateAIProductDocumentFlags.String("admin-session-token", "", "")
+
+		adminSetAIProductDocumentEnabledFlags                 = flag.NewFlagSet("set-ai-product-document-enabled", flag.ExitOnError)
+		adminSetAIProductDocumentEnabledBodyFlag              = adminSetAIProductDocumentEnabledFlags.String("body", "REQUIRED", "")
+		adminSetAIProductDocumentEnabledAdminSessionTokenFlag = adminSetAIProductDocumentEnabledFlags.String("admin-session-token", "", "")
+
+		adminDeleteAIProductDocumentFlags                 = flag.NewFlagSet("delete-ai-product-document", flag.ExitOnError)
+		adminDeleteAIProductDocumentBodyFlag              = adminDeleteAIProductDocumentFlags.String("body", "REQUIRED", "")
+		adminDeleteAIProductDocumentAdminSessionTokenFlag = adminDeleteAIProductDocumentFlags.String("admin-session-token", "", "")
+
 		adminListCIMDClientCandidatesFlags                 = flag.NewFlagSet("list-cimd-client-candidates", flag.ExitOnError)
 		adminListCIMDClientCandidatesStatusFlag            = adminListCIMDClientCandidatesFlags.String("status", "", "")
 		adminListCIMDClientCandidatesQueryFlag             = adminListCIMDClientCandidatesFlags.String("query", "", "")
@@ -6962,6 +6990,13 @@ func ParseEndpoint(
 	adminSetRegistryEntryPublishedFlags.Usage = adminSetRegistryEntryPublishedUsage
 	adminListAIProductsFlags.Usage = adminListAIProductsUsage
 	adminGetAIProductFlags.Usage = adminGetAIProductUsage
+	adminCreateAIProductFlags.Usage = adminCreateAIProductUsage
+	adminUpdateAIProductFlags.Usage = adminUpdateAIProductUsage
+	adminDeleteAIProductFlags.Usage = adminDeleteAIProductUsage
+	adminRestoreAIProductFlags.Usage = adminRestoreAIProductUsage
+	adminCreateAIProductDocumentFlags.Usage = adminCreateAIProductDocumentUsage
+	adminSetAIProductDocumentEnabledFlags.Usage = adminSetAIProductDocumentEnabledUsage
+	adminDeleteAIProductDocumentFlags.Usage = adminDeleteAIProductDocumentUsage
 	adminListCIMDClientCandidatesFlags.Usage = adminListCIMDClientCandidatesUsage
 	adminGetCIMDClientCandidateFlags.Usage = adminGetCIMDClientCandidateUsage
 	adminDecideCIMDClientCandidateFlags.Usage = adminDecideCIMDClientCandidateUsage
@@ -10340,6 +10375,27 @@ func ParseEndpoint(
 
 			case "get-ai-product":
 				epf = adminGetAIProductFlags
+
+			case "create-ai-product":
+				epf = adminCreateAIProductFlags
+
+			case "update-ai-product":
+				epf = adminUpdateAIProductFlags
+
+			case "delete-ai-product":
+				epf = adminDeleteAIProductFlags
+
+			case "restore-ai-product":
+				epf = adminRestoreAIProductFlags
+
+			case "create-ai-product-document":
+				epf = adminCreateAIProductDocumentFlags
+
+			case "set-ai-product-document-enabled":
+				epf = adminSetAIProductDocumentEnabledFlags
+
+			case "delete-ai-product-document":
+				epf = adminDeleteAIProductDocumentFlags
 
 			case "list-cimd-client-candidates":
 				epf = adminListCIMDClientCandidatesFlags
@@ -13959,6 +14015,27 @@ func ParseEndpoint(
 			case "get-ai-product":
 				endpoint = c.GetAIProduct()
 				data, err = adminc.BuildGetAIProductPayload(*adminGetAIProductIDFlag, *adminGetAIProductAdminSessionTokenFlag)
+			case "create-ai-product":
+				endpoint = c.CreateAIProduct()
+				data, err = adminc.BuildCreateAIProductPayload(*adminCreateAIProductBodyFlag, *adminCreateAIProductAdminSessionTokenFlag)
+			case "update-ai-product":
+				endpoint = c.UpdateAIProduct()
+				data, err = adminc.BuildUpdateAIProductPayload(*adminUpdateAIProductBodyFlag, *adminUpdateAIProductAdminSessionTokenFlag)
+			case "delete-ai-product":
+				endpoint = c.DeleteAIProduct()
+				data, err = adminc.BuildDeleteAIProductPayload(*adminDeleteAIProductBodyFlag, *adminDeleteAIProductAdminSessionTokenFlag)
+			case "restore-ai-product":
+				endpoint = c.RestoreAIProduct()
+				data, err = adminc.BuildRestoreAIProductPayload(*adminRestoreAIProductBodyFlag, *adminRestoreAIProductAdminSessionTokenFlag)
+			case "create-ai-product-document":
+				endpoint = c.CreateAIProductDocument()
+				data, err = adminc.BuildCreateAIProductDocumentPayload(*adminCreateAIProductDocumentBodyFlag, *adminCreateAIProductDocumentAdminSessionTokenFlag)
+			case "set-ai-product-document-enabled":
+				endpoint = c.SetAIProductDocumentEnabled()
+				data, err = adminc.BuildSetAIProductDocumentEnabledPayload(*adminSetAIProductDocumentEnabledBodyFlag, *adminSetAIProductDocumentEnabledAdminSessionTokenFlag)
+			case "delete-ai-product-document":
+				endpoint = c.DeleteAIProductDocument()
+				data, err = adminc.BuildDeleteAIProductDocumentPayload(*adminDeleteAIProductDocumentBodyFlag, *adminDeleteAIProductDocumentAdminSessionTokenFlag)
 			case "list-cimd-client-candidates":
 				endpoint = c.ListCIMDClientCandidates()
 				data, err = adminc.BuildListCIMDClientCandidatesPayload(*adminListCIMDClientCandidatesStatusFlag, *adminListCIMDClientCandidatesQueryFlag, *adminListCIMDClientCandidatesAdminSessionTokenFlag)
@@ -34095,6 +34172,13 @@ func adminUsage() {
 	fmt.Fprintln(os.Stderr, `    set-registry-entry-published: Staff-only registry administration.`)
 	fmt.Fprintln(os.Stderr, `    list-ai-products: Staff-only: list products in the AI client catalog.`)
 	fmt.Fprintln(os.Stderr, `    get-ai-product: Staff-only: get one product in the AI client catalog, deleted or not.`)
+	fmt.Fprintln(os.Stderr, `    create-ai-product: Staff-only: add an AI product to the AI client catalog. Device signatures reach every organization's devices on their next check-in.`)
+	fmt.Fprintln(os.Stderr, `    update-ai-product: Staff-only: replace a live AI product's name, category, device signatures and reported names. Refused when the AI product is deleted, or when it changed since revision and the request would change it. A definition that is already saved returns the current AI product without writing.`)
+	fmt.Fprintln(os.Stderr, `    delete-ai-product: Staff-only: soft-delete an AI product. Servers stop recognizing it. Organizations' saved blocks on it are kept; a block stops applying to a client_id that another AI product's CIMD then matches.`)
+	fmt.Fprintln(os.Stderr, `    restore-ai-product: Staff-only: restore a deleted AI product with the CIMDs it had. A CIMD whose host MCP sign-in always rejects comes back turned off.`)
+	fmt.Fprintln(os.Stderr, `    create-ai-product-document: Staff-only: add a client ID metadata document (CIMD) to a live AI product. Speakeasy stores the CIMD URL without fetching or validating the CIMD.`)
+	fmt.Fprintln(os.Stderr, `    set-ai-product-document-enabled: Staff-only: turn a CIMD on or off. Repeating the current state changes nothing.`)
+	fmt.Fprintln(os.Stderr, `    delete-ai-product-document: Staff-only: soft-delete a CIMD. Issuers stop admitting MCP clients through it. Organizations' saved blocks are kept; a block stops applying to a client_id that another AI product's CIMD then matches.`)
 	fmt.Fprintln(os.Stderr, `    list-cimd-client-candidates: Staff-only: list CIMD clients no catalog document covers. Pending clients come widest reach first; decided ones most recently decided first.`)
 	fmt.Fprintln(os.Stderr, `    get-cimd-client-candidate: Staff-only: get one CIMD client candidate with the issuers that saw it.`)
 	fmt.Fprintln(os.Stderr, `    decide-cimd-client-candidate: Staff-only: dismiss a pending candidate or mark it customer-specific. A decision is final; a different or second staff decision is a conflict, while the same staff member repeating their own decision gets it back.`)
@@ -35868,6 +35952,146 @@ func adminGetAIProductUsage() {
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Example:")
 	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "admin get-ai-product --id \"aa\" --admin-session-token \"abc123\"")
+}
+
+func adminCreateAIProductUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] admin create-ai-product", os.Args[0])
+	fmt.Fprint(os.Stderr, " -body JSON")
+	fmt.Fprint(os.Stderr, " -admin-session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Staff-only: add an AI product to the AI client catalog. Device signatures reach every organization's devices on their next check-in.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -body JSON: `)
+	fmt.Fprintln(os.Stderr, `    -admin-session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "admin create-ai-product --body '{\n      \"binaries\": [\n         \"abc123\",\n         \"abc123\",\n         \"abc123\"\n      ],\n      \"bundle_ids\": [\n         \"abc123\",\n         \"abc123\",\n         \"abc123\"\n      ],\n      \"category\": \"abc123\",\n      \"client_info_names\": [\n         \"abc123\",\n         \"abc123\",\n         \"abc123\"\n      ],\n      \"config_dirs\": [\n         \"abc123\",\n         \"abc123\",\n         \"abc123\"\n      ],\n      \"display_name\": \"aa\",\n      \"id\": \"aaa\",\n      \"process_names\": [\n         \"abc123\",\n         \"abc123\",\n         \"abc123\"\n      ],\n      \"vendor_key\": \"aaa\",\n      \"version_plist_key\": \"aaa\"\n   }' --admin-session-token \"abc123\"")
+}
+
+func adminUpdateAIProductUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] admin update-ai-product", os.Args[0])
+	fmt.Fprint(os.Stderr, " -body JSON")
+	fmt.Fprint(os.Stderr, " -admin-session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Staff-only: replace a live AI product's name, category, device signatures and reported names. Refused when the AI product is deleted, or when it changed since revision and the request would change it. A definition that is already saved returns the current AI product without writing.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -body JSON: `)
+	fmt.Fprintln(os.Stderr, `    -admin-session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "admin update-ai-product --body '{\n      \"binaries\": [\n         \"abc123\",\n         \"abc123\",\n         \"abc123\"\n      ],\n      \"bundle_ids\": [\n         \"abc123\",\n         \"abc123\",\n         \"abc123\"\n      ],\n      \"category\": \"abc123\",\n      \"client_info_names\": [\n         \"abc123\",\n         \"abc123\",\n         \"abc123\"\n      ],\n      \"config_dirs\": [\n         \"abc123\",\n         \"abc123\",\n         \"abc123\"\n      ],\n      \"display_name\": \"aa\",\n      \"id\": \"aa\",\n      \"process_names\": [\n         \"abc123\",\n         \"abc123\",\n         \"abc123\"\n      ],\n      \"revision\": \"abc123\",\n      \"version_plist_key\": \"aaa\"\n   }' --admin-session-token \"abc123\"")
+}
+
+func adminDeleteAIProductUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] admin delete-ai-product", os.Args[0])
+	fmt.Fprint(os.Stderr, " -body JSON")
+	fmt.Fprint(os.Stderr, " -admin-session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Staff-only: soft-delete an AI product. Servers stop recognizing it. Organizations' saved blocks on it are kept; a block stops applying to a client_id that another AI product's CIMD then matches.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -body JSON: `)
+	fmt.Fprintln(os.Stderr, `    -admin-session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "admin delete-ai-product --body '{\n      \"id\": \"aa\"\n   }' --admin-session-token \"abc123\"")
+}
+
+func adminRestoreAIProductUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] admin restore-ai-product", os.Args[0])
+	fmt.Fprint(os.Stderr, " -body JSON")
+	fmt.Fprint(os.Stderr, " -admin-session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Staff-only: restore a deleted AI product with the CIMDs it had. A CIMD whose host MCP sign-in always rejects comes back turned off.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -body JSON: `)
+	fmt.Fprintln(os.Stderr, `    -admin-session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "admin restore-ai-product --body '{\n      \"id\": \"aa\"\n   }' --admin-session-token \"abc123\"")
+}
+
+func adminCreateAIProductDocumentUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] admin create-ai-product-document", os.Args[0])
+	fmt.Fprint(os.Stderr, " -body JSON")
+	fmt.Fprint(os.Stderr, " -admin-session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Staff-only: add a client ID metadata document (CIMD) to a live AI product. Speakeasy stores the CIMD URL without fetching or validating the CIMD.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -body JSON: `)
+	fmt.Fprintln(os.Stderr, `    -admin-session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "admin create-ai-product-document --body '{\n      \"display_name\": \"aa\",\n      \"enabled\": false,\n      \"is_pattern\": false,\n      \"product_id\": \"aa\",\n      \"url\": \"aaa\"\n   }' --admin-session-token \"abc123\"")
+}
+
+func adminSetAIProductDocumentEnabledUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] admin set-ai-product-document-enabled", os.Args[0])
+	fmt.Fprint(os.Stderr, " -body JSON")
+	fmt.Fprint(os.Stderr, " -admin-session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Staff-only: turn a CIMD on or off. Repeating the current state changes nothing.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -body JSON: `)
+	fmt.Fprintln(os.Stderr, `    -admin-session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "admin set-ai-product-document-enabled --body '{\n      \"enabled\": false,\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\"\n   }' --admin-session-token \"abc123\"")
+}
+
+func adminDeleteAIProductDocumentUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] admin delete-ai-product-document", os.Args[0])
+	fmt.Fprint(os.Stderr, " -body JSON")
+	fmt.Fprint(os.Stderr, " -admin-session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Staff-only: soft-delete a CIMD. Issuers stop admitting MCP clients through it. Organizations' saved blocks are kept; a block stops applying to a client_id that another AI product's CIMD then matches.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -body JSON: `)
+	fmt.Fprintln(os.Stderr, `    -admin-session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "admin delete-ai-product-document --body '{\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\"\n   }' --admin-session-token \"abc123\"")
 }
 
 func adminListCIMDClientCandidatesUsage() {

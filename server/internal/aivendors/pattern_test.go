@@ -86,7 +86,7 @@ func TestMatchesPattern_DoesNotSpanPathSeparator(t *testing.T) {
 
 // TestMatchesPattern_QueryCannotSmuggleSegments is a regression test.
 //
-// validatePattern cut the pattern at "?"/"#" before segmenting, but
+// ValidatePattern cut the pattern at "?"/"#" before segmenting, but
 // matchesPattern segmented the raw remainder of both sides. A "/" inside a
 // presented query therefore acted as a path separator, letting a client_id
 // match with one fewer real path segment than the pattern names: for
@@ -126,7 +126,7 @@ func TestMatchesPattern_SuffixMustMatchLiterally(t *testing.T) {
 
 	// And a pattern that does carry a literal suffix requires it.
 	withQuery := "https://example.com/oauth/*/client.json?v=2"
-	require.NoError(t, validatePattern(withQuery))
+	require.NoError(t, ValidatePattern(withQuery))
 	require.True(t, matchesPattern(withQuery, "https://example.com/oauth/abc/client.json?v=2"))
 	require.False(t, matchesPattern(withQuery, "https://example.com/oauth/abc/client.json"))
 }
@@ -157,7 +157,7 @@ func TestValidatePattern_AcceptsSegmentWildcard(t *testing.T) {
 	for _, pattern := range valid {
 		t.Run(pattern, func(t *testing.T) {
 			t.Parallel()
-			require.NoErrorf(t, validatePattern(pattern), "%q should be a valid pattern", pattern)
+			require.NoErrorf(t, ValidatePattern(pattern), "%q should be a valid pattern", pattern)
 		})
 	}
 }
@@ -181,7 +181,7 @@ func TestValidatePattern_RejectsHostWildcard(t *testing.T) {
 	for _, pattern := range invalid {
 		t.Run(pattern, func(t *testing.T) {
 			t.Parallel()
-			require.Errorf(t, validatePattern(pattern), "%q must be rejected", pattern)
+			require.Errorf(t, ValidatePattern(pattern), "%q must be rejected", pattern)
 		})
 	}
 }
@@ -197,7 +197,7 @@ func TestValidatePattern_RejectsPartialSegment(t *testing.T) {
 	for _, pattern := range invalid {
 		t.Run(pattern, func(t *testing.T) {
 			t.Parallel()
-			require.ErrorIsf(t, validatePattern(pattern), errPatternPartialSegment, "%q must be rejected", pattern)
+			require.ErrorIsf(t, ValidatePattern(pattern), errPatternPartialSegment, "%q must be rejected", pattern)
 		})
 	}
 }
@@ -207,17 +207,17 @@ func TestValidatePattern_RejectsMalformed(t *testing.T) {
 
 	// No "/" at all: rejected before the path check, since there is no
 	// authority/path boundary to split on.
-	require.ErrorIs(t, validatePattern("https://chatgpt.com"), errPatternUnparseable)
+	require.ErrorIs(t, ValidatePattern("https://chatgpt.com"), errPatternUnparseable)
 	// Authority present, path empty.
-	require.ErrorIs(t, validatePattern("https://chatgpt.com/"), errPatternNoPathComponent)
-	require.ErrorIs(t, validatePattern("https://chatgpt.com/a//b"), errPatternEmptySegment)
-	require.ErrorIs(t, validatePattern("ftp://chatgpt.com/x"), errPatternUnparseable)
-	require.ErrorIs(t, validatePattern("https:///x"), errPatternUnparseable)
-	require.ErrorIs(t, validatePattern("https://:443/*"), errPatternUnparseable)
-	require.ErrorIs(t, validatePattern("https://chatgpt.com@evil.example.com/oauth/*/c"), errPatternUserinfo)
-	require.ErrorIs(t, validatePattern("https://user:pw@chatgpt.com/oauth/*/c"), errPatternUserinfo)
-	require.ErrorIs(t, validatePattern("https://chatgpt.com/a/../*/c"), errPatternDotSegment)
-	require.ErrorIs(t, validatePattern("https://chatgpt.com/./*/c"), errPatternDotSegment)
+	require.ErrorIs(t, ValidatePattern("https://chatgpt.com/"), errPatternNoPathComponent)
+	require.ErrorIs(t, ValidatePattern("https://chatgpt.com/a//b"), errPatternEmptySegment)
+	require.ErrorIs(t, ValidatePattern("ftp://chatgpt.com/x"), errPatternUnparseable)
+	require.ErrorIs(t, ValidatePattern("https:///x"), errPatternUnparseable)
+	require.ErrorIs(t, ValidatePattern("https://:443/*"), errPatternUnparseable)
+	require.ErrorIs(t, ValidatePattern("https://chatgpt.com@evil.example.com/oauth/*/c"), errPatternUserinfo)
+	require.ErrorIs(t, ValidatePattern("https://user:pw@chatgpt.com/oauth/*/c"), errPatternUserinfo)
+	require.ErrorIs(t, ValidatePattern("https://chatgpt.com/a/../*/c"), errPatternDotSegment)
+	require.ErrorIs(t, ValidatePattern("https://chatgpt.com/./*/c"), errPatternDotSegment)
 }
 
 func TestValidatePattern_RequiresWildcard(t *testing.T) {
@@ -230,7 +230,7 @@ func TestValidatePattern_RequiresWildcard(t *testing.T) {
 	} {
 		t.Run(pattern, func(t *testing.T) {
 			t.Parallel()
-			require.ErrorIs(t, validatePattern(pattern), errPatternNoWildcard)
+			require.ErrorIs(t, ValidatePattern(pattern), errPatternNoWildcard)
 		})
 	}
 }
@@ -243,7 +243,7 @@ func TestPatternRejectsPathInsideQueryOrFragment(t *testing.T) {
 	} {
 		t.Run(pattern, func(t *testing.T) {
 			t.Parallel()
-			require.ErrorIs(t, validatePattern(pattern), errPatternUnparseable)
+			require.ErrorIs(t, ValidatePattern(pattern), errPatternUnparseable)
 			require.False(t, matchesPattern(pattern, strings.ReplaceAll(pattern, "*", "connector")))
 		})
 	}
@@ -277,7 +277,7 @@ func TestMatchesPattern_QueryOrFragmentGuardCoversOnlyTheAuthority(t *testing.T)
 }
 
 // TestCatalog_PatternsAreValid is the guard that makes the whole design
-// safe: it runs validatePattern over every wildcard actually shipped, so a
+// safe: it runs ValidatePattern over every wildcard actually shipped, so a
 // dangerous catalog entry fails the build rather than silently widening
 // admission in production.
 func TestCatalog_PatternsAreValid(t *testing.T) {
@@ -289,7 +289,7 @@ func TestCatalog_PatternsAreValid(t *testing.T) {
 			continue
 		}
 		found++
-		require.NoErrorf(t, validatePattern(preset.URL), "catalog pattern %q is unsafe", preset.URL)
+		require.NoErrorf(t, ValidatePattern(preset.URL), "catalog pattern %q is unsafe", preset.URL)
 	}
 	require.Positive(t, found, "expected at least one catalog pattern; if patterns were removed, delete this guard deliberately")
 }
@@ -346,7 +346,7 @@ func TestCompiledPatternsDoNotOverlap(t *testing.T) {
 	var patterns []string
 	for _, entry := range CIMDDocuments() {
 		if entry.Document.Pattern {
-			require.NoError(t, validatePattern(entry.Document.URL), entry.Document.URL)
+			require.NoError(t, ValidatePattern(entry.Document.URL), entry.Document.URL)
 			patterns = append(patterns, entry.Document.URL)
 		}
 	}

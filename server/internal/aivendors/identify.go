@@ -29,8 +29,7 @@ type Identity struct {
 var identities = sync.OnceValue(func() map[string]Identity {
 	index := map[string]Identity{}
 	add := func(name string, identity Identity) {
-		normalized := normalize(name)
-		for _, key := range []string{normalized, strings.ReplaceAll(normalized, "-", "")} {
+		for _, key := range ReportedNameKeys(name) {
 			if _, taken := index[key]; !taken {
 				index[key] = identity
 			}
@@ -49,21 +48,28 @@ var identities = sync.OnceValue(func() map[string]Identity {
 	return index
 })
 
+// ReportedNameKeys returns the spellings a reported name is matched under: its
+// normalized and its unspaced form, after any mcp-remote relay suffix. Two
+// names that share one fold together.
+func ReportedNameKeys(name string) []string {
+	normalized := normalize(withoutMCPRemote(name))
+	return []string{normalized, strings.ReplaceAll(normalized, "-", "")}
+}
+
 // Identify resolves a name a producer reported (an alias or an MCP clientInfo
 // name) to its product and client. Every product the pipeline records comes
 // from here, and every client except the Claude Code CLI's, which
 // ClientFromTerminal reads from its terminal type.
 func Identify(name string) (Identity, bool) {
-	normalized := normalize(withoutMCPRemote(name))
-	if normalized == "" {
+	keys := ReportedNameKeys(name)
+	if keys[0] == "" {
 		return Identity{ProductID: "", Client: ClientUnknown}, false
 	}
 	index := identities()
-	if identity, ok := index[normalized]; ok {
-		return identity, true
-	}
-	if identity, ok := index[strings.ReplaceAll(normalized, "-", "")]; ok {
-		return identity, true
+	for _, key := range keys {
+		if identity, ok := index[key]; ok {
+			return identity, true
+		}
 	}
 	return Identity{ProductID: "", Client: ClientUnknown}, false
 }

@@ -103,6 +103,7 @@ var redactedQueryParams = map[string]bool{
 	// Search terms, which are user-typed free text and may contain resource names.
 	"search": true,
 	"q":      true,
+	"query":  true,
 
 	// Product analytics session id forwarded by the sign-up page on
 	// auth.login. It joins a browser session (and its replay) to an identified

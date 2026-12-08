@@ -273,9 +273,9 @@ function Overview({
     <section className="flex flex-col gap-2">
       <h2 className="text-base font-semibold">Overview</h2>
       <dl className="divide-y">
-        <Field label="Client address">
+        <Field label="CIMD URL">
           <CopyValue
-            label="client address"
+            label="CIMD URL"
             value={candidate.url}
             className="min-w-0 break-all whitespace-normal"
           />
@@ -327,7 +327,9 @@ function SavedDecision({
         )}
         {detail.reason && (
           <Field label="Reason">
-            <p className="whitespace-pre-wrap">{detail.reason}</p>
+            <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+              {detail.reason}
+            </p>
           </Field>
         )}
       </dl>

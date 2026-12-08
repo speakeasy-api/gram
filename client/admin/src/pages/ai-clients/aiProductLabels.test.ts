@@ -9,7 +9,7 @@ import {
 
 it("labels known check failures", () => {
   expect(checkFailureLabel("contains_secret")).toBe(
-    "Document contains a client secret field, which is not allowed",
+    "CIMD contains client_secret or client_secret_expires_at, which are not allowed",
   );
 });
 
@@ -22,7 +22,7 @@ it("keeps the raw code apart from the reason", () => {
   expect(verificationState({ verificationError: "jwks_invalid" })).toEqual(
     expect.objectContaining({
       label: "Check failed",
-      reason: "Key set is not valid",
+      reason: "jwks is not a valid JWK Set",
       code: "jwks_invalid",
     }),
   );
@@ -44,7 +44,7 @@ it("formats timestamps in UTC", () => {
 
 it("labels categories", () => {
   expect(categoryLabel("harness")).toBe("Coding agent");
-  expect(categoryLabel(undefined)).toBe("No category");
+  expect(categoryLabel(undefined)).toBe("None (MCP sign-in only)");
   expect(categoryLabel("__proto__")).toBe("__proto__");
   expect(categoryLabel("toString")).toBe("toString");
 });

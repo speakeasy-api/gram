@@ -12,6 +12,18 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const acquireAICatalogReadLock = `-- name: AcquireAICatalogReadLock :exec
+SELECT pg_advisory_xact_lock_shared(hashtextextended('ai_products:staff-write', 0))
+`
+
+// Shared with staff catalog writes, which take it exclusively, so an
+// organization's own target and a catalog edit never pass their checks
+// against each other's uncommitted state.
+func (q *Queries) AcquireAICatalogReadLock(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, acquireAICatalogReadLock)
+	return err
+}
+
 const acquireAIScanTargetsLock = `-- name: AcquireAIScanTargetsLock :exec
 
 SELECT pg_advisory_xact_lock(hashtextextended('ai_scan_targets:' || $1::text, 0))

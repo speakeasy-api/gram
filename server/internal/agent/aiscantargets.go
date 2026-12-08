@@ -84,6 +84,10 @@ func (s *Service) UpsertAiScanTarget(ctx context.Context, payload *gen.UpsertAiS
 	if err := queries.AcquireAIScanTargetsLock(ctx, organizationID); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "serialize ai scan target update").LogError(ctx, s.logger)
 	}
+	catalog, err = s.currentAICatalog(ctx, dbtx, catalog)
+	if err != nil {
+		return nil, err
+	}
 
 	before, err := aiScanTargetBefore(ctx, catalog, queries, organizationID, target.ID)
 	if err != nil {
@@ -99,7 +103,11 @@ func (s *Service) UpsertAiScanTarget(ctx context.Context, payload *gen.UpsertAiS
 		target.GatewayClient = before.GatewayClient.Clone()
 	}
 
-	if err := aitargets.ValidateTarget(catalog, target); err != nil {
+	var saved []string
+	if before != nil {
+		saved = before.GatewayClient.CIMDVendorKeys
+	}
+	if err := aitargets.ValidateTarget(catalog, target, saved); err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "%v", err)
 	}
 	// Built-in targets are system-supplied, the same contract Detection Rules
@@ -152,8 +160,13 @@ func (s *Service) UpsertAiScanTarget(ctx context.Context, payload *gen.UpsertAiS
 	// The served set is bounded by what agents accept; the check runs under
 	// the organization's lock so concurrent writers cannot slip past it.
 	targets := list.Snapshot.Targets()
-	if _, served := list.Snapshot.ByID(builtin.ID); hasStock && keepStock && !served {
-		targets = append(targets, builtin)
+	if _, served := list.Snapshot.ByID(builtin.ID); hasStock && !served {
+		if keepStock {
+			targets = append(targets, builtin)
+		} else if err := aitargets.Validate(catalog, []aitargets.Target{builtin, target}); err != nil {
+			// A deferred default still owns its gateway matchers.
+			return nil, oops.E(oops.CodeBadRequest, err, "%v", err)
+		}
 	}
 	if err := aitargets.ValidateServed(catalog, targets); err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "%v", err)
@@ -366,4 +379,23 @@ func trimAll(values []string) []string {
 		}
 	}
 	return out
+}
+
+// currentAICatalog reads the catalog through tx under a shared hold on the
+// staff catalog write lock, so this write and a staff catalog edit never pass
+// their checks against each other's uncommitted rows, and a staff edit the
+// cached snapshot has not caught up with still counts. Servers serve the
+// cached snapshot while the tables would be rejected, so this does too.
+func (s *Service) currentAICatalog(ctx context.Context, tx pgx.Tx, cached *aivendors.Snapshot) (*aivendors.Snapshot, error) {
+	if err := repo.New(tx).AcquireAICatalogReadLock(ctx); err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "serialize with ai catalog writes").LogError(ctx, s.logger)
+	}
+	snapshot, rejection, err := aivendors.Check(ctx, tx, aitargets.ValidateCatalog)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "read ai catalog").LogError(ctx, s.logger)
+	}
+	if rejection != nil {
+		return cached, nil
+	}
+	return snapshot, nil
 }

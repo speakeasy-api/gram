@@ -1644,7 +1644,7 @@ GROUP BY 1
 ORDER BY 1;
 
 -- The AI client catalog is global reference data, not tenant-owned, so these
--- reads have no organization or project scope. Read-only.
+-- queries have no organization or project scope.
 
 -- name: AdminListAIProducts :many
 SELECT
@@ -1727,6 +1727,121 @@ SELECT
 FROM ai_product_cimd_documents
 WHERE ai_product_id = @ai_product_id
 ORDER BY deleted, url COLLATE "C", id;
+
+-- Catalog writes are staff edits to global reference data. Every write takes
+-- this lock first, so the whole-catalog check a write runs before commit sees
+-- no other write in flight.
+-- name: AdminLockAICatalog :exec
+SELECT pg_advisory_xact_lock(hashtextextended('ai_products:staff-write', 0));
+
+-- name: AdminGetAIProductState :one
+SELECT id, vendor_key, deleted, updated_at FROM ai_products WHERE id = @id;
+
+-- name: AdminCountOtherLiveAIProductsWithVendorKey :one
+SELECT count(*)::bigint FROM ai_products
+WHERE vendor_key = @vendor_key AND id <> @id AND deleted IS FALSE;
+
+-- Staff catalog checks read organizations' scan targets across every
+-- organization and return counts only. A product joining a vendor key an
+-- organization's own target names would widen that target's matcher.
+-- No index serves either filter; the table is small and the writes are rare.
+-- name: AdminCountOrganizationsNamingVendorKey :one
+SELECT count(DISTINCT organization_id)::bigint FROM ai_scan_targets
+WHERE @vendor_key::text = ANY(cimd_vendor_keys);
+
+-- Organizations' own targets already claiming a client id or vendor key a
+-- write would newly give a catalog default.
+-- name: AdminCountOrganizationsClaiming :one
+SELECT count(DISTINCT organization_id)::bigint FROM ai_scan_targets
+WHERE btrim(COALESCE(display_name, '')) <> ''
+  AND (oauth_client_ids && @client_ids::text[] OR cimd_vendor_keys && @vendor_keys::text[]);
+
+-- Organizations whose own targets fit beside the catalog defaults before a
+-- write but would exceed the device list cap after it.
+-- name: AdminCountOrganizationsOverTargetCap :one
+SELECT count(*)::bigint FROM (
+  SELECT organization_id FROM ai_scan_targets
+  WHERE btrim(COALESCE(display_name, '')) <> '' AND NOT (id = ANY(@default_ids::text[]))
+  GROUP BY organization_id
+  HAVING count(*) + @default_count::bigint > @max_targets::bigint
+    AND count(*) + @before_count::bigint <= @max_targets::bigint
+) over_cap;
+
+-- Organizations with their own target under any of the ids.
+-- name: AdminCountOrganizationTargetsWithIDs :one
+SELECT count(DISTINCT organization_id)::bigint FROM ai_scan_targets
+WHERE id = ANY(@ids::text[]) AND btrim(COALESCE(display_name, '')) <> '';
+
+
+-- name: AdminCreateAIProduct :execrows
+INSERT INTO ai_products (
+  id, vendor_key, display_name, category, bundle_ids, binaries, config_dirs,
+  process_names, version_plist_key, client_info_names, created_by, updated_by
+) VALUES (
+  @id, @vendor_key, @display_name, sqlc.narg('category'), @bundle_ids::text[],
+  @binaries::text[], @config_dirs::text[], @process_names::text[],
+  sqlc.narg('version_plist_key'), @client_info_names::text[], @actor::text, @actor::text
+)
+ON CONFLICT (id) DO NOTHING;
+
+-- Applies only to a live product still at the revision the edit was made from.
+-- name: AdminUpdateAIProduct :execrows
+UPDATE ai_products
+SET display_name = @display_name,
+  category = sqlc.narg('category'),
+  bundle_ids = @bundle_ids::text[],
+  binaries = @binaries::text[],
+  config_dirs = @config_dirs::text[],
+  process_names = @process_names::text[],
+  version_plist_key = sqlc.narg('version_plist_key'),
+  client_info_names = @client_info_names::text[],
+  updated_by = @actor::text,
+  updated_at = clock_timestamp()
+WHERE id = @id AND deleted IS FALSE AND updated_at = @revision::timestamptz;
+
+-- Documents are left as they are, so a restore brings them back with it.
+-- name: AdminSetAIProductDeleted :execrows
+UPDATE ai_products
+SET deleted_at = CASE WHEN @deleted::boolean THEN clock_timestamp() ELSE NULL END,
+  updated_by = @actor::text,
+  updated_at = clock_timestamp()
+WHERE id = @id AND deleted <> @deleted::boolean;
+
+-- name: AdminGetAIProductDocumentState :one
+SELECT d.ai_product_id, d.enabled, d.deleted, p.deleted AS product_deleted
+FROM ai_product_cimd_documents d
+JOIN ai_products p ON p.id = d.ai_product_id
+WHERE d.id = @id;
+
+-- A live URL belongs to one document; this names its owner for the conflict.
+-- name: AdminFindLiveAIProductDocumentByURL :one
+SELECT d.ai_product_id, p.display_name AS product_display_name, p.deleted AS product_deleted
+FROM ai_product_cimd_documents d
+JOIN ai_products p ON p.id = d.ai_product_id
+WHERE d.url = @url AND d.deleted IS FALSE;
+
+-- name: AdminCreateAIProductDocument :one
+INSERT INTO ai_product_cimd_documents (
+  ai_product_id, url, display_name, enabled, is_pattern, created_by, updated_by
+)
+SELECT p.id, @url, @display_name, @enabled, @is_pattern, @actor::text, @actor::text
+FROM ai_products p
+WHERE p.id = @ai_product_id AND p.deleted IS FALSE
+RETURNING id;
+
+-- name: AdminSetAIProductDocumentEnabled :execrows
+UPDATE ai_product_cimd_documents d
+SET enabled = @enabled, updated_by = @actor::text, updated_at = clock_timestamp()
+FROM ai_products p
+WHERE d.id = @id AND p.id = d.ai_product_id
+  AND d.deleted IS FALSE AND p.deleted IS FALSE AND d.enabled <> @enabled;
+
+-- name: AdminDeleteAIProductDocument :execrows
+UPDATE ai_product_cimd_documents d
+SET deleted_at = clock_timestamp(), updated_by = @actor::text, updated_at = clock_timestamp()
+FROM ai_products p
+WHERE d.id = @id AND p.id = d.ai_product_id
+  AND d.deleted IS FALSE AND p.deleted IS FALSE;
 
 -- CIMD client candidates are global staff review data. Sightings carry an
 -- issuer's organization; a NULL organization is a platform-wide issuer.

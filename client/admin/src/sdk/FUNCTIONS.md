@@ -20,7 +20,7 @@ specific category of applications.
 
 ```typescript
 import { GramCore } from "@gram/admin-client/core.js";
-import { adminGetAIProduct } from "@gram/admin-client/funcs/adminGetAIProduct.js";
+import { adminCreateAIProductDocument } from "@gram/admin-client/funcs/adminCreateAIProductDocument.js";
 
 // Use `GramCore` for best tree-shaking performance.
 // You can create one instance of it to use across an application.
@@ -29,14 +29,18 @@ const gram = new GramCore({
 });
 
 async function run() {
-  const res = await adminGetAIProduct(gram, {
-    id: "<id>",
+  const res = await adminCreateAIProductDocument(gram, {
+    displayName: "Camren.Dickinson",
+    enabled: false,
+    isPattern: true,
+    productId: "<id>",
+    url: "https://amazing-nectarine.com/",
   });
   if (res.ok) {
     const { value: result } = res;
     console.log(result);
   } else {
-    console.log("adminGetAIProduct failed:", res.error);
+    console.log("adminCreateAIProductDocument failed:", res.error);
   }
 }
 

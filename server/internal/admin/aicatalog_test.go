@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -119,6 +120,16 @@ func TestAIProductRoutes_RequireStaffSession(t *testing.T) {
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
 		require.Equal(t, http.StatusOK, rec.Code, "%s %s", route, rec.Body.String())
+	}
+
+	// The search travels as query, which the request logger redacts.
+	for query, listed := range map[string]bool{"zz-route": true, "no-such-route-product": false} {
+		req := httptest.NewRequest(http.MethodGet, "/admin/aiProducts.list?query="+query, nil)
+		req.AddCookie(&http.Cookie{Name: constants.AdminSessionCookie, Value: staffSession})
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.Equal(t, listed, strings.Contains(rec.Body.String(), "zz-route-product"), query)
 	}
 }
 

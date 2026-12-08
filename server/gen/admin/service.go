@@ -295,6 +295,31 @@ type Service interface {
 	ListAIProducts(context.Context, *ListAIProductsPayload) (res *ListAIProductsResult, err error)
 	// Staff-only: get one product in the AI client catalog, deleted or not.
 	GetAIProduct(context.Context, *GetAIProductPayload) (res *AdminAIProduct, err error)
+	// Staff-only: add an AI product to the AI client catalog. Device signatures
+	// reach every organization's devices on their next check-in.
+	CreateAIProduct(context.Context, *CreateAIProductPayload) (res *AdminAIProduct, err error)
+	// Staff-only: replace a live AI product's name, category, device signatures
+	// and reported names. Refused when the AI product is deleted, or when it
+	// changed since revision and the request would change it. A definition that is
+	// already saved returns the current AI product without writing.
+	UpdateAIProduct(context.Context, *UpdateAIProductPayload) (res *AdminAIProduct, err error)
+	// Staff-only: soft-delete an AI product. Servers stop recognizing it.
+	// Organizations' saved blocks on it are kept; a block stops applying to a
+	// client_id that another AI product's CIMD then matches.
+	DeleteAIProduct(context.Context, *DeleteAIProductPayload) (res *AdminAIProduct, err error)
+	// Staff-only: restore a deleted AI product with the CIMDs it had. A CIMD whose
+	// host MCP sign-in always rejects comes back turned off.
+	RestoreAIProduct(context.Context, *RestoreAIProductPayload) (res *AdminAIProduct, err error)
+	// Staff-only: add a client ID metadata document (CIMD) to a live AI product.
+	// Speakeasy stores the CIMD URL without fetching or validating the CIMD.
+	CreateAIProductDocument(context.Context, *CreateAIProductDocumentPayload) (res *AdminAIProduct, err error)
+	// Staff-only: turn a CIMD on or off. Repeating the current state changes
+	// nothing.
+	SetAIProductDocumentEnabled(context.Context, *SetAIProductDocumentEnabledPayload) (res *AdminAIProduct, err error)
+	// Staff-only: soft-delete a CIMD. Issuers stop admitting MCP clients through
+	// it. Organizations' saved blocks are kept; a block stops applying to a
+	// client_id that another AI product's CIMD then matches.
+	DeleteAIProductDocument(context.Context, *DeleteAIProductDocumentPayload) (res *AdminAIProduct, err error)
 	// Staff-only: list CIMD clients no catalog document covers. Pending clients
 	// come widest reach first; decided ones most recently decided first.
 	ListCIMDClientCandidates(context.Context, *ListCIMDClientCandidatesPayload) (res *ListCIMDClientCandidatesResult, err error)
@@ -629,7 +654,7 @@ const ServiceName = "admin"
 // MethodNames lists the service method names as defined in the design. These
 // are the same values that are set in the endpoint request contexts under the
 // MethodKey key.
-var MethodNames = [159]string{"login", "callback", "logout", "getSession", "getOrganizationFeatures", "setOrganizationFeature", "getOrganizationChatAnalysisSettings", "setOrganizationChatAnalysisSettings", "triggerOrganizationChatAnalysis", "openOrganizationInDashboard", "getProject", "updateOrganization", "bulkUpdateAccountType", "disableOrganization", "enableOrganization", "resolveOrganizations", "bulkDisableOrganizations", "getOrganization", "listOrganizationMembers", "listOrganizationProjects", "listProjectMcpServers", "listOrganizationActivity", "listUsers", "listUserOrganizations", "listOrganizations", "extendTrial", "createOrganization", "rearmTrial", "getOrganizationStats", "repairInferenceKey", "getInferenceKeys", "setInferenceKeyMonthlyLimit", "getInferenceSpendHistory", "getPaygBillingSummary", "getStripeCustomer", "setStripeCustomer", "setAdoptionDashboardUrl", "getStripeSubscription", "cancelStripeSubscription", "resumeStripeSubscription", "markEnterpriseTrialConverted", "createGlobalIssuer", "getGlobalIssuerDuplicatePreflight", "listGlobalIssuers", "getGlobalIssuer", "updateGlobalIssuer", "deleteGlobalIssuer", "fetchGlobalIssuerMetadata", "refreshGlobalIssuerMetadata", "listGlobalIssuerConvergenceCandidates", "getGlobalIssuerMigratePreflight", "migrateToGlobalIssuer", "uploadPlatformImage", "serveImage", "startTrial", "changeTrialEndDate", "getMeterUsage", "getSpendBreakdown", "getSupportMatrix", "updateSupportMatrix", "getSupportCoverage", "describeMcpServerHealth", "setMcpServerScopePin", "getMcpServerToolCalls", "getHookClients", "getOrganizationHookFleet", "listRegistryPromotionCandidates", "getRegistryPromotionCandidate", "promoteRegistryCandidate", "curateRegistryPromotionCandidate", "retryRegistryPromotionDocs", "getRegistryOktaCandidates", "listRegistryOktaUnmapped", "listRegistryEntries", "getRegistryEntry", "createRegistryEntry", "saveRegistryEntry", "setRegistryEntryPublished", "listAIProducts", "getAIProduct", "listCIMDClientCandidates", "getCIMDClientCandidate", "decideCIMDClientCandidate", "listOnboardingSteps", "getOnboardingStackOptions", "getOrganizationOnboardingStack", "setOrganizationOnboardingStack", "listOnboardingUseCases", "createOnboardingUseCase", "updateOnboardingUseCase", "deleteOnboardingUseCase", "listOnboardingPlaybooks", "createOnboardingPlaybook", "updateOnboardingPlaybook", "deleteOnboardingPlaybook", "cloneOnboardingPlaybook", "getOrganizationOnboardingPlaybook", "assignOrganizationOnboardingPlaybook", "listSignupOffers", "createSignupOffer", "updateSignupOffer", "getSelfServeStatus", "setSelfServeDisabled", "listPlatformMcpFeedback", "getStripeSubscriptionCandidate", "setStripeSubscription", "listCustomerUsage", "listUpstreamOAuthMigrationOrganizations", "getUpstreamOAuthMigrationStatus", "runUpstreamOAuthMigration", "enableUpstreamAuthEnforcement", "disableUpstreamAuthEnforcement", "backfillMcpAuthGrants", "backfillMcpConnectGrants", "getSecretBackfills", "runMarketplaceTokenBackfill", "runRunnerKeyOrganizationBackfill", "getProjectRedeployPreview", "redeployProject", "searchAPIKeyRevocationTargets", "previewAPIKeyRevocation", "revokeAPIKeys", "previewIdleAPIKeyRevocation", "runIdleAPIKeyRevocation", "listCustomDomains", "listPlatformExternalCredentials", "getGcpIamPlatformCredential", "createGcpIamPlatformCredential", "updateGcpIamPlatformCredential", "verifyGcpIamPlatformCredential", "deleteGcpIamPlatformCredential", "getMemoryEvalOptions", "listMemoryEvalRuns", "getMemoryEvalRun", "startMemoryEvalRun", "listAssistantOrganizations", "repairOrganizationAssistantAgentNames", "backfillOrganizationAssistantBuiltinGrants", "migrateOrganizationAssistantSlack", "listOrganizationAssistants", "migrateOrganizationAssistantIdentities", "migrateOrganizationAssistantsToKit", "getHooksRollout", "getHooksReleaseProgress", "setHooksRolloutDefault", "getOrganizationHooksRollout", "setOrganizationHooksRollout", "clearOrganizationHooksRollout", "listTailscaleOAuthMigration", "runTailscaleOAuthMigrationStep", "getOrganizationEncryption", "listOrganizationEncryptionTransitions", "enrollOrganizationEncryption", "rollbackOrganizationEncryption", "runOrganizationEncryption", "finalizeOrganizationEncryption", "listPluginRepositoryMigrations", "applyPluginRepositoryMigrations", "reprovisionPluginRepository"}
+var MethodNames = [166]string{"login", "callback", "logout", "getSession", "getOrganizationFeatures", "setOrganizationFeature", "getOrganizationChatAnalysisSettings", "setOrganizationChatAnalysisSettings", "triggerOrganizationChatAnalysis", "openOrganizationInDashboard", "getProject", "updateOrganization", "bulkUpdateAccountType", "disableOrganization", "enableOrganization", "resolveOrganizations", "bulkDisableOrganizations", "getOrganization", "listOrganizationMembers", "listOrganizationProjects", "listProjectMcpServers", "listOrganizationActivity", "listUsers", "listUserOrganizations", "listOrganizations", "extendTrial", "createOrganization", "rearmTrial", "getOrganizationStats", "repairInferenceKey", "getInferenceKeys", "setInferenceKeyMonthlyLimit", "getInferenceSpendHistory", "getPaygBillingSummary", "getStripeCustomer", "setStripeCustomer", "setAdoptionDashboardUrl", "getStripeSubscription", "cancelStripeSubscription", "resumeStripeSubscription", "markEnterpriseTrialConverted", "createGlobalIssuer", "getGlobalIssuerDuplicatePreflight", "listGlobalIssuers", "getGlobalIssuer", "updateGlobalIssuer", "deleteGlobalIssuer", "fetchGlobalIssuerMetadata", "refreshGlobalIssuerMetadata", "listGlobalIssuerConvergenceCandidates", "getGlobalIssuerMigratePreflight", "migrateToGlobalIssuer", "uploadPlatformImage", "serveImage", "startTrial", "changeTrialEndDate", "getMeterUsage", "getSpendBreakdown", "getSupportMatrix", "updateSupportMatrix", "getSupportCoverage", "describeMcpServerHealth", "setMcpServerScopePin", "getMcpServerToolCalls", "getHookClients", "getOrganizationHookFleet", "listRegistryPromotionCandidates", "getRegistryPromotionCandidate", "promoteRegistryCandidate", "curateRegistryPromotionCandidate", "retryRegistryPromotionDocs", "getRegistryOktaCandidates", "listRegistryOktaUnmapped", "listRegistryEntries", "getRegistryEntry", "createRegistryEntry", "saveRegistryEntry", "setRegistryEntryPublished", "listAIProducts", "getAIProduct", "createAIProduct", "updateAIProduct", "deleteAIProduct", "restoreAIProduct", "createAIProductDocument", "setAIProductDocumentEnabled", "deleteAIProductDocument", "listCIMDClientCandidates", "getCIMDClientCandidate", "decideCIMDClientCandidate", "listOnboardingSteps", "getOnboardingStackOptions", "getOrganizationOnboardingStack", "setOrganizationOnboardingStack", "listOnboardingUseCases", "createOnboardingUseCase", "updateOnboardingUseCase", "deleteOnboardingUseCase", "listOnboardingPlaybooks", "createOnboardingPlaybook", "updateOnboardingPlaybook", "deleteOnboardingPlaybook", "cloneOnboardingPlaybook", "getOrganizationOnboardingPlaybook", "assignOrganizationOnboardingPlaybook", "listSignupOffers", "createSignupOffer", "updateSignupOffer", "getSelfServeStatus", "setSelfServeDisabled", "listPlatformMcpFeedback", "getStripeSubscriptionCandidate", "setStripeSubscription", "listCustomerUsage", "listUpstreamOAuthMigrationOrganizations", "getUpstreamOAuthMigrationStatus", "runUpstreamOAuthMigration", "enableUpstreamAuthEnforcement", "disableUpstreamAuthEnforcement", "backfillMcpAuthGrants", "backfillMcpConnectGrants", "getSecretBackfills", "runMarketplaceTokenBackfill", "runRunnerKeyOrganizationBackfill", "getProjectRedeployPreview", "redeployProject", "searchAPIKeyRevocationTargets", "previewAPIKeyRevocation", "revokeAPIKeys", "previewIdleAPIKeyRevocation", "runIdleAPIKeyRevocation", "listCustomDomains", "listPlatformExternalCredentials", "getGcpIamPlatformCredential", "createGcpIamPlatformCredential", "updateGcpIamPlatformCredential", "verifyGcpIamPlatformCredential", "deleteGcpIamPlatformCredential", "getMemoryEvalOptions", "listMemoryEvalRuns", "getMemoryEvalRun", "startMemoryEvalRun", "listAssistantOrganizations", "repairOrganizationAssistantAgentNames", "backfillOrganizationAssistantBuiltinGrants", "migrateOrganizationAssistantSlack", "listOrganizationAssistants", "migrateOrganizationAssistantIdentities", "migrateOrganizationAssistantsToKit", "getHooksRollout", "getHooksReleaseProgress", "setHooksRolloutDefault", "getOrganizationHooksRollout", "setOrganizationHooksRollout", "clearOrganizationHooksRollout", "listTailscaleOAuthMigration", "runTailscaleOAuthMigrationStep", "getOrganizationEncryption", "listOrganizationEncryptionTransitions", "enrollOrganizationEncryption", "rollbackOrganizationEncryption", "runOrganizationEncryption", "finalizeOrganizationEncryption", "listPluginRepositoryMigrations", "applyPluginRepositoryMigrations", "reprovisionPluginRepository"}
 
 // AdminAIProduct is the result type of the admin service getAIProduct method.
 type AdminAIProduct struct {
@@ -654,10 +679,17 @@ type AdminAIProduct struct {
 	Deleted         bool
 	CreatedAt       string
 	UpdatedAt       string
+	// Opaque version of the product's own fields. Pass it back when editing, so an
+	// edit made from an outdated page can't overwrite newer changes. Always sent
+	// by servers that accept edits.
+	Revision *string
 	// How many organizations block the product. A count only, never which ones.
 	BlockedOrganizationCount int
 	// Every document, deleted ones included.
 	Documents []*AdminAIProductDocument
+	// Set by a restore: the ids of the CIMDs it turned off because MCP sign-in
+	// always rejects their host.
+	DocumentsTurnedOff []string
 }
 
 // One Client ID Metadata Document a catalog product publishes.
@@ -3664,6 +3696,50 @@ type CloneOnboardingPlaybookPayload struct {
 	Name *string
 }
 
+// CreateAIProductDocumentPayload is the payload type of the admin service
+// createAIProductDocument method.
+type CreateAIProductDocumentPayload struct {
+	AdminSessionToken *string
+	ProductID         string
+	// The CIMD URL. An exact https client_id, or a URL pattern where each *
+	// matches one path segment.
+	URL         string
+	IsPattern   bool
+	DisplayName string
+	// Whether the CIMD is on when created. Issuers that only admit catalog clients
+	// start admitting MCP clients through it after the catalog refreshes, within
+	// about a minute.
+	Enabled bool
+}
+
+// CreateAIProductPayload is the payload type of the admin service
+// createAIProduct method.
+type CreateAIProductPayload struct {
+	AdminSessionToken *string
+	// Stable AI product ID. Can't be changed later.
+	ID string
+	// Vendor key shared by all of one company's AI products. Can't be changed
+	// later.
+	VendorKey   string
+	DisplayName string
+	// harness, assistant or local_model. Required when any device signature is
+	// set. Absent for an AI product known only by its client ID metadata documents
+	// (CIMDs).
+	Category *string
+	// macOS bundle identifiers.
+	BundleIds []string
+	// Command names resolved on the device PATH.
+	Binaries []string
+	// Directories whose existence marks the AI product installed.
+	ConfigDirs []string
+	// Process names checked for the running signal.
+	ProcessNames []string
+	// Info.plist key read for the version. Absent means CFBundleShortVersionString.
+	VersionPlistKey *string
+	// Values the AI product sends as clientInfo.name at MCP initialize.
+	ClientInfoNames []string
+}
+
 // CreateGcpIamPlatformCredentialPayload is the payload type of the admin
 // service createGcpIamPlatformCredential method.
 type CreateGcpIamPlatformCredentialPayload struct {
@@ -3870,6 +3946,20 @@ type DecideCIMDClientCandidatePayload struct {
 	Decision          AdminCIMDClientCandidateDecision
 	// Why. Required to dismiss.
 	Reason *string
+}
+
+// DeleteAIProductDocumentPayload is the payload type of the admin service
+// deleteAIProductDocument method.
+type DeleteAIProductDocumentPayload struct {
+	AdminSessionToken *string
+	ID                string
+}
+
+// DeleteAIProductPayload is the payload type of the admin service
+// deleteAIProduct method.
+type DeleteAIProductPayload struct {
+	AdminSessionToken *string
+	ID                string
 }
 
 // DeleteGcpIamPlatformCredentialPayload is the payload type of the admin
@@ -5145,6 +5235,13 @@ type ResolveOrganizationsPayload struct {
 	Slugs []string
 }
 
+// RestoreAIProductPayload is the payload type of the admin service
+// restoreAIProduct method.
+type RestoreAIProductPayload struct {
+	AdminSessionToken *string
+	ID                string
+}
+
 // ResumeStripeSubscriptionPayload is the payload type of the admin service
 // resumeStripeSubscription method.
 type ResumeStripeSubscriptionPayload struct {
@@ -5287,6 +5384,14 @@ type ServeImageResult struct {
 	CrossOriginResourcePolicy string
 	ContentSecurityPolicy     *string
 	XContentTypeOptions       *string
+}
+
+// SetAIProductDocumentEnabledPayload is the payload type of the admin service
+// setAIProductDocumentEnabled method.
+type SetAIProductDocumentEnabledPayload struct {
+	AdminSessionToken *string
+	ID                string
+	Enabled           bool
 }
 
 // SetAdoptionDashboardURLPayload is the payload type of the admin service
@@ -5550,6 +5655,32 @@ type SupportPlatform struct {
 type TriggerOrganizationChatAnalysisPayload struct {
 	AdminSessionToken *string
 	OrganizationID    string
+}
+
+// UpdateAIProductPayload is the payload type of the admin service
+// updateAIProduct method.
+type UpdateAIProductPayload struct {
+	AdminSessionToken *string
+	ID                string
+	// The revision the edit was made from.
+	Revision    string
+	DisplayName string
+	// harness, assistant or local_model. Required when any device signature is
+	// set. Absent for an AI product known only by its client ID metadata documents
+	// (CIMDs).
+	Category *string
+	// macOS bundle identifiers.
+	BundleIds []string
+	// Command names resolved on the device PATH.
+	Binaries []string
+	// Directories whose existence marks the AI product installed.
+	ConfigDirs []string
+	// Process names checked for the running signal.
+	ProcessNames []string
+	// Info.plist key read for the version. Absent means CFBundleShortVersionString.
+	VersionPlistKey *string
+	// Values the AI product sends as clientInfo.name at MCP initialize.
+	ClientInfoNames []string
 }
 
 // UpdateGcpIamPlatformCredentialPayload is the payload type of the admin

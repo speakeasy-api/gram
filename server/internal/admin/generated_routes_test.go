@@ -143,6 +143,15 @@ func TestGeneratedAdminRoutes_AuthenticateBeforeDecode(t *testing.T) {
 		"candidate list":   httptest.NewRequest(http.MethodGet, "/admin/cimdClientCandidates.list?status=bogus", nil),
 		"candidate get":    httptest.NewRequest(http.MethodGet, "/admin/cimdClientCandidates.get?id=not-a-uuid", nil),
 		"candidate decide": httptest.NewRequest(http.MethodPost, "/admin/cimdClientCandidates.decide", bytes.NewBufferString(`{`)),
+		"product list":     httptest.NewRequest(http.MethodGet, "/admin/aiProducts.list?query=x&include_deleted=maybe", nil),
+		"product get":      httptest.NewRequest(http.MethodGet, "/admin/aiProducts.get", nil),
+		"product create":   httptest.NewRequest(http.MethodPost, "/admin/aiProducts.create", bytes.NewBufferString(`{`)),
+		"product update":   httptest.NewRequest(http.MethodPost, "/admin/aiProducts.update", bytes.NewBufferString(`{`)),
+		"product delete":   httptest.NewRequest(http.MethodPost, "/admin/aiProducts.delete", bytes.NewBufferString(`{`)),
+		"product restore":  httptest.NewRequest(http.MethodPost, "/admin/aiProducts.restore", bytes.NewBufferString(`{`)),
+		"document create":  httptest.NewRequest(http.MethodPost, "/admin/aiProductDocuments.create", bytes.NewBufferString(`{`)),
+		"document toggle":  httptest.NewRequest(http.MethodPost, "/admin/aiProductDocuments.setEnabled", bytes.NewBufferString(`{`)),
+		"document delete":  httptest.NewRequest(http.MethodPost, "/admin/aiProductDocuments.delete", bytes.NewBufferString(`{`)),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

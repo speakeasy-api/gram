@@ -502,7 +502,7 @@ describe("AI clients section", () => {
       screen.getByRole("heading", { name: "AI clients", level: 1 }),
     ).toBeTruthy();
     const views = screen.getByRole("navigation", { name: "AI client views" });
-    const products = within(views).getByRole("link", { name: "Products" });
+    const products = within(views).getByRole("link", { name: "AI products" });
     const review = within(views).getByRole("link", { name: "Review queue" });
     expect(products.getAttribute("href")).toBe("/ai-clients/products");
     expect(review.getAttribute("href")).toBe("/ai-clients/review?q=agent");
@@ -733,9 +733,7 @@ describe("CandidateDetail", () => {
     expect(
       screen.getAllByText("https://client.example.test/oauth/client.json"),
     ).toHaveLength(1);
-    expect(
-      screen.getByRole("button", { name: "Copy client address" }),
-    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy CIMD URL" })).toBeTruthy();
     expect(
       screen.getByText(
         "Also seen by a shared Speakeasy sign-in that is not tied to one organization.",
@@ -875,7 +873,7 @@ describe("CandidateDetail", () => {
         "The issuers that saw this client no longer exist.",
       ),
     ).toBeTruthy();
-    expect(screen.getByText("Client address")).toBeTruthy();
+    expect(screen.getByText("CIMD URL")).toBeTruthy();
   });
 
   it("calls a client with a blank name unnamed and shows its address", async () => {

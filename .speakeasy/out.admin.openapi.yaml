@@ -6,6 +6,381 @@ info:
 servers:
   - url: /
 paths:
+  /admin/aiProductDocuments.create:
+    post:
+      description: 'Staff-only: add a client ID metadata document (CIMD) to a live AI product. Speakeasy stores the CIMD URL without fetching or validating the CIMD.'
+      operationId: adminCreateAIProductDocument
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAIProductDocumentRequestBody'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminAIProduct'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      summary: createAIProductDocument admin
+      tags:
+        - admin
+      x-speakeasy-name-override: createAIProductDocument
+  /admin/aiProductDocuments.delete:
+    post:
+      description: 'Staff-only: soft-delete a CIMD. Issuers stop admitting MCP clients through it. Organizations'' saved blocks are kept; a block stops applying to a client_id that another AI product''s CIMD then matches.'
+      operationId: adminDeleteAIProductDocument
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RiskIDRequestBody'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminAIProduct'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      summary: deleteAIProductDocument admin
+      tags:
+        - admin
+      x-speakeasy-name-override: deleteAIProductDocument
+  /admin/aiProductDocuments.setEnabled:
+    post:
+      description: 'Staff-only: turn a CIMD on or off. Repeating the current state changes nothing.'
+      operationId: adminSetAIProductDocumentEnabled
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetAIProductDocumentEnabledRequestBody'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminAIProduct'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      summary: setAIProductDocumentEnabled admin
+      tags:
+        - admin
+      x-speakeasy-name-override: setAIProductDocumentEnabled
+  /admin/aiProducts.create:
+    post:
+      description: 'Staff-only: add an AI product to the AI client catalog. Device signatures reach every organization''s devices on their next check-in.'
+      operationId: adminCreateAIProduct
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAIProductRequestBody'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminAIProduct'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      summary: createAIProduct admin
+      tags:
+        - admin
+      x-speakeasy-name-override: createAIProduct
+  /admin/aiProducts.delete:
+    post:
+      description: 'Staff-only: soft-delete an AI product. Servers stop recognizing it. Organizations'' saved blocks on it are kept; a block stops applying to a client_id that another AI product''s CIMD then matches.'
+      operationId: adminDeleteAIProduct
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DisableOrganizationRequestBody'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminAIProduct'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      summary: deleteAIProduct admin
+      tags:
+        - admin
+      x-speakeasy-name-override: deleteAIProduct
   /admin/aiProducts.get:
     get:
       description: 'Staff-only: get one product in the AI client catalog, deleted or not.'
@@ -171,6 +546,156 @@ paths:
       tags:
         - admin
       x-speakeasy-name-override: listAIProducts
+  /admin/aiProducts.restore:
+    post:
+      description: 'Staff-only: restore a deleted AI product with the CIMDs it had. A CIMD whose host MCP sign-in always rejects comes back turned off.'
+      operationId: adminRestoreAIProduct
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DisableOrganizationRequestBody'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminAIProduct'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      summary: restoreAIProduct admin
+      tags:
+        - admin
+      x-speakeasy-name-override: restoreAIProduct
+  /admin/aiProducts.update:
+    post:
+      description: 'Staff-only: replace a live AI product''s name, category, device signatures and reported names. Refused when the AI product is deleted, or when it changed since revision and the request would change it. A definition that is already saved returns the current AI product without writing.'
+      operationId: adminUpdateAIProduct
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateAIProductRequestBody'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminAIProduct'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      summary: updateAIProduct admin
+      tags:
+        - admin
+      x-speakeasy-name-override: updateAIProduct
   /admin/apiKeys.idleRevocationPreview:
     get:
       description: Dry run of the daily idle API key revocation. Lists idle keys and stored plans from one snapshot at as_of, then evaluates each organization's kill switch separately to show which keys a run would revoke or only log. Revokes nothing.
@@ -13031,6 +13556,11 @@ components:
           items:
             $ref: '#/components/schemas/AdminAIProductDocument'
           description: Every document, deleted ones included.
+        documents_turned_off:
+          type: array
+          items:
+            type: string
+          description: 'Set by a restore: the ids of the CIMDs it turned off because MCP sign-in always rejects their host.'
         id:
           type: string
         process_names:
@@ -13038,6 +13568,9 @@ components:
           items:
             type: string
           description: Process names checked for the running signal.
+        revision:
+          type: string
+          description: Opaque version of the product's own fields. Pass it back when editing, so an edit made from an outdated page can't overwrite newer changes. Always sent by servers that accept edits.
         updated_at:
           type: string
           format: date-time
@@ -18513,6 +19046,92 @@ components:
       required:
         - organization_id
         - playbook_id
+    CreateAIProductDocumentRequestBody:
+      type: object
+      properties:
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        enabled:
+          type: boolean
+          description: Whether the CIMD is on when created. Issuers that only admit catalog clients start admitting MCP clients through it after the catalog refreshes, within about a minute.
+        is_pattern:
+          type: boolean
+        product_id:
+          type: string
+          minLength: 1
+        url:
+          type: string
+          description: The CIMD URL. An exact https client_id, or a URL pattern where each * matches one path segment.
+          maxLength: 512
+      required:
+        - product_id
+        - url
+        - is_pattern
+        - display_name
+        - enabled
+    CreateAIProductRequestBody:
+      type: object
+      properties:
+        binaries:
+          type: array
+          items:
+            type: string
+          description: Command names resolved on the device PATH.
+          maxItems: 16
+        bundle_ids:
+          type: array
+          items:
+            type: string
+          description: macOS bundle identifiers.
+          maxItems: 16
+        category:
+          type: string
+          description: harness, assistant or local_model. Required when any device signature is set. Absent for an AI product known only by its client ID metadata documents (CIMDs).
+        client_info_names:
+          type: array
+          items:
+            type: string
+          description: Values the AI product sends as clientInfo.name at MCP initialize.
+          maxItems: 16
+        config_dirs:
+          type: array
+          items:
+            type: string
+          description: Directories whose existence marks the AI product installed.
+          maxItems: 16
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        id:
+          type: string
+          description: Stable AI product ID. Can't be changed later.
+          maxLength: 64
+        process_names:
+          type: array
+          items:
+            type: string
+          description: Process names checked for the running signal.
+          maxItems: 16
+        vendor_key:
+          type: string
+          description: Vendor key shared by all of one company's AI products. Can't be changed later.
+          maxLength: 64
+        version_plist_key:
+          type: string
+          description: Info.plist key read for the version. Absent means CFBundleShortVersionString.
+          maxLength: 64
+      required:
+        - display_name
+        - bundle_ids
+        - binaries
+        - config_dirs
+        - process_names
+        - client_info_names
+        - id
+        - vendor_key
     CreateOnboardingPlaybookRequestBody:
       type: object
       properties:
@@ -20205,6 +20824,17 @@ components:
         - id
         - updated_at
         - data_json
+    SetAIProductDocumentEnabledRequestBody:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+        id:
+          type: string
+          format: uuid
+      required:
+        - id
+        - enabled
     SetAdoptionDashboardURLRequestBody:
       type: object
       properties:
@@ -20732,6 +21362,65 @@ components:
           type: string
       required:
         - organization_id
+    UpdateAIProductRequestBody:
+      type: object
+      properties:
+        binaries:
+          type: array
+          items:
+            type: string
+          description: Command names resolved on the device PATH.
+          maxItems: 16
+        bundle_ids:
+          type: array
+          items:
+            type: string
+          description: macOS bundle identifiers.
+          maxItems: 16
+        category:
+          type: string
+          description: harness, assistant or local_model. Required when any device signature is set. Absent for an AI product known only by its client ID metadata documents (CIMDs).
+        client_info_names:
+          type: array
+          items:
+            type: string
+          description: Values the AI product sends as clientInfo.name at MCP initialize.
+          maxItems: 16
+        config_dirs:
+          type: array
+          items:
+            type: string
+          description: Directories whose existence marks the AI product installed.
+          maxItems: 16
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        id:
+          type: string
+          minLength: 1
+        process_names:
+          type: array
+          items:
+            type: string
+          description: Process names checked for the running signal.
+          maxItems: 16
+        revision:
+          type: string
+          description: The revision the edit was made from.
+        version_plist_key:
+          type: string
+          description: Info.plist key read for the version. Absent means CFBundleShortVersionString.
+          maxLength: 64
+      required:
+        - display_name
+        - bundle_ids
+        - binaries
+        - config_dirs
+        - process_names
+        - client_info_names
+        - id
+        - revision
     UpdateGcpIamPlatformCredentialRequestBody:
       type: object
       properties:
