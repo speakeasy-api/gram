@@ -524,6 +524,7 @@ const (
 	HTTPStatusCodePatternKey            = attribute.Key("gram.http.status_code_pattern")
 	HTTPStreamEndReasonKey              = attribute.Key("gram.http.stream.end_reason") // closed set of httpstream.EndReason values
 	IngressNameKey                      = attribute.Key("gram.ingress.name")
+	IngressPresentKey                   = attribute.Key("gram.ingress.present")
 	CustomDomainProvisionerKindKey      = attribute.Key("gram.custom_domain.provisioner.kind")
 	NetworkSurfaceKey                   = attribute.Key("gram.network.surface")
 	NetworkIngressIDKey                 = attribute.Key("gram.network_ingress.id")
@@ -2686,6 +2687,9 @@ func SlogHTTPParamValue(v any) slog.Attr      { return slog.Any(string(HTTPParam
 
 func IngressName(v string) attribute.KeyValue { return IngressNameKey.String(v) }
 func SlogIngressName(v string) slog.Attr      { return slog.String(string(IngressNameKey), v) }
+
+func IngressPresent(v bool) attribute.KeyValue { return IngressPresentKey.Bool(v) }
+func SlogIngressPresent(v bool) slog.Attr      { return slog.Bool(string(IngressPresentKey), v) }
 
 func NetworkIngressID(v string) attribute.KeyValue { return NetworkIngressIDKey.String(v) }
 func SlogNetworkIngressID(v string) slog.Attr      { return slog.String(string(NetworkIngressIDKey), v) }

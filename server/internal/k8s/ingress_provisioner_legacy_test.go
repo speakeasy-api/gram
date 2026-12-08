@@ -15,9 +15,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
-	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 )
@@ -75,11 +73,7 @@ func seedLegacyResources(t *testing.T, p CustomDomainProvisioner, cs *fake.Clien
 		require.NoError(t, err)
 	}
 
-	_, err := cs.CoreV1().Secrets(ingressTestNamespace).Create(ctx, &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: legacyTestSecret, Namespace: ingressTestNamespace, UID: "legacy-secret-uid", ResourceVersion: "1"},
-		Data:       map[string][]byte{corev1.TLSCertKey: newCertificatePEM(t, legacyTestDomain, time.Now().UTC().Add(-time.Hour), time.Now().UTC().Add(24*time.Hour))},
-	}, metav1.CreateOptions{})
-	require.NoError(t, err)
+	seedSecret(t, cs, legacyTestSecret, map[string][]byte{corev1.TLSCertKey: newCertificatePEM(t, legacyTestDomain, time.Now().UTC().Add(-time.Hour), time.Now().UTC().Add(24*time.Hour))})
 
 	certificate := &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "cert-manager.io/v1", "kind": "Certificate",
@@ -89,7 +83,7 @@ func seedLegacyResources(t *testing.T, p CustomDomainProvisioner, cs *fake.Clien
 	certificate.SetOwnerReferences([]metav1.OwnerReference{{APIVersion: networkingv1.SchemeGroupVersion.String(), Kind: "Ingress", Name: legacyTestPrimary, UID: fixture.primaryUID}})
 	provisioner, ok := p.(*IngressProvisioner)
 	require.True(t, ok)
-	provisioner.dynamicClient = dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{certificateGVR: "CertificateList"}, certificate)
+	provisioner.dynamicClient = newGuardedCertificateClient(t, certificate)
 	return fixture
 }
 
@@ -103,8 +97,7 @@ func requireIngressGone(t *testing.T, cs *fake.Clientset, name string) {
 // place; only Ingresses route traffic.
 func requireLegacySecretKept(t *testing.T, cs *fake.Clientset) {
 	t.Helper()
-	_, err := cs.CoreV1().Secrets(ingressTestNamespace).Get(t.Context(), legacyTestSecret, metav1.GetOptions{})
-	require.NoError(t, err)
+	requireSecretKept(t, cs, legacyTestSecret)
 }
 
 func requireIngressAllowlist(t *testing.T, cs *fake.Clientset, name, allowlist string) {
