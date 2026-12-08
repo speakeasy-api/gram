@@ -91,7 +91,7 @@ func expectFirstPartyAutoClose(t *testing.T, fx consentActionFixture) {
 	require.Equal(t, http.StatusOK, code, html)
 	require.Contains(t, html, "1 of 1 connected")
 	require.Contains(t, html, "data-auto-close", "a fully connected first-party page closes itself")
-	require.Contains(t, html, "Connection complete. This tab will close automatically.")
+	require.Contains(t, html, "Connection complete. You can close this tab.")
 	require.NotContains(t, html, consentIdentityCopy)
 	require.NotContains(t, html, "> Reconnect </button>")
 }

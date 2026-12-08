@@ -47,7 +47,7 @@ func TestConsentTemplateCompletedFirstPartyConnectionAutoCloses(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Contains(t, normalizeWhitespace(page.String()), "<body class=\"bg-background text-foreground min-h-screen\" data-auto-close >")
-	require.Contains(t, page.String(), "Connection complete. This tab will close automatically.")
+	require.Contains(t, page.String(), "Connection complete. You can close this tab.")
 	require.NotContains(t, page.String(), "When you've connected the services above")
 }
 

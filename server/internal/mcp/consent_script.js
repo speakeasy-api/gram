@@ -20,8 +20,8 @@
   "use strict";
 
   // A connected first-party flow has no remaining consent step. Briefly show
-  // confirmation, then close the tab opened by the dashboard. If the browser
-  // declines window.close(), the completion message remains as a fallback.
+  // confirmation, then try to close the tab. Browsers only honour
+  // window.close() on script-opened tabs, so the page never promises it.
   if (document.body.hasAttribute("data-auto-close")) {
     window.setTimeout(function () {
       window.close();
