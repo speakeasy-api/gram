@@ -80,6 +80,15 @@ type AdmitSubjectRequestBody struct {
 	// caller's organization. Naming one the caller cannot see is a not-found, not
 	// a permission error.
 	Issuer *string `form:"issuer,omitempty" json:"issuer,omitempty" xml:"issuer,omitempty"`
+	// Admit under exactly this trusted issuer rather than the one the issuer URL
+	// resolves to. It must be at the tier being written, or an organization issuer
+	// a project-scoped rule inherits; its stored URL must be the issuer URL
+	// exactly as written, since a token's iss is verified against the stored URL
+	// exactly; it must be the only issuer at its tier such an assertion matches;
+	// and an inherited issuer must not be overridden by a project issuer such an
+	// assertion matches. This is checked again inside the admission's transaction;
+	// otherwise the admission is refused and nothing is written.
+	IssuerID *string `form:"issuer_id,omitempty" json:"issuer_id,omitempty" xml:"issuer_id,omitempty"`
 	// The sub claim the issuer must assert, stored and compared exactly as
 	// supplied.
 	Subject *string `form:"subject,omitempty" json:"subject,omitempty" xml:"subject,omitempty"`
@@ -152,6 +161,17 @@ type ListResponseBody struct {
 	Admissions []*WorkloadAdmissionResponseBody `form:"admissions" json:"admissions" xml:"admissions"`
 }
 
+// AgentSignInResponseBody is the type of the "workloadIdentities" service
+// "agentSignIn" endpoint HTTP response body.
+type AgentSignInResponseBody struct {
+	// The rules naming the agent. A wildcard rule with wildcard_active false is
+	// stored but matches nothing.
+	Admissions []*AgentWorkloadAdmissionResponseBody `form:"admissions" json:"admissions" xml:"admissions"`
+	// True when every project's rules were read, so a missing rule is absent
+	// rather than unseen.
+	Complete bool `form:"complete" json:"complete" xml:"complete"`
+}
+
 // ListPlatformsResponseBody is the type of the "workloadIdentities" service
 // "listPlatforms" endpoint HTTP response body.
 type ListPlatformsResponseBody struct {
@@ -182,6 +202,8 @@ type ListTokenEndpointsResponseBody struct {
 // RegisterIssuerResponseBody is the type of the "workloadIdentities" service
 // "registerIssuer" endpoint HTTP response body.
 type RegisterIssuerResponseBody struct {
+	// The issuer this call registered.
+	IssuerID *string `form:"issuer_id,omitempty" json:"issuer_id,omitempty" xml:"issuer_id,omitempty"`
 	// Trusted issuers, organization tier first.
 	Issuers []*WorkloadIssuerResponseBody `form:"issuers" json:"issuers" xml:"issuers"`
 	// Admitted subjects.
@@ -209,6 +231,10 @@ type WithdrawIssuerResponseBody struct {
 // AdmitSubjectResponseBody is the type of the "workloadIdentities" service
 // "admitSubject" endpoint HTTP response body.
 type AdmitSubjectResponseBody struct {
+	// The admission this call created.
+	AdmissionID *string `form:"admission_id,omitempty" json:"admission_id,omitempty" xml:"admission_id,omitempty"`
+	// The issuer the admission was bound to.
+	WorkloadIssuerID *string `form:"workload_issuer_id,omitempty" json:"workload_issuer_id,omitempty" xml:"workload_issuer_id,omitempty"`
 	// Trusted issuers, organization tier first.
 	Issuers []*WorkloadIssuerResponseBody `form:"issuers" json:"issuers" xml:"issuers"`
 	// Admitted subjects.
@@ -424,6 +450,191 @@ type ListUnexpectedResponseBody struct {
 // ListGatewayErrorResponseBody is the type of the "workloadIdentities" service
 // "list" endpoint HTTP response body for the "gateway_error" error.
 type ListGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// AgentSignInUnauthorizedResponseBody is the type of the "workloadIdentities"
+// service "agentSignIn" endpoint HTTP response body for the "unauthorized"
+// error.
+type AgentSignInUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// AgentSignInForbiddenResponseBody is the type of the "workloadIdentities"
+// service "agentSignIn" endpoint HTTP response body for the "forbidden" error.
+type AgentSignInForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// AgentSignInBadRequestResponseBody is the type of the "workloadIdentities"
+// service "agentSignIn" endpoint HTTP response body for the "bad_request"
+// error.
+type AgentSignInBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// AgentSignInNotFoundResponseBody is the type of the "workloadIdentities"
+// service "agentSignIn" endpoint HTTP response body for the "not_found" error.
+type AgentSignInNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// AgentSignInConflictResponseBody is the type of the "workloadIdentities"
+// service "agentSignIn" endpoint HTTP response body for the "conflict" error.
+type AgentSignInConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// AgentSignInUnsupportedMediaResponseBody is the type of the
+// "workloadIdentities" service "agentSignIn" endpoint HTTP response body for
+// the "unsupported_media" error.
+type AgentSignInUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// AgentSignInInvalidResponseBody is the type of the "workloadIdentities"
+// service "agentSignIn" endpoint HTTP response body for the "invalid" error.
+type AgentSignInInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// AgentSignInInvariantViolationResponseBody is the type of the
+// "workloadIdentities" service "agentSignIn" endpoint HTTP response body for
+// the "invariant_violation" error.
+type AgentSignInInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// AgentSignInUnexpectedResponseBody is the type of the "workloadIdentities"
+// service "agentSignIn" endpoint HTTP response body for the "unexpected" error.
+type AgentSignInUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// AgentSignInGatewayErrorResponseBody is the type of the "workloadIdentities"
+// service "agentSignIn" endpoint HTTP response body for the "gateway_error"
+// error.
+type AgentSignInGatewayErrorResponseBody struct {
 	// Name is the name of this class of errors.
 	Name string `form:"name" json:"name" xml:"name"`
 	// ID is a unique identifier for this particular occurrence of the problem.
@@ -2580,6 +2791,49 @@ type WorkloadAdmissionResponseBody struct {
 	UpdatedAt      string `form:"updated_at" json:"updated_at" xml:"updated_at"`
 }
 
+// AgentWorkloadAdmissionResponseBody is used to define fields on response body
+// types.
+type AgentWorkloadAdmissionResponseBody struct {
+	// The owning project's slug; empty for an organization-tier rule.
+	ProjectSlug string `form:"project_slug" json:"project_slug" xml:"project_slug"`
+	// True for a project rule under the organization's issuer when the project now
+	// trusts its own issuer at a matching URL. Assertions then resolve to the
+	// project's issuer, so the rule matches nothing.
+	Shadowed bool `form:"shadowed" json:"shadowed" xml:"shadowed"`
+	// The admission id.
+	ID string `form:"id" json:"id" xml:"id"`
+	// The owning organization id.
+	OrganizationID string `form:"organization_id" json:"organization_id" xml:"organization_id"`
+	// The owning project id; empty for an organization-tier admission.
+	ProjectID string `form:"project_id" json:"project_id" xml:"project_id"`
+	// The issuer that must assert this subject.
+	WorkloadIssuerID string `form:"workload_issuer_id" json:"workload_issuer_id" xml:"workload_issuer_id"`
+	// The issuer identifier, denormalized so a list does not need a second lookup.
+	Issuer string `form:"issuer" json:"issuer" xml:"issuer"`
+	// The issuer's operator-facing label.
+	IssuerName string `form:"issuer_name" json:"issuer_name" xml:"issuer_name"`
+	// The sub claim, exactly as stored.
+	Subject string `form:"subject" json:"subject" xml:"subject"`
+	// How the subject is compared: exact | wildcard.
+	MatchKind string `form:"match_kind" json:"match_kind" xml:"match_kind"`
+	// Optional label; empty when none was supplied.
+	Name string `form:"name" json:"name" xml:"name"`
+	// Free-form labels for finding the admitted workload. Empty rather than absent
+	// where none are set.
+	Tags []string `form:"tags" json:"tags" xml:"tags"`
+	// The agent whose policy this workload inherits. Empty when the assignment is
+	// missing, which the token endpoint refuses.
+	AgentID string `form:"agent_id" json:"agent_id" xml:"agent_id"`
+	// The assigned agent's name; empty when the assignment is missing.
+	AgentName string `form:"agent_name" json:"agent_name" xml:"agent_name"`
+	// False when this is a wildcard rule under an issuer that no longer permits
+	// wildcard matching. Such a rule is inert: it is stored, listed, and matches
+	// nothing.
+	WildcardActive bool   `form:"wildcard_active" json:"wildcard_active" xml:"wildcard_active"`
+	CreatedAt      string `form:"created_at" json:"created_at" xml:"created_at"`
+	UpdatedAt      string `form:"updated_at" json:"updated_at" xml:"updated_at"`
+}
+
 // WorkloadPlatformResponseBody is used to define fields on response body types.
 type WorkloadPlatformResponseBody struct {
 	// Identifies the entry permanently.
@@ -2766,6 +3020,27 @@ func NewListResponseBody(res *workloadidentities.WorkloadIdentityPolicy) *ListRe
 	return body
 }
 
+// NewAgentSignInResponseBody builds the HTTP response body from the result of
+// the "agentSignIn" endpoint of the "workloadIdentities" service.
+func NewAgentSignInResponseBody(res *workloadidentities.AgentWorkloadSignIn) *AgentSignInResponseBody {
+	body := &AgentSignInResponseBody{
+		Complete: res.Complete,
+	}
+	if res.Admissions != nil {
+		body.Admissions = make([]*AgentWorkloadAdmissionResponseBody, len(res.Admissions))
+		for i, val := range res.Admissions {
+			if val == nil {
+				body.Admissions[i] = nil
+				continue
+			}
+			body.Admissions[i] = marshalTypesAgentWorkloadAdmissionToAgentWorkloadAdmissionResponseBody(val)
+		}
+	} else {
+		body.Admissions = []*AgentWorkloadAdmissionResponseBody{}
+	}
+	return body
+}
+
 // NewListPlatformsResponseBody builds the HTTP response body from the result
 // of the "listPlatforms" endpoint of the "workloadIdentities" service.
 func NewListPlatformsResponseBody(res *workloadidentities.WorkloadPlatformCatalog) *ListPlatformsResponseBody {
@@ -2826,8 +3101,10 @@ func NewListTokenEndpointsResponseBody(res *types.WorkloadTokenEndpoints) *ListT
 
 // NewRegisterIssuerResponseBody builds the HTTP response body from the result
 // of the "registerIssuer" endpoint of the "workloadIdentities" service.
-func NewRegisterIssuerResponseBody(res *workloadidentities.WorkloadIdentityPolicy) *RegisterIssuerResponseBody {
-	body := &RegisterIssuerResponseBody{}
+func NewRegisterIssuerResponseBody(res *workloadidentities.RegisteredWorkloadIssuerPolicy) *RegisterIssuerResponseBody {
+	body := &RegisterIssuerResponseBody{
+		IssuerID: res.IssuerID,
+	}
 	if res.Issuers != nil {
 		body.Issuers = make([]*WorkloadIssuerResponseBody, len(res.Issuers))
 		for i, val := range res.Issuers {
@@ -2919,8 +3196,11 @@ func NewWithdrawIssuerResponseBody(res *workloadidentities.WorkloadIdentityPolic
 
 // NewAdmitSubjectResponseBody builds the HTTP response body from the result of
 // the "admitSubject" endpoint of the "workloadIdentities" service.
-func NewAdmitSubjectResponseBody(res *workloadidentities.WorkloadIdentityPolicy) *AdmitSubjectResponseBody {
-	body := &AdmitSubjectResponseBody{}
+func NewAdmitSubjectResponseBody(res *workloadidentities.AdmittedWorkloadSubjectPolicy) *AdmitSubjectResponseBody {
+	body := &AdmitSubjectResponseBody{
+		AdmissionID:      res.AdmissionID,
+		WorkloadIssuerID: res.WorkloadIssuerID,
+	}
 	if res.Issuers != nil {
 		body.Issuers = make([]*WorkloadIssuerResponseBody, len(res.Issuers))
 		for i, val := range res.Issuers {
@@ -3165,6 +3445,148 @@ func NewListUnexpectedResponseBody(res *goa.ServiceError) *ListUnexpectedRespons
 // result of the "list" endpoint of the "workloadIdentities" service.
 func NewListGatewayErrorResponseBody(res *goa.ServiceError) *ListGatewayErrorResponseBody {
 	body := &ListGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewAgentSignInUnauthorizedResponseBody builds the HTTP response body from
+// the result of the "agentSignIn" endpoint of the "workloadIdentities" service.
+func NewAgentSignInUnauthorizedResponseBody(res *goa.ServiceError) *AgentSignInUnauthorizedResponseBody {
+	body := &AgentSignInUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewAgentSignInForbiddenResponseBody builds the HTTP response body from the
+// result of the "agentSignIn" endpoint of the "workloadIdentities" service.
+func NewAgentSignInForbiddenResponseBody(res *goa.ServiceError) *AgentSignInForbiddenResponseBody {
+	body := &AgentSignInForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewAgentSignInBadRequestResponseBody builds the HTTP response body from the
+// result of the "agentSignIn" endpoint of the "workloadIdentities" service.
+func NewAgentSignInBadRequestResponseBody(res *goa.ServiceError) *AgentSignInBadRequestResponseBody {
+	body := &AgentSignInBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewAgentSignInNotFoundResponseBody builds the HTTP response body from the
+// result of the "agentSignIn" endpoint of the "workloadIdentities" service.
+func NewAgentSignInNotFoundResponseBody(res *goa.ServiceError) *AgentSignInNotFoundResponseBody {
+	body := &AgentSignInNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewAgentSignInConflictResponseBody builds the HTTP response body from the
+// result of the "agentSignIn" endpoint of the "workloadIdentities" service.
+func NewAgentSignInConflictResponseBody(res *goa.ServiceError) *AgentSignInConflictResponseBody {
+	body := &AgentSignInConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewAgentSignInUnsupportedMediaResponseBody builds the HTTP response body
+// from the result of the "agentSignIn" endpoint of the "workloadIdentities"
+// service.
+func NewAgentSignInUnsupportedMediaResponseBody(res *goa.ServiceError) *AgentSignInUnsupportedMediaResponseBody {
+	body := &AgentSignInUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewAgentSignInInvalidResponseBody builds the HTTP response body from the
+// result of the "agentSignIn" endpoint of the "workloadIdentities" service.
+func NewAgentSignInInvalidResponseBody(res *goa.ServiceError) *AgentSignInInvalidResponseBody {
+	body := &AgentSignInInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewAgentSignInInvariantViolationResponseBody builds the HTTP response body
+// from the result of the "agentSignIn" endpoint of the "workloadIdentities"
+// service.
+func NewAgentSignInInvariantViolationResponseBody(res *goa.ServiceError) *AgentSignInInvariantViolationResponseBody {
+	body := &AgentSignInInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewAgentSignInUnexpectedResponseBody builds the HTTP response body from the
+// result of the "agentSignIn" endpoint of the "workloadIdentities" service.
+func NewAgentSignInUnexpectedResponseBody(res *goa.ServiceError) *AgentSignInUnexpectedResponseBody {
+	body := &AgentSignInUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewAgentSignInGatewayErrorResponseBody builds the HTTP response body from
+// the result of the "agentSignIn" endpoint of the "workloadIdentities" service.
+func NewAgentSignInGatewayErrorResponseBody(res *goa.ServiceError) *AgentSignInGatewayErrorResponseBody {
+	body := &AgentSignInGatewayErrorResponseBody{
 		Name:      res.Name,
 		ID:        res.ID,
 		Message:   res.Message,
@@ -4802,6 +5224,18 @@ func NewListPayload(sessionToken *string, apikeyToken *string, projectSlugInput 
 	return v
 }
 
+// NewAgentSignInPayload builds a workloadIdentities service agentSignIn
+// endpoint payload.
+func NewAgentSignInPayload(agentID string, sessionToken *string, apikeyToken *string, projectSlugInput *string) *workloadidentities.AgentSignInPayload {
+	v := &workloadidentities.AgentSignInPayload{}
+	v.AgentID = agentID
+	v.SessionToken = sessionToken
+	v.ApikeyToken = apikeyToken
+	v.ProjectSlugInput = projectSlugInput
+
+	return v
+}
+
 // NewListPlatformsPayload builds a workloadIdentities service listPlatforms
 // endpoint payload.
 func NewListPlatformsPayload(sessionToken *string, apikeyToken *string, projectSlugInput *string) *workloadidentities.ListPlatformsPayload {
@@ -4906,10 +5340,11 @@ func NewWithdrawIssuerPayload(id string, checkExpectedRules *bool, expectedRules
 // endpoint payload.
 func NewAdmitSubjectPayload(body *AdmitSubjectRequestBody, sessionToken *string, apikeyToken *string, projectSlugInput *string) *workloadidentities.AdmitSubjectPayload {
 	v := &workloadidentities.AdmitSubjectPayload{
-		Issuer:  *body.Issuer,
-		Subject: *body.Subject,
-		Name:    body.Name,
-		AgentID: *body.AgentID,
+		Issuer:   *body.Issuer,
+		IssuerID: body.IssuerID,
+		Subject:  *body.Subject,
+		Name:     body.Name,
+		AgentID:  *body.AgentID,
 	}
 	if body.MatchKind != nil {
 		v.MatchKind = *body.MatchKind
@@ -5076,6 +5511,9 @@ func ValidateAdmitSubjectRequestBody(body *AdmitSubjectRequestBody) (err error) 
 	}
 	if body.Issuer != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.issuer", *body.Issuer, goa.FormatURI))
+	}
+	if body.IssuerID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.issuer_id", *body.IssuerID, goa.FormatUUID))
 	}
 	if body.MatchKind != nil {
 		if !(*body.MatchKind == "exact" || *body.MatchKind == "wildcard") {

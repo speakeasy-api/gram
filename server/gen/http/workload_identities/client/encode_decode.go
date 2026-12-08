@@ -258,6 +258,247 @@ func DecodeListResponse(decoder func(*http.Response) goahttp.Decoder, restoreBod
 	}
 }
 
+// BuildAgentSignInRequest instantiates a HTTP request object with method and
+// path set to call the "workloadIdentities" service "agentSignIn" endpoint
+func (c *Client) BuildAgentSignInRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: AgentSignInWorkloadIdentitiesPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("workloadIdentities", "agentSignIn", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeAgentSignInRequest returns an encoder for requests sent to the
+// workloadIdentities agentSignIn server.
+func EncodeAgentSignInRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*workloadidentities.AgentSignInPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("workloadIdentities", "agentSignIn", "*workloadidentities.AgentSignInPayload", v)
+		}
+		if p.SessionToken != nil {
+			head := *p.SessionToken
+			req.Header.Set("Gram-Session", head)
+		}
+		if p.ApikeyToken != nil {
+			head := *p.ApikeyToken
+			req.Header.Set("Gram-Key", head)
+		}
+		if p.ProjectSlugInput != nil {
+			head := *p.ProjectSlugInput
+			req.Header.Set("Gram-Project", head)
+		}
+		values := req.URL.Query()
+		values.Add("agent_id", p.AgentID)
+		req.URL.RawQuery = values.Encode()
+		return nil
+	}
+}
+
+// DecodeAgentSignInResponse returns a decoder for responses returned by the
+// workloadIdentities agentSignIn endpoint. restoreBody controls whether the
+// response body should be restored after having been read.
+// DecodeAgentSignInResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeAgentSignInResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body AgentSignInResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("workloadIdentities", "agentSignIn", err)
+			}
+			err = ValidateAgentSignInResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("workloadIdentities", "agentSignIn", err)
+			}
+			res := NewAgentSignInAgentWorkloadSignInOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body AgentSignInUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("workloadIdentities", "agentSignIn", err)
+			}
+			err = ValidateAgentSignInUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("workloadIdentities", "agentSignIn", err)
+			}
+			return nil, NewAgentSignInUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body AgentSignInForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("workloadIdentities", "agentSignIn", err)
+			}
+			err = ValidateAgentSignInForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("workloadIdentities", "agentSignIn", err)
+			}
+			return nil, NewAgentSignInForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body AgentSignInBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("workloadIdentities", "agentSignIn", err)
+			}
+			err = ValidateAgentSignInBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("workloadIdentities", "agentSignIn", err)
+			}
+			return nil, NewAgentSignInBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body AgentSignInNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("workloadIdentities", "agentSignIn", err)
+			}
+			err = ValidateAgentSignInNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("workloadIdentities", "agentSignIn", err)
+			}
+			return nil, NewAgentSignInNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body AgentSignInConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("workloadIdentities", "agentSignIn", err)
+			}
+			err = ValidateAgentSignInConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("workloadIdentities", "agentSignIn", err)
+			}
+			return nil, NewAgentSignInConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body AgentSignInUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("workloadIdentities", "agentSignIn", err)
+			}
+			err = ValidateAgentSignInUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("workloadIdentities", "agentSignIn", err)
+			}
+			return nil, NewAgentSignInUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body AgentSignInInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("workloadIdentities", "agentSignIn", err)
+			}
+			err = ValidateAgentSignInInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("workloadIdentities", "agentSignIn", err)
+			}
+			return nil, NewAgentSignInInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body AgentSignInInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("workloadIdentities", "agentSignIn", err)
+				}
+				err = ValidateAgentSignInInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("workloadIdentities", "agentSignIn", err)
+				}
+				return nil, NewAgentSignInInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body AgentSignInUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("workloadIdentities", "agentSignIn", err)
+				}
+				err = ValidateAgentSignInUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("workloadIdentities", "agentSignIn", err)
+				}
+				return nil, NewAgentSignInUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("workloadIdentities", "agentSignIn", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body AgentSignInGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("workloadIdentities", "agentSignIn", err)
+			}
+			err = ValidateAgentSignInGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("workloadIdentities", "agentSignIn", err)
+			}
+			return nil, NewAgentSignInGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("workloadIdentities", "agentSignIn", resp.StatusCode, string(body))
+		}
+	}
+}
+
 // BuildListPlatformsRequest instantiates a HTTP request object with method and
 // path set to call the "workloadIdentities" service "listPlatforms" endpoint
 func (c *Client) BuildListPlatformsRequest(ctx context.Context, v any) (*http.Request, error) {
@@ -1061,7 +1302,7 @@ func DecodeRegisterIssuerResponse(decoder func(*http.Response) goahttp.Decoder, 
 			if err != nil {
 				return nil, goahttp.ErrValidationError("workloadIdentities", "registerIssuer", err)
 			}
-			res := NewRegisterIssuerWorkloadIdentityPolicyOK(&body)
+			res := NewRegisterIssuerRegisteredWorkloadIssuerPolicyOK(&body)
 			return res, nil
 		case http.StatusUnauthorized:
 			var (
@@ -1793,7 +2034,7 @@ func DecodeAdmitSubjectResponse(decoder func(*http.Response) goahttp.Decoder, re
 			if err != nil {
 				return nil, goahttp.ErrValidationError("workloadIdentities", "admitSubject", err)
 			}
-			res := NewAdmitSubjectWorkloadIdentityPolicyOK(&body)
+			res := NewAdmitSubjectAdmittedWorkloadSubjectPolicyOK(&body)
 			return res, nil
 		case http.StatusUnauthorized:
 			var (
@@ -2936,6 +3177,36 @@ func unmarshalWorkloadIssuerResponseBodyToTypesWorkloadIssuer(v *WorkloadIssuerR
 // *WorkloadAdmissionResponseBody.
 func unmarshalWorkloadAdmissionResponseBodyToTypesWorkloadAdmission(v *WorkloadAdmissionResponseBody) *types.WorkloadAdmission {
 	res := &types.WorkloadAdmission{
+		ID:               *v.ID,
+		OrganizationID:   *v.OrganizationID,
+		ProjectID:        *v.ProjectID,
+		WorkloadIssuerID: *v.WorkloadIssuerID,
+		Issuer:           *v.Issuer,
+		IssuerName:       *v.IssuerName,
+		Subject:          *v.Subject,
+		MatchKind:        *v.MatchKind,
+		Name:             *v.Name,
+		AgentID:          *v.AgentID,
+		AgentName:        *v.AgentName,
+		WildcardActive:   *v.WildcardActive,
+		CreatedAt:        *v.CreatedAt,
+		UpdatedAt:        *v.UpdatedAt,
+	}
+	res.Tags = make([]string, len(v.Tags))
+	for i, val := range v.Tags {
+		res.Tags[i] = val
+	}
+
+	return res
+}
+
+// unmarshalAgentWorkloadAdmissionResponseBodyToTypesAgentWorkloadAdmission
+// builds a value of type *types.AgentWorkloadAdmission from a value of type
+// *AgentWorkloadAdmissionResponseBody.
+func unmarshalAgentWorkloadAdmissionResponseBodyToTypesAgentWorkloadAdmission(v *AgentWorkloadAdmissionResponseBody) *types.AgentWorkloadAdmission {
+	res := &types.AgentWorkloadAdmission{
+		ProjectSlug:      *v.ProjectSlug,
+		Shadowed:         *v.Shadowed,
 		ID:               *v.ID,
 		OrganizationID:   *v.OrganizationID,
 		ProjectID:        *v.ProjectID,

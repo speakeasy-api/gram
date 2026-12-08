@@ -915,6 +915,7 @@ trackedFiles:
   src/funcs/widgetsList.ts: {}
   src/funcs/widgetsUpdate.ts: {}
   src/funcs/workloadIdentitiesAdmitSubject.ts: {}
+  src/funcs/workloadIdentitiesAgentSignIn.ts: {}
   src/funcs/workloadIdentitiesCreateDeviceJoinToken.ts: {}
   src/funcs/workloadIdentitiesGetCustomFlows.ts: {}
   src/funcs/workloadIdentitiesList.ts: {}
@@ -962,6 +963,7 @@ trackedFiles:
   src/models/components/addskillversionrequestbody.ts: {}
   src/models/components/addtoolmetadatabatchresult.ts: {}
   src/models/components/adminopenrouterkey.ts: {}
+  src/models/components/admittedworkloadsubjectpolicy.ts: {}
   src/models/components/admitworkloadsubjectform.ts: {}
   src/models/components/agentaccessrequesttarget.ts: {}
   src/models/components/agentconnectionblock.ts: {}
@@ -1004,6 +1006,8 @@ trackedFiles:
   src/models/components/agentstateversions.ts: {}
   src/models/components/agentstatewithheldplugin.ts: {}
   src/models/components/agentusage.ts: {}
+  src/models/components/agentworkloadadmission.ts: {}
+  src/models/components/agentworkloadsignin.ts: {}
   src/models/components/aidetection.ts: {}
   src/models/components/aidetectionuser.ts: {}
   src/models/components/aiintegrationconfig.ts: {}
@@ -1888,6 +1892,7 @@ trackedFiles:
   src/models/components/redeployrequestbody.ts: {}
   src/models/components/redeployresult.ts: {}
   src/models/components/registerdevicerequestbody.ts: {}
+  src/models/components/registeredworkloadissuerpolicy.ts: {}
   src/models/components/registerrequestbody.ts: {}
   src/models/components/registerworkloadissuerform.ts: {}
   src/models/components/registrydiscoverymetadata.ts: {}
@@ -2800,6 +2805,7 @@ trackedFiles:
   src/models/operations/getusersessionissuerattachimpact.ts: {}
   src/models/operations/getusersessionissuercimdclient.ts: {}
   src/models/operations/getwidget.ts: {}
+  src/models/operations/getworkloadagentsignin.ts: {}
   src/models/operations/getworkloadcustomflows.ts: {}
   src/models/operations/getworkunitstrend.ts: {}
   src/models/operations/hideagentmcpserver.ts: {}
@@ -4567,6 +4573,8 @@ trackedFiles:
   src/react-query/withdrawWorkloadSubject.ts: {}
   src/react-query/workUnitsTrend.core.ts: {}
   src/react-query/workUnitsTrend.ts: {}
+  src/react-query/workloadAgentSignIn.core.ts: {}
+  src/react-query/workloadAgentSignIn.ts: {}
   src/react-query/workloadCustomFlows.core.ts: {}
   src/react-query/workloadCustomFlows.ts: {}
   src/react-query/workloadIdentities.core.ts: {}
@@ -9634,6 +9642,18 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
+  getWorkloadAgentSignIn:
+    speakeasy-default-get-workload-agent-sign-in:
+      parameters:
+        query:
+          agent_id: "830a8e3c-4b0d-4bab-8aaf-158f4de7acad"
+      responses:
+        "200":
+          application/json: {"admissions": [{"agent_id": "305c19f1-3d96-4afc-8c82-8a41f0dc9136", "agent_name": "<value>", "created_at": "2024-06-21T22:42:54.543Z", "id": "131fb38c-47e3-47ea-8123-bff8c4791354", "issuer": "american_express", "issuer_name": "<value>", "match_kind": "exact", "name": "<value>", "organization_id": "<id>", "project_id": "<id>", "project_slug": "<value>", "shadowed": false, "subject": "<value>", "tags": ["<value 1>", "<value 2>"], "updated_at": "2025-09-13T09:12:19.084Z", "wildcard_active": true, "workload_issuer_id": "32cf3947-5b86-4267-91d0-a297ec13b0be"}], "complete": false}
+        "400":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+        "500":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
   getWorkloadCustomFlows:
     speakeasy-default-get-workload-custom-flows:
       responses:

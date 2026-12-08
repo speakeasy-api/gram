@@ -20,6 +20,10 @@ type Client struct {
 	// List Doer is the HTTP client used to make requests to the list endpoint.
 	ListDoer goahttp.Doer
 
+	// AgentSignIn Doer is the HTTP client used to make requests to the agentSignIn
+	// endpoint.
+	AgentSignInDoer goahttp.Doer
+
 	// ListPlatforms Doer is the HTTP client used to make requests to the
 	// listPlatforms endpoint.
 	ListPlatformsDoer goahttp.Doer
@@ -86,6 +90,7 @@ func NewClient(
 ) *Client {
 	return &Client{
 		ListDoer:                  doer,
+		AgentSignInDoer:           doer,
 		ListPlatformsDoer:         doer,
 		GetCustomFlowsDoer:        doer,
 		ListTokenEndpointsDoer:    doer,
@@ -124,6 +129,30 @@ func (c *Client) List() goa.Endpoint {
 		resp, err := c.ListDoer.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("workloadIdentities", "list", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// AgentSignIn returns an endpoint that makes HTTP requests to the
+// workloadIdentities service agentSignIn server.
+func (c *Client) AgentSignIn() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeAgentSignInRequest(c.encoder)
+		decodeResponse = DecodeAgentSignInResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildAgentSignInRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.AgentSignInDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("workloadIdentities", "agentSignIn", err)
 		}
 		return decodeResponse(resp)
 	}

@@ -101433,7 +101433,7 @@ paths:
                 name: UpdateWidget
     /rpc/workloadIdentities.admitSubject:
         post:
-            description: 'Admit a subject one of the trusted issuers asserts, and assign the agent it inherits its policy from. Both happen in one transaction: a subject admitted without an agent is refused at the token endpoint, so that half-configured state is not reachable. Requires workload:write.'
+            description: 'Admit a subject one of the trusted issuers asserts, and assign the agent it inherits its policy from. Both happen in one transaction: a subject admitted without an agent is refused at the token endpoint, so that half-configured state is not reachable. Requires workload:write. Returns the whole policy and the ids of the admission created and the issuer it was admitted under.'
             operationId: admitWorkloadSubject
             parameters:
                 - allowEmptyValue: true
@@ -101468,7 +101468,7 @@ paths:
                     content:
                         application/json:
                             schema:
-                                $ref: '#/components/schemas/WorkloadIdentityPolicy'
+                                $ref: '#/components/schemas/AdmittedWorkloadSubjectPolicy'
                     description: OK response.
                 "400":
                     content:
@@ -101534,6 +101534,112 @@ paths:
             x-speakeasy-name-override: admitSubject
             x-speakeasy-react-hook:
                 name: AdmitWorkloadSubject
+    /rpc/workloadIdentities.agentSignIn:
+        get:
+            description: List every rule that signs a workload in as one agent, at the organization tier and in every project, so a client can tell whether and where the agent signs in without reading each project's policy. A project-tier rule is otherwise listed only in its own project. complete is false when the caller can see only its own project's rules, and then absence elsewhere is unknown. Requires workload:read and read access to the agent.
+            operationId: getWorkloadAgentSignIn
+            parameters:
+                - allowEmptyValue: true
+                  description: The agent to look up.
+                  in: query
+                  name: agent_id
+                  required: true
+                  schema:
+                    description: The agent to look up.
+                    format: uuid
+                    type: string
+                - allowEmptyValue: true
+                  description: Session header
+                  in: header
+                  name: Gram-Session
+                  schema:
+                    description: Session header
+                    type: string
+                - allowEmptyValue: true
+                  description: API Key header
+                  in: header
+                  name: Gram-Key
+                  schema:
+                    description: API Key header
+                    type: string
+                - allowEmptyValue: true
+                  description: project header
+                  in: header
+                  name: Gram-Project
+                  schema:
+                    description: project header
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/AgentWorkloadSignIn'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - session_header_Gram-Session: []
+                - apikey_header_Gram-Key: []
+                  project_slug_header_Gram-Project: []
+            summary: agentSignIn workloadIdentities
+            tags:
+                - workloadIdentities
+            x-speakeasy-name-override: agentSignIn
+            x-speakeasy-react-hook:
+                name: WorkloadAgentSignIn
     /rpc/workloadIdentities.createDeviceJoinToken:
         post:
             description: 'Create a single-use join token that enrolls one headless box with no platform identity as a workload assigned to an agent. The token is returned once and only its hash is kept. Only a person can create one: a key backed by a principal rather than a user is refused with 403 whatever its grants. Requires workload:write, and either owning the agent or agent:authorize on it, since an enrolled box acts under the agent''s policy.'
@@ -102102,7 +102208,7 @@ paths:
             x-speakeasy-name-override: registerDevice
     /rpc/workloadIdentities.registerIssuer:
         post:
-            description: Trust an external issuer to vouch for workloads. Requires workload:write. Returns the whole policy, so a caller replaces its view rather than merging into it.
+            description: Trust an external issuer to vouch for workloads. Requires workload:write. Returns the whole policy, so a caller replaces its view rather than merging into it, and the id of the issuer registered.
             operationId: registerWorkloadIssuer
             parameters:
                 - allowEmptyValue: true
@@ -102137,7 +102243,7 @@ paths:
                     content:
                         application/json:
                             schema:
-                                $ref: '#/components/schemas/WorkloadIdentityPolicy'
+                                $ref: '#/components/schemas/RegisteredWorkloadIssuerPolicy'
                     description: OK response.
                 "400":
                     content:
@@ -109358,6 +109464,10 @@ components:
                     type: string
                     description: The issuer identifier of an already-trusted issuer, resolved within the caller's organization. Naming one the caller cannot see is a not-found, not a permission error.
                     format: uri
+                issuer_id:
+                    type: string
+                    description: Admit under exactly this trusted issuer rather than the one the issuer URL resolves to. It must be at the tier being written, or an organization issuer a project-scoped rule inherits; its stored URL must be the issuer URL exactly as written, since a token's iss is verified against the stored URL exactly; it must be the only issuer at its tier such an assertion matches; and an inherited issuer must not be overridden by a project issuer such an assertion matches. This is checked again inside the admission's transaction; otherwise the admission is refused and nothing is written.
+                    format: uuid
                 match_kind:
                     type: string
                     description: 'How the subject is compared: exact compares the whole value; wildcard requires a trailing * and matches anything beginning with the value before it. Wildcard additionally requires the issuer to permit it. Defaults to exact.'
@@ -109386,6 +109496,31 @@ components:
                 - issuer
                 - subject
                 - agent_id
+        AdmittedWorkloadSubjectPolicy:
+            type: object
+            properties:
+                admission_id:
+                    type: string
+                    description: The admission this call created.
+                    format: uuid
+                admissions:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/WorkloadAdmission'
+                    description: Admitted subjects.
+                issuers:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/WorkloadIssuer'
+                    description: Trusted issuers, organization tier first.
+                workload_issuer_id:
+                    type: string
+                    description: The issuer the admission was bound to.
+                    format: uuid
+            description: The whole trust policy after a subject was admitted, with the admission this call created and the issuer it is bound to.
+            required:
+                - issuers
+                - admissions
         AgentAccessRequestTarget:
             type: object
             properties:
@@ -110345,6 +110480,102 @@ components:
                         - claude
             required:
                 - type
+        AgentWorkloadAdmission:
+            type: object
+            properties:
+                agent_id:
+                    type: string
+                    description: The agent whose policy this workload inherits. Empty when the assignment is missing, which the token endpoint refuses.
+                    format: uuid
+                agent_name:
+                    type: string
+                    description: The assigned agent's name; empty when the assignment is missing.
+                created_at:
+                    type: string
+                    format: date-time
+                id:
+                    type: string
+                    description: The admission id.
+                    format: uuid
+                issuer:
+                    type: string
+                    description: The issuer identifier, denormalized so a list does not need a second lookup.
+                issuer_name:
+                    type: string
+                    description: The issuer's operator-facing label.
+                match_kind:
+                    type: string
+                    description: 'How the subject is compared: exact | wildcard.'
+                    enum:
+                        - exact
+                        - wildcard
+                name:
+                    type: string
+                    description: Optional label; empty when none was supplied.
+                organization_id:
+                    type: string
+                    description: The owning organization id.
+                project_id:
+                    type: string
+                    description: The owning project id; empty for an organization-tier admission.
+                project_slug:
+                    type: string
+                    description: The owning project's slug; empty for an organization-tier rule.
+                shadowed:
+                    type: boolean
+                    description: True for a project rule under the organization's issuer when the project now trusts its own issuer at a matching URL. Assertions then resolve to the project's issuer, so the rule matches nothing.
+                subject:
+                    type: string
+                    description: The sub claim, exactly as stored.
+                tags:
+                    type: array
+                    items:
+                        type: string
+                    description: Free-form labels for finding the admitted workload. Empty rather than absent where none are set.
+                updated_at:
+                    type: string
+                    format: date-time
+                wildcard_active:
+                    type: boolean
+                    description: 'False when this is a wildcard rule under an issuer that no longer permits wildcard matching. Such a rule is inert: it is stored, listed, and matches nothing.'
+                workload_issuer_id:
+                    type: string
+                    description: The issuer that must assert this subject.
+                    format: uuid
+            description: A rule that signs a workload in as an agent, with the project it belongs to.
+            required:
+                - project_slug
+                - shadowed
+                - id
+                - organization_id
+                - project_id
+                - workload_issuer_id
+                - issuer
+                - issuer_name
+                - subject
+                - match_kind
+                - name
+                - tags
+                - agent_id
+                - agent_name
+                - wildcard_active
+                - created_at
+                - updated_at
+        AgentWorkloadSignIn:
+            type: object
+            properties:
+                admissions:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/AgentWorkloadAdmission'
+                    description: The rules naming the agent. A wildcard rule with wildcard_active false is stored but matches nothing.
+                complete:
+                    type: boolean
+                    description: True when every project's rules were read, so a missing rule is absent rather than unseen.
+            description: Every rule that signs a workload in as one agent, organization tier first.
+            required:
+                - admissions
+                - complete
         AiScanTarget:
             type: object
             properties:
@@ -134631,6 +134862,27 @@ components:
                 - name
                 - issuer
                 - jwks_uri
+        RegisteredWorkloadIssuerPolicy:
+            type: object
+            properties:
+                admissions:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/WorkloadAdmission'
+                    description: Admitted subjects.
+                issuer_id:
+                    type: string
+                    description: The issuer this call registered.
+                    format: uuid
+                issuers:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/WorkloadIssuer'
+                    description: Trusted issuers, organization tier first.
+            description: The whole trust policy after an issuer was registered, with the id of the issuer this call created.
+            required:
+                - issuers
+                - admissions
         RegistryDiscoveryError:
             type: object
             properties:

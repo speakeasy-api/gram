@@ -1042,6 +1042,7 @@ widgets.getWidget | session+project | project:read (project slug), project:read
 widgets.listWidgets | session+project | project:read (project slug), project:read
 widgets.updateWidget | session+project | project:read (project slug), project:read, project:write
 workloadIdentities.admitSubject | session, key(producer)+project | project:read (project slug), agent:authorize, workload:write
+workloadIdentities.agentSignIn | session, key(producer)+project | project:read (project slug), agent:read, workload:read
 workloadIdentities.createDeviceJoinToken | session, key(producer)+project | project:read (project slug), agent:authorize, device_agent:sync, workload:write
 workloadIdentities.getCustomFlows | session, key(producer)+project | project:read (project slug), workload:read
 workloadIdentities.list | session, key(producer)+project | project:read (project slug), workload:read

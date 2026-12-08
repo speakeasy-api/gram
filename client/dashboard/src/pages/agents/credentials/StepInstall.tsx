@@ -86,7 +86,13 @@ export function StepInstall({
   gatewayURL,
   gatewayUnavailableReason,
   serverCount,
+  blocked,
 }: {
+  /**
+   * Why a key cannot be issued yet, with a retry when the reason is a failed
+   * read. Issuing stays disabled until it clears.
+   */
+  blocked?: { message: string; onRetry?: () => void };
   /** Issue a key, for a step reached without one to show. */
   onIssue: () => void;
   issuing: boolean;
@@ -180,6 +186,22 @@ export function StepInstall({
     `asyncio.run(main())`,
   ].join("\n");
 
+  // Said beside any notice that withholds the instructions, so a failed
+  // read keeps its retry wherever the step stops.
+  const blockedStatus =
+    blocked && !secret ? (
+      <div role="status" className="space-y-2">
+        <Text muted small className="block">
+          {blocked.message}
+        </Text>
+        {blocked.onRetry && (
+          <Button variant="secondary" onClick={blocked.onRetry}>
+            Try again
+          </Button>
+        )}
+      </div>
+    ) : null;
+
   if (gatewayUnavailableReason) {
     const unavailableByReason: Record<
       string,
@@ -241,6 +263,7 @@ export function StepInstall({
           description={unavailable.description}
         />
         <Text role="alert">{unavailable.action}</Text>
+        {blockedStatus}
       </div>
     );
   }
@@ -257,6 +280,7 @@ export function StepInstall({
           instructions are withheld because they would send the agent key
           unencrypted. Configure an HTTPS server URL and reload.
         </Text>
+        {blockedStatus}
       </div>
     );
   }
@@ -391,11 +415,18 @@ export function StepInstall({
             <div className="bg-card border-border max-w-md space-y-3 border p-5 text-center shadow-sm">
               <Text>{issuing ? "Issuing a key…" : cover.title}</Text>
               <Text muted small className="block">
-                {cover.detail}
+                {blocked?.message ?? cover.detail}
               </Text>
-              <Button disabled={issuing} onClick={onIssue}>
-                {issuing ? "Issuing…" : cover.action}
-              </Button>
+              <div className="flex justify-center gap-2">
+                {blocked?.onRetry && (
+                  <Button variant="secondary" onClick={blocked.onRetry}>
+                    Try again
+                  </Button>
+                )}
+                <Button disabled={issuing || !!blocked} onClick={onIssue}>
+                  {issuing ? "Issuing…" : cover.action}
+                </Button>
+              </div>
             </div>
           </div>
         )}

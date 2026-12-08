@@ -50,6 +50,35 @@ var _ = Service("workloadIdentities", func() {
 		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "WorkloadIdentities"}`)
 	})
 
+	Method("agentSignIn", func() {
+		Description("List every rule that signs a workload in as one agent, at the organization tier and in every project, so a client can tell whether and where the agent signs in without reading each project's policy. A project-tier rule is otherwise listed only in its own project. complete is false when the caller can see only its own project's rules, and then absence elsewhere is unknown. Requires workload:read and read access to the agent.")
+
+		Payload(func() {
+			Attribute("agent_id", String, "The agent to look up.", func() {
+				Format(FormatUUID)
+			})
+			Required("agent_id")
+			security.SessionPayload()
+			security.ByKeyPayload()
+			security.ProjectPayload()
+		})
+
+		Result(AgentWorkloadSignIn)
+
+		HTTP(func() {
+			GET("/rpc/workloadIdentities.agentSignIn")
+			Param("agent_id")
+			security.SessionHeader()
+			security.ByKeyHeader()
+			security.ProjectHeader()
+			Response(StatusOK)
+		})
+
+		Meta("openapi:operationId", "getWorkloadAgentSignIn")
+		Meta("openapi:extension:x-speakeasy-name-override", "agentSignIn")
+		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "WorkloadAgentSignIn"}`)
+	})
+
 	Method("listPlatforms", func() {
 		Description("List the platforms the catalog offers to trust without looking anything up, each with the policy that trusting it writes: the issuer and signing keys it is recognised by, the values the operator supplies, and the access rule it produces. How the setup is explained belongs to the dashboard. The same for every organization. Requires workload:read.")
 
@@ -123,7 +152,7 @@ var _ = Service("workloadIdentities", func() {
 	})
 
 	Method("registerIssuer", func() {
-		Description("Trust an external issuer to vouch for workloads. Requires workload:write. Returns the whole policy, so a caller replaces its view rather than merging into it.")
+		Description("Trust an external issuer to vouch for workloads. Requires workload:write. Returns the whole policy, so a caller replaces its view rather than merging into it, and the id of the issuer registered.")
 
 		Payload(func() {
 			Extend(RegisterWorkloadIssuerForm)
@@ -132,7 +161,7 @@ var _ = Service("workloadIdentities", func() {
 			security.ProjectPayload()
 		})
 
-		Result(WorkloadIdentityPolicy)
+		Result(RegisteredWorkloadIssuerPolicy)
 
 		HTTP(func() {
 			POST("/rpc/workloadIdentities.registerIssuer")
@@ -206,7 +235,7 @@ var _ = Service("workloadIdentities", func() {
 	})
 
 	Method("admitSubject", func() {
-		Description("Admit a subject one of the trusted issuers asserts, and assign the agent it inherits its policy from. Both happen in one transaction: a subject admitted without an agent is refused at the token endpoint, so that half-configured state is not reachable. Requires workload:write.")
+		Description("Admit a subject one of the trusted issuers asserts, and assign the agent it inherits its policy from. Both happen in one transaction: a subject admitted without an agent is refused at the token endpoint, so that half-configured state is not reachable. Requires workload:write. Returns the whole policy and the ids of the admission created and the issuer it was admitted under.")
 
 		Payload(func() {
 			Extend(AdmitWorkloadSubjectForm)
@@ -215,7 +244,7 @@ var _ = Service("workloadIdentities", func() {
 			security.ProjectPayload()
 		})
 
-		Result(WorkloadIdentityPolicy)
+		Result(AdmittedWorkloadSubjectPolicy)
 
 		HTTP(func() {
 			POST("/rpc/workloadIdentities.admitSubject")
@@ -427,6 +456,9 @@ var AdmitWorkloadSubjectForm = Type("AdmitWorkloadSubjectForm", func() {
 	Attribute("issuer", String, "The issuer identifier of an already-trusted issuer, resolved within the caller's organization. Naming one the caller cannot see is a not-found, not a permission error.", func() {
 		Format(FormatURI)
 	})
+	Attribute("issuer_id", String, "Admit under exactly this trusted issuer rather than the one the issuer URL resolves to. It must be at the tier being written, or an organization issuer a project-scoped rule inherits; its stored URL must be the issuer URL exactly as written, since a token's iss is verified against the stored URL exactly; it must be the only issuer at its tier such an assertion matches; and an inherited issuer must not be overridden by a project issuer such an assertion matches. This is checked again inside the admission's transaction; otherwise the admission is refused and nothing is written.", func() {
+		Format(FormatUUID)
+	})
 	Attribute("subject", String, "The sub claim the issuer must assert, stored and compared exactly as supplied.")
 	Attribute("match_kind", String, "How the subject is compared: exact compares the whole value; wildcard requires a trailing * and matches anything beginning with the value before it. Wildcard additionally requires the issuer to permit it. Defaults to exact.", func() {
 		Enum("exact", "wildcard")
@@ -528,6 +560,27 @@ var WorkloadAdmission = Type("WorkloadAdmission", func() {
 	Required("id", "organization_id", "project_id", "workload_issuer_id", "issuer", "issuer_name", "subject", "match_kind", "name", "tags", "agent_id", "agent_name", "wildcard_active", "created_at", "updated_at")
 })
 
+var AgentWorkloadAdmission = Type("AgentWorkloadAdmission", func() {
+	Meta("struct:pkg:path", "types")
+
+	Description("A rule that signs a workload in as an agent, with the project it belongs to.")
+
+	Extend(WorkloadAdmission)
+	Attribute("project_slug", String, "The owning project's slug; empty for an organization-tier rule.")
+	Attribute("shadowed", Boolean, "True for a project rule under the organization's issuer when the project now trusts its own issuer at a matching URL. Assertions then resolve to the project's issuer, so the rule matches nothing.")
+
+	Required("project_slug", "shadowed")
+})
+
+var AgentWorkloadSignIn = Type("AgentWorkloadSignIn", func() {
+	Description("Every rule that signs a workload in as one agent, organization tier first.")
+
+	Attribute("admissions", ArrayOf(AgentWorkloadAdmission), "The rules naming the agent. A wildcard rule with wildcard_active false is stored but matches nothing.")
+	Attribute("complete", Boolean, "True when every project's rules were read, so a missing rule is absent rather than unseen.")
+
+	Required("admissions", "complete")
+})
+
 var WorkloadIdentityPolicy = Type("WorkloadIdentityPolicy", func() {
 	Description("The whole trust policy visible to the caller. Every write returns this, so a client replaces its view rather than merging into it and cannot show a stale list after a mutation.")
 
@@ -535,6 +588,33 @@ var WorkloadIdentityPolicy = Type("WorkloadIdentityPolicy", func() {
 	Attribute("admissions", ArrayOf(WorkloadAdmission), "Admitted subjects.")
 
 	Required("issuers", "admissions")
+})
+
+var RegisteredWorkloadIssuerPolicy = Type("RegisteredWorkloadIssuerPolicy", func() {
+	Description("The whole trust policy after an issuer was registered, with the id of the issuer this call created.")
+
+	Extend(WorkloadIdentityPolicy)
+	// Not required, so a client can read a response from a server that
+	// predates the field.
+	Attribute("issuer_id", String, "The issuer this call registered.", func() {
+		Format(FormatUUID)
+	})
+
+})
+
+var AdmittedWorkloadSubjectPolicy = Type("AdmittedWorkloadSubjectPolicy", func() {
+	Description("The whole trust policy after a subject was admitted, with the admission this call created and the issuer it is bound to.")
+
+	Extend(WorkloadIdentityPolicy)
+	// Not required, so a client can read a response from a server that
+	// predates these fields.
+	Attribute("admission_id", String, "The admission this call created.", func() {
+		Format(FormatUUID)
+	})
+	Attribute("workload_issuer_id", String, "The issuer the admission was bound to.", func() {
+		Format(FormatUUID)
+	})
+
 })
 
 var WithdrawnWorkloadSubjectPolicy = Type("WithdrawnWorkloadSubjectPolicy", func() {

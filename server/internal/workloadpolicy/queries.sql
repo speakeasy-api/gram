@@ -115,6 +115,60 @@ WHERE a.organization_id = @organization_id
   AND a.deleted IS FALSE
 ORDER BY (a.project_id IS NULL) DESC, i.name, a.subject;
 
+-- name: ListAgentWorkloadAdmissions :many
+-- Every rule that signs a workload in as one agent, across the organization
+-- tier and every project, or only the organization tier and @project_id when
+-- it is set. A project-tier rule is otherwise listed only in its own project.
+SELECT
+  a.*,
+  p.slug AS project_slug,
+  i.project_id AS issuer_project_id,
+  i.issuer AS issuer_url,
+  i.name AS issuer_name,
+  i.allow_wildcard_admission,
+  g.agent_id,
+  ag.name AS agent_name
+FROM workload_agent_assignments g
+JOIN agents ag
+  ON ag.organization_id = g.organization_id
+ AND ag.id = g.agent_id
+ AND ag.deleted IS FALSE
+JOIN workload_identity_admissions a
+  ON a.organization_id = g.organization_id
+ AND a.workload_issuer_id = g.workload_issuer_id
+ AND a.match_kind = g.match_kind
+ AND a.subject = g.subject
+ AND a.deleted IS FALSE
+JOIN workload_issuers i
+  ON i.organization_id = a.organization_id
+ AND i.id = a.workload_issuer_id
+ AND i.deleted IS FALSE
+ AND (i.project_id IS NULL OR i.project_id = a.project_id)
+LEFT JOIN projects p
+  ON p.organization_id = a.organization_id
+ AND p.id = a.project_id
+ AND p.deleted IS FALSE
+WHERE g.organization_id = @organization_id
+  AND g.agent_id = @agent_id
+  AND g.deleted IS FALSE
+  -- A deleted project's rules are not reported; the organization's always are.
+  AND (a.project_id IS NULL OR p.id IS NOT NULL)
+  AND (
+    sqlc.narg(project_id)::uuid IS NULL
+    OR a.project_id IS NULL
+    OR a.project_id = sqlc.narg(project_id)::uuid
+  )
+ORDER BY (a.project_id IS NULL) DESC, p.slug, i.name, a.subject;
+
+-- name: ListProjectWorkloadIssuerURLs :many
+-- The stored URLs of the live project-tier issuers in the given projects, to
+-- tell which inherited organization issuers each project overrides.
+SELECT project_id, issuer
+FROM workload_issuers
+WHERE organization_id = @organization_id
+  AND project_id = ANY(@project_ids::uuid[])
+  AND deleted IS FALSE;
+
 -- name: GetWorkloadAdmission :one
 SELECT *
 FROM workload_identity_admissions

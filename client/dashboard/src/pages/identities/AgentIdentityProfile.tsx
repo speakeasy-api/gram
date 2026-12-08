@@ -13,7 +13,7 @@ import { AgentOwnership } from "@/pages/agents/AgentOwnership";
 import { AgentIdentityFacts, AgentLifecycle } from "@/pages/agents/agent-admin";
 import { AgentMcpSignIn } from "./AgentMcpSignIn";
 import { AgentFederatedAccess } from "@/pages/agents/AgentFederatedAccess";
-import { useAgentAdmissions } from "@/pages/agents/agentAdmissions";
+import { useAgentSignIn } from "@/pages/agents/agentAdmissions";
 import { ManagedAgentSessions } from "@/pages/agents/ManagedAgentSessions";
 import { SignInPath } from "@/pages/agents/credentials/SignInPath";
 import { AgentIdentityPermissions } from "./AgentIdentityAccess";
@@ -56,21 +56,24 @@ export function AgentIdentityProfile({
   const [showLocalTools, setShowLocalTools] = useShowLocalTools();
   // A federated agent authenticates by exchanging its platform's token, so
   // the page must not lead with, or insist on, a key it will never hold.
-  const admissions = useAgentAdmissions(agent.id);
-  // Which way in the agent uses is a fact about it, not a default: while the
-  // read is in flight, and after it fails, "not federated" would be a guess,
-  // and the guess is the one that tells a federated agent it cannot
-  // authenticate until a key is issued.
-  const credentialKnown = !admissions.isPending && !admissions.isError;
   // A wildcard rule the platform has not turned on admits nothing, so it is
   // not a way in: counting it would tell an agent that holds only a dormant
-  // rule that it is already signed in and needs no key.
-  const federated =
-    credentialKnown &&
-    admissions.admissions.some(
-      (admission) =>
-        admission.matchKind !== "wildcard" || admission.wildcardActive,
-    );
+  // rule that it is already signed in and needs no key. A rule in another
+  // project counts too, though only the lookup lists it here.
+  const signIn = useAgentSignIn(
+    agent.id,
+    (admission) =>
+      admission.matchKind !== "wildcard" || admission.wildcardActive,
+  );
+  // Which way in the agent uses is a fact about it, not a default: while the
+  // reads are in flight, and after one fails, "not federated" would be a
+  // guess, and the guess is the one that tells a federated agent it cannot
+  // authenticate until a key is issued.
+  const credentialKnown =
+    signIn.state === "held" ||
+    signIn.state === "elsewhere" ||
+    signIn.state === "none";
+  const federated = signIn.state === "held" || signIn.state === "elsewhere";
   const issuing = params.get("credential") === "new";
   // Keys and federated access are revoked where they are issued, so their
   // connection rows link there.
@@ -190,8 +193,31 @@ export function AgentIdentityProfile({
           {/* The same picture the wizard shows on this step: this is the
               agent's own sign-in, not its sign-in to each MCP server. */}
           <SignInPath hop="agent" />
-          {credentialKnown && federated && (
-            <AgentFederatedAccess agent={agent} />
+          {signIn.state === "held" && <AgentFederatedAccess agent={agent} />}
+          {signIn.state === "elsewhere" && (
+            <>
+              <Text muted>
+                A platform signs in as this agent through a rule in{" "}
+                {signIn.elsewhereProjects.join(", ")}. Open that project to see
+                or change it.
+              </Text>
+              {/* This project's own rules, such as a dormant wildcard, are
+                  managed here even when sign-in works elsewhere. */}
+              {signIn.browsed.admissions.length > 0 ? (
+                <AgentFederatedAccess agent={agent} />
+              ) : signIn.browsed.isError ? (
+                <div role="alert" className="space-y-2">
+                  <Text>Could not check this project&apos;s rules.</Text>
+                  <Button variant="secondary" onClick={signIn.retry}>
+                    Try again
+                  </Button>
+                </div>
+              ) : (
+                !signIn.browsed.loaded && (
+                  <Text muted>Checking this project&apos;s rules…</Text>
+                )
+              )}
+            </>
           )}
           <AgentAPIKeys
             agent={agent}
@@ -199,10 +225,10 @@ export function AgentIdentityProfile({
             onCreate={() => setIssuing(true)}
           />
           {!credentialKnown ? (
-            admissions.isError ? (
+            signIn.state === "failed" ? (
               <div role="alert" className="space-y-2">
                 <Text>Could not check how this agent signs in.</Text>
-                <Button variant="secondary" onClick={admissions.refetch}>
+                <Button variant="secondary" onClick={signIn.retry}>
                   Try again
                 </Button>
               </div>

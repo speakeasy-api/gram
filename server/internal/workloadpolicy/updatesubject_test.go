@@ -45,7 +45,7 @@ func admitLabelled(t *testing.T, ctx context.Context, ti *testInstance, agentID 
 	})
 	require.NoError(t, err)
 
-	return onlyAdmission(t, policy)
+	return onlyAdmission(t, policy.Admissions)
 }
 
 func updateSubjectPayload(id string) *gen.UpdateSubjectPayload {
@@ -60,10 +60,10 @@ func updateSubjectPayload(id string) *gen.UpdateSubjectPayload {
 	}
 }
 
-func onlyAdmission(t *testing.T, policy *gen.WorkloadIdentityPolicy) *types.WorkloadAdmission {
+func onlyAdmission(t *testing.T, admissions []*types.WorkloadAdmission) *types.WorkloadAdmission {
 	t.Helper()
-	require.Len(t, policy.Admissions, 1)
-	return policy.Admissions[0]
+	require.Len(t, admissions, 1)
+	return admissions[0]
 }
 
 // resolvedAgent is the agent the token endpoint would hand the workload.
@@ -94,7 +94,7 @@ func TestUpdateSubject_RelabelsAndLeavesTheRestUnchanged(t *testing.T) {
 	policy, err := ti.service.UpdateSubject(ctx, payload)
 	require.NoError(t, err)
 
-	updated := onlyAdmission(t, policy)
+	updated := onlyAdmission(t, policy.Admissions)
 	require.Equal(t, "Release channel", updated.Name)
 	require.Equal(t, original.Tags, updated.Tags)
 	require.Equal(t, original.AgentID, updated.AgentID)
@@ -117,7 +117,7 @@ func TestUpdateSubject_ClearsABlankName(t *testing.T) {
 	policy, err := ti.service.UpdateSubject(ctx, payload)
 	require.NoError(t, err)
 
-	require.Empty(t, onlyAdmission(t, policy).Name)
+	require.Empty(t, onlyAdmission(t, policy.Admissions).Name)
 }
 
 func TestUpdateSubject_ReplacesTheTags(t *testing.T) {
@@ -133,7 +133,7 @@ func TestUpdateSubject_ReplacesTheTags(t *testing.T) {
 	policy, err := ti.service.UpdateSubject(ctx, payload)
 	require.NoError(t, err)
 
-	updated := onlyAdmission(t, policy)
+	updated := onlyAdmission(t, policy.Admissions)
 	require.Equal(t, []string{"staging", "ci"}, updated.Tags)
 	require.Equal(t, original.Name, updated.Name)
 }
@@ -151,7 +151,7 @@ func TestUpdateSubject_ClearsTheTagsWithAnEmptyList(t *testing.T) {
 	policy, err := ti.service.UpdateSubject(ctx, payload)
 	require.NoError(t, err)
 
-	updated := onlyAdmission(t, policy)
+	updated := onlyAdmission(t, policy.Admissions)
 	require.NotNil(t, updated.Tags)
 	require.Empty(t, updated.Tags)
 }
@@ -213,7 +213,7 @@ func TestUpdateSubject_ClearsTheTagsThroughTheGoClient(t *testing.T) {
 	policy, err := ti.service.UpdateSubject(ctx, decoded)
 	require.NoError(t, err)
 
-	updated := onlyAdmission(t, policy)
+	updated := onlyAdmission(t, policy.Admissions)
 	require.Empty(t, updated.Tags)
 	require.Equal(t, original.Name, updated.Name)
 	require.Equal(t, original.AgentID, updated.AgentID)
@@ -235,7 +235,7 @@ func TestUpdateSubject_KeepsTheTagsWhenTheGoClientOmitsThem(t *testing.T) {
 	policy, err := ti.service.UpdateSubject(ctx, decoded)
 	require.NoError(t, err)
 
-	updated := onlyAdmission(t, policy)
+	updated := onlyAdmission(t, policy.Admissions)
 	require.Equal(t, "Release channel", updated.Name)
 	require.Equal(t, original.Tags, updated.Tags)
 }
@@ -251,7 +251,7 @@ func TestUpdateSubject_WithNoFieldsLeavesTheAdmissionUnchanged(t *testing.T) {
 	policy, err := ti.service.UpdateSubject(ctx, updateSubjectPayload(original.ID))
 	require.NoError(t, err)
 
-	updated := onlyAdmission(t, policy)
+	updated := onlyAdmission(t, policy.Admissions)
 	require.Equal(t, original.Name, updated.Name)
 	require.Equal(t, original.Tags, updated.Tags)
 	require.Equal(t, original.AgentID, updated.AgentID)
@@ -271,7 +271,7 @@ func TestUpdateSubject_ReassignsTheAgent(t *testing.T) {
 	policy, err := ti.service.UpdateSubject(ctx, payload)
 	require.NoError(t, err)
 
-	updated := onlyAdmission(t, policy)
+	updated := onlyAdmission(t, policy.Admissions)
 	require.Equal(t, secondAgent.String(), updated.AgentID)
 	require.Equal(t, "claude-tag-prod", updated.AgentName)
 	require.Equal(t, original.Name, updated.Name)
@@ -350,7 +350,7 @@ func TestUpdateSubject_RefusesInvalidFields(t *testing.T) {
 
 	policy, err := ti.service.List(ctx, &gen.ListPayload{SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
 	require.NoError(t, err)
-	require.Equal(t, original, onlyAdmission(t, policy))
+	require.Equal(t, original, onlyAdmission(t, policy.Admissions))
 }
 
 func TestUpdateSubject_RefusesMoreThanFortyTags(t *testing.T) {
@@ -389,7 +389,7 @@ func TestUpdateSubject_RefusesAnUnknownAgent(t *testing.T) {
 	// Refused as a whole: the label is not saved without the agent.
 	policy, err := ti.service.List(ctx, &gen.ListPayload{SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
 	require.NoError(t, err)
-	require.Equal(t, original, onlyAdmission(t, policy))
+	require.Equal(t, original, onlyAdmission(t, policy.Admissions))
 }
 
 func TestUpdateSubject_RefusesADeletedAgent(t *testing.T) {
@@ -530,7 +530,7 @@ func TestUpdateSubject_RequiresWorkloadWrite(t *testing.T) {
 
 	policy, err := ti.service.List(readOnly, &gen.ListPayload{SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
 	require.NoError(t, err)
-	require.Equal(t, "Deploy channel", onlyAdmission(t, policy).Name)
+	require.Equal(t, "Deploy channel", onlyAdmission(t, policy.Admissions).Name)
 }
 
 func TestUpdateSubject_RecordsTheChangeAsADiff(t *testing.T) {
@@ -598,7 +598,7 @@ func TestUpdateSubject_RollsBackWhenTheAuditEntryFails(t *testing.T) {
 
 	policy, err := ti.service.List(ctx, &gen.ListPayload{SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
 	require.NoError(t, err)
-	require.Equal(t, original, onlyAdmission(t, policy))
+	require.Equal(t, original, onlyAdmission(t, policy.Admissions))
 	require.Equal(t, firstAgent, resolvedAgent(t, ctx, ti, original))
 }
 
@@ -622,7 +622,7 @@ func TestUpdateSubject_LegacyAPIKeyRetainsAuthorization(t *testing.T) {
 		ProjectScoped:    true,
 	})
 	require.NoError(t, err)
-	original := onlyAdmission(t, admitted)
+	original := onlyAdmission(t, admitted.Admissions)
 	payload := updateSubjectPayload(original.ID)
 	payload.AgentID = new(second.String())
 	_, err = ti.service.UpdateSubject(asAPIKey(t, writer), payload)
@@ -634,5 +634,5 @@ func TestUpdateSubject_LegacyAPIKeyRetainsAuthorization(t *testing.T) {
 	payload.Name = new("Updated label")
 	policy, err := ti.service.UpdateSubject(asAPIKey(t, writer), payload)
 	require.NoError(t, err)
-	require.Equal(t, second.String(), onlyAdmission(t, policy).AgentID)
+	require.Equal(t, second.String(), onlyAdmission(t, policy.Admissions).AgentID)
 }

@@ -13,9 +13,9 @@ import { RequestOptions } from "../lib/sdks.js";
 import { resolveSecurity } from "../lib/security.js";
 import { pathToFunc } from "../lib/url.js";
 import {
-  WorkloadIdentityPolicy,
-  WorkloadIdentityPolicy$inboundSchema,
-} from "../models/components/workloadidentitypolicy.js";
+  AdmittedWorkloadSubjectPolicy,
+  AdmittedWorkloadSubjectPolicy$inboundSchema,
+} from "../models/components/admittedworkloadsubjectpolicy.js";
 import { GramError } from "../models/errors/gramerror.js";
 import {
   ConnectionError,
@@ -42,7 +42,7 @@ import { Result } from "../types/fp.js";
  * admitSubject workloadIdentities
  *
  * @remarks
- * Admit a subject one of the trusted issuers asserts, and assign the agent it inherits its policy from. Both happen in one transaction: a subject admitted without an agent is refused at the token endpoint, so that half-configured state is not reachable. Requires workload:write.
+ * Admit a subject one of the trusted issuers asserts, and assign the agent it inherits its policy from. Both happen in one transaction: a subject admitted without an agent is refused at the token endpoint, so that half-configured state is not reachable. Requires workload:write. Returns the whole policy and the ids of the admission created and the issuer it was admitted under.
  */
 export function workloadIdentitiesAdmitSubject(
   client: GramCore,
@@ -51,7 +51,7 @@ export function workloadIdentitiesAdmitSubject(
   options?: RequestOptions,
 ): APIPromise<
   Result<
-    WorkloadIdentityPolicy,
+    AdmittedWorkloadSubjectPolicy,
     | ServiceError
     | GramError
     | ResponseValidationError
@@ -79,7 +79,7 @@ async function $do(
 ): Promise<
   [
     Result<
-      WorkloadIdentityPolicy,
+      AdmittedWorkloadSubjectPolicy,
       | ServiceError
       | GramError
       | ResponseValidationError
@@ -194,7 +194,7 @@ async function $do(
   };
 
   const [result] = await M.match<
-    WorkloadIdentityPolicy,
+    AdmittedWorkloadSubjectPolicy,
     | ServiceError
     | GramError
     | ResponseValidationError
@@ -205,7 +205,7 @@ async function $do(
     | UnexpectedClientError
     | SDKValidationError
   >(
-    M.json(200, WorkloadIdentityPolicy$inboundSchema),
+    M.json(200, AdmittedWorkloadSubjectPolicy$inboundSchema),
     M.jsonErr([400, 401, 403, 404, 409, 415, 422], ServiceError$inboundSchema),
     M.jsonErr([500, 502], ServiceError$inboundSchema),
     M.fail("4XX"),

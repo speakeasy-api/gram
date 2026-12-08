@@ -65,7 +65,7 @@ func TestList_WithoutAProjectReadsTheOrganizationTierAlone(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	issuer := onlyIssuer(t, policy)
+	issuer := onlyIssuer(t, policy.Issuers)
 	require.Equal(t, anthropicIssuer, issuer.Issuer)
 	require.Empty(t, issuer.ProjectID)
 }
@@ -75,7 +75,7 @@ func TestRegisterIssuer_WithoutAProjectWritesTheOrganizationTier(t *testing.T) {
 	ctx, ti := newTestService(t)
 	orgCtx := withoutProject(t, ctx)
 
-	issuer := onlyIssuer(t, registerAnthropic(t, orgCtx, ti, true))
+	issuer := onlyIssuer(t, registerAnthropic(t, orgCtx, ti, true).Issuers)
 	require.Empty(t, issuer.ProjectID)
 
 	record, err := audittest.LatestAuditLogByAction(ctx, ti.conn, audit.ActionWorkloadIssuerCreate)
@@ -93,7 +93,7 @@ func TestRegisterIssuer_WithoutAProjectWritesTheOrganizationTier(t *testing.T) {
 		ProjectSlugInput: nil,
 	})
 	require.NoError(t, err)
-	require.Equal(t, issuer.ID, onlyIssuer(t, fromProject).ID)
+	require.Equal(t, issuer.ID, onlyIssuer(t, fromProject.Issuers).ID)
 }
 
 func TestRegisterIssuer_WithoutAProjectRefusesProjectScoped(t *testing.T) {
@@ -121,14 +121,14 @@ func TestUpdateIssuer_WithoutAProjectEditsTheOrganizationTier(t *testing.T) {
 	ctx, ti := newTestService(t)
 	orgCtx := withoutProject(t, ctx)
 
-	issuer := onlyIssuer(t, registerAnthropic(t, orgCtx, ti, true))
+	issuer := onlyIssuer(t, registerAnthropic(t, orgCtx, ti, true).Issuers)
 
 	payload := updatePayload(issuer.ID)
 	payload.Name = new("Claude in Slack")
 	policy, err := ti.service.UpdateIssuer(orgCtx, payload)
 	require.NoError(t, err)
 
-	updated := onlyIssuer(t, policy)
+	updated := onlyIssuer(t, policy.Issuers)
 	require.Equal(t, "Claude in Slack", updated.Name)
 	require.Empty(t, updated.ProjectID)
 }
@@ -150,7 +150,7 @@ func TestWithdrawIssuer_WithoutAProjectWithdrawsTheOrganizationTier(t *testing.T
 	ctx, ti := newTestService(t)
 	orgCtx := withoutProject(t, ctx)
 
-	issuer := onlyIssuer(t, registerAnthropic(t, orgCtx, ti, true))
+	issuer := onlyIssuer(t, registerAnthropic(t, orgCtx, ti, true).Issuers)
 
 	policy, err := ti.service.WithdrawIssuer(orgCtx, &gen.WithdrawIssuerPayload{
 		SessionToken:       nil,
@@ -179,7 +179,7 @@ func TestAdmitSubject_WithoutAProjectWritesTheOrganizationTier(t *testing.T) {
 	policy, err := admit(t, orgCtx, ti, fleetRule, string(workloadidentity.MatchKindWildcard), agentID)
 	require.NoError(t, err)
 
-	admission := onlyAdmission(t, policy)
+	admission := onlyAdmission(t, policy.Admissions)
 	require.Empty(t, admission.ProjectID)
 	require.Equal(t, agentID.String(), admission.AgentID)
 
@@ -228,7 +228,7 @@ func TestUpdateSubject_WithoutAProjectEditsTheOrganizationTier(t *testing.T) {
 	policy, err := ti.service.UpdateSubject(orgCtx, payload)
 	require.NoError(t, err)
 
-	updated := onlyAdmission(t, policy)
+	updated := onlyAdmission(t, policy.Admissions)
 	require.Equal(t, "Release channel", updated.Name)
 	require.Equal(t, replacement.String(), updated.AgentID)
 	require.Empty(t, updated.ProjectID)
@@ -248,7 +248,7 @@ func TestWithdrawSubject_WithoutAProjectWithdrawsTheOrganizationTier(t *testing.
 		SessionToken:     nil,
 		ApikeyToken:      nil,
 		ProjectSlugInput: nil,
-		ID:               onlyAdmission(t, policy).ID,
+		ID:               onlyAdmission(t, policy.Admissions).ID,
 	})
 	require.NoError(t, err)
 	require.Empty(t, after.Admissions)
@@ -277,7 +277,7 @@ func TestList_SessionCarryingAProjectReadsTheOrganizationTierAlone(t *testing.T)
 	})
 	require.NoError(t, err)
 
-	issuer := onlyIssuer(t, policy)
+	issuer := onlyIssuer(t, policy.Issuers)
 	require.Equal(t, anthropicIssuer, issuer.Issuer)
 	require.Empty(t, issuer.ProjectID)
 }
@@ -300,7 +300,7 @@ func TestRegisterIssuer_SessionCarryingAProjectCannotWriteTheProjectTier(t *test
 	})
 	requireOopsCode(t, err, oops.CodeInvalid)
 
-	issuer := onlyIssuer(t, registerAnthropic(t, ctx, ti, true))
+	issuer := onlyIssuer(t, registerAnthropic(t, ctx, ti, true).Issuers)
 	require.Empty(t, issuer.ProjectID)
 }
 

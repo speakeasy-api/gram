@@ -20,6 +20,7 @@ import (
 type Server struct {
 	Mounts                []*MountPoint
 	List                  http.Handler
+	AgentSignIn           http.Handler
 	ListPlatforms         http.Handler
 	GetCustomFlows        http.Handler
 	ListTokenEndpoints    http.Handler
@@ -61,6 +62,7 @@ func New(
 	return &Server{
 		Mounts: []*MountPoint{
 			{"List", "GET", "/rpc/workloadIdentities.list"},
+			{"AgentSignIn", "GET", "/rpc/workloadIdentities.agentSignIn"},
 			{"ListPlatforms", "GET", "/rpc/workloadIdentities.listPlatforms"},
 			{"GetCustomFlows", "GET", "/rpc/workloadIdentities.getCustomFlows"},
 			{"ListTokenEndpoints", "GET", "/rpc/workloadIdentities.listTokenEndpoints"},
@@ -74,6 +76,7 @@ func New(
 			{"RegisterDevice", "POST", "/rpc/workloadIdentities.registerDevice"},
 		},
 		List:                  NewListHandler(e.List, mux, decoder, encoder, errhandler, formatter),
+		AgentSignIn:           NewAgentSignInHandler(e.AgentSignIn, mux, decoder, encoder, errhandler, formatter),
 		ListPlatforms:         NewListPlatformsHandler(e.ListPlatforms, mux, decoder, encoder, errhandler, formatter),
 		GetCustomFlows:        NewGetCustomFlowsHandler(e.GetCustomFlows, mux, decoder, encoder, errhandler, formatter),
 		ListTokenEndpoints:    NewListTokenEndpointsHandler(e.ListTokenEndpoints, mux, decoder, encoder, errhandler, formatter),
@@ -94,6 +97,7 @@ func (s *Server) Service() string { return "workloadIdentities" }
 // Use wraps the server handlers with the given middleware.
 func (s *Server) Use(m func(http.Handler) http.Handler) {
 	s.List = m(s.List)
+	s.AgentSignIn = m(s.AgentSignIn)
 	s.ListPlatforms = m(s.ListPlatforms)
 	s.GetCustomFlows = m(s.GetCustomFlows)
 	s.ListTokenEndpoints = m(s.ListTokenEndpoints)
@@ -113,6 +117,7 @@ func (s *Server) MethodNames() []string { return workloadidentities.MethodNames[
 // Mount configures the mux to serve the workloadIdentities endpoints.
 func Mount(mux goahttp.Muxer, h *Server) {
 	MountListHandler(mux, h.List)
+	MountAgentSignInHandler(mux, h.AgentSignIn)
 	MountListPlatformsHandler(mux, h.ListPlatforms)
 	MountGetCustomFlowsHandler(mux, h.GetCustomFlows)
 	MountListTokenEndpointsHandler(mux, h.ListTokenEndpoints)
@@ -161,6 +166,59 @@ func NewListHandler(
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
 		ctx = context.WithValue(ctx, goa.MethodKey, "list")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "workloadIdentities")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountAgentSignInHandler configures the mux to serve the "workloadIdentities"
+// service "agentSignIn" endpoint.
+func MountAgentSignInHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/rpc/workloadIdentities.agentSignIn", f)
+}
+
+// NewAgentSignInHandler creates a HTTP handler which loads the HTTP request
+// and calls the "workloadIdentities" service "agentSignIn" endpoint.
+func NewAgentSignInHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeAgentSignInRequest(mux, decoder)
+		encodeResponse = EncodeAgentSignInResponse(encoder)
+		encodeError    = EncodeAgentSignInError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "agentSignIn")
 		ctx = context.WithValue(ctx, goa.ServiceKey, "workloadIdentities")
 		payload, err := decodeRequest(r)
 		if err != nil {

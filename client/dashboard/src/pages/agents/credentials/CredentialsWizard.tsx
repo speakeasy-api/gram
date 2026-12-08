@@ -90,7 +90,7 @@ import { useRenameAgentMutation } from "@gram/client/react-query/renameAgent.js"
 import { useAgents } from "@gram/client/react-query/agents.js";
 import type { AgentPolicyGrant } from "@gram/client/models/components/agentpolicygrant.js";
 import type { AgentPolicyGrantCheck } from "@gram/client/models/components/agentpolicygrantcheck.js";
-import { useAgentAdmissions } from "@/pages/agents/agentAdmissions";
+import { useAgentSignIn } from "@/pages/agents/agentAdmissions";
 import {
   catalogEntryForIssuer,
   SUBJECT_CHOICE,
@@ -514,6 +514,11 @@ export function CredentialsWizard({
     },
     [section, setParams],
   );
+  // The step on screen now, for a save that resolves after it was left.
+  const stepNow = useRef(step);
+  useEffect(() => {
+    stepNow.current = step;
+  }, [step]);
   const [name, setName] = useState(agent?.name ?? "");
   // Names are unique in the organization, case aside. Asking once typing
   // pauses catches a taken name here instead of on Create agent, which still
@@ -579,7 +584,51 @@ export function CredentialsWizard({
   const [saving, setSaving] = useState(false);
   // The credential the agent already holds, when one is being edited: an
   // agent that signs in with a platform's tokens must not open on "API key".
-  const admitted = useAgentAdmissions(agent?.id ?? "").admissions[0];
+  // Only the browsed project's rules are edited here; whether the agent signs
+  // in elsewhere comes from the server's lookup across every project.
+  const signIn = useAgentSignIn(agent?.id ?? "");
+  const held = signIn.browsed;
+  // Bound to the rule the form opened with: a later read naming another
+  // rule must not swap what the form replaces under the reader.
+  const [openedWith, setOpenedWith] = useState<string | undefined>(undefined);
+  // When the pin last moved: reads older than that cannot vouch for it.
+  const [pinnedAt, setPinnedAt] = useState(0);
+  if (openedWith === undefined && held.admissions[0] !== undefined) {
+    setOpenedWith(held.admissions[0].id);
+  }
+  const admitted =
+    openedWith === undefined
+      ? held.admissions[0]
+      : held.admissions.find((row) => row.id === openedWith);
+  // The rule the draft replaces was withdrawn or reassigned since it opened:
+  // saving would replace a rule that is no longer this agent's.
+  const draftInvalid =
+    editing &&
+    !signInOnly &&
+    openedWith !== undefined &&
+    ((admitted === undefined && held.dataUpdatedAt >= pinnedAt) ||
+      signIn.lists(openedWith, pinnedAt) === false);
+  // Until the lookup answers, an agent with no rule and one whose read failed
+  // look alike, and the second would open on "API key" and offer to issue one
+  // to an agent that signs in with a platform's tokens.
+  const elsewhereProjects = signIn.elsewhereProjects.join(", ");
+  const signInBlock: { message: string; retry?: () => void } | null =
+    !editing || signInOnly
+      ? null
+      : signIn.state === "failed"
+        ? {
+            message:
+              "Could not check how this agent signs in, so its credentials cannot be changed yet.",
+            retry: signIn.retry,
+          }
+        : signIn.state === "checking"
+          ? { message: "Checking how this agent signs in…" }
+          : signIn.state === "elsewhere"
+            ? {
+                message: `This agent signs in through a rule in ${elsewhereProjects}. Open that project to change it.`,
+              }
+            : null;
+  const signInUnknown = signInBlock !== null;
   // An issuer whose catalog entry this wizard cannot set up, such as one not
   // offered yet, is edited as the custom issuer it would otherwise be.
   const admittedEntry =
@@ -1614,6 +1663,14 @@ export function CredentialsWizard({
 
   const workload = useWorkloadSetup({
     requireOneProvider: !editing,
+    // A GitHub Actions rule for an agent bound to this project applies to
+    // this project unless an organization admin widens it. The workflow
+    // names the project, so the job's device-agent exchange reads its trust.
+    defaultToProject:
+      platformKey === GITHUB_ACTIONS_KEY &&
+      scopedProjectID !== undefined &&
+      scopedProjectID === project.id,
+    canChooseOrganization: hasAllScopes(["org:admin"], organization.id),
     entry: credential === "workload" ? platform : undefined,
     platformKey: credential === "workload" ? platformKey : null,
     agentName: name.trim(),
@@ -1643,12 +1700,21 @@ export function CredentialsWizard({
       await attachSelectedConnections(targetId, connectionReach());
       return targetId;
     },
-    onConnected: setAgentID,
+    onConnected: (connectedAgentID, savedAdmissionID) => {
+      setAgentID(connectedAgentID);
+      // The rule it replaced is withdrawn; the draft now stands for the new
+      // one, so the refetch that drops the old one does not invalidate it.
+      if (savedAdmissionID !== undefined) {
+        setOpenedWith(savedAdmissionID);
+        setPinnedAt(Date.now());
+      }
+    },
     // The rule this agent already holds. Editing its values replaces it.
     replacing: editing ? admitted : undefined,
     // Editing without permission to manage workload identities shows the
     // rule without letting it be changed.
-    readOnly: editing && !canFederate,
+    // A rule two reads disagree about is not replaced on either's word.
+    readOnly: (editing && !canFederate) || draftInvalid,
     // What the rule already says, so editing shows it rather than an empty
     // field that would write a second rule. Not until the catalog has
     // arrived: before then every rule reads as a custom issuer's, and the
@@ -1721,7 +1787,8 @@ export function CredentialsWizard({
    * failure stops here and says which part did not happen.
    */
   const provision = async () => {
-    if (provisioning) return;
+    // However the step was reached: a key is not issued on a guess.
+    if (provisioning || signInUnknown) return;
     setProvisioning(true);
     setError(null);
     try {
@@ -2276,6 +2343,13 @@ export function CredentialsWizard({
       case 4:
         return (
           <StepInstall
+            // A linked Install step stays put while the read lands, rather
+            // than losing its address to Agent sign-in.
+            blocked={
+              signInBlock === null
+                ? undefined
+                : { message: signInBlock.message, onRetry: signInBlock.retry }
+            }
             onIssue={() => void provision()}
             issuing={provisioning}
             secret={secret}
@@ -2397,6 +2471,15 @@ export function CredentialsWizard({
         />
       );
     }
+    if (workloadStep !== undefined && draftInvalid) {
+      return (
+        <WizardFooter
+          note="This agent's sign-in rule changed after it was opened, so these changes cannot be saved. Reopen the agent to edit the current rule."
+          onBack={() => setStep(step - 1)}
+          primary={<Button onClick={signIn.retry}>Try again</Button>}
+        />
+      );
+    }
     if (workloadStep !== undefined) {
       const last = step - 4 === workload.steps.length - 1;
       const ready = workload.complete(workloadStep);
@@ -2410,6 +2493,9 @@ export function CredentialsWizard({
                 : "Nothing is created until the connect step."
           }
           onBack={() => setStep(step - 1)}
+          // The pending save writes the rule on this step; leaving would
+          // show another while it lands.
+          backDisabled={workload.connecting}
           primary={
             workloadStep.phase === "create" ? (
               // Already connected under this very rule: there is nothing to
@@ -2423,8 +2509,10 @@ export function CredentialsWizard({
                     workload.connecting || !workload.canConnect || !ready
                   }
                   onClick={() => {
+                    const at = step;
                     void workload.connect().then((connected) => {
-                      if (connected) setStep(step + 1);
+                      // Not if the operator went elsewhere meanwhile.
+                      if (connected && stepNow.current === at) setStep(at + 1);
                     });
                   }}
                 >
@@ -2501,6 +2589,22 @@ export function CredentialsWizard({
                 >
                   Continue
                 </Button>
+              }
+            />
+          );
+        }
+        if (signInBlock !== null) {
+          const retry = signInBlock.retry;
+          return (
+            <WizardFooter
+              note={signInBlock.message}
+              onBack={() => setStep(2)}
+              primary={
+                retry ? (
+                  <Button onClick={() => retry()}>Try again</Button>
+                ) : (
+                  <Button disabled>Continue</Button>
+                )
               }
             />
           );

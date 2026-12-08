@@ -103,6 +103,9 @@ vi.mock("@gram/client/react-query/workloadIdentities.js", async () => {
             subject: "workload:worker",
             matchKind: "exact",
             projectId: mocks.duplicateProject,
+            workloadIssuerId: mocks.duplicateProject
+              ? "issuer_project"
+              : issuer.id,
             organizationId: "org_example",
             agentId: "agent_existing",
             agentName: "Existing worker",
@@ -207,7 +210,16 @@ beforeEach(() => {
     issuers: [{ ...issuer, projectId: "project_one" }],
     admissions: [],
   });
-  mocks.admit.mockResolvedValue({});
+  mocks.admit.mockImplementation(
+    async ({
+      request,
+    }: {
+      request: { admitWorkloadSubjectForm: { issuerId?: string } };
+    }) => ({
+      admissionId: "admission_new",
+      workloadIssuerId: request.admitWorkloadSubjectForm.issuerId,
+    }),
+  );
 });
 describe("inference workload setup", () => {
   it("requires an explicit project and grants only inference", () => {
@@ -257,6 +269,7 @@ describe("inference workload setup", () => {
         admitWorkloadSubjectForm: {
           projectScoped: false,
           issuer: "https://issuer.example.test",
+          issuerId: "issuer_one",
           subject: "workload:worker",
           matchKind: "exact",
           agentId: "agent_one",
@@ -496,6 +509,7 @@ it.each(["connected", "partial"])(
         admitWorkloadSubjectForm: {
           projectScoped: false,
           issuer: "https://issuer.example.test",
+          issuerId: "issuer_one",
           subject: "workload:second",
           matchKind: "exact",
           agentId: "second_agent",
@@ -594,6 +608,7 @@ it("offers only organization and current-project trust and scopes project admiss
       admitWorkloadSubjectForm: {
         projectScoped: true,
         issuer: issuer.issuer,
+        issuerId: "issuer_project",
         subject: "workload:worker",
         matchKind: "exact",
         agentId: "agent_one",

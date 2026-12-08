@@ -33,6 +33,10 @@ export type AdmitWorkloadSubjectForm = {
    */
   issuer: string;
   /**
+   * Admit under exactly this trusted issuer rather than the one the issuer URL resolves to. It must be at the tier being written, or an organization issuer a project-scoped rule inherits; its stored URL must be the issuer URL exactly as written, since a token's iss is verified against the stored URL exactly; it must be the only issuer at its tier such an assertion matches; and an inherited issuer must not be overridden by a project issuer such an assertion matches. This is checked again inside the admission's transaction; otherwise the admission is refused and nothing is written.
+   */
+  issuerId?: string | undefined;
+  /**
    * How the subject is compared: exact compares the whole value; wildcard requires a trailing * and matches anything beginning with the value before it. Wildcard additionally requires the issuer to permit it. Defaults to exact.
    */
   matchKind?: AdmitWorkloadSubjectFormMatchKind | undefined;
@@ -63,6 +67,7 @@ export const AdmitWorkloadSubjectFormMatchKind$outboundSchema: z.ZodMiniEnum<
 export type AdmitWorkloadSubjectForm$Outbound = {
   agent_id: string;
   issuer: string;
+  issuer_id?: string | undefined;
   match_kind: string;
   name?: string | undefined;
   project_scoped: boolean;
@@ -78,6 +83,7 @@ export const AdmitWorkloadSubjectForm$outboundSchema: z.ZodMiniType<
   z.object({
     agentId: z.string(),
     issuer: z.string(),
+    issuerId: z.optional(z.string()),
     matchKind: z._default(
       AdmitWorkloadSubjectFormMatchKind$outboundSchema,
       "exact",
@@ -90,6 +96,7 @@ export const AdmitWorkloadSubjectForm$outboundSchema: z.ZodMiniType<
   z.transform((v) => {
     return remap$(v, {
       agentId: "agent_id",
+      issuerId: "issuer_id",
       matchKind: "match_kind",
       projectScoped: "project_scoped",
     });

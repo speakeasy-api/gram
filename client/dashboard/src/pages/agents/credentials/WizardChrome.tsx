@@ -315,10 +315,12 @@ export function WizardSummary({
 export function WizardFooter({
   note,
   onBack,
+  backDisabled = false,
   primary,
 }: {
   note: ReactNode;
   onBack?: () => void;
+  backDisabled?: boolean;
   primary: ReactNode;
 }): JSX.Element {
   return (
@@ -326,7 +328,7 @@ export function WizardFooter({
     // ways, and side by side the wrong one is easy to hit.
     <div className="border-border mt-8 flex items-center gap-6 border-t pt-5">
       {onBack && (
-        <Button variant="secondary" onClick={onBack}>
+        <Button variant="secondary" disabled={backDisabled} onClick={onBack}>
           Back
         </Button>
       )}

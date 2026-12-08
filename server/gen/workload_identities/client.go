@@ -17,6 +17,7 @@ import (
 // Client is the "workloadIdentities" service client.
 type Client struct {
 	ListEndpoint                  goa.Endpoint
+	AgentSignInEndpoint           goa.Endpoint
 	ListPlatformsEndpoint         goa.Endpoint
 	GetCustomFlowsEndpoint        goa.Endpoint
 	ListTokenEndpointsEndpoint    goa.Endpoint
@@ -32,9 +33,10 @@ type Client struct {
 
 // NewClient initializes a "workloadIdentities" service client given the
 // endpoints.
-func NewClient(list, listPlatforms, getCustomFlows, listTokenEndpoints, registerIssuer, updateIssuer, withdrawIssuer, admitSubject, updateSubject, withdrawSubject, createDeviceJoinToken, registerDevice goa.Endpoint) *Client {
+func NewClient(list, agentSignIn, listPlatforms, getCustomFlows, listTokenEndpoints, registerIssuer, updateIssuer, withdrawIssuer, admitSubject, updateSubject, withdrawSubject, createDeviceJoinToken, registerDevice goa.Endpoint) *Client {
 	return &Client{
 		ListEndpoint:                  list,
+		AgentSignInEndpoint:           agentSignIn,
 		ListPlatformsEndpoint:         listPlatforms,
 		GetCustomFlowsEndpoint:        getCustomFlows,
 		ListTokenEndpointsEndpoint:    listTokenEndpoints,
@@ -69,6 +71,29 @@ func (c *Client) List(ctx context.Context, p *ListPayload) (res *WorkloadIdentit
 		return
 	}
 	return ires.(*WorkloadIdentityPolicy), nil
+}
+
+// AgentSignIn calls the "agentSignIn" endpoint of the "workloadIdentities"
+// service.
+// AgentSignIn may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) AgentSignIn(ctx context.Context, p *AgentSignInPayload) (res *AgentWorkloadSignIn, err error) {
+	var ires any
+	ires, err = c.AgentSignInEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*AgentWorkloadSignIn), nil
 }
 
 // ListPlatforms calls the "listPlatforms" endpoint of the "workloadIdentities"
@@ -154,13 +179,13 @@ func (c *Client) ListTokenEndpoints(ctx context.Context, p *ListTokenEndpointsPa
 //   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
 //   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
 //   - error: internal error
-func (c *Client) RegisterIssuer(ctx context.Context, p *RegisterIssuerPayload) (res *WorkloadIdentityPolicy, err error) {
+func (c *Client) RegisterIssuer(ctx context.Context, p *RegisterIssuerPayload) (res *RegisteredWorkloadIssuerPolicy, err error) {
 	var ires any
 	ires, err = c.RegisterIssuerEndpoint(ctx, p)
 	if err != nil {
 		return
 	}
-	return ires.(*WorkloadIdentityPolicy), nil
+	return ires.(*RegisteredWorkloadIssuerPolicy), nil
 }
 
 // UpdateIssuer calls the "updateIssuer" endpoint of the "workloadIdentities"
@@ -223,13 +248,13 @@ func (c *Client) WithdrawIssuer(ctx context.Context, p *WithdrawIssuerPayload) (
 //   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
 //   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
 //   - error: internal error
-func (c *Client) AdmitSubject(ctx context.Context, p *AdmitSubjectPayload) (res *WorkloadIdentityPolicy, err error) {
+func (c *Client) AdmitSubject(ctx context.Context, p *AdmitSubjectPayload) (res *AdmittedWorkloadSubjectPolicy, err error) {
 	var ires any
 	ires, err = c.AdmitSubjectEndpoint(ctx, p)
 	if err != nil {
 		return
 	}
-	return ires.(*WorkloadIdentityPolicy), nil
+	return ires.(*AdmittedWorkloadSubjectPolicy), nil
 }
 
 // UpdateSubject calls the "updateSubject" endpoint of the "workloadIdentities"

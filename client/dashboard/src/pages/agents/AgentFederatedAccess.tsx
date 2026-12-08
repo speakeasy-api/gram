@@ -11,6 +11,7 @@ import {
 import type { ManagedAgent } from "@gram/client/models/components/managedagent.js";
 import type { WorkloadAdmission } from "@gram/client/models/components/workloadadmission.js";
 import type { WorkloadIssuer } from "@gram/client/models/components/workloadissuer.js";
+import { invalidateAllWorkloadAgentSignIn } from "@gram/client/react-query/workloadAgentSignIn.js";
 import { invalidateAllWorkloadIdentities } from "@gram/client/react-query/workloadIdentities.js";
 import { useWithdrawWorkloadSubjectMutation } from "@gram/client/react-query/withdrawWorkloadSubject.js";
 import { useQueryClient } from "@tanstack/react-query";
@@ -38,9 +39,10 @@ export function AgentFederatedAccess({
 
   const withdraw = useWithdrawWorkloadSubjectMutation({
     onSuccess: async () => {
-      await invalidateAllWorkloadIdentities(queryClient, {
-        refetchType: "all",
-      });
+      await Promise.all([
+        invalidateAllWorkloadIdentities(queryClient, { refetchType: "all" }),
+        invalidateAllWorkloadAgentSignIn(queryClient, { refetchType: "all" }),
+      ]);
       setRemoving(null);
       toast.success("Access removed");
     },

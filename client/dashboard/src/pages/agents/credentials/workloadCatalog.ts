@@ -275,19 +275,19 @@ export function subjectRule(
 }
 
 /**
- * The access rule already admitting this rule under the issuer and tier,
- * defaulting to organization-wide catalog flows. The server refuses a second one, so the
+ * The access rule already admitting this rule under the issuer row and tier
+ * it would be written at. The server keys a duplicate by that row, so the
  * setup says so before the operator gets that far.
  */
 export function existingRule(
-  issuer: string,
+  issuerId: string,
   admissions: WorkloadAdmission[],
   rule: SubjectRule,
   projectId = "",
 ): WorkloadAdmission | undefined {
   return admissions.find(
     (admission) =>
-      admission.issuer === issuer &&
+      admission.workloadIssuerId === issuerId &&
       admission.subject === rule.subject &&
       admission.matchKind === rule.matchKind &&
       admission.projectId === projectId,
@@ -320,7 +320,49 @@ export function connectedIssuer(
   issuer: string,
   issuers: WorkloadIssuer[],
 ): WorkloadIssuer | undefined {
-  return issuers.find((candidate) => candidate.issuer === issuer);
+  return issuers.find((candidate) => sameIssuer(candidate.issuer, issuer));
+}
+
+/**
+ * Whether two issuer URLs name the same issuer as the server compares them:
+ * scheme and host ignore case, a default port and trailing slashes are dropped.
+ */
+export function sameIssuer(a: string, b: string): boolean {
+  return canonicalIssuer(a) === canonicalIssuer(b);
+}
+
+/**
+ * The stored spellings an assertion carrying `presented` as iss resolves to,
+ * as the server lists them: it never folds the stored URL, so a row spelled
+ * any other way is not one that assertion reaches.
+ */
+export function issuerMatchCandidates(presented: string): string[] {
+  const raw = presented.trim();
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return [raw];
+  }
+  const path = url.pathname.replace(/\/+$/, "");
+  const canonical = `${url.protocol}//${url.host}${path}`;
+  const spellings = [canonical, `${canonical}/`];
+  const defaultPort = { "https:": "443", "http:": "80" }[url.protocol];
+  if (url.port === "" && defaultPort !== undefined) {
+    const withPort = `${url.protocol}//${url.host}:${defaultPort}${path}`;
+    spellings.push(withPort, `${withPort}/`);
+  }
+  spellings.push(raw);
+  return [...new Set(spellings)];
+}
+
+function canonicalIssuer(issuer: string): string {
+  try {
+    const url = new URL(issuer);
+    return `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, "")}`;
+  } catch {
+    return issuer;
+  }
 }
 
 /**
@@ -411,6 +453,17 @@ export function valuesFromSubject(
       : { ...values, [SUBJECT_CHOICE]: choice.key };
   }
   return {};
+}
+
+/** The labels of the exact rules an entry offers, default first. */
+export function exactRuleLabels(entry: CatalogEntry): string[] {
+  const { label, wildcard, alternatives } = entry.subject;
+  return [
+    ...(!wildcard && label ? [label] : []),
+    ...alternatives
+      .filter((alternative) => !alternative.wildcard)
+      .map((alternative) => alternative.label),
+  ];
 }
 
 /**

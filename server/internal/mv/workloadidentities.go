@@ -3,6 +3,8 @@ package mv
 import (
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/speakeasy-api/gram/server/gen/types"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/workloadidentity"
@@ -98,6 +100,54 @@ func BuildWorkloadAdmissionListView(rows []repo.ListWorkloadAdmissionsRow) []*ty
 	views := make([]*types.WorkloadAdmission, 0, len(rows))
 	for _, row := range rows {
 		views = append(views, BuildWorkloadAdmissionView(row))
+	}
+	return views
+}
+
+// BuildAgentWorkloadAdmissionListView renders the rules naming one agent, each
+// with the project it belongs to. shadowed holds the ids of project rules a
+// project issuer overrides.
+func BuildAgentWorkloadAdmissionListView(rows []repo.ListAgentWorkloadAdmissionsRow, shadowed map[uuid.UUID]bool) []*types.AgentWorkloadAdmission {
+	views := make([]*types.AgentWorkloadAdmission, 0, len(rows))
+	for _, row := range rows {
+		admission := BuildWorkloadAdmissionView(repo.ListWorkloadAdmissionsRow{
+			ID:                     row.ID,
+			OrganizationID:         row.OrganizationID,
+			ProjectID:              row.ProjectID,
+			WorkloadIssuerID:       row.WorkloadIssuerID,
+			Subject:                row.Subject,
+			MatchKind:              row.MatchKind,
+			Name:                   row.Name,
+			Tags:                   row.Tags,
+			CreatedAt:              row.CreatedAt,
+			UpdatedAt:              row.UpdatedAt,
+			DeletedAt:              row.DeletedAt,
+			Deleted:                row.Deleted,
+			IssuerUrl:              row.IssuerUrl,
+			IssuerName:             row.IssuerName,
+			AllowWildcardAdmission: row.AllowWildcardAdmission,
+			AgentID:                uuid.NullUUID{UUID: row.AgentID, Valid: true},
+			AgentName:              conv.ToPGText(row.AgentName),
+		})
+		views = append(views, &types.AgentWorkloadAdmission{
+			ProjectSlug:      conv.PtrValOrEmpty(conv.FromPGText[string](row.ProjectSlug), ""),
+			Shadowed:         shadowed[row.ID],
+			ID:               admission.ID,
+			OrganizationID:   admission.OrganizationID,
+			ProjectID:        admission.ProjectID,
+			WorkloadIssuerID: admission.WorkloadIssuerID,
+			Issuer:           admission.Issuer,
+			IssuerName:       admission.IssuerName,
+			Subject:          admission.Subject,
+			MatchKind:        admission.MatchKind,
+			Name:             admission.Name,
+			Tags:             admission.Tags,
+			AgentID:          admission.AgentID,
+			AgentName:        admission.AgentName,
+			WildcardActive:   admission.WildcardActive,
+			CreatedAt:        admission.CreatedAt,
+			UpdatedAt:        admission.UpdatedAt,
+		})
 	}
 	return views
 }

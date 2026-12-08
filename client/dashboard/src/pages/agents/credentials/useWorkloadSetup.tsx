@@ -13,6 +13,7 @@ import {
   queryKeyWorkloadIdentities,
   useWorkloadIdentities,
 } from "@gram/client/react-query/workloadIdentities.js";
+import { invalidateAllWorkloadAgentSignIn } from "@gram/client/react-query/workloadAgentSignIn.js";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -22,6 +23,7 @@ import {
 import { platformSetup } from "./platformSetups";
 import {
   ComputedStatus,
+  RuleReach,
   ShadowingIssuers,
   type ProjectIssuer,
 } from "./SetupFields";
@@ -35,6 +37,9 @@ import {
   connectedIssuer,
   duplicateRuleMessage,
   existingRule,
+  exactRuleLabels,
+  issuerMatchCandidates,
+  sameIssuer,
   type CatalogEntry,
   type VariableValues,
 } from "./workloadCatalog";
@@ -96,7 +101,16 @@ export function useWorkloadSetup({
   targetProjectId,
   requireOneProvider = false,
   servers = [],
+  defaultToProject = false,
+  canChooseOrganization = false,
 }: {
+  /**
+   * A new catalog rule applies to the project being browsed rather than the
+   * whole organization, unless the reader opts into the organization.
+   */
+  defaultToProject?: boolean;
+  /** The reader may opt a new catalog rule into the whole organization. */
+  canChooseOrganization?: boolean;
   /** The servers the agent may call, for steps that name one to call. */
   servers?: SetupServer[];
   /** Reuses issuer registration and admission for non-MCP setup. */
@@ -117,8 +131,11 @@ export function useWorkloadSetup({
   agentName: string;
   /** Creates the agent if it does not exist yet, and returns its id. */
   ensureAgent: () => Promise<string>;
-  /** The platform is trusted and the rule saved, against this agent. */
-  onConnected: (agentID: string) => void;
+  /**
+   * The platform is trusted and the rule saved, against this agent, with the
+   * id of the rule this attempt saved, once every rule it replaced is gone.
+   */
+  onConnected: (agentID: string, savedAdmissionID?: string) => void;
   /** What the rule already says, when one is being edited rather than made. */
   initialValues?: VariableValues;
   /**
@@ -164,6 +181,10 @@ export function useWorkloadSetup({
     setValues(initialValues);
   }, [initialValues, values]);
   const [connecting, setConnecting] = useState(false);
+  // Set before the first await, so a second click cannot start another save
+  // while the first is still checking.
+  const inFlight = useRef(false);
+  const [organizationWide, setOrganizationWide] = useState(false);
   const [reuseIssuer, setReuseIssuer] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // The catalog's platforms come from the same map the picker offers tiles
@@ -187,7 +208,10 @@ export function useWorkloadSetup({
   // does not try to trust it a second time. The URL rather than a flag: a
   // custom platform's issuer can still be edited afterwards, and registering
   // the new one is exactly what the retry then has to do.
-  const [trustedIssuer, setTrustedIssuer] = useState<string | null>(null);
+  const [trustedIssuer, setTrustedIssuer] = useState<{
+    key: string;
+    id: string;
+  } | null>(null);
   // The rule this flow saved. Once there is one it, not the prop, is what
   // the agent holds: the refetched list may name any of the agent's rules
   // first while a superseded one is still waiting to be withdrawn.
@@ -195,11 +219,13 @@ export function useWorkloadSetup({
   // Rules this flow superseded but has not withdrawn yet, so a retry after a
   // failed withdrawal finishes the job, and a further change does not lose
   // track of the rule it replaces.
-  const [stale, setStale] = useState<string[]>([]);
+  // Each with the project it was written in, so a retry withdraws it there.
+  const [stale, setStale] = useState<{ id: string; gramProject: string }[]>([]);
 
   const registerIssuer = useRegisterWorkloadIssuerMutation();
   const admitSubject = useAdmitWorkloadSubjectMutation();
   const withdrawSubject = useWithdrawWorkloadSubjectMutation();
+  const sdk = useSdkClient();
 
   const customFlow = platformKey === CUSTOM_PLATFORM_KEY;
   const selectedIssuer = issuers.find((issuer) =>
@@ -221,6 +247,7 @@ export function useWorkloadSetup({
     (!selectedIssuer || identities.isPending || identities.isError)
       ? null
       : (setup?.connection(resolvedValues) ?? null);
+  type ConnectionValues = NonNullable<typeof connection>;
   const selectIssuer = (issuer: WorkloadIssuer) => {
     setValues((current) => ({
       ...current,
@@ -239,23 +266,42 @@ export function useWorkloadSetup({
   const current: HeldRule | null = saved ?? replacing ?? null;
   // The rule this flow already holds is not a clash with itself.
   const ours =
-    connection !== null && current !== null && sameRule(connection, current);
+    connection !== null &&
+    current !== null &&
+    sameRule(connection, current) &&
+    // Two issuers may share a URL; a custom rule moved to another is new.
+    (!customFlow ||
+      selectedIssuer === undefined ||
+      current.workloadIssuerId === selectedIssuer.id);
   // Nothing to write: the values on screen are the rule the agent holds, and
   // nothing it replaced is still waiting to be withdrawn.
   const unchanged = ours && stale.length === 0;
   // A replacement keeps the replaced rule's tier: a rule admitted for one
   // project stays with that project rather than widening to the
   // organization, whatever tier its issuer was registered at.
-  const keptProjectSlug = current?.projectId
-    ? organization.projects.find((p) => p.id === current.projectId)?.slug
-    : undefined;
+  // A rule of another project is only ever a cached read from before the
+  // reader moved here, so it is refused rather than written.
+  const otherProjectRule =
+    !!current?.projectId && current.projectId !== project.id;
+  const keptProjectSlug = current?.projectId ? project.slug : undefined;
+  // A new catalog rule applies to the project the setup runs in, so it
+  // cannot clash with another project's own issuer. The organization tier is
+  // an opt-in for those who may choose it.
+  const offersProjectTier =
+    !customFlow && current === null && defaultToProject && !!project.slug;
+  const projectTierChosen = offersProjectTier && !organizationWide;
   const tier = customFlow
     ? {
         gramProject: keptProjectSlug ?? project.slug,
-        projectScoped: !!selectedIssuer?.projectId || !!current?.projectId,
+        // A replacement keeps the held rule's scope, whichever issuer is
+        // picked for it.
+        projectScoped:
+          current !== null ? !!current.projectId : !!selectedIssuer?.projectId,
       }
     : current === null
-      ? undefined
+      ? projectTierChosen
+        ? { gramProject: project.slug, projectScoped: true }
+        : undefined
       : keptProjectSlug !== undefined
         ? { gramProject: keptProjectSlug, projectScoped: true }
         : { projectScoped: false };
@@ -265,30 +311,150 @@ export function useWorkloadSetup({
   // admission needs, and the admission would then find no issuer at its tier.
   // A replacement that keeps a project's tier may use that project's issuer.
   const organizationTier = !customFlow && !tier?.projectScoped;
+  // A project-only rule gets the project's own issuer, never the
+  // organization's: agent assignments are keyed by issuer, so a rule under a
+  // shared issuer could change the agent another project's jobs resolve to.
   const tierIssuers = organizationTier
     ? issuers.filter((issuer) => issuer.projectId === "")
-    : issuers;
+    : projectTierChosen
+      ? issuers.filter((issuer) => issuer.projectId === project.id)
+      : issuers;
+  // The tier the access rule is written at, and the issuer row the server
+  // admits it under: a project's own row when it has one, else the
+  // organization's, which a project-only rule never shares.
+  const ruleProjectId = tier?.projectScoped
+    ? current?.projectId || project.id
+    : "";
+  // The rows an assertion carrying the platform's iss resolves to: the
+  // server compares each stored URL as written with the spellings of that
+  // iss, and a project's own rows take precedence over the organization's.
+  const reachableFrom = (rows: WorkloadIssuer[]) =>
+    connection === null
+      ? []
+      : rows.filter((issuer) =>
+          issuerMatchCandidates(connection.issuer).includes(issuer.issuer),
+        );
+  const atTier = (projectId: string) =>
+    issuers.filter((issuer) => issuer.projectId === projectId);
+  const organizationReachable = reachableFrom(atTier(""));
+  const organizationIssuer = organizationReachable[0];
+  const ruleTierRows = ruleProjectId === "" ? [] : atTier(ruleProjectId);
+  const ruleTierReachable = reachableFrom(ruleTierRows);
+  // Every row that would answer for the catalog rule at its tier.
+  const reachable =
+    ruleProjectId === ""
+      ? organizationReachable
+      : ruleTierReachable.length > 0 || projectTierChosen
+        ? ruleTierReachable
+        : organizationReachable;
+  // More than one: the server refuses the rule as ambiguous.
+  const ambiguousIssuers = !customFlow && reachable.length > 1 ? reachable : [];
+  const targetIssuer =
+    connection === null
+      ? undefined
+      : customFlow
+        ? selectedIssuer
+        : reachable.length === 1
+          ? reachable[0]
+          : undefined;
+  // A trusted issuer whose stored URL the platform's tokens do not resolve
+  // to: a rule saved under it would never be used, and registering another
+  // beside it would clash on its name.
+  // Lookup also reaches a row stored with a trailing slash or default port,
+  // but verification compares the token's iss with the stored URL exactly,
+  // so such a row is no more usable than one lookup misses.
+  const unreachableIssuer =
+    customFlow || connection === null
+      ? undefined
+      : reachable.length === 0
+        ? (ruleProjectId === "" ? atTier("") : ruleTierRows).find((issuer) =>
+            sameIssuer(issuer.issuer, connection.issuer),
+          )
+        : reachable.length === 1 &&
+            reachable[0]?.issuer !== connection.issuer.trim()
+          ? reachable[0]
+          : undefined;
+  // A custom replacement keeps its scope, so the picked issuer must be one
+  // the rule can be bound to there: an organization-wide rule cannot use a
+  // project's issuer, and a project rule under the organization's issuer is
+  // resolved by URL, which a project row reaching the same tokens would win.
+  const incompatibleIssuer =
+    customFlow && current !== null && selectedIssuer !== undefined
+      ? !current.projectId
+        ? selectedIssuer.projectId !== ""
+          ? "This rule applies to every project, so it needs an organization issuer."
+          : null
+        : selectedIssuer.projectId === "" &&
+            atTier(current.projectId).some(
+              (issuer) =>
+                issuer.id !== selectedIssuer.id &&
+                issuerMatchCandidates(selectedIssuer.issuer).includes(
+                  issuer.issuer,
+                ),
+            )
+          ? `This project has its own issuer for ${selectedIssuer.issuer}, which takes precedence over ${selectedIssuer.name}. Choose that one instead.`
+          : null
+      : null;
+  // The issuer the rule is bound to by id, an inherited organization issuer
+  // included, so the server refuses rather than resolve the URL to a row
+  // registered since.
+  const expectedIssuerId = targetIssuer?.id;
+  // Where an issuer this flow registers goes: the tier the catalog rule is
+  // written at, which an edit keeps, so a project rule gets its project's own.
+  const registerProject =
+    !customFlow && tier?.projectScoped && tier.gramProject
+      ? {
+          slug: tier.gramProject,
+          id: ruleProjectId,
+          name: project.name || project.slug,
+        }
+      : null;
+  // Registering the project's own issuer takes precedence over the
+  // organization's in this project, so its organization-wide rules stop
+  // applying here, and so do the project's rules that use the organization's.
+  const overridesOrganization =
+    projectTierChosen &&
+    targetIssuer === undefined &&
+    organizationIssuer !== undefined;
+  const orphanedRules = overridesOrganization
+    ? admissions.filter(
+        (admission) =>
+          admission.workloadIssuerId === organizationIssuer?.id &&
+          admission.projectId === project.id,
+      )
+    : [];
+  // Trust is recorded per tier, so switching tiers after a failed save still
+  // registers the issuer where the new tier needs it.
+  const trustKey =
+    connection === null
+      ? null
+      : `${organizationTier ? "" : (tier?.gramProject ?? project.slug)}\n${connection.issuer}`;
   const isTrusted =
     connection !== null &&
-    (connection.issuer === trustedIssuer ||
-      connectedIssuer(connection.issuer, tierIssuers) !== undefined);
+    (trustKey === trustedIssuer?.key ||
+      (customFlow
+        ? connectedIssuer(connection.issuer, tierIssuers) !== undefined
+        : targetIssuer !== undefined));
+  // Whether this setup overrides inherited trust, or must register at all,
+  // is only known once the project's policy is read: registering on an
+  // unread one could add a project issuer beside one the organization
+  // already trusts, cutting off the project's other jobs.
+  const projectPolicyUnknown =
+    (projectTierChosen || (!isTrusted && registerProject !== null)) &&
+    (identities.data === undefined || identities.isError);
   // A project that trusts the same issuer on its own takes precedence in that
   // project: its MCP servers match a token against the project's rules, not
   // the organization-tier one this flow saves, so a job reaches them as a
   // different identity or not at all. The rule is organization-wide, so every
   // project is checked, not only this one.
-  const { shadows, unchecked } = useProjectIssuers(
+  const { shadows, unchecked, settle } = useProjectIssuers(
     organizationTier && connection !== null ? connection.issuer : null,
   );
+  // A rule under an issuer not yet registered cannot be a duplicate.
   const conflicting =
-    connection === null || ours
+    connection === null || ours || targetIssuer === undefined
       ? undefined
-      : existingRule(
-          connection.issuer,
-          admissions,
-          connection,
-          customFlow ? selectedIssuer?.projectId : undefined,
-        );
+      : existingRule(targetIssuer.id, admissions, connection, ruleProjectId);
   const ruleConflict =
     conflicting === undefined
       ? null
@@ -302,11 +468,26 @@ export function useWorkloadSetup({
    * the agent is never left without one.
    */
   const connect = async (): Promise<boolean> => {
-    if (connection === null || connecting || readOnly) return false;
+    if (connection === null || readOnly || inFlight.current) return false;
     if (unchanged) return true;
-    if (current?.projectId && keptProjectSlug === undefined) {
+    // The scope and Connect stay locked from here, through the organization
+    // preflight, until the attempt ends.
+    inFlight.current = true;
+    setConnecting(true);
+    try {
+      return await attemptConnect(connection);
+    } finally {
+      inFlight.current = false;
+      setConnecting(false);
+    }
+  };
+
+  const attemptConnect = async (
+    connection: ConnectionValues,
+  ): Promise<boolean> => {
+    if (otherProjectRule) {
       setError(
-        "This access rule belongs to a project you cannot open. Ask an organization admin to change it.",
+        "This access rule belongs to another project. Open that project to change it.",
       );
       return false;
     }
@@ -328,19 +509,80 @@ export function useWorkloadSetup({
       setError(ruleConflict);
       return false;
     }
-    setConnecting(true);
+    // An organization-wide rule waits for the projects that override it to
+    // be read; if that turns up anything new, stop so it can be read first.
+    if (organizationTier && (await settle())) return false;
+    // An issuer that only takes exact rules refuses a wildcard; say so
+    // before the agent is created rather than after.
+    if (
+      connection.matchKind === "wildcard" &&
+      targetIssuer?.allowWildcardAdmission === false
+    ) {
+      const choices = customFlow
+        ? ["This subject only"]
+        : entry
+          ? exactRuleLabels(entry)
+          : [];
+      setError(
+        choices.length > 0
+          ? `${targetIssuer.name} only accepts exact rules. Choose ${quotedChoices(choices)} instead.`
+          : `${platformName} needs an issuer that accepts wildcard rules, and ${targetIssuer.name} only accepts exact rules. Ask an organization admin to allow wildcard rules on it.`,
+      );
+      return false;
+    }
+    if (incompatibleIssuer !== null) {
+      setError(incompatibleIssuer);
+      return false;
+    }
+    if (ambiguousIssuers.length > 0) {
+      setError(
+        `${ambiguousIssuers.map((issuer) => issuer.name).join(" and ")} both accept ${platformName} tokens here, so a rule cannot be bound to one of them. Withdraw the duplicate setup first.`,
+      );
+      return false;
+    }
+    if (unreachableIssuer !== undefined) {
+      setError(
+        `${unreachableIssuer.name} is saved as ${unreachableIssuer.issuer}, but ${platformName} tokens carry ${connection.issuer}, so a rule under it would never match. Withdraw that setup and connect again.`,
+      );
+      return false;
+    }
+    if (projectPolicyUnknown) {
+      setError(
+        identities.isError
+          ? `Could not check ${project.name || project.slug}'s ${platformName} setup. Try again.`
+          : `Still checking ${project.name || project.slug}'s ${platformName} setup. Try again in a moment.`,
+      );
+      void identities.refetch();
+      return false;
+    }
     setError(null);
     // Registering the issuer conflicts on a duplicate name, admitting the rule
     // on a duplicate rule; only the second means the values are taken.
     let admitting = false;
     let withdrawing = false;
+    // The verified rule this attempt saved, if it saved one.
+    let savedAdmissionID: string | undefined;
+    // The save could not be confirmed to bind the issuer it was meant to.
+    let unverified = false;
     let pending = stale;
+    // A project issuer this attempt registered, withdrawn again if its first
+    // rule is refused: alone it would only override the organization's.
+    let registered: string | null = null;
+    // The issuer the access rule is bound to, by id.
+    let bindTo =
+      expectedIssuerId ??
+      (trustKey !== null && trustedIssuer?.key === trustKey
+        ? trustedIssuer.id
+        : undefined);
     try {
       const agentID = await ensureAgent();
       if (!isTrusted) {
-        await registerIssuer.mutateAsync({
+        const trusted = await registerIssuer.mutateAsync({
           request: {
+            // A project-tier rule is trusted by that project alone.
+            ...(registerProject ? { gramProject: registerProject.slug } : {}),
             registerWorkloadIssuerForm: {
+              ...(registerProject ? { projectScoped: true } : {}),
               name: connection.name,
               description: connection.description,
               issuer: connection.issuer,
@@ -350,9 +592,35 @@ export function useWorkloadSetup({
             },
           },
         });
-        setTrustedIssuer(connection.issuer);
+        // A server that predates issuer_id leaves it out; names are unique
+        // within a tier, so the row by name and URL is the one registered.
+        const registeredTier = registerProject?.id ?? "";
+        bindTo =
+          trusted?.issuerId ??
+          (trusted?.issuers ?? []).find(
+            (issuer) =>
+              issuer.projectId === registeredTier &&
+              issuer.name === connection.name &&
+              issuer.issuer === connection.issuer,
+          )?.id;
+        if (trustKey !== null && bindTo !== undefined) {
+          setTrustedIssuer({ key: trustKey, id: bindTo });
+        }
+        if (registerProject) {
+          registered = bindTo ?? null;
+          void queryClient.invalidateQueries({
+            queryKey: projectIssuersKey(organization.id, registerProject.id),
+          });
+        }
       }
       if (!ours) {
+        // A project-only rule is written only when pinned to the project's
+        // own issuer: by URL it could fall to the organization's, whose
+        // agent assignment other projects' jobs share.
+        if (registerProject && bindTo === undefined) {
+          unverified = true;
+          throw new Error("no issuer to pin the project rule to");
+        }
         admitting = true;
         const policy = await admitSubject.mutateAsync({
           request: {
@@ -360,6 +628,7 @@ export function useWorkloadSetup({
             admitWorkloadSubjectForm: {
               ...(tier ? { projectScoped: tier.projectScoped } : {}),
               issuer: connection.issuer,
+              ...(bindTo !== undefined ? { issuerId: bindTo } : {}),
               subject: connection.subject,
               matchKind: connection.matchKind,
               agentId: agentID,
@@ -370,48 +639,96 @@ export function useWorkloadSetup({
           },
         });
         admitting = false;
+        // By the id the save returned, as an equivalent rule under another
+        // issuer may be listed beside it; from a server that predates the
+        // id, the rule under the issuer it was bound to.
+        const created = policy?.admissions?.find((admission) =>
+          policy.admissionId !== undefined
+            ? admission.id === policy.admissionId
+            : admission.agentId === agentID &&
+              admission.projectId === ruleProjectId &&
+              (bindTo === undefined || admission.workloadIssuerId === bindTo) &&
+              sameRule(connection, admission),
+        );
+        // A server that ignores the pin, or bound the rule elsewhere, saved
+        // a rule this flow cannot vouch for: keep the old one and stop.
+        const expectedBinding = bindTo ?? expectedIssuerId;
+        const boundIssuerId =
+          policy?.workloadIssuerId ?? created?.workloadIssuerId;
+        if (
+          (bindTo !== undefined && policy?.admissionId === undefined) ||
+          (expectedBinding !== undefined &&
+            boundIssuerId !== undefined &&
+            boundIssuerId !== expectedBinding)
+        ) {
+          unverified = true;
+          throw new Error("admission binding not confirmed");
+        }
         // The rule the new one supersedes, withdrawn below. Its id comes from
         // the prop or from the policy the last save returned.
-        if (current?.id) pending = [...pending, current.id];
+        if (current?.id) {
+          pending = [...pending, { id: current.id, gramProject: project.slug }];
+        }
         setStale(pending);
-        const created = policy?.admissions?.find(
-          (admission) =>
-            admission.agentId === agentID && sameRule(connection, admission),
-        );
+        savedAdmissionID = created?.id ?? policy?.admissionId;
         setSaved(
           created ?? {
-            id: "",
+            id: policy?.admissionId ?? "",
+            workloadIssuerId: policy?.workloadIssuerId ?? bindTo ?? "",
             issuer: connection.issuer,
             subject: connection.subject,
             matchKind: connection.matchKind,
             name: current?.name ?? "",
             tags: current?.tags ?? [],
-            projectId: tier?.projectScoped ? (current?.projectId ?? "") : "",
+            // The rule's tier even when the response did not list it, so a
+            // later change replaces it at that tier rather than widening it.
+            projectId: ruleProjectId,
           },
         );
       }
-      for (const id of pending) {
+      for (const rule of pending) {
         withdrawing = true;
-        await withdrawSubject.mutateAsync({ request: { id } });
-        pending = pending.filter((other) => other !== id);
+        await withdrawSubject.mutateAsync({
+          request: { id: rule.id, gramProject: rule.gramProject },
+        });
+        pending = pending.filter((other) => other.id !== rule.id);
         setStale(pending);
       }
-      onConnected(agentID);
+      // A retry that only finished withdrawing reports the rule an earlier
+      // attempt saved, so the caller follows it all the same.
+      onConnected(agentID, (savedAdmissionID ?? saved?.id) || undefined);
       return true;
     } catch (failure) {
-      setError(
-        withdrawing
+      let message = unverified
+        ? `Speakeasy could not confirm this rule is bound to ${targetIssuer?.name ?? `the ${platformName} setup it was meant for`}${current !== null ? ", so the rule it replaces was kept" : ""}. Check this agent's access rules, then try again.`
+        : withdrawing
           ? "The new access rule was saved, but the old one could not be removed. Try again."
-          : connectFailureMessage(entry, platformName, failure, admitting),
-      );
+          : connectFailureMessage(entry, platformName, failure, admitting);
+      if (admitting && registered !== null && registerProject) {
+        setTrustedIssuer(null);
+        try {
+          await sdk.workloadIdentities.withdrawIssuer({
+            id: registered,
+            gramProject: registerProject.slug,
+            checkExpectedRules: true,
+            expectedRules: [],
+          });
+        } catch {
+          message += ` The ${platformName} setup it added to ${registerProject.name} could not be removed, so organization-wide rules no longer apply there. Withdraw it from the project's workload identities.`;
+        }
+        void queryClient.invalidateQueries({
+          queryKey: projectIssuersKey(organization.id, registerProject.id),
+        });
+      }
+      setError(message);
       return false;
     } finally {
       // Refetched on failure too: the platform may have been trusted before
       // the access rule was refused, and a retry must then only add the rule.
-      await invalidateAllWorkloadIdentities(queryClient, {
-        refetchType: "all",
-      });
-      setConnecting(false);
+      await Promise.all([
+        invalidateAllWorkloadIdentities(queryClient, { refetchType: "all" }),
+        invalidateAllWorkloadAgentSignIn(queryClient, { refetchType: "all" }),
+      ]);
     }
   };
 
@@ -450,9 +767,13 @@ export function useWorkloadSetup({
     requirements: setup?.requirements ?? null,
     // A disabled fieldset disables every control inside it, the catalog's
     // fields and the issuer picker alike, so a read-only reader cannot type
-    // a change that Continue would then drop.
+    // a change that Continue would then drop, and nobody can change the rule
+    // a pending save is writing.
     render: (step) => (
-      <fieldset disabled={readOnly} className="m-0 min-w-0 border-0 p-0">
+      <fieldset
+        disabled={readOnly || connecting}
+        className="m-0 min-w-0 border-0 p-0"
+      >
         {customFlow && step.id === "issuer" ? (
           <WorkloadIssuerSelector
             key={`${organization.id}:${project.id}`}
@@ -482,6 +803,42 @@ export function useWorkloadSetup({
         ) : (
           <div className="space-y-4">
             {step.body(context)}
+            {step.phase === "create" && offersProjectTier && (
+              <RuleReach
+                projectName={project.name || project.slug}
+                organizationName={organization.name}
+                platformName={platformName}
+                organizationWide={organizationWide}
+                canChooseOrganization={canChooseOrganization}
+                disabled={connecting}
+                onChange={setOrganizationWide}
+              />
+            )}
+            {step.phase === "create" && overridesOrganization && (
+              <div className="text-muted-foreground space-y-1 text-sm">
+                <p>
+                  {project.name || project.slug} will get its own {platformName}{" "}
+                  setup. Organization-wide {platformName} rules will stop
+                  applying to its MCP servers.
+                </p>
+                {orphanedRules.length > 0 && (
+                  <>
+                    <p>
+                      {orphanedRules.length === 1
+                        ? "This rule"
+                        : `These ${orphanedRules.length} rules`}{" "}
+                      in {project.name || project.slug} use the
+                      organization&apos;s setup and will stop working too:
+                    </p>
+                    <ul className="list-disc pl-5">
+                      {orphanedRules.map((rule) => (
+                        <li key={rule.id}>{rule.subject}</li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </div>
+            )}
             {step.phase === "create" && shadows.length > 0 && (
               <ShadowingIssuers
                 shadows={shadows}
@@ -495,6 +852,7 @@ export function useWorkloadSetup({
                     queryKey: projectIssuersKey(organization.id, projectId),
                   });
                   void invalidateAllWorkloadIdentities(queryClient);
+                  void invalidateAllWorkloadAgentSignIn(queryClient);
                 }}
               />
             )}
@@ -556,19 +914,28 @@ const PROJECT_ISSUERS_STALE_TIME_MS = 60_000;
 function useProjectIssuers(issuer: string | null): {
   shadows: ProjectIssuer[];
   unchecked: { name: string }[];
+  /**
+   * Waits for any first reads still running; true when they found a project
+   * the warning had not shown yet.
+   */
+  settle: () => Promise<boolean>;
 } {
   const organization = useOrganization();
   const sdk = useSdkClient();
   const projects = (organization.projects ?? []).filter(
     (project) => project.slug,
   );
+  const queryClient = useQueryClient();
+  const read = (project: (typeof projects)[number]) => ({
+    queryKey: projectIssuersKey(organization.id, project.id),
+    queryFn: ({ signal }: { signal: AbortSignal }) =>
+      sdk.workloadIdentities.list({ gramProject: project.slug }, undefined, {
+        signal,
+      }),
+  });
   const reads = useQueries({
     queries: projects.map((project) => ({
-      queryKey: projectIssuersKey(organization.id, project.id),
-      queryFn: ({ signal }: { signal: AbortSignal }) =>
-        sdk.workloadIdentities.list({ gramProject: project.slug }, undefined, {
-          signal,
-        }),
+      ...read(project),
       enabled: issuer !== null,
       retry: false,
       throwOnError: false,
@@ -577,7 +944,12 @@ function useProjectIssuers(issuer: string | null): {
       refetchOnWindowFocus: false,
     })),
   });
-  if (issuer === null) return { shadows: [], unchecked: [] };
+  if (issuer === null) {
+    return { shadows: [], unchecked: [], settle: async () => false };
+  }
+  // Only a row the platform's tokens resolve to shadows it: the stored URL
+  // is compared as written, never folded.
+  const reachable = issuerMatchCandidates(issuer);
   const shadows = projects.flatMap((project, index) => {
     const policy = reads[index]?.data;
     return (policy?.issuers ?? [])
@@ -585,7 +957,7 @@ function useProjectIssuers(issuer: string | null): {
         (row) =>
           row.organizationId === organization.id &&
           row.projectId === project.id &&
-          row.issuer === issuer,
+          reachable.includes(row.issuer),
       )
       .map((row) => ({
         project,
@@ -596,7 +968,29 @@ function useProjectIssuers(issuer: string | null): {
       }));
   });
   const unchecked = projects.filter((_, index) => reads[index]?.isError);
-  return { shadows, unchecked };
+  const settle = async () => {
+    const pending = projects.filter((_, index) => reads[index]?.isPending);
+    const settled = await Promise.allSettled(
+      pending.map((project) =>
+        queryClient.fetchQuery({
+          ...read(project),
+          retry: false,
+          staleTime: PROJECT_ISSUERS_STALE_TIME_MS,
+        }),
+      ),
+    );
+    return settled.some(
+      (result, index) =>
+        result.status === "rejected" ||
+        result.value.issuers.some(
+          (row) =>
+            row.organizationId === organization.id &&
+            row.projectId === pending[index]?.id &&
+            reachable.includes(row.issuer),
+        ),
+    );
+  };
+  return { shadows, unchecked, settle };
 }
 
 /**
@@ -604,6 +998,14 @@ function useProjectIssuers(issuer: string | null): {
  * the rule means it was added since the list loaded, for instance in another
  * tab.
  */
+/** `"A", "B" or "C"`. */
+function quotedChoices(choices: string[]): string {
+  const quoted = choices.map((choice) => `"${choice}"`);
+  return quoted.length < 2
+    ? quoted.join("")
+    : `${quoted.slice(0, -1).join(", ")} or ${quoted[quoted.length - 1]}`;
+}
+
 function connectFailureMessage(
   entry: CatalogEntry | undefined,
   platformName: string,
@@ -621,7 +1023,13 @@ function connectFailureMessage(
 /** The parts of an access rule this flow compares and carries over. */
 type HeldRule = Pick<
   WorkloadAdmission,
-  "id" | "issuer" | "subject" | "name" | "tags" | "projectId"
+  | "id"
+  | "issuer"
+  | "subject"
+  | "name"
+  | "tags"
+  | "projectId"
+  | "workloadIssuerId"
 > & { matchKind: string };
 
 /** Whether two rules admit the same subject under the same issuer. */
@@ -630,7 +1038,7 @@ function sameRule(
   b: { issuer: string; subject: string; matchKind: string },
 ): boolean {
   return (
-    a.issuer === b.issuer &&
+    sameIssuer(a.issuer, b.issuer) &&
     a.subject === b.subject &&
     a.matchKind === b.matchKind
   );

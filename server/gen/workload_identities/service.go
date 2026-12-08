@@ -24,6 +24,13 @@ type Service interface {
 	// names a project, with the agent each subject resolves to. Requires
 	// workload:read.
 	List(context.Context, *ListPayload) (res *WorkloadIdentityPolicy, err error)
+	// List every rule that signs a workload in as one agent, at the organization
+	// tier and in every project, so a client can tell whether and where the agent
+	// signs in without reading each project's policy. A project-tier rule is
+	// otherwise listed only in its own project. complete is false when the caller
+	// can see only its own project's rules, and then absence elsewhere is unknown.
+	// Requires workload:read and read access to the agent.
+	AgentSignIn(context.Context, *AgentSignInPayload) (res *AgentWorkloadSignIn, err error)
 	// List the platforms the catalog offers to trust without looking anything up,
 	// each with the policy that trusting it writes: the issuer and signing keys it
 	// is recognised by, the values the operator supplies, and the access rule it
@@ -41,8 +48,8 @@ type Service interface {
 	ListTokenEndpoints(context.Context, *ListTokenEndpointsPayload) (res *types.WorkloadTokenEndpoints, err error)
 	// Trust an external issuer to vouch for workloads. Requires workload:write.
 	// Returns the whole policy, so a caller replaces its view rather than merging
-	// into it.
-	RegisterIssuer(context.Context, *RegisterIssuerPayload) (res *WorkloadIdentityPolicy, err error)
+	// into it, and the id of the issuer registered.
+	RegisterIssuer(context.Context, *RegisterIssuerPayload) (res *RegisteredWorkloadIssuerPolicy, err error)
 	// Edit a trusted issuer's name, description, tags, JWKS URI, or assertion
 	// reuse setting. Omitted fields are left unchanged. The issuer URL and the
 	// wildcard admission setting are fixed at registration. Requires
@@ -58,8 +65,9 @@ type Service interface {
 	// Admit a subject one of the trusted issuers asserts, and assign the agent it
 	// inherits its policy from. Both happen in one transaction: a subject admitted
 	// without an agent is refused at the token endpoint, so that half-configured
-	// state is not reachable. Requires workload:write.
-	AdmitSubject(context.Context, *AdmitSubjectPayload) (res *WorkloadIdentityPolicy, err error)
+	// state is not reachable. Requires workload:write. Returns the whole policy
+	// and the ids of the admission created and the issuer it was admitted under.
+	AdmitSubject(context.Context, *AdmitSubjectPayload) (res *AdmittedWorkloadSubjectPolicy, err error)
 	// Edit an admitted subject's label, tags, or assigned agent. Omitted fields
 	// are left unchanged. The subject, match kind, issuer, and tier are fixed at
 	// admission. The agent assignment is shared by every admission of the same
@@ -110,7 +118,7 @@ const ServiceName = "workloadIdentities"
 // MethodNames lists the service method names as defined in the design. These
 // are the same values that are set in the endpoint request contexts under the
 // MethodKey key.
-var MethodNames = [12]string{"list", "listPlatforms", "getCustomFlows", "listTokenEndpoints", "registerIssuer", "updateIssuer", "withdrawIssuer", "admitSubject", "updateSubject", "withdrawSubject", "createDeviceJoinToken", "registerDevice"}
+var MethodNames = [13]string{"list", "agentSignIn", "listPlatforms", "getCustomFlows", "listTokenEndpoints", "registerIssuer", "updateIssuer", "withdrawIssuer", "admitSubject", "updateSubject", "withdrawSubject", "createDeviceJoinToken", "registerDevice"}
 
 // AdmitSubjectPayload is the payload type of the workloadIdentities service
 // admitSubject method.
@@ -122,6 +130,15 @@ type AdmitSubjectPayload struct {
 	// caller's organization. Naming one the caller cannot see is a not-found, not
 	// a permission error.
 	Issuer string
+	// Admit under exactly this trusted issuer rather than the one the issuer URL
+	// resolves to. It must be at the tier being written, or an organization issuer
+	// a project-scoped rule inherits; its stored URL must be the issuer URL
+	// exactly as written, since a token's iss is verified against the stored URL
+	// exactly; it must be the only issuer at its tier such an assertion matches;
+	// and an inherited issuer must not be overridden by a project issuer such an
+	// assertion matches. This is checked again inside the admission's transaction;
+	// otherwise the admission is refused and nothing is written.
+	IssuerID *string
 	// The sub claim the issuer must assert, stored and compared exactly as
 	// supplied.
 	Subject string
@@ -143,6 +160,40 @@ type AdmitSubjectPayload struct {
 	// header or a project-bound API key. Dashboard sessions require access to that
 	// project. Defaults to false.
 	ProjectScoped bool
+}
+
+// AdmittedWorkloadSubjectPolicy is the result type of the workloadIdentities
+// service admitSubject method.
+type AdmittedWorkloadSubjectPolicy struct {
+	// The admission this call created.
+	AdmissionID *string
+	// The issuer the admission was bound to.
+	WorkloadIssuerID *string
+	// Trusted issuers, organization tier first.
+	Issuers []*types.WorkloadIssuer
+	// Admitted subjects.
+	Admissions []*types.WorkloadAdmission
+}
+
+// AgentSignInPayload is the payload type of the workloadIdentities service
+// agentSignIn method.
+type AgentSignInPayload struct {
+	// The agent to look up.
+	AgentID          string
+	SessionToken     *string
+	ApikeyToken      *string
+	ProjectSlugInput *string
+}
+
+// AgentWorkloadSignIn is the result type of the workloadIdentities service
+// agentSignIn method.
+type AgentWorkloadSignIn struct {
+	// The rules naming the agent. A wildcard rule with wildcard_active false is
+	// stored but matches nothing.
+	Admissions []*types.AgentWorkloadAdmission
+	// True when every project's rules were read, so a missing rule is absent
+	// rather than unseen.
+	Complete bool
 }
 
 // CreateDeviceJoinTokenPayload is the payload type of the workloadIdentities
@@ -238,6 +289,17 @@ type RegisterIssuerPayload struct {
 	// header or a project-bound API key. Dashboard sessions require access to that
 	// project. Defaults to false.
 	ProjectScoped bool
+}
+
+// RegisteredWorkloadIssuerPolicy is the result type of the workloadIdentities
+// service registerIssuer method.
+type RegisteredWorkloadIssuerPolicy struct {
+	// The issuer this call registered.
+	IssuerID *string
+	// Trusted issuers, organization tier first.
+	Issuers []*types.WorkloadIssuer
+	// Admitted subjects.
+	Admissions []*types.WorkloadAdmission
 }
 
 // UpdateIssuerPayload is the payload type of the workloadIdentities service

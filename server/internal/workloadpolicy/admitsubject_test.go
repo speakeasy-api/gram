@@ -25,7 +25,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/workloadidentity"
 )
 
-func admit(t *testing.T, ctx context.Context, ti *testInstance, subject string, matchKind string, agentID uuid.UUID) (*gen.WorkloadIdentityPolicy, error) {
+func admit(t *testing.T, ctx context.Context, ti *testInstance, subject string, matchKind string, agentID uuid.UUID) (*gen.AdmittedWorkloadSubjectPolicy, error) {
 	t.Helper()
 
 	policy, err := ti.service.AdmitSubject(ctx, &gen.AdmitSubjectPayload{
@@ -227,7 +227,7 @@ func TestAdmitSubject_RefusesTwoIssuersSharingAURLAtOneTier(t *testing.T) {
 	require.Contains(t, err.Error(), "same tier")
 }
 
-func admitWithTags(t *testing.T, ctx context.Context, ti *testInstance, agentID uuid.UUID, tags []string) (*gen.WorkloadIdentityPolicy, error) {
+func admitWithTags(t *testing.T, ctx context.Context, ti *testInstance, agentID uuid.UUID, tags []string) (*gen.AdmittedWorkloadSubjectPolicy, error) {
 	t.Helper()
 
 	policy, err := ti.service.AdmitSubject(ctx, &gen.AdmitSubjectPayload{
