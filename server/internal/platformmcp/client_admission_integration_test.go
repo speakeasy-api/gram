@@ -89,10 +89,11 @@ func TestClientAdmissionRoundTripsWithoutAConnection(t *testing.T) {
 	_, err = service.Get(ctx, assistant, project, uuid.New(), nil, true)
 	require.ErrorIs(t, err, ErrRegistrationInvalid, "an unknown registration is not a readable target")
 
-	foreign := assistant
-	foreign.UserID = "user_" + uuid.NewString()
-	_, err = service.Set(ctx, foreign, project, registrationID, ClientAdmissionChange{Mode: "open"}, true)
-	require.ErrorIs(t, err, ErrRegistrationInvalid, "another user's registration is not a writable target")
+	// Who added the server does not matter: RBAC admits the caller upstream.
+	otherMember := assistant
+	otherMember.UserID = "user_" + uuid.NewString()
+	_, err = service.Get(ctx, otherMember, project, registrationID, nil, true)
+	require.NoError(t, err, "another member reads the admission of a server they did not add")
 
 	registration, err := service.admissionRegistration(ctx, conn, assistant, project, registrationID)
 	require.NoError(t, err)
@@ -100,8 +101,6 @@ func TestClientAdmissionRoundTripsWithoutAConnection(t *testing.T) {
 
 	_, err = service.Set(ctx, assistant, project, registrationID, ClientAdmissionChange{AllowedRedirectHosts: []string{"https://invalid.example.test"}}, true)
 	require.ErrorIs(t, err, ErrClientAdmissionInvalid)
-	_, err = service.Set(ctx, foreign, project, registrationID, ClientAdmissionChange{AllowedRedirectHosts: []string{"callbacks.example.test"}}, true)
-	require.ErrorIs(t, err, ErrRegistrationInvalid)
 
 	otherProject, err := projectsrepo.New(conn).CreateProject(ctx, projectsrepo.CreateProjectParams{
 		OrganizationID: assistant.OrganizationID, Name: "Unrelated project", Slug: "unrelated",

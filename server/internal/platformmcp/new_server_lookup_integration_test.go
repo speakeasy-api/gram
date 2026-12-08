@@ -511,9 +511,10 @@ func TestReadinessToolRechecksAServerWhoseCheckHasExpired(t *testing.T) {
 }
 
 // Every tool names an MCP server by mcp_id and resolves its Platform setup
-// record itself. A server built outside Platform setup, one another member
-// added, and an unknown ID are each refused with their own reason, which
-// names the refused tool, and nothing is changed.
+// record itself. A server built outside Platform setup and an unknown ID are
+// each refused with their own reason, which names the refused tool, and nothing
+// is changed. Who added a server does not matter: any member the tool's RBAC
+// check admits acts on it.
 func TestMCPIDToolsRefuseServersTheCallerCannotActOn(t *testing.T) {
 	t.Parallel()
 
@@ -557,8 +558,7 @@ func TestMCPIDToolsRefuseServersTheCallerCannotActOn(t *testing.T) {
 	}
 	require.NotEmpty(t, dashboardMCPID)
 
-	otherMember := principal
-	otherMember.UserID = "user_" + uuid.NewString()
+	otherMember := seedSecondMemberConnection(t, ctx, conn, principal)
 
 	type refusal struct {
 		Code    string `json:"code"`
@@ -585,21 +585,53 @@ func TestMCPIDToolsRefuseServersTheCallerCannotActOn(t *testing.T) {
 		require.Equal(t, "not_added_through_setup", notAdded.Code, tool)
 		require.Contains(t, notAdded.Message, "not added through Platform setup, so "+tool+" does not apply", tool)
 
-		otherMembers := refuse(otherMember, tool, remote.MCPID)
-		require.Equal(t, "added_by_another_member", otherMembers.Code, tool)
-		require.Contains(t, otherMembers.Message, "added by another member; only the member who added it can use "+tool, tool)
-
 		require.Equal(t, "mcp_not_found", refuse(principal, tool, uuid.NewString()).Code, tool)
 		require.Equal(t, "mcp_not_found", refuse(principal, tool, "not-an-id").Code, tool)
 	}
 	require.Empty(t, attachment.attachedProjects(), "no refused call connects a sign-in provider")
 
-	// The member who added the server acts on it by the same mcp_id.
-	readiness, err := invokeTool[GetMCPReadinessToolOutput](t, ContextWithPrincipal(ctx, principal), reg, "get_mcp_readiness", map[string]any{"project_slug": project.Slug, "mcp_id": remote.MCPID})
-	require.NoError(t, err)
-	require.Equal(t, remote.MCPID, readiness.MCPID)
+	// The member who added the server and another member both act on it by
+	// the same mcp_id.
+	for _, caller := range []Principal{principal, otherMember} {
+		readiness, err := invokeTool[GetMCPReadinessToolOutput](t, ContextWithPrincipal(ctx, caller), reg, "get_mcp_readiness", map[string]any{"project_slug": project.Slug, "mcp_id": remote.MCPID})
+		require.NoError(t, err)
+		require.Equal(t, remote.MCPID, readiness.MCPID)
+	}
 	attached, err := invokeTool[AttachPlatformMCPIdentityProviderToolOutput](t, ContextWithPrincipal(ctx, principal), reg, "attach_platform_mcp_identity_provider", map[string]any{"project_slug": project.Slug, "mcp_id": remote.MCPID, "confirmed": true})
 	require.NoError(t, err)
 	require.Equal(t, remote.MCPID, attached.MCPID)
 	require.Equal(t, []string{project.Slug}, attachment.attachedProjects())
+}
+
+// seedSecondMemberConnection gives another member of the principal's
+// organization a live Platform MCP connection of their own.
+func seedSecondMemberConnection(t *testing.T, ctx context.Context, conn *pgxpool.Pool, principal Principal) Principal {
+	t.Helper()
+
+	oauthClient, err := platformrepo.New(conn).CreatePlatformMCPOAuthClient(ctx, platformrepo.CreatePlatformMCPOAuthClientParams{
+		ClientID:              "client-" + uuid.NewString(),
+		ClientSecretHash:      pgtype.Text{},
+		ClientName:            "Platform MCP second member client",
+		RedirectUris:          []string{"https://client.example.test/callback"},
+		ClientSecretExpiresAt: pgtype.Timestamptz{},
+	})
+	require.NoError(t, err)
+	connectionID := uuid.New()
+	generation := uuid.New()
+	userID := "user_" + uuid.NewString()
+	_, err = platformrepo.New(conn).CreatePlatformMCPConnection(ctx, platformrepo.CreatePlatformMCPConnectionParams{
+		ID:                     connectionID,
+		OrganizationID:         principal.OrganizationID,
+		SubjectUrn:             userSubjectURN(userID),
+		OauthClientID:          oauthClient.ID,
+		ActiveGeneration:       generation,
+		AuthorizationExpiresAt: timestamp(time.Now().UTC().Add(90 * 24 * time.Hour)),
+	})
+	require.NoError(t, err)
+	return Principal{
+		UserID:         userID,
+		OrganizationID: principal.OrganizationID,
+		ConnectionID:   connectionID.String(),
+		Generation:     generation.String(),
+	}
 }

@@ -786,8 +786,6 @@ func mcpTargetRefusal(target *mcpTargetError) operationBudgetResult {
 	switch {
 	case errors.Is(target.err, ErrMCPNotAddedThroughSetup):
 		return operationBudgetResult{Code: "not_added_through_setup", Message: "This MCP server was not added through Platform setup, so " + target.operation + " does not apply to it. Manage it on its page in the dashboard instead."}
-	case errors.Is(target.err, ErrMCPAddedByAnotherMember):
-		return operationBudgetResult{Code: "added_by_another_member", Message: "This MCP server was added by another member; only the member who added it can use " + target.operation + " on it. Ask them to do it, or manage the server on its page in the dashboard."}
 	default:
 		return operationBudgetResult{Code: "mcp_not_found", Message: "No MCP server with that mcp_id is in this project. Use the id find_mcp or get_mcp returns for a server in the named project."}
 	}

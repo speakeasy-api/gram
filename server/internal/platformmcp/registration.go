@@ -75,18 +75,12 @@ var (
 	// record: it was built in the dashboard, from an OpenAPI document, or
 	// from functions, so the operations that act on that record do not apply.
 	ErrMCPNotAddedThroughSetup = errors.New("platform mcp server was not added through platform setup")
-
-	// ErrMCPAddedByAnotherMember is an MCP server whose Platform setup record
-	// another member created. Those operations act only for the member who
-	// added the server.
-	ErrMCPAddedByAnotherMember = errors.New("platform mcp server was added by another member")
 )
 
 // mcpTargetError refuses an operation on the MCP server an agent named by
 // mcp_id, and names that operation so the refusal can say what was refused.
 type mcpTargetError struct {
-	// err is ErrMCPServerNotFound, ErrMCPNotAddedThroughSetup, or
-	// ErrMCPAddedByAnotherMember.
+	// err is ErrMCPServerNotFound or ErrMCPNotAddedThroughSetup.
 	err error
 
 	// operation is the name of the Platform MCP tool that was refused.
@@ -182,8 +176,9 @@ func (s *RegistrationStore) ResolveProject(ctx context.Context, organizationID, 
 // RegistrationIDForMCP resolves the Platform setup record behind the MCP
 // server an agent names by mcp_id, for the tool named by operation. Agents
 // never see that record: every tool that acts on it takes mcp_id and resolves
-// it here. The newest live record wins, as in the inventory. A server with no
-// record, or one another member added, is refused with a reason the agent can
+// it here. The newest live record wins, as in the inventory. Who added the
+// server does not matter; the tool's RBAC check has already admitted the
+// caller. A server with no record is refused with a reason the agent can
 // relay. The operation itself still checks the caller's live connection.
 func (s *RegistrationStore) RegistrationIDForMCP(ctx context.Context, principal Principal, projectSlug, mcpID, operation string) (string, error) {
 	if s == nil || s.db == nil {
@@ -198,8 +193,6 @@ func (s *RegistrationStore) RegistrationIDForMCP(ctx context.Context, principal 
 		return "", &mcpTargetError{err: ErrMCPServerNotFound, operation: operation}
 	}
 	row, err := platformrepo.New(s.db).GetPlatformMCPServerRegistrationForCaller(ctx, platformrepo.GetPlatformMCPServerRegistrationForCallerParams{
-		UserID:         conv.ToPGText(principal.UserID),
-		SubjectUrn:     userSubjectURN(principal.UserID),
 		OrganizationID: principal.OrganizationID,
 		McpServerID:    serverID,
 		ProjectID:      project.ID,
@@ -210,11 +203,8 @@ func (s *RegistrationStore) RegistrationIDForMCP(ctx context.Context, principal 
 	if err != nil {
 		return "", fmt.Errorf("resolve platform mcp server registration: %w", err)
 	}
-	switch {
-	case row.RegistrationID == uuid.Nil:
+	if row.RegistrationID == uuid.Nil {
 		return "", &mcpTargetError{err: ErrMCPNotAddedThroughSetup, operation: operation}
-	case !row.AddedByCaller:
-		return "", &mcpTargetError{err: ErrMCPAddedByAnotherMember, operation: operation}
 	}
 	return row.RegistrationID.String(), nil
 }
@@ -236,6 +226,23 @@ func (s *RegistrationStore) ResolveRegistrationMCPID(ctx context.Context, princi
 		return uuid.Nil, ErrRegistrationUnavailable
 	}
 	return registration.McpServerID.UUID, nil
+}
+
+// ServerName is the saved name of an MCP server, or fallback when it has none.
+func (s *RegistrationStore) ServerName(ctx context.Context, organizationID string, mcpID uuid.UUID, fallback string) (string, error) {
+	if s == nil || s.db == nil || mcpID == uuid.Nil {
+		return "", ErrRegistrationInvalid
+	}
+	rows, err := platformrepo.New(s.db).ListPlatformMCPServerNamesByResourceIDs(ctx, platformrepo.ListPlatformMCPServerNamesByResourceIDsParams{OrganizationID: organizationID, ResourceIds: []uuid.UUID{mcpID}})
+	if err != nil {
+		return "", fmt.Errorf("read platform mcp server name: %w", err)
+	}
+	for _, row := range rows {
+		if row.McpServerID == mcpID && row.Name != "" {
+			return row.Name, nil
+		}
+	}
+	return fallback, nil
 }
 
 func (s *RegistrationStore) EligibleCatalogRegistrationTarget(ctx context.Context, organizationID string, project ResolvedProject) (bool, error) {
@@ -539,13 +546,13 @@ func (s *RegistrationStore) ConvergeRegistration(ctx context.Context, principal 
 		})
 		switch {
 		case errors.Is(serverErr, pgx.ErrNoRows):
-			// Only the registration's owner may retire it, matching every other
-			// lifecycle action; anyone else falls through to the ownership check
-			// below and is refused as before.
-			if _, ownerErr := lifecycleRegistration(ctx, q, principal, project.ID, registration.ID); errors.Is(ownerErr, pgx.ErrNoRows) {
+			// The same live-connection check as every other lifecycle action;
+			// a caller whose connection fails it falls through to the check
+			// below and is refused.
+			if _, lifecycleErr := lifecycleRegistration(ctx, q, principal, project.ID, registration.ID); errors.Is(lifecycleErr, pgx.ErrNoRows) {
 				break
-			} else if ownerErr != nil {
-				return OperationReceipt{}, fmt.Errorf("authorize retiring platform mcp catalog registration: %w", ownerErr)
+			} else if lifecycleErr != nil {
+				return OperationReceipt{}, fmt.Errorf("authorize retiring platform mcp catalog registration: %w", lifecycleErr)
 			}
 			if err := q.RetirePlatformMCPCatalogRegistration(ctx, platformrepo.RetirePlatformMCPCatalogRegistrationParams{
 				ID:             registration.ID,

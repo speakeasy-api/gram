@@ -1037,15 +1037,23 @@ func TestRegistrationStoreCompleteRegistrationConvergesPrivateComponents(t *test
 		ConnectionID:   foreignConnectionID.String(),
 		Generation:     foreignGeneration.String(),
 	}
+	// Who added the server does not matter: RBAC admits the caller before the
+	// store runs, and the store only checks that the connection is the caller's own.
 	_, err = store.ProbeProviderReadiness(ctx, foreignPrincipal, project.ID, registration.ID, adapters)
-	require.ErrorIs(t, err, ErrReadinessInvalid, "another user cannot manage the registration through a same-organization connection")
+	require.NoError(t, err, "another member manages the registration through their own connection")
+
+	borrowed := foreignPrincipal
+	borrowed.UserID = principal.UserID
+	_, err = store.ProbeProviderReadiness(ctx, borrowed, project.ID, registration.ID, adapters)
+	require.ErrorIs(t, err, ErrReadinessInvalid, "a connection that belongs to another user is never accepted")
 
 	foreignRequest := request
 	foreignRequest.IdempotencyKey = "foreign-registration-key"
 	foreignReceipt, err := store.BeginReceipt(ctx, foreignPrincipal, project, foreignRequest, time.Now().UTC())
 	require.NoError(t, err)
-	_, err = store.ConvergeRegistration(ctx, foreignPrincipal, project, foreignRequest, foreignReceipt)
-	require.ErrorIs(t, err, ErrRegistrationInvalid, "another user cannot converge an existing registration")
+	foreignConverged, err := store.ConvergeRegistration(ctx, foreignPrincipal, project, foreignRequest, foreignReceipt)
+	require.NoError(t, err, "another member converges onto the existing registration")
+	require.Equal(t, registration.ID, foreignConverged.RegistrationID.UUID, "converging never creates a second registration for the same catalogue server")
 
 	auditRecord, err := audittest.LatestAuditLogByAction(ctx, conn, audit.ActionPlatformMcpRegistrationCreate)
 	require.NoError(t, err)

@@ -39,6 +39,7 @@ type RegistrationPersistence interface {
 	ResolveRegistrationCatalogIdentity(ctx context.Context, principal Principal, project ResolvedProject, registrationID uuid.UUID) (CatalogCandidate, error)
 	ResolveRegistrationDashboardSetup(ctx context.Context, principal Principal, project ResolvedProject, registrationID uuid.UUID) (RegistrationDashboardSetup, error)
 	ResolveRegistrationMCPID(ctx context.Context, principal Principal, project ResolvedProject, registrationID uuid.UUID) (uuid.UUID, error)
+	ServerName(ctx context.Context, organizationID string, mcpID uuid.UUID, fallback string) (string, error)
 	RegistrationIDForMCP(ctx context.Context, principal Principal, projectSlug, mcpID, operation string) (string, error)
 	IssueSetupHandoff(ctx context.Context, principal Principal, binding SetupHandoffBinding, now time.Time) (IssuedSetupHandoff, error)
 	GetProviderReadiness(ctx context.Context, principal Principal, projectID, registrationID uuid.UUID) (Readiness, bool, error)
@@ -749,6 +750,14 @@ func (s *RegistrationService) RegisterRemoteMCP(ctx context.Context, principal P
 	if err != nil {
 		return RegisterRemoteMCPResult{}, fmt.Errorf("resolve direct remote registration server: %w", err)
 	}
+	// Reuse leaves an existing server's name unchanged, so report that name
+	// rather than the one this request asked for.
+	if receipt.AlreadyRegistered {
+		displayName, err = s.store.ServerName(ctx, principal.OrganizationID, mcpID, displayName)
+		if err != nil {
+			return RegisterRemoteMCPResult{}, fmt.Errorf("resolve direct remote registration server name: %w", err)
+		}
+	}
 	s.telemetry.Record(ctx, LifecycleEvent{Operation: "direct_remote_registration", Phase: "complete", Outcome: "succeeded", State: ""})
 	return RegisterRemoteMCPResult{Project: project, ServerName: displayName, RemoteURL: inspection.CanonicalURL, Receipt: receipt, Registration: receipt.RegistrationID.UUID.String(), MCPID: mcpID.String(), NextAction: nextAction, DashboardSetupURL: setupURL, AutomaticClientRegistration: automaticClientRegistrationFromInspection(inspection)}, nil
 }
@@ -829,7 +838,10 @@ func (s *RegistrationService) RegisterCatalogMCP(ctx context.Context, principal 
 		return RegisterCatalogMCPResult{}, ErrRegistrationUnavailable
 	}
 	pendingSecretFields := configuration.pendingSecretFields
-	if receipt.Replayed && len(pendingSecretFields) > 0 {
+	// A replay or a server that was already registered, by this caller or
+	// another administrator, may already hold the secrets. Report what is
+	// stored, not what this request's configuration would leave unset.
+	if (receipt.Replayed || receipt.AlreadyRegistered) && len(pendingSecretFields) > 0 {
 		pendingSecretFields, err = s.store.ResolveRegistrationPendingSecretFields(ctx, principal, project, receipt.RegistrationID.UUID, configuration.pendingSecretFields)
 		if err != nil {
 			return RegisterCatalogMCPResult{}, fmt.Errorf("resolve persisted catalog registration secret setup state: %w", err)

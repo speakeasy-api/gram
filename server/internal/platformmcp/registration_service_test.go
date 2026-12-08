@@ -582,6 +582,70 @@ func TestRegistrationServiceReplayReturnsPersistedSecretSetupState(t *testing.T)
 	require.Equal(t, 1, store.pendingSecretFieldsCalls)
 }
 
+// A fresh request that finds the server already registered, by this caller or
+// another administrator, reports the secrets the server already holds rather
+// than the ones its own configuration would leave unset.
+func TestRegistrationServiceAlreadyRegisteredReturnsPersistedSecretSetupState(t *testing.T) {
+	t.Parallel()
+
+	project := ResolvedProject{ID: uuid.New(), Slug: "project"}
+	registrationID := uuid.New()
+	store := &recordingRegistrationStore{
+		project:             project,
+		pendingSecretFields: []CatalogConfigurationField{},
+		begin:               OperationReceipt{ID: uuid.New(), Status: receiptStatusPending},
+		converged: OperationReceipt{
+			ID:                uuid.New(),
+			RegistrationID:    uuid.NullUUID{UUID: registrationID, Valid: true},
+			Status:            receiptStatusSucceeded,
+			AlreadyRegistered: true,
+		},
+	}
+	service := newRegistrationService(
+		testCatalog{details: CatalogDetails{
+			CatalogCandidate: CatalogCandidate{ProviderKey: "provider", CatalogRef: "reviewed/mcp", SetupIntent: "dashboard_source_settings"},
+			Transport:        "streamable-http",
+			remoteURL:        "https://provider.test/mcp",
+			Configuration: []CatalogConfigurationField{{
+				Key: "header:x-api-key", Kind: "header", Name: "X-API-Key", Required: true, Secret: true,
+			}},
+		}},
+		&testRegistrationGate{enabled: true},
+		store,
+	)
+
+	result, err := service.RegisterCatalogMCP(t.Context(), registrationServicePrincipal(), RegisterCatalogMCPInput{
+		ProjectSlug: project.Slug, ProviderKey: "provider", CatalogRef: "reviewed/mcp", IdempotencyKey: "request-key",
+	})
+
+	require.NoError(t, err)
+	require.True(t, result.Receipt.AlreadyRegistered)
+	require.Empty(t, result.SecretFieldsPending)
+	require.Equal(t, 1, store.pendingSecretFieldsCalls)
+}
+
+// Reusing a remote MCP that is already registered leaves its name unchanged,
+// so the result reports the saved name, not the one the request asked for.
+func TestRegistrationServiceDirectRemoteAlreadyRegisteredReportsSavedName(t *testing.T) {
+	t.Parallel()
+
+	project := ResolvedProject{ID: uuid.New(), Name: "Project", Slug: "project"}
+	registrationID := uuid.New()
+	store := &recordingRegistrationStore{
+		project:         project,
+		begin:           OperationReceipt{ID: uuid.New()},
+		converged:       OperationReceipt{ID: uuid.New(), RegistrationID: uuid.NullUUID{UUID: registrationID, Valid: true}, Status: receiptStatusSucceeded, AlreadyRegistered: true},
+		savedServerName: "Saved MCP",
+	}
+	inspector := &testDirectRemoteInspector{inspection: DirectRemoteInspection{CanonicalURL: "https://remote.example.test/mcp", Transport: "streamable-http", Trust: "user_supplied_unreviewed"}}
+	service := newRegistrationService(testCatalog{}, &testRegistrationGate{enabled: true}, store).WithDirectRemoteInspector(inspector)
+
+	result, err := service.RegisterRemoteMCP(t.Context(), registrationServicePrincipal(), RegisterRemoteMCPInput{ProjectSlug: project.Slug, RemoteURL: "https://remote.example.test/mcp", DisplayName: "Requested MCP", IdempotencyKey: "request-key"})
+
+	require.NoError(t, err)
+	require.Equal(t, "Saved MCP", result.ServerName)
+}
+
 func TestRegistrationServiceDoesNotReconvergeSucceededReplay(t *testing.T) {
 	t.Parallel()
 
@@ -672,6 +736,7 @@ type recordingRegistrationStore struct {
 	readiness                Readiness
 	readinessFound           bool
 	readinessCalls           int
+	savedServerName          string
 }
 
 func (s *recordingRegistrationStore) ResolveProject(context.Context, string, string) (ResolvedProject, error) {
@@ -731,6 +796,13 @@ func (s *recordingRegistrationStore) ResolveRegistrationDashboardSetup(_ context
 
 func (s *recordingRegistrationStore) ResolveRegistrationMCPID(_ context.Context, _ Principal, _ ResolvedProject, _ uuid.UUID) (uuid.UUID, error) {
 	return recordingRegistrationStoreMCPID, s.err
+}
+
+func (s *recordingRegistrationStore) ServerName(_ context.Context, _ string, _ uuid.UUID, fallback string) (string, error) {
+	if s.savedServerName != "" {
+		return s.savedServerName, s.err
+	}
+	return fallback, s.err
 }
 
 func (s *recordingRegistrationStore) RegistrationIDForMCP(_ context.Context, _ Principal, _, _, _ string) (string, error) {
