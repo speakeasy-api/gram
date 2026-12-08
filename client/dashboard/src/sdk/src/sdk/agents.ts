@@ -4,6 +4,7 @@
 
 import { agentsBlockOnConnection } from "../funcs/agentsBlockOnConnection.js";
 import { agentsCheckPolicyGrants } from "../funcs/agentsCheckPolicyGrants.js";
+import { agentsCheckServerAccess } from "../funcs/agentsCheckServerAccess.js";
 import { agentsCreate } from "../funcs/agentsCreate.js";
 import { agentsCreatePolicyGrant } from "../funcs/agentsCreatePolicyGrant.js";
 import { agentsDelete } from "../funcs/agentsDelete.js";
@@ -30,6 +31,7 @@ import { AgentPolicyGrant } from "../models/components/agentpolicygrant.js";
 import { AgentPolicyGrantForm } from "../models/components/agentpolicygrantform.js";
 import { AgentRuntimeGateway } from "../models/components/agentruntimegateway.js";
 import { CheckAgentPolicyGrantsResult } from "../models/components/checkagentpolicygrantsresult.js";
+import { CheckAgentServerAccessResult } from "../models/components/checkagentserveraccessresult.js";
 import { ManagedAgent } from "../models/components/managedagent.js";
 import {
   BlockAgentOnConnectionRequest,
@@ -39,6 +41,10 @@ import {
   CheckAgentPolicyGrantsRequest,
   CheckAgentPolicyGrantsSecurity,
 } from "../models/operations/checkagentpolicygrants.js";
+import {
+  CheckAgentServerAccessRequest,
+  CheckAgentServerAccessSecurity,
+} from "../models/operations/checkagentserveraccess.js";
 import {
   CreateAgentRequest,
   CreateAgentSecurity,
@@ -157,6 +163,25 @@ export class Agents extends ClientSDK {
     options?: RequestOptions,
   ): Promise<CheckAgentPolicyGrantsResult> {
     return unwrapAsync(agentsCheckPolicyGrants(
+      this,
+      request,
+      security,
+      options,
+    ));
+  }
+
+  /**
+   * checkServerAccess agents
+   *
+   * @remarks
+   * Check whether the agent's runs may connect to each server now, from the agent's own rules and its owner's live access, loaded as a run loads them. Writes nothing. Open to people who can change the agent's policy.
+   */
+  async checkServerAccess(
+    request: CheckAgentServerAccessRequest,
+    security?: CheckAgentServerAccessSecurity | undefined,
+    options?: RequestOptions,
+  ): Promise<CheckAgentServerAccessResult> {
+    return unwrapAsync(agentsCheckServerAccess(
       this,
       request,
       security,

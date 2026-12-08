@@ -130,6 +130,7 @@ trackedFiles:
   src/funcs/agentUpsertAiScanTarget.ts: {}
   src/funcs/agentsBlockOnConnection.ts: {}
   src/funcs/agentsCheckPolicyGrants.ts: {}
+  src/funcs/agentsCheckServerAccess.ts: {}
   src/funcs/agentsCreate.ts: {}
   src/funcs/agentsCreatePolicyGrant.ts: {}
   src/funcs/agentsDelete.ts: {}
@@ -996,7 +997,9 @@ trackedFiles:
   src/models/components/agentrequestaccessform.ts: {}
   src/models/components/agentrequestaccessresult.ts: {}
   src/models/components/agentruntimegateway.ts: {}
+  src/models/components/agentserveraccess.ts: {}
   src/models/components/agentserverconnection.ts: {}
+  src/models/components/agentserverref.ts: {}
   src/models/components/agentsession.ts: {}
   src/models/components/agentsessionmeta.ts: {}
   src/models/components/agentstatepolicy.ts: {}
@@ -1124,6 +1127,8 @@ trackedFiles:
   src/models/components/chatusersessioncount.ts: {}
   src/models/components/checkagentpolicygrantsform.ts: {}
   src/models/components/checkagentpolicygrantsresult.ts: {}
+  src/models/components/checkagentserveraccessform.ts: {}
+  src/models/components/checkagentserveraccessresult.ts: {}
   src/models/components/checkdeviceprofilepersonresult.ts: {}
   src/models/components/cimdclientpreset.ts: {}
   src/models/components/claudeagentusage.ts: {}
@@ -2449,6 +2454,7 @@ trackedFiles:
   src/models/operations/cancelstripesubscription.ts: {}
   src/models/operations/captureevent.ts: {}
   src/models/operations/checkagentpolicygrants.ts: {}
+  src/models/operations/checkagentserveraccess.ts: {}
   src/models/operations/checkdeviceprofileperson.ts: {}
   src/models/operations/checkdomainhealth.ts: {}
   src/models/operations/checkmcpendpointslugavailability.ts: {}
@@ -3431,6 +3437,7 @@ trackedFiles:
   src/react-query/chatSetPinned.ts: {}
   src/react-query/chatSubmitFeedback.ts: {}
   src/react-query/checkAgentPolicyGrants.ts: {}
+  src/react-query/checkAgentServerAccess.ts: {}
   src/react-query/checkDomainHealth.ts: {}
   src/react-query/checkMcpEndpointSlugAvailability.core.ts: {}
   src/react-query/checkMcpEndpointSlugAvailability.ts: {}
@@ -5221,6 +5228,17 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
+  checkAgentServerAccess:
+    speakeasy-default-check-agent-server-access:
+      requestBody:
+        application/json: {"agent_id": "46c89cdf-2fd9-48f9-9702-54dc0615eb31", "servers": []}
+      responses:
+        "200":
+          application/json: {"results": []}
+        "400":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+        "500":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
   checkDeviceProfilePerson:
     speakeasy-default-check-device-profile-person:
       parameters:

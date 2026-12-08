@@ -22,6 +22,7 @@ import (
 // that part.
 var demoReadMethods = map[string]struct{}{
 	"agents.checkPolicyGrants":                                 {},
+	"agents.checkServerAccess":                                 {},
 	"analytics.dimensionValues":                                {},
 	"analytics.query":                                          {},
 	"analytics.signalFindings":                                 {},

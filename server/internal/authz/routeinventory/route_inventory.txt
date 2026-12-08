@@ -255,6 +255,7 @@ agent.updateConfiguration | session | org:admin
 agent.upsertAiScanTarget | session | org:admin
 agents.blockAgentOnConnection | session | none
 agents.checkPolicyGrants | session | none
+agents.checkServerAccess | session | none
 agents.create | session | none
 agents.createPolicyGrant | session | none
 agents.delete | session | none

@@ -23,6 +23,7 @@ const state = vi.hoisted(() => ({
   grants: [] as unknown[],
   checkPolicyGrants: vi.fn(),
   servers: [] as unknown[],
+  checkServerAccess: vi.fn(),
 }));
 vi.mock("@/contexts/Auth", () => ({
   useSession: () => ({ activeOrganizationId: "org", user: { id: "user" } }),
@@ -30,13 +31,17 @@ vi.mock("@/contexts/Auth", () => ({
 vi.mock("@/contexts/Sdk", () => ({
   useProjectSlugForRequests: () => "project",
   useSdkClient: () => ({
-    agents: { checkPolicyGrants: state.checkPolicyGrants },
+    agents: {
+      checkPolicyGrants: state.checkPolicyGrants,
+      checkServerAccess: state.checkServerAccess,
+    },
   }),
 }));
 vi.mock("@gram/client/react-query/agent.js", () => ({
   useAgent: () => ({
     data: {
       permissions: { write: state.canWrite },
+      name: "Trace agent",
       ownerProfile: { displayName: "Ada Owner" },
     },
   }),
@@ -83,6 +88,9 @@ beforeEach(() => {
   state.checkPolicyGrants.mockResolvedValue({
     results: [{ allowed: true }],
   });
+  state.checkServerAccess.mockResolvedValue({
+    results: [{ agentAllowed: true, owner: "allowed" }],
+  });
 });
 afterEach(cleanup);
 
@@ -99,6 +107,7 @@ function hostedServer(n: number) {
     toolsetId: n === 0 ? "toolset" : `toolset-${n}`,
     projectId: "project",
     name: `Hosted server${suffix}`,
+    visibility: "private",
   };
 }
 
@@ -325,6 +334,50 @@ it("passes an expired session on instead of falling back to the save", async () 
   });
 });
 
+it("warns when the agent has Connect but its owner does not", async () => {
+  state.checkServerAccess.mockResolvedValue({
+    results: [{ agentAllowed: true, owner: "missing" }],
+  });
+  renderEditor();
+  expect(
+    await screen.findByText("Trace agent can't use 1 server"),
+  ).toBeTruthy();
+  expect(screen.getByText("Owner can't connect")).toBeTruthy();
+  expect(state.checkServerAccess).toHaveBeenCalledWith(
+    {
+      checkAgentServerAccessForm: {
+        agentId: "agent",
+        servers: [{ resourceId: "toolset", projectId: "project" }],
+      },
+    },
+    undefined,
+    expect.anything(),
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: "Check agent access to Hosted server" }),
+  );
+  expect(
+    screen.getByText(
+      "Agent access: All tools · via Research · Owner (Ada Owner): no Connect",
+    ),
+  ).toBeTruthy();
+});
+
+it("does not warn when the agent itself has no Connect", async () => {
+  state.checkServerAccess.mockResolvedValue({
+    results: [{ agentAllowed: false, owner: "missing" }],
+  });
+  renderEditor();
+  await waitFor(() => expect(state.checkServerAccess).toHaveBeenCalled());
+  expect(screen.queryByText("Owner can't connect")).toBeNull();
+});
+
+it("shows readers no owner access", () => {
+  state.canWrite = false;
+  renderEditor();
+  expect(state.checkServerAccess).not.toHaveBeenCalled();
+});
+
 it("keeps new grants off when the check itself is refused", async () => {
   state.checkPolicyGrants.mockRejectedValue(
     new GramError("forbidden", {
@@ -358,6 +411,51 @@ it("checks again after a refused save", async () => {
     await screen.findByText(/Ada Owner owns this agent and doesn't have full/),
   ).toBeTruthy();
   expect(connectBox().hasAttribute("disabled")).toBe(true);
+});
+
+it("does not ask about public servers, which admit runs without Connect", async () => {
+  state.servers = [{ ...hostedServer(0), id: "toolset", visibility: "public" }];
+  renderEditor();
+  await waitFor(() => {
+    expect(state.checkPolicyGrants).toHaveBeenCalled();
+  });
+  expect(state.checkServerAccess).not.toHaveBeenCalled();
+});
+
+it("says to remove the block when the owner is blocked", async () => {
+  state.checkServerAccess.mockResolvedValue({
+    results: [{ agentAllowed: true, owner: "blocked" }],
+  });
+  renderEditor();
+  expect(
+    await screen.findByText(
+      /an admin removes the rule that blocks Ada Owner from Connect on it/,
+    ),
+  ).toBeTruthy();
+});
+
+it("keeps warnings from a batch that answered when another fails", async () => {
+  state.servers = Array.from({ length: 101 }, (_, i) => hostedServer(i + 1));
+  state.checkPolicyGrants.mockImplementation(
+    (request: { checkAgentPolicyGrantsForm: { policyGrants: unknown[] } }) =>
+      Promise.resolve({
+        results: request.checkAgentPolicyGrantsForm.policyGrants.map(() => ({
+          allowed: true,
+        })),
+      }),
+  );
+  state.checkServerAccess
+    .mockResolvedValueOnce({
+      results: Array.from({ length: 100 }, (_, i) => ({
+        agentAllowed: true,
+        owner: i === 0 ? "blocked" : "allowed",
+      })),
+    })
+    .mockRejectedValueOnce(new Error("Owner check unavailable"));
+  renderEditor();
+  expect(
+    await screen.findByText("Trace agent can't use 1 server"),
+  ).toBeTruthy();
 });
 
 it("does not blame the owner for a refused check", async () => {
@@ -462,6 +560,28 @@ it("refreshes the grant list after a failed save without waiting for checks", as
   });
 });
 
+it("asks about a public server whose toolset's own server is private", async () => {
+  state.servers = [
+    { ...hostedServer(0), name: "Public wrapper", visibility: "public" },
+    { ...hostedServer(0), id: "toolset", name: "Toolset server" },
+  ];
+  state.checkServerAccess.mockResolvedValue({
+    results: [
+      { agentAllowed: true, owner: "missing" },
+      { agentAllowed: true, owner: "missing" },
+    ],
+  });
+  renderEditor();
+  await waitFor(() => {
+    expect(state.checkServerAccess).toHaveBeenCalled();
+  });
+  expect(
+    state.checkServerAccess.mock.calls[0]?.[0].checkAgentServerAccessForm
+      .servers,
+  ).toHaveLength(1);
+  expect(await screen.findAllByText("Owner can't connect")).toHaveLength(2);
+});
+
 it("asks once for two servers in front of the same toolset", async () => {
   state.servers = [
     hostedServer(0),
@@ -476,4 +596,99 @@ it("asks once for two servers in front of the same toolset", async () => {
     state.checkPolicyGrants.mock.calls[0]?.[0].checkAgentPolicyGrantsForm
       .policyGrants,
   ).toHaveLength(1);
+});
+
+it("does not warn on a public server for its private sibling's answer", async () => {
+  state.servers = [
+    { ...hostedServer(0), name: "Private wrapper" },
+    {
+      ...hostedServer(0),
+      id: "toolset",
+      name: "Public server",
+      visibility: "public",
+    },
+  ];
+  state.checkServerAccess.mockResolvedValue({
+    results: [{ agentAllowed: true, owner: "missing" }],
+  });
+  renderEditor();
+  expect(
+    await screen.findByText(/can't connect to Private wrapper\./),
+  ).toBeTruthy();
+  expect(screen.getAllByText("Owner can't connect")).toHaveLength(1);
+});
+
+it("gives each server the remedy for its own refusal", async () => {
+  state.servers = [hostedServer(1), hostedServer(2)];
+  state.checkPolicyGrants.mockResolvedValue({
+    results: [{ allowed: true }, { allowed: true }],
+  });
+  state.checkServerAccess.mockResolvedValue({
+    results: [
+      { agentAllowed: true, owner: "blocked" },
+      { agentAllowed: true, owner: "missing" },
+    ],
+  });
+  renderEditor();
+  expect(
+    await screen.findByText(
+      /an admin removes the rule that blocks Ada Owner from Connect on Hosted server 1, and checks a rule still gives Ada Owner Connect there and an admin gives Ada Owner Connect on Hosted server 2/,
+    ),
+  ).toBeTruthy();
+});
+
+it("says when the owner's access could not be checked", async () => {
+  state.checkServerAccess.mockRejectedValue(new Error("Network unavailable"));
+  renderEditor();
+  expect(
+    await screen.findByText(
+      "Couldn't check whether Ada Owner can connect to Hosted server.",
+    ),
+  ).toBeTruthy();
+  expect(screen.queryByText("Owner can't connect")).toBeNull();
+});
+
+it("does not show an older refusal as current after a failed recheck", async () => {
+  const client = new QueryClient();
+  state.checkServerAccess.mockResolvedValue({
+    results: [{ agentAllowed: true, owner: "missing" }],
+  });
+  renderEditor(client);
+  expect(await screen.findByText("Owner can't connect")).toBeTruthy();
+  state.checkServerAccess.mockRejectedValue(new Error("Network unavailable"));
+  await client.invalidateQueries({ queryKey: ["agent-server-access"] });
+  expect(
+    await screen.findByText(
+      "Couldn't check whether Ada Owner can connect to Hosted server.",
+    ),
+  ).toBeTruthy();
+  expect(screen.queryByText("Owner can't connect")).toBeNull();
+});
+
+it("does not show an owner check that was in flight before a save", async () => {
+  let answerOld: (value: unknown) => void = () => {};
+  state.checkServerAccess.mockReturnValueOnce(
+    new Promise((resolve) => {
+      answerOld = resolve;
+    }),
+  );
+  state.checkServerAccess.mockResolvedValue({
+    results: [{ agentAllowed: false, owner: "missing" }],
+  });
+  renderEditor();
+  await waitFor(() => {
+    expect(connectBox().hasAttribute("disabled")).toBe(false);
+  });
+  fireEvent.click(connectBox());
+  await waitFor(() => {
+    expect(state.checkServerAccess).toHaveBeenCalledTimes(2);
+  });
+  answerOld({ results: [{ agentAllowed: true, owner: "missing" }] });
+  await waitFor(() => {
+    expect(state.create).toHaveBeenCalled();
+  });
+  await new Promise((resolve) => {
+    setTimeout(resolve, 50);
+  });
+  expect(screen.queryByText("Owner can't connect")).toBeNull();
 });

@@ -58,6 +58,15 @@ type CheckPolicyGrantsRequestBody struct {
 	PolicyGrants []*AgentPolicyGrantFormRequestBodyRequestBody `form:"policy_grants,omitempty" json:"policy_grants,omitempty" xml:"policy_grants,omitempty"`
 }
 
+// CheckServerAccessRequestBody is the type of the "agents" service
+// "checkServerAccess" endpoint HTTP request body.
+type CheckServerAccessRequestBody struct {
+	// The agent to check.
+	AgentID *string `form:"agent_id,omitempty" json:"agent_id,omitempty" xml:"agent_id,omitempty"`
+	// The servers to check, answered in the same order.
+	Servers []*AgentServerRefRequestBodyRequestBody `form:"servers,omitempty" json:"servers,omitempty" xml:"servers,omitempty"`
+}
+
 // CreatePolicyGrantRequestBody is the type of the "agents" service
 // "createPolicyGrant" endpoint HTTP request body.
 type CreatePolicyGrantRequestBody struct {
@@ -273,6 +282,13 @@ type ListPolicyGrantsResponseBody []*AgentPolicyGrantResponse
 type CheckPolicyGrantsResponseBody struct {
 	// One answer per requested grant, in request order.
 	Results []*AgentPolicyGrantCheckResponseBody `form:"results" json:"results" xml:"results"`
+}
+
+// CheckServerAccessResponseBody is the type of the "agents" service
+// "checkServerAccess" endpoint HTTP response body.
+type CheckServerAccessResponseBody struct {
+	// One answer per requested server, in request order.
+	Results []*AgentServerAccessResponseBody `form:"results" json:"results" xml:"results"`
 }
 
 // CreatePolicyGrantResponseBody is the type of the "agents" service
@@ -2246,6 +2262,190 @@ type CheckPolicyGrantsUnexpectedResponseBody struct {
 // service "checkPolicyGrants" endpoint HTTP response body for the
 // "gateway_error" error.
 type CheckPolicyGrantsGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CheckServerAccessUnauthorizedResponseBody is the type of the "agents"
+// service "checkServerAccess" endpoint HTTP response body for the
+// "unauthorized" error.
+type CheckServerAccessUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CheckServerAccessForbiddenResponseBody is the type of the "agents" service
+// "checkServerAccess" endpoint HTTP response body for the "forbidden" error.
+type CheckServerAccessForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CheckServerAccessBadRequestResponseBody is the type of the "agents" service
+// "checkServerAccess" endpoint HTTP response body for the "bad_request" error.
+type CheckServerAccessBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CheckServerAccessNotFoundResponseBody is the type of the "agents" service
+// "checkServerAccess" endpoint HTTP response body for the "not_found" error.
+type CheckServerAccessNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CheckServerAccessConflictResponseBody is the type of the "agents" service
+// "checkServerAccess" endpoint HTTP response body for the "conflict" error.
+type CheckServerAccessConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CheckServerAccessUnsupportedMediaResponseBody is the type of the "agents"
+// service "checkServerAccess" endpoint HTTP response body for the
+// "unsupported_media" error.
+type CheckServerAccessUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CheckServerAccessInvalidResponseBody is the type of the "agents" service
+// "checkServerAccess" endpoint HTTP response body for the "invalid" error.
+type CheckServerAccessInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CheckServerAccessInvariantViolationResponseBody is the type of the "agents"
+// service "checkServerAccess" endpoint HTTP response body for the
+// "invariant_violation" error.
+type CheckServerAccessInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CheckServerAccessUnexpectedResponseBody is the type of the "agents" service
+// "checkServerAccess" endpoint HTTP response body for the "unexpected" error.
+type CheckServerAccessUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CheckServerAccessGatewayErrorResponseBody is the type of the "agents"
+// service "checkServerAccess" endpoint HTTP response body for the
+// "gateway_error" error.
+type CheckServerAccessGatewayErrorResponseBody struct {
 	// Name is the name of this class of errors.
 	Name string `form:"name" json:"name" xml:"name"`
 	// ID is a unique identifier for this particular occurrence of the problem.
@@ -4578,6 +4778,16 @@ type AgentPolicyGrantCheckResponseBody struct {
 	LimitedBy *string `form:"limited_by,omitempty" json:"limited_by,omitempty" xml:"limited_by,omitempty"`
 }
 
+// AgentServerAccessResponseBody is used to define fields on response body
+// types.
+type AgentServerAccessResponseBody struct {
+	// Whether the agent's own rules allow Connect.
+	AgentAllowed bool `form:"agent_allowed" json:"agent_allowed" xml:"agent_allowed"`
+	// The owner's Connect on the server. An agent can only do what its owner can,
+	// so a run is refused unless this is allowed.
+	Owner string `form:"owner" json:"owner" xml:"owner"`
+}
+
 // AgentPolicySelectorResponseBody is used to define fields on response body
 // types.
 type AgentPolicySelectorResponseBody struct {
@@ -4655,6 +4865,15 @@ type AgentPolicySelectorRequestBodyRequestBody struct {
 	ServerURL *string `form:"server_url,omitempty" json:"server_url,omitempty" xml:"server_url,omitempty"`
 	// Server identity filter (risk policy scopes only).
 	ServerIdentity *string `form:"server_identity,omitempty" json:"server_identity,omitempty" xml:"server_identity,omitempty"`
+}
+
+// AgentServerRefRequestBodyRequestBody is used to define fields on request
+// body types.
+type AgentServerRefRequestBodyRequestBody struct {
+	// The id connect grants name.
+	ResourceID *string `form:"resource_id,omitempty" json:"resource_id,omitempty" xml:"resource_id,omitempty"`
+	// The server's project.
+	ProjectID *string `form:"project_id,omitempty" json:"project_id,omitempty" xml:"project_id,omitempty"`
 }
 
 // AgentPolicySelector is used to define fields on request body types.
@@ -4862,6 +5081,25 @@ func NewCheckPolicyGrantsResponseBody(res *agents.CheckAgentPolicyGrantsResult) 
 		}
 	} else {
 		body.Results = []*AgentPolicyGrantCheckResponseBody{}
+	}
+	return body
+}
+
+// NewCheckServerAccessResponseBody builds the HTTP response body from the
+// result of the "checkServerAccess" endpoint of the "agents" service.
+func NewCheckServerAccessResponseBody(res *agents.CheckAgentServerAccessResult) *CheckServerAccessResponseBody {
+	body := &CheckServerAccessResponseBody{}
+	if res.Results != nil {
+		body.Results = make([]*AgentServerAccessResponseBody, len(res.Results))
+		for i, val := range res.Results {
+			if val == nil {
+				body.Results[i] = nil
+				continue
+			}
+			body.Results[i] = marshalAgentsAgentServerAccessToAgentServerAccessResponseBody(val)
+		}
+	} else {
+		body.Results = []*AgentServerAccessResponseBody{}
 	}
 	return body
 }
@@ -6456,6 +6694,148 @@ func NewCheckPolicyGrantsUnexpectedResponseBody(res *goa.ServiceError) *CheckPol
 // from the result of the "checkPolicyGrants" endpoint of the "agents" service.
 func NewCheckPolicyGrantsGatewayErrorResponseBody(res *goa.ServiceError) *CheckPolicyGrantsGatewayErrorResponseBody {
 	body := &CheckPolicyGrantsGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCheckServerAccessUnauthorizedResponseBody builds the HTTP response body
+// from the result of the "checkServerAccess" endpoint of the "agents" service.
+func NewCheckServerAccessUnauthorizedResponseBody(res *goa.ServiceError) *CheckServerAccessUnauthorizedResponseBody {
+	body := &CheckServerAccessUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCheckServerAccessForbiddenResponseBody builds the HTTP response body from
+// the result of the "checkServerAccess" endpoint of the "agents" service.
+func NewCheckServerAccessForbiddenResponseBody(res *goa.ServiceError) *CheckServerAccessForbiddenResponseBody {
+	body := &CheckServerAccessForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCheckServerAccessBadRequestResponseBody builds the HTTP response body
+// from the result of the "checkServerAccess" endpoint of the "agents" service.
+func NewCheckServerAccessBadRequestResponseBody(res *goa.ServiceError) *CheckServerAccessBadRequestResponseBody {
+	body := &CheckServerAccessBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCheckServerAccessNotFoundResponseBody builds the HTTP response body from
+// the result of the "checkServerAccess" endpoint of the "agents" service.
+func NewCheckServerAccessNotFoundResponseBody(res *goa.ServiceError) *CheckServerAccessNotFoundResponseBody {
+	body := &CheckServerAccessNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCheckServerAccessConflictResponseBody builds the HTTP response body from
+// the result of the "checkServerAccess" endpoint of the "agents" service.
+func NewCheckServerAccessConflictResponseBody(res *goa.ServiceError) *CheckServerAccessConflictResponseBody {
+	body := &CheckServerAccessConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCheckServerAccessUnsupportedMediaResponseBody builds the HTTP response
+// body from the result of the "checkServerAccess" endpoint of the "agents"
+// service.
+func NewCheckServerAccessUnsupportedMediaResponseBody(res *goa.ServiceError) *CheckServerAccessUnsupportedMediaResponseBody {
+	body := &CheckServerAccessUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCheckServerAccessInvalidResponseBody builds the HTTP response body from
+// the result of the "checkServerAccess" endpoint of the "agents" service.
+func NewCheckServerAccessInvalidResponseBody(res *goa.ServiceError) *CheckServerAccessInvalidResponseBody {
+	body := &CheckServerAccessInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCheckServerAccessInvariantViolationResponseBody builds the HTTP response
+// body from the result of the "checkServerAccess" endpoint of the "agents"
+// service.
+func NewCheckServerAccessInvariantViolationResponseBody(res *goa.ServiceError) *CheckServerAccessInvariantViolationResponseBody {
+	body := &CheckServerAccessInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCheckServerAccessUnexpectedResponseBody builds the HTTP response body
+// from the result of the "checkServerAccess" endpoint of the "agents" service.
+func NewCheckServerAccessUnexpectedResponseBody(res *goa.ServiceError) *CheckServerAccessUnexpectedResponseBody {
+	body := &CheckServerAccessUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCheckServerAccessGatewayErrorResponseBody builds the HTTP response body
+// from the result of the "checkServerAccess" endpoint of the "agents" service.
+func NewCheckServerAccessGatewayErrorResponseBody(res *goa.ServiceError) *CheckServerAccessGatewayErrorResponseBody {
+	body := &CheckServerAccessGatewayErrorResponseBody{
 		Name:      res.Name,
 		ID:        res.ID,
 		Message:   res.Message,
@@ -8317,6 +8697,25 @@ func NewCheckPolicyGrantsPayload(body *CheckPolicyGrantsRequestBody, sessionToke
 	return v
 }
 
+// NewCheckServerAccessPayload builds a agents service checkServerAccess
+// endpoint payload.
+func NewCheckServerAccessPayload(body *CheckServerAccessRequestBody, sessionToken *string) *agents.CheckServerAccessPayload {
+	v := &agents.CheckServerAccessPayload{
+		AgentID: *body.AgentID,
+	}
+	v.Servers = make([]*agents.AgentServerRef, len(body.Servers))
+	for i, val := range body.Servers {
+		if val == nil {
+			v.Servers[i] = nil
+			continue
+		}
+		v.Servers[i] = unmarshalAgentServerRefRequestBodyRequestBodyToAgentsAgentServerRef(val)
+	}
+	v.SessionToken = sessionToken
+
+	return v
+}
+
 // NewCreatePolicyGrantPayload builds a agents service createPolicyGrant
 // endpoint payload.
 func NewCreatePolicyGrantPayload(body *CreatePolicyGrantRequestBody, sessionToken *string) *agents.CreatePolicyGrantPayload {
@@ -8542,6 +8941,34 @@ func ValidateCheckPolicyGrantsRequestBody(body *CheckPolicyGrantsRequestBody) (e
 	for _, e := range body.PolicyGrants {
 		if e != nil {
 			if err2 := ValidateAgentPolicyGrantFormRequestBodyRequestBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	return
+}
+
+// ValidateCheckServerAccessRequestBody runs the validations defined on
+// CheckServerAccessRequestBody
+func ValidateCheckServerAccessRequestBody(body *CheckServerAccessRequestBody) (err error) {
+	if body.AgentID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("agent_id", "body"))
+	}
+	if body.Servers == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("servers", "body"))
+	}
+	if body.AgentID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.agent_id", *body.AgentID, goa.FormatUUID))
+	}
+	if len(body.Servers) < 1 {
+		err = goa.MergeErrors(err, goa.InvalidLengthError("body.servers", body.Servers, len(body.Servers), 1, true))
+	}
+	if len(body.Servers) > 100 {
+		err = goa.MergeErrors(err, goa.InvalidLengthError("body.servers", body.Servers, len(body.Servers), 100, false))
+	}
+	for _, e := range body.Servers {
+		if e != nil {
+			if err2 := ValidateAgentServerRefRequestBodyRequestBody(e); err2 != nil {
 				err = goa.MergeErrors(err, err2)
 			}
 		}
@@ -8810,6 +9237,24 @@ func ValidateAgentPolicySelectorRequestBodyRequestBody(body *AgentPolicySelector
 	}
 	if body.ServerURL != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.server_url", *body.ServerURL, goa.FormatURI))
+	}
+	return
+}
+
+// ValidateAgentServerRefRequestBodyRequestBody runs the validations defined on
+// AgentServerRefRequestBodyRequestBody
+func ValidateAgentServerRefRequestBodyRequestBody(body *AgentServerRefRequestBodyRequestBody) (err error) {
+	if body.ResourceID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("resource_id", "body"))
+	}
+	if body.ProjectID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("project_id", "body"))
+	}
+	if body.ResourceID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.resource_id", *body.ResourceID, goa.FormatUUID))
+	}
+	if body.ProjectID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.project_id", *body.ProjectID, goa.FormatUUID))
 	}
 	return
 }

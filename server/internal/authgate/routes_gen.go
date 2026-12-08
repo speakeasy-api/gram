@@ -610,6 +610,7 @@ var routes = map[string]route{
 	"POST /rpc/agent.upsertAiScanTarget":                                      {headers: []string{"Gram-Session"}, cookies: []string{"gram_session"}},
 	"POST /rpc/agents.blockOnConnection":                                      {headers: []string{"Gram-Session"}, cookies: []string{"gram_session"}},
 	"POST /rpc/agents.checkPolicyGrants":                                      {headers: []string{"Gram-Session"}, cookies: []string{"gram_session"}},
+	"POST /rpc/agents.checkServerAccess":                                      {headers: []string{"Gram-Session"}, cookies: []string{"gram_session"}},
 	"POST /rpc/agents.create":                                                 {headers: []string{"Gram-Session"}, cookies: []string{"gram_session"}},
 	"POST /rpc/agents.createPolicyGrant":                                      {headers: []string{"Gram-Session"}, cookies: []string{"gram_session"}},
 	"POST /rpc/agents.delete":                                                 {headers: []string{"Gram-Session"}, cookies: []string{"gram_session"}},

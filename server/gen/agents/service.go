@@ -44,6 +44,10 @@ type Service interface {
 	// caller by default). Uses the authorization and containment rule of
 	// agents.create and agents.createPolicyGrant, which still check every write.
 	CheckPolicyGrants(context.Context, *CheckPolicyGrantsPayload) (res *CheckAgentPolicyGrantsResult, err error)
+	// Check whether the agent's runs may connect to each server now, from the
+	// agent's own rules and its owner's live access, loaded as a run loads them.
+	// Writes nothing. Open to people who can change the agent's policy.
+	CheckServerAccess(context.Context, *CheckServerAccessPayload) (res *CheckAgentServerAccessResult, err error)
 	// CreatePolicyGrant implements createPolicyGrant.
 	CreatePolicyGrant(context.Context, *CreatePolicyGrantPayload) (res *AgentPolicyGrant, err error)
 	// UpdatePolicyGrant implements updatePolicyGrant.
@@ -95,7 +99,7 @@ const ServiceName = "agents"
 // MethodNames lists the service method names as defined in the design. These
 // are the same values that are set in the endpoint request contexts under the
 // MethodKey key.
-var MethodNames = [22]string{"listSessions", "revokeSession", "list", "create", "get", "getRuntimeGateway", "rename", "listDelegableGrants", "listPolicyGrants", "checkPolicyGrants", "createPolicyGrant", "updatePolicyGrant", "deletePolicyGrant", "listConnectionBlocks", "blockAgentOnConnection", "removeConnectionBlock", "transfer", "reassign", "suspend", "resume", "revoke", "delete"}
+var MethodNames = [23]string{"listSessions", "revokeSession", "list", "create", "get", "getRuntimeGateway", "rename", "listDelegableGrants", "listPolicyGrants", "checkPolicyGrants", "checkServerAccess", "createPolicyGrant", "updatePolicyGrant", "deletePolicyGrant", "listConnectionBlocks", "blockAgentOnConnection", "removeConnectionBlock", "transfer", "reassign", "suspend", "resume", "revoke", "delete"}
 
 // AgentConnectionBlock is the result type of the agents service
 // blockAgentOnConnection method.
@@ -200,6 +204,25 @@ type AgentRuntimeGateway struct {
 	UnavailableReason *string
 }
 
+// Whether a run of the agent may connect to one server now, from the agent's
+// own rules and its owner's.
+type AgentServerAccess struct {
+	// Whether the agent's own rules allow Connect.
+	AgentAllowed bool
+	// The owner's Connect on the server. An agent can only do what its owner can,
+	// so a run is refused unless this is allowed.
+	Owner string
+}
+
+// An MCP server as connect grants name it: the toolset id for a hosted server,
+// else the server id.
+type AgentServerRef struct {
+	// The id connect grants name.
+	ResourceID string
+	// The server's project.
+	ProjectID string
+}
+
 type AgentSession struct {
 	ID string
 	// Who signed in: the agent itself, or a workload that federation assigns to
@@ -236,6 +259,13 @@ type CheckAgentPolicyGrantsResult struct {
 	Results []*AgentPolicyGrantCheck
 }
 
+// CheckAgentServerAccessResult is the result type of the agents service
+// checkServerAccess method.
+type CheckAgentServerAccessResult struct {
+	// One answer per requested server, in request order.
+	Results []*AgentServerAccess
+}
+
 // CheckPolicyGrantsPayload is the payload type of the agents service
 // checkPolicyGrants method.
 type CheckPolicyGrantsPayload struct {
@@ -248,6 +278,16 @@ type CheckPolicyGrantsPayload struct {
 	OwnerUserID *string
 	// The grants to check, answered in the same order.
 	PolicyGrants []*AgentPolicyGrantForm
+}
+
+// CheckServerAccessPayload is the payload type of the agents service
+// checkServerAccess method.
+type CheckServerAccessPayload struct {
+	SessionToken *string
+	// The agent to check.
+	AgentID string
+	// The servers to check, answered in the same order.
+	Servers []*AgentServerRef
 }
 
 // CreatePayload is the payload type of the agents service create method.

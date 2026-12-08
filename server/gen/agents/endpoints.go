@@ -26,6 +26,7 @@ type Endpoints struct {
 	ListDelegableGrants    goa.Endpoint
 	ListPolicyGrants       goa.Endpoint
 	CheckPolicyGrants      goa.Endpoint
+	CheckServerAccess      goa.Endpoint
 	CreatePolicyGrant      goa.Endpoint
 	UpdatePolicyGrant      goa.Endpoint
 	DeletePolicyGrant      goa.Endpoint
@@ -55,6 +56,7 @@ func NewEndpoints(s Service) *Endpoints {
 		ListDelegableGrants:    NewListDelegableGrantsEndpoint(s, a.APIKeyAuth),
 		ListPolicyGrants:       NewListPolicyGrantsEndpoint(s, a.APIKeyAuth),
 		CheckPolicyGrants:      NewCheckPolicyGrantsEndpoint(s, a.APIKeyAuth),
+		CheckServerAccess:      NewCheckServerAccessEndpoint(s, a.APIKeyAuth),
 		CreatePolicyGrant:      NewCreatePolicyGrantEndpoint(s, a.APIKeyAuth),
 		UpdatePolicyGrant:      NewUpdatePolicyGrantEndpoint(s, a.APIKeyAuth),
 		DeletePolicyGrant:      NewDeletePolicyGrantEndpoint(s, a.APIKeyAuth),
@@ -82,6 +84,7 @@ func (e *Endpoints) Use(m func(goa.Endpoint) goa.Endpoint) {
 	e.ListDelegableGrants = m(e.ListDelegableGrants)
 	e.ListPolicyGrants = m(e.ListPolicyGrants)
 	e.CheckPolicyGrants = m(e.CheckPolicyGrants)
+	e.CheckServerAccess = m(e.CheckServerAccess)
 	e.CreatePolicyGrant = m(e.CreatePolicyGrant)
 	e.UpdatePolicyGrant = m(e.UpdatePolicyGrant)
 	e.DeletePolicyGrant = m(e.DeletePolicyGrant)
@@ -323,6 +326,29 @@ func NewCheckPolicyGrantsEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFun
 			return nil, err
 		}
 		return s.CheckPolicyGrants(ctx, p)
+	}
+}
+
+// NewCheckServerAccessEndpoint returns an endpoint function that calls the
+// method "checkServerAccess" of service "agents".
+func NewCheckServerAccessEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*CheckServerAccessPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "session",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.SessionToken != nil {
+			key = *p.SessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.CheckServerAccess(ctx, p)
 	}
 }
 
