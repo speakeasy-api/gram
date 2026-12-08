@@ -469,3 +469,44 @@ func TestDuplicateClient_RBACForbidden(t *testing.T) {
 	_, err := ti.service.DuplicateClient(ctx, newDuplicateClientPayload(sourceID))
 	requireOopsCode(t, err, oops.CodeForbidden)
 }
+
+// TestDuplicateClient_CopiesSessionLimits proves a copy keeps the source's
+// session inactivity timeout and maximum duration, set or unset, on both the
+// credential and the client metadata document paths.
+func TestDuplicateClient_CopiesSessionLimits(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+
+	credentialSource := createOrganizationLevelSourceClient(t, ctx, ti, "dup-limits-issuer")
+	cimdIssuerID := createCIMDIssuer(t, ctx, ti, "dup-limits-cimd-issuer", "https://idp.example.com/authorize", "https://idp.example.com/token")
+	cimdSource, err := ti.service.CreateCimdClient(ctx, &orgclientsgen.CreateCimdClientPayload{RemoteSessionIssuerID: cimdIssuerID.String()})
+	require.NoError(t, err)
+
+	for _, sourceID := range []string{credentialSource, cimdSource.ID} {
+		_, err := ti.service.UpdateClient(ctx, &orgclientsgen.UpdateClientPayload{ID: sourceID, SessionInactivityTimeoutSeconds: new(3600)})
+		require.NoError(t, err)
+		duplicate, err := ti.service.DuplicateClient(ctx, newDuplicateClientPayload(sourceID))
+		require.NoError(t, err)
+		require.Equal(t, new(3600), duplicate.SessionInactivityTimeoutSeconds)
+		require.Nil(t, duplicate.SessionMaximumDurationSeconds, "an unset limit stays unset")
+
+		_, err = ti.service.UpdateClient(ctx, &orgclientsgen.UpdateClientPayload{ID: sourceID, SessionMaximumDurationSeconds: new(86400)})
+		require.NoError(t, err)
+		duplicate, err = ti.service.DuplicateClient(ctx, newDuplicateClientPayload(sourceID))
+		require.NoError(t, err)
+		require.Equal(t, new(3600), duplicate.SessionInactivityTimeoutSeconds)
+		require.Equal(t, new(86400), duplicate.SessionMaximumDurationSeconds)
+
+		stored, err := ti.service.GetClient(ctx, &orgclientsgen.GetClientPayload{ID: duplicate.ID, SessionToken: nil, ApikeyToken: nil})
+		require.NoError(t, err)
+		require.Equal(t, new(3600), stored.SessionInactivityTimeoutSeconds)
+		require.Equal(t, new(86400), stored.SessionMaximumDurationSeconds)
+
+		entry, err := audittest.LatestAuditLogByActionAndSubject(ctx, ti.conn, audit.ActionRemoteSessionClientDuplicate, duplicate.ID)
+		require.NoError(t, err)
+		snapshot, err := audittest.DecodeAuditData(entry.AfterSnapshot)
+		require.NoError(t, err)
+		require.InDelta(t, 86400, snapshot["SessionMaximumDurationSeconds"], 0, "the audit snapshot records the copied limits")
+	}
+}

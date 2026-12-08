@@ -74,6 +74,14 @@ export type UpdateRemoteSessionClientForm = {
    */
   scope?: Array<string> | undefined;
   /**
+   * End a remote session obtained through this client after this many seconds without use. At least 3600 (1 hour). Pass 0 to remove the limit. Changing it requires org:admin. Omit to leave unchanged. Raising or removing a limit does not revive a session it has already ended: that session is revoked and its user reconnects.
+   */
+  sessionInactivityTimeoutSeconds?: number | undefined;
+  /**
+   * End a remote session obtained through this client this many seconds after it was authorized. At least 3600 (1 hour). Pass 0 to remove the limit. Changing it requires org:admin. Omit to leave unchanged. Raising or removing a limit does not revive a session it has already ended: that session is revoked and its user reconnects.
+   */
+  sessionMaximumDurationSeconds?: number | undefined;
+  /**
    * Change the aud claim format used in private_key_jwt assertions. Omit to leave unchanged.
    */
   tokenEndpointAuthAudienceFormat?:
@@ -108,6 +116,8 @@ export type UpdateRemoteSessionClientForm$Outbound = {
   id: string;
   legacy_callback_url?: boolean | undefined;
   scope?: Array<string> | undefined;
+  session_inactivity_timeout_seconds?: number | undefined;
+  session_maximum_duration_seconds?: number | undefined;
   token_endpoint_auth_audience_format?: string | undefined;
   token_endpoint_auth_method?: string | undefined;
 };
@@ -126,6 +136,8 @@ export const UpdateRemoteSessionClientForm$outboundSchema: z.ZodMiniType<
     id: z.string(),
     legacyCallbackUrl: z.optional(z.boolean()),
     scope: z.optional(z.array(z.string())),
+    sessionInactivityTimeoutSeconds: z.optional(z.int()),
+    sessionMaximumDurationSeconds: z.optional(z.int()),
     tokenEndpointAuthAudienceFormat: z.optional(
       UpdateRemoteSessionClientFormTokenEndpointAuthAudienceFormat$outboundSchema,
     ),
@@ -140,6 +152,8 @@ export const UpdateRemoteSessionClientForm$outboundSchema: z.ZodMiniType<
       displayName: "display_name",
       forwardClientName: "forward_client_name",
       legacyCallbackUrl: "legacy_callback_url",
+      sessionInactivityTimeoutSeconds: "session_inactivity_timeout_seconds",
+      sessionMaximumDurationSeconds: "session_maximum_duration_seconds",
       tokenEndpointAuthAudienceFormat: "token_endpoint_auth_audience_format",
       tokenEndpointAuthMethod: "token_endpoint_auth_method",
     });

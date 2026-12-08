@@ -131,6 +131,14 @@ export type RemoteSessionClient = {
    */
   scope?: Array<string> | undefined;
   /**
+   * Seconds without use after which a remote session obtained through this client ends. Absent when there is no inactivity limit.
+   */
+  sessionInactivityTimeoutSeconds?: number | undefined;
+  /**
+   * Seconds after authorization at which a remote session obtained through this client ends. Absent when there is no maximum.
+   */
+  sessionMaximumDurationSeconds?: number | undefined;
+  /**
    * Identifier used as the aud claim in private_key_jwt assertions. Null resolves to issuer.
    */
   tokenEndpointAuthAudienceFormat?: TokenEndpointAuthAudienceFormat | undefined;
@@ -201,6 +209,8 @@ export const RemoteSessionClient$inboundSchema: z.ZodMiniType<
     project_id: z.string(),
     remote_session_issuer_id: z.string(),
     scope: z.optional(z.array(z.string())),
+    session_inactivity_timeout_seconds: z.optional(z.int()),
+    session_maximum_duration_seconds: z.optional(z.int()),
     token_endpoint_auth_audience_format: z.optional(
       TokenEndpointAuthAudienceFormat$inboundSchema,
     ),
@@ -235,6 +245,8 @@ export const RemoteSessionClient$inboundSchema: z.ZodMiniType<
       "organization_id": "organizationId",
       "project_id": "projectId",
       "remote_session_issuer_id": "remoteSessionIssuerId",
+      "session_inactivity_timeout_seconds": "sessionInactivityTimeoutSeconds",
+      "session_maximum_duration_seconds": "sessionMaximumDurationSeconds",
       "token_endpoint_auth_audience_format": "tokenEndpointAuthAudienceFormat",
       "token_endpoint_auth_method": "tokenEndpointAuthMethod",
       "updated_at": "updatedAt",

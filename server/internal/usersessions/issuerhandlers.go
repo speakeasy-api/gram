@@ -23,6 +23,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/sessionlimits"
 	toolsetsrepo "github.com/speakeasy-api/gram/server/internal/toolsets/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/authserver"
@@ -43,6 +44,19 @@ func sessionDurationFromHours(hours int) (time.Duration, error) {
 	}
 
 	return time.Duration(int64(hours) * int64(time.Hour)), nil
+}
+
+// defaultMaximumSessionDurationHours is the longest session_duration_hours a
+// caller without org:admin may give an issuer it creates: the 14-day default
+// the dashboard's setup flows use. Shorter lengths only tighten sessions, so
+// setup flows that pick them (24 hours, 1 hour) keep working for project
+// members.
+const defaultMaximumSessionDurationHours = 14 * 24
+
+// requireSessionLimitAdmin gates a change to how long an issuer's sessions
+// last, which reaches every user signing in through it.
+func (s *Service) requireSessionLimitAdmin(ctx context.Context, authCtx *contextvalues.AuthContext) error {
+	return s.authz.RequireOrgAdminMutation(ctx, authCtx.ActiveOrganizationID)
 }
 
 // Creates an issuer. authn_challenge_mode is "chain" (the issuer
@@ -67,6 +81,16 @@ func (s *Service) CreateUserSessionIssuer(ctx context.Context, payload *gen.Crea
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid session_duration_hours: %v", err).LogError(ctx, logger)
 	}
+	if err := sessionlimits.Validate("session_inactivity_timeout_seconds", payload.SessionInactivityTimeoutSeconds); err != nil {
+		return nil, oops.E(oops.CodeBadRequest, err, "invalid session_inactivity_timeout_seconds: %v", err).LogWarn(ctx, logger)
+	}
+	// A project member may create an issuer with the default session limits
+	// or tighter ones; anything looser is an org:admin decision.
+	if payload.SessionDurationHours > defaultMaximumSessionDurationHours || sessionlimits.Set(payload.SessionInactivityTimeoutSeconds) {
+		if err := s.requireSessionLimitAdmin(ctx, authCtx); err != nil {
+			return nil, err
+		}
+	}
 
 	allowedRedirectHosts, err := oauthwire.NormalizeRedirectHosts(payload.AllowedRedirectHosts)
 	if err != nil {
@@ -88,14 +112,15 @@ func (s *Service) CreateUserSessionIssuer(ctx context.Context, payload *gen.Crea
 	defer o11y.NoLogDefer(func() error { return dbtx.Rollback(ctx) })
 
 	row, err := repo.New(dbtx).CreateUserSessionIssuer(ctx, repo.CreateUserSessionIssuerParams{
-		AuthorizationServerMode: conv.ToPGText(string(mode)),
-		UseAuthenticationHost:   pgtype.Bool{Bool: mode == authserver.ModeShared && s.sharedHosts.AuthenticationHostAvailable(), Valid: true},
-		ProjectID:               *authCtx.ProjectID,
-		OrganizationID:          conv.ToPGText(authCtx.ActiveOrganizationID),
-		Slug:                    payload.Slug,
-		AuthnChallengeMode:      payload.AuthnChallengeMode,
-		SessionDuration:         pgtype.Interval{Microseconds: dur.Microseconds(), Days: 0, Months: 0, Valid: true},
-		AllowedRedirectHosts:    allowedRedirectHosts,
+		AuthorizationServerMode:         conv.ToPGText(string(mode)),
+		UseAuthenticationHost:           pgtype.Bool{Bool: mode == authserver.ModeShared && s.sharedHosts.AuthenticationHostAvailable(), Valid: true},
+		ProjectID:                       *authCtx.ProjectID,
+		OrganizationID:                  conv.ToPGText(authCtx.ActiveOrganizationID),
+		Slug:                            payload.Slug,
+		AuthnChallengeMode:              payload.AuthnChallengeMode,
+		SessionDuration:                 pgtype.Interval{Microseconds: dur.Microseconds(), Days: 0, Months: 0, Valid: true},
+		SessionInactivityTimeoutSeconds: sessionlimits.CreateParam(payload.SessionInactivityTimeoutSeconds),
+		AllowedRedirectHosts:            allowedRedirectHosts,
 	})
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "create MCP sign-in").LogError(ctx, logger)
@@ -157,6 +182,9 @@ func (s *Service) UpdateUserSessionIssuer(ctx context.Context, payload *gen.Upda
 		}
 		durPtr = &parsed
 	}
+	if err := sessionlimits.Validate("session_inactivity_timeout_seconds", payload.SessionInactivityTimeoutSeconds); err != nil {
+		return nil, oops.E(oops.CodeBadRequest, err, "invalid session_inactivity_timeout_seconds: %v", err).LogWarn(ctx, logger)
+	}
 	// Validated in app code: the column carries no CHECK constraint by
 	// convention, and the Goa Enum only guards the generated client. A
 	// direct API caller can still send anything.
@@ -189,13 +217,23 @@ func (s *Service) UpdateUserSessionIssuer(ctx context.Context, payload *gen.Upda
 		return nil, oops.E(oops.CodeUnexpected, err, "get MCP sign-in").LogError(ctx, logger)
 	}
 
+	// Other fields keep project:write; a change to how long sessions last
+	// needs org:admin. Resending the stored value is not a change, so a
+	// form that submits every field still works for project members.
+	if sessionLimitsChange(existing, durPtr, payload.SessionInactivityTimeoutSeconds) {
+		if err := s.requireSessionLimitAdmin(ctx, authCtx); err != nil {
+			return nil, err
+		}
+	}
+
 	beforeView := UserSessionIssuerView(existing)
 
 	updated, err := txRepo.UpdateUserSessionIssuer(ctx, repo.UpdateUserSessionIssuerParams{
-		Slug:                 conv.PtrToPGText(payload.Slug),
-		AuthnChallengeMode:   conv.PtrToPGText(payload.AuthnChallengeMode),
-		SessionDuration:      conv.PtrToPGInterval(durPtr),
-		AllowedRedirectHosts: allowedRedirectHosts,
+		Slug:                            conv.PtrToPGText(payload.Slug),
+		AuthnChallengeMode:              conv.PtrToPGText(payload.AuthnChallengeMode),
+		SessionDuration:                 conv.PtrToPGInterval(durPtr),
+		SessionInactivityTimeoutSeconds: sessionlimits.UpdateParam(payload.SessionInactivityTimeoutSeconds),
+		AllowedRedirectHosts:            allowedRedirectHosts,
 		// Omitted leaves the stored value untouched, NULL included; the
 		// query COALESCEs on it.
 		ClientIDMetadataAdmissionMode:          conv.PtrToPGText(payload.ClientIDMetadataAdmissionMode),
@@ -231,6 +269,18 @@ func (s *Service) UpdateUserSessionIssuer(ctx context.Context, payload *gen.Upda
 	}
 
 	return s.issuerView(ctx, updated), nil
+}
+
+// sessionLimitsChange reports whether an update changes the issuer's session
+// length or inactivity timeout.
+func sessionLimitsChange(existing repo.UserSessionIssuer, duration *time.Duration, inactivitySeconds *int) bool {
+	if duration != nil {
+		stored, ok := conv.PGIntervalToDuration(existing.SessionDuration)
+		if !ok || stored != *duration {
+			return true
+		}
+	}
+	return sessionlimits.Changes(existing.SessionInactivityTimeoutSeconds, inactivitySeconds)
 }
 
 // Lists issuers; keyset paginated by id (descending).
@@ -525,6 +575,7 @@ func UserSessionIssuerView(row repo.UserSessionIssuer) *types.UserSessionIssuer 
 		Slug:                                   row.Slug,
 		AuthnChallengeMode:                     row.AuthnChallengeMode,
 		SessionDurationHours:                   int(dur / time.Hour),
+		SessionInactivityTimeoutSeconds:        sessionlimits.View(row.SessionInactivityTimeoutSeconds),
 		AllowedRedirectHosts:                   allowedRedirectHosts,
 		RegisteredRedirectClients:              nil,
 		ClientIDMetadataAdmissionMode:          string(mode),

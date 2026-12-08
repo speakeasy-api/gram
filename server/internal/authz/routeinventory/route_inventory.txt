@@ -766,7 +766,7 @@ remoteSessionClients.listRemoteSessionClients | session+project, key(producer)+p
 remoteSessionClients.prepareEMA | session+project, key(producer)+project | RequireOrgAdminMutation, project:read, project:write
 remoteSessionClients.readEMA | session+project, key(producer)+project | org:read, project:read, project:write
 remoteSessionClients.unlinkEMA | session+project, key(producer)+project | RequireOrgAdminMutation, project:read, project:write
-remoteSessionClients.updateRemoteSessionClient | session+project, key(producer)+project | project:write
+remoteSessionClients.updateRemoteSessionClient | session+project, key(producer)+project | RequireOrgAdminMutation, project:write
 remoteSessionIssuers.createRemoteSessionIssuer | session+project, key(producer)+project | project:write
 remoteSessionIssuers.deleteRemoteSessionIssuer | session+project, key(producer)+project | project:write
 remoteSessionIssuers.fetchRemoteSessionIssuerMetadata | session+project, key(producer)+project | none
@@ -1015,12 +1015,12 @@ userSessionClients.revokeUserSessionClient | session+project, key(producer)+proj
 userSessionClients.updateUserSessionClientRedirectURIs | session+project, key(producer)+project | project:read (project slug), org:admin, project:write
 userSessionConsents.listUserSessionConsents | session+project, key(producer)+project | project:read (project slug), project:read
 userSessionConsents.revokeUserSessionConsent | session+project, key(producer)+project | project:read (project slug), project:write
-userSessionIssuers.createUserSessionIssuer | session+project, key(producer)+project | project:read (project slug), project:write
+userSessionIssuers.createUserSessionIssuer | session+project, key(producer)+project | project:read (project slug), RequireOrgAdminMutation, project:write
 userSessionIssuers.deleteUserSessionIssuer | session+project, key(producer)+project | project:read (project slug), project:write
 userSessionIssuers.getAttachImpact | session+project, key(producer)+project | project:read (project slug), mcp:write
 userSessionIssuers.getUserSessionIssuer | session+project, key(producer)+project | project:read (project slug), project:read
 userSessionIssuers.listUserSessionIssuers | session+project, key(producer)+project | project:read (project slug), mcp:write, project:read
-userSessionIssuers.updateUserSessionIssuer | session+project, key(producer)+project | project:read (project slug), project:write
+userSessionIssuers.updateUserSessionIssuer | session+project, key(producer)+project | project:read (project slug), RequireOrgAdminMutation, project:write
 userSessionIssuersCimdClients.createUserSessionIssuerCimdClient | session+project, key(producer)+project | project:read (project slug), project:write
 userSessionIssuersCimdClients.deleteUserSessionIssuerCimdClient | session+project, key(producer)+project | project:read (project slug), project:write
 userSessionIssuersCimdClients.getUserSessionIssuerCimdClient | session+project, key(producer)+project | project:read (project slug), project:read

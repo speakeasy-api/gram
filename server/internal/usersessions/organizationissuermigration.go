@@ -330,6 +330,7 @@ func (s *Service) userSessionMigrationWarnings(ctx context.Context, source, targ
 	sourceView, targetView := s.issuerView(ctx, source), s.issuerView(ctx, target)
 	settings := []struct{ field, source, target string }{
 		{field: "session_duration_hours", source: strconv.Itoa(sourceView.SessionDurationHours), target: strconv.Itoa(targetView.SessionDurationHours)},
+		{field: "session_inactivity_timeout_seconds", source: sessionLimitWarningValue(sourceView.SessionInactivityTimeoutSeconds), target: sessionLimitWarningValue(targetView.SessionInactivityTimeoutSeconds)},
 		{field: "client_id_metadata_admission_mode", source: sourceView.ClientIDMetadataAdmissionMode, target: targetView.ClientIDMetadataAdmissionMode},
 		{field: "allowed_redirect_hosts", source: strings.Join(source.AllowedRedirectHosts, ", "), target: strings.Join(target.AllowedRedirectHosts, ", ")},
 		{field: "dynamic_client_registration_admission_mode", source: sourceView.DynamicClientRegistrationAdmissionMode, target: targetView.DynamicClientRegistrationAdmissionMode},
@@ -347,6 +348,15 @@ func (s *Service) userSessionMigrationWarnings(ctx context.Context, source, targ
 		}
 	}
 	return warnings
+}
+
+// sessionLimitWarningValue renders a session limit for a migration warning:
+// its seconds, or empty when the issuer sets none.
+func sessionLimitWarningValue(seconds *int) string {
+	if seconds == nil {
+		return ""
+	}
+	return strconv.Itoa(*seconds)
 }
 
 func (s *Service) buildUserSessionMigrationPreflight(ctx context.Context, q *repo.Queries, organizationID string, source, target repo.UserSessionIssuer) (userSessionMigrationPreflight, error) {

@@ -543,9 +543,14 @@ func userSessionIssuerCreationAttributes() {
 	Attribute("authn_challenge_mode", String, "How multi-remote authn challenges are presented: chain | interactive.", func() {
 		Enum("chain", "interactive")
 	})
-	Attribute("session_duration_hours", Int, "Maximum issued MCP session lifetime, in hours.", func() {
+	Attribute("session_duration_hours", Int, "Maximum issued MCP session lifetime, in hours. Values above 336 (14 days) require org:admin.", func() {
 		Minimum(1)
 		Maximum(2562047)
+	})
+	Attribute("session_inactivity_timeout_seconds", Int, "End an issued user session after this many seconds without a token refresh. At least 3600 (1 hour). Omit or pass 0 for no inactivity timeout. Setting one requires org:admin.", func() {
+		Minimum(0)
+		Maximum(2147483647)
+		Example(604800)
 	})
 
 	Attribute("allowed_redirect_hosts", ArrayOf(String), "Restrict OAuth client redirects to at most 100 exact hostnames or IP addresses. Do not include a scheme, port, path, or wildcard. An empty list adds no restriction.")
@@ -563,9 +568,14 @@ var UpdateUserSessionIssuerForm = Type("UpdateUserSessionIssuerForm", func() {
 	Attribute("authn_challenge_mode", String, "chain | interactive.", func() {
 		Enum("chain", "interactive")
 	})
-	Attribute("session_duration_hours", Int, "Maximum issued MCP session lifetime, in hours.", func() {
+	Attribute("session_duration_hours", Int, "Maximum issued MCP session lifetime, in hours. Changing it requires org:admin. Omit to leave unchanged.", func() {
 		Minimum(1)
 		Maximum(2562047)
+	})
+	Attribute("session_inactivity_timeout_seconds", Int, "End an issued user session after this many seconds without a token refresh. At least 3600 (1 hour). Pass 0 to remove the inactivity timeout. Changing it requires org:admin. Omit to leave unchanged. New sign-ins take the new value. A session already signed in keeps the timeout it started with, shortened to a tighter new value from its next refresh: a longer or removed timeout applies only to new sign-ins, and a session that started without a timeout never gains one.", func() {
+		Minimum(0)
+		Maximum(2147483647)
+		Example(604800)
 	})
 	Attribute("allowed_redirect_hosts", ArrayOf(String), "Restrict OAuth client redirects to at most 100 exact hostnames or IP addresses. Omit to leave unchanged; pass an empty array to remove the restriction.", func() {
 		// The generated Go client must omit nil but still send an explicit empty array.
@@ -612,6 +622,7 @@ var UserSessionIssuer = Type("UserSessionIssuer", func() {
 	Attribute("slug", String, "Issuer slug. Unique for project-owned issuers; organization-owned issuer slugs may repeat.")
 	Attribute("authn_challenge_mode", String, "chain | interactive.")
 	Attribute("session_duration_hours", Int, "Maximum issued MCP session lifetime, in hours.")
+	Attribute("session_inactivity_timeout_seconds", Int, "Seconds without a token refresh after which a new MCP session signed in through this issuer ends. Absent when the issuer has no inactivity timeout, so new sessions last for session_duration_hours. A session already signed in keeps the timeout it started with, shortened to this value from its next refresh when this value is tighter.")
 	Attribute("allowed_redirect_hosts", ArrayOf(String), "Exact hostnames or IP addresses allowed for OAuth client redirects. An empty list adds no restriction.")
 	Attribute("registered_redirect_clients", ArrayOf(UserSessionIssuerRegisteredRedirectClient), "Complete active client redirect inventory, included only when requested in organization issuer detail and the caller can read all registration projects. An empty array confirms there are no active registrations with redirect URIs.", func() {
 		// Distinguish a confirmed empty inventory from one the caller cannot read.

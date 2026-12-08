@@ -563,7 +563,8 @@ INSERT INTO user_session_issuers (
     client_id_metadata_admission_mode,
     trusted_remote_session_issuer_id,
     trusted_remote_session_client_id,
-    allowed_redirect_hosts
+    allowed_redirect_hosts,
+    session_inactivity_timeout_seconds
 )
 VALUES (
     NULL,
@@ -574,19 +575,21 @@ VALUES (
     'open',
     $5::uuid,
     $6::uuid,
-    COALESCE($7::text[], '{}'::text[])
+    COALESCE($7::text[], '{}'::text[]),
+    $8::integer
 )
 RETURNING id, project_id, organization_id, attachment_scope, slug, authn_challenge_mode, session_duration, session_inactivity_timeout_seconds, classification, client_id_metadata_admission_mode, dynamic_client_registration_admission_mode, trusted_remote_session_issuer_id, trusted_remote_session_client_id, use_authentication_host, authorization_server_mode, pinned_issuer_url, created_at, updated_at, deleted_at, deleted, allowed_redirect_hosts
 `
 
 type CreateOrganizationUserSessionIssuerParams struct {
-	OrganizationID               pgtype.Text
-	Slug                         string
-	AuthnChallengeMode           string
-	SessionDuration              pgtype.Interval
-	TrustedRemoteSessionIssuerID uuid.NullUUID
-	TrustedRemoteSessionClientID uuid.NullUUID
-	AllowedRedirectHosts         []string
+	OrganizationID                  pgtype.Text
+	Slug                            string
+	AuthnChallengeMode              string
+	SessionDuration                 pgtype.Interval
+	TrustedRemoteSessionIssuerID    uuid.NullUUID
+	TrustedRemoteSessionClientID    uuid.NullUUID
+	AllowedRedirectHosts            []string
+	SessionInactivityTimeoutSeconds pgtype.Int4
 }
 
 func (q *Queries) CreateOrganizationUserSessionIssuer(ctx context.Context, arg CreateOrganizationUserSessionIssuerParams) (UserSessionIssuer, error) {
@@ -598,6 +601,7 @@ func (q *Queries) CreateOrganizationUserSessionIssuer(ctx context.Context, arg C
 		arg.TrustedRemoteSessionIssuerID,
 		arg.TrustedRemoteSessionClientID,
 		arg.AllowedRedirectHosts,
+		arg.SessionInactivityTimeoutSeconds,
 	)
 	var i UserSessionIssuer
 	err := row.Scan(
@@ -1083,7 +1087,8 @@ INSERT INTO user_session_issuers (
     client_id_metadata_admission_mode,
     authorization_server_mode,
     use_authentication_host,
-    allowed_redirect_hosts
+    allowed_redirect_hosts,
+    session_inactivity_timeout_seconds
 )
 VALUES (
     $1::uuid,
@@ -1099,20 +1104,23 @@ VALUES (
     'open',
     COALESCE($6::text, 'endpoint'),
     COALESCE($7::boolean, false),
-    COALESCE($8::text[], '{}'::text[])
+    COALESCE($8::text[], '{}'::text[]),
+    -- NULL keeps sessions on the fixed session_duration.
+    $9::integer
 )
 RETURNING id, project_id, organization_id, attachment_scope, slug, authn_challenge_mode, session_duration, session_inactivity_timeout_seconds, classification, client_id_metadata_admission_mode, dynamic_client_registration_admission_mode, trusted_remote_session_issuer_id, trusted_remote_session_client_id, use_authentication_host, authorization_server_mode, pinned_issuer_url, created_at, updated_at, deleted_at, deleted, allowed_redirect_hosts
 `
 
 type CreateUserSessionIssuerParams struct {
-	ProjectID               uuid.UUID
-	OrganizationID          pgtype.Text
-	Slug                    string
-	AuthnChallengeMode      string
-	SessionDuration         pgtype.Interval
-	AuthorizationServerMode pgtype.Text
-	UseAuthenticationHost   pgtype.Bool
-	AllowedRedirectHosts    []string
+	ProjectID                       uuid.UUID
+	OrganizationID                  pgtype.Text
+	Slug                            string
+	AuthnChallengeMode              string
+	SessionDuration                 pgtype.Interval
+	AuthorizationServerMode         pgtype.Text
+	UseAuthenticationHost           pgtype.Bool
+	AllowedRedirectHosts            []string
+	SessionInactivityTimeoutSeconds pgtype.Int4
 }
 
 func (q *Queries) CreateUserSessionIssuer(ctx context.Context, arg CreateUserSessionIssuerParams) (UserSessionIssuer, error) {
@@ -1125,6 +1133,7 @@ func (q *Queries) CreateUserSessionIssuer(ctx context.Context, arg CreateUserSes
 		arg.AuthorizationServerMode,
 		arg.UseAuthenticationHost,
 		arg.AllowedRedirectHosts,
+		arg.SessionInactivityTimeoutSeconds,
 	)
 	var i UserSessionIssuer
 	err := row.Scan(
@@ -7787,8 +7796,8 @@ type SetUserSessionIssuerLifetimeFixtureParams struct {
 	ProjectID                       uuid.NullUUID
 }
 
-// Test fixture: sets an issuer's session duration and inactivity timeout,
-// which no management API writes yet.
+// Test fixture: sets an issuer's session duration and inactivity timeout
+// directly, without the management API's validation and permission checks.
 func (q *Queries) SetUserSessionIssuerLifetimeFixture(ctx context.Context, arg SetUserSessionIssuerLifetimeFixtureParams) error {
 	_, err := q.db.Exec(ctx, setUserSessionIssuerLifetimeFixture,
 		arg.SessionDuration,
@@ -8236,27 +8245,33 @@ SET
     slug = COALESCE($1::text, slug),
     authn_challenge_mode = COALESCE($2::text, authn_challenge_mode),
     session_duration = COALESCE($3::interval, session_duration),
-    client_id_metadata_admission_mode = COALESCE($4::text, client_id_metadata_admission_mode),
-    allowed_redirect_hosts = COALESCE($5::text[], allowed_redirect_hosts),
+    -- NULL leaves the timeout unchanged and 0 removes it.
+    session_inactivity_timeout_seconds = CASE
+        WHEN $4::integer IS NULL THEN session_inactivity_timeout_seconds
+        WHEN $4::integer = 0 THEN NULL
+        ELSE $4::integer
+    END,
+    client_id_metadata_admission_mode = COALESCE($5::text, client_id_metadata_admission_mode),
+    allowed_redirect_hosts = COALESCE($6::text[], allowed_redirect_hosts),
     -- Omitting it keeps the stored value, NULL included; NULL resolves to
     -- enabled in application code (dcr.ResolveMode). An explicit 'enabled'
     -- cannot be reset to NULL here, so a future change to what NULL resolves
     -- to would not reach rows an operator set to 'enabled'.
-    dynamic_client_registration_admission_mode = COALESCE($6::text, dynamic_client_registration_admission_mode),
+    dynamic_client_registration_admission_mode = COALESCE($7::text, dynamic_client_registration_admission_mode),
     trusted_remote_session_issuer_id = CASE
-        WHEN $7::text IS NULL THEN trusted_remote_session_issuer_id
-        WHEN BTRIM($7::text) = '' THEN NULL
-        ELSE $7::text::uuid
-    END,
-    trusted_remote_session_client_id = CASE
-        WHEN $8::text IS NULL THEN trusted_remote_session_client_id
+        WHEN $8::text IS NULL THEN trusted_remote_session_issuer_id
         WHEN BTRIM($8::text) = '' THEN NULL
         ELSE $8::text::uuid
     END,
+    trusted_remote_session_client_id = CASE
+        WHEN $9::text IS NULL THEN trusted_remote_session_client_id
+        WHEN BTRIM($9::text) = '' THEN NULL
+        ELSE $9::text::uuid
+    END,
     updated_at = clock_timestamp()
-WHERE id = $9
+WHERE id = $10
   AND project_id IS NULL
-  AND organization_id = $10::text
+  AND organization_id = $11::text
   AND deleted IS FALSE
 RETURNING id, project_id, organization_id, attachment_scope, slug, authn_challenge_mode, session_duration, session_inactivity_timeout_seconds, classification, client_id_metadata_admission_mode, dynamic_client_registration_admission_mode, trusted_remote_session_issuer_id, trusted_remote_session_client_id, use_authentication_host, authorization_server_mode, pinned_issuer_url, created_at, updated_at, deleted_at, deleted, allowed_redirect_hosts
 `
@@ -8265,6 +8280,7 @@ type UpdateOrganizationUserSessionIssuerParams struct {
 	Slug                                   pgtype.Text
 	AuthnChallengeMode                     pgtype.Text
 	SessionDuration                        pgtype.Interval
+	SessionInactivityTimeoutSeconds        pgtype.Int4
 	ClientIDMetadataAdmissionMode          pgtype.Text
 	AllowedRedirectHosts                   []string
 	DynamicClientRegistrationAdmissionMode pgtype.Text
@@ -8279,6 +8295,7 @@ func (q *Queries) UpdateOrganizationUserSessionIssuer(ctx context.Context, arg U
 		arg.Slug,
 		arg.AuthnChallengeMode,
 		arg.SessionDuration,
+		arg.SessionInactivityTimeoutSeconds,
 		arg.ClientIDMetadataAdmissionMode,
 		arg.AllowedRedirectHosts,
 		arg.DynamicClientRegistrationAdmissionMode,
@@ -8801,20 +8818,26 @@ SET
     slug = COALESCE($1::text, slug),
     authn_challenge_mode = COALESCE($2::text, authn_challenge_mode),
     session_duration = COALESCE($3::interval, session_duration),
+    -- NULL leaves the timeout unchanged and 0 removes it.
+    session_inactivity_timeout_seconds = CASE
+        WHEN $4::integer IS NULL THEN session_inactivity_timeout_seconds
+        WHEN $4::integer = 0 THEN NULL
+        ELSE $4::integer
+    END,
     -- Omitting the mode keeps the stored value, NULL included. Rows created
     -- before the insert above wrote a mode explicitly stay NULL until a
     -- backfill converges them, and nothing here needs to care: the API
     -- reports the resolved effective mode either way.
-    client_id_metadata_admission_mode = COALESCE($4::text, client_id_metadata_admission_mode),
-    allowed_redirect_hosts = COALESCE($5::text[], allowed_redirect_hosts),
+    client_id_metadata_admission_mode = COALESCE($5::text, client_id_metadata_admission_mode),
+    allowed_redirect_hosts = COALESCE($6::text[], allowed_redirect_hosts),
     -- Omitting it keeps the stored value, NULL included; NULL resolves to
     -- enabled in application code (dcr.ResolveMode). An explicit 'enabled'
     -- cannot be reset to NULL here, so a future change to what NULL resolves
     -- to would not reach rows an operator set to 'enabled'.
-    dynamic_client_registration_admission_mode = COALESCE($6::text, dynamic_client_registration_admission_mode),
+    dynamic_client_registration_admission_mode = COALESCE($7::text, dynamic_client_registration_admission_mode),
     updated_at = clock_timestamp()
-WHERE id = $7
-  AND project_id = $8::uuid
+WHERE id = $8
+  AND project_id = $9::uuid
   AND deleted IS FALSE
 RETURNING id, project_id, organization_id, attachment_scope, slug, authn_challenge_mode, session_duration, session_inactivity_timeout_seconds, classification, client_id_metadata_admission_mode, dynamic_client_registration_admission_mode, trusted_remote_session_issuer_id, trusted_remote_session_client_id, use_authentication_host, authorization_server_mode, pinned_issuer_url, created_at, updated_at, deleted_at, deleted, allowed_redirect_hosts
 `
@@ -8823,6 +8846,7 @@ type UpdateUserSessionIssuerParams struct {
 	Slug                                   pgtype.Text
 	AuthnChallengeMode                     pgtype.Text
 	SessionDuration                        pgtype.Interval
+	SessionInactivityTimeoutSeconds        pgtype.Int4
 	ClientIDMetadataAdmissionMode          pgtype.Text
 	AllowedRedirectHosts                   []string
 	DynamicClientRegistrationAdmissionMode pgtype.Text
@@ -8835,6 +8859,7 @@ func (q *Queries) UpdateUserSessionIssuer(ctx context.Context, arg UpdateUserSes
 		arg.Slug,
 		arg.AuthnChallengeMode,
 		arg.SessionDuration,
+		arg.SessionInactivityTimeoutSeconds,
 		arg.ClientIDMetadataAdmissionMode,
 		arg.AllowedRedirectHosts,
 		arg.DynamicClientRegistrationAdmissionMode,

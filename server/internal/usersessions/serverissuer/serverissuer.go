@@ -80,6 +80,7 @@ func Mint(
 			Months:       0,
 			Valid:        true,
 		},
+		SessionInactivityTimeoutSeconds: pgtype.Int4{Int32: 0, Valid: false},
 	})
 	if err != nil {
 		return uuid.NullUUID{UUID: uuid.Nil, Valid: false}, fmt.Errorf("create inbound session issuer: %w", err)

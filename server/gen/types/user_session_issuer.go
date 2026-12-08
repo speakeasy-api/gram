@@ -23,6 +23,12 @@ type UserSessionIssuer struct {
 	AuthnChallengeMode string
 	// Maximum issued MCP session lifetime, in hours.
 	SessionDurationHours int
+	// Seconds without a token refresh after which a new MCP session signed in
+	// through this issuer ends. Absent when the issuer has no inactivity timeout,
+	// so new sessions last for session_duration_hours. A session already signed in
+	// keeps the timeout it started with, shortened to this value from its next
+	// refresh when this value is tighter.
+	SessionInactivityTimeoutSeconds *int
 	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
 	// list adds no restriction.
 	AllowedRedirectHosts []string

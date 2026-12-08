@@ -15642,6 +15642,75 @@ func (q *Queries) RetirePrincipalAttachmentsForDeletedRegistration(ctx context.C
 	return err
 }
 
+const retireRemoteSessionsExpiredUnderClientLimits = `-- name: RetireRemoteSessionsExpiredUnderClientLimits :many
+UPDATE remote_sessions AS s
+SET deleted_at = clock_timestamp(),
+    -- Tombstones keep credentials for upstream revocation but no identity.
+    upstream_subject = NULL,
+    upstream_email = NULL,
+    upstream_display_name = NULL,
+    identity_source = NULL,
+    enrichment = NULL,
+    -- The credential is gone, so nothing it was observed doing survives it.
+    last_validated_at = NULL,
+    validation_status = NULL,
+    validation_reason = NULL
+FROM remote_session_clients AS c
+WHERE c.id = $1
+  AND s.remote_session_client_id = c.id
+  AND s.deleted IS FALSE
+  AND (
+    (c.session_inactivity_timeout_seconds IS NOT NULL AND COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' <= clock_timestamp())
+    OR (c.session_maximum_duration_seconds IS NOT NULL AND COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' <= clock_timestamp())
+  )
+RETURNING s.id, s.subject_urn, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.refresh_token_encrypted, s.refresh_token_org_encrypted
+`
+
+type RetireRemoteSessionsExpiredUnderClientLimitsRow struct {
+	ID                       uuid.UUID
+	SubjectUrn               urn.SessionSubject
+	RemoteSessionClientID    uuid.UUID
+	OrganizationID           pgtype.Text
+	AccessTokenEncrypted     pgtype.Text
+	AccessTokenOrgEncrypted  pgtype.Text
+	RefreshTokenEncrypted    pgtype.Text
+	RefreshTokenOrgEncrypted pgtype.Text
+}
+
+// Tombstones the client's grants that the client's current session limits
+// have already expired, using the same predicates the egress lookups apply.
+// Run it before a limit change: expiry is evaluated against the limits in
+// force, so relaxing or removing a limit would otherwise revive a grant that
+// already ended. Returns the stored credentials for upstream revocation.
+func (q *Queries) RetireRemoteSessionsExpiredUnderClientLimits(ctx context.Context, remoteSessionClientID uuid.UUID) ([]RetireRemoteSessionsExpiredUnderClientLimitsRow, error) {
+	rows, err := q.db.Query(ctx, retireRemoteSessionsExpiredUnderClientLimits, remoteSessionClientID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RetireRemoteSessionsExpiredUnderClientLimitsRow
+	for rows.Next() {
+		var i RetireRemoteSessionsExpiredUnderClientLimitsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.SubjectUrn,
+			&i.RemoteSessionClientID,
+			&i.OrganizationID,
+			&i.AccessTokenEncrypted,
+			&i.AccessTokenOrgEncrypted,
+			&i.RefreshTokenEncrypted,
+			&i.RefreshTokenOrgEncrypted,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const retireSpeakeasyConsentEMACredentials = `-- name: RetireSpeakeasyConsentEMACredentials :exec
 UPDATE remote_session_ema_credentials
 SET access_token_encrypted = NULL, access_token_org_encrypted = NULL, deleted_at = clock_timestamp(), updated_at = clock_timestamp()
@@ -16046,6 +16115,78 @@ func (q *Queries) SetDuplicatedCIMDRemoteSessionClientAuthentication(ctx context
 		arg.TokenEndpointAuthAudienceFormat,
 		arg.JsonWebKeySetID,
 		arg.GrantTypes,
+		arg.ID,
+		arg.OrganizationID,
+	)
+	var i RemoteSessionClient
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.OrganizationID,
+		&i.AttachmentScope,
+		&i.RemoteSessionIssuerID,
+		&i.ClientID,
+		&i.ClientSecretEncrypted,
+		&i.ClientSecretOrgEncrypted,
+		&i.ClientSecretGeneration,
+		&i.ClientIDIssuedAt,
+		&i.ClientSecretExpiresAt,
+		&i.TokenEndpointAuthMethod,
+		&i.JsonWebKeySetID,
+		&i.Scope,
+		&i.GrantTypes,
+		&i.SessionInactivityTimeoutSeconds,
+		&i.SessionMaximumDurationSeconds,
+		&i.Audience,
+		&i.TokenEndpointAuthAudienceFormat,
+		&i.ClientIDMetadataUri,
+		&i.LegacyCallbackUrl,
+		&i.CallbackBaseUrl,
+		&i.ResourceIdentifier,
+		&i.ResourceName,
+		&i.ResourceDocumentation,
+		&i.ResourcePolicyUri,
+		&i.ResourceTosUri,
+		&i.UpstreamRejectedAt,
+		&i.IdentityProviderConnectionID,
+		&i.CredentialOwner,
+		&i.DisplayName,
+		&i.ForwardClientName,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.Deleted,
+	)
+	return i, err
+}
+
+const setDuplicatedRemoteSessionClientSessionLimits = `-- name: SetDuplicatedRemoteSessionClientSessionLimits :one
+UPDATE remote_session_clients
+SET
+    session_inactivity_timeout_seconds = $1::integer,
+    session_maximum_duration_seconds = $2::integer,
+    updated_at = clock_timestamp()
+WHERE id = $3
+  AND organization_id = $4
+  AND deleted IS FALSE
+RETURNING id, project_id, organization_id, attachment_scope, remote_session_issuer_id, client_id, client_secret_encrypted, client_secret_org_encrypted, client_secret_generation, client_id_issued_at, client_secret_expires_at, token_endpoint_auth_method, json_web_key_set_id, scope, grant_types, session_inactivity_timeout_seconds, session_maximum_duration_seconds, audience, token_endpoint_auth_audience_format, client_id_metadata_uri, legacy_callback_url, callback_base_url, resource_identifier, resource_name, resource_documentation, resource_policy_uri, resource_tos_uri, upstream_rejected_at, identity_provider_connection_id, credential_owner, display_name, forward_client_name, created_at, updated_at, deleted_at, deleted
+`
+
+type SetDuplicatedRemoteSessionClientSessionLimitsParams struct {
+	SessionInactivityTimeoutSeconds pgtype.Int4
+	SessionMaximumDurationSeconds   pgtype.Int4
+	ID                              uuid.UUID
+	OrganizationID                  pgtype.Text
+}
+
+// Gives a duplicated client the session inactivity timeout and maximum
+// duration of the client it copies; both create paths leave them unset.
+// Scoped to the caller's organization like the other organization-surface
+// client writes.
+func (q *Queries) SetDuplicatedRemoteSessionClientSessionLimits(ctx context.Context, arg SetDuplicatedRemoteSessionClientSessionLimitsParams) (RemoteSessionClient, error) {
+	row := q.db.QueryRow(ctx, setDuplicatedRemoteSessionClientSessionLimits,
+		arg.SessionInactivityTimeoutSeconds,
+		arg.SessionMaximumDurationSeconds,
 		arg.ID,
 		arg.OrganizationID,
 	)
@@ -17767,11 +17908,22 @@ SET
     END,
     legacy_callback_url = COALESCE($7, c.legacy_callback_url),
     forward_client_name = COALESCE($8, c.forward_client_name),
+    -- NULL leaves a limit unchanged and 0 removes it.
+    session_inactivity_timeout_seconds = CASE
+        WHEN $9::integer IS NULL THEN c.session_inactivity_timeout_seconds
+        WHEN $9::integer = 0 THEN NULL
+        ELSE $9::integer
+    END,
+    session_maximum_duration_seconds = CASE
+        WHEN $10::integer IS NULL THEN c.session_maximum_duration_seconds
+        WHEN $10::integer = 0 THEN NULL
+        ELSE $10::integer
+    END,
     updated_at = clock_timestamp()
 FROM remote_session_issuers AS i
-WHERE c.id = $9
+WHERE c.id = $11
   AND c.remote_session_issuer_id = i.id
-  AND (i.organization_id = $10 OR c.organization_id = $10)
+  AND (i.organization_id = $12 OR c.organization_id = $12)
   AND c.deleted IS FALSE
   AND i.deleted IS FALSE
 RETURNING c.id, c.project_id, c.organization_id, c.attachment_scope, c.remote_session_issuer_id, c.client_id, c.client_secret_encrypted, c.client_secret_org_encrypted, c.client_secret_generation, c.client_id_issued_at, c.client_secret_expires_at, c.token_endpoint_auth_method, c.json_web_key_set_id, c.scope, c.grant_types, c.session_inactivity_timeout_seconds, c.session_maximum_duration_seconds, c.audience, c.token_endpoint_auth_audience_format, c.client_id_metadata_uri, c.legacy_callback_url, c.callback_base_url, c.resource_identifier, c.resource_name, c.resource_documentation, c.resource_policy_uri, c.resource_tos_uri, c.upstream_rejected_at, c.identity_provider_connection_id, c.credential_owner, c.display_name, c.forward_client_name, c.created_at, c.updated_at, c.deleted_at, c.deleted
@@ -17786,6 +17938,8 @@ type UpdateOrganizationRemoteSessionClientParams struct {
 	Audience                        pgtype.Text
 	LegacyCallbackUrl               pgtype.Bool
 	ForwardClientName               pgtype.Bool
+	SessionInactivityTimeoutSeconds pgtype.Int4
+	SessionMaximumDurationSeconds   pgtype.Int4
 	ID                              uuid.UUID
 	OrganizationID                  pgtype.Text
 }
@@ -17806,6 +17960,8 @@ func (q *Queries) UpdateOrganizationRemoteSessionClient(ctx context.Context, arg
 		arg.Audience,
 		arg.LegacyCallbackUrl,
 		arg.ForwardClientName,
+		arg.SessionInactivityTimeoutSeconds,
+		arg.SessionMaximumDurationSeconds,
 		arg.ID,
 		arg.OrganizationID,
 	)
@@ -18246,8 +18402,19 @@ SET
     END,
     legacy_callback_url = COALESCE($7, legacy_callback_url),
     forward_client_name = COALESCE($8, forward_client_name),
+    -- NULL leaves a limit unchanged and 0 removes it.
+    session_inactivity_timeout_seconds = CASE
+        WHEN $9::integer IS NULL THEN session_inactivity_timeout_seconds
+        WHEN $9::integer = 0 THEN NULL
+        ELSE $9::integer
+    END,
+    session_maximum_duration_seconds = CASE
+        WHEN $10::integer IS NULL THEN session_maximum_duration_seconds
+        WHEN $10::integer = 0 THEN NULL
+        ELSE $10::integer
+    END,
     updated_at = clock_timestamp()
-WHERE id = $9 AND project_id = $10 AND deleted IS FALSE
+WHERE id = $11 AND project_id = $12 AND deleted IS FALSE
 RETURNING id, project_id, organization_id, attachment_scope, remote_session_issuer_id, client_id, client_secret_encrypted, client_secret_org_encrypted, client_secret_generation, client_id_issued_at, client_secret_expires_at, token_endpoint_auth_method, json_web_key_set_id, scope, grant_types, session_inactivity_timeout_seconds, session_maximum_duration_seconds, audience, token_endpoint_auth_audience_format, client_id_metadata_uri, legacy_callback_url, callback_base_url, resource_identifier, resource_name, resource_documentation, resource_policy_uri, resource_tos_uri, upstream_rejected_at, identity_provider_connection_id, credential_owner, display_name, forward_client_name, created_at, updated_at, deleted_at, deleted
 `
 
@@ -18260,6 +18427,8 @@ type UpdateRemoteSessionClientParams struct {
 	Audience                        pgtype.Text
 	LegacyCallbackUrl               pgtype.Bool
 	ForwardClientName               pgtype.Bool
+	SessionInactivityTimeoutSeconds pgtype.Int4
+	SessionMaximumDurationSeconds   pgtype.Int4
 	ID                              uuid.UUID
 	ProjectID                       uuid.NullUUID
 }
@@ -18280,6 +18449,8 @@ func (q *Queries) UpdateRemoteSessionClient(ctx context.Context, arg UpdateRemot
 		arg.Audience,
 		arg.LegacyCallbackUrl,
 		arg.ForwardClientName,
+		arg.SessionInactivityTimeoutSeconds,
+		arg.SessionMaximumDurationSeconds,
 		arg.ID,
 		arg.ProjectID,
 	)

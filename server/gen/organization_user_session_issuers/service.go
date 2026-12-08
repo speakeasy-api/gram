@@ -134,8 +134,13 @@ type CreateIssuerPayload struct {
 	Slug string
 	// How multi-remote authn challenges are presented: chain | interactive.
 	AuthnChallengeMode string
-	// Maximum issued MCP session lifetime, in hours.
+	// Maximum issued MCP session lifetime, in hours. Values above 336 (14 days)
+	// require org:admin.
 	SessionDurationHours int
+	// End an issued user session after this many seconds without a token refresh.
+	// At least 3600 (1 hour). Omit or pass 0 for no inactivity timeout. Setting
+	// one requires org:admin.
+	SessionInactivityTimeoutSeconds *int
 	// Restrict OAuth client redirects to at most 100 exact hostnames or IP
 	// addresses. Do not include a scheme, port, path, or wildcard. An empty list
 	// adds no restriction.
@@ -470,8 +475,17 @@ type UpdateIssuerPayload struct {
 	Slug *string
 	// chain | interactive.
 	AuthnChallengeMode *string
-	// Maximum issued MCP session lifetime, in hours.
+	// Maximum issued MCP session lifetime, in hours. Changing it requires
+	// org:admin. Omit to leave unchanged.
 	SessionDurationHours *int
+	// End an issued user session after this many seconds without a token refresh.
+	// At least 3600 (1 hour). Pass 0 to remove the inactivity timeout. Changing it
+	// requires org:admin. Omit to leave unchanged. New sign-ins take the new
+	// value. A session already signed in keeps the timeout it started with,
+	// shortened to a tighter new value from its next refresh: a longer or removed
+	// timeout applies only to new sign-ins, and a session that started without a
+	// timeout never gains one.
+	SessionInactivityTimeoutSeconds *int
 	// Restrict OAuth client redirects to at most 100 exact hostnames or IP
 	// addresses. Omit to leave unchanged; pass an empty array to remove the
 	// restriction.

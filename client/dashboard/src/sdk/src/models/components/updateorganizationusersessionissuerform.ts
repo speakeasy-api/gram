@@ -83,9 +83,13 @@ export type UpdateOrganizationUserSessionIssuerForm = {
    */
   id: string;
   /**
-   * Maximum issued MCP session lifetime, in hours.
+   * Maximum issued MCP session lifetime, in hours. Changing it requires org:admin. Omit to leave unchanged.
    */
   sessionDurationHours?: number | undefined;
+  /**
+   * End an issued user session after this many seconds without a token refresh. At least 3600 (1 hour). Pass 0 to remove the inactivity timeout. Changing it requires org:admin. Omit to leave unchanged. New sign-ins take the new value. A session already signed in keeps the timeout it started with, shortened to a tighter new value from its next refresh: a longer or removed timeout applies only to new sign-ins, and a session that started without a timeout never gains one.
+   */
+  sessionInactivityTimeoutSeconds?: number | undefined;
   /**
    * Rename the slug.
    */
@@ -130,6 +134,7 @@ export type UpdateOrganizationUserSessionIssuerForm$Outbound = {
   dynamic_client_registration_admission_mode?: string | undefined;
   id: string;
   session_duration_hours?: number | undefined;
+  session_inactivity_timeout_seconds?: number | undefined;
   slug?: string | undefined;
   trusted_remote_session_client_id?: string | undefined;
   trusted_remote_session_issuer_id?: string | undefined;
@@ -154,6 +159,7 @@ export const UpdateOrganizationUserSessionIssuerForm$outboundSchema:
       ),
       id: z.string(),
       sessionDurationHours: z.optional(z.int()),
+      sessionInactivityTimeoutSeconds: z.optional(z.int()),
       slug: z.optional(z.string()),
       trustedRemoteSessionClientId: z.optional(z.string()),
       trustedRemoteSessionIssuerId: z.optional(z.string()),
@@ -166,6 +172,7 @@ export const UpdateOrganizationUserSessionIssuerForm$outboundSchema:
         dynamicClientRegistrationAdmissionMode:
           "dynamic_client_registration_admission_mode",
         sessionDurationHours: "session_duration_hours",
+        sessionInactivityTimeoutSeconds: "session_inactivity_timeout_seconds",
         trustedRemoteSessionClientId: "trusted_remote_session_client_id",
         trustedRemoteSessionIssuerId: "trusted_remote_session_issuer_id",
       });

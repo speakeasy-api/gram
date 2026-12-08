@@ -53,9 +53,13 @@ export type CreateUserSessionIssuerForm = {
     | CreateUserSessionIssuerFormAuthorizationServerMode
     | undefined;
   /**
-   * Maximum issued MCP session lifetime, in hours.
+   * Maximum issued MCP session lifetime, in hours. Values above 336 (14 days) require org:admin.
    */
   sessionDurationHours: number;
+  /**
+   * End an issued user session after this many seconds without a token refresh. At least 3600 (1 hour). Omit or pass 0 for no inactivity timeout. Setting one requires org:admin.
+   */
+  sessionInactivityTimeoutSeconds?: number | undefined;
   /**
    * Issuer slug. Unique for project-owned issuers; organization-owned issuer slugs may repeat.
    */
@@ -79,6 +83,7 @@ export type CreateUserSessionIssuerForm$Outbound = {
   authn_challenge_mode: string;
   authorization_server_mode: string;
   session_duration_hours: number;
+  session_inactivity_timeout_seconds?: number | undefined;
   slug: string;
 };
 
@@ -96,6 +101,7 @@ export const CreateUserSessionIssuerForm$outboundSchema: z.ZodMiniType<
       "endpoint",
     ),
     sessionDurationHours: z.int(),
+    sessionInactivityTimeoutSeconds: z.optional(z.int()),
     slug: z.string(),
   }),
   z.transform((v) => {
@@ -104,6 +110,7 @@ export const CreateUserSessionIssuerForm$outboundSchema: z.ZodMiniType<
       authnChallengeMode: "authn_challenge_mode",
       authorizationServerMode: "authorization_server_mode",
       sessionDurationHours: "session_duration_hours",
+      sessionInactivityTimeoutSeconds: "session_inactivity_timeout_seconds",
     });
   }),
 );

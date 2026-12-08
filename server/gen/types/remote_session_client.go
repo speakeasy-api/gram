@@ -70,6 +70,12 @@ type RemoteSessionClient struct {
 	// legacy callback URL. The authorize leg then sends that URL and a JSON state
 	// instead of the current callback. Cleared when the client is rotated.
 	LegacyCallbackURL bool
+	// Seconds without use after which a remote session obtained through this
+	// client ends. Absent when there is no inactivity limit.
+	SessionInactivityTimeoutSeconds *int
+	// Seconds after authorization at which a remote session obtained through this
+	// client ends. Absent when there is no maximum.
+	SessionMaximumDurationSeconds *int
 	// Who the access credential belongs to. subject means each caller connects
 	// their own account at the Authorization Server; self means the client holds
 	// one credential for itself, obtained with the client_credentials grant, that

@@ -116568,10 +116568,17 @@ components:
                         - interactive
                 session_duration_hours:
                     type: integer
-                    description: Maximum issued MCP session lifetime, in hours.
+                    description: Maximum issued MCP session lifetime, in hours. Values above 336 (14 days) require org:admin.
                     format: int64
                     minimum: 1
                     maximum: 2.562047e+06
+                session_inactivity_timeout_seconds:
+                    type: integer
+                    description: End an issued user session after this many seconds without a token refresh. At least 3600 (1 hour). Omit or pass 0 for no inactivity timeout. Setting one requires org:admin.
+                    example: 604800
+                    format: int64
+                    minimum: 0
+                    maximum: 2.147483647e+09
                 slug:
                     type: string
                     description: Issuer slug. Unique for project-owned issuers; organization-owned issuer slugs may repeat.
@@ -117803,10 +117810,17 @@ components:
                         - shared
                 session_duration_hours:
                     type: integer
-                    description: Maximum issued MCP session lifetime, in hours.
+                    description: Maximum issued MCP session lifetime, in hours. Values above 336 (14 days) require org:admin.
                     format: int64
                     minimum: 1
                     maximum: 2.562047e+06
+                session_inactivity_timeout_seconds:
+                    type: integer
+                    description: End an issued user session after this many seconds without a token refresh. At least 3600 (1 hour). Omit or pass 0 for no inactivity timeout. Setting one requires org:admin.
+                    example: 604800
+                    format: int64
+                    minimum: 0
+                    maximum: 2.147483647e+09
                 slug:
                     type: string
                     description: Issuer slug. Unique for project-owned issuers; organization-owned issuer slugs may repeat.
@@ -135397,6 +135411,14 @@ components:
                     items:
                         type: string
                     description: Explicit OAuth scopes the dance requests for this client. Null falls back to the issuer's scopes_supported.
+                session_inactivity_timeout_seconds:
+                    type: integer
+                    description: Seconds without use after which a remote session obtained through this client ends. Absent when there is no inactivity limit.
+                    format: int64
+                session_maximum_duration_seconds:
+                    type: integer
+                    description: Seconds after authorization at which a remote session obtained through this client ends. Absent when there is no maximum.
+                    format: int64
                 token_endpoint_auth_audience_format:
                     type: string
                     description: Identifier used as the aud claim in private_key_jwt assertions. Null resolves to issuer.
@@ -148801,10 +148823,17 @@ components:
                     format: uuid
                 session_duration_hours:
                     type: integer
-                    description: Maximum issued MCP session lifetime, in hours.
+                    description: Maximum issued MCP session lifetime, in hours. Changing it requires org:admin. Omit to leave unchanged.
                     format: int64
                     minimum: 1
                     maximum: 2.562047e+06
+                session_inactivity_timeout_seconds:
+                    type: integer
+                    description: 'End an issued user session after this many seconds without a token refresh. At least 3600 (1 hour). Pass 0 to remove the inactivity timeout. Changing it requires org:admin. Omit to leave unchanged. New sign-ins take the new value. A session already signed in keeps the timeout it started with, shortened to a tighter new value from its next refresh: a longer or removed timeout applies only to new sign-ins, and a session that started without a timeout never gains one.'
+                    example: 604800
+                    format: int64
+                    minimum: 0
+                    maximum: 2.147483647e+09
                 slug:
                     type: string
                     description: Rename the slug.
@@ -149031,6 +149060,20 @@ components:
                         pattern: ^[!#-[\]-~]+$
                         maxLength: 128
                     description: Replace the explicit OAuth scopes for this client. Omit to leave unchanged.
+                session_inactivity_timeout_seconds:
+                    type: integer
+                    description: 'End a remote session obtained through this client after this many seconds without use. At least 3600 (1 hour). Pass 0 to remove the limit. Changing it requires org:admin. Omit to leave unchanged. Raising or removing a limit does not revive a session it has already ended: that session is revoked and its user reconnects.'
+                    example: 604800
+                    format: int64
+                    minimum: 0
+                    maximum: 2.147483647e+09
+                session_maximum_duration_seconds:
+                    type: integer
+                    description: 'End a remote session obtained through this client this many seconds after it was authorized. At least 3600 (1 hour). Pass 0 to remove the limit. Changing it requires org:admin. Omit to leave unchanged. Raising or removing a limit does not revive a session it has already ended: that session is revoked and its user reconnects.'
+                    example: 2592000
+                    format: int64
+                    minimum: 0
+                    maximum: 2.147483647e+09
                 token_endpoint_auth_audience_format:
                     type: string
                     description: Change the aud claim format used in private_key_jwt assertions. Omit to leave unchanged.
@@ -149943,10 +149986,17 @@ components:
                     format: uuid
                 session_duration_hours:
                     type: integer
-                    description: Maximum issued MCP session lifetime, in hours.
+                    description: Maximum issued MCP session lifetime, in hours. Changing it requires org:admin. Omit to leave unchanged.
                     format: int64
                     minimum: 1
                     maximum: 2.562047e+06
+                session_inactivity_timeout_seconds:
+                    type: integer
+                    description: 'End an issued user session after this many seconds without a token refresh. At least 3600 (1 hour). Pass 0 to remove the inactivity timeout. Changing it requires org:admin. Omit to leave unchanged. New sign-ins take the new value. A session already signed in keeps the timeout it started with, shortened to a tighter new value from its next refresh: a longer or removed timeout applies only to new sign-ins, and a session that started without a timeout never gains one.'
+                    example: 604800
+                    format: int64
+                    minimum: 0
+                    maximum: 2.147483647e+09
                 slug:
                     type: string
                     description: Rename the slug.
@@ -150810,6 +150860,10 @@ components:
                 session_duration_hours:
                     type: integer
                     description: Maximum issued MCP session lifetime, in hours.
+                    format: int64
+                session_inactivity_timeout_seconds:
+                    type: integer
+                    description: Seconds without a token refresh after which a new MCP session signed in through this issuer ends. Absent when the issuer has no inactivity timeout, so new sessions last for session_duration_hours. A session already signed in keeps the timeout it started with, shortened to this value from its next refresh when this value is tighter.
                     format: int64
                 slug:
                     type: string

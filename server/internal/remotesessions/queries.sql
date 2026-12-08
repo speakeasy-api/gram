@@ -1374,6 +1374,17 @@ SET
     END,
     legacy_callback_url = COALESCE(sqlc.narg('legacy_callback_url'), legacy_callback_url),
     forward_client_name = COALESCE(sqlc.narg('forward_client_name'), forward_client_name),
+    -- NULL leaves a limit unchanged and 0 removes it.
+    session_inactivity_timeout_seconds = CASE
+        WHEN sqlc.narg('session_inactivity_timeout_seconds')::integer IS NULL THEN session_inactivity_timeout_seconds
+        WHEN sqlc.narg('session_inactivity_timeout_seconds')::integer = 0 THEN NULL
+        ELSE sqlc.narg('session_inactivity_timeout_seconds')::integer
+    END,
+    session_maximum_duration_seconds = CASE
+        WHEN sqlc.narg('session_maximum_duration_seconds')::integer IS NULL THEN session_maximum_duration_seconds
+        WHEN sqlc.narg('session_maximum_duration_seconds')::integer = 0 THEN NULL
+        ELSE sqlc.narg('session_maximum_duration_seconds')::integer
+    END,
     updated_at = clock_timestamp()
 WHERE id = @id AND project_id = @project_id AND deleted IS FALSE
 RETURNING *;
@@ -1551,6 +1562,21 @@ WHERE id = @id
   AND deleted IS FALSE
 RETURNING *;
 
+-- name: SetDuplicatedRemoteSessionClientSessionLimits :one
+-- Gives a duplicated client the session inactivity timeout and maximum
+-- duration of the client it copies; both create paths leave them unset.
+-- Scoped to the caller's organization like the other organization-surface
+-- client writes.
+UPDATE remote_session_clients
+SET
+    session_inactivity_timeout_seconds = sqlc.narg('session_inactivity_timeout_seconds')::integer,
+    session_maximum_duration_seconds = sqlc.narg('session_maximum_duration_seconds')::integer,
+    updated_at = clock_timestamp()
+WHERE id = @id
+  AND organization_id = @organization_id
+  AND deleted IS FALSE
+RETURNING *;
+
 -- name: DeleteRemoteSessionClient :one
 UPDATE remote_session_clients
 SET deleted_at = clock_timestamp()
@@ -1573,6 +1599,34 @@ SET deleted_at = clock_timestamp(),
     validation_reason = NULL
 WHERE remote_session_client_id = @remote_session_client_id AND deleted IS FALSE
 RETURNING remote_session_client_id, organization_id, access_token_encrypted, access_token_org_encrypted, refresh_token_encrypted, refresh_token_org_encrypted;
+
+-- name: RetireRemoteSessionsExpiredUnderClientLimits :many
+-- Tombstones the client's grants that the client's current session limits
+-- have already expired, using the same predicates the egress lookups apply.
+-- Run it before a limit change: expiry is evaluated against the limits in
+-- force, so relaxing or removing a limit would otherwise revive a grant that
+-- already ended. Returns the stored credentials for upstream revocation.
+UPDATE remote_sessions AS s
+SET deleted_at = clock_timestamp(),
+    -- Tombstones keep credentials for upstream revocation but no identity.
+    upstream_subject = NULL,
+    upstream_email = NULL,
+    upstream_display_name = NULL,
+    identity_source = NULL,
+    enrichment = NULL,
+    -- The credential is gone, so nothing it was observed doing survives it.
+    last_validated_at = NULL,
+    validation_status = NULL,
+    validation_reason = NULL
+FROM remote_session_clients AS c
+WHERE c.id = @remote_session_client_id
+  AND s.remote_session_client_id = c.id
+  AND s.deleted IS FALSE
+  AND (
+    (c.session_inactivity_timeout_seconds IS NOT NULL AND COALESCE(s.last_used_at, s.authorized_at, s.created_at) + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second' <= clock_timestamp())
+    OR (c.session_maximum_duration_seconds IS NOT NULL AND COALESCE(s.authorized_at, s.created_at) + c.session_maximum_duration_seconds * interval '1 second' <= clock_timestamp())
+  )
+RETURNING s.id, s.subject_urn, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.refresh_token_encrypted, s.refresh_token_org_encrypted;
 
 -- name: CountActiveRemoteSessionsByClientID :one
 SELECT COUNT(*)
@@ -4213,6 +4267,17 @@ SET
     END,
     legacy_callback_url = COALESCE(sqlc.narg('legacy_callback_url'), c.legacy_callback_url),
     forward_client_name = COALESCE(sqlc.narg('forward_client_name'), c.forward_client_name),
+    -- NULL leaves a limit unchanged and 0 removes it.
+    session_inactivity_timeout_seconds = CASE
+        WHEN sqlc.narg('session_inactivity_timeout_seconds')::integer IS NULL THEN c.session_inactivity_timeout_seconds
+        WHEN sqlc.narg('session_inactivity_timeout_seconds')::integer = 0 THEN NULL
+        ELSE sqlc.narg('session_inactivity_timeout_seconds')::integer
+    END,
+    session_maximum_duration_seconds = CASE
+        WHEN sqlc.narg('session_maximum_duration_seconds')::integer IS NULL THEN c.session_maximum_duration_seconds
+        WHEN sqlc.narg('session_maximum_duration_seconds')::integer = 0 THEN NULL
+        ELSE sqlc.narg('session_maximum_duration_seconds')::integer
+    END,
     updated_at = clock_timestamp()
 FROM remote_session_issuers AS i
 WHERE c.id = @id

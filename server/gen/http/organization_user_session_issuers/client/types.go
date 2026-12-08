@@ -21,8 +21,13 @@ type CreateIssuerRequestBody struct {
 	Slug string `form:"slug" json:"slug" xml:"slug"`
 	// How multi-remote authn challenges are presented: chain | interactive.
 	AuthnChallengeMode string `form:"authn_challenge_mode" json:"authn_challenge_mode" xml:"authn_challenge_mode"`
-	// Maximum issued MCP session lifetime, in hours.
+	// Maximum issued MCP session lifetime, in hours. Values above 336 (14 days)
+	// require org:admin.
 	SessionDurationHours int `form:"session_duration_hours" json:"session_duration_hours" xml:"session_duration_hours"`
+	// End an issued user session after this many seconds without a token refresh.
+	// At least 3600 (1 hour). Omit or pass 0 for no inactivity timeout. Setting
+	// one requires org:admin.
+	SessionInactivityTimeoutSeconds *int `form:"session_inactivity_timeout_seconds,omitempty" json:"session_inactivity_timeout_seconds,omitempty" xml:"session_inactivity_timeout_seconds,omitempty"`
 	// Restrict OAuth client redirects to at most 100 exact hostnames or IP
 	// addresses. Do not include a scheme, port, path, or wildcard. An empty list
 	// adds no restriction.
@@ -53,8 +58,17 @@ type UpdateIssuerRequestBody struct {
 	Slug *string `form:"slug,omitempty" json:"slug,omitempty" xml:"slug,omitempty"`
 	// chain | interactive.
 	AuthnChallengeMode *string `form:"authn_challenge_mode,omitempty" json:"authn_challenge_mode,omitempty" xml:"authn_challenge_mode,omitempty"`
-	// Maximum issued MCP session lifetime, in hours.
+	// Maximum issued MCP session lifetime, in hours. Changing it requires
+	// org:admin. Omit to leave unchanged.
 	SessionDurationHours *int `form:"session_duration_hours,omitempty" json:"session_duration_hours,omitempty" xml:"session_duration_hours,omitempty"`
+	// End an issued user session after this many seconds without a token refresh.
+	// At least 3600 (1 hour). Pass 0 to remove the inactivity timeout. Changing it
+	// requires org:admin. Omit to leave unchanged. New sign-ins take the new
+	// value. A session already signed in keeps the timeout it started with,
+	// shortened to a tighter new value from its next refresh: a longer or removed
+	// timeout applies only to new sign-ins, and a session that started without a
+	// timeout never gains one.
+	SessionInactivityTimeoutSeconds *int `form:"session_inactivity_timeout_seconds,omitempty" json:"session_inactivity_timeout_seconds,omitempty" xml:"session_inactivity_timeout_seconds,omitempty"`
 	// Restrict OAuth client redirects to at most 100 exact hostnames or IP
 	// addresses. Omit to leave unchanged; pass an empty array to remove the
 	// restriction.
@@ -143,6 +157,12 @@ type CreateIssuerResponseBody struct {
 	AuthnChallengeMode *string `form:"authn_challenge_mode,omitempty" json:"authn_challenge_mode,omitempty" xml:"authn_challenge_mode,omitempty"`
 	// Maximum issued MCP session lifetime, in hours.
 	SessionDurationHours *int `form:"session_duration_hours,omitempty" json:"session_duration_hours,omitempty" xml:"session_duration_hours,omitempty"`
+	// Seconds without a token refresh after which a new MCP session signed in
+	// through this issuer ends. Absent when the issuer has no inactivity timeout,
+	// so new sessions last for session_duration_hours. A session already signed in
+	// keeps the timeout it started with, shortened to this value from its next
+	// refresh when this value is tighter.
+	SessionInactivityTimeoutSeconds *int `form:"session_inactivity_timeout_seconds,omitempty" json:"session_inactivity_timeout_seconds,omitempty" xml:"session_inactivity_timeout_seconds,omitempty"`
 	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
 	// list adds no restriction.
 	AllowedRedirectHosts []string `form:"allowed_redirect_hosts,omitempty" json:"allowed_redirect_hosts,omitempty" xml:"allowed_redirect_hosts,omitempty"`
@@ -236,6 +256,12 @@ type GetIssuerResponseBody struct {
 	AuthnChallengeMode *string `form:"authn_challenge_mode,omitempty" json:"authn_challenge_mode,omitempty" xml:"authn_challenge_mode,omitempty"`
 	// Maximum issued MCP session lifetime, in hours.
 	SessionDurationHours *int `form:"session_duration_hours,omitempty" json:"session_duration_hours,omitempty" xml:"session_duration_hours,omitempty"`
+	// Seconds without a token refresh after which a new MCP session signed in
+	// through this issuer ends. Absent when the issuer has no inactivity timeout,
+	// so new sessions last for session_duration_hours. A session already signed in
+	// keeps the timeout it started with, shortened to this value from its next
+	// refresh when this value is tighter.
+	SessionInactivityTimeoutSeconds *int `form:"session_inactivity_timeout_seconds,omitempty" json:"session_inactivity_timeout_seconds,omitempty" xml:"session_inactivity_timeout_seconds,omitempty"`
 	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
 	// list adds no restriction.
 	AllowedRedirectHosts []string `form:"allowed_redirect_hosts,omitempty" json:"allowed_redirect_hosts,omitempty" xml:"allowed_redirect_hosts,omitempty"`
@@ -321,6 +347,12 @@ type UpdateIssuerResponseBody struct {
 	AuthnChallengeMode *string `form:"authn_challenge_mode,omitempty" json:"authn_challenge_mode,omitempty" xml:"authn_challenge_mode,omitempty"`
 	// Maximum issued MCP session lifetime, in hours.
 	SessionDurationHours *int `form:"session_duration_hours,omitempty" json:"session_duration_hours,omitempty" xml:"session_duration_hours,omitempty"`
+	// Seconds without a token refresh after which a new MCP session signed in
+	// through this issuer ends. Absent when the issuer has no inactivity timeout,
+	// so new sessions last for session_duration_hours. A session already signed in
+	// keeps the timeout it started with, shortened to this value from its next
+	// refresh when this value is tighter.
+	SessionInactivityTimeoutSeconds *int `form:"session_inactivity_timeout_seconds,omitempty" json:"session_inactivity_timeout_seconds,omitempty" xml:"session_inactivity_timeout_seconds,omitempty"`
 	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
 	// list adds no restriction.
 	AllowedRedirectHosts []string `form:"allowed_redirect_hosts,omitempty" json:"allowed_redirect_hosts,omitempty" xml:"allowed_redirect_hosts,omitempty"`
@@ -437,6 +469,12 @@ type SetAuthenticationHostResponseBody struct {
 	AuthnChallengeMode *string `form:"authn_challenge_mode,omitempty" json:"authn_challenge_mode,omitempty" xml:"authn_challenge_mode,omitempty"`
 	// Maximum issued MCP session lifetime, in hours.
 	SessionDurationHours *int `form:"session_duration_hours,omitempty" json:"session_duration_hours,omitempty" xml:"session_duration_hours,omitempty"`
+	// Seconds without a token refresh after which a new MCP session signed in
+	// through this issuer ends. Absent when the issuer has no inactivity timeout,
+	// so new sessions last for session_duration_hours. A session already signed in
+	// keeps the timeout it started with, shortened to this value from its next
+	// refresh when this value is tighter.
+	SessionInactivityTimeoutSeconds *int `form:"session_inactivity_timeout_seconds,omitempty" json:"session_inactivity_timeout_seconds,omitempty" xml:"session_inactivity_timeout_seconds,omitempty"`
 	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
 	// list adds no restriction.
 	AllowedRedirectHosts []string `form:"allowed_redirect_hosts,omitempty" json:"allowed_redirect_hosts,omitempty" xml:"allowed_redirect_hosts,omitempty"`
@@ -546,6 +584,12 @@ type MoveIssuerResponseBody struct {
 	AuthnChallengeMode *string `form:"authn_challenge_mode,omitempty" json:"authn_challenge_mode,omitempty" xml:"authn_challenge_mode,omitempty"`
 	// Maximum issued MCP session lifetime, in hours.
 	SessionDurationHours *int `form:"session_duration_hours,omitempty" json:"session_duration_hours,omitempty" xml:"session_duration_hours,omitempty"`
+	// Seconds without a token refresh after which a new MCP session signed in
+	// through this issuer ends. Absent when the issuer has no inactivity timeout,
+	// so new sessions last for session_duration_hours. A session already signed in
+	// keeps the timeout it started with, shortened to this value from its next
+	// refresh when this value is tighter.
+	SessionInactivityTimeoutSeconds *int `form:"session_inactivity_timeout_seconds,omitempty" json:"session_inactivity_timeout_seconds,omitempty" xml:"session_inactivity_timeout_seconds,omitempty"`
 	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
 	// list adds no restriction.
 	AllowedRedirectHosts []string `form:"allowed_redirect_hosts,omitempty" json:"allowed_redirect_hosts,omitempty" xml:"allowed_redirect_hosts,omitempty"`
@@ -3823,6 +3867,12 @@ type UserSessionIssuerResponseBody struct {
 	AuthnChallengeMode *string `form:"authn_challenge_mode,omitempty" json:"authn_challenge_mode,omitempty" xml:"authn_challenge_mode,omitempty"`
 	// Maximum issued MCP session lifetime, in hours.
 	SessionDurationHours *int `form:"session_duration_hours,omitempty" json:"session_duration_hours,omitempty" xml:"session_duration_hours,omitempty"`
+	// Seconds without a token refresh after which a new MCP session signed in
+	// through this issuer ends. Absent when the issuer has no inactivity timeout,
+	// so new sessions last for session_duration_hours. A session already signed in
+	// keeps the timeout it started with, shortened to this value from its next
+	// refresh when this value is tighter.
+	SessionInactivityTimeoutSeconds *int `form:"session_inactivity_timeout_seconds,omitempty" json:"session_inactivity_timeout_seconds,omitempty" xml:"session_inactivity_timeout_seconds,omitempty"`
 	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
 	// list adds no restriction.
 	AllowedRedirectHosts []string `form:"allowed_redirect_hosts,omitempty" json:"allowed_redirect_hosts,omitempty" xml:"allowed_redirect_hosts,omitempty"`
@@ -4005,11 +4055,12 @@ type UserSessionIssuerCimdClientResponseBody struct {
 // the "createIssuer" endpoint of the "organizationUserSessionIssuers" service.
 func NewCreateIssuerRequestBody(p *organizationusersessionissuers.CreateIssuerPayload) *CreateIssuerRequestBody {
 	body := &CreateIssuerRequestBody{
-		Slug:                         p.Slug,
-		AuthnChallengeMode:           p.AuthnChallengeMode,
-		SessionDurationHours:         p.SessionDurationHours,
-		TrustedRemoteSessionIssuerID: p.TrustedRemoteSessionIssuerID,
-		TrustedRemoteSessionClientID: p.TrustedRemoteSessionClientID,
+		Slug:                            p.Slug,
+		AuthnChallengeMode:              p.AuthnChallengeMode,
+		SessionDurationHours:            p.SessionDurationHours,
+		SessionInactivityTimeoutSeconds: p.SessionInactivityTimeoutSeconds,
+		TrustedRemoteSessionIssuerID:    p.TrustedRemoteSessionIssuerID,
+		TrustedRemoteSessionClientID:    p.TrustedRemoteSessionClientID,
 	}
 	if p.AllowedRedirectHosts != nil {
 		body.AllowedRedirectHosts = make([]string, len(p.AllowedRedirectHosts))
@@ -4030,6 +4081,7 @@ func NewUpdateIssuerRequestBody(p *organizationusersessionissuers.UpdateIssuerPa
 		Slug:                                   p.Slug,
 		AuthnChallengeMode:                     p.AuthnChallengeMode,
 		SessionDurationHours:                   p.SessionDurationHours,
+		SessionInactivityTimeoutSeconds:        p.SessionInactivityTimeoutSeconds,
 		ClientIDMetadataAdmissionMode:          p.ClientIDMetadataAdmissionMode,
 		DynamicClientRegistrationAdmissionMode: p.DynamicClientRegistrationAdmissionMode,
 	}
@@ -4106,6 +4158,7 @@ func NewCreateIssuerUserSessionIssuerOK(body *CreateIssuerResponseBody) *types.U
 		Slug:                                   *body.Slug,
 		AuthnChallengeMode:                     *body.AuthnChallengeMode,
 		SessionDurationHours:                   *body.SessionDurationHours,
+		SessionInactivityTimeoutSeconds:        body.SessionInactivityTimeoutSeconds,
 		ClientIDMetadataAdmissionMode:          *body.ClientIDMetadataAdmissionMode,
 		DynamicClientRegistrationAdmissionMode: *body.DynamicClientRegistrationAdmissionMode,
 		TrustedRemoteSessionIssuerID:           body.TrustedRemoteSessionIssuerID,
@@ -4468,6 +4521,7 @@ func NewGetIssuerUserSessionIssuerOK(body *GetIssuerResponseBody) *types.UserSes
 		Slug:                                   *body.Slug,
 		AuthnChallengeMode:                     *body.AuthnChallengeMode,
 		SessionDurationHours:                   *body.SessionDurationHours,
+		SessionInactivityTimeoutSeconds:        body.SessionInactivityTimeoutSeconds,
 		ClientIDMetadataAdmissionMode:          *body.ClientIDMetadataAdmissionMode,
 		DynamicClientRegistrationAdmissionMode: *body.DynamicClientRegistrationAdmissionMode,
 		TrustedRemoteSessionIssuerID:           body.TrustedRemoteSessionIssuerID,
@@ -4661,6 +4715,7 @@ func NewUpdateIssuerUserSessionIssuerOK(body *UpdateIssuerResponseBody) *types.U
 		Slug:                                   *body.Slug,
 		AuthnChallengeMode:                     *body.AuthnChallengeMode,
 		SessionDurationHours:                   *body.SessionDurationHours,
+		SessionInactivityTimeoutSeconds:        body.SessionInactivityTimeoutSeconds,
 		ClientIDMetadataAdmissionMode:          *body.ClientIDMetadataAdmissionMode,
 		DynamicClientRegistrationAdmissionMode: *body.DynamicClientRegistrationAdmissionMode,
 		TrustedRemoteSessionIssuerID:           body.TrustedRemoteSessionIssuerID,
@@ -5199,6 +5254,7 @@ func NewSetAuthenticationHostUserSessionIssuerOK(body *SetAuthenticationHostResp
 		Slug:                                   *body.Slug,
 		AuthnChallengeMode:                     *body.AuthnChallengeMode,
 		SessionDurationHours:                   *body.SessionDurationHours,
+		SessionInactivityTimeoutSeconds:        body.SessionInactivityTimeoutSeconds,
 		ClientIDMetadataAdmissionMode:          *body.ClientIDMetadataAdmissionMode,
 		DynamicClientRegistrationAdmissionMode: *body.DynamicClientRegistrationAdmissionMode,
 		TrustedRemoteSessionIssuerID:           body.TrustedRemoteSessionIssuerID,
@@ -5731,6 +5787,7 @@ func NewMoveIssuerUserSessionIssuerOK(body *MoveIssuerResponseBody) *types.UserS
 		Slug:                                   *body.Slug,
 		AuthnChallengeMode:                     *body.AuthnChallengeMode,
 		SessionDurationHours:                   *body.SessionDurationHours,
+		SessionInactivityTimeoutSeconds:        body.SessionInactivityTimeoutSeconds,
 		ClientIDMetadataAdmissionMode:          *body.ClientIDMetadataAdmissionMode,
 		DynamicClientRegistrationAdmissionMode: *body.DynamicClientRegistrationAdmissionMode,
 		TrustedRemoteSessionIssuerID:           body.TrustedRemoteSessionIssuerID,

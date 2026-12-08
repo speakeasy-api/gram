@@ -314,6 +314,7 @@ func (s *ClientAdmissionService) Set(ctx context.Context, principal Principal, p
 		Slug:                                   pgtype.Text{String: "", Valid: false},
 		AuthnChallengeMode:                     pgtype.Text{String: "", Valid: false},
 		SessionDuration:                        pgtype.Interval{Microseconds: 0, Days: 0, Months: 0, Valid: false},
+		SessionInactivityTimeoutSeconds:        pgtype.Int4{Int32: 0, Valid: false},
 		ClientIDMetadataAdmissionMode:          conv.ToPGTextEmpty(change.Mode),
 		DynamicClientRegistrationAdmissionMode: conv.ToPGTextEmpty(change.DynamicClientRegistrationMode),
 		AllowedRedirectHosts:                   hosts,

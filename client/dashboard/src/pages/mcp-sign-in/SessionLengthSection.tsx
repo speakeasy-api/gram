@@ -3,6 +3,10 @@ import {
   SettingsSection,
 } from "@/components/detail/settings-section";
 import { RequireScope } from "@/components/require-scope";
+import {
+  SESSION_LENGTH_ADMIN_ONLY,
+  useSessionLengthAccess,
+} from "@/components/sessions/useSessionLengthAccess";
 import { Button } from "@/components/ui/Button";
 import { FieldError } from "@/components/ui/Field";
 import { Input } from "@/components/ui/Input";
@@ -22,7 +26,6 @@ import {
 import type { UserSessionIssuer } from "@gram/client/models/components/usersessionissuer.js";
 import { useEffect, useId, useState } from "react";
 import {
-  SAVE_SCOPE,
   editPathFor,
   settingsFooterHint,
   useSaveProviderSettings,
@@ -39,7 +42,12 @@ export function SessionLengthSection({
 }): JSX.Element {
   const fieldId = useId();
   const path = editPathFor(issuer, editableProjectId);
-  const readOnly = path.kind === "elsewhere";
+  // Session length needs org:admin on either path, even for a project's own
+  // MCP sign-in that project:write otherwise edits.
+  const lengthAccess = useSessionLengthAccess(
+    path.kind === "project" ? issuer.projectId : undefined,
+  );
+  const readOnly = path.kind === "elsewhere" || !lengthAccess.canChange;
   const saved = splitIntoUnit(issuer.sessionDurationHours);
   const [number, setNumber] = useState(saved.number);
   const [unit, setUnit] = useState<DurationUnit>(saved.unit);
@@ -102,6 +110,13 @@ export function SessionLengthSection({
               </SelectContent>
             </Select>
           </div>
+          {path.kind !== "elsewhere" &&
+            lengthAccess.resolved &&
+            !lengthAccess.canChange && (
+              <p className="text-muted-foreground text-sm">
+                {SESSION_LENGTH_ADMIN_ONLY}
+              </p>
+            )}
           {!valid && (
             <FieldError id={`${fieldId}-error`}>
               Enter a duration of at least one hour.
@@ -128,7 +143,7 @@ export function SessionLengthSection({
                   <Button.Text>Discard</Button.Text>
                 </Button>
               )}
-              <RequireScope scope={SAVE_SCOPE[path.kind]} level="component">
+              <RequireScope scope="org:admin" level="component">
                 {({ disabled }) => (
                   <FooterSaveButton
                     pending={update.isPending}

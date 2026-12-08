@@ -1521,6 +1521,7 @@ func unmarshalUserSessionIssuerResponseBodyToTypesUserSessionIssuer(v *UserSessi
 		Slug:                                   *v.Slug,
 		AuthnChallengeMode:                     *v.AuthnChallengeMode,
 		SessionDurationHours:                   *v.SessionDurationHours,
+		SessionInactivityTimeoutSeconds:        v.SessionInactivityTimeoutSeconds,
 		ClientIDMetadataAdmissionMode:          *v.ClientIDMetadataAdmissionMode,
 		DynamicClientRegistrationAdmissionMode: *v.DynamicClientRegistrationAdmissionMode,
 		TrustedRemoteSessionIssuerID:           v.TrustedRemoteSessionIssuerID,

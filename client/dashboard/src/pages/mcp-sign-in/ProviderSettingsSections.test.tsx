@@ -32,6 +32,15 @@ const mutations = vi.hoisted(() => ({
   organizationError: null as Error | null,
 }));
 
+const sessionLengthAccess = vi.hoisted(() => ({
+  canChange: true,
+  resolved: true,
+}));
+vi.mock("@/components/sessions/useSessionLengthAccess", () => ({
+  SESSION_LENGTH_ADMIN_ONLY: "Only org admins can change session length.",
+  useSessionLengthAccess: () => sessionLengthAccess,
+}));
+
 vi.mock(
   "@gram/client/react-query/updateOrganizationUserSessionIssuer.js",
   () => ({
@@ -127,6 +136,8 @@ afterEach(() => {
   mutations.project.mockReset();
   mutations.disabled = false;
   mutations.organizationError = null;
+  sessionLengthAccess.canChange = true;
+  sessionLengthAccess.resolved = true;
 });
 
 function issuer(
@@ -188,6 +199,29 @@ it("saves session length on its own through the organization for an organization
       },
     },
   });
+});
+
+it("shows a project's own session length read-only to a member without org:admin", () => {
+  sessionLengthAccess.canChange = false;
+  show(<SessionLengthSection issuer={issuer("p_a")} editableProjectId="p_a" />);
+  const length = screen.getByLabelText("Session length") as HTMLInputElement;
+  expect(length.disabled).toBe(true);
+  expect(
+    screen.getByText("Only org admins can change session length."),
+  ).toBeTruthy();
+  expect(
+    (screen.getByRole("button", { name: "Save" }) as HTMLButtonElement)
+      .disabled,
+  ).toBe(true);
+});
+
+it("waits for grants before explaining a read-only session length", () => {
+  sessionLengthAccess.canChange = false;
+  sessionLengthAccess.resolved = false;
+  show(<SessionLengthSection issuer={issuer("p_a")} editableProjectId="p_a" />);
+  expect(
+    screen.queryByText("Only org admins can change session length."),
+  ).toBeNull();
 });
 
 it("offers Known clients and Any client only, and warns before narrowing to known clients", () => {

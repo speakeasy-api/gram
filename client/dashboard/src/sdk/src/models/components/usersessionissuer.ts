@@ -141,6 +141,10 @@ export type UserSessionIssuer = {
    */
   sessionDurationHours: number;
   /**
+   * Seconds without a token refresh after which a new MCP session signed in through this issuer ends. Absent when the issuer has no inactivity timeout, so new sessions last for session_duration_hours. A session already signed in keeps the timeout it started with, shortened to this value from its next refresh when this value is tighter.
+   */
+  sessionInactivityTimeoutSeconds?: number | undefined;
+  /**
    * Issuer slug. Unique for project-owned issuers; organization-owned issuer slugs may repeat.
    */
   slug: string;
@@ -217,6 +221,7 @@ export const UserSessionIssuer$inboundSchema: z.ZodMiniType<
       z.array(UserSessionIssuerRegisteredRedirectClient$inboundSchema),
     ),
     session_duration_hours: z.int(),
+    session_inactivity_timeout_seconds: z.optional(z.int()),
     slug: z.string(),
     token_endpoint: z.optional(z.string()),
     trusted_remote_session_client_id: z.optional(z.string()),
@@ -246,6 +251,7 @@ export const UserSessionIssuer$inboundSchema: z.ZodMiniType<
       "project_name": "projectName",
       "registered_redirect_clients": "registeredRedirectClients",
       "session_duration_hours": "sessionDurationHours",
+      "session_inactivity_timeout_seconds": "sessionInactivityTimeoutSeconds",
       "token_endpoint": "tokenEndpoint",
       "trusted_remote_session_client_id": "trustedRemoteSessionClientId",
       "trusted_remote_session_issuer_id": "trustedRemoteSessionIssuerId",

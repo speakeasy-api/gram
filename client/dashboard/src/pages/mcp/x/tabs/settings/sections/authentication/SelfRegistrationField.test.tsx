@@ -28,6 +28,15 @@ const testState = vi.hoisted(() => ({
 
 // Mirrors the real RequireScope contract: it disables (rather than hides)
 // component-level children and supports the render-function form.
+const sessionLengthAccess = vi.hoisted(() => ({
+  canChange: true,
+  resolved: true,
+}));
+vi.mock("@/components/sessions/useSessionLengthAccess", () => ({
+  SESSION_LENGTH_ADMIN_ONLY: "Only org admins can change session length.",
+  useSessionLengthAccess: () => sessionLengthAccess,
+}));
+
 vi.mock("@/components/require-scope", () => ({
   RequireScope: ({
     children,
@@ -117,6 +126,8 @@ function issuer(
 }
 
 beforeEach(() => {
+  sessionLengthAccess.canChange = true;
+  sessionLengthAccess.resolved = true;
   testState.hasScope = true;
   testState.updatePending = false;
   testState.updateError = null;
@@ -156,6 +167,29 @@ describe("UserIdentitySessionControls self-registration", () => {
     render(<UserIdentitySessionControls userSessionIssuer={issuer("open")} />);
 
     expect(selfRegistration("On").getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(selfRegistration("Off"));
+    fireEvent.click(screen.getByRole("button", { name: /Sav(e|ing)/ }));
+
+    expect(testState.mutate).toHaveBeenCalledWith({
+      request: {
+        updateUserSessionIssuerForm: {
+          id: "issuer-1",
+          dynamicClientRegistrationAdmissionMode: "disabled",
+        },
+      },
+    });
+  });
+
+  it("keeps session length read-only for a member without org:admin and saves the rest without it", () => {
+    sessionLengthAccess.canChange = false;
+    render(<UserIdentitySessionControls userSessionIssuer={issuer("open")} />);
+
+    const length = screen.getByLabelText("Session length") as HTMLInputElement;
+    expect(length.disabled).toBe(true);
+    expect(
+      screen.getByText("Only org admins can change session length."),
+    ).toBeTruthy();
+
     fireEvent.click(selfRegistration("Off"));
     fireEvent.click(screen.getByRole("button", { name: /Sav(e|ing)/ }));
 

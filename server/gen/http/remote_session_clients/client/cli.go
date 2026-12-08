@@ -437,7 +437,7 @@ func BuildUpdateRemoteSessionClientPayload(remoteSessionClientsUpdateRemoteSessi
 	{
 		err = json.Unmarshal([]byte(remoteSessionClientsUpdateRemoteSessionClientBody), &body)
 		if err != nil {
-			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"audience\": \"aaa\",\n      \"client_id\": \"aa\",\n      \"client_secret\": \"abc123\",\n      \"display_name\": \"aaa\",\n      \"forward_client_name\": false,\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"legacy_callback_url\": false,\n      \"scope\": [\n         \"aaa\",\n         \"aaa\",\n         \"aaa\"\n      ],\n      \"token_endpoint_auth_audience_format\": \"token_endpoint\",\n      \"token_endpoint_auth_method\": \"client_secret_post\"\n   }'")
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"audience\": \"aaa\",\n      \"client_id\": \"aa\",\n      \"client_secret\": \"abc123\",\n      \"display_name\": \"aaa\",\n      \"forward_client_name\": false,\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"legacy_callback_url\": false,\n      \"scope\": [\n         \"aaa\",\n         \"aaa\",\n         \"aaa\"\n      ],\n      \"session_inactivity_timeout_seconds\": 604800,\n      \"session_maximum_duration_seconds\": 2592000,\n      \"token_endpoint_auth_audience_format\": \"token_endpoint\",\n      \"token_endpoint_auth_method\": \"client_secret_post\"\n   }'")
 		}
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", body.ID, goa.FormatUUID))
 		if body.ClientID != nil {
@@ -474,6 +474,26 @@ func BuildUpdateRemoteSessionClientPayload(remoteSessionClientsUpdateRemoteSessi
 				err = goa.MergeErrors(err, goa.InvalidLengthError("body.audience", *body.Audience, utf8.RuneCountInString(*body.Audience), 512, false))
 			}
 		}
+		if body.SessionInactivityTimeoutSeconds != nil {
+			if *body.SessionInactivityTimeoutSeconds < 0 {
+				err = goa.MergeErrors(err, goa.InvalidRangeError("body.session_inactivity_timeout_seconds", *body.SessionInactivityTimeoutSeconds, 0, true))
+			}
+		}
+		if body.SessionInactivityTimeoutSeconds != nil {
+			if *body.SessionInactivityTimeoutSeconds > 2.147483647e+09 {
+				err = goa.MergeErrors(err, goa.InvalidRangeError("body.session_inactivity_timeout_seconds", *body.SessionInactivityTimeoutSeconds, 2.147483647e+09, false))
+			}
+		}
+		if body.SessionMaximumDurationSeconds != nil {
+			if *body.SessionMaximumDurationSeconds < 0 {
+				err = goa.MergeErrors(err, goa.InvalidRangeError("body.session_maximum_duration_seconds", *body.SessionMaximumDurationSeconds, 0, true))
+			}
+		}
+		if body.SessionMaximumDurationSeconds != nil {
+			if *body.SessionMaximumDurationSeconds > 2.147483647e+09 {
+				err = goa.MergeErrors(err, goa.InvalidRangeError("body.session_maximum_duration_seconds", *body.SessionMaximumDurationSeconds, 2.147483647e+09, false))
+			}
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -505,6 +525,8 @@ func BuildUpdateRemoteSessionClientPayload(remoteSessionClientsUpdateRemoteSessi
 		TokenEndpointAuthAudienceFormat: body.TokenEndpointAuthAudienceFormat,
 		Audience:                        body.Audience,
 		ForwardClientName:               body.ForwardClientName,
+		SessionInactivityTimeoutSeconds: body.SessionInactivityTimeoutSeconds,
+		SessionMaximumDurationSeconds:   body.SessionMaximumDurationSeconds,
 		LegacyCallbackURL:               body.LegacyCallbackURL,
 	}
 	if body.Scope != nil {

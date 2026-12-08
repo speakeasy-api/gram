@@ -24,7 +24,7 @@ func BuildCreateIssuerPayload(organizationUserSessionIssuersCreateIssuerBody str
 	{
 		err = json.Unmarshal([]byte(organizationUserSessionIssuersCreateIssuerBody), &body)
 		if err != nil {
-			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"allowed_redirect_hosts\": [\n         \"abc123\"\n      ],\n      \"authn_challenge_mode\": \"interactive\",\n      \"session_duration_hours\": 2,\n      \"slug\": \"abc123\",\n      \"trusted_remote_session_client_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"trusted_remote_session_issuer_id\": \"550e8400-e29b-41d4-a716-446655440000\"\n   }'")
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"allowed_redirect_hosts\": [\n         \"abc123\"\n      ],\n      \"authn_challenge_mode\": \"interactive\",\n      \"session_duration_hours\": 2,\n      \"session_inactivity_timeout_seconds\": 604800,\n      \"slug\": \"abc123\",\n      \"trusted_remote_session_client_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"trusted_remote_session_issuer_id\": \"550e8400-e29b-41d4-a716-446655440000\"\n   }'")
 		}
 		if !(body.AuthnChallengeMode == "chain" || body.AuthnChallengeMode == "interactive") {
 			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.authn_challenge_mode", body.AuthnChallengeMode, []any{"chain", "interactive"}))
@@ -34,6 +34,16 @@ func BuildCreateIssuerPayload(organizationUserSessionIssuersCreateIssuerBody str
 		}
 		if body.SessionDurationHours > 2.562047e+06 {
 			err = goa.MergeErrors(err, goa.InvalidRangeError("body.session_duration_hours", body.SessionDurationHours, 2.562047e+06, false))
+		}
+		if body.SessionInactivityTimeoutSeconds != nil {
+			if *body.SessionInactivityTimeoutSeconds < 0 {
+				err = goa.MergeErrors(err, goa.InvalidRangeError("body.session_inactivity_timeout_seconds", *body.SessionInactivityTimeoutSeconds, 0, true))
+			}
+		}
+		if body.SessionInactivityTimeoutSeconds != nil {
+			if *body.SessionInactivityTimeoutSeconds > 2.147483647e+09 {
+				err = goa.MergeErrors(err, goa.InvalidRangeError("body.session_inactivity_timeout_seconds", *body.SessionInactivityTimeoutSeconds, 2.147483647e+09, false))
+			}
 		}
 		if body.TrustedRemoteSessionIssuerID != nil {
 			err = goa.MergeErrors(err, goa.ValidateFormat("body.trusted_remote_session_issuer_id", *body.TrustedRemoteSessionIssuerID, goa.FormatUUID))
@@ -52,11 +62,12 @@ func BuildCreateIssuerPayload(organizationUserSessionIssuersCreateIssuerBody str
 		}
 	}
 	v := &organizationusersessionissuers.CreateIssuerPayload{
-		Slug:                         body.Slug,
-		AuthnChallengeMode:           body.AuthnChallengeMode,
-		SessionDurationHours:         body.SessionDurationHours,
-		TrustedRemoteSessionIssuerID: body.TrustedRemoteSessionIssuerID,
-		TrustedRemoteSessionClientID: body.TrustedRemoteSessionClientID,
+		Slug:                            body.Slug,
+		AuthnChallengeMode:              body.AuthnChallengeMode,
+		SessionDurationHours:            body.SessionDurationHours,
+		SessionInactivityTimeoutSeconds: body.SessionInactivityTimeoutSeconds,
+		TrustedRemoteSessionIssuerID:    body.TrustedRemoteSessionIssuerID,
+		TrustedRemoteSessionClientID:    body.TrustedRemoteSessionClientID,
 	}
 	if body.AllowedRedirectHosts != nil {
 		v.AllowedRedirectHosts = make([]string, len(body.AllowedRedirectHosts))
@@ -167,7 +178,7 @@ func BuildUpdateIssuerPayload(organizationUserSessionIssuersUpdateIssuerBody str
 	{
 		err = json.Unmarshal([]byte(organizationUserSessionIssuersUpdateIssuerBody), &body)
 		if err != nil {
-			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"allowed_redirect_hosts\": [\n         \"abc123\"\n      ],\n      \"authn_challenge_mode\": \"interactive\",\n      \"client_id_metadata_admission_mode\": \"presets\",\n      \"dynamic_client_registration_admission_mode\": \"disabled\",\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"session_duration_hours\": 2,\n      \"slug\": \"abc123\",\n      \"trusted_remote_session_client_id\": \"abc123\",\n      \"trusted_remote_session_issuer_id\": \"abc123\"\n   }'")
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"allowed_redirect_hosts\": [\n         \"abc123\"\n      ],\n      \"authn_challenge_mode\": \"interactive\",\n      \"client_id_metadata_admission_mode\": \"presets\",\n      \"dynamic_client_registration_admission_mode\": \"disabled\",\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"session_duration_hours\": 2,\n      \"session_inactivity_timeout_seconds\": 604800,\n      \"slug\": \"abc123\",\n      \"trusted_remote_session_client_id\": \"abc123\",\n      \"trusted_remote_session_issuer_id\": \"abc123\"\n   }'")
 		}
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", body.ID, goa.FormatUUID))
 		if body.AuthnChallengeMode != nil {
@@ -183,6 +194,16 @@ func BuildUpdateIssuerPayload(organizationUserSessionIssuersUpdateIssuerBody str
 		if body.SessionDurationHours != nil {
 			if *body.SessionDurationHours > 2.562047e+06 {
 				err = goa.MergeErrors(err, goa.InvalidRangeError("body.session_duration_hours", *body.SessionDurationHours, 2.562047e+06, false))
+			}
+		}
+		if body.SessionInactivityTimeoutSeconds != nil {
+			if *body.SessionInactivityTimeoutSeconds < 0 {
+				err = goa.MergeErrors(err, goa.InvalidRangeError("body.session_inactivity_timeout_seconds", *body.SessionInactivityTimeoutSeconds, 0, true))
+			}
+		}
+		if body.SessionInactivityTimeoutSeconds != nil {
+			if *body.SessionInactivityTimeoutSeconds > 2.147483647e+09 {
+				err = goa.MergeErrors(err, goa.InvalidRangeError("body.session_inactivity_timeout_seconds", *body.SessionInactivityTimeoutSeconds, 2.147483647e+09, false))
 			}
 		}
 		if body.ClientIDMetadataAdmissionMode != nil {
@@ -212,6 +233,7 @@ func BuildUpdateIssuerPayload(organizationUserSessionIssuersUpdateIssuerBody str
 		Slug:                                   body.Slug,
 		AuthnChallengeMode:                     body.AuthnChallengeMode,
 		SessionDurationHours:                   body.SessionDurationHours,
+		SessionInactivityTimeoutSeconds:        body.SessionInactivityTimeoutSeconds,
 		ClientIDMetadataAdmissionMode:          body.ClientIDMetadataAdmissionMode,
 		DynamicClientRegistrationAdmissionMode: body.DynamicClientRegistrationAdmissionMode,
 	}
