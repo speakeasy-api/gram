@@ -1650,9 +1650,11 @@ export function CredentialsWizard({
     // rule without letting it be changed.
     readOnly: editing && !canFederate,
     // What the rule already says, so editing shows it rather than an empty
-    // field that would write a second rule.
+    // field that would write a second rule. Not until the catalog has
+    // arrived: before then every rule reads as a custom issuer's, and the
+    // setup keeps the first values it is given.
     initialValues:
-      admitted === undefined
+      admitted === undefined || catalog.isPending
         ? undefined
         : admittedEntry !== undefined
           ? {

@@ -189,6 +189,45 @@ describe("reading values back for editing", () => {
     ).toEqual({ org_id: "org-123" });
   });
 
+  it("reads a saved value its pattern now refuses from a one-value template", () => {
+    const tightened: CatalogEntry = {
+      ...claudeTag,
+      variables: [
+        {
+          key: "org_id",
+          tier: "rule",
+          label: "Organization ID",
+          pattern: "org_[A-Za-z0-9_-]+",
+        },
+      ],
+    };
+    const saved = "00000000-0000-4000-8000-000000000000";
+    expect(
+      valuesFromSubject(tightened, {
+        subject: `wimse://identity.anthropic.com/org/${saved}/agent/*`,
+        matchKind: "wildcard",
+      }),
+    ).toEqual({ org_id: saved });
+    // Still only as this template: another shape, another match kind, or a
+    // value that crosses a path segment is not read.
+    for (const rule of [
+      {
+        subject: `wimse://identity.anthropic.com/org/${saved}/agent/`,
+        matchKind: "exact",
+      },
+      {
+        subject: `wimse://identity.anthropic.com/org/${saved}/other/*`,
+        matchKind: "wildcard",
+      },
+      {
+        subject: "wimse://identity.anthropic.com/org/a/b/agent/*",
+        matchKind: "wildcard",
+      },
+    ]) {
+      expect(valuesFromSubject(tightened, rule)).toEqual({});
+    }
+  });
+
   it("reads a rule only as a template of its own match kind", () => {
     expect(
       valuesFromSubject(claudeTag, {

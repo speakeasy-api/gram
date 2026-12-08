@@ -3738,6 +3738,130 @@ describe("Editing an agent that already exists", () => {
       });
     });
 
+    describe("a rule saved before the organization ID needed org_", () => {
+      const legacy = "00000000-0000-4000-8000-000000000000";
+      const message =
+        "An organization ID starts with org_. Copy Tenant ID for tokens.";
+
+      beforeEach(() => {
+        mocks.platforms.mockReturnValue([
+          {
+            ...platform,
+            variables: [
+              {
+                ...platform.variables[0],
+                pattern: "org_[A-Za-z0-9_-]+",
+                patternMessage: message,
+              },
+            ],
+          },
+        ]);
+        trust("issuer_tag", "https://issuer.example");
+        mocks.workloadAdmissions.mockReturnValue([
+          {
+            ...base,
+            id: "admission_tag",
+            issuer: "https://issuer.example",
+            issuerName: "Claude Tag",
+            matchKind: "wildcard",
+            subject: `spiffe://example/org/${legacy}/agent/*`,
+            workloadIssuerId: "issuer_tag",
+          },
+        ]);
+      });
+
+      async function openRule(over: { catalogArrivesLater?: boolean } = {}) {
+        if (over.catalogArrivesLater) mocks.platformsStatus = "pending";
+        editing();
+        if (over.catalogArrivesLater) {
+          // The admission is already there on the first render; the catalog
+          // lands on a later one, without the wizard remounting.
+          await screen.findByRole("button", { name: /Agent sign-in/ });
+          mocks.platformsStatus = "success";
+        }
+        fireEvent.click(screen.getByRole("button", { name: /Agent sign-in/ }));
+        fireEvent.click(
+          await screen.findByRole("button", { name: "Continue" }),
+        );
+        await screen.findByRole("heading", { name: "Anthropic organization" });
+        return screen.getByLabelText(
+          "Anthropic organization ID",
+        ) as HTMLInputElement;
+      }
+
+      it("shows the saved value and blocks saving until it is replaced", async () => {
+        const field = await openRule();
+        expect(field.value).toBe(legacy);
+        expect(field.getAttribute("aria-invalid")).toBe("true");
+        expect(screen.getByRole("alert").textContent).toBe(message);
+        const save = screen.getByRole("button", {
+          name: "Save changes",
+        }) as HTMLButtonElement;
+        expect(save.disabled).toBe(true);
+        fireEvent.click(save);
+        expect(mocks.admitSubject).not.toHaveBeenCalled();
+
+        fireEvent.change(field, { target: { value: "org_abc-123" } });
+        expect(screen.queryByRole("alert")).toBeNull();
+        expect(save.disabled).toBe(false);
+        fireEvent.click(save);
+
+        await waitFor(() =>
+          expect(mocks.withdrawSubject).toHaveBeenCalledOnce(),
+        );
+        expect(
+          mocks.admitSubject.mock.calls[0]?.[0]?.request
+            ?.admitWorkloadSubjectForm,
+        ).toMatchObject({
+          subject: "spiffe://example/org/org_abc-123/agent/*",
+          matchKind: "wildcard",
+          agentId: "agent_one",
+        });
+        expect(mocks.withdrawSubject.mock.calls[0]?.[0]).toEqual({
+          request: { id: "admission_tag" },
+        });
+      });
+
+      it("shows the saved value when the catalog arrives after the rule", async () => {
+        const field = await openRule({ catalogArrivesLater: true });
+        expect(field.value).toBe(legacy);
+        expect(screen.getByRole("alert").textContent).toBe(message);
+        const save = screen.getByRole("button", {
+          name: "Save changes",
+        }) as HTMLButtonElement;
+        expect(save.disabled).toBe(true);
+
+        fireEvent.change(field, { target: { value: "org_abc-123" } });
+        expect(screen.queryByRole("alert")).toBeNull();
+        expect(save.disabled).toBe(false);
+      });
+
+      it("shows the saved value to a reader when the catalog arrives after the rule", async () => {
+        mocks.canFederate = false;
+        const field = await openRule({ catalogArrivesLater: true });
+        expect(field.value).toBe(legacy);
+        expect(field.closest("fieldset")?.disabled).toBe(true);
+        expect(screen.getByRole("alert").textContent).toBe(message);
+        expect(
+          screen.queryByRole("button", { name: "Save changes" }),
+        ).toBeNull();
+      });
+
+      it("shows the saved value to someone who can only read it", async () => {
+        mocks.canFederate = false;
+        const field = await openRule();
+        expect(field.value).toBe(legacy);
+        expect(field.closest("fieldset")?.disabled).toBe(true);
+        expect(screen.getByRole("alert").textContent).toBe(message);
+        expect(
+          screen.queryByRole("button", { name: "Save changes" }),
+        ).toBeNull();
+        fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+        expect(mocks.admitSubject).not.toHaveBeenCalled();
+        expect(mocks.withdrawSubject).not.toHaveBeenCalled();
+      });
+    });
+
     // An issuer registered through the custom flow stays editable there when
     // the catalog later lists its platform but does not offer it yet.
     it("edits a rule under a platform not offered yet as a custom issuer's", async () => {

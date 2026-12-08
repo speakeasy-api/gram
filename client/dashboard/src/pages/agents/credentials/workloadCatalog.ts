@@ -330,11 +330,14 @@ export function connectedIssuer(
  * branch may hold one. Each value it reads must then pass its variable's own
  * pattern, so text of the right shape but with values the catalog would
  * refuse, or split at the wrong delimiter, is not read as this entry's.
+ * Passing checkPatterns as false skips that last check, for a caller that has
+ * its own reason to trust the split.
  */
 function readTemplate(
   entry: CatalogEntry,
   template: string,
   filled: string,
+  checkPatterns = true,
 ): VariableValues | null {
   const keys: string[] = [];
   let source = "";
@@ -357,7 +360,7 @@ function readTemplate(
     const variable = entry.variables.find((v) => v.key === key);
     return (
       variable !== undefined &&
-      variableProblem(variable, values[key] ?? "") === null
+      (!checkPatterns || variableProblem(variable, values[key] ?? "") === null)
     );
   });
   return valid ? values : null;
@@ -374,6 +377,13 @@ function escapeRegExp(text: string): string {
  *
  * Editing shows what the rule says, and the rule is all there is: the values
  * someone typed to make it are not stored anywhere else.
+ *
+ * A rule saved before its variable's pattern was tightened holds a value the
+ * pattern now refuses. When no choice reads the rule in full, a template with
+ * a single placeholder is read without the pattern check, so the saved value
+ * is shown with the pattern's message instead of an empty field. One
+ * placeholder has no delimiter to split at wrongly; a template with several
+ * is still read only when every value passes.
  */
 export function valuesFromSubject(
   entry: CatalogEntry,
@@ -386,6 +396,15 @@ export function valuesFromSubject(
   for (const choice of choices) {
     if (choice.wildcard !== wildcardRule) continue;
     const values = readTemplate(entry, choice.template, stem);
+    if (values === null) continue;
+    return choice.key === undefined
+      ? values
+      : { ...values, [SUBJECT_CHOICE]: choice.key };
+  }
+  for (const choice of choices) {
+    if (choice.wildcard !== wildcardRule) continue;
+    if ([...choice.template.matchAll(PLACEHOLDER)].length !== 1) continue;
+    const values = readTemplate(entry, choice.template, stem, false);
     if (values === null) continue;
     return choice.key === undefined
       ? values
