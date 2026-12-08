@@ -40,6 +40,12 @@ const (
 	OperationMigrateAssistantSlack                WriteOperation = "migrate_organization_assistant_slack"
 	OperationMigrateAssistantIdentities           WriteOperation = "migrate_organization_assistant_identities"
 	OperationMigrateAssistantsToKit               WriteOperation = "migrate_organization_assistants_to_kit"
+	OperationCreateAICatalogProduct               WriteOperation = "create_ai_catalog_product"
+	OperationUpdateAICatalogProduct               WriteOperation = "update_ai_catalog_product"
+	OperationSetAICatalogProductDeleted           WriteOperation = "set_ai_catalog_product_deleted"
+	OperationCreateAICatalogDocument              WriteOperation = "create_ai_catalog_document"
+	OperationChangeAICatalogDocument              WriteOperation = "change_ai_catalog_document"
+	OperationReviewCIMDClientCandidate            WriteOperation = "review_cimd_client_candidate"
 )
 
 // AllWriteOperations lists every write operation, in a stable order.
@@ -64,6 +70,12 @@ var AllWriteOperations = []WriteOperation{
 	OperationMigrateAssistantSlack,
 	OperationMigrateAssistantIdentities,
 	OperationMigrateAssistantsToKit,
+	OperationCreateAICatalogProduct,
+	OperationUpdateAICatalogProduct,
+	OperationSetAICatalogProductDeleted,
+	OperationCreateAICatalogDocument,
+	OperationChangeAICatalogDocument,
+	OperationReviewCIMDClientCandidate,
 }
 
 func (op WriteOperation) known() bool {

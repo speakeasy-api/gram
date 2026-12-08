@@ -2,6 +2,8 @@ package admin
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	neturl "net/url"
@@ -119,13 +121,29 @@ func (s *Service) GetCIMDClientCandidate(ctx context.Context, p *gen.GetCIMDClie
 }
 
 func (s *Service) DecideCIMDClientCandidate(ctx context.Context, p *gen.DecideCIMDClientCandidatePayload) (*gen.AdminCIMDClientCandidateDetail, error) {
+	decided, err := runAICatalogTx(ctx, s, func(tx pgx.Tx) (*gen.AdminCIMDClientCandidateDetail, AICatalogOutcome, error) {
+		return s.DecideCIMDClientCandidateTx(ctx, tx, p, "")
+	})
+	if err != nil {
+		return nil, err
+	}
+	// One snapshot, so the reach summary and the sightings agree.
+	return s.cimdClientCandidateDetail(ctx, uuid.MustParse(decided.Candidate.ID))
+}
+
+// DecideCIMDClientCandidateTx is DecideCIMDClientCandidate in the caller's
+// transaction. A retry of this staff member's own decision is unchanged. A
+// non-empty expectedReview refuses a pending candidate whose review changed
+// since that revision was read, so a delayed decision can't close a new
+// review.
+func (s *Service) DecideCIMDClientCandidateTx(ctx context.Context, tx pgx.Tx, p *gen.DecideCIMDClientCandidatePayload, expectedReview string) (*gen.AdminCIMDClientCandidateDetail, AICatalogOutcome, error) {
 	if _, ok := contextvalues.GetAdminAuthContext(ctx); !ok {
-		return nil, oops.C(oops.CodeUnauthorized)
+		return nil, AICatalogOutcome{}, oops.C(oops.CodeUnauthorized)
 	}
 
 	id, err := uuid.Parse(p.ID)
 	if err != nil {
-		return nil, oops.E(oops.CodeBadRequest, nil, "invalid candidate id")
+		return nil, AICatalogOutcome{}, oops.E(oops.CodeBadRequest, nil, "invalid candidate id")
 	}
 
 	// Approval adds a catalog document, so it has its own endpoint.
@@ -133,26 +151,41 @@ func (s *Service) DecideCIMDClientCandidate(ctx context.Context, p *gen.DecideCI
 	switch decision {
 	case cimdcandidates.StatusDismissed, cimdcandidates.StatusCustomerSpecific:
 	case cimdcandidates.StatusPending, cimdcandidates.StatusApproved:
-		return nil, oops.E(oops.CodeBadRequest, nil, "decision must be dismissed or customer_specific")
+		return nil, AICatalogOutcome{}, oops.E(oops.CodeBadRequest, nil, "decision must be dismissed or customer_specific")
 	default:
-		return nil, oops.E(oops.CodeBadRequest, nil, "decision must be dismissed or customer_specific")
+		return nil, AICatalogOutcome{}, oops.E(oops.CodeBadRequest, nil, "decision must be dismissed or customer_specific")
 	}
 
 	reason := pgtype.Text{String: "", Valid: false}
 	if p.Reason != nil {
 		if strings.ContainsRune(*p.Reason, 0) {
-			return nil, oops.E(oops.CodeBadRequest, nil, "reason must not contain NUL")
+			return nil, AICatalogOutcome{}, oops.E(oops.CodeBadRequest, nil, "reason must not contain NUL")
 		}
 		if trimmed := strings.TrimSpace(*p.Reason); trimmed != "" {
 			reason = conv.ToPGText(trimmed)
 		}
 	}
 	if decision == cimdcandidates.StatusDismissed && !reason.Valid {
-		return nil, oops.E(oops.CodeBadRequest, nil, "a reason is required to dismiss a candidate")
+		return nil, AICatalogOutcome{}, oops.E(oops.CodeBadRequest, nil, "a reason is required to dismiss a candidate")
 	}
 
 	actor, _, _ := adminActor(ctx)
-	q := repo.New(s.db)
+	q := repo.New(tx)
+	outcome := AICatalogOutcome{Changed: true, Reopened: 0, logs: nil}
+	if expectedReview != "" {
+		// Held to commit, as for approval. A candidate no longer pending
+		// falls through, so a repeat of this staff member's own decision
+		// still reads as unchanged.
+		locked, err := q.AdminLockCIMDClientCandidateForApproval(ctx, id)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return nil, AICatalogOutcome{}, oops.E(oops.CodeNotFound, nil, "candidate not found").LogInfo(ctx, s.logger)
+		case err != nil:
+			return nil, AICatalogOutcome{}, oops.E(oops.CodeUnexpected, err, "lock cimd client candidate").LogError(ctx, s.logger)
+		case locked.Status == string(cimdcandidates.StatusPending) && cimdReviewRevision(id, locked.Status, locked.ReviewedBy, locked.ReviewedAt, locked.DocumentID) != expectedReview:
+			return nil, AICatalogOutcome{}, oops.E(oops.CodeConflict, ErrAICatalogStale, "This client's review changed since you read it. Read it again before deciding.").LogInfo(ctx, s.logger)
+		}
+	}
 	_, err = q.AdminDecideCIMDClientCandidate(ctx, repo.AdminDecideCIMDClientCandidateParams{
 		Status:     string(decision),
 		Reason:     reason,
@@ -164,9 +197,9 @@ func (s *Service) DecideCIMDClientCandidate(ctx context.Context, p *gen.DecideCI
 		current, err := q.AdminGetCIMDClientCandidate(ctx, id)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
-			return nil, oops.E(oops.CodeNotFound, nil, "candidate not found").LogInfo(ctx, s.logger)
+			return nil, AICatalogOutcome{}, oops.E(oops.CodeNotFound, nil, "candidate not found").LogInfo(ctx, s.logger)
 		case err != nil:
-			return nil, oops.E(oops.CodeUnexpected, err, "get cimd client candidate").LogError(ctx, s.logger)
+			return nil, AICatalogOutcome{}, oops.E(oops.CodeUnexpected, err, "get cimd client candidate").LogError(ctx, s.logger)
 		}
 		// A retry of a decision that landed but whose response was lost gets
 		// that decision back rather than a conflict.
@@ -174,19 +207,26 @@ func (s *Service) DecideCIMDClientCandidate(ctx context.Context, p *gen.DecideCI
 			current.ReviewedBy.Valid && current.ReviewedBy.String == actor.String() &&
 			current.Reason == reason
 		if !retried {
-			return nil, oops.E(oops.CodeConflict, nil, "candidate is already %s", candidateStatusPhrase(current.Status)).LogInfo(ctx, s.logger)
+			return nil, AICatalogOutcome{}, oops.E(oops.CodeConflict, nil, "candidate is already %s", candidateStatusPhrase(current.Status)).LogInfo(ctx, s.logger)
 		}
+		outcome.Changed = false
 	case err != nil:
-		return nil, oops.E(oops.CodeUnexpected, err, "decide cimd client candidate").LogError(ctx, s.logger)
+		return nil, AICatalogOutcome{}, oops.E(oops.CodeUnexpected, err, "decide cimd client candidate").LogError(ctx, s.logger)
 	default:
-		s.logger.InfoContext(ctx, "cimd client candidate decided",
-			attr.SlogAuditAction(decisionAuditAction(decision)),
-			attr.SlogAuthorizationActorID(actor.String()),
-			attr.SlogCIMDClientCandidateID(id.String()),
-		)
+		outcome.logs = append(outcome.logs, func(ctx context.Context) {
+			s.logger.InfoContext(ctx, "cimd client candidate decided",
+				attr.SlogAuditAction(decisionAuditAction(decision)),
+				attr.SlogAuthorizationActorID(actor.String()),
+				attr.SlogCIMDClientCandidateID(id.String()),
+			)
+		})
 	}
 
-	return s.cimdClientCandidateDetail(ctx, id)
+	detail, err := s.candidateDetailFrom(ctx, q, id)
+	if err != nil {
+		return nil, AICatalogOutcome{}, err
+	}
+	return detail, outcome, nil
 }
 
 // approvalTarget is the product an approval adds its document to: an
@@ -272,51 +312,144 @@ func approvedDocumentName(recordedName, fetchedName, address string) string {
 }
 
 func (s *Service) ApproveCIMDClientCandidate(ctx context.Context, p *gen.ApproveCIMDClientCandidatePayload) (*gen.AdminCIMDClientCandidateDetail, error) {
+	approval, err := s.CheckCIMDApproval(ctx, p, "")
+	if err != nil {
+		return nil, err
+	}
+	if approval.retried {
+		return approval.retriedDetail, nil
+	}
+	return runAICatalogTx(ctx, s, func(tx pgx.Tx) (*gen.AdminCIMDClientCandidateDetail, AICatalogOutcome, error) {
+		return s.ApproveCIMDClientCandidateTx(ctx, tx, approval)
+	})
+}
+
+// CIMDApproval is an approval whose live document check passed, ready to
+// apply.
+type CIMDApproval struct {
+	id      uuid.UUID
+	target  approvalTarget
+	current repo.AdminGetCIMDClientCandidateRow
+
+	// retried is set when the candidate already holds this approval, so no
+	// check ran. retriedDetail is the candidate as the same snapshot found it.
+	retried       bool
+	retriedDetail *gen.AdminCIMDClientCandidateDetail
+	documentName  string
+
+	// confirmedDocument is the document at the address before the check, or
+	// uuid.Nil.
+	confirmedDocument uuid.UUID
+
+	// expectedDocuments, when set, is the documents revision of the existing
+	// product staff approved onto.
+	expectedDocuments string
+}
+
+// URL is the client address the approval adds to the catalog.
+func (a CIMDApproval) URL() string { return a.current.Url }
+
+// HoldingDocuments refuses the approval if the existing product's documents
+// changed since revision was read, since that decides whether approval links
+// to a document or adds one.
+func (a CIMDApproval) HoldingDocuments(revision string) CIMDApproval {
+	a.expectedDocuments = revision
+	return a
+}
+
+// cimdReviewRevision is an opaque version of a candidate's review: every
+// decision, approval and return to review changes it, and no other candidate
+// shares it. It is a digest so a pending candidate's stored review time is not
+// exposed.
+func cimdReviewRevision(id uuid.UUID, status string, reviewedBy pgtype.Text, reviewedAt pgtype.Timestamptz, documentID uuid.NullUUID) string {
+	at := ""
+	if reviewedAt.Valid {
+		at = reviewedAt.Time.UTC().Format(time.RFC3339Nano)
+	}
+	doc := ""
+	if documentID.Valid {
+		doc = documentID.UUID.String()
+	}
+	sum := sha256.Sum256([]byte(strings.Join([]string{id.String(), status, reviewedBy.String, at, doc}, "\x00")))
+	return hex.EncodeToString(sum[:16])
+}
+
+// CIMDClientCandidateReviewRevision returns the review revision
+// CheckCIMDApproval can be held to.
+func (s *Service) CIMDClientCandidateReviewRevision(ctx context.Context, id string) (string, error) {
 	if _, ok := contextvalues.GetAdminAuthContext(ctx); !ok {
-		return nil, oops.C(oops.CodeUnauthorized)
+		return "", oops.C(oops.CodeUnauthorized)
+	}
+	candidateID, err := uuid.Parse(id)
+	if err != nil {
+		return "", oops.E(oops.CodeBadRequest, nil, "invalid candidate id")
+	}
+	row, err := repo.New(s.db).AdminGetCIMDClientCandidate(ctx, candidateID)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return "", oops.E(oops.CodeNotFound, nil, "candidate not found").LogInfo(ctx, s.logger)
+	case err != nil:
+		return "", oops.E(oops.CodeUnexpected, err, "get cimd client candidate").LogError(ctx, s.logger)
+	}
+	return cimdReviewRevision(candidateID, row.Status, row.ReviewedBy, row.ReviewedAt, row.DocumentID), nil
+}
+
+// CheckCIMDApproval checks an approval and fetches the client's live
+// document, as ApproveCIMDClientCandidate does before it writes. Run it
+// outside any transaction: the fetch can be slow. A non-empty expectedReview
+// refuses a candidate whose review changed since that revision was read; the
+// write then refuses any change after this read.
+func (s *Service) CheckCIMDApproval(ctx context.Context, p *gen.ApproveCIMDClientCandidatePayload, expectedReview string) (CIMDApproval, error) {
+	if _, ok := contextvalues.GetAdminAuthContext(ctx); !ok {
+		return CIMDApproval{}, oops.C(oops.CodeUnauthorized)
 	}
 
 	id, err := uuid.Parse(p.ID)
 	if err != nil {
-		return nil, oops.E(oops.CodeBadRequest, nil, "invalid candidate id")
+		return CIMDApproval{}, oops.E(oops.CodeBadRequest, nil, "invalid candidate id")
 	}
 	target, err := newApprovalTarget(p)
 	if err != nil {
-		return nil, err
+		return CIMDApproval{}, err
 	}
 
 	actor, _, _ := adminActor(ctx)
 	current, retriedDetail, err := s.readCandidateForApproval(ctx, id, actor.String(), target.productID)
 	if err != nil {
-		return nil, err
+		return CIMDApproval{}, err
 	}
+	approval := CIMDApproval{id: id, target: target, current: current, retried: false, retriedDetail: nil, documentName: "", confirmedDocument: uuid.Nil, expectedDocuments: ""}
 	if retriedDetail != nil {
-		return retriedDetail, nil
+		approval.retried = true
+		approval.retriedDetail = retriedDetail
+		return approval, nil
+	}
+	if expectedReview != "" && expectedReview != cimdReviewRevision(id, current.Status, current.ReviewedBy, current.ReviewedAt, current.DocumentID) {
+		return CIMDApproval{}, oops.E(oops.CodeConflict, ErrAICatalogStale, "This client's review changed since you read it. Read it again before approving.").LogInfo(ctx, s.logger)
 	}
 
 	// The catalog would read * as a pattern, which an approval never adds.
 	if strings.Contains(current.Url, "*") {
-		return nil, oops.E(oops.CodeBadRequest, nil, "This CIMD URL contains *, which the catalog reads as a URL pattern. Add it on the AI product's page instead.")
+		return CIMDApproval{}, oops.E(oops.CodeBadRequest, nil, "This CIMD URL contains *, which the catalog reads as a URL pattern. Add it on the AI product's page instead.")
 	}
 	if err := aitargets.ValidateMetadataURL(current.Url, ""); err != nil {
-		return nil, oops.E(oops.CodeBadRequest, nil, "The CIMD URL can't be added to the catalog: %v.", err)
+		return CIMDApproval{}, oops.E(oops.CodeBadRequest, nil, "The CIMD URL can't be added to the catalog: %v.", err)
 	}
 
 	// The document already at this address, which staff saw when confirming.
 	// A delete or add meanwhile changes no revision, so it is compared below.
-	confirmedDocument := uuid.Nil
 	confirmed, err := repo.New(s.db).AdminFindLiveAIProductDocumentByURL(ctx, current.Url)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
-		return nil, oops.E(oops.CodeUnexpected, err, "find ai product document").LogError(ctx, s.logger)
+		return CIMDApproval{}, oops.E(oops.CodeUnexpected, err, "find ai product document").LogError(ctx, s.logger)
 	default:
-		confirmedDocument = confirmed.ID
+		approval.confirmedDocument = confirmed.ID
 	}
 
 	check, err := s.inspectCIMDDocument(ctx, current.Url)
 	if err != nil {
-		return nil, err
+		return CIMDApproval{}, err
 	}
 	if check.Outcome != cimd.OutcomeValid {
 		// Detail can quote the document, so only the outcome is logged.
@@ -325,17 +458,31 @@ func (s *Service) ApproveCIMDClientCandidate(ctx context.Context, p *gen.Approve
 			attr.SlogAuthorizationActorID(actor.String()),
 			attr.SlogCIMDClientCandidateID(id.String()),
 		)
-		return nil, oops.E(oops.CodeInvalid, nil, "The live check of the CIMD failed, so the client was not approved. %s", check.Detail)
+		return CIMDApproval{}, oops.E(oops.CodeInvalid, nil, "The live check of the CIMD failed, so the client was not approved. %s", check.Detail)
 	}
 	fetchedName := ""
 	if check.Document != nil {
 		fetchedName = check.Document.ClientName
 	}
-	documentName := approvedDocumentName(current.ClientName.String, fetchedName, current.Url)
+	approval.documentName = approvedDocumentName(current.ClientName.String, fetchedName, current.Url)
+	return approval, nil
+}
 
+// ApproveCIMDClientCandidateTx applies a checked approval in the caller's
+// transaction. A retry of this staff member's own approval is unchanged.
+func (s *Service) ApproveCIMDClientCandidateTx(ctx context.Context, tx pgx.Tx, approval CIMDApproval) (*gen.AdminCIMDClientCandidateDetail, AICatalogOutcome, error) {
+	if _, ok := contextvalues.GetAdminAuthContext(ctx); !ok {
+		return nil, AICatalogOutcome{}, oops.C(oops.CodeUnauthorized)
+	}
+	if approval.id == uuid.Nil {
+		return nil, AICatalogOutcome{}, oops.E(oops.CodeBadRequest, nil, "invalid candidate id")
+	}
+
+	id, target, current := approval.id, approval.target, approval.current
+	actor, _, _ := adminActor(ctx)
 	var documentID uuid.UUID
 	var approved *gen.AdminCIMDClientCandidateDetail
-	_, changed, err := s.writeAICatalog(ctx, func(q *repo.Queries) (catalogWrite, error) {
+	_, outcome, err := s.writeAICatalogTx(ctx, tx, func(q *repo.Queries) (catalogWrite, error) {
 		// Held to commit, so a decision made meanwhile waits and then finds
 		// the candidate decided.
 		locked, err := q.AdminLockCIMDClientCandidateForApproval(ctx, id)
@@ -356,10 +503,10 @@ func (s *Service) ApproveCIMDClientCandidate(ctx context.Context, p *gen.Approve
 		// A decision since the candidate was read, such as an approval staff
 		// then undid by deleting its document, means the check was for a
 		// review that is over. Sightings never write these fields.
-		if locked.Status != current.Status || locked.ReviewedBy != current.ReviewedBy ||
+		if approval.retried || locked.Status != current.Status || locked.ReviewedBy != current.ReviewedBy ||
 			locked.ReviewedAt.Valid != current.ReviewedAt.Valid || !locked.ReviewedAt.Time.Equal(current.ReviewedAt.Time) ||
 			locked.DocumentID != current.DocumentID {
-			return catalogWrite{}, oops.E(oops.CodeConflict, nil, "This client was decided or returned to review while Speakeasy checked it. Approve again.").LogInfo(ctx, s.logger)
+			return catalogWrite{}, oops.E(oops.CodeConflict, ErrAICatalogStale, "This client was decided or returned to review while Speakeasy checked it. Approve again.").LogInfo(ctx, s.logger)
 		}
 
 		if target.newProduct != nil {
@@ -376,7 +523,16 @@ func (s *Service) ApproveCIMDClientCandidate(ctx context.Context, p *gen.Approve
 			case state.Deleted:
 				return catalogWrite{}, oops.E(oops.CodeConflict, nil, "This AI product is deleted. Restore it before approving clients onto it.")
 			case !state.UpdatedAt.Time.Equal(target.revision):
-				return catalogWrite{}, oops.E(oops.CodeConflict, nil, "This AI product changed after you chose it. Approve again to use the latest version.")
+				return catalogWrite{}, oops.E(oops.CodeConflict, ErrAICatalogStale, "This AI product changed after you chose it. Approve again to use the latest version.")
+			}
+			if approval.expectedDocuments != "" {
+				documents, err := s.readAIProductDocumentsRevision(ctx, q, target.productID)
+				if err != nil {
+					return catalogWrite{}, err
+				}
+				if documents != approval.expectedDocuments {
+					return catalogWrite{}, oops.E(oops.CodeConflict, ErrAICatalogStale, "This AI product's CIMDs changed since you read it. Read the AI product again before approving.").LogInfo(ctx, s.logger)
+				}
 			}
 		}
 
@@ -387,14 +543,14 @@ func (s *Service) ApproveCIMDClientCandidate(ctx context.Context, p *gen.Approve
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return catalogWrite{}, oops.E(oops.CodeUnexpected, err, "find ai product document").LogError(ctx, s.logger)
 		}
-		if existing.ID != confirmedDocument {
+		if existing.ID != approval.confirmedDocument {
 			return catalogWrite{}, oops.E(oops.CodeConflict, nil, "A CIMD with this URL was added or deleted while Speakeasy checked the client. Approve again.").LogInfo(ctx, s.logger)
 		}
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			documentID, err = s.createAIProductDocument(ctx, q, repo.AdminCreateAIProductDocumentParams{
 				Url:         locked.Url,
-				DisplayName: documentName,
+				DisplayName: approval.documentName,
 				Enabled:     true,
 				IsPattern:   false,
 				Verified:    true,
@@ -430,16 +586,14 @@ func (s *Service) ApproveCIMDClientCandidate(ctx context.Context, p *gen.Approve
 		return catalogWrite{productID: target.productID, definition: target.newProduct != nil, changed: true, removal: false}, nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, AICatalogOutcome{}, err
 	}
 
-	if changed {
-		if target.newProduct != nil {
-			s.logAICatalogWrite(ctx, "ai_product:create", target.productID, "")
-		}
-		s.logAICatalogWrite(ctx, "cimd_client_candidate:approve", target.productID, documentID.String(), attr.SlogCIMDClientCandidateID(id.String()))
+	if target.newProduct != nil {
+		outcome.logWrite(s, "ai_product:create", target.productID, "")
 	}
-	return approved, nil
+	outcome.logWrite(s, "cimd_client_candidate:approve", target.productID, documentID.String(), attr.SlogCIMDClientCandidateID(id.String()))
+	return approved, outcome, nil
 }
 
 // readCandidateForApproval reads the candidate before an approval. A retry of

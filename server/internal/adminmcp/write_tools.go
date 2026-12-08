@@ -121,6 +121,30 @@ func applyWrite[Out any](ctx context.Context, r *writeRunner, tx pgx.Tx, authori
 	return out, nil
 }
 
+// runCheckedWrite runs check before the write's transaction, for slow work
+// such as a live fetch that must not hold locks, then applies the write. A
+// failed check leaves a failure event like a failed write.
+func runCheckedWrite[Checked, Out any](ctx context.Context, r *writeRunner, authority writeAuthority, target writeTarget, check func(ctx context.Context) (Checked, error), apply func(ctx context.Context, tx pgx.Tx, checked Checked) (Out, error)) (Out, error) {
+	var zero Out
+	clientRowID, connectionID, generation, err := connectionIdentity(authority)
+	if err != nil {
+		return zero, err
+	}
+	// The write re-checks the connection under lock; this only spares a
+	// fetch for a connection already revoked or reconsented.
+	if err := lockActiveConnection(ctx, repo.New(r.db), authority.Principal.Subject, clientRowID, connectionID, generation); err != nil {
+		return zero, err
+	}
+	checked, err := check(ctx)
+	if err != nil {
+		r.recordFailure(ctx, authority, clientRowID, target, err)
+		return zero, err
+	}
+	return runWrite(ctx, r, authority, target, func(ctx context.Context, tx pgx.Tx) (Out, error) {
+		return apply(ctx, tx, checked)
+	})
+}
+
 // recordFailure outlives the rolled-back write. It is best effort: the caller
 // already has the failure to report.
 func (r *writeRunner) recordFailure(ctx context.Context, authority writeAuthority, clientRowID uuid.UUID, target writeTarget, cause error) {
@@ -281,6 +305,10 @@ type WriteDependencies struct {
 	// encryption key, which leaves migrate_organization_assistant_slack
 	// unimplemented.
 	ApplicationEncryption *encryption.Client
+
+	// AICatalog is nil when the admin server does not serve the AI client
+	// catalog, which leaves the catalog and review queue writes unimplemented.
+	AICatalog AICatalogWriter
 }
 
 // AttachWrites exposes every write operation this server implements while
@@ -316,6 +344,11 @@ func AttachWrites(runtime *Runtime, oauth *StaffOAuth, deps WriteDependencies, w
 	}
 	if deps.ApplicationEncryption != nil {
 		tools.writers[OperationMigrateAssistantSlack] = &assistantSlackMigrationWriter{runner: runner, audit: auditLogger, enc: deps.ApplicationEncryption, writes: writes}
+	}
+	if deps.AICatalog != nil {
+		for _, op := range []WriteOperation{OperationCreateAICatalogProduct, OperationUpdateAICatalogProduct, OperationSetAICatalogProductDeleted, OperationCreateAICatalogDocument, OperationChangeAICatalogDocument, OperationReviewCIMDClientCandidate} {
+			tools.writers[op] = &aiCatalogWriter{runner: runner, writes: writes, catalog: deps.AICatalog, operation: op}
+		}
 	}
 	if runtime.catalogPromotions != nil {
 		tools.writers[OperationCurateRegistryPromotionCandidate] = &catalogCurationWriter{runner: runner, writes: writes, mutator: runtime.catalogPromotions}

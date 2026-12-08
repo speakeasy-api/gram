@@ -1,0 +1,5 @@
+---
+"server": minor
+---
+
+Staff can now edit the AI client catalog and work the CIMD client review queue from the staff Admin MCP server, with the same rules as the admin dashboard. `create_ai_catalog_product`, `update_ai_catalog_product` and `set_ai_catalog_product_deleted` add, edit, delete and restore products. `create_ai_catalog_document` adds a document, and `change_ai_catalog_document` turns one on or off, deletes it, or checks it again. `review_cimd_client_candidate` approves a client onto a product, dismisses it with a reason, or marks it customer-specific; approval checks the live document first. Each change runs through the dashboard's own checks and leaves a staff write event. Edits, deletes and document changes show the state before and after; creates show what was saved, and reviews show the client's new status. `get_ai_catalog_product` now returns the product's revision, which edits and approvals need, and lists live documents first with at most 20 deleted ones. `get_cimd_client_candidate` now returns the approved product and a review revision; every review decision needs it and is refused if the review changed since it was read.

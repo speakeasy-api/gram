@@ -2,11 +2,14 @@ package admin
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -146,30 +149,37 @@ type catalogWrite struct {
 }
 
 func (s *Service) CreateAIProduct(ctx context.Context, p *gen.CreateAIProductPayload) (*gen.AdminAIProduct, error) {
+	return runAICatalogTx(ctx, s, func(tx pgx.Tx) (*gen.AdminAIProduct, AICatalogOutcome, error) {
+		return s.CreateAIProductTx(ctx, tx, p)
+	})
+}
+
+// CreateAIProductTx is CreateAIProduct in the caller's transaction.
+func (s *Service) CreateAIProductTx(ctx context.Context, tx pgx.Tx, p *gen.CreateAIProductPayload) (*gen.AdminAIProduct, AICatalogOutcome, error) {
 	if _, ok := contextvalues.GetAdminAuthContext(ctx); !ok {
-		return nil, oops.C(oops.CodeUnauthorized)
+		return nil, AICatalogOutcome{}, oops.C(oops.CodeUnauthorized)
 	}
 
 	if err := newAIProductKeys(p.ID, p.VendorKey); err != nil {
-		return nil, err
+		return nil, AICatalogOutcome{}, err
 	}
 	def, err := newAIProductDefinition(p.DisplayName, p.Category, p.BundleIds, p.Binaries, p.ConfigDirs, p.ProcessNames, p.VersionPlistKey, p.ClientInfoNames)
 	if err != nil {
-		return nil, err
+		return nil, AICatalogOutcome{}, err
 	}
 
-	detail, _, err := s.writeAICatalog(ctx, func(q *repo.Queries) (catalogWrite, error) {
+	detail, outcome, err := s.writeAICatalogTx(ctx, tx, func(q *repo.Queries) (catalogWrite, error) {
 		if err := s.createAIProduct(ctx, q, p.ID, p.VendorKey, def); err != nil {
 			return catalogWrite{}, err
 		}
 		return catalogWrite{productID: p.ID, definition: true, changed: true, removal: false}, nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, AICatalogOutcome{}, err
 	}
 
-	s.logAICatalogWrite(ctx, "ai_product:create", p.ID, "")
-	return detail, nil
+	outcome.logWrite(s, "ai_product:create", p.ID, "")
+	return detail, outcome, nil
 }
 
 // newAIProductKeys checks the create-only id and vendor key of a new product.
@@ -183,7 +193,7 @@ func newAIProductKeys(id, vendorKey string) error {
 	// Aliases and families are keyed on built-in ids, and the startup seed
 	// adds built-in products itself.
 	if _, builtIn := aivendors.CompiledSnapshot().LiveProduct(id); builtIn {
-		return oops.E(oops.CodeConflict, nil, "%q is the ID of an AI product in the built-in list. Choose another ID.", id)
+		return oops.E(oops.CodeConflict, ErrBuiltInAIProductID, "%q is the ID of an AI product in the built-in list. Choose another ID.", id)
 	}
 	return nil
 }
@@ -225,24 +235,31 @@ func (s *Service) createAIProduct(ctx context.Context, q *repo.Queries, id, vend
 }
 
 func (s *Service) UpdateAIProduct(ctx context.Context, p *gen.UpdateAIProductPayload) (*gen.AdminAIProduct, error) {
+	return runAICatalogTx(ctx, s, func(tx pgx.Tx) (*gen.AdminAIProduct, AICatalogOutcome, error) {
+		return s.UpdateAIProductTx(ctx, tx, p)
+	})
+}
+
+// UpdateAIProductTx is UpdateAIProduct in the caller's transaction.
+func (s *Service) UpdateAIProductTx(ctx context.Context, tx pgx.Tx, p *gen.UpdateAIProductPayload) (*gen.AdminAIProduct, AICatalogOutcome, error) {
 	if _, ok := contextvalues.GetAdminAuthContext(ctx); !ok {
-		return nil, oops.C(oops.CodeUnauthorized)
+		return nil, AICatalogOutcome{}, oops.C(oops.CodeUnauthorized)
 	}
 
 	if !validCatalogText(p.ID) {
-		return nil, oops.E(oops.CodeBadRequest, nil, "id must be valid UTF-8 without NUL")
+		return nil, AICatalogOutcome{}, oops.E(oops.CodeBadRequest, nil, "id must be valid UTF-8 without NUL")
 	}
 	revision, err := time.Parse(time.RFC3339Nano, p.Revision)
 	if err != nil {
-		return nil, oops.E(oops.CodeBadRequest, nil, "revision is not valid")
+		return nil, AICatalogOutcome{}, oops.E(oops.CodeBadRequest, nil, "revision is not valid")
 	}
 	def, err := newAIProductDefinition(p.DisplayName, p.Category, p.BundleIds, p.Binaries, p.ConfigDirs, p.ProcessNames, p.VersionPlistKey, p.ClientInfoNames)
 	if err != nil {
-		return nil, err
+		return nil, AICatalogOutcome{}, err
 	}
 
 	actor, _, _ := adminActor(ctx)
-	detail, changed, err := s.writeAICatalog(ctx, func(q *repo.Queries) (catalogWrite, error) {
+	detail, outcome, err := s.writeAICatalogTx(ctx, tx, func(q *repo.Queries) (catalogWrite, error) {
 		current, err := q.AdminGetAIProduct(ctx, p.ID)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
@@ -271,40 +288,44 @@ func (s *Service) UpdateAIProduct(ctx context.Context, p *gen.UpdateAIProductPay
 			return catalogWrite{}, oops.E(oops.CodeUnexpected, err, "update ai product").LogError(ctx, s.logger)
 		}
 		if n == 0 {
-			return catalogWrite{}, oops.E(oops.CodeConflict, nil, "Someone changed this AI product after you opened it. Check their changes, then save again.")
+			return catalogWrite{}, oops.E(oops.CodeConflict, ErrAICatalogStale, "Someone changed this AI product after you opened it. Check their changes, then save again.")
 		}
 		return catalogWrite{productID: p.ID, definition: true, changed: true, removal: false}, nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, AICatalogOutcome{}, err
 	}
 
-	if changed {
-		s.logAICatalogWrite(ctx, "ai_product:update", p.ID, "")
-	}
-	return detail, nil
+	outcome.logWrite(s, "ai_product:update", p.ID, "")
+	return detail, outcome, nil
 }
 
 func (s *Service) DeleteAIProduct(ctx context.Context, p *gen.DeleteAIProductPayload) (*gen.AdminAIProduct, error) {
-	return s.setAIProductDeleted(ctx, p.ID, true)
+	return runAICatalogTx(ctx, s, func(tx pgx.Tx) (*gen.AdminAIProduct, AICatalogOutcome, error) {
+		return s.SetAIProductDeletedTx(ctx, tx, p.ID, true)
+	})
 }
 
 func (s *Service) RestoreAIProduct(ctx context.Context, p *gen.RestoreAIProductPayload) (*gen.AdminAIProduct, error) {
-	return s.setAIProductDeleted(ctx, p.ID, false)
+	return runAICatalogTx(ctx, s, func(tx pgx.Tx) (*gen.AdminAIProduct, AICatalogOutcome, error) {
+		return s.SetAIProductDeletedTx(ctx, tx, p.ID, false)
+	})
 }
 
-func (s *Service) setAIProductDeleted(ctx context.Context, id string, deleted bool) (*gen.AdminAIProduct, error) {
+// SetAIProductDeletedTx is DeleteAIProduct or RestoreAIProduct in the caller's
+// transaction.
+func (s *Service) SetAIProductDeletedTx(ctx context.Context, tx pgx.Tx, id string, deleted bool) (*gen.AdminAIProduct, AICatalogOutcome, error) {
 	if _, ok := contextvalues.GetAdminAuthContext(ctx); !ok {
-		return nil, oops.C(oops.CodeUnauthorized)
+		return nil, AICatalogOutcome{}, oops.C(oops.CodeUnauthorized)
 	}
 
 	if !validCatalogText(id) {
-		return nil, oops.E(oops.CodeBadRequest, nil, "id must be valid UTF-8 without NUL")
+		return nil, AICatalogOutcome{}, oops.E(oops.CodeBadRequest, nil, "id must be valid UTF-8 without NUL")
 	}
 
 	actor, _, _ := adminActor(ctx)
 	var turnedOff []string
-	detail, _, err := s.writeAICatalog(ctx, func(q *repo.Queries) (catalogWrite, error) {
+	detail, outcome, err := s.writeAICatalogTx(ctx, tx, func(q *repo.Queries) (catalogWrite, error) {
 		state, err := q.AdminGetAIProductState(ctx, id)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
@@ -343,56 +364,171 @@ func (s *Service) setAIProductDeleted(ctx context.Context, id string, deleted bo
 		return catalogWrite{productID: id, definition: !deleted, changed: true, removal: deleted}, nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, AICatalogOutcome{}, err
 	}
 
 	action := "ai_product:restore"
 	if deleted {
 		action = "ai_product:delete"
 	}
-	s.logAICatalogWrite(ctx, action, id, "")
+	outcome.logWrite(s, action, id, "")
 	for _, documentID := range turnedOff {
-		s.logAICatalogWrite(ctx, "ai_product_document:disable", id, documentID)
+		outcome.logWrite(s, "ai_product_document:disable", id, documentID)
 	}
 	if !deleted {
 		detail.DocumentsTurnedOff = conv.DefaultSlice(turnedOff, []string{})
 	}
-	return detail, nil
+	return detail, outcome, nil
 }
 
-func (s *Service) CreateAIProductDocument(ctx context.Context, p *gen.CreateAIProductDocumentPayload) (*gen.AdminAIProduct, error) {
+// LockedAIProductTx takes the catalog write lock in tx and reads product id,
+// so a write that follows in tx starts from exactly what was read.
+func (s *Service) LockedAIProductTx(ctx context.Context, tx pgx.Tx, id string) (*gen.AdminAIProduct, error) {
 	if _, ok := contextvalues.GetAdminAuthContext(ctx); !ok {
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
+	if !validCatalogText(id) {
+		return nil, oops.E(oops.CodeBadRequest, nil, "id must be valid UTF-8 without NUL")
+	}
+	q := repo.New(tx)
+	if err := q.AdminLockAICatalog(ctx); err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "lock ai catalog").LogError(ctx, s.logger)
+	}
+	return s.aiProductDetail(ctx, q, id)
+}
+
+// LockedAIProductDocumentTx is LockedAIProductTx for the product that holds
+// document id.
+func (s *Service) LockedAIProductDocumentTx(ctx context.Context, tx pgx.Tx, id string) (*gen.AdminAIProduct, error) {
+	if _, ok := contextvalues.GetAdminAuthContext(ctx); !ok {
+		return nil, oops.C(oops.CodeUnauthorized)
+	}
+	documentID, err := uuid.Parse(id)
+	if err != nil {
+		return nil, oops.E(oops.CodeBadRequest, nil, "invalid CIMD id")
+	}
+	q := repo.New(tx)
+	if err := q.AdminLockAICatalog(ctx); err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "lock ai catalog").LogError(ctx, s.logger)
+	}
+	state, err := q.AdminGetAIProductDocumentState(ctx, documentID)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return nil, oops.E(oops.CodeNotFound, nil, "CIMD not found").LogInfo(ctx, s.logger)
+	case err != nil:
+		return nil, oops.E(oops.CodeUnexpected, err, "read ai product document").LogError(ctx, s.logger)
+	}
+	return s.aiProductDetail(ctx, q, state.AiProductID)
+}
+
+// aiProductDocumentsRevision is an opaque version of product id's documents,
+// deleted ones included: adding, turning on or off, or deleting any of them
+// changes it, and no other product shares it. A live check does not change
+// it, since it leaves updated_at alone.
+func aiProductDocumentsRevision(id string, documents []repo.AdminListAIProductDocumentsRow) string {
+	rows := make([]string, 0, len(documents))
+	for _, d := range documents {
+		rows = append(rows, strings.Join([]string{d.ID.String(), strconv.FormatBool(d.Enabled), strconv.FormatBool(d.Deleted), d.UpdatedAt.Time.UTC().Format(time.RFC3339Nano)}, "\x00"))
+	}
+	slices.Sort(rows)
+	sum := sha256.Sum256([]byte(id + "\x02" + strings.Join(rows, "\x01")))
+	return hex.EncodeToString(sum[:16])
+}
+
+func (s *Service) readAIProductDocumentsRevision(ctx context.Context, q *repo.Queries, id string) (string, error) {
+	documents, err := q.AdminListAIProductDocuments(ctx, id)
+	if err != nil {
+		return "", oops.E(oops.CodeUnexpected, err, "list ai product documents").LogError(ctx, s.logger)
+	}
+	return aiProductDocumentsRevision(id, documents), nil
+}
+
+// AIProductDocumentsRevision returns the documents revision of product id
+// that RequireAIProductDocumentsRevisionTx can be held to.
+func (s *Service) AIProductDocumentsRevision(ctx context.Context, id string) (string, error) {
+	if _, ok := contextvalues.GetAdminAuthContext(ctx); !ok {
+		return "", oops.C(oops.CodeUnauthorized)
+	}
+	if !validCatalogText(id) {
+		return "", oops.E(oops.CodeBadRequest, nil, "id must be valid UTF-8 without NUL")
+	}
+	return s.readAIProductDocumentsRevision(ctx, repo.New(s.db), id)
+}
+
+// AIProductDocumentsRevisionTx is AIProductDocumentsRevision in tx, for a
+// write that already holds the catalog lock.
+func (s *Service) AIProductDocumentsRevisionTx(ctx context.Context, tx pgx.Tx, id string) (string, error) {
+	if _, ok := contextvalues.GetAdminAuthContext(ctx); !ok {
+		return "", oops.C(oops.CodeUnauthorized)
+	}
+	return s.readAIProductDocumentsRevision(ctx, repo.New(tx), id)
+}
+
+// RequireAIProductDocumentsRevisionTx takes the catalog write lock in tx and
+// refuses when product id's documents changed since expected was read, so a
+// replayed document write can't undo another staff member's change.
+func (s *Service) RequireAIProductDocumentsRevisionTx(ctx context.Context, tx pgx.Tx, id, expected, doing string) error {
+	if _, ok := contextvalues.GetAdminAuthContext(ctx); !ok {
+		return oops.C(oops.CodeUnauthorized)
+	}
+	if !validCatalogText(id) {
+		return oops.E(oops.CodeBadRequest, nil, "id must be valid UTF-8 without NUL")
+	}
+	q := repo.New(tx)
+	if err := q.AdminLockAICatalog(ctx); err != nil {
+		return oops.E(oops.CodeUnexpected, err, "lock ai catalog").LogError(ctx, s.logger)
+	}
+	current, err := s.readAIProductDocumentsRevision(ctx, q, id)
+	if err != nil {
+		return err
+	}
+	if current != expected {
+		return oops.E(oops.CodeConflict, ErrAICatalogStale, "This AI product's CIMDs changed since you read it. Read the AI product again before %s.", doing).LogInfo(ctx, s.logger)
+	}
+	return nil
+}
+
+func (s *Service) CreateAIProductDocument(ctx context.Context, p *gen.CreateAIProductDocumentPayload) (*gen.AdminAIProduct, error) {
+	return runAICatalogTx(ctx, s, func(tx pgx.Tx) (*gen.AdminAIProduct, AICatalogOutcome, error) {
+		return s.CreateAIProductDocumentTx(ctx, tx, p)
+	})
+}
+
+// CreateAIProductDocumentTx is CreateAIProductDocument in the caller's
+// transaction.
+func (s *Service) CreateAIProductDocumentTx(ctx context.Context, tx pgx.Tx, p *gen.CreateAIProductDocumentPayload) (*gen.AdminAIProduct, AICatalogOutcome, error) {
+	if _, ok := contextvalues.GetAdminAuthContext(ctx); !ok {
+		return nil, AICatalogOutcome{}, oops.C(oops.CodeUnauthorized)
+	}
 
 	if !validCatalogText(p.ProductID) {
-		return nil, oops.E(oops.CodeBadRequest, nil, "product_id must be valid UTF-8 without NUL")
+		return nil, AICatalogOutcome{}, oops.E(oops.CodeBadRequest, nil, "product_id must be valid UTF-8 without NUL")
 	}
 	if !validCatalogText(p.URL) {
-		return nil, oops.E(oops.CodeBadRequest, nil, "CIMD URL must be valid UTF-8 without NUL.")
+		return nil, AICatalogOutcome{}, oops.E(oops.CodeBadRequest, nil, "CIMD URL must be valid UTF-8 without NUL.")
 	}
 	address := p.URL
 	if p.IsPattern {
 		if err := aivendors.ValidatePattern(address); err != nil {
-			return nil, oops.E(oops.CodeBadRequest, nil, "The URL pattern is not valid: %v.", err)
+			return nil, AICatalogOutcome{}, oops.E(oops.CodeBadRequest, nil, "The URL pattern is not valid: %v.", err)
 		}
 	} else if strings.Contains(address, "*") {
-		return nil, oops.E(oops.CodeBadRequest, nil, "An exact CIMD URL can't contain *. Add it as a URL pattern instead.")
+		return nil, AICatalogOutcome{}, oops.E(oops.CodeBadRequest, nil, "An exact CIMD URL can't contain *. Add it as a URL pattern instead.")
 	}
 	if err := aitargets.ValidateMetadataURL(address, ""); err != nil {
-		return nil, oops.E(oops.CodeBadRequest, nil, "The CIMD URL is not valid: %v.", err)
+		return nil, AICatalogOutcome{}, oops.E(oops.CodeBadRequest, nil, "The CIMD URL is not valid: %v.", err)
 	}
 	if err := documentHostAllowed(address); err != nil {
-		return nil, err
+		return nil, AICatalogOutcome{}, err
 	}
 	displayName, err := catalogDisplayName("Client name", p.DisplayName)
 	if err != nil {
-		return nil, err
+		return nil, AICatalogOutcome{}, err
 	}
 
 	actor, _, _ := adminActor(ctx)
 	var documentID uuid.UUID
-	detail, _, err := s.writeAICatalog(ctx, func(q *repo.Queries) (catalogWrite, error) {
+	detail, outcome, err := s.writeAICatalogTx(ctx, tx, func(q *repo.Queries) (catalogWrite, error) {
 		if err := s.liveAIProduct(ctx, q, p.ProductID, "adding CIMDs"); err != nil {
 			return catalogWrite{}, err
 		}
@@ -411,25 +547,33 @@ func (s *Service) CreateAIProductDocument(ctx context.Context, p *gen.CreateAIPr
 		return catalogWrite{productID: p.ProductID, definition: false, changed: true, removal: false}, nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, AICatalogOutcome{}, err
 	}
 
-	s.logAICatalogWrite(ctx, "ai_product_document:create", p.ProductID, documentID.String())
-	return detail, nil
+	outcome.logWrite(s, "ai_product_document:create", p.ProductID, documentID.String())
+	return detail, outcome, nil
 }
 
 func (s *Service) SetAIProductDocumentEnabled(ctx context.Context, p *gen.SetAIProductDocumentEnabledPayload) (*gen.AdminAIProduct, error) {
+	return runAICatalogTx(ctx, s, func(tx pgx.Tx) (*gen.AdminAIProduct, AICatalogOutcome, error) {
+		return s.SetAIProductDocumentEnabledTx(ctx, tx, p)
+	})
+}
+
+// SetAIProductDocumentEnabledTx is SetAIProductDocumentEnabled in the caller's
+// transaction.
+func (s *Service) SetAIProductDocumentEnabledTx(ctx context.Context, tx pgx.Tx, p *gen.SetAIProductDocumentEnabledPayload) (*gen.AdminAIProduct, AICatalogOutcome, error) {
 	if _, ok := contextvalues.GetAdminAuthContext(ctx); !ok {
-		return nil, oops.C(oops.CodeUnauthorized)
+		return nil, AICatalogOutcome{}, oops.C(oops.CodeUnauthorized)
 	}
 
 	id, err := uuid.Parse(p.ID)
 	if err != nil {
-		return nil, oops.E(oops.CodeBadRequest, nil, "invalid CIMD id")
+		return nil, AICatalogOutcome{}, oops.E(oops.CodeBadRequest, nil, "invalid CIMD id")
 	}
 
 	actor, _, _ := adminActor(ctx)
-	detail, changed, err := s.writeAICatalogDocument(ctx, id, func(q *repo.Queries, state repo.AdminGetAIProductDocumentStateRow) (bool, error) {
+	detail, outcome, err := s.writeAICatalogDocumentTx(ctx, tx, id, func(q *repo.Queries, state repo.AdminGetAIProductDocumentStateRow) (bool, error) {
 		if state.Enabled == p.Enabled {
 			return false, nil
 		}
@@ -453,42 +597,48 @@ func (s *Service) SetAIProductDocumentEnabled(ctx context.Context, p *gen.SetAIP
 		return true, nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, AICatalogOutcome{}, err
 	}
 
-	if changed {
-		action := "ai_product_document:disable"
-		if p.Enabled {
-			action = "ai_product_document:enable"
-		}
-		s.logAICatalogWrite(ctx, action, detail.ID, id.String())
+	action := "ai_product_document:disable"
+	if p.Enabled {
+		action = "ai_product_document:enable"
 	}
-	return detail, nil
+	outcome.logWrite(s, action, detail.ID, id.String())
+	return detail, outcome, nil
 }
 
 func (s *Service) DeleteAIProductDocument(ctx context.Context, p *gen.DeleteAIProductDocumentPayload) (*gen.AdminAIProduct, error) {
+	return runAICatalogTx(ctx, s, func(tx pgx.Tx) (*gen.AdminAIProduct, AICatalogOutcome, error) {
+		return s.DeleteAIProductDocumentTx(ctx, tx, p)
+	})
+}
+
+// DeleteAIProductDocumentTx is DeleteAIProductDocument in the caller's
+// transaction.
+func (s *Service) DeleteAIProductDocumentTx(ctx context.Context, tx pgx.Tx, p *gen.DeleteAIProductDocumentPayload) (*gen.AdminAIProduct, AICatalogOutcome, error) {
 	if _, ok := contextvalues.GetAdminAuthContext(ctx); !ok {
-		return nil, oops.C(oops.CodeUnauthorized)
+		return nil, AICatalogOutcome{}, oops.C(oops.CodeUnauthorized)
 	}
 
 	id, err := uuid.Parse(p.ID)
 	if err != nil {
-		return nil, oops.E(oops.CodeBadRequest, nil, "invalid CIMD id")
+		return nil, AICatalogOutcome{}, oops.E(oops.CodeBadRequest, nil, "invalid CIMD id")
 	}
 
 	actor, _, _ := adminActor(ctx)
-	detail, _, err := s.writeAICatalogDocument(ctx, id, func(q *repo.Queries, _ repo.AdminGetAIProductDocumentStateRow) (bool, error) {
+	detail, outcome, err := s.writeAICatalogDocumentTx(ctx, tx, id, func(q *repo.Queries, _ repo.AdminGetAIProductDocumentStateRow) (bool, error) {
 		if _, err := q.AdminDeleteAIProductDocument(ctx, repo.AdminDeleteAIProductDocumentParams{Actor: actor.String(), ID: id}); err != nil {
 			return false, oops.E(oops.CodeUnexpected, err, "delete ai product document").LogError(ctx, s.logger)
 		}
 		return true, nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, AICatalogOutcome{}, err
 	}
 
-	s.logAICatalogWrite(ctx, "ai_product_document:delete", detail.ID, id.String())
-	return detail, nil
+	outcome.logWrite(s, "ai_product_document:delete", detail.ID, id.String())
+	return detail, outcome, nil
 }
 
 // createAIProductDocument inserts a document inside a catalog write, refusing
@@ -542,60 +692,86 @@ func verificationErrorCode(check cimd.Inspection) string {
 }
 
 func (s *Service) ReverifyAIProductDocument(ctx context.Context, p *gen.ReverifyAIProductDocumentPayload) (*gen.AdminAIProductDocumentCheck, error) {
+	check, err := s.CheckAIProductDocument(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	return runAICatalogTx(ctx, s, func(tx pgx.Tx) (*gen.AdminAIProductDocumentCheck, AICatalogOutcome, error) {
+		return s.RecordAIProductDocumentCheckTx(ctx, tx, check)
+	})
+}
+
+// AIProductDocumentCheck is a live check of one document, ready to record.
+type AIProductDocumentCheck struct {
+	id uuid.UUID
+	// url is the address that was fetched.
+	url    string
+	result cimd.Inspection
+}
+
+// CheckAIProductDocument fetches the document ReverifyAIProductDocument checks.
+// Run it outside any transaction: the fetch can be slow.
+func (s *Service) CheckAIProductDocument(ctx context.Context, p *gen.ReverifyAIProductDocumentPayload) (AIProductDocumentCheck, error) {
 	if _, ok := contextvalues.GetAdminAuthContext(ctx); !ok {
-		return nil, oops.C(oops.CodeUnauthorized)
+		return AIProductDocumentCheck{}, oops.C(oops.CodeUnauthorized)
 	}
 
 	id, err := uuid.Parse(p.ID)
 	if err != nil {
-		return nil, oops.E(oops.CodeBadRequest, nil, "invalid CIMD id")
+		return AIProductDocumentCheck{}, oops.E(oops.CodeBadRequest, nil, "invalid CIMD id")
 	}
 
 	state, err := repo.New(s.db).AdminGetAIProductDocumentState(ctx, id)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
-		return nil, oops.E(oops.CodeNotFound, nil, "CIMD not found").LogInfo(ctx, s.logger)
+		return AIProductDocumentCheck{}, oops.E(oops.CodeNotFound, nil, "CIMD not found").LogInfo(ctx, s.logger)
 	case err != nil:
-		return nil, oops.E(oops.CodeUnexpected, err, "read ai product document").LogError(ctx, s.logger)
+		return AIProductDocumentCheck{}, oops.E(oops.CodeUnexpected, err, "read ai product document").LogError(ctx, s.logger)
 	case state.ProductDeleted:
-		return nil, oops.E(oops.CodeConflict, nil, "This AI product is deleted. Restore it before changing its CIMDs.")
+		return AIProductDocumentCheck{}, oops.E(oops.CodeConflict, nil, "This AI product is deleted. Restore it before changing its CIMDs.")
 	case state.Deleted:
-		return nil, oops.E(oops.CodeConflict, nil, "This CIMD is already deleted.")
+		return AIProductDocumentCheck{}, oops.E(oops.CodeConflict, nil, "This CIMD is already deleted.")
 	case state.IsPattern:
-		return nil, oops.E(oops.CodeBadRequest, nil, "A URL pattern has no single CIMD URL to fetch. Only exact-URL CIMDs can be checked.")
+		return AIProductDocumentCheck{}, oops.E(oops.CodeBadRequest, nil, "A URL pattern has no single CIMD URL to fetch. Only exact-URL CIMDs can be checked.")
 	}
 
-	check, err := s.inspectCIMDDocument(ctx, state.Url)
+	result, err := s.inspectCIMDDocument(ctx, state.Url)
 	if err != nil {
-		return nil, err
+		return AIProductDocumentCheck{}, err
 	}
-	passed := check.Outcome == cimd.OutcomeValid
-	verificationError := pgtype.Text{String: "", Valid: false}
-	if !passed {
-		verificationError = conv.ToPGText(verificationErrorCode(check))
-	}
-
-	detail, err := s.recordAIProductDocumentCheck(ctx, id, state.Url, verificationError)
-	if err != nil {
-		return nil, err
-	}
-
-	s.logAICatalogWrite(ctx, "ai_product_document:reverify", detail.ID, id.String(), attr.SlogOutcome(string(check.Outcome)))
-	return &gen.AdminAIProductDocumentCheck{Product: detail, Passed: passed, Detail: check.Detail}, nil
+	return AIProductDocumentCheck{id: id, url: state.Url, result: result}, nil
 }
 
-// recordAIProductDocumentCheck saves a check under the catalog lock, so it
-// serializes with deletes. Recognition never reads check results, so unlike
-// writeAICatalog it does not revalidate the catalog: an unrelated bad entry
-// can't roll the check back.
-func (s *Service) recordAIProductDocumentCheck(ctx context.Context, id uuid.UUID, url string, verificationError pgtype.Text) (*gen.AdminAIProduct, error) {
-	tx, err := s.db.Begin(ctx)
-	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "begin ai product document check").LogError(ctx, s.logger)
+// RecordAIProductDocumentCheckTx records check in the caller's transaction.
+func (s *Service) RecordAIProductDocumentCheckTx(ctx context.Context, tx pgx.Tx, check AIProductDocumentCheck) (*gen.AdminAIProductDocumentCheck, AICatalogOutcome, error) {
+	if _, ok := contextvalues.GetAdminAuthContext(ctx); !ok {
+		return nil, AICatalogOutcome{}, oops.C(oops.CodeUnauthorized)
 	}
-	defer o11y.NoLogDefer(func() error { return tx.Rollback(context.WithoutCancel(ctx)) })
+	if check.id == uuid.Nil {
+		return nil, AICatalogOutcome{}, oops.E(oops.CodeBadRequest, nil, "invalid CIMD id")
+	}
 
-	q := repo.New(tx)
+	passed := check.result.Outcome == cimd.OutcomeValid
+	verificationError := pgtype.Text{String: "", Valid: false}
+	if !passed {
+		verificationError = conv.ToPGText(verificationErrorCode(check.result))
+	}
+
+	detail, err := s.recordAIProductDocumentCheck(ctx, repo.New(tx), check.id, check.url, verificationError)
+	if err != nil {
+		return nil, AICatalogOutcome{}, err
+	}
+	outcome := AICatalogOutcome{Changed: true, Reopened: 0, logs: nil}
+
+	outcome.logWrite(s, "ai_product_document:reverify", detail.ID, check.id.String(), attr.SlogOutcome(string(check.result.Outcome)))
+	return &gen.AdminAIProductDocumentCheck{Product: detail, Passed: passed, Detail: check.result.Detail}, outcome, nil
+}
+
+// recordAIProductDocumentCheck saves a check through q under the catalog
+// lock, so it serializes with deletes. Recognition never reads check results,
+// so unlike writeAICatalogTx it does not revalidate the catalog: an unrelated
+// bad entry can't roll the check back.
+func (s *Service) recordAIProductDocumentCheck(ctx context.Context, q *repo.Queries, id uuid.UUID, url string, verificationError pgtype.Text) (*gen.AdminAIProduct, error) {
 	if err := q.AdminLockAICatalog(ctx); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "lock ai catalog").LogError(ctx, s.logger)
 	}
@@ -615,14 +791,7 @@ func (s *Service) recordAIProductDocumentCheck(ctx context.Context, id uuid.UUID
 	if _, err := q.AdminSetAIProductDocumentVerification(ctx, repo.AdminSetAIProductDocumentVerificationParams{VerificationError: verificationError, ID: id}); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "record ai product document check").LogError(ctx, s.logger)
 	}
-	detail, err := s.aiProductDetail(ctx, q, state.AiProductID)
-	if err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "commit ai product document check").LogError(ctx, s.logger)
-	}
-	return detail, nil
+	return s.aiProductDetail(ctx, q, state.AiProductID)
 }
 
 // addressHeld refuses an address a live document of owner already holds.
@@ -637,11 +806,11 @@ func addressHeld(owner repo.AdminFindLiveAIProductDocumentByURLRow, productID st
 	}
 }
 
-// writeAICatalogDocument runs write on a live document of a live product;
+// writeAICatalogDocumentTx runs write on a live document of a live product;
 // write reports whether it changed anything. A document change never needs
 // the product itself to pass the product rules.
-func (s *Service) writeAICatalogDocument(ctx context.Context, id uuid.UUID, write func(*repo.Queries, repo.AdminGetAIProductDocumentStateRow) (bool, error)) (*gen.AdminAIProduct, bool, error) {
-	return s.writeAICatalog(ctx, func(q *repo.Queries) (catalogWrite, error) {
+func (s *Service) writeAICatalogDocumentTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, write func(*repo.Queries, repo.AdminGetAIProductDocumentStateRow) (bool, error)) (*gen.AdminAIProduct, AICatalogOutcome, error) {
+	return s.writeAICatalogTx(ctx, tx, func(q *repo.Queries) (catalogWrite, error) {
 		state, err := q.AdminGetAIProductDocumentState(ctx, id)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
@@ -675,30 +844,80 @@ func (s *Service) liveAIProduct(ctx context.Context, q *repo.Queries, id, doing 
 	return nil
 }
 
-// writeAICatalog serializes catalog writes and commits one only if servers
-// would still load the catalog it leaves and no organization's own scan
-// targets collide with what it adds to devices. In the same transaction it
-// returns approved candidates the write left uncovered to review. It answers
-// with the product as the transaction left it, and reports whether anything
-// changed.
-func (s *Service) writeAICatalog(ctx context.Context, write func(*repo.Queries) (catalogWrite, error)) (*gen.AdminAIProduct, bool, error) {
+// ErrBuiltInAIProductID marks a create refused because the ID is a built-in
+// product's.
+var ErrBuiltInAIProductID = errors.New("id belongs to a built-in ai product")
+
+// ErrAICatalogStale marks a refusal because the product or review changed
+// after staff read it.
+var ErrAICatalogStale = errors.New("ai catalog changed since it was read")
+
+// AICatalogOutcome is what a catalog write did in the caller's transaction.
+// The caller commits only when Changed, then calls Committed.
+type AICatalogOutcome struct {
+	Changed bool
+
+	// Reopened counts approved clients the write returned to review.
+	Reopened int
+
+	logs []func(context.Context)
+}
+
+// Committed logs what the write did. Call it once the transaction commits.
+func (o AICatalogOutcome) Committed(ctx context.Context) {
+	for _, log := range o.logs {
+		log(ctx)
+	}
+}
+
+// logWrite records a committed staff write when the write changed anything.
+func (o *AICatalogOutcome) logWrite(s *Service, action, productID, documentID string, extra ...slog.Attr) {
+	if !o.Changed {
+		return
+	}
+	o.logs = append(o.logs, func(ctx context.Context) { s.logAICatalogWrite(ctx, action, productID, documentID, extra...) })
+}
+
+// runAICatalogTx runs write in its own transaction and commits it only if
+// the write changed anything.
+func runAICatalogTx[T any](ctx context.Context, s *Service, write func(pgx.Tx) (T, AICatalogOutcome, error)) (T, error) {
+	var zero T
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
-		return nil, false, oops.E(oops.CodeUnexpected, err, "begin ai catalog write").LogError(ctx, s.logger)
+		return zero, oops.E(oops.CodeUnexpected, err, "begin ai catalog write").LogError(ctx, s.logger)
 	}
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(context.WithoutCancel(ctx)) })
 
+	out, outcome, err := write(tx)
+	if err != nil {
+		return zero, err
+	}
+	if outcome.Changed {
+		if err := tx.Commit(ctx); err != nil {
+			return zero, oops.E(oops.CodeUnexpected, err, "commit ai catalog write").LogError(ctx, s.logger)
+		}
+	}
+	outcome.Committed(ctx)
+	return out, nil
+}
+
+// writeAICatalogTx serializes catalog writes and leaves one in tx only if
+// servers would still load the catalog it leaves and no organization's own
+// scan targets collide with what it adds to devices. In the same transaction
+// it returns approved candidates the write left uncovered to review. It
+// answers with the product as the transaction left it.
+func (s *Service) writeAICatalogTx(ctx context.Context, tx pgx.Tx, write func(*repo.Queries) (catalogWrite, error)) (*gen.AdminAIProduct, AICatalogOutcome, error) {
 	q := repo.New(tx)
 	if err := q.AdminLockAICatalog(ctx); err != nil {
-		return nil, false, oops.E(oops.CodeUnexpected, err, "lock ai catalog").LogError(ctx, s.logger)
+		return nil, AICatalogOutcome{}, oops.E(oops.CodeUnexpected, err, "lock ai catalog").LogError(ctx, s.logger)
 	}
 	before, beforeRejection, err := aivendors.Check(ctx, tx, aitargets.ValidateCatalog)
 	if err != nil {
-		return nil, false, oops.E(oops.CodeUnexpected, err, "read ai catalog").LogError(ctx, s.logger)
+		return nil, AICatalogOutcome{}, oops.E(oops.CodeUnexpected, err, "read ai catalog").LogError(ctx, s.logger)
 	}
 	result, err := write(q)
 	if err != nil {
-		return nil, false, err
+		return nil, AICatalogOutcome{}, err
 	}
 
 	var reopened []uuid.UUID
@@ -711,52 +930,52 @@ func (s *Service) writeAICatalog(ctx context.Context, write func(*repo.Queries) 
 			return validateEditedAIProduct(snapshot, checked)
 		})
 		if err != nil {
-			return nil, false, oops.E(oops.CodeUnexpected, err, "check ai catalog").LogError(ctx, s.logger)
+			return nil, AICatalogOutcome{}, oops.E(oops.CodeUnexpected, err, "check ai catalog").LogError(ctx, s.logger)
 		}
 		switch {
 		case rejection != nil:
 			if shareable, ok := errors.AsType[*oops.ShareableError](rejection); ok {
-				return nil, false, shareable
+				return nil, AICatalogOutcome{}, shareable
 			}
-			return nil, false, oops.E(oops.CodeBadRequest, nil, "Servers would not load the catalog after this change: %v", rejection)
+			return nil, AICatalogOutcome{}, oops.E(oops.CodeBadRequest, nil, "Servers would not load the catalog after this change: %v", rejection)
 		case beforeRejection != nil:
 			// Servers did not serve a rejected catalog's rows, so every default
 			// of the catalog this write makes loadable is checked, even on a delete.
 			if err := s.newDefaultsAllowed(ctx, q, nil, after); err != nil {
-				return nil, false, err
+				return nil, AICatalogOutcome{}, err
 			}
 			if err := s.vendorRulesStayNarrow(ctx, q, after); err != nil {
-				return nil, false, err
+				return nil, AICatalogOutcome{}, err
 			}
 		case !result.removal:
 			if err := s.newDefaultsAllowed(ctx, q, before, after); err != nil {
-				return nil, false, err
+				return nil, AICatalogOutcome{}, err
 			}
 		}
 		reopened, err = s.reopenUncoveredApprovals(ctx, q, after)
 		if err != nil {
-			return nil, false, err
+			return nil, AICatalogOutcome{}, err
 		}
 	}
 
 	detail, err := s.aiProductDetail(ctx, q, result.productID)
 	if err != nil {
-		return nil, false, err
+		return nil, AICatalogOutcome{}, err
 	}
-	if result.changed {
-		if err := tx.Commit(ctx); err != nil {
-			return nil, false, oops.E(oops.CodeUnexpected, err, "commit ai catalog write").LogError(ctx, s.logger)
-		}
+	outcome := AICatalogOutcome{Changed: result.changed, Reopened: len(reopened), logs: nil}
+	if len(reopened) > 0 {
+		actor, _, _ := adminActor(ctx)
+		outcome.logs = append(outcome.logs, func(ctx context.Context) {
+			for _, id := range reopened {
+				s.logger.InfoContext(ctx, "cimd client candidate reopened",
+					attr.SlogAuditAction("cimd_client_candidate:reopen"),
+					attr.SlogAuthorizationActorID(actor.String()),
+					attr.SlogCIMDClientCandidateID(id.String()),
+				)
+			}
+		})
 	}
-	actor, _, _ := adminActor(ctx)
-	for _, id := range reopened {
-		s.logger.InfoContext(ctx, "cimd client candidate reopened",
-			attr.SlogAuditAction("cimd_client_candidate:reopen"),
-			attr.SlogAuthorizationActorID(actor.String()),
-			attr.SlogCIMDClientCandidateID(id.String()),
-		)
-	}
-	return detail, result.changed, nil
+	return detail, outcome, nil
 }
 
 // reopenUncoveredApprovals returns approved candidates to review once no live
