@@ -64,7 +64,7 @@ const POLICY_SCOPE = {
   runId: 1,
 };
 
-const SYNTHETIC_SECRET_REDACTION = "<redacted len=37 sha=61966c81>";
+const SYNTHETIC_SECRET_REDACTION = "<redacted len=40 sha=6f6163ca>";
 
 function policy(overrides: Partial<RiskPolicy> = {}): RiskPolicy {
   return {
@@ -810,7 +810,7 @@ describe("useSecretGuideOperations", () => {
     const { result: hook } = renderHook(() => useSecretGuideOperations());
 
     expect(hook.current.prompt).toBe(
-      'Run this exact command in your shell:\n\necho "GITHUB_TOKEN=ghp_R2D2C3POLuk3Skywalker1234567890ab"',
+      'Run this exact command in your shell:\n\necho "GITHUB_TOKEN=ghp_R2D2C3POLuk3Skywalker1234567890abXyZ"',
     );
     await act(async () => {
       expect(await hook.current.prepareTelemetryBaseline()).toBe(true);

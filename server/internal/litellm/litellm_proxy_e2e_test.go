@@ -58,7 +58,7 @@ const (
 	fixtureAnswer       = "fixture answer"
 	proxyMasterKey      = "fixture-master-key"
 	policyBlockedReason = "Synthetic secrets are not permitted."
-	syntheticSecret     = "ghp_R2D2C3POLuk3Skywalker1234567890ab"
+	syntheticSecret     = "ghp_R2D2C3POLuk3Skywalker1234567890abXyZ"
 	proxyRequestTimeout = 3 * time.Second
 )
 

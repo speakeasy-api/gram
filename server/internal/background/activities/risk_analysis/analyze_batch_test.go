@@ -1420,7 +1420,7 @@ func TestAnalyzeBatch_SkipsWhenPolicyDisabled(t *testing.T) {
 		ChatID:    td.chatID,
 		ProjectID: uuid.NullUUID{UUID: td.projectID, Valid: true},
 		Role:      "user",
-		Content:   "token ghp_R2D2C3POLuk3Skywalker1234567890ab",
+		Content:   "token ghp_R2D2C3POLuk3Skywalker1234567890abXyZ",
 	})
 	require.NoError(t, err)
 
@@ -1437,7 +1437,7 @@ func TestAnalyzeBatch_SkipsWhenPolicyDeleted(t *testing.T) {
 		ChatID:    td.chatID,
 		ProjectID: uuid.NullUUID{UUID: td.projectID, Valid: true},
 		Role:      "user",
-		Content:   "token ghp_R2D2C3POLuk3Skywalker1234567890ab",
+		Content:   "token ghp_R2D2C3POLuk3Skywalker1234567890abXyZ",
 	})
 	require.NoError(t, err)
 

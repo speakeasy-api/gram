@@ -977,14 +977,20 @@ func TestRemapPresidioOffsets_IndexesSourceText(t *testing.T) {
 	remapPresidioOffsets(source, scanned, reordered)
 	assert.Equal(t, strings.Index(source, `"a":"`)+len(`"a":"`), reordered[0].StartPos, "a duplicated value maps to its own key's occurrence")
 
-	// The escaped occurrence makes the ordinal of the verbatim one ambiguous.
+	// An escaped copy does not hide the verbatim copy, and has no span itself.
 	source = `{"a":"\u0078@y.io","b":"x@y.io"}`
 	scanned = reformatJSONAsYAML(source)
 	start = strings.LastIndex(scanned, "x@y.io")
-	escaped := []scanners.Finding{{Match: "x@y.io", StartPos: start, EndPos: start + len("x@y.io")}}
-	remapPresidioOffsets(source, scanned, escaped)
-	assert.Equal(t, 0, escaped[0].StartPos, "ambiguous occurrence counts get an empty span")
-	assert.Equal(t, 0, escaped[0].EndPos)
+	first := strings.Index(scanned, "x@y.io")
+	copies := []scanners.Finding{
+		{Match: "x@y.io", StartPos: start, EndPos: start + len("x@y.io")},
+		{Match: "x@y.io", StartPos: first, EndPos: first + len("x@y.io")},
+	}
+	remapPresidioOffsets(source, scanned, copies)
+	assert.Equal(t, strings.LastIndex(source, "x@y.io"), copies[0].StartPos, "the verbatim copy maps to its source span")
+	assert.Equal(t, "x@y.io", source[copies[0].StartPos:copies[0].EndPos])
+	assert.Equal(t, 0, copies[1].StartPos, "the escaped copy gets an empty span")
+	assert.Equal(t, 0, copies[1].EndPos)
 }
 
 // TestAnalyzeOnceDoesNotFollowRedirects asserts the client reaches only the

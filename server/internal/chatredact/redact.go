@@ -31,9 +31,10 @@ type Redactor struct {
 	scanner Scanner
 }
 
-// New returns a Redactor backed by the gitleaks secret scanner.
+// New returns a Redactor backed by the gitleaks redaction scanner, which
+// favors masking too much over leaking a secret.
 func New() *Redactor {
-	return &Redactor{scanner: gitleaks.NewScanner()}
+	return &Redactor{scanner: gitleaks.NewRedactionScanner()}
 }
 
 // NewWithScanner returns a Redactor backed by scanner.

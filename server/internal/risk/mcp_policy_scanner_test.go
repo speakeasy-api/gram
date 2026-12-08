@@ -80,7 +80,7 @@ func TestMCPPolicyScanner_AccountIdentityDoesNotMakeGitleaksIndeterminate(t *tes
 		OrganizationID: authCtx.ActiveOrganizationID,
 		Sources:        []string{risk_analysis.SourceAccountIdentity, risk_analysis.SourceGitleaks},
 	}, risk.MCPScanRequest{
-		Text:      `{"token":"ASIAZ2XY3WNBQR5TUVWX"}`,
+		Text:      `{"access_token":"Zq8Lr2Vx6Tn4Mb7Kc1Hd9Fs3Gw5Jy0PaQeR"}`,
 		ToolName:  "lookup",
 		ToolsetID: "",
 		ServerID:  uuid.NewString(),
@@ -111,7 +111,7 @@ func TestMCPPolicyScanner_UsesResponseMessageSurface(t *testing.T) {
 	}
 	scan := func(messageType message.Type) []scanners.Finding {
 		findings, err := detector.ScanMCPPolicy(ctx, policy, risk.MCPScanRequest{
-			Text: `{"token":"ASIAZ2XY3WNBQR5TUVWX"}`, ToolName: "lookup",
+			Text: `{"access_token":"Zq8Lr2Vx6Tn4Mb7Kc1Hd9Fs3Gw5Jy0PaQeR"}`, ToolName: "lookup",
 			ToolsetID: "", ServerID: uuid.NewString(), UserID: authCtx.UserID, MessageType: messageType,
 		})
 		require.NoError(t, err)

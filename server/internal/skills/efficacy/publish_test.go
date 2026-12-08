@@ -491,7 +491,7 @@ func TestPublishPersistsHighConfidenceRecommendationsIdempotently(t *testing.T) 
 	evaluation := h.reserve(t, "claude-session-recommendations", "claude-code")
 	judged := okVerdict()
 	durable := []RawRecommendation{
-		{IssueType: "obsolete_guidance", ChangeType: "replace_obsolete_guidance", EvidenceMessageIndices: []int{2, 4}, Outcome: "misleading", Note: "first durable recommendation\x00 with export GITHUB_TOKEN=ghp_R2D2C3POLuk3Skywalker1234567890ab", Confidence: "high"},
+		{IssueType: "obsolete_guidance", ChangeType: "replace_obsolete_guidance", EvidenceMessageIndices: []int{2, 4}, Outcome: "misleading", Note: "first durable recommendation\x00 with export GITHUB_TOKEN=ghp_R2D2C3POLuk3Skywalker1234567890abXyZ", Confidence: "high"},
 		{IssueType: "harmful_overconstraint", ChangeType: "relax_constraint", EvidenceMessageIndices: []int{7}, Outcome: "harmful", Note: "second durable recommendation", Confidence: "high"},
 	}
 	legacyIdentity := RawRecommendation{Outcome: durable[0].Outcome, Note: durable[0].Note, Confidence: durable[0].Confidence}
@@ -545,7 +545,7 @@ func TestPublishPersistsHighConfidenceRecommendationsIdempotently(t *testing.T) 
 			require.Contains(t, stored.Note.String, "first durable recommendation", "redaction preserves actionable evidence")
 			require.Contains(t, stored.Note.String, `\u0000`)
 			require.Contains(t, stored.Note.String, recommendationRedaction)
-			require.NotContains(t, stored.Note.String, "ghp_R2D2C3POLuk3Skywalker1234567890ab")
+			require.NotContains(t, stored.Note.String, "ghp_R2D2C3POLuk3Skywalker1234567890abXyZ")
 		}
 	}
 }
@@ -581,7 +581,7 @@ func TestPublishMeterFailureLeavesRecommendationAndScoreDurableWithoutChargingAt
 	h := newPublishHarness(t, "skill_efficacy_publish_meter_failure")
 	evaluation := h.reserve(t, "claude-session-meter-failure", "claude-code")
 	judged := okVerdict()
-	judged.Verdict.Recommendations = []RawRecommendation{{IssueType: "guidance_gap", ChangeType: "add_missing_requirement", EvidenceMessageIndices: []int{1}, Outcome: "did_not_help", Note: "durable evidence with export GITHUB_TOKEN=ghp_R2D2C3POLuk3Skywalker1234567890ab", Confidence: "high"}}
+	judged.Verdict.Recommendations = []RawRecommendation{{IssueType: "guidance_gap", ChangeType: "add_missing_requirement", EvidenceMessageIndices: []int{1}, Outcome: "did_not_help", Note: "durable evidence with export GITHUB_TOKEN=ghp_R2D2C3POLuk3Skywalker1234567890abXyZ", Confidence: "high"}}
 	h.judge.results[SurfaceDev] = judged
 
 	meterPublisher := gcp.NewMockPublisher[*meteringv1.MeterReading]()
