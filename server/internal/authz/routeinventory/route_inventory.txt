@@ -590,6 +590,7 @@ metaMcp.deleteMetaMcpServer | session+project, key(producer)+project | project:r
 metaMcp.getMetaMcpServer | session+project, key(producer)+project | project:read (project slug), mcp:read
 metaMcp.listMetaMcpMembers | session+project, key(producer)+project | project:read (project slug), mcp:read
 metaMcp.listMetaMcpServers | session+project, key(producer)+project | project:read (project slug), mcp:read
+metaMcp.listMetaMcpServersForOrg | session | org:admin
 metaMcp.removeMetaMcpMember | session+project, key(producer)+project | project:read (project slug), mcp:write
 metaMcp.updateMetaMcpMember | session+project, key(producer)+project | project:read (project slug), mcp:read, mcp:write
 metaMcp.updateMetaMcpServer | session+project, key(producer)+project | project:read (project slug), mcp:write

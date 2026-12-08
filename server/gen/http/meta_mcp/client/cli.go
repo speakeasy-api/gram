@@ -155,6 +155,21 @@ func BuildListMetaMcpServersPayload(metaMcpListMetaMcpServersSessionToken string
 	return v, nil
 }
 
+// BuildListMetaMcpServersForOrgPayload builds the payload for the metaMcp
+// listMetaMcpServersForOrg endpoint from CLI flags.
+func BuildListMetaMcpServersForOrgPayload(metaMcpListMetaMcpServersForOrgSessionToken string) (*metamcp.ListMetaMcpServersForOrgPayload, error) {
+	var sessionToken *string
+	{
+		if metaMcpListMetaMcpServersForOrgSessionToken != "" {
+			sessionToken = &metaMcpListMetaMcpServersForOrgSessionToken
+		}
+	}
+	v := &metamcp.ListMetaMcpServersForOrgPayload{}
+	v.SessionToken = sessionToken
+
+	return v, nil
+}
+
 // BuildUpdateMetaMcpServerPayload builds the payload for the metaMcp
 // updateMetaMcpServer endpoint from CLI flags.
 func BuildUpdateMetaMcpServerPayload(metaMcpUpdateMetaMcpServerBody string, metaMcpUpdateMetaMcpServerSessionToken string, metaMcpUpdateMetaMcpServerApikeyToken string, metaMcpUpdateMetaMcpServerProjectSlugInput string) (*metamcp.UpdateMetaMcpServerPayload, error) {

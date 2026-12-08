@@ -1045,6 +1045,45 @@ func (q *Queries) ListMetaMCPServers(ctx context.Context, arg ListMetaMCPServers
 	return items, nil
 }
 
+const listMetaMCPServersForOrganization = `-- name: ListMetaMCPServersForOrganization :many
+SELECT meta_mcp_servers.id, meta_mcp_servers.project_id, meta_mcp_servers.name
+FROM meta_mcp_servers
+JOIN projects
+  ON projects.id = meta_mcp_servers.project_id
+ AND projects.organization_id = meta_mcp_servers.organization_id
+WHERE meta_mcp_servers.organization_id = $1
+  AND meta_mcp_servers.deleted IS FALSE
+  AND projects.deleted IS FALSE
+ORDER BY meta_mcp_servers.project_id, meta_mcp_servers.name, meta_mcp_servers.id
+`
+
+type ListMetaMCPServersForOrganizationRow struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+	Name      string
+}
+
+// Deleting a project leaves its gateways' own deleted flag unset.
+func (q *Queries) ListMetaMCPServersForOrganization(ctx context.Context, organizationID string) ([]ListMetaMCPServersForOrganizationRow, error) {
+	rows, err := q.db.Query(ctx, listMetaMCPServersForOrganization, organizationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMetaMCPServersForOrganizationRow
+	for rows.Next() {
+		var i ListMetaMCPServersForOrganizationRow
+		if err := rows.Scan(&i.ID, &i.ProjectID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOrganizationMCPServersForRemoteSessionClient = `-- name: ListOrganizationMCPServersForRemoteSessionClient :many
 SELECT
     s.id AS mcp_server_id,

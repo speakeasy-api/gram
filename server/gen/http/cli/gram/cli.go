@@ -167,7 +167,7 @@ func UsageCommands() []string {
 		"mcp-metadata (get-mcp-metadata|set-mcp-metadata|export-mcp-metadata)",
 		"registry-discovery (discover-servers|discover-versions|discover-version)",
 		"mcp-servers (create-mcp-server|get-mcp-server|list-mcp-servers|list-mcp-servers-for-org|update-mcp-server|set-setup-guide-completed|list-tool-filters|set-tool-metadata-batch|add-tool-metadata-batch|list-tool-metadata|set-tool-metadata|delete-tool-metadata|delete-mcp-server|get-mcp-server-usage-impact)",
-		"meta-mcp (create-meta-mcp-server|get-meta-mcp-server|list-meta-mcp-servers|update-meta-mcp-server|delete-meta-mcp-server|list-meta-mcp-members|add-meta-mcp-member|update-meta-mcp-member|remove-meta-mcp-member)",
+		"meta-mcp (create-meta-mcp-server|get-meta-mcp-server|list-meta-mcp-servers|list-meta-mcp-servers-for-org|update-meta-mcp-server|delete-meta-mcp-server|list-meta-mcp-members|add-meta-mcp-member|update-meta-mcp-member|remove-meta-mcp-member)",
 		"network-ingress (get-ingress|create-ingress|update-ingress|rotate-credentials|get-delete-impact|delete-ingress|check-health)",
 		"okta-resource-connections (list|confirm|reset)",
 		"okta-server-suggestions (list|dismiss|restore)",
@@ -2207,6 +2207,9 @@ func ParseEndpoint(
 		metaMcpListMetaMcpServersSessionTokenFlag     = metaMcpListMetaMcpServersFlags.String("session-token", "", "")
 		metaMcpListMetaMcpServersApikeyTokenFlag      = metaMcpListMetaMcpServersFlags.String("apikey-token", "", "")
 		metaMcpListMetaMcpServersProjectSlugInputFlag = metaMcpListMetaMcpServersFlags.String("project-slug-input", "", "")
+
+		metaMcpListMetaMcpServersForOrgFlags            = flag.NewFlagSet("list-meta-mcp-servers-for-org", flag.ExitOnError)
+		metaMcpListMetaMcpServersForOrgSessionTokenFlag = metaMcpListMetaMcpServersForOrgFlags.String("session-token", "", "")
 
 		metaMcpUpdateMetaMcpServerFlags                = flag.NewFlagSet("update-meta-mcp-server", flag.ExitOnError)
 		metaMcpUpdateMetaMcpServerBodyFlag             = metaMcpUpdateMetaMcpServerFlags.String("body", "REQUIRED", "")
@@ -6373,6 +6376,7 @@ func ParseEndpoint(
 	metaMcpCreateMetaMcpServerFlags.Usage = metaMcpCreateMetaMcpServerUsage
 	metaMcpGetMetaMcpServerFlags.Usage = metaMcpGetMetaMcpServerUsage
 	metaMcpListMetaMcpServersFlags.Usage = metaMcpListMetaMcpServersUsage
+	metaMcpListMetaMcpServersForOrgFlags.Usage = metaMcpListMetaMcpServersForOrgUsage
 	metaMcpUpdateMetaMcpServerFlags.Usage = metaMcpUpdateMetaMcpServerUsage
 	metaMcpDeleteMetaMcpServerFlags.Usage = metaMcpDeleteMetaMcpServerUsage
 	metaMcpListMetaMcpMembersFlags.Usage = metaMcpListMetaMcpMembersUsage
@@ -8656,6 +8660,9 @@ func ParseEndpoint(
 
 			case "list-meta-mcp-servers":
 				epf = metaMcpListMetaMcpServersFlags
+
+			case "list-meta-mcp-servers-for-org":
+				epf = metaMcpListMetaMcpServersForOrgFlags
 
 			case "update-meta-mcp-server":
 				epf = metaMcpUpdateMetaMcpServerFlags
@@ -12258,6 +12265,9 @@ func ParseEndpoint(
 			case "list-meta-mcp-servers":
 				endpoint = c.ListMetaMcpServers()
 				data, err = metamcpc.BuildListMetaMcpServersPayload(*metaMcpListMetaMcpServersSessionTokenFlag, *metaMcpListMetaMcpServersApikeyTokenFlag, *metaMcpListMetaMcpServersProjectSlugInputFlag)
+			case "list-meta-mcp-servers-for-org":
+				endpoint = c.ListMetaMcpServersForOrg()
+				data, err = metamcpc.BuildListMetaMcpServersForOrgPayload(*metaMcpListMetaMcpServersForOrgSessionTokenFlag)
 			case "update-meta-mcp-server":
 				endpoint = c.UpdateMetaMcpServer()
 				data, err = metamcpc.BuildUpdateMetaMcpServerPayload(*metaMcpUpdateMetaMcpServerBodyFlag, *metaMcpUpdateMetaMcpServerSessionTokenFlag, *metaMcpUpdateMetaMcpServerApikeyTokenFlag, *metaMcpUpdateMetaMcpServerProjectSlugInputFlag)
@@ -23341,6 +23351,7 @@ func metaMcpUsage() {
 	fmt.Fprintln(os.Stderr, `    create-meta-mcp-server: Create a new meta MCP server`)
 	fmt.Fprintln(os.Stderr, `    get-meta-mcp-server: Get a meta MCP server by id`)
 	fmt.Fprintln(os.Stderr, `    list-meta-mcp-servers: List meta MCP servers for a project`)
+	fmt.Fprintln(os.Stderr, `    list-meta-mcp-servers-for-org: List the ID, display name and owning project of every gateway (meta MCP server) in the organization, for choosing gateways in a role. Requires organization admin.`)
 	fmt.Fprintln(os.Stderr, `    update-meta-mcp-server: Update a meta MCP server. Omitting user_session_issuer_id preserves the stored issuer, and a gateway that would end up without one gets a dedicated issuer minted — an update can never leave a gateway serving anonymously. Omitting visibility or network_access_mode preserves the respective stored value, so a caller that does not manage those policies cannot change them by saving an unrelated field.`)
 	fmt.Fprintln(os.Stderr, `    delete-meta-mcp-server: Delete a meta MCP server. Its live memberships and MCP endpoints are deleted along with it.`)
 	fmt.Fprintln(os.Stderr, `    list-meta-mcp-members: List the members of a meta MCP server, ordered by sort order`)
@@ -23419,6 +23430,24 @@ func metaMcpListMetaMcpServersUsage() {
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Example:")
 	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "meta-mcp list-meta-mcp-servers --session-token \"abc123\" --apikey-token \"abc123\" --project-slug-input \"abc123\"")
+}
+
+func metaMcpListMetaMcpServersForOrgUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] meta-mcp list-meta-mcp-servers-for-org", os.Args[0])
+	fmt.Fprint(os.Stderr, " -session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `List the ID, display name and owning project of every gateway (meta MCP server) in the organization, for choosing gateways in a role. Requires organization admin.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "meta-mcp list-meta-mcp-servers-for-org --session-token \"abc123\"")
 }
 
 func metaMcpUpdateMetaMcpServerUsage() {

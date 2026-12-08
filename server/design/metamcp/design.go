@@ -93,6 +93,30 @@ var _ = Service("metaMcp", func() {
 		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "MetaMcpServers"}`)
 	})
 
+	Method("listMetaMcpServersForOrg", func() {
+		Description("List the ID, display name and owning project of every gateway (meta MCP server) in the organization, for choosing gateways in a role. Requires organization admin.")
+
+		// Session-only: role editing is a dashboard flow with no project
+		// selector, and the result names gateways in every project.
+		Security(security.Session)
+
+		Payload(func() {
+			security.SessionPayload()
+		})
+
+		Result(ListMetaMcpServersForOrgResult)
+
+		HTTP(func() {
+			GET("/rpc/metaMcp.listForOrg")
+			security.SessionHeader()
+			Response(StatusOK)
+		})
+
+		Meta("openapi:operationId", "listMetaMcpServersForOrg")
+		Meta("openapi:extension:x-speakeasy-name-override", "listForOrg")
+		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "ListMetaMcpServersForOrg"}`)
+	})
+
 	Method("updateMetaMcpServer", func() {
 		Description("Update a meta MCP server. Omitting user_session_issuer_id preserves the stored issuer, and a gateway that would end up without one gets a dedicated issuer minted — an update can never leave a gateway serving anonymously. Omitting visibility or network_access_mode preserves the respective stored value, so a caller that does not manage those policies cannot change them by saving an unrelated field.")
 
@@ -378,6 +402,29 @@ var ListMetaMcpServersResult = Type("ListMetaMcpServersResult", func() {
 	Description("Result type for listing meta MCP servers")
 
 	Attribute("meta_mcp_servers", ArrayOf(MetaMcpServer))
+	Required("meta_mcp_servers")
+})
+
+var MetaMcpServerName = Type("MetaMcpServerName", func() {
+	Meta("struct:pkg:path", "types")
+
+	Description("A gateway's ID, display name and owning project, without its settings.")
+
+	Attribute("id", String, "The ID of the gateway", func() {
+		Format(FormatUUID)
+	})
+	Attribute("project_id", String, "The project this gateway belongs to", func() {
+		Format(FormatUUID)
+	})
+	Attribute("name", String, "The display name of the gateway")
+
+	Required("id", "project_id", "name")
+})
+
+var ListMetaMcpServersForOrgResult = Type("ListMetaMcpServersForOrgResult", func() {
+	Description("Result type for listing every gateway in an organization")
+
+	Attribute("meta_mcp_servers", ArrayOf(MetaMcpServerName))
 	Required("meta_mcp_servers")
 })
 

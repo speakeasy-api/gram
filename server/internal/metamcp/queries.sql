@@ -70,6 +70,18 @@ WHERE meta_mcp_servers.organization_id = @organization_id
   AND meta_mcp_servers.deleted IS FALSE
 ORDER BY meta_mcp_servers.created_at DESC, meta_mcp_servers.id DESC;
 
+-- name: ListMetaMCPServersForOrganization :many
+-- Deleting a project leaves its gateways' own deleted flag unset.
+SELECT meta_mcp_servers.id, meta_mcp_servers.project_id, meta_mcp_servers.name
+FROM meta_mcp_servers
+JOIN projects
+  ON projects.id = meta_mcp_servers.project_id
+ AND projects.organization_id = meta_mcp_servers.organization_id
+WHERE meta_mcp_servers.organization_id = @organization_id
+  AND meta_mcp_servers.deleted IS FALSE
+  AND projects.deleted IS FALSE
+ORDER BY meta_mcp_servers.project_id, meta_mcp_servers.name, meta_mcp_servers.id;
+
 -- name: UpdateMetaMCPServer :one
 -- The service always supplies user_session_issuer_id (an omitted payload
 -- issuer resolves to the preserved or freshly minted one), so the narg here

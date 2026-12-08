@@ -742,6 +742,237 @@ func DecodeListMetaMcpServersResponse(decoder func(*http.Response) goahttp.Decod
 	}
 }
 
+// BuildListMetaMcpServersForOrgRequest instantiates a HTTP request object with
+// method and path set to call the "metaMcp" service "listMetaMcpServersForOrg"
+// endpoint
+func (c *Client) BuildListMetaMcpServersForOrgRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: ListMetaMcpServersForOrgMetaMcpPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("metaMcp", "listMetaMcpServersForOrg", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeListMetaMcpServersForOrgRequest returns an encoder for requests sent
+// to the metaMcp listMetaMcpServersForOrg server.
+func EncodeListMetaMcpServersForOrgRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*metamcp.ListMetaMcpServersForOrgPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("metaMcp", "listMetaMcpServersForOrg", "*metamcp.ListMetaMcpServersForOrgPayload", v)
+		}
+		if p.SessionToken != nil {
+			head := *p.SessionToken
+			req.Header.Set("Gram-Session", head)
+		}
+		return nil
+	}
+}
+
+// DecodeListMetaMcpServersForOrgResponse returns a decoder for responses
+// returned by the metaMcp listMetaMcpServersForOrg endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeListMetaMcpServersForOrgResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeListMetaMcpServersForOrgResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body ListMetaMcpServersForOrgResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("metaMcp", "listMetaMcpServersForOrg", err)
+			}
+			err = ValidateListMetaMcpServersForOrgResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("metaMcp", "listMetaMcpServersForOrg", err)
+			}
+			res := NewListMetaMcpServersForOrgResultOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body ListMetaMcpServersForOrgUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("metaMcp", "listMetaMcpServersForOrg", err)
+			}
+			err = ValidateListMetaMcpServersForOrgUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("metaMcp", "listMetaMcpServersForOrg", err)
+			}
+			return nil, NewListMetaMcpServersForOrgUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body ListMetaMcpServersForOrgForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("metaMcp", "listMetaMcpServersForOrg", err)
+			}
+			err = ValidateListMetaMcpServersForOrgForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("metaMcp", "listMetaMcpServersForOrg", err)
+			}
+			return nil, NewListMetaMcpServersForOrgForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body ListMetaMcpServersForOrgBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("metaMcp", "listMetaMcpServersForOrg", err)
+			}
+			err = ValidateListMetaMcpServersForOrgBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("metaMcp", "listMetaMcpServersForOrg", err)
+			}
+			return nil, NewListMetaMcpServersForOrgBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body ListMetaMcpServersForOrgNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("metaMcp", "listMetaMcpServersForOrg", err)
+			}
+			err = ValidateListMetaMcpServersForOrgNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("metaMcp", "listMetaMcpServersForOrg", err)
+			}
+			return nil, NewListMetaMcpServersForOrgNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body ListMetaMcpServersForOrgConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("metaMcp", "listMetaMcpServersForOrg", err)
+			}
+			err = ValidateListMetaMcpServersForOrgConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("metaMcp", "listMetaMcpServersForOrg", err)
+			}
+			return nil, NewListMetaMcpServersForOrgConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body ListMetaMcpServersForOrgUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("metaMcp", "listMetaMcpServersForOrg", err)
+			}
+			err = ValidateListMetaMcpServersForOrgUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("metaMcp", "listMetaMcpServersForOrg", err)
+			}
+			return nil, NewListMetaMcpServersForOrgUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body ListMetaMcpServersForOrgInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("metaMcp", "listMetaMcpServersForOrg", err)
+			}
+			err = ValidateListMetaMcpServersForOrgInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("metaMcp", "listMetaMcpServersForOrg", err)
+			}
+			return nil, NewListMetaMcpServersForOrgInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body ListMetaMcpServersForOrgInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("metaMcp", "listMetaMcpServersForOrg", err)
+				}
+				err = ValidateListMetaMcpServersForOrgInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("metaMcp", "listMetaMcpServersForOrg", err)
+				}
+				return nil, NewListMetaMcpServersForOrgInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body ListMetaMcpServersForOrgUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("metaMcp", "listMetaMcpServersForOrg", err)
+				}
+				err = ValidateListMetaMcpServersForOrgUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("metaMcp", "listMetaMcpServersForOrg", err)
+				}
+				return nil, NewListMetaMcpServersForOrgUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("metaMcp", "listMetaMcpServersForOrg", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body ListMetaMcpServersForOrgGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("metaMcp", "listMetaMcpServersForOrg", err)
+			}
+			err = ValidateListMetaMcpServersForOrgGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("metaMcp", "listMetaMcpServersForOrg", err)
+			}
+			return nil, NewListMetaMcpServersForOrgGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("metaMcp", "listMetaMcpServersForOrg", resp.StatusCode, string(body))
+		}
+	}
+}
+
 // BuildUpdateMetaMcpServerRequest instantiates a HTTP request object with
 // method and path set to call the "metaMcp" service "updateMetaMcpServer"
 // endpoint
@@ -2187,6 +2418,19 @@ func unmarshalMetaMcpServerResponseBodyToTypesMetaMcpServer(v *MetaMcpServerResp
 		CreatedAt:           *v.CreatedAt,
 		UpdatedAt:           *v.UpdatedAt,
 		MemberCount:         v.MemberCount,
+	}
+
+	return res
+}
+
+// unmarshalMetaMcpServerNameResponseBodyToTypesMetaMcpServerName builds a
+// value of type *types.MetaMcpServerName from a value of type
+// *MetaMcpServerNameResponseBody.
+func unmarshalMetaMcpServerNameResponseBodyToTypesMetaMcpServerName(v *MetaMcpServerNameResponseBody) *types.MetaMcpServerName {
+	res := &types.MetaMcpServerName{
+		ID:        *v.ID,
+		ProjectID: *v.ProjectID,
+		Name:      *v.Name,
 	}
 
 	return res

@@ -153,6 +153,12 @@ type ListMetaMcpServersResponseBody struct {
 	MetaMcpServers []*MetaMcpServerResponseBody `form:"meta_mcp_servers" json:"meta_mcp_servers" xml:"meta_mcp_servers"`
 }
 
+// ListMetaMcpServersForOrgResponseBody is the type of the "metaMcp" service
+// "listMetaMcpServersForOrg" endpoint HTTP response body.
+type ListMetaMcpServersForOrgResponseBody struct {
+	MetaMcpServers []*MetaMcpServerNameResponseBody `form:"meta_mcp_servers" json:"meta_mcp_servers" xml:"meta_mcp_servers"`
+}
+
 // UpdateMetaMcpServerResponseBody is the type of the "metaMcp" service
 // "updateMetaMcpServer" endpoint HTTP response body.
 type UpdateMetaMcpServerResponseBody struct {
@@ -768,6 +774,196 @@ type ListMetaMcpServersUnexpectedResponseBody struct {
 // service "listMetaMcpServers" endpoint HTTP response body for the
 // "gateway_error" error.
 type ListMetaMcpServersGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListMetaMcpServersForOrgUnauthorizedResponseBody is the type of the
+// "metaMcp" service "listMetaMcpServersForOrg" endpoint HTTP response body for
+// the "unauthorized" error.
+type ListMetaMcpServersForOrgUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListMetaMcpServersForOrgForbiddenResponseBody is the type of the "metaMcp"
+// service "listMetaMcpServersForOrg" endpoint HTTP response body for the
+// "forbidden" error.
+type ListMetaMcpServersForOrgForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListMetaMcpServersForOrgBadRequestResponseBody is the type of the "metaMcp"
+// service "listMetaMcpServersForOrg" endpoint HTTP response body for the
+// "bad_request" error.
+type ListMetaMcpServersForOrgBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListMetaMcpServersForOrgNotFoundResponseBody is the type of the "metaMcp"
+// service "listMetaMcpServersForOrg" endpoint HTTP response body for the
+// "not_found" error.
+type ListMetaMcpServersForOrgNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListMetaMcpServersForOrgConflictResponseBody is the type of the "metaMcp"
+// service "listMetaMcpServersForOrg" endpoint HTTP response body for the
+// "conflict" error.
+type ListMetaMcpServersForOrgConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListMetaMcpServersForOrgUnsupportedMediaResponseBody is the type of the
+// "metaMcp" service "listMetaMcpServersForOrg" endpoint HTTP response body for
+// the "unsupported_media" error.
+type ListMetaMcpServersForOrgUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListMetaMcpServersForOrgInvalidResponseBody is the type of the "metaMcp"
+// service "listMetaMcpServersForOrg" endpoint HTTP response body for the
+// "invalid" error.
+type ListMetaMcpServersForOrgInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListMetaMcpServersForOrgInvariantViolationResponseBody is the type of the
+// "metaMcp" service "listMetaMcpServersForOrg" endpoint HTTP response body for
+// the "invariant_violation" error.
+type ListMetaMcpServersForOrgInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListMetaMcpServersForOrgUnexpectedResponseBody is the type of the "metaMcp"
+// service "listMetaMcpServersForOrg" endpoint HTTP response body for the
+// "unexpected" error.
+type ListMetaMcpServersForOrgUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListMetaMcpServersForOrgGatewayErrorResponseBody is the type of the
+// "metaMcp" service "listMetaMcpServersForOrg" endpoint HTTP response body for
+// the "gateway_error" error.
+type ListMetaMcpServersForOrgGatewayErrorResponseBody struct {
 	// Name is the name of this class of errors.
 	Name string `form:"name" json:"name" xml:"name"`
 	// ID is a unique identifier for this particular occurrence of the problem.
@@ -1937,6 +2133,17 @@ type MetaMcpServerResponseBody struct {
 	MemberCount *int `form:"member_count,omitempty" json:"member_count,omitempty" xml:"member_count,omitempty"`
 }
 
+// MetaMcpServerNameResponseBody is used to define fields on response body
+// types.
+type MetaMcpServerNameResponseBody struct {
+	// The ID of the gateway
+	ID string `form:"id" json:"id" xml:"id"`
+	// The project this gateway belongs to
+	ProjectID string `form:"project_id" json:"project_id" xml:"project_id"`
+	// The display name of the gateway
+	Name string `form:"name" json:"name" xml:"name"`
+}
+
 // MetaMcpMemberResponseBody is used to define fields on response body types.
 type MetaMcpMemberResponseBody struct {
 	// The ID of the membership
@@ -2008,6 +2215,26 @@ func NewListMetaMcpServersResponseBody(res *metamcp.ListMetaMcpServersResult) *L
 		}
 	} else {
 		body.MetaMcpServers = []*MetaMcpServerResponseBody{}
+	}
+	return body
+}
+
+// NewListMetaMcpServersForOrgResponseBody builds the HTTP response body from
+// the result of the "listMetaMcpServersForOrg" endpoint of the "metaMcp"
+// service.
+func NewListMetaMcpServersForOrgResponseBody(res *metamcp.ListMetaMcpServersForOrgResult) *ListMetaMcpServersForOrgResponseBody {
+	body := &ListMetaMcpServersForOrgResponseBody{}
+	if res.MetaMcpServers != nil {
+		body.MetaMcpServers = make([]*MetaMcpServerNameResponseBody, len(res.MetaMcpServers))
+		for i, val := range res.MetaMcpServers {
+			if val == nil {
+				body.MetaMcpServers[i] = nil
+				continue
+			}
+			body.MetaMcpServers[i] = marshalTypesMetaMcpServerNameToMetaMcpServerNameResponseBody(val)
+		}
+	} else {
+		body.MetaMcpServers = []*MetaMcpServerNameResponseBody{}
 	}
 	return body
 }
@@ -2506,6 +2733,156 @@ func NewListMetaMcpServersUnexpectedResponseBody(res *goa.ServiceError) *ListMet
 // service.
 func NewListMetaMcpServersGatewayErrorResponseBody(res *goa.ServiceError) *ListMetaMcpServersGatewayErrorResponseBody {
 	body := &ListMetaMcpServersGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListMetaMcpServersForOrgUnauthorizedResponseBody builds the HTTP response
+// body from the result of the "listMetaMcpServersForOrg" endpoint of the
+// "metaMcp" service.
+func NewListMetaMcpServersForOrgUnauthorizedResponseBody(res *goa.ServiceError) *ListMetaMcpServersForOrgUnauthorizedResponseBody {
+	body := &ListMetaMcpServersForOrgUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListMetaMcpServersForOrgForbiddenResponseBody builds the HTTP response
+// body from the result of the "listMetaMcpServersForOrg" endpoint of the
+// "metaMcp" service.
+func NewListMetaMcpServersForOrgForbiddenResponseBody(res *goa.ServiceError) *ListMetaMcpServersForOrgForbiddenResponseBody {
+	body := &ListMetaMcpServersForOrgForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListMetaMcpServersForOrgBadRequestResponseBody builds the HTTP response
+// body from the result of the "listMetaMcpServersForOrg" endpoint of the
+// "metaMcp" service.
+func NewListMetaMcpServersForOrgBadRequestResponseBody(res *goa.ServiceError) *ListMetaMcpServersForOrgBadRequestResponseBody {
+	body := &ListMetaMcpServersForOrgBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListMetaMcpServersForOrgNotFoundResponseBody builds the HTTP response
+// body from the result of the "listMetaMcpServersForOrg" endpoint of the
+// "metaMcp" service.
+func NewListMetaMcpServersForOrgNotFoundResponseBody(res *goa.ServiceError) *ListMetaMcpServersForOrgNotFoundResponseBody {
+	body := &ListMetaMcpServersForOrgNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListMetaMcpServersForOrgConflictResponseBody builds the HTTP response
+// body from the result of the "listMetaMcpServersForOrg" endpoint of the
+// "metaMcp" service.
+func NewListMetaMcpServersForOrgConflictResponseBody(res *goa.ServiceError) *ListMetaMcpServersForOrgConflictResponseBody {
+	body := &ListMetaMcpServersForOrgConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListMetaMcpServersForOrgUnsupportedMediaResponseBody builds the HTTP
+// response body from the result of the "listMetaMcpServersForOrg" endpoint of
+// the "metaMcp" service.
+func NewListMetaMcpServersForOrgUnsupportedMediaResponseBody(res *goa.ServiceError) *ListMetaMcpServersForOrgUnsupportedMediaResponseBody {
+	body := &ListMetaMcpServersForOrgUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListMetaMcpServersForOrgInvalidResponseBody builds the HTTP response body
+// from the result of the "listMetaMcpServersForOrg" endpoint of the "metaMcp"
+// service.
+func NewListMetaMcpServersForOrgInvalidResponseBody(res *goa.ServiceError) *ListMetaMcpServersForOrgInvalidResponseBody {
+	body := &ListMetaMcpServersForOrgInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListMetaMcpServersForOrgInvariantViolationResponseBody builds the HTTP
+// response body from the result of the "listMetaMcpServersForOrg" endpoint of
+// the "metaMcp" service.
+func NewListMetaMcpServersForOrgInvariantViolationResponseBody(res *goa.ServiceError) *ListMetaMcpServersForOrgInvariantViolationResponseBody {
+	body := &ListMetaMcpServersForOrgInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListMetaMcpServersForOrgUnexpectedResponseBody builds the HTTP response
+// body from the result of the "listMetaMcpServersForOrg" endpoint of the
+// "metaMcp" service.
+func NewListMetaMcpServersForOrgUnexpectedResponseBody(res *goa.ServiceError) *ListMetaMcpServersForOrgUnexpectedResponseBody {
+	body := &ListMetaMcpServersForOrgUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListMetaMcpServersForOrgGatewayErrorResponseBody builds the HTTP response
+// body from the result of the "listMetaMcpServersForOrg" endpoint of the
+// "metaMcp" service.
+func NewListMetaMcpServersForOrgGatewayErrorResponseBody(res *goa.ServiceError) *ListMetaMcpServersForOrgGatewayErrorResponseBody {
+	body := &ListMetaMcpServersForOrgGatewayErrorResponseBody{
 		Name:      res.Name,
 		ID:        res.ID,
 		Message:   res.Message,
@@ -3442,6 +3819,15 @@ func NewListMetaMcpServersPayload(sessionToken *string, apikeyToken *string, pro
 	v.SessionToken = sessionToken
 	v.ApikeyToken = apikeyToken
 	v.ProjectSlugInput = projectSlugInput
+
+	return v
+}
+
+// NewListMetaMcpServersForOrgPayload builds a metaMcp service
+// listMetaMcpServersForOrg endpoint payload.
+func NewListMetaMcpServersForOrgPayload(sessionToken *string) *metamcp.ListMetaMcpServersForOrgPayload {
+	v := &metamcp.ListMetaMcpServersForOrgPayload{}
+	v.SessionToken = sessionToken
 
 	return v
 }

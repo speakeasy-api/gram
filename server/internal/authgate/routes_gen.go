@@ -310,6 +310,7 @@ var routes = map[string]route{
 	"GET /rpc/mcpServers.listToolMetadata":                                    {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},
 	"GET /rpc/metaMcp.get":                                                    {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},
 	"GET /rpc/metaMcp.list":                                                   {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},
+	"GET /rpc/metaMcp.listForOrg":                                             {headers: []string{"Gram-Session"}, cookies: []string{"gram_session"}},
 	"GET /rpc/metaMcp.listMembers":                                            {headers: []string{"Gram-Key", "Gram-Session"}, cookies: []string{"gram_session"}},
 	"GET /rpc/networkIngress.get":                                             {headers: []string{"Gram-Session"}, cookies: []string{"gram_session"}},
 	"GET /rpc/networkIngress.getDeleteImpact":                                 {headers: []string{"Gram-Session"}, cookies: []string{"gram_session"}},

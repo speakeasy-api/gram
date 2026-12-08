@@ -42707,6 +42707,88 @@ paths:
       x-speakeasy-name-override: list
       x-speakeasy-react-hook:
         name: MetaMcpServers
+  /rpc/metaMcp.listForOrg:
+    get:
+      description: List the ID, display name and owning project of every gateway (meta MCP server) in the organization, for choosing gateways in a role. Requires organization admin.
+      operationId: listMetaMcpServersForOrg
+      parameters:
+        - allowEmptyValue: true
+          description: Session header
+          in: header
+          name: Gram-Session
+          schema:
+            description: Session header
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListMetaMcpServersForOrgResult'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      security:
+        - session_header_Gram-Session: []
+        - {}
+      summary: listMetaMcpServersForOrg metaMcp
+      tags:
+        - metaMcp
+      x-speakeasy-name-override: listForOrg
+      x-speakeasy-react-hook:
+        name: ListMetaMcpServersForOrg
   /rpc/metaMcp.listMembers:
     get:
       description: List the members of a meta MCP server, ordered by sort order
@@ -108676,6 +108758,16 @@ components:
       description: Result type for listing meta MCP members
       required:
         - members
+    ListMetaMcpServersForOrgResult:
+      type: object
+      properties:
+        meta_mcp_servers:
+          type: array
+          items:
+            $ref: '#/components/schemas/MetaMcpServerName'
+      description: Result type for listing every gateway in an organization
+      required:
+        - meta_mcp_servers
     ListMetaMcpServersResult:
       type: object
       properties:
@@ -111566,6 +111658,25 @@ components:
         - discovery_mode
         - created_at
         - updated_at
+    MetaMcpServerName:
+      type: object
+      properties:
+        id:
+          type: string
+          description: The ID of the gateway
+          format: uuid
+        name:
+          type: string
+          description: The display name of the gateway
+        project_id:
+          type: string
+          description: The project this gateway belongs to
+          format: uuid
+      description: A gateway's ID, display name and owning project, without its settings.
+      required:
+        - id
+        - project_id
+        - name
     MeterUsageBreakdown:
       type: object
       properties:

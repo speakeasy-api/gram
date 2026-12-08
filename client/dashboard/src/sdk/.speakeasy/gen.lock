@@ -462,6 +462,7 @@ trackedFiles:
   src/funcs/metaMcpDelete.ts: {}
   src/funcs/metaMcpGet.ts: {}
   src/funcs/metaMcpList.ts: {}
+  src/funcs/metaMcpListForOrg.ts: {}
   src/funcs/metaMcpListMembers.ts: {}
   src/funcs/metaMcpRemoveMember.ts: {}
   src/funcs/metaMcpUpdate.ts: {}
@@ -1630,6 +1631,7 @@ trackedFiles:
   src/models/components/listmembersresponsebody.ts: {}
   src/models/components/listmembersresult.ts: {}
   src/models/components/listmetamcpmembersresult.ts: {}
+  src/models/components/listmetamcpserversfororgresult.ts: {}
   src/models/components/listmetamcpserversresult.ts: {}
   src/models/components/listoktaresourceconnectionsresult.ts: {}
   src/models/components/listoktaserversuggestionsresult.ts: {}
@@ -1761,6 +1763,7 @@ trackedFiles:
   src/models/components/metamcpmember.ts: {}
   src/models/components/metamcpmemberusage.ts: {}
   src/models/components/metamcpserver.ts: {}
+  src/models/components/metamcpservername.ts: {}
   src/models/components/meterusagebreakdown.ts: {}
   src/models/components/meterusagebucket.ts: {}
   src/models/components/meterusageresponse.ts: {}
@@ -2934,6 +2937,7 @@ trackedFiles:
   src/models/operations/listmembers.ts: {}
   src/models/operations/listmetamcpmembers.ts: {}
   src/models/operations/listmetamcpservers.ts: {}
+  src/models/operations/listmetamcpserversfororg.ts: {}
   src/models/operations/listoktaresourceconnections.ts: {}
   src/models/operations/listoktaserversuggestions.ts: {}
   src/models/operations/listorganizationremotesessionclientmcpservers.ts: {}
@@ -3923,6 +3927,8 @@ trackedFiles:
   src/react-query/listMcpServerToolMetadata.ts: {}
   src/react-query/listMcpServersForOrg.core.ts: {}
   src/react-query/listMcpServersForOrg.ts: {}
+  src/react-query/listMetaMcpServersForOrg.core.ts: {}
+  src/react-query/listMetaMcpServersForOrg.ts: {}
   src/react-query/listOrganizationUsers.core.ts: {}
   src/react-query/listOrganizationUsers.ts: {}
   src/react-query/listProjects.core.ts: {}
@@ -11163,6 +11169,15 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+  listMetaMcpServersForOrg:
+    speakeasy-default-list-meta-mcp-servers-for-org:
+      responses:
+        "200":
+          application/json: {"meta_mcp_servers": []}
+        "400":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+        "500":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
   listModelProviderKeys:
     speakeasy-default-list-model-provider-keys:
       responses:

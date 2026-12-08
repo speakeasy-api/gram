@@ -304,6 +304,37 @@ func (s *Service) ListMetaMcpServers(ctx context.Context, payload *gen.ListMetaM
 	return &gen.ListMetaMcpServersResult{MetaMcpServers: views}, nil
 }
 
+// ListMetaMcpServersForOrg names every gateway in the organization, readable
+// by the caller or not. Role editing rewrites a project-wide grant into one
+// grant per gateway, and a gateway missing from this list would silently lose
+// its grant, so admins need the whole list even when their own role hides
+// some gateways.
+func (s *Service) ListMetaMcpServersForOrg(ctx context.Context, payload *gen.ListMetaMcpServersForOrgPayload) (*gen.ListMetaMcpServersForOrgResult, error) {
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	if !ok || authCtx == nil {
+		return nil, oops.C(oops.CodeUnauthorized)
+	}
+
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Admin()); err != nil {
+		return nil, err
+	}
+
+	rows, err := repo.New(s.db).ListMetaMCPServersForOrganization(ctx, authCtx.ActiveOrganizationID)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "list meta mcp servers for organization").LogError(ctx, s.logger, attr.SlogOrganizationID(authCtx.ActiveOrganizationID))
+	}
+
+	names := make([]*types.MetaMcpServerName, 0, len(rows))
+	for _, row := range rows {
+		names = append(names, &types.MetaMcpServerName{
+			ID:        row.ID.String(),
+			ProjectID: row.ProjectID.String(),
+			Name:      row.Name,
+		})
+	}
+	return &gen.ListMetaMcpServersForOrgResult{MetaMcpServers: names}, nil
+}
+
 func (s *Service) UpdateMetaMcpServer(ctx context.Context, payload *gen.UpdateMetaMcpServerPayload) (*types.MetaMcpServer, error) {
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {

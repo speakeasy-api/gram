@@ -22,6 +22,11 @@ func ListMetaMcpServersMetaMcpPath() string {
 	return "/rpc/metaMcp.list"
 }
 
+// ListMetaMcpServersForOrgMetaMcpPath returns the URL path to the metaMcp service listMetaMcpServersForOrg HTTP endpoint.
+func ListMetaMcpServersForOrgMetaMcpPath() string {
+	return "/rpc/metaMcp.listForOrg"
+}
+
 // UpdateMetaMcpServerMetaMcpPath returns the URL path to the metaMcp service updateMetaMcpServer HTTP endpoint.
 func UpdateMetaMcpServerMetaMcpPath() string {
 	return "/rpc/metaMcp.update"
