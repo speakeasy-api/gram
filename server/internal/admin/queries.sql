@@ -1666,7 +1666,13 @@ WHERE (@include_deleted::boolean OR p.deleted IS FALSE)
     OR strpos(lower(p.id), lower(sqlc.narg('query')::text)) > 0
     OR strpos(lower(p.display_name), lower(sqlc.narg('query')::text)) > 0
   )
-ORDER BY p.deleted, lower(p.display_name), p.id COLLATE "C"
+-- Live products lead; within each group an exact ID match leads, so the
+-- limit never hides a live one.
+ORDER BY
+  p.deleted,
+  (sqlc.narg('query')::text IS NOT NULL AND p.id = lower(sqlc.narg('query')::text)) DESC,
+  lower(p.display_name),
+  p.id COLLATE "C"
 LIMIT @row_limit;
 
 -- NULL array elements are dropped and nested arrays flattened so one bad row
@@ -1808,23 +1814,26 @@ SET deleted_at = CASE WHEN @deleted::boolean THEN clock_timestamp() ELSE NULL EN
 WHERE id = @id AND deleted <> @deleted::boolean;
 
 -- name: AdminGetAIProductDocumentState :one
-SELECT d.ai_product_id, d.enabled, d.deleted, p.deleted AS product_deleted
+SELECT d.ai_product_id, d.url, d.is_pattern, d.enabled, d.deleted, p.deleted AS product_deleted
 FROM ai_product_cimd_documents d
 JOIN ai_products p ON p.id = d.ai_product_id
 WHERE d.id = @id;
 
 -- A live URL belongs to one document; this names its owner for the conflict.
 -- name: AdminFindLiveAIProductDocumentByURL :one
-SELECT d.ai_product_id, p.display_name AS product_display_name, p.deleted AS product_deleted
+SELECT d.id, d.ai_product_id, d.is_pattern, p.display_name AS product_display_name, p.deleted AS product_deleted
 FROM ai_product_cimd_documents d
 JOIN ai_products p ON p.id = d.ai_product_id
 WHERE d.url = @url AND d.deleted IS FALSE;
 
+-- verified records that the live document passed a check just now.
 -- name: AdminCreateAIProductDocument :one
 INSERT INTO ai_product_cimd_documents (
-  ai_product_id, url, display_name, enabled, is_pattern, created_by, updated_by
+  ai_product_id, url, display_name, enabled, is_pattern, verified_at, created_by, updated_by
 )
-SELECT p.id, @url, @display_name, @enabled, @is_pattern, @actor::text, @actor::text
+SELECT p.id, @url, @display_name, @enabled, @is_pattern,
+  CASE WHEN @verified::boolean THEN clock_timestamp() END,
+  @actor::text, @actor::text
 FROM ai_products p
 WHERE p.id = @ai_product_id AND p.deleted IS FALSE
 RETURNING id;
@@ -1842,6 +1851,43 @@ SET deleted_at = clock_timestamp(), updated_by = @actor::text, updated_at = cloc
 FROM ai_products p
 WHERE d.id = @id AND p.id = d.ai_product_id
   AND d.deleted IS FALSE AND p.deleted IS FALSE;
+
+-- A check is not an edit, so the document's change stamp stays. A NULL
+-- verification_error records a pass.
+-- name: AdminSetAIProductDocumentVerification :execrows
+UPDATE ai_product_cimd_documents d
+SET verified_at = clock_timestamp(), verification_error = sqlc.narg('verification_error')::text
+FROM ai_products p
+WHERE d.id = @id AND p.id = d.ai_product_id
+  AND d.deleted IS FALSE AND p.deleted IS FALSE;
+
+-- Approved candidates whose document, or its product, is deleted. Locks them
+-- so a removal and a concurrent decision serialize.
+-- name: AdminListApprovedCIMDClientCandidatesOnRemovedDocuments :many
+SELECT c.id, c.url
+FROM cimd_client_candidates AS c
+JOIN ai_product_cimd_documents AS d ON d.id = c.document_id
+JOIN ai_products AS p ON p.id = d.ai_product_id
+WHERE c.status = 'approved'
+  AND (d.deleted OR p.deleted)
+ORDER BY c.id
+FOR UPDATE OF c;
+
+-- Returns approved candidates to review, clearing the approval. reviewed_at
+-- takes the reopen time, so an approval that started before this can tell
+-- the review moved on; recording sightings never writes it.
+-- name: AdminReopenCIMDClientCandidates :many
+UPDATE cimd_client_candidates
+SET
+  status = 'pending',
+  reason = NULL,
+  reviewed_by = NULL,
+  reviewed_at = clock_timestamp(),
+  document_id = NULL,
+  updated_at = clock_timestamp()
+WHERE id = ANY(@ids::uuid[])
+  AND status = 'approved'
+RETURNING id;
 
 -- CIMD client candidates are global staff review data. Sightings carry an
 -- issuer's organization; a NULL organization is a platform-wide issuer.
@@ -1944,32 +1990,40 @@ SELECT
   c.reviewed_by,
   c.reviewed_at,
   c.document_id,
+  d.ai_product_id AS product_id,
+  p.display_name AS product_name,
+  -- Whether the approval's document and its product are both still live.
+  COALESCE(d.deleted IS FALSE AND p.deleted IS FALSE, false)::boolean AS document_live,
   c.first_seen_at,
-  c.last_seen_at,
-  reach.issuer_count,
-  reach.organization_count,
-  reach.platform_wide
+  c.last_seen_at
 FROM cimd_client_candidates AS c
-CROSS JOIN LATERAL (
-  -- Live issuers only: a soft-deleted issuer, or one whose project is
-  -- soft-deleted, no longer reaches anyone.
-  SELECT
-    count(*)::bigint AS issuer_count,
-    count(DISTINCT s.organization_id)::bigint AS organization_count,
-    COALESCE(bool_or(s.organization_id IS NULL), false)::boolean AS platform_wide
-  FROM cimd_client_candidate_sightings AS s
-  JOIN user_session_issuers AS iss ON iss.id = s.user_session_issuer_id
-  LEFT JOIN projects AS project ON project.id = iss.project_id
-  WHERE s.candidate_id = c.id
-    AND iss.deleted IS FALSE
-    AND (iss.project_id IS NULL OR project.deleted IS FALSE)
-) AS reach
+LEFT JOIN ai_product_cimd_documents AS d ON d.id = c.document_id
+LEFT JOIN ai_products AS p ON p.id = d.ai_product_id
 WHERE c.id = @id;
 
 -- Most recent first, soft-deleted issuers included. Filtered by
 -- cimd_client_candidate_sightings_candidate_issuer_key; the sort is in memory.
+-- Each row carries the candidate's reach, so the two come from one statement
+-- and agree; no rows means no sightings and so no reach.
 -- name: AdminListCIMDClientCandidateSightings :many
+WITH reach AS (
+  -- Live issuers only: a soft-deleted issuer, or one whose project is
+  -- soft-deleted, no longer reaches anyone.
+  SELECT
+    count(*)::bigint AS issuer_count,
+    count(DISTINCT rs.organization_id)::bigint AS organization_count,
+    COALESCE(bool_or(rs.organization_id IS NULL), false)::boolean AS platform_wide
+  FROM cimd_client_candidate_sightings AS rs
+  JOIN user_session_issuers AS riss ON riss.id = rs.user_session_issuer_id
+  LEFT JOIN projects AS rproject ON rproject.id = riss.project_id
+  WHERE rs.candidate_id = @candidate_id
+    AND riss.deleted IS FALSE
+    AND (riss.project_id IS NULL OR rproject.deleted IS FALSE)
+)
 SELECT
+  reach.issuer_count,
+  reach.organization_count,
+  reach.platform_wide,
   s.user_session_issuer_id,
   iss.slug AS issuer_slug,
   -- Same liveness rule as reach: a deleted project takes its issuers with it.
@@ -1982,6 +2036,7 @@ FROM cimd_client_candidate_sightings AS s
 JOIN user_session_issuers AS iss ON iss.id = s.user_session_issuer_id
 LEFT JOIN projects AS project ON project.id = iss.project_id
 LEFT JOIN organization_metadata AS om ON om.id = s.organization_id
+CROSS JOIN reach
 WHERE s.candidate_id = @candidate_id
 ORDER BY s.last_seen_at DESC, s.user_session_issuer_id
 LIMIT @row_limit;
@@ -1999,6 +2054,36 @@ SET
 WHERE id = @id
   AND status = 'pending'
 RETURNING id, url;
+
+-- Locks one candidate for an approval, with the product its document belongs
+-- to, so a concurrent decision waits for the approval to commit or roll back.
+-- name: AdminLockCIMDClientCandidateForApproval :one
+SELECT
+  c.status,
+  c.url,
+  c.reviewed_by,
+  d.ai_product_id AS product_id,
+  COALESCE(d.deleted IS FALSE AND p.deleted IS FALSE, false)::boolean AS document_live,
+  c.reviewed_at,
+  c.document_id
+FROM cimd_client_candidates AS c
+LEFT JOIN ai_product_cimd_documents AS d ON d.id = c.document_id
+LEFT JOIN ai_products AS p ON p.id = d.ai_product_id
+WHERE c.id = @id
+FOR UPDATE OF c;
+
+-- Approves only a pending candidate, as AdminDecideCIMDClientCandidate decides.
+-- name: AdminApproveCIMDClientCandidate :execrows
+UPDATE cimd_client_candidates
+SET
+  status = 'approved',
+  reason = NULL,
+  reviewed_by = @reviewed_by::text,
+  reviewed_at = clock_timestamp(),
+  document_id = @document_id::uuid,
+  updated_at = clock_timestamp()
+WHERE id = @id
+  AND status = 'pending';
 
 -- name: AdminTryLockSecretBackfill :one
 -- Takes the transaction-level lock that keeps two runs of one secret backfill

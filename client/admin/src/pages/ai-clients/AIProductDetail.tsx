@@ -18,7 +18,12 @@ import { aiProductQuery } from "@/lib/adminQueries";
 import { badgeTone } from "@/lib/badgeTone";
 import { errorMessage } from "@/lib/gramAdminApi";
 
-import { AddDocument, DocumentActions, ProductActions } from "./AIProductEdit";
+import {
+  AddDocument,
+  DocumentActions,
+  ProductActions,
+  ReverifyDocument,
+} from "./AIProductEdit";
 import {
   categoryLabel,
   formatTimestamp,
@@ -214,7 +219,8 @@ function Documents({
           </p>
           <p className="mt-2">
             Check is the result of the last time Speakeasy fetched and validated
-            the live CIMD. Not checked means no check has run.
+            the live CIMD. Not checked means no check has run. Check again runs
+            it now.
           </p>
         </details>
       </div>
@@ -278,6 +284,16 @@ function Documents({
                       <Badge variant="outline" className={check.tone}>
                         {check.label}
                       </Badge>
+                      {editable && !document.deleted && !document.isPattern && (
+                        <div>
+                          <ReverifyDocument
+                            key={document.id}
+                            productId={product.id}
+                            document={document}
+                            onDone={onDone}
+                          />
+                        </div>
+                      )}
                       {check.reason && (
                         <p className="text-muted-foreground mt-1 max-w-64 text-xs whitespace-normal">
                           {check.reason}

@@ -33,6 +33,7 @@ import { errorMessage } from "@/lib/gramAdminApi";
 import { decideCIMDClientCandidate } from "@/lib/gramAdminClient";
 
 import { staffLabel } from "./aiProductLabels";
+import { ApproveCandidate } from "./ApproveCandidate";
 import {
   DELETED_ISSUERS_ONLY,
   fmtDateTimeUtc,
@@ -46,7 +47,7 @@ import {
 const MAX_REASON_LENGTH = 1000;
 
 const RECORD_LINK =
-  "underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground";
+  "underline [overflow-wrap:anywhere] decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground";
 
 function Field({
   label,
@@ -176,6 +177,11 @@ function Decide({
 
   return (
     <div className="flex shrink-0 flex-wrap gap-2">
+      <ApproveCandidate
+        candidate={candidate}
+        detailKey={detailKey}
+        onApproved={onDecided}
+      />
       <Button
         variant="outline"
         size="sm"
@@ -325,6 +331,17 @@ function SavedDecision({
         {detail.reviewedBy && (
           <Field label="Decided by">{staffLabel(detail.reviewedBy)}</Field>
         )}
+        {detail.productId && (
+          <Field label="AI product">
+            <Link
+              to="/ai-clients/products/$productId"
+              params={{ productId: detail.productId }}
+              className={RECORD_LINK}
+            >
+              {detail.productName ?? detail.productId}
+            </Link>
+          </Field>
+        )}
         {detail.reason && (
           <Field label="Reason">
             <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
@@ -435,7 +452,7 @@ export function CandidateDetail(): JSX.Element {
       <div role="alert" className="flex flex-col gap-3">
         <p className="text-sm">
           {missing
-            ? "No client in the review queue has this ID."
+            ? "No client in the client review queue has this ID."
             : `Could not load this client. ${errorMessage(candidate.error)}`}
         </p>
         <div className="flex gap-2">
@@ -451,7 +468,7 @@ export function CandidateDetail(): JSX.Element {
           )}
           <Button variant="ghost" size="sm" asChild>
             <Link to="/ai-clients/review" search={(previous) => previous}>
-              Back to the review queue
+              Back to the client review queue
             </Link>
           </Button>
         </div>
@@ -505,8 +522,12 @@ export function CandidateDetail(): JSX.Element {
         </div>
         {pending && (
           <p className="text-muted-foreground text-sm">
-            Dismiss tests or unwanted clients. Choose customer-specific for a
-            client built for one customer.
+            This client presented this CIMD URL as its client_id at MCP sign-in
+            and is waiting for review. Approve runs a live check, then adds an
+            enabled exact-URL CIMD to an AI product, or links the AI product's
+            existing CIMD with this URL and leaves it on or off. Dismiss tests
+            or unwanted clients. Choose customer-specific for a client built for
+            one customer.
           </p>
         )}
         {notice?.id === data.id && (

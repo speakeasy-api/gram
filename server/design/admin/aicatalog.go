@@ -79,7 +79,7 @@ func aiCatalogMethods() {
 			Attribute("include_deleted", Boolean, "Include deleted products.", func() { Default(false) })
 		})
 		Result(func() {
-			Attribute("products", ArrayOf(AdminAIProductSummary), "Live products first, then by name.")
+			Attribute("products", ArrayOf(AdminAIProductSummary), "Live products first, then an exact ID match, then by name.")
 			Attribute("truncated", Boolean, "Whether more products matched than the list returns.")
 			Required("products", "truncated")
 		})
@@ -255,7 +255,32 @@ func aiCatalogWriteMethods() {
 			Response(StatusOK)
 		})
 	})
+
+	Method("reverifyAIProductDocument", func() {
+		Meta("openapi:operationId", "adminReverifyAIProductDocument")
+		Meta("openapi:extension:x-speakeasy-name-override", "reverifyAIProductDocument")
+		Description("Staff-only: fetch an exact-URL CIMD's CIMD URL again, validate the CIMD with the rules MCP sign-in applies, and record when it was checked and why it failed. Never turns the CIMD on or off.")
+		Payload(func() {
+			security.AdminAuthPayload()
+			Attribute("id", String, func() { Format(FormatUUID) })
+			Required("id")
+		})
+		Result(AdminAIProductDocumentCheck)
+		HTTP(func() {
+			POST("/admin/aiProductDocuments.reverify")
+			Response(StatusOK)
+		})
+	})
 }
+
+var AdminAIProductDocumentCheck = Type("AdminAIProductDocumentCheck", func() {
+	Description("The result of fetching a CIMD URL and validating the live CIMD.")
+	Required("product", "passed", "detail")
+
+	Attribute("product", AdminAIProduct, "The AI product with the CIMD as the check left it.")
+	Attribute("passed", Boolean, "Whether the live CIMD passed validation.")
+	Attribute("detail", String, "Plain explanation of the result, safe to show staff.")
+})
 
 func cimdClientCandidateStatusEnum() {
 	Enum("pending", "approved", "dismissed", "customer_specific")
@@ -312,6 +337,8 @@ var AdminCIMDClientCandidateDetail = Type("AdminCIMDClientCandidateDetail", func
 	Attribute("reason", String, "Staff note recorded with the decision.")
 	Attribute("reviewed_by", String, "Staff subject who decided. Absent while pending.")
 	Attribute("document_id", String, "Catalog document created on approval.", func() { Format(FormatUUID) })
+	Attribute("product_id", String, "AI product the approval added the CIMD to.")
+	Attribute("product_name", String, "Display name of that AI product.")
 	Attribute("sightings", ArrayOf(AdminCIMDClientCandidateSighting), "Most recent first.")
 	Attribute("sightings_truncated", Boolean, "Whether more issuers saw the client than the list returns.")
 })
@@ -375,4 +402,35 @@ func cimdClientCandidateMethods() {
 			Response(StatusOK)
 		})
 	})
+
+	Method("approveCIMDClientCandidate", func() {
+		Meta("openapi:operationId", "adminApproveCIMDClientCandidate")
+		Meta("openapi:extension:x-speakeasy-name-override", "approveCIMDClientCandidate")
+		Description("Staff-only: fetch a pending candidate's CIMD URL, validate the CIMD with the rules MCP sign-in applies and, if it passes, approve it onto an AI product. When the AI product has no CIMD with that exact URL, an enabled exact-URL CIMD is added. When it already has one, the approval links to it, records the check, and leaves it on or off as it was. Give product_id and revision for an existing AI product, or new_product to create one in the same step. Refused when the live check fails, when the candidate was decided or returned to review during the check, or when a CIMD with this URL was added or deleted during the check. The same staff member repeating their approval gets it back.")
+		Payload(func() {
+			security.AdminAuthPayload()
+			Attribute("id", String, func() { Format(FormatUUID) })
+			Attribute("product_id", String, "An existing live AI product.", func() { MinLength(1) })
+			Attribute("revision", String, "The AI product revision the choice was made from. Required with product_id.")
+			Attribute("new_product", AdminNewAIProductForApproval, "An AI product to create for this client.")
+			Required("id")
+		})
+		Result(AdminCIMDClientCandidateDetail)
+		HTTP(func() {
+			POST("/admin/cimdClientCandidates.approve")
+			Response(StatusOK)
+		})
+	})
 }
+
+var AdminNewAIProductForApproval = Type("AdminNewAIProductForApproval", func() {
+	Description("An AI product created by an approval. It has no category or device signatures; add those on its page.")
+	Required("id", "vendor_key", "display_name")
+
+	Attribute("id", String, "Stable AI product ID. Can't be changed later.", func() { MaxLength(64) })
+	Attribute("vendor_key", String, "Vendor key shared by all of one company's AI products. Can't be changed later.", func() { MaxLength(64) })
+	Attribute("display_name", String, func() {
+		MinLength(1)
+		MaxLength(128)
+	})
+})

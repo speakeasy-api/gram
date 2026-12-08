@@ -364,6 +364,10 @@ type Client struct {
 	// deleteAIProductDocument endpoint.
 	DeleteAIProductDocumentDoer goahttp.Doer
 
+	// ReverifyAIProductDocument Doer is the HTTP client used to make requests to
+	// the reverifyAIProductDocument endpoint.
+	ReverifyAIProductDocumentDoer goahttp.Doer
+
 	// ListCIMDClientCandidates Doer is the HTTP client used to make requests to
 	// the listCIMDClientCandidates endpoint.
 	ListCIMDClientCandidatesDoer goahttp.Doer
@@ -375,6 +379,10 @@ type Client struct {
 	// DecideCIMDClientCandidate Doer is the HTTP client used to make requests to
 	// the decideCIMDClientCandidate endpoint.
 	DecideCIMDClientCandidateDoer goahttp.Doer
+
+	// ApproveCIMDClientCandidate Doer is the HTTP client used to make requests to
+	// the approveCIMDClientCandidate endpoint.
+	ApproveCIMDClientCandidateDoer goahttp.Doer
 
 	// ListOnboardingSteps Doer is the HTTP client used to make requests to the
 	// listOnboardingSteps endpoint.
@@ -787,9 +795,11 @@ func NewClient(
 		CreateAIProductDocumentDoer:                    doer,
 		SetAIProductDocumentEnabledDoer:                doer,
 		DeleteAIProductDocumentDoer:                    doer,
+		ReverifyAIProductDocumentDoer:                  doer,
 		ListCIMDClientCandidatesDoer:                   doer,
 		GetCIMDClientCandidateDoer:                     doer,
 		DecideCIMDClientCandidateDoer:                  doer,
+		ApproveCIMDClientCandidateDoer:                 doer,
 		ListOnboardingStepsDoer:                        doer,
 		GetOnboardingStackOptionsDoer:                  doer,
 		GetOrganizationOnboardingStackDoer:             doer,
@@ -2967,6 +2977,30 @@ func (c *Client) DeleteAIProductDocument() goa.Endpoint {
 	}
 }
 
+// ReverifyAIProductDocument returns an endpoint that makes HTTP requests to
+// the admin service reverifyAIProductDocument server.
+func (c *Client) ReverifyAIProductDocument() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeReverifyAIProductDocumentRequest(c.encoder)
+		decodeResponse = DecodeReverifyAIProductDocumentResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildReverifyAIProductDocumentRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ReverifyAIProductDocumentDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "reverifyAIProductDocument", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
 // ListCIMDClientCandidates returns an endpoint that makes HTTP requests to the
 // admin service listCIMDClientCandidates server.
 func (c *Client) ListCIMDClientCandidates() goa.Endpoint {
@@ -3034,6 +3068,30 @@ func (c *Client) DecideCIMDClientCandidate() goa.Endpoint {
 		resp, err := c.DecideCIMDClientCandidateDoer.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("admin", "decideCIMDClientCandidate", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// ApproveCIMDClientCandidate returns an endpoint that makes HTTP requests to
+// the admin service approveCIMDClientCandidate server.
+func (c *Client) ApproveCIMDClientCandidate() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeApproveCIMDClientCandidateRequest(c.encoder)
+		decodeResponse = DecodeApproveCIMDClientCandidateResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildApproveCIMDClientCandidateRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ApproveCIMDClientCandidateDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "approveCIMDClientCandidate", err)
 		}
 		return decodeResponse(resp)
 	}

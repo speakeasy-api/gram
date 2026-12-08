@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import type { AdminAIProduct } from "@gram/admin-client/models/components/adminaiproduct";
 import type { AdminAIProductDocument } from "@gram/admin-client/models/components/adminaiproductdocument";
+import type { AdminAIProductDocumentCheck } from "@gram/admin-client/models/components/adminaiproductdocumentcheck";
 import { ServiceError } from "@gram/admin-client/models/errors/serviceerror";
 
 import { Button } from "@/components/ui/button";
@@ -22,6 +23,8 @@ import {
   aiProductNameKey,
   aiProductQuery,
   aiProductsListKey,
+  cimdCandidateDetailsKey,
+  cimdCandidatesListKey,
 } from "@/lib/adminQueries";
 import { errorMessage } from "@/lib/gramAdminApi";
 import {
@@ -30,12 +33,14 @@ import {
   deleteAIProduct,
   deleteAIProductDocument,
   restoreAIProduct,
+  reverifyAIProductDocument,
   setAIProductDocumentEnabled,
   updateAIProduct,
 } from "@/lib/gramAdminClient";
 
 import { aiProductIdFromName, MAX_AI_PRODUCT_ID_LENGTH } from "./aiProductId";
-import { lines } from "./aiProductLabels";
+import { AI_PRODUCT_ID_HINT, lines, VENDOR_KEY_HINT } from "./aiProductLabels";
+import { finishCatalogWrite, startCatalogWrite } from "./catalogWrites";
 
 // The API accepts at most this many characters of a name.
 const MAX_NAME_LENGTH = 128;
@@ -89,6 +94,7 @@ function isConflict(error: unknown): boolean {
 }
 
 // Writes answer with the whole product, so the page shows it without a reread.
+// Answers to overlapping writes can land out of order, so those reread it.
 // A refused write rereads the product, since someone else changed it, and
 // hands onConflict the fresh copy or why the reread failed.
 function useCatalogWrite<T>(
@@ -106,6 +112,7 @@ function useCatalogWrite<T>(
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: write,
+    onMutate: () => startCatalogWrite(queryClient),
     onError: async (error) => {
       if (!conflict || !isConflict(error)) return;
       const query = aiProductQuery(conflict.productId);
@@ -129,9 +136,18 @@ function useCatalogWrite<T>(
       });
       onSaved(product);
     },
-    onSettled: async () => {
+    onSettled: async (product) => {
+      finishCatalogWrite(queryClient, product?.id ?? conflict?.productId);
       await queryClient.cancelQueries({ queryKey: aiProductsListKey });
       await queryClient.invalidateQueries({ queryKey: aiProductsListKey });
+      // Removing a document or product can return approved clients to the
+      // review queue. Reads in flight may predate the write.
+      await queryClient.cancelQueries({ queryKey: cimdCandidatesListKey });
+      await queryClient.invalidateQueries({ queryKey: cimdCandidatesListKey });
+      await queryClient.cancelQueries({ queryKey: cimdCandidateDetailsKey });
+      await queryClient.invalidateQueries({
+        queryKey: cimdCandidateDetailsKey,
+      });
     },
   });
 }
@@ -474,7 +490,7 @@ function ProductForm({
         <>
           <TextField
             label={FIELD_LABELS.id}
-            hint="Generated from the name. Stable catalog ID: device scan reports and access decisions are keyed on it. Lowercase letters, digits and hyphens, starting with a letter or digit. Edit it if needed; it can't be changed later."
+            hint={AI_PRODUCT_ID_HINT}
             value={values.id}
             onChange={setId}
             disabled={pending}
@@ -483,7 +499,7 @@ function ProductForm({
           />
           <TextField
             label={FIELD_LABELS.vendorKey}
-            hint="Shared by all of one company's AI products. Organizations can block by vendor key when exactly one live AI product uses it and that AI product has a CIMD turned on. Lowercase letters, digits and hyphens, starting with a letter or digit. Can't be changed later."
+            hint={VENDOR_KEY_HINT}
             value={values.vendorKey}
             onChange={set("vendorKey")}
             disabled={pending}
@@ -1225,5 +1241,64 @@ export function DocumentActions({
         {lastOn && action !== "on" && <span>{LAST_ON}</span>}
       </ConfirmWrite>
     </div>
+  );
+}
+
+// Fetches one live exact document again and records the result.
+export function ReverifyDocument({
+  productId,
+  document,
+  onDone,
+}: {
+  productId: string;
+  document: AdminAIProductDocument;
+  onDone: (notice: string) => void;
+}): JSX.Element {
+  const queryClient = useQueryClient();
+  const lastCheck = useRef<AdminAIProductDocumentCheck>(undefined);
+  const reverify = useCatalogWrite(
+    async () => {
+      const check = await reverifyAIProductDocument(document.id);
+      lastCheck.current = check;
+      return check.product;
+    },
+    () => {
+      const check = lastCheck.current;
+      onDone(
+        check?.passed
+          ? "Check passed. The live CIMD is valid."
+          : `Check failed. ${check?.detail ?? ""}`.trim(),
+      );
+    },
+    { productId, onConflict: (error) => onDone(errorMessage(error)) },
+  );
+  return (
+    <Button
+      variant="outline"
+      size="xs"
+      className="mt-1"
+      aria-label={`Check again: ${document.displayName}`}
+      // Not disabled, so keyboard focus stays on the button while it runs.
+      aria-disabled={reverify.isPending || undefined}
+      onClick={() => {
+        if (reverify.isPending) return;
+        reverify.mutate(undefined, {
+          // Checks can overlap with each other and with other writes, so the
+          // product is reread rather than left at whichever answer came last.
+          onSettled: () => {
+            void queryClient.invalidateQueries({
+              queryKey: aiProductQuery(productId).queryKey,
+            });
+          },
+          onError: (error) => {
+            if (!isConflict(error)) {
+              onDone(`Could not check the CIMD. ${errorMessage(error)}`);
+            }
+          },
+        });
+      }}
+    >
+      {reverify.isPending ? "Checking…" : "Check again"}
+    </Button>
   );
 }

@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AdminAIProduct } from "@gram/admin-client/models/components/adminaiproduct";
+import type { AdminCIMDClientCandidate } from "@gram/admin-client/models/components/admincimdclientcandidate";
 import { ServiceError } from "@gram/admin-client/models/errors/serviceerror";
 
 import { routeTree } from "@/routeTree.gen";
@@ -26,6 +27,10 @@ const mocks = vi.hoisted(() => ({
   addDocument: vi.fn(),
   setEnabled: vi.fn(),
   removeDocument: vi.fn(),
+  reverify: vi.fn(),
+  listCandidates: vi.fn(),
+  getCandidate: vi.fn(),
+  approve: vi.fn(),
 }));
 
 vi.mock("@/lib/gramAdminApi", async (importOriginal) => {
@@ -38,6 +43,40 @@ vi.mock("@gram/admin-client/react-query/adminListAIProducts.core", () => ({
     queryFn: () => mocks.list(request),
   }),
 }));
+vi.mock(
+  "@gram/admin-client/react-query/adminListCIMDClientCandidates.core",
+  () => ({
+    buildAdminListCIMDClientCandidatesQuery: (
+      _client: unknown,
+      request: unknown,
+    ) => ({
+      queryKey: [
+        "@gram/admin-client",
+        "admin",
+        "listCIMDClientCandidates",
+        request,
+      ],
+      queryFn: () => mocks.listCandidates(request),
+    }),
+  }),
+);
+vi.mock(
+  "@gram/admin-client/react-query/adminGetCIMDClientCandidate.core",
+  () => ({
+    buildAdminGetCIMDClientCandidateQuery: (
+      _client: unknown,
+      request: { id: string },
+    ) => ({
+      queryKey: [
+        "@gram/admin-client",
+        "admin",
+        "getCIMDClientCandidate",
+        request,
+      ],
+      queryFn: () => mocks.getCandidate(request.id),
+    }),
+  }),
+);
 vi.mock("@gram/admin-client/react-query/adminGetAIProduct.core", () => ({
   buildAdminGetAIProductQuery: (_client: unknown, request: { id: string }) => ({
     queryKey: ["@gram/admin-client", "admin", "getAIProduct", request],
@@ -80,6 +119,14 @@ vi.mock("@gram/admin-client/funcs/adminSetAIProductDocumentEnabled", () => ({
 vi.mock("@gram/admin-client/funcs/adminDeleteAIProductDocument", () => ({
   adminDeleteAIProductDocument: (_c: unknown, request: unknown) =>
     result(() => mocks.removeDocument(request)),
+}));
+vi.mock("@gram/admin-client/funcs/adminApproveCIMDClientCandidate", () => ({
+  adminApproveCIMDClientCandidate: (_c: unknown, request: unknown) =>
+    result(() => mocks.approve(request)),
+}));
+vi.mock("@gram/admin-client/funcs/adminReverifyAIProductDocument", () => ({
+  adminReverifyAIProductDocument: (_c: unknown, request: unknown) =>
+    result(() => mocks.reverify(request)),
 }));
 
 const PATTERN_ID = "11111111-1111-4111-8111-111111111111";
@@ -173,6 +220,7 @@ beforeEach(() => {
   });
   mocks.list.mockResolvedValue({ products: [], truncated: false });
   mocks.get.mockResolvedValue(aProduct());
+  mocks.listCandidates.mockResolvedValue({ candidates: [], truncated: false });
 });
 
 afterEach(() => {
@@ -603,6 +651,272 @@ describe("Product page", () => {
     ).toBeNull();
   });
 
+  it("re-verifies an exact document and shows the result", async () => {
+    const checkedAt = new Date("2026-03-01T10:00:00Z");
+    const withCheck = (error?: string) =>
+      aProduct({
+        documents: aProduct().documents.map((d) =>
+          d.id === EXACT_ID
+            ? { ...d, verifiedAt: checkedAt, verificationError: error }
+            : d,
+        ),
+      });
+    mocks.reverify.mockResolvedValueOnce({
+      product: withCheck("client_id_mismatch"),
+      passed: false,
+      detail: "client_id in the document does not match the URL.",
+    });
+    await openProductPage();
+
+    // A URL pattern has no single CIMD URL to fetch.
+    expect(
+      screen.queryByRole("button", { name: "Check again: Example connectors" }),
+    ).toBeNull();
+    // The server's reread after the check matches its answer.
+    mocks.get.mockResolvedValue(withCheck("client_id_mismatch"));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Check again: Example sign-in" }),
+    );
+    expect((await screen.findByRole("status")).textContent).toBe(
+      "Check failed. client_id in the document does not match the URL.",
+    );
+    expect(mocks.reverify).toHaveBeenCalledWith({ id: EXACT_ID });
+    expect(screen.getByText("Check failed")).toBeTruthy();
+    expect(screen.getByText("CIMD names a different client_id")).toBeTruthy();
+    expect(screen.getByText(/Last checked/).textContent).toContain("2026");
+    // The check leaves the document on.
+    expect(
+      screen.getByRole("button", { name: "Turn off Example sign-in" }),
+    ).toBeTruthy();
+
+    mocks.get.mockResolvedValue(withCheck());
+    mocks.reverify.mockResolvedValueOnce({
+      product: withCheck(),
+      passed: true,
+      detail: "The client ID metadata document is reachable and valid.",
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Check again: Example sign-in" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe(
+        "Check passed. The live CIMD is valid.",
+      ),
+    );
+    // Each check rereads the product, so overlapping answers can't leave
+    // stale rows.
+    await waitFor(() => expect(mocks.get.mock.calls.length).toBeGreaterThan(2));
+    expect(screen.getByText("Checked")).toBeTruthy();
+  });
+
+  it("keeps focus on Check again while the check runs", async () => {
+    let finish: (value: unknown) => void = () => {};
+    mocks.reverify.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await openProductPage();
+
+    const button = screen.getByRole("button", {
+      name: "Check again: Example sign-in",
+    });
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() => expect(button.textContent).toBe("Checking…"));
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(button);
+    fireEvent.click(button);
+    expect(mocks.reverify).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      finish({ product: aProduct(), passed: true, detail: "ok" });
+    });
+    await waitFor(() => expect(button.textContent).toBe("Check again"));
+  });
+
+  it("rereads the product when an older write's answer lands last", async () => {
+    const turnedOn = aProduct({
+      documents: aProduct().documents.map((d) =>
+        d.id === PATTERN_ID ? { ...d, enabled: true } : d,
+      ),
+    });
+    const latest = aProduct({
+      documents: turnedOn.documents.map((d) =>
+        d.id === EXACT_ID
+          ? { ...d, verifiedAt: new Date("2026-03-01T10:00:00Z") }
+          : d,
+      ),
+    });
+    let finishCheck: (value: unknown) => void = () => {};
+    mocks.reverify.mockReturnValue(
+      new Promise((resolve) => {
+        finishCheck = resolve;
+      }),
+    );
+    let finishToggle: (product: AdminAIProduct) => void = () => {};
+    mocks.setEnabled.mockReturnValue(
+      new Promise<AdminAIProduct>((resolve) => {
+        finishToggle = resolve;
+      }),
+    );
+    await openProductPage();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Check again: Example sign-in" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Turn on Example connectors" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Turn on Example connectors?",
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Turn on" }));
+    await waitFor(() => expect(mocks.setEnabled).toHaveBeenCalledTimes(1));
+
+    // The check committed last, but its answer lands first.
+    mocks.get.mockResolvedValue(latest);
+    await act(async () => {
+      finishCheck({ product: latest, passed: true, detail: "ok" });
+    });
+    expect(await screen.findByText("Checked")).toBeTruthy();
+    const reads = mocks.get.mock.calls.length;
+    await act(async () => {
+      finishToggle(turnedOn);
+    });
+
+    await waitFor(() =>
+      expect(mocks.get.mock.calls.length).toBeGreaterThan(reads),
+    );
+    expect(await screen.findByText("Checked")).toBeTruthy();
+  });
+
+  it("rereads the product when an edit's answer lands after an approval", async () => {
+    const CANDIDATE_ID = "0190aaaa-0000-7000-8000-000000000001";
+    const candidate = {
+      id: CANDIDATE_ID,
+      url: "https://approved.example.test/client.json",
+      clientName: "Example Agent",
+      status: "pending",
+      firstSeenAt: new Date("2026-10-01T00:00:00Z"),
+      lastSeenAt: new Date("2026-11-01T00:00:00Z"),
+      issuerCount: 1,
+      organizationCount: 1,
+      platformWide: false,
+    };
+    const turnedOn = aProduct({
+      documents: aProduct().documents.map((d) =>
+        d.id === PATTERN_ID ? { ...d, enabled: true } : d,
+      ),
+    });
+    const approved = aProduct({
+      documents: [
+        ...turnedOn.documents,
+        {
+          id: "33333333-3333-4333-8333-333333333333",
+          url: candidate.url,
+          displayName: "Approved sign-in",
+          enabled: true,
+          isPattern: false,
+          deleted: false,
+          createdAt: new Date("2026-03-01T00:00:00Z"),
+          updatedAt: new Date("2026-03-01T00:00:00Z"),
+        },
+      ],
+    });
+    mocks.list.mockResolvedValue({
+      products: [
+        {
+          id: "example-cli",
+          displayName: "Example CLI",
+          vendorKey: "example",
+          documentCount: 2,
+          deleted: false,
+          updatedAt: new Date("2026-02-01T00:00:00Z"),
+        },
+      ],
+      truncated: false,
+    });
+    mocks.getCandidate.mockResolvedValue({ candidate, sightings: [] });
+    mocks.approve.mockResolvedValue({
+      candidate: { ...candidate, status: "approved" },
+      productId: "example-cli",
+      productName: "Example CLI",
+      sightings: [],
+    });
+    let finishToggle: (product: AdminAIProduct) => void = () => {};
+    mocks.setEnabled.mockReturnValue(
+      new Promise<AdminAIProduct>((resolve) => {
+        finishToggle = resolve;
+      }),
+    );
+    const { router } = await openProductPage();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Turn on Example connectors" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Turn on Example connectors?",
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Turn on" }));
+    await waitFor(() => expect(mocks.setEnabled).toHaveBeenCalledTimes(1));
+
+    // The toggle committed first; an approval lands while its answer is slow.
+    await act(() =>
+      router.navigate({
+        to: "/ai-clients/review/$candidateId",
+        params: { candidateId: CANDIDATE_ID },
+      }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    const approveDialog = await screen.findByRole("dialog");
+    fireEvent.click(
+      await within(approveDialog).findByRole("radio", { name: /Example CLI/ }),
+    );
+    const approve = within(approveDialog).getByRole("button", {
+      name: "Approve",
+    });
+    await waitFor(() => expect(approve.hasAttribute("disabled")).toBe(false));
+    mocks.get.mockResolvedValue(approved);
+    fireEvent.click(approve);
+    expect(await screen.findByText("Client approved.")).toBeTruthy();
+
+    await act(() =>
+      router.navigate({
+        to: "/ai-clients/products/$productId",
+        params: { productId: "example-cli" },
+      }),
+    );
+    expect(await screen.findByText("Approved sign-in")).toBeTruthy();
+    const reads = mocks.get.mock.calls.length;
+    await act(async () => {
+      finishToggle(turnedOn);
+    });
+
+    await waitFor(() =>
+      expect(mocks.get.mock.calls.length).toBeGreaterThan(reads),
+    );
+    expect(await screen.findByText("Approved sign-in")).toBeTruthy();
+  });
+
+  it("says when a re-verify could not run", async () => {
+    mocks.reverify.mockRejectedValue(
+      serviceError(
+        503,
+        "unavailable",
+        "Live CIMD checks are not available on this server.",
+      ),
+    );
+    await openProductPage();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Check again: Example sign-in" }),
+    );
+    expect((await screen.findByRole("status")).textContent).toContain(
+      "Could not check the CIMD.",
+    );
+  });
+
   it("says how many documents a restore turned off", async () => {
     mocks.get.mockResolvedValue(aProduct({ deleted: true }));
     mocks.restore.mockResolvedValue(
@@ -713,6 +1027,67 @@ describe("Product page", () => {
         displayName: "Mine",
       }),
     );
+  });
+
+  it("refetches a review list whose first read started before a delete", async () => {
+    let finishDelete: (product: AdminAIProduct) => void = () => {};
+    mocks.removeDocument.mockReturnValue(
+      new Promise<AdminAIProduct>((resolve) => {
+        finishDelete = resolve;
+      }),
+    );
+    const { router } = await openProductPage();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Delete Example sign-in" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Delete Example sign-in?",
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Delete CIMD" }),
+    );
+    await waitFor(() => expect(mocks.removeDocument).toHaveBeenCalledTimes(1));
+
+    let finishStaleRead: (value: {
+      candidates: AdminCIMDClientCandidate[];
+      truncated: boolean;
+    }) => void = () => {};
+    mocks.listCandidates
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          finishStaleRead = resolve;
+        }),
+      )
+      .mockResolvedValue({
+        candidates: [
+          {
+            id: "0190aaaa-0000-7000-8000-000000000001",
+            url: "https://example.test/client.json",
+            clientName: "Reopened Agent",
+            status: "pending",
+            firstSeenAt: new Date("2026-10-01T00:00:00Z"),
+            lastSeenAt: new Date("2026-11-01T00:00:00Z"),
+            issuerCount: 1,
+            organizationCount: 1,
+            platformWide: false,
+          },
+        ],
+        truncated: false,
+      });
+    await act(() => router.navigate({ to: "/ai-clients/review" }));
+    await waitFor(() => expect(mocks.listCandidates).toHaveBeenCalledTimes(1));
+
+    await act(async () => {
+      finishDelete(aProduct());
+    });
+    await act(async () => {
+      finishStaleRead({ candidates: [], truncated: false });
+      await new Promise<void>((resolve) => {
+        setTimeout(() => resolve(), 20);
+      });
+    });
+
+    expect(await screen.findByText("Reopened Agent")).toBeTruthy();
   });
 
   it("keeps a dialog open while it saves", async () => {

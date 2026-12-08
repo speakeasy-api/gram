@@ -3398,6 +3398,35 @@ func BuildDeleteAIProductDocumentPayload(adminDeleteAIProductDocumentBody string
 	return v, nil
 }
 
+// BuildReverifyAIProductDocumentPayload builds the payload for the admin
+// reverifyAIProductDocument endpoint from CLI flags.
+func BuildReverifyAIProductDocumentPayload(adminReverifyAIProductDocumentBody string, adminReverifyAIProductDocumentAdminSessionToken string) (*admin.ReverifyAIProductDocumentPayload, error) {
+	var err error
+	var body ReverifyAIProductDocumentRequestBody
+	{
+		err = json.Unmarshal([]byte(adminReverifyAIProductDocumentBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\"\n   }'")
+		}
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", body.ID, goa.FormatUUID))
+		if err != nil {
+			return nil, err
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminReverifyAIProductDocumentAdminSessionToken != "" {
+			adminSessionToken = &adminReverifyAIProductDocumentAdminSessionToken
+		}
+	}
+	v := &admin.ReverifyAIProductDocumentPayload{
+		ID: body.ID,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
 // BuildListCIMDClientCandidatesPayload builds the payload for the admin
 // listCIMDClientCandidates endpoint from CLI flags.
 func BuildListCIMDClientCandidatesPayload(adminListCIMDClientCandidatesStatus string, adminListCIMDClientCandidatesQuery string, adminListCIMDClientCandidatesAdminSessionToken string) (*admin.ListCIMDClientCandidatesPayload, error) {
@@ -3501,6 +3530,50 @@ func BuildDecideCIMDClientCandidatePayload(adminDecideCIMDClientCandidateBody st
 		ID:       body.ID,
 		Decision: admin.AdminCIMDClientCandidateDecision(body.Decision),
 		Reason:   body.Reason,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildApproveCIMDClientCandidatePayload builds the payload for the admin
+// approveCIMDClientCandidate endpoint from CLI flags.
+func BuildApproveCIMDClientCandidatePayload(adminApproveCIMDClientCandidateBody string, adminApproveCIMDClientCandidateAdminSessionToken string) (*admin.ApproveCIMDClientCandidatePayload, error) {
+	var err error
+	var body ApproveCIMDClientCandidateRequestBody
+	{
+		err = json.Unmarshal([]byte(adminApproveCIMDClientCandidateBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"new_product\": {\n         \"display_name\": \"aa\",\n         \"id\": \"aaa\",\n         \"vendor_key\": \"aaa\"\n      },\n      \"product_id\": \"aa\",\n      \"revision\": \"abc123\"\n   }'")
+		}
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", body.ID, goa.FormatUUID))
+		if body.ProductID != nil {
+			if utf8.RuneCountInString(*body.ProductID) < 1 {
+				err = goa.MergeErrors(err, goa.InvalidLengthError("body.product_id", *body.ProductID, utf8.RuneCountInString(*body.ProductID), 1, true))
+			}
+		}
+		if body.NewProduct != nil {
+			if err2 := ValidateAdminNewAIProductForApprovalRequestBody(body.NewProduct); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminApproveCIMDClientCandidateAdminSessionToken != "" {
+			adminSessionToken = &adminApproveCIMDClientCandidateAdminSessionToken
+		}
+	}
+	v := &admin.ApproveCIMDClientCandidatePayload{
+		ID:        body.ID,
+		ProductID: body.ProductID,
+		Revision:  body.Revision,
+	}
+	if body.NewProduct != nil {
+		v.NewProduct = marshalAdminNewAIProductForApprovalRequestBodyToAdminAdminNewAIProductForApproval(body.NewProduct)
 	}
 	v.AdminSessionToken = adminSessionToken
 

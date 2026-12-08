@@ -29,6 +29,14 @@ export type AdminCIMDClientCandidateDetail = {
    */
   documentId?: string | undefined;
   /**
+   * AI product the approval added the CIMD to.
+   */
+  productId?: string | undefined;
+  /**
+   * Display name of that AI product.
+   */
+  productName?: string | undefined;
+  /**
    * Staff note recorded with the decision.
    */
   reason?: string | undefined;
@@ -54,6 +62,8 @@ export const AdminCIMDClientCandidateDetail$inboundSchema: z.ZodMiniType<
   z.object({
     candidate: AdminCIMDClientCandidate$inboundSchema,
     document_id: z.optional(z.string()),
+    product_id: z.optional(z.string()),
+    product_name: z.optional(z.string()),
     reason: z.optional(z.string()),
     reviewed_by: z.optional(z.string()),
     sightings: z.array(AdminCIMDClientCandidateSighting$inboundSchema),
@@ -62,6 +72,8 @@ export const AdminCIMDClientCandidateDetail$inboundSchema: z.ZodMiniType<
   z.transform((v) => {
     return remap$(v, {
       "document_id": "documentId",
+      "product_id": "productId",
+      "product_name": "productName",
       "reviewed_by": "reviewedBy",
       "sightings_truncated": "sightingsTruncated",
     });

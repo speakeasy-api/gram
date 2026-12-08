@@ -614,6 +614,12 @@ type DeleteAIProductDocumentRequestBody struct {
 	ID string `form:"id" json:"id" xml:"id"`
 }
 
+// ReverifyAIProductDocumentRequestBody is the type of the "admin" service
+// "reverifyAIProductDocument" endpoint HTTP request body.
+type ReverifyAIProductDocumentRequestBody struct {
+	ID string `form:"id" json:"id" xml:"id"`
+}
+
 // DecideCIMDClientCandidateRequestBody is the type of the "admin" service
 // "decideCIMDClientCandidate" endpoint HTTP request body.
 type DecideCIMDClientCandidateRequestBody struct {
@@ -621,6 +627,18 @@ type DecideCIMDClientCandidateRequestBody struct {
 	Decision string `form:"decision" json:"decision" xml:"decision"`
 	// Why. Required to dismiss.
 	Reason *string `form:"reason,omitempty" json:"reason,omitempty" xml:"reason,omitempty"`
+}
+
+// ApproveCIMDClientCandidateRequestBody is the type of the "admin" service
+// "approveCIMDClientCandidate" endpoint HTTP request body.
+type ApproveCIMDClientCandidateRequestBody struct {
+	ID string `form:"id" json:"id" xml:"id"`
+	// An existing live AI product.
+	ProductID *string `form:"product_id,omitempty" json:"product_id,omitempty" xml:"product_id,omitempty"`
+	// The AI product revision the choice was made from. Required with product_id.
+	Revision *string `form:"revision,omitempty" json:"revision,omitempty" xml:"revision,omitempty"`
+	// An AI product to create for this client.
+	NewProduct *AdminNewAIProductForApprovalRequestBody `form:"new_product,omitempty" json:"new_product,omitempty" xml:"new_product,omitempty"`
 }
 
 // SetOrganizationOnboardingStackRequestBody is the type of the "admin" service
@@ -3059,7 +3077,7 @@ type SetRegistryEntryPublishedResponseBody struct {
 // ListAIProductsResponseBody is the type of the "admin" service
 // "listAIProducts" endpoint HTTP response body.
 type ListAIProductsResponseBody struct {
-	// Live products first, then by name.
+	// Live products first, then an exact ID match, then by name.
 	Products []*AdminAIProductSummaryResponseBody `form:"products,omitempty" json:"products,omitempty" xml:"products,omitempty"`
 	// Whether more products matched than the list returns.
 	Truncated *bool `form:"truncated,omitempty" json:"truncated,omitempty" xml:"truncated,omitempty"`
@@ -3361,6 +3379,17 @@ type DeleteAIProductDocumentResponseBody struct {
 	DocumentsTurnedOff []string `form:"documents_turned_off,omitempty" json:"documents_turned_off,omitempty" xml:"documents_turned_off,omitempty"`
 }
 
+// ReverifyAIProductDocumentResponseBody is the type of the "admin" service
+// "reverifyAIProductDocument" endpoint HTTP response body.
+type ReverifyAIProductDocumentResponseBody struct {
+	// The AI product with the CIMD as the check left it.
+	Product *AdminAIProductResponseBody `form:"product,omitempty" json:"product,omitempty" xml:"product,omitempty"`
+	// Whether the live CIMD passed validation.
+	Passed *bool `form:"passed,omitempty" json:"passed,omitempty" xml:"passed,omitempty"`
+	// Plain explanation of the result, safe to show staff.
+	Detail *string `form:"detail,omitempty" json:"detail,omitempty" xml:"detail,omitempty"`
+}
+
 // ListCIMDClientCandidatesResponseBody is the type of the "admin" service
 // "listCIMDClientCandidates" endpoint HTTP response body.
 type ListCIMDClientCandidatesResponseBody struct {
@@ -3379,6 +3408,10 @@ type GetCIMDClientCandidateResponseBody struct {
 	ReviewedBy *string `form:"reviewed_by,omitempty" json:"reviewed_by,omitempty" xml:"reviewed_by,omitempty"`
 	// Catalog document created on approval.
 	DocumentID *string `form:"document_id,omitempty" json:"document_id,omitempty" xml:"document_id,omitempty"`
+	// AI product the approval added the CIMD to.
+	ProductID *string `form:"product_id,omitempty" json:"product_id,omitempty" xml:"product_id,omitempty"`
+	// Display name of that AI product.
+	ProductName *string `form:"product_name,omitempty" json:"product_name,omitempty" xml:"product_name,omitempty"`
 	// Most recent first.
 	Sightings []*AdminCIMDClientCandidateSightingResponseBody `form:"sightings,omitempty" json:"sightings,omitempty" xml:"sightings,omitempty"`
 	// Whether more issuers saw the client than the list returns.
@@ -3395,6 +3428,30 @@ type DecideCIMDClientCandidateResponseBody struct {
 	ReviewedBy *string `form:"reviewed_by,omitempty" json:"reviewed_by,omitempty" xml:"reviewed_by,omitempty"`
 	// Catalog document created on approval.
 	DocumentID *string `form:"document_id,omitempty" json:"document_id,omitempty" xml:"document_id,omitempty"`
+	// AI product the approval added the CIMD to.
+	ProductID *string `form:"product_id,omitempty" json:"product_id,omitempty" xml:"product_id,omitempty"`
+	// Display name of that AI product.
+	ProductName *string `form:"product_name,omitempty" json:"product_name,omitempty" xml:"product_name,omitempty"`
+	// Most recent first.
+	Sightings []*AdminCIMDClientCandidateSightingResponseBody `form:"sightings,omitempty" json:"sightings,omitempty" xml:"sightings,omitempty"`
+	// Whether more issuers saw the client than the list returns.
+	SightingsTruncated *bool `form:"sightings_truncated,omitempty" json:"sightings_truncated,omitempty" xml:"sightings_truncated,omitempty"`
+}
+
+// ApproveCIMDClientCandidateResponseBody is the type of the "admin" service
+// "approveCIMDClientCandidate" endpoint HTTP response body.
+type ApproveCIMDClientCandidateResponseBody struct {
+	Candidate *AdminCIMDClientCandidateResponseBody `form:"candidate,omitempty" json:"candidate,omitempty" xml:"candidate,omitempty"`
+	// Staff note recorded with the decision.
+	Reason *string `form:"reason,omitempty" json:"reason,omitempty" xml:"reason,omitempty"`
+	// Staff subject who decided. Absent while pending.
+	ReviewedBy *string `form:"reviewed_by,omitempty" json:"reviewed_by,omitempty" xml:"reviewed_by,omitempty"`
+	// Catalog document created on approval.
+	DocumentID *string `form:"document_id,omitempty" json:"document_id,omitempty" xml:"document_id,omitempty"`
+	// AI product the approval added the CIMD to.
+	ProductID *string `form:"product_id,omitempty" json:"product_id,omitempty" xml:"product_id,omitempty"`
+	// Display name of that AI product.
+	ProductName *string `form:"product_name,omitempty" json:"product_name,omitempty" xml:"product_name,omitempty"`
 	// Most recent first.
 	Sightings []*AdminCIMDClientCandidateSightingResponseBody `form:"sightings,omitempty" json:"sightings,omitempty" xml:"sightings,omitempty"`
 	// Whether more issuers saw the client than the list returns.
@@ -21271,6 +21328,196 @@ type DeleteAIProductDocumentGatewayErrorResponseBody struct {
 	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
 }
 
+// ReverifyAIProductDocumentUnauthorizedResponseBody is the type of the "admin"
+// service "reverifyAIProductDocument" endpoint HTTP response body for the
+// "unauthorized" error.
+type ReverifyAIProductDocumentUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ReverifyAIProductDocumentForbiddenResponseBody is the type of the "admin"
+// service "reverifyAIProductDocument" endpoint HTTP response body for the
+// "forbidden" error.
+type ReverifyAIProductDocumentForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ReverifyAIProductDocumentBadRequestResponseBody is the type of the "admin"
+// service "reverifyAIProductDocument" endpoint HTTP response body for the
+// "bad_request" error.
+type ReverifyAIProductDocumentBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ReverifyAIProductDocumentNotFoundResponseBody is the type of the "admin"
+// service "reverifyAIProductDocument" endpoint HTTP response body for the
+// "not_found" error.
+type ReverifyAIProductDocumentNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ReverifyAIProductDocumentConflictResponseBody is the type of the "admin"
+// service "reverifyAIProductDocument" endpoint HTTP response body for the
+// "conflict" error.
+type ReverifyAIProductDocumentConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ReverifyAIProductDocumentUnsupportedMediaResponseBody is the type of the
+// "admin" service "reverifyAIProductDocument" endpoint HTTP response body for
+// the "unsupported_media" error.
+type ReverifyAIProductDocumentUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ReverifyAIProductDocumentInvalidResponseBody is the type of the "admin"
+// service "reverifyAIProductDocument" endpoint HTTP response body for the
+// "invalid" error.
+type ReverifyAIProductDocumentInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ReverifyAIProductDocumentInvariantViolationResponseBody is the type of the
+// "admin" service "reverifyAIProductDocument" endpoint HTTP response body for
+// the "invariant_violation" error.
+type ReverifyAIProductDocumentInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ReverifyAIProductDocumentUnexpectedResponseBody is the type of the "admin"
+// service "reverifyAIProductDocument" endpoint HTTP response body for the
+// "unexpected" error.
+type ReverifyAIProductDocumentUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ReverifyAIProductDocumentGatewayErrorResponseBody is the type of the "admin"
+// service "reverifyAIProductDocument" endpoint HTTP response body for the
+// "gateway_error" error.
+type ReverifyAIProductDocumentGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
 // ListCIMDClientCandidatesUnauthorizedResponseBody is the type of the "admin"
 // service "listCIMDClientCandidates" endpoint HTTP response body for the
 // "unauthorized" error.
@@ -21825,6 +22072,196 @@ type DecideCIMDClientCandidateUnexpectedResponseBody struct {
 // service "decideCIMDClientCandidate" endpoint HTTP response body for the
 // "gateway_error" error.
 type DecideCIMDClientCandidateGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ApproveCIMDClientCandidateUnauthorizedResponseBody is the type of the
+// "admin" service "approveCIMDClientCandidate" endpoint HTTP response body for
+// the "unauthorized" error.
+type ApproveCIMDClientCandidateUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ApproveCIMDClientCandidateForbiddenResponseBody is the type of the "admin"
+// service "approveCIMDClientCandidate" endpoint HTTP response body for the
+// "forbidden" error.
+type ApproveCIMDClientCandidateForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ApproveCIMDClientCandidateBadRequestResponseBody is the type of the "admin"
+// service "approveCIMDClientCandidate" endpoint HTTP response body for the
+// "bad_request" error.
+type ApproveCIMDClientCandidateBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ApproveCIMDClientCandidateNotFoundResponseBody is the type of the "admin"
+// service "approveCIMDClientCandidate" endpoint HTTP response body for the
+// "not_found" error.
+type ApproveCIMDClientCandidateNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ApproveCIMDClientCandidateConflictResponseBody is the type of the "admin"
+// service "approveCIMDClientCandidate" endpoint HTTP response body for the
+// "conflict" error.
+type ApproveCIMDClientCandidateConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ApproveCIMDClientCandidateUnsupportedMediaResponseBody is the type of the
+// "admin" service "approveCIMDClientCandidate" endpoint HTTP response body for
+// the "unsupported_media" error.
+type ApproveCIMDClientCandidateUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ApproveCIMDClientCandidateInvalidResponseBody is the type of the "admin"
+// service "approveCIMDClientCandidate" endpoint HTTP response body for the
+// "invalid" error.
+type ApproveCIMDClientCandidateInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ApproveCIMDClientCandidateInvariantViolationResponseBody is the type of the
+// "admin" service "approveCIMDClientCandidate" endpoint HTTP response body for
+// the "invariant_violation" error.
+type ApproveCIMDClientCandidateInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ApproveCIMDClientCandidateUnexpectedResponseBody is the type of the "admin"
+// service "approveCIMDClientCandidate" endpoint HTTP response body for the
+// "unexpected" error.
+type ApproveCIMDClientCandidateUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ApproveCIMDClientCandidateGatewayErrorResponseBody is the type of the
+// "admin" service "approveCIMDClientCandidate" endpoint HTTP response body for
+// the "gateway_error" error.
+type ApproveCIMDClientCandidateGatewayErrorResponseBody struct {
 	// Name is the name of this class of errors.
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
 	// ID is a unique identifier for this particular occurrence of the problem.
@@ -37902,6 +38339,42 @@ type AdminAIProductDocumentResponseBody struct {
 	UpdatedAt *string `form:"updated_at,omitempty" json:"updated_at,omitempty" xml:"updated_at,omitempty"`
 }
 
+// AdminAIProductResponseBody is used to define fields on response body types.
+type AdminAIProductResponseBody struct {
+	ID          *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	DisplayName *string `form:"display_name,omitempty" json:"display_name,omitempty" xml:"display_name,omitempty"`
+	Category    *string `form:"category,omitempty" json:"category,omitempty" xml:"category,omitempty"`
+	VendorKey   *string `form:"vendor_key,omitempty" json:"vendor_key,omitempty" xml:"vendor_key,omitempty"`
+	// macOS bundle identifiers.
+	BundleIds []string `form:"bundle_ids,omitempty" json:"bundle_ids,omitempty" xml:"bundle_ids,omitempty"`
+	// Command names resolved on the device PATH.
+	Binaries []string `form:"binaries,omitempty" json:"binaries,omitempty" xml:"binaries,omitempty"`
+	// Directories whose existence marks the product installed.
+	ConfigDirs []string `form:"config_dirs,omitempty" json:"config_dirs,omitempty" xml:"config_dirs,omitempty"`
+	// Process names checked for the running signal.
+	ProcessNames []string `form:"process_names,omitempty" json:"process_names,omitempty" xml:"process_names,omitempty"`
+	// Info.plist key read for the version. Absent means CFBundleShortVersionString.
+	VersionPlistKey *string `form:"version_plist_key,omitempty" json:"version_plist_key,omitempty" xml:"version_plist_key,omitempty"`
+	// Names the product reports at MCP initialize. Self-reported, attribution only.
+	ClientInfoNames []string `form:"client_info_names,omitempty" json:"client_info_names,omitempty" xml:"client_info_names,omitempty"`
+	CreatedBy       *string  `form:"created_by,omitempty" json:"created_by,omitempty" xml:"created_by,omitempty"`
+	UpdatedBy       *string  `form:"updated_by,omitempty" json:"updated_by,omitempty" xml:"updated_by,omitempty"`
+	Deleted         *bool    `form:"deleted,omitempty" json:"deleted,omitempty" xml:"deleted,omitempty"`
+	CreatedAt       *string  `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
+	UpdatedAt       *string  `form:"updated_at,omitempty" json:"updated_at,omitempty" xml:"updated_at,omitempty"`
+	// Opaque version of the product's own fields. Pass it back when editing, so an
+	// edit made from an outdated page can't overwrite newer changes. Always sent
+	// by servers that accept edits.
+	Revision *string `form:"revision,omitempty" json:"revision,omitempty" xml:"revision,omitempty"`
+	// How many organizations block the product. A count only, never which ones.
+	BlockedOrganizationCount *int `form:"blocked_organization_count,omitempty" json:"blocked_organization_count,omitempty" xml:"blocked_organization_count,omitempty"`
+	// Every document, deleted ones included.
+	Documents []*AdminAIProductDocumentResponseBody `form:"documents,omitempty" json:"documents,omitempty" xml:"documents,omitempty"`
+	// Set by a restore: the ids of the CIMDs it turned off because MCP sign-in
+	// always rejects their host.
+	DocumentsTurnedOff []string `form:"documents_turned_off,omitempty" json:"documents_turned_off,omitempty" xml:"documents_turned_off,omitempty"`
+}
+
 // AdminCIMDClientCandidateResponseBody is used to define fields on response
 // body types.
 type AdminCIMDClientCandidateResponseBody struct {
@@ -37936,6 +38409,17 @@ type AdminCIMDClientCandidateSightingResponseBody struct {
 	OrganizationName *string `form:"organization_name,omitempty" json:"organization_name,omitempty" xml:"organization_name,omitempty"`
 	OrganizationSlug *string `form:"organization_slug,omitempty" json:"organization_slug,omitempty" xml:"organization_slug,omitempty"`
 	LastSeenAt       *string `form:"last_seen_at,omitempty" json:"last_seen_at,omitempty" xml:"last_seen_at,omitempty"`
+}
+
+// AdminNewAIProductForApprovalRequestBody is used to define fields on request
+// body types.
+type AdminNewAIProductForApprovalRequestBody struct {
+	// Stable AI product ID. Can't be changed later.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Vendor key shared by all of one company's AI products. Can't be changed
+	// later.
+	VendorKey   string `form:"vendor_key" json:"vendor_key" xml:"vendor_key"`
+	DisplayName string `form:"display_name" json:"display_name" xml:"display_name"`
 }
 
 // AdminOnboardingStepResponseBody is used to define fields on response body
@@ -39867,6 +40351,16 @@ func NewDeleteAIProductDocumentRequestBody(p *admin.DeleteAIProductDocumentPaylo
 	return body
 }
 
+// NewReverifyAIProductDocumentRequestBody builds the HTTP request body from
+// the payload of the "reverifyAIProductDocument" endpoint of the "admin"
+// service.
+func NewReverifyAIProductDocumentRequestBody(p *admin.ReverifyAIProductDocumentPayload) *ReverifyAIProductDocumentRequestBody {
+	body := &ReverifyAIProductDocumentRequestBody{
+		ID: p.ID,
+	}
+	return body
+}
+
 // NewDecideCIMDClientCandidateRequestBody builds the HTTP request body from
 // the payload of the "decideCIMDClientCandidate" endpoint of the "admin"
 // service.
@@ -39875,6 +40369,21 @@ func NewDecideCIMDClientCandidateRequestBody(p *admin.DecideCIMDClientCandidateP
 		ID:       p.ID,
 		Decision: string(p.Decision),
 		Reason:   p.Reason,
+	}
+	return body
+}
+
+// NewApproveCIMDClientCandidateRequestBody builds the HTTP request body from
+// the payload of the "approveCIMDClientCandidate" endpoint of the "admin"
+// service.
+func NewApproveCIMDClientCandidateRequestBody(p *admin.ApproveCIMDClientCandidatePayload) *ApproveCIMDClientCandidateRequestBody {
+	body := &ApproveCIMDClientCandidateRequestBody{
+		ID:        p.ID,
+		ProductID: p.ProductID,
+		Revision:  p.Revision,
+	}
+	if p.NewProduct != nil {
+		body.NewProduct = marshalAdminAdminNewAIProductForApprovalToAdminNewAIProductForApprovalRequestBody(p.NewProduct)
 	}
 	return body
 }
@@ -56389,6 +56898,169 @@ func NewDeleteAIProductDocumentGatewayError(body *DeleteAIProductDocumentGateway
 	return v
 }
 
+// NewReverifyAIProductDocumentAdminAIProductDocumentCheckOK builds a "admin"
+// service "reverifyAIProductDocument" endpoint result from a HTTP "OK"
+// response.
+func NewReverifyAIProductDocumentAdminAIProductDocumentCheckOK(body *ReverifyAIProductDocumentResponseBody) *admin.AdminAIProductDocumentCheck {
+	v := &admin.AdminAIProductDocumentCheck{
+		Passed: *body.Passed,
+		Detail: *body.Detail,
+	}
+	v.Product = unmarshalAdminAIProductResponseBodyToAdminAdminAIProduct(body.Product)
+
+	return v
+}
+
+// NewReverifyAIProductDocumentUnauthorized builds a admin service
+// reverifyAIProductDocument endpoint unauthorized error.
+func NewReverifyAIProductDocumentUnauthorized(body *ReverifyAIProductDocumentUnauthorizedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewReverifyAIProductDocumentForbidden builds a admin service
+// reverifyAIProductDocument endpoint forbidden error.
+func NewReverifyAIProductDocumentForbidden(body *ReverifyAIProductDocumentForbiddenResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewReverifyAIProductDocumentBadRequest builds a admin service
+// reverifyAIProductDocument endpoint bad_request error.
+func NewReverifyAIProductDocumentBadRequest(body *ReverifyAIProductDocumentBadRequestResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewReverifyAIProductDocumentNotFound builds a admin service
+// reverifyAIProductDocument endpoint not_found error.
+func NewReverifyAIProductDocumentNotFound(body *ReverifyAIProductDocumentNotFoundResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewReverifyAIProductDocumentConflict builds a admin service
+// reverifyAIProductDocument endpoint conflict error.
+func NewReverifyAIProductDocumentConflict(body *ReverifyAIProductDocumentConflictResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewReverifyAIProductDocumentUnsupportedMedia builds a admin service
+// reverifyAIProductDocument endpoint unsupported_media error.
+func NewReverifyAIProductDocumentUnsupportedMedia(body *ReverifyAIProductDocumentUnsupportedMediaResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewReverifyAIProductDocumentInvalid builds a admin service
+// reverifyAIProductDocument endpoint invalid error.
+func NewReverifyAIProductDocumentInvalid(body *ReverifyAIProductDocumentInvalidResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewReverifyAIProductDocumentInvariantViolation builds a admin service
+// reverifyAIProductDocument endpoint invariant_violation error.
+func NewReverifyAIProductDocumentInvariantViolation(body *ReverifyAIProductDocumentInvariantViolationResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewReverifyAIProductDocumentUnexpected builds a admin service
+// reverifyAIProductDocument endpoint unexpected error.
+func NewReverifyAIProductDocumentUnexpected(body *ReverifyAIProductDocumentUnexpectedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewReverifyAIProductDocumentGatewayError builds a admin service
+// reverifyAIProductDocument endpoint gateway_error error.
+func NewReverifyAIProductDocumentGatewayError(body *ReverifyAIProductDocumentGatewayErrorResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
 // NewListCIMDClientCandidatesResultOK builds a "admin" service
 // "listCIMDClientCandidates" endpoint result from a HTTP "OK" response.
 func NewListCIMDClientCandidatesResultOK(body *ListCIMDClientCandidatesResponseBody) *admin.ListCIMDClientCandidatesResult {
@@ -56564,6 +57236,8 @@ func NewGetCIMDClientCandidateAdminCIMDClientCandidateDetailOK(body *GetCIMDClie
 		Reason:             body.Reason,
 		ReviewedBy:         body.ReviewedBy,
 		DocumentID:         body.DocumentID,
+		ProductID:          body.ProductID,
+		ProductName:        body.ProductName,
 		SightingsTruncated: *body.SightingsTruncated,
 	}
 	v.Candidate = unmarshalAdminCIMDClientCandidateResponseBodyToAdminAdminCIMDClientCandidate(body.Candidate)
@@ -56737,6 +57411,8 @@ func NewDecideCIMDClientCandidateAdminCIMDClientCandidateDetailOK(body *DecideCI
 		Reason:             body.Reason,
 		ReviewedBy:         body.ReviewedBy,
 		DocumentID:         body.DocumentID,
+		ProductID:          body.ProductID,
+		ProductName:        body.ProductName,
 		SightingsTruncated: *body.SightingsTruncated,
 	}
 	v.Candidate = unmarshalAdminCIMDClientCandidateResponseBodyToAdminAdminCIMDClientCandidate(body.Candidate)
@@ -56890,6 +57566,181 @@ func NewDecideCIMDClientCandidateUnexpected(body *DecideCIMDClientCandidateUnexp
 // NewDecideCIMDClientCandidateGatewayError builds a admin service
 // decideCIMDClientCandidate endpoint gateway_error error.
 func NewDecideCIMDClientCandidateGatewayError(body *DecideCIMDClientCandidateGatewayErrorResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewApproveCIMDClientCandidateAdminCIMDClientCandidateDetailOK builds a
+// "admin" service "approveCIMDClientCandidate" endpoint result from a HTTP
+// "OK" response.
+func NewApproveCIMDClientCandidateAdminCIMDClientCandidateDetailOK(body *ApproveCIMDClientCandidateResponseBody) *admin.AdminCIMDClientCandidateDetail {
+	v := &admin.AdminCIMDClientCandidateDetail{
+		Reason:             body.Reason,
+		ReviewedBy:         body.ReviewedBy,
+		DocumentID:         body.DocumentID,
+		ProductID:          body.ProductID,
+		ProductName:        body.ProductName,
+		SightingsTruncated: *body.SightingsTruncated,
+	}
+	v.Candidate = unmarshalAdminCIMDClientCandidateResponseBodyToAdminAdminCIMDClientCandidate(body.Candidate)
+	v.Sightings = make([]*admin.AdminCIMDClientCandidateSighting, len(body.Sightings))
+	for i, val := range body.Sightings {
+		if val == nil {
+			v.Sightings[i] = nil
+			continue
+		}
+		v.Sightings[i] = unmarshalAdminCIMDClientCandidateSightingResponseBodyToAdminAdminCIMDClientCandidateSighting(val)
+	}
+
+	return v
+}
+
+// NewApproveCIMDClientCandidateUnauthorized builds a admin service
+// approveCIMDClientCandidate endpoint unauthorized error.
+func NewApproveCIMDClientCandidateUnauthorized(body *ApproveCIMDClientCandidateUnauthorizedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewApproveCIMDClientCandidateForbidden builds a admin service
+// approveCIMDClientCandidate endpoint forbidden error.
+func NewApproveCIMDClientCandidateForbidden(body *ApproveCIMDClientCandidateForbiddenResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewApproveCIMDClientCandidateBadRequest builds a admin service
+// approveCIMDClientCandidate endpoint bad_request error.
+func NewApproveCIMDClientCandidateBadRequest(body *ApproveCIMDClientCandidateBadRequestResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewApproveCIMDClientCandidateNotFound builds a admin service
+// approveCIMDClientCandidate endpoint not_found error.
+func NewApproveCIMDClientCandidateNotFound(body *ApproveCIMDClientCandidateNotFoundResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewApproveCIMDClientCandidateConflict builds a admin service
+// approveCIMDClientCandidate endpoint conflict error.
+func NewApproveCIMDClientCandidateConflict(body *ApproveCIMDClientCandidateConflictResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewApproveCIMDClientCandidateUnsupportedMedia builds a admin service
+// approveCIMDClientCandidate endpoint unsupported_media error.
+func NewApproveCIMDClientCandidateUnsupportedMedia(body *ApproveCIMDClientCandidateUnsupportedMediaResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewApproveCIMDClientCandidateInvalid builds a admin service
+// approveCIMDClientCandidate endpoint invalid error.
+func NewApproveCIMDClientCandidateInvalid(body *ApproveCIMDClientCandidateInvalidResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewApproveCIMDClientCandidateInvariantViolation builds a admin service
+// approveCIMDClientCandidate endpoint invariant_violation error.
+func NewApproveCIMDClientCandidateInvariantViolation(body *ApproveCIMDClientCandidateInvariantViolationResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewApproveCIMDClientCandidateUnexpected builds a admin service
+// approveCIMDClientCandidate endpoint unexpected error.
+func NewApproveCIMDClientCandidateUnexpected(body *ApproveCIMDClientCandidateUnexpectedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewApproveCIMDClientCandidateGatewayError builds a admin service
+// approveCIMDClientCandidate endpoint gateway_error error.
+func NewApproveCIMDClientCandidateGatewayError(body *ApproveCIMDClientCandidateGatewayErrorResponseBody) *goa.ServiceError {
 	v := &goa.ServiceError{
 		Name:      *body.Name,
 		ID:        *body.ID,
@@ -73563,6 +74414,26 @@ func ValidateDeleteAIProductDocumentResponseBody(body *DeleteAIProductDocumentRe
 	return
 }
 
+// ValidateReverifyAIProductDocumentResponseBody runs the validations defined
+// on ReverifyAIProductDocumentResponseBody
+func ValidateReverifyAIProductDocumentResponseBody(body *ReverifyAIProductDocumentResponseBody) (err error) {
+	if body.Product == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("product", "body"))
+	}
+	if body.Passed == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("passed", "body"))
+	}
+	if body.Detail == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("detail", "body"))
+	}
+	if body.Product != nil {
+		if err2 := ValidateAdminAIProductResponseBody(body.Product); err2 != nil {
+			err = goa.MergeErrors(err, err2)
+		}
+	}
+	return
+}
+
 // ValidateListCIMDClientCandidatesResponseBody runs the validations defined on
 // ListCIMDClientCandidatesResponseBody
 func ValidateListCIMDClientCandidatesResponseBody(body *ListCIMDClientCandidatesResponseBody) (err error) {
@@ -73615,6 +74486,36 @@ func ValidateGetCIMDClientCandidateResponseBody(body *GetCIMDClientCandidateResp
 // ValidateDecideCIMDClientCandidateResponseBody runs the validations defined
 // on DecideCIMDClientCandidateResponseBody
 func ValidateDecideCIMDClientCandidateResponseBody(body *DecideCIMDClientCandidateResponseBody) (err error) {
+	if body.Candidate == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("candidate", "body"))
+	}
+	if body.Sightings == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("sightings", "body"))
+	}
+	if body.SightingsTruncated == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("sightings_truncated", "body"))
+	}
+	if body.Candidate != nil {
+		if err2 := ValidateAdminCIMDClientCandidateResponseBody(body.Candidate); err2 != nil {
+			err = goa.MergeErrors(err, err2)
+		}
+	}
+	if body.DocumentID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.document_id", *body.DocumentID, goa.FormatUUID))
+	}
+	for _, e := range body.Sightings {
+		if e != nil {
+			if err2 := ValidateAdminCIMDClientCandidateSightingResponseBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	return
+}
+
+// ValidateApproveCIMDClientCandidateResponseBody runs the validations defined
+// on ApproveCIMDClientCandidateResponseBody
+func ValidateApproveCIMDClientCandidateResponseBody(body *ApproveCIMDClientCandidateResponseBody) (err error) {
 	if body.Candidate == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("candidate", "body"))
 	}
@@ -97240,6 +98141,248 @@ func ValidateDeleteAIProductDocumentGatewayErrorResponseBody(body *DeleteAIProdu
 	return
 }
 
+// ValidateReverifyAIProductDocumentUnauthorizedResponseBody runs the
+// validations defined on reverifyAIProductDocument_unauthorized_response_body
+func ValidateReverifyAIProductDocumentUnauthorizedResponseBody(body *ReverifyAIProductDocumentUnauthorizedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateReverifyAIProductDocumentForbiddenResponseBody runs the validations
+// defined on reverifyAIProductDocument_forbidden_response_body
+func ValidateReverifyAIProductDocumentForbiddenResponseBody(body *ReverifyAIProductDocumentForbiddenResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateReverifyAIProductDocumentBadRequestResponseBody runs the validations
+// defined on reverifyAIProductDocument_bad_request_response_body
+func ValidateReverifyAIProductDocumentBadRequestResponseBody(body *ReverifyAIProductDocumentBadRequestResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateReverifyAIProductDocumentNotFoundResponseBody runs the validations
+// defined on reverifyAIProductDocument_not_found_response_body
+func ValidateReverifyAIProductDocumentNotFoundResponseBody(body *ReverifyAIProductDocumentNotFoundResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateReverifyAIProductDocumentConflictResponseBody runs the validations
+// defined on reverifyAIProductDocument_conflict_response_body
+func ValidateReverifyAIProductDocumentConflictResponseBody(body *ReverifyAIProductDocumentConflictResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateReverifyAIProductDocumentUnsupportedMediaResponseBody runs the
+// validations defined on
+// reverifyAIProductDocument_unsupported_media_response_body
+func ValidateReverifyAIProductDocumentUnsupportedMediaResponseBody(body *ReverifyAIProductDocumentUnsupportedMediaResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateReverifyAIProductDocumentInvalidResponseBody runs the validations
+// defined on reverifyAIProductDocument_invalid_response_body
+func ValidateReverifyAIProductDocumentInvalidResponseBody(body *ReverifyAIProductDocumentInvalidResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateReverifyAIProductDocumentInvariantViolationResponseBody runs the
+// validations defined on
+// reverifyAIProductDocument_invariant_violation_response_body
+func ValidateReverifyAIProductDocumentInvariantViolationResponseBody(body *ReverifyAIProductDocumentInvariantViolationResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateReverifyAIProductDocumentUnexpectedResponseBody runs the validations
+// defined on reverifyAIProductDocument_unexpected_response_body
+func ValidateReverifyAIProductDocumentUnexpectedResponseBody(body *ReverifyAIProductDocumentUnexpectedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateReverifyAIProductDocumentGatewayErrorResponseBody runs the
+// validations defined on reverifyAIProductDocument_gateway_error_response_body
+func ValidateReverifyAIProductDocumentGatewayErrorResponseBody(body *ReverifyAIProductDocumentGatewayErrorResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
 // ValidateListCIMDClientCandidatesUnauthorizedResponseBody runs the
 // validations defined on listCIMDClientCandidates_unauthorized_response_body
 func ValidateListCIMDClientCandidatesUnauthorizedResponseBody(body *ListCIMDClientCandidatesUnauthorizedResponseBody) (err error) {
@@ -97944,6 +99087,248 @@ func ValidateDecideCIMDClientCandidateUnexpectedResponseBody(body *DecideCIMDCli
 // ValidateDecideCIMDClientCandidateGatewayErrorResponseBody runs the
 // validations defined on decideCIMDClientCandidate_gateway_error_response_body
 func ValidateDecideCIMDClientCandidateGatewayErrorResponseBody(body *DecideCIMDClientCandidateGatewayErrorResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateApproveCIMDClientCandidateUnauthorizedResponseBody runs the
+// validations defined on approveCIMDClientCandidate_unauthorized_response_body
+func ValidateApproveCIMDClientCandidateUnauthorizedResponseBody(body *ApproveCIMDClientCandidateUnauthorizedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateApproveCIMDClientCandidateForbiddenResponseBody runs the validations
+// defined on approveCIMDClientCandidate_forbidden_response_body
+func ValidateApproveCIMDClientCandidateForbiddenResponseBody(body *ApproveCIMDClientCandidateForbiddenResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateApproveCIMDClientCandidateBadRequestResponseBody runs the
+// validations defined on approveCIMDClientCandidate_bad_request_response_body
+func ValidateApproveCIMDClientCandidateBadRequestResponseBody(body *ApproveCIMDClientCandidateBadRequestResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateApproveCIMDClientCandidateNotFoundResponseBody runs the validations
+// defined on approveCIMDClientCandidate_not_found_response_body
+func ValidateApproveCIMDClientCandidateNotFoundResponseBody(body *ApproveCIMDClientCandidateNotFoundResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateApproveCIMDClientCandidateConflictResponseBody runs the validations
+// defined on approveCIMDClientCandidate_conflict_response_body
+func ValidateApproveCIMDClientCandidateConflictResponseBody(body *ApproveCIMDClientCandidateConflictResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateApproveCIMDClientCandidateUnsupportedMediaResponseBody runs the
+// validations defined on
+// approveCIMDClientCandidate_unsupported_media_response_body
+func ValidateApproveCIMDClientCandidateUnsupportedMediaResponseBody(body *ApproveCIMDClientCandidateUnsupportedMediaResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateApproveCIMDClientCandidateInvalidResponseBody runs the validations
+// defined on approveCIMDClientCandidate_invalid_response_body
+func ValidateApproveCIMDClientCandidateInvalidResponseBody(body *ApproveCIMDClientCandidateInvalidResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateApproveCIMDClientCandidateInvariantViolationResponseBody runs the
+// validations defined on
+// approveCIMDClientCandidate_invariant_violation_response_body
+func ValidateApproveCIMDClientCandidateInvariantViolationResponseBody(body *ApproveCIMDClientCandidateInvariantViolationResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateApproveCIMDClientCandidateUnexpectedResponseBody runs the
+// validations defined on approveCIMDClientCandidate_unexpected_response_body
+func ValidateApproveCIMDClientCandidateUnexpectedResponseBody(body *ApproveCIMDClientCandidateUnexpectedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateApproveCIMDClientCandidateGatewayErrorResponseBody runs the
+// validations defined on approveCIMDClientCandidate_gateway_error_response_body
+func ValidateApproveCIMDClientCandidateGatewayErrorResponseBody(body *ApproveCIMDClientCandidateGatewayErrorResponseBody) (err error) {
 	if body.Name == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
 	}
@@ -119173,6 +120558,64 @@ func ValidateAdminAIProductDocumentResponseBody(body *AdminAIProductDocumentResp
 	return
 }
 
+// ValidateAdminAIProductResponseBody runs the validations defined on
+// AdminAIProductResponseBody
+func ValidateAdminAIProductResponseBody(body *AdminAIProductResponseBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.DisplayName == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("display_name", "body"))
+	}
+	if body.VendorKey == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("vendor_key", "body"))
+	}
+	if body.BundleIds == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("bundle_ids", "body"))
+	}
+	if body.Binaries == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("binaries", "body"))
+	}
+	if body.ConfigDirs == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("config_dirs", "body"))
+	}
+	if body.ProcessNames == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("process_names", "body"))
+	}
+	if body.ClientInfoNames == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("client_info_names", "body"))
+	}
+	if body.Deleted == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("deleted", "body"))
+	}
+	if body.CreatedAt == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("created_at", "body"))
+	}
+	if body.UpdatedAt == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("updated_at", "body"))
+	}
+	if body.BlockedOrganizationCount == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("blocked_organization_count", "body"))
+	}
+	if body.Documents == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("documents", "body"))
+	}
+	if body.CreatedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.created_at", *body.CreatedAt, goa.FormatDateTime))
+	}
+	if body.UpdatedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.updated_at", *body.UpdatedAt, goa.FormatDateTime))
+	}
+	for _, e := range body.Documents {
+		if e != nil {
+			if err2 := ValidateAdminAIProductDocumentResponseBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	return
+}
+
 // ValidateAdminCIMDClientCandidateResponseBody runs the validations defined on
 // AdminCIMDClientCandidateResponseBody
 func ValidateAdminCIMDClientCandidateResponseBody(body *AdminCIMDClientCandidateResponseBody) (err error) {
@@ -119240,6 +120683,24 @@ func ValidateAdminCIMDClientCandidateSightingResponseBody(body *AdminCIMDClientC
 	}
 	if body.LastSeenAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.last_seen_at", *body.LastSeenAt, goa.FormatDateTime))
+	}
+	return
+}
+
+// ValidateAdminNewAIProductForApprovalRequestBody runs the validations defined
+// on AdminNewAIProductForApprovalRequestBody
+func ValidateAdminNewAIProductForApprovalRequestBody(body *AdminNewAIProductForApprovalRequestBody) (err error) {
+	if utf8.RuneCountInString(body.ID) > 64 {
+		err = goa.MergeErrors(err, goa.InvalidLengthError("body.id", body.ID, utf8.RuneCountInString(body.ID), 64, false))
+	}
+	if utf8.RuneCountInString(body.VendorKey) > 64 {
+		err = goa.MergeErrors(err, goa.InvalidLengthError("body.vendor_key", body.VendorKey, utf8.RuneCountInString(body.VendorKey), 64, false))
+	}
+	if utf8.RuneCountInString(body.DisplayName) < 1 {
+		err = goa.MergeErrors(err, goa.InvalidLengthError("body.display_name", body.DisplayName, utf8.RuneCountInString(body.DisplayName), 1, true))
+	}
+	if utf8.RuneCountInString(body.DisplayName) > 128 {
+		err = goa.MergeErrors(err, goa.InvalidLengthError("body.display_name", body.DisplayName, utf8.RuneCountInString(body.DisplayName), 128, false))
 	}
 	return
 }

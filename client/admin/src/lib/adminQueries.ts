@@ -572,6 +572,14 @@ export const cimdCandidatesListKey = [
   "listCIMDClientCandidates",
 ] as const;
 
+// Every candidate detail, for invalidation after a catalog write that can
+// return an approved client to review.
+export const cimdCandidateDetailsKey = [
+  "@gram/admin-client",
+  "admin",
+  "getCIMDClientCandidate",
+] as const;
+
 // The crumb watches this key, since a candidate names itself by client name
 // or URL.
 export function cimdCandidateNameKey(id: string): readonly [string, string] {

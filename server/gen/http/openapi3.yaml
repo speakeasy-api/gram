@@ -160,6 +160,83 @@ paths:
             tags:
                 - admin
             x-speakeasy-name-override: deleteAIProductDocument
+    /admin/aiProductDocuments.reverify:
+        post:
+            description: 'Staff-only: fetch an exact-URL CIMD''s CIMD URL again, validate the CIMD with the rules MCP sign-in applies, and record when it was checked and why it failed. Never turns the CIMD on or off.'
+            operationId: adminReverifyAIProductDocument
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/RiskIDRequestBody'
+                required: true
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/AdminAIProductDocumentCheck'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - admin_auth_header_Authorization: []
+            summary: reverifyAIProductDocument admin
+            tags:
+                - admin
+            x-speakeasy-name-override: reverifyAIProductDocument
     /admin/aiProductDocuments.setEnabled:
         post:
             description: 'Staff-only: turn a CIMD on or off. Repeating the current state changes nothing.'
@@ -1664,6 +1741,83 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/Error'
+    /admin/cimdClientCandidates.approve:
+        post:
+            description: 'Staff-only: fetch a pending candidate''s CIMD URL, validate the CIMD with the rules MCP sign-in applies and, if it passes, approve it onto an AI product. When the AI product has no CIMD with that exact URL, an enabled exact-URL CIMD is added. When it already has one, the approval links to it, records the check, and leaves it on or off as it was. Give product_id and revision for an existing AI product, or new_product to create one in the same step. Refused when the live check fails, when the candidate was decided or returned to review during the check, or when a CIMD with this URL was added or deleted during the check. The same staff member repeating their approval gets it back.'
+            operationId: adminApproveCIMDClientCandidate
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/ApproveCIMDClientCandidateRequestBody'
+                required: true
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/AdminCIMDClientCandidateDetail'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - admin_auth_header_Authorization: []
+            summary: approveCIMDClientCandidate admin
+            tags:
+                - admin
+            x-speakeasy-name-override: approveCIMDClientCandidate
     /admin/cimdClientCandidates.decide:
         post:
             description: 'Staff-only: dismiss a pending candidate or mark it customer-specific. A decision is final; a different or second staff decision is a conflict, while the same staff member repeating their own decision gets it back.'
@@ -104827,6 +104981,22 @@ components:
                 - deleted
                 - created_at
                 - updated_at
+        AdminAIProductDocumentCheck:
+            type: object
+            properties:
+                detail:
+                    type: string
+                    description: Plain explanation of the result, safe to show staff.
+                passed:
+                    type: boolean
+                    description: Whether the live CIMD passed validation.
+                product:
+                    $ref: '#/components/schemas/AdminAIProduct'
+            description: The result of fetching a CIMD URL and validating the live CIMD.
+            required:
+                - product
+                - passed
+                - detail
         AdminAIProductSummary:
             type: object
             properties:
@@ -105497,6 +105667,12 @@ components:
                     type: string
                     description: Catalog document created on approval.
                     format: uuid
+                product_id:
+                    type: string
+                    description: AI product the approval added the CIMD to.
+                product_name:
+                    type: string
+                    description: Display name of that AI product.
                 reason:
                     type: string
                     description: Staff note recorded with the decision.
@@ -107512,6 +107688,26 @@ components:
                 - buckets
                 - queried_at
                 - measurement_method
+        AdminNewAIProductForApproval:
+            type: object
+            properties:
+                display_name:
+                    type: string
+                    minLength: 1
+                    maxLength: 128
+                id:
+                    type: string
+                    description: Stable AI product ID. Can't be changed later.
+                    maxLength: 64
+                vendor_key:
+                    type: string
+                    description: Vendor key shared by all of one company's AI products. Can't be changed later.
+                    maxLength: 64
+            description: An AI product created by an approval. It has no category or device signatures; add those on its page.
+            required:
+                - id
+                - vendor_key
+                - display_name
         AdminOnboardingPlan:
             type: object
             properties:
@@ -112438,6 +112634,23 @@ components:
             description: Per-item outcomes for the snapshotted open suggestions.
             required:
                 - items
+        ApproveCIMDClientCandidateRequestBody:
+            type: object
+            properties:
+                id:
+                    type: string
+                    format: uuid
+                new_product:
+                    $ref: '#/components/schemas/AdminNewAIProductForApproval'
+                product_id:
+                    type: string
+                    description: An existing live AI product.
+                    minLength: 1
+                revision:
+                    type: string
+                    description: The AI product revision the choice was made from. Required with product_id.
+            required:
+                - id
         ApproveSkillSuggestionRequestBody:
             type: object
             properties:
@@ -127041,7 +127254,7 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/AdminAIProductSummary'
-                    description: Live products first, then by name.
+                    description: Live products first, then an exact ID match, then by name.
                 truncated:
                     type: boolean
                     description: Whether more products matched than the list returns.

@@ -108,9 +108,11 @@ type Server struct {
 	CreateAIProductDocument                    http.Handler
 	SetAIProductDocumentEnabled                http.Handler
 	DeleteAIProductDocument                    http.Handler
+	ReverifyAIProductDocument                  http.Handler
 	ListCIMDClientCandidates                   http.Handler
 	GetCIMDClientCandidate                     http.Handler
 	DecideCIMDClientCandidate                  http.Handler
+	ApproveCIMDClientCandidate                 http.Handler
 	ListOnboardingSteps                        http.Handler
 	GetOnboardingStackOptions                  http.Handler
 	GetOrganizationOnboardingStack             http.Handler
@@ -303,9 +305,11 @@ func New(
 			{"CreateAIProductDocument", "POST", "/admin/aiProductDocuments.create"},
 			{"SetAIProductDocumentEnabled", "POST", "/admin/aiProductDocuments.setEnabled"},
 			{"DeleteAIProductDocument", "POST", "/admin/aiProductDocuments.delete"},
+			{"ReverifyAIProductDocument", "POST", "/admin/aiProductDocuments.reverify"},
 			{"ListCIMDClientCandidates", "GET", "/admin/cimdClientCandidates.list"},
 			{"GetCIMDClientCandidate", "GET", "/admin/cimdClientCandidates.get"},
 			{"DecideCIMDClientCandidate", "POST", "/admin/cimdClientCandidates.decide"},
+			{"ApproveCIMDClientCandidate", "POST", "/admin/cimdClientCandidates.approve"},
 			{"ListOnboardingSteps", "GET", "/admin/onboarding.steps"},
 			{"GetOnboardingStackOptions", "GET", "/admin/onboarding.stackOptions"},
 			{"GetOrganizationOnboardingStack", "GET", "/admin/organization.onboardingStack"},
@@ -470,9 +474,11 @@ func New(
 		CreateAIProductDocument:                    NewCreateAIProductDocumentHandler(e.CreateAIProductDocument, mux, decoder, encoder, errhandler, formatter),
 		SetAIProductDocumentEnabled:                NewSetAIProductDocumentEnabledHandler(e.SetAIProductDocumentEnabled, mux, decoder, encoder, errhandler, formatter),
 		DeleteAIProductDocument:                    NewDeleteAIProductDocumentHandler(e.DeleteAIProductDocument, mux, decoder, encoder, errhandler, formatter),
+		ReverifyAIProductDocument:                  NewReverifyAIProductDocumentHandler(e.ReverifyAIProductDocument, mux, decoder, encoder, errhandler, formatter),
 		ListCIMDClientCandidates:                   NewListCIMDClientCandidatesHandler(e.ListCIMDClientCandidates, mux, decoder, encoder, errhandler, formatter),
 		GetCIMDClientCandidate:                     NewGetCIMDClientCandidateHandler(e.GetCIMDClientCandidate, mux, decoder, encoder, errhandler, formatter),
 		DecideCIMDClientCandidate:                  NewDecideCIMDClientCandidateHandler(e.DecideCIMDClientCandidate, mux, decoder, encoder, errhandler, formatter),
+		ApproveCIMDClientCandidate:                 NewApproveCIMDClientCandidateHandler(e.ApproveCIMDClientCandidate, mux, decoder, encoder, errhandler, formatter),
 		ListOnboardingSteps:                        NewListOnboardingStepsHandler(e.ListOnboardingSteps, mux, decoder, encoder, errhandler, formatter),
 		GetOnboardingStackOptions:                  NewGetOnboardingStackOptionsHandler(e.GetOnboardingStackOptions, mux, decoder, encoder, errhandler, formatter),
 		GetOrganizationOnboardingStack:             NewGetOrganizationOnboardingStackHandler(e.GetOrganizationOnboardingStack, mux, decoder, encoder, errhandler, formatter),
@@ -644,9 +650,11 @@ func (s *Server) Use(m func(http.Handler) http.Handler) {
 	s.CreateAIProductDocument = m(s.CreateAIProductDocument)
 	s.SetAIProductDocumentEnabled = m(s.SetAIProductDocumentEnabled)
 	s.DeleteAIProductDocument = m(s.DeleteAIProductDocument)
+	s.ReverifyAIProductDocument = m(s.ReverifyAIProductDocument)
 	s.ListCIMDClientCandidates = m(s.ListCIMDClientCandidates)
 	s.GetCIMDClientCandidate = m(s.GetCIMDClientCandidate)
 	s.DecideCIMDClientCandidate = m(s.DecideCIMDClientCandidate)
+	s.ApproveCIMDClientCandidate = m(s.ApproveCIMDClientCandidate)
 	s.ListOnboardingSteps = m(s.ListOnboardingSteps)
 	s.GetOnboardingStackOptions = m(s.GetOnboardingStackOptions)
 	s.GetOrganizationOnboardingStack = m(s.GetOrganizationOnboardingStack)
@@ -817,9 +825,11 @@ func Mount(mux goahttp.Muxer, h *Server) {
 	MountCreateAIProductDocumentHandler(mux, h.CreateAIProductDocument)
 	MountSetAIProductDocumentEnabledHandler(mux, h.SetAIProductDocumentEnabled)
 	MountDeleteAIProductDocumentHandler(mux, h.DeleteAIProductDocument)
+	MountReverifyAIProductDocumentHandler(mux, h.ReverifyAIProductDocument)
 	MountListCIMDClientCandidatesHandler(mux, h.ListCIMDClientCandidates)
 	MountGetCIMDClientCandidateHandler(mux, h.GetCIMDClientCandidate)
 	MountDecideCIMDClientCandidateHandler(mux, h.DecideCIMDClientCandidate)
+	MountApproveCIMDClientCandidateHandler(mux, h.ApproveCIMDClientCandidate)
 	MountListOnboardingStepsHandler(mux, h.ListOnboardingSteps)
 	MountGetOnboardingStackOptionsHandler(mux, h.GetOnboardingStackOptions)
 	MountGetOrganizationOnboardingStackHandler(mux, h.GetOrganizationOnboardingStack)
@@ -5583,6 +5593,60 @@ func NewDeleteAIProductDocumentHandler(
 	})
 }
 
+// MountReverifyAIProductDocumentHandler configures the mux to serve the
+// "admin" service "reverifyAIProductDocument" endpoint.
+func MountReverifyAIProductDocumentHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/aiProductDocuments.reverify", f)
+}
+
+// NewReverifyAIProductDocumentHandler creates a HTTP handler which loads the
+// HTTP request and calls the "admin" service "reverifyAIProductDocument"
+// endpoint.
+func NewReverifyAIProductDocumentHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeReverifyAIProductDocumentRequest(mux, decoder)
+		encodeResponse = EncodeReverifyAIProductDocumentResponse(encoder)
+		encodeError    = EncodeReverifyAIProductDocumentError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "reverifyAIProductDocument")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
 // MountListCIMDClientCandidatesHandler configures the mux to serve the "admin"
 // service "listCIMDClientCandidates" endpoint.
 func MountListCIMDClientCandidatesHandler(mux goahttp.Muxer, h http.Handler) {
@@ -5721,6 +5785,60 @@ func NewDecideCIMDClientCandidateHandler(
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
 		ctx = context.WithValue(ctx, goa.MethodKey, "decideCIMDClientCandidate")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountApproveCIMDClientCandidateHandler configures the mux to serve the
+// "admin" service "approveCIMDClientCandidate" endpoint.
+func MountApproveCIMDClientCandidateHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/cimdClientCandidates.approve", f)
+}
+
+// NewApproveCIMDClientCandidateHandler creates a HTTP handler which loads the
+// HTTP request and calls the "admin" service "approveCIMDClientCandidate"
+// endpoint.
+func NewApproveCIMDClientCandidateHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeApproveCIMDClientCandidateRequest(mux, decoder)
+		encodeResponse = EncodeApproveCIMDClientCandidateResponse(encoder)
+		encodeError    = EncodeApproveCIMDClientCandidateError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "approveCIMDClientCandidate")
 		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
 		payload, err := decodeRequest(r)
 		if err != nil {

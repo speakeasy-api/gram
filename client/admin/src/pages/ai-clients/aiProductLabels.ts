@@ -18,6 +18,13 @@ export function categoryLabel(category: string | undefined): string {
 // Rows with no author came from the built-in list through the startup seed.
 export const BUILT_IN_SOURCE = "Added by the built-in list";
 
+// Hints for a new AI product's ID and vendor key, shared by every form that
+// creates one.
+export const AI_PRODUCT_ID_HINT =
+  "Generated from the name. Stable catalog ID: device scan reports and access decisions are keyed on it. Lowercase letters, digits and hyphens, starting with a letter or digit. Edit it if needed; it can't be changed later.";
+export const VENDOR_KEY_HINT =
+  "Shared by all of one company's AI products. Organizations can block by vendor key when exactly one live AI product uses it and that AI product has a CIMD turned on. Lowercase letters, digits and hyphens, starting with a letter or digit. Can't be changed later.";
+
 export function staffLabel(subject: string): string {
   return `Staff ID ${subject}`;
 }
@@ -55,6 +62,12 @@ const CHECK_FAILURES = new Map<string, string>(
     redirect_uri_too_long: "A redirect_uri is too long",
     redirect_uri_invalid: "A redirect_uri is not valid",
     redirect_uri_scheme: "A redirect_uri uses a scheme that is not allowed",
+    // Outcomes recorded when the validator names no rule.
+    invalid_url: "client_id is not a valid URL",
+    // A failed request, a status other than 200, or a body not read in full.
+    unreachable: "Could not retrieve the complete CIMD",
+    unparseable: "CIMD is not valid JSON",
+    invalid_document: "CIMD is not valid",
   }),
 );
 

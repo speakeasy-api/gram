@@ -141,7 +141,7 @@ func registerAICatalogTools(server *mcp.Server, reader AICatalogReader) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "list_ai_catalog_products",
 		Title:       "List AI Client Catalog Products",
-		Description: "List products in the global AI client catalog, as the staff dashboard's catalog page shows them: live products first, then by name, with their document count. Returns up to 1000 products; search with query first rather than listing everything. Search matches part of the product ID or name. Deleted products are left out unless include_deleted is true. truncated is true when more products matched than the list returns; narrow the search to see them. Does not change the catalog.",
+		Description: "List products in the global AI client catalog, as the staff dashboard's catalog page shows them: live products first, then an exact ID match, then by name, with their document count. Returns up to 1000 products; search with query first rather than listing everything. Search matches part of the product ID or name. Deleted products are left out unless include_deleted is true. truncated is true when more products matched than the list returns; narrow the search to see them. Does not change the catalog.",
 		Annotations: readOnlyAnnotations(),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input ListAICatalogProductsInput) (*mcp.CallToolResult, AICatalogProductList, error) {
 		out := AICatalogProductList{Products: []AICatalogProductSummary{}}

@@ -50,6 +50,7 @@ access.updateRole | key(producer), session | RequireOrgAdminMutation
 access.updateShadowMCPInventoryServerName | session | org:admin
 access.withdrawAccessRequest | session | assistant:read, mcp:read, project:read, skill:read
 admin.applyPluginRepositoryMigrations | admin_auth | none
+admin.approveCIMDClientCandidate | admin_auth | none
 admin.assignOrganizationOnboardingPlaybook | admin_auth | none
 admin.backfillMcpAuthGrants | admin_auth | none
 admin.backfillMcpConnectGrants | admin_auth | none
@@ -178,6 +179,7 @@ admin.resolveOrganizations | admin_auth | none
 admin.restoreAIProduct | admin_auth | none
 admin.resumeStripeSubscription | admin_auth | none
 admin.retryRegistryPromotionDocs | admin_auth | none
+admin.reverifyAIProductDocument | admin_auth | none
 admin.revokeAPIKeys | admin_auth | none
 admin.rollbackOrganizationEncryption | admin_auth | none
 admin.runIdleAPIKeyRevocation | admin_auth | none

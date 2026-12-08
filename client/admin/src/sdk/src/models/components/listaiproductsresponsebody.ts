@@ -13,7 +13,7 @@ import {
 
 export type ListAIProductsResponseBody = {
   /**
-   * Live products first, then by name.
+   * Live products first, then an exact ID match, then by name.
    */
   products: Array<AdminAIProductSummary>;
   /**

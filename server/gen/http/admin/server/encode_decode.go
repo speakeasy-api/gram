@@ -18839,6 +18839,219 @@ func EncodeDeleteAIProductDocumentError(encoder func(context.Context, http.Respo
 	}
 }
 
+// EncodeReverifyAIProductDocumentResponse returns an encoder for responses
+// returned by the admin reverifyAIProductDocument endpoint.
+func EncodeReverifyAIProductDocumentResponse(encoder func(context.Context, http.ResponseWriter) goahttp.Encoder) func(context.Context, http.ResponseWriter, any) error {
+	return func(ctx context.Context, w http.ResponseWriter, v any) error {
+		res, _ := v.(*admin.AdminAIProductDocumentCheck)
+		enc := encoder(ctx, w)
+		body := NewReverifyAIProductDocumentResponseBody(res)
+		w.WriteHeader(http.StatusOK)
+		return enc.Encode(body)
+	}
+}
+
+// DecodeReverifyAIProductDocumentRequest returns a decoder for requests sent
+// to the admin reverifyAIProductDocument endpoint.
+func DecodeReverifyAIProductDocumentRequest(mux goahttp.Muxer, decoder func(*http.Request) goahttp.Decoder) func(*http.Request) (*admin.ReverifyAIProductDocumentPayload, error) {
+	return func(r *http.Request) (*admin.ReverifyAIProductDocumentPayload, error) {
+		var payload *admin.ReverifyAIProductDocumentPayload
+		var (
+			body ReverifyAIProductDocumentRequestBody
+			err  error
+		)
+		err = decoder(r).Decode(&body)
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return payload, goa.MissingPayloadError()
+			}
+			var gerr *goa.ServiceError
+			if errors.As(err, &gerr) {
+				return payload, gerr
+			}
+			return payload, goa.DecodePayloadError(err.Error())
+		}
+		err = ValidateReverifyAIProductDocumentRequestBody(&body)
+		if err != nil {
+			return payload, err
+		}
+
+		var (
+			adminSessionToken *string
+		)
+		adminSessionTokenRaw := r.Header.Get("Authorization")
+		if adminSessionTokenRaw != "" {
+			adminSessionToken = &adminSessionTokenRaw
+		}
+		payload = NewReverifyAIProductDocumentPayload(&body, adminSessionToken)
+		if payload.AdminSessionToken != nil {
+			if strings.Contains(*payload.AdminSessionToken, " ") {
+				// Remove authorization scheme prefix (e.g. "Bearer")
+				cred := strings.SplitN(*payload.AdminSessionToken, " ", 2)[1]
+				payload.AdminSessionToken = &cred
+			}
+		}
+
+		return payload, nil
+	}
+}
+
+// EncodeReverifyAIProductDocumentError returns an encoder for errors returned
+// by the reverifyAIProductDocument admin endpoint.
+func EncodeReverifyAIProductDocumentError(encoder func(context.Context, http.ResponseWriter) goahttp.Encoder, formatter func(ctx context.Context, err error) goahttp.Statuser) func(context.Context, http.ResponseWriter, error) error {
+	encodeError := goahttp.ErrorEncoder(encoder, formatter)
+	return func(ctx context.Context, w http.ResponseWriter, v error) error {
+		var en goa.GoaErrorNamer
+		if !errors.As(v, &en) {
+			return encodeError(ctx, w, v)
+		}
+		switch en.GoaErrorName() {
+		case "unauthorized":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewReverifyAIProductDocumentUnauthorizedResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusUnauthorized)
+			return enc.Encode(body)
+		case "forbidden":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewReverifyAIProductDocumentForbiddenResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusForbidden)
+			return enc.Encode(body)
+		case "bad_request":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewReverifyAIProductDocumentBadRequestResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusBadRequest)
+			return enc.Encode(body)
+		case "not_found":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewReverifyAIProductDocumentNotFoundResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusNotFound)
+			return enc.Encode(body)
+		case "conflict":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewReverifyAIProductDocumentConflictResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusConflict)
+			return enc.Encode(body)
+		case "unsupported_media":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewReverifyAIProductDocumentUnsupportedMediaResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusUnsupportedMediaType)
+			return enc.Encode(body)
+		case "invalid":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewReverifyAIProductDocumentInvalidResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			return enc.Encode(body)
+		case "invariant_violation":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewReverifyAIProductDocumentInvariantViolationResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusInternalServerError)
+			return enc.Encode(body)
+		case "unexpected":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewReverifyAIProductDocumentUnexpectedResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusInternalServerError)
+			return enc.Encode(body)
+		case "gateway_error":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewReverifyAIProductDocumentGatewayErrorResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusBadGateway)
+			return enc.Encode(body)
+		default:
+			return encodeError(ctx, w, v)
+		}
+	}
+}
+
 // EncodeListCIMDClientCandidatesResponse returns an encoder for responses
 // returned by the admin listCIMDClientCandidates endpoint.
 func EncodeListCIMDClientCandidatesResponse(encoder func(context.Context, http.ResponseWriter) goahttp.Encoder) func(context.Context, http.ResponseWriter, any) error {
@@ -19463,6 +19676,219 @@ func EncodeDecideCIMDClientCandidateError(encoder func(context.Context, http.Res
 				body = formatter(ctx, res)
 			} else {
 				body = NewDecideCIMDClientCandidateGatewayErrorResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusBadGateway)
+			return enc.Encode(body)
+		default:
+			return encodeError(ctx, w, v)
+		}
+	}
+}
+
+// EncodeApproveCIMDClientCandidateResponse returns an encoder for responses
+// returned by the admin approveCIMDClientCandidate endpoint.
+func EncodeApproveCIMDClientCandidateResponse(encoder func(context.Context, http.ResponseWriter) goahttp.Encoder) func(context.Context, http.ResponseWriter, any) error {
+	return func(ctx context.Context, w http.ResponseWriter, v any) error {
+		res, _ := v.(*admin.AdminCIMDClientCandidateDetail)
+		enc := encoder(ctx, w)
+		body := NewApproveCIMDClientCandidateResponseBody(res)
+		w.WriteHeader(http.StatusOK)
+		return enc.Encode(body)
+	}
+}
+
+// DecodeApproveCIMDClientCandidateRequest returns a decoder for requests sent
+// to the admin approveCIMDClientCandidate endpoint.
+func DecodeApproveCIMDClientCandidateRequest(mux goahttp.Muxer, decoder func(*http.Request) goahttp.Decoder) func(*http.Request) (*admin.ApproveCIMDClientCandidatePayload, error) {
+	return func(r *http.Request) (*admin.ApproveCIMDClientCandidatePayload, error) {
+		var payload *admin.ApproveCIMDClientCandidatePayload
+		var (
+			body ApproveCIMDClientCandidateRequestBody
+			err  error
+		)
+		err = decoder(r).Decode(&body)
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return payload, goa.MissingPayloadError()
+			}
+			var gerr *goa.ServiceError
+			if errors.As(err, &gerr) {
+				return payload, gerr
+			}
+			return payload, goa.DecodePayloadError(err.Error())
+		}
+		err = ValidateApproveCIMDClientCandidateRequestBody(&body)
+		if err != nil {
+			return payload, err
+		}
+
+		var (
+			adminSessionToken *string
+		)
+		adminSessionTokenRaw := r.Header.Get("Authorization")
+		if adminSessionTokenRaw != "" {
+			adminSessionToken = &adminSessionTokenRaw
+		}
+		payload = NewApproveCIMDClientCandidatePayload(&body, adminSessionToken)
+		if payload.AdminSessionToken != nil {
+			if strings.Contains(*payload.AdminSessionToken, " ") {
+				// Remove authorization scheme prefix (e.g. "Bearer")
+				cred := strings.SplitN(*payload.AdminSessionToken, " ", 2)[1]
+				payload.AdminSessionToken = &cred
+			}
+		}
+
+		return payload, nil
+	}
+}
+
+// EncodeApproveCIMDClientCandidateError returns an encoder for errors returned
+// by the approveCIMDClientCandidate admin endpoint.
+func EncodeApproveCIMDClientCandidateError(encoder func(context.Context, http.ResponseWriter) goahttp.Encoder, formatter func(ctx context.Context, err error) goahttp.Statuser) func(context.Context, http.ResponseWriter, error) error {
+	encodeError := goahttp.ErrorEncoder(encoder, formatter)
+	return func(ctx context.Context, w http.ResponseWriter, v error) error {
+		var en goa.GoaErrorNamer
+		if !errors.As(v, &en) {
+			return encodeError(ctx, w, v)
+		}
+		switch en.GoaErrorName() {
+		case "unauthorized":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewApproveCIMDClientCandidateUnauthorizedResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusUnauthorized)
+			return enc.Encode(body)
+		case "forbidden":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewApproveCIMDClientCandidateForbiddenResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusForbidden)
+			return enc.Encode(body)
+		case "bad_request":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewApproveCIMDClientCandidateBadRequestResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusBadRequest)
+			return enc.Encode(body)
+		case "not_found":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewApproveCIMDClientCandidateNotFoundResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusNotFound)
+			return enc.Encode(body)
+		case "conflict":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewApproveCIMDClientCandidateConflictResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusConflict)
+			return enc.Encode(body)
+		case "unsupported_media":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewApproveCIMDClientCandidateUnsupportedMediaResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusUnsupportedMediaType)
+			return enc.Encode(body)
+		case "invalid":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewApproveCIMDClientCandidateInvalidResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			return enc.Encode(body)
+		case "invariant_violation":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewApproveCIMDClientCandidateInvariantViolationResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusInternalServerError)
+			return enc.Encode(body)
+		case "unexpected":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewApproveCIMDClientCandidateUnexpectedResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusInternalServerError)
+			return enc.Encode(body)
+		case "gateway_error":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewApproveCIMDClientCandidateGatewayErrorResponseBody(res)
 			}
 			w.Header().Set("goa-error", res.GoaErrorName())
 			w.WriteHeader(http.StatusBadGateway)
@@ -37294,6 +37720,85 @@ func marshalAdminAdminAIProductDocumentToAdminAIProductDocumentResponseBody(v *a
 	return res
 }
 
+// marshalAdminAdminAIProductToAdminAIProductResponseBody builds a value of
+// type *AdminAIProductResponseBody from a value of type *admin.AdminAIProduct.
+func marshalAdminAdminAIProductToAdminAIProductResponseBody(v *admin.AdminAIProduct) *AdminAIProductResponseBody {
+	res := &AdminAIProductResponseBody{
+		ID:                       v.ID,
+		DisplayName:              v.DisplayName,
+		Category:                 v.Category,
+		VendorKey:                v.VendorKey,
+		VersionPlistKey:          v.VersionPlistKey,
+		CreatedBy:                v.CreatedBy,
+		UpdatedBy:                v.UpdatedBy,
+		Deleted:                  v.Deleted,
+		CreatedAt:                v.CreatedAt,
+		UpdatedAt:                v.UpdatedAt,
+		Revision:                 v.Revision,
+		BlockedOrganizationCount: v.BlockedOrganizationCount,
+	}
+	if v.BundleIds != nil {
+		res.BundleIds = make([]string, len(v.BundleIds))
+		for i, val := range v.BundleIds {
+			res.BundleIds[i] = val
+		}
+	} else {
+		res.BundleIds = []string{}
+	}
+	if v.Binaries != nil {
+		res.Binaries = make([]string, len(v.Binaries))
+		for i, val := range v.Binaries {
+			res.Binaries[i] = val
+		}
+	} else {
+		res.Binaries = []string{}
+	}
+	if v.ConfigDirs != nil {
+		res.ConfigDirs = make([]string, len(v.ConfigDirs))
+		for i, val := range v.ConfigDirs {
+			res.ConfigDirs[i] = val
+		}
+	} else {
+		res.ConfigDirs = []string{}
+	}
+	if v.ProcessNames != nil {
+		res.ProcessNames = make([]string, len(v.ProcessNames))
+		for i, val := range v.ProcessNames {
+			res.ProcessNames[i] = val
+		}
+	} else {
+		res.ProcessNames = []string{}
+	}
+	if v.ClientInfoNames != nil {
+		res.ClientInfoNames = make([]string, len(v.ClientInfoNames))
+		for i, val := range v.ClientInfoNames {
+			res.ClientInfoNames[i] = val
+		}
+	} else {
+		res.ClientInfoNames = []string{}
+	}
+	if v.Documents != nil {
+		res.Documents = make([]*AdminAIProductDocumentResponseBody, len(v.Documents))
+		for i, val := range v.Documents {
+			if val == nil {
+				res.Documents[i] = nil
+				continue
+			}
+			res.Documents[i] = marshalAdminAdminAIProductDocumentToAdminAIProductDocumentResponseBody(val)
+		}
+	} else {
+		res.Documents = []*AdminAIProductDocumentResponseBody{}
+	}
+	if v.DocumentsTurnedOff != nil {
+		res.DocumentsTurnedOff = make([]string, len(v.DocumentsTurnedOff))
+		for i, val := range v.DocumentsTurnedOff {
+			res.DocumentsTurnedOff[i] = val
+		}
+	}
+
+	return res
+}
+
 // marshalAdminAdminCIMDClientCandidateToAdminCIMDClientCandidateResponseBody
 // builds a value of type *AdminCIMDClientCandidateResponseBody from a value of
 // type *admin.AdminCIMDClientCandidate.
@@ -37326,6 +37831,22 @@ func marshalAdminAdminCIMDClientCandidateSightingToAdminCIMDClientCandidateSight
 		OrganizationName:    v.OrganizationName,
 		OrganizationSlug:    v.OrganizationSlug,
 		LastSeenAt:          v.LastSeenAt,
+	}
+
+	return res
+}
+
+// unmarshalAdminNewAIProductForApprovalRequestBodyToAdminAdminNewAIProductForApproval
+// builds a value of type *admin.AdminNewAIProductForApproval from a value of
+// type *AdminNewAIProductForApprovalRequestBody.
+func unmarshalAdminNewAIProductForApprovalRequestBodyToAdminAdminNewAIProductForApproval(v *AdminNewAIProductForApprovalRequestBody) *admin.AdminNewAIProductForApproval {
+	if v == nil {
+		return nil
+	}
+	res := &admin.AdminNewAIProductForApproval{
+		ID:          *v.ID,
+		VendorKey:   *v.VendorKey,
+		DisplayName: *v.DisplayName,
 	}
 
 	return res

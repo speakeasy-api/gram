@@ -3,6 +3,7 @@
  */
 
 import { adminApplyPluginRepositoryMigrations } from "../funcs/adminApplyPluginRepositoryMigrations.js";
+import { adminApproveCIMDClientCandidate } from "../funcs/adminApproveCIMDClientCandidate.js";
 import { adminAssignOrganizationOnboardingPlaybook } from "../funcs/adminAssignOrganizationOnboardingPlaybook.js";
 import { adminBackfillMcpAuthGrants } from "../funcs/adminBackfillMcpAuthGrants.js";
 import { adminBackfillMcpConnectGrants } from "../funcs/adminBackfillMcpConnectGrants.js";
@@ -128,6 +129,7 @@ import { adminResolveOrganizations } from "../funcs/adminResolveOrganizations.js
 import { adminRestoreAIProduct } from "../funcs/adminRestoreAIProduct.js";
 import { adminResumeStripeSubscription } from "../funcs/adminResumeStripeSubscription.js";
 import { adminRetryRegistryPromotionDocs } from "../funcs/adminRetryRegistryPromotionDocs.js";
+import { adminReverifyAIProductDocument } from "../funcs/adminReverifyAIProductDocument.js";
 import { adminRevokeAPIKeys } from "../funcs/adminRevokeAPIKeys.js";
 import { adminRollbackOrganizationEncryption } from "../funcs/adminRollbackOrganizationEncryption.js";
 import { adminRunIdleAPIKeyRevocation } from "../funcs/adminRunIdleAPIKeyRevocation.js";
@@ -167,6 +169,7 @@ import { adminUploadPlatformImage } from "../funcs/adminUploadPlatformImage.js";
 import { adminVerifyGcpIamPlatformCredential } from "../funcs/adminVerifyGcpIamPlatformCredential.js";
 import { ClientSDK, RequestOptions } from "../lib/sdks.js";
 import { AdminAIProduct } from "../models/components/adminaiproduct.js";
+import { AdminAIProductDocumentCheck } from "../models/components/adminaiproductdocumentcheck.js";
 import { AdminAPIKeyRevocationPreview } from "../models/components/adminapikeyrevocationpreview.js";
 import { AdminAPIKeyRevocationResult } from "../models/components/adminapikeyrevocationresult.js";
 import { AdminAPIKeyRevocationTargets } from "../models/components/adminapikeyrevocationtargets.js";
@@ -253,6 +256,7 @@ import { AdminUpstreamOAuthMigrationOrganizations } from "../models/components/a
 import { AdminUpstreamOAuthMigrationRun } from "../models/components/adminupstreamoauthmigrationrun.js";
 import { AdminUpstreamOAuthMigrationStatus } from "../models/components/adminupstreamoauthmigrationstatus.js";
 import { ApplyPluginRepositoryMigrationsRequestBody } from "../models/components/applypluginrepositorymigrationsrequestbody.js";
+import { ApproveCIMDClientCandidateRequestBody } from "../models/components/approvecimdclientcandidaterequestbody.js";
 import { AssignOrganizationOnboardingPlaybookRequestBody } from "../models/components/assignorganizationonboardingplaybookrequestbody.js";
 import { BackfillMcpConnectGrantsRequestBody } from "../models/components/backfillmcpconnectgrantsrequestbody.js";
 import { BackfillOrganizationAssistantBuiltinGrantsRequestBody } from "../models/components/backfillorganizationassistantbuiltingrantsrequestbody.js";
@@ -457,6 +461,23 @@ export class Admin extends ClientSDK {
     options?: RequestOptions,
   ): Promise<AdminAIProduct> {
     return unwrapAsync(adminDeleteAIProductDocument(
+      this,
+      request,
+      options,
+    ));
+  }
+
+  /**
+   * reverifyAIProductDocument admin
+   *
+   * @remarks
+   * Staff-only: fetch an exact-URL CIMD's CIMD URL again, validate the CIMD with the rules MCP sign-in applies, and record when it was checked and why it failed. Never turns the CIMD on or off.
+   */
+  async reverifyAIProductDocument(
+    request: RiskIDRequestBody,
+    options?: RequestOptions,
+  ): Promise<AdminAIProductDocumentCheck> {
+    return unwrapAsync(adminReverifyAIProductDocument(
       this,
       request,
       options,
@@ -720,6 +741,23 @@ export class Admin extends ClientSDK {
   ): Promise<void> {
     return unwrapAsync(adminLogout(
       this,
+      options,
+    ));
+  }
+
+  /**
+   * approveCIMDClientCandidate admin
+   *
+   * @remarks
+   * Staff-only: fetch a pending candidate's CIMD URL, validate the CIMD with the rules MCP sign-in applies and, if it passes, approve it onto an AI product. When the AI product has no CIMD with that exact URL, an enabled exact-URL CIMD is added. When it already has one, the approval links to it, records the check, and leaves it on or off as it was. Give product_id and revision for an existing AI product, or new_product to create one in the same step. Refused when the live check fails, when the candidate was decided or returned to review during the check, or when a CIMD with this URL was added or deleted during the check. The same staff member repeating their approval gets it back.
+   */
+  async approveCIMDClientCandidate(
+    request: ApproveCIMDClientCandidateRequestBody,
+    options?: RequestOptions,
+  ): Promise<AdminCIMDClientCandidateDetail> {
+    return unwrapAsync(adminApproveCIMDClientCandidate(
+      this,
+      request,
       options,
     ));
   }

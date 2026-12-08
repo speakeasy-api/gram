@@ -8,6 +8,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AdminAIProduct } from "@gram/admin-client/models/components/adminaiproduct";
 import type { AdminCIMDClientCandidate } from "@gram/admin-client/models/components/admincimdclientcandidate";
 import type { AdminCIMDClientCandidateDetail } from "@gram/admin-client/models/components/admincimdclientcandidatedetail";
 import { ServiceError } from "@gram/admin-client/models/errors/serviceerror";
@@ -20,6 +21,9 @@ const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   get: vi.fn(),
   decide: vi.fn(),
+  approve: vi.fn(),
+  listProducts: vi.fn(),
+  getProduct: vi.fn(),
 }));
 
 vi.mock("@/lib/gramAdminApi", async (importOriginal) => {
@@ -60,6 +64,30 @@ vi.mock(
     }),
   }),
 );
+vi.mock("@gram/admin-client/funcs/adminApproveCIMDClientCandidate", () => ({
+  adminApproveCIMDClientCandidate: async (
+    _client: unknown,
+    request: unknown,
+  ) => {
+    try {
+      return { ok: true, value: await mocks.approve(request) };
+    } catch (error) {
+      return { ok: false, error };
+    }
+  },
+}));
+vi.mock("@gram/admin-client/react-query/adminListAIProducts.core", () => ({
+  buildAdminListAIProductsQuery: (_client: unknown, request: unknown) => ({
+    queryKey: ["@gram/admin-client", "admin", "listAIProducts", request],
+    queryFn: () => mocks.listProducts(request),
+  }),
+}));
+vi.mock("@gram/admin-client/react-query/adminGetAIProduct.core", () => ({
+  buildAdminGetAIProductQuery: (_client: unknown, request: { id: string }) => ({
+    queryKey: ["@gram/admin-client", "admin", "getAIProduct", request],
+    queryFn: () => mocks.getProduct(request.id),
+  }),
+}));
 vi.mock("@gram/admin-client/funcs/adminDecideCIMDClientCandidate", () => ({
   adminDecideCIMDClientCandidate: async (
     _client: unknown,
@@ -98,6 +126,8 @@ function aCandidate({
   reason,
   reviewedBy,
   documentId,
+  productId,
+  productName,
   sightings,
   sightingsTruncated,
   ...candidate
@@ -110,6 +140,8 @@ function aCandidate({
     reason,
     reviewedBy,
     documentId,
+    productId,
+    productName,
     sightingsTruncated: sightingsTruncated ?? false,
     sightings: sightings ?? [
       {
@@ -128,6 +160,28 @@ function aCandidate({
         lastSeenAt: new Date("2026-10-15T00:00:00Z"),
       },
     ],
+  };
+}
+
+function aProductDetail(
+  overrides: Partial<AdminAIProduct> = {},
+): AdminAIProduct {
+  return {
+    id: "example-cli",
+    displayName: "Example CLI",
+    vendorKey: "example",
+    bundleIds: [],
+    binaries: [],
+    configDirs: [],
+    processNames: [],
+    clientInfoNames: [],
+    deleted: false,
+    createdAt: new Date("2026-01-15T00:00:00Z"),
+    updatedAt: new Date("2026-02-01T00:00:00Z"),
+    revision: "2026-02-01T00:00:00.123456Z",
+    blockedOrganizationCount: 0,
+    documents: [],
+    ...overrides,
   };
 }
 
@@ -173,6 +227,20 @@ beforeEach(() => {
     truncated: false,
   });
   mocks.get.mockResolvedValue(aCandidate());
+  mocks.listProducts.mockResolvedValue({
+    products: [
+      {
+        id: "example-cli",
+        displayName: "Example CLI",
+        vendorKey: "example",
+        documentCount: 1,
+        deleted: false,
+        updatedAt: new Date("2026-02-01T00:00:00Z"),
+      },
+    ],
+    truncated: false,
+  });
+  mocks.getProduct.mockResolvedValue(aProductDetail());
 });
 
 afterEach(() => {
@@ -189,7 +257,7 @@ describe("CandidateList", () => {
     expect(router.state.location.searchStr).toBe("");
     expect(
       screen.getByText(
-        "These clients connected but aren't in the catalog. Clients seen by the most organizations come first.",
+        "Each client presented a client_id (CIMD URL) at MCP sign-in that no catalog CIMD matches, and an issuer that doesn't require catalog clients admitted it. Clients seen by the most organizations come first.",
       ),
     ).toBeTruthy();
     expect(screen.queryByRole("columnheader", { name: "Decided" })).toBeNull();
@@ -315,7 +383,7 @@ describe("CandidateList", () => {
 
     expect(
       await screen.findByText(
-        "Nothing to review. Clients show up here when an issuer lets in a client the catalog does not cover.",
+        "Nothing to review. A client shows up here when it presents a client_id (CIMD URL) at MCP sign-in that no catalog CIMD matches, and an issuer that doesn't require catalog clients admits it.",
       ),
     ).toBeTruthy();
   });
@@ -452,7 +520,7 @@ describe("CandidateList", () => {
     );
 
     expect(
-      await screen.findByText("Couldn't refresh the review queue."),
+      await screen.findByText("Couldn't refresh the client review queue."),
     ).toBeTruthy();
     expect(screen.getByText("Example Agent")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
@@ -476,7 +544,7 @@ describe("CandidateList", () => {
     await renderRouteTree(routeTree, { initialPath: "/ai-clients/review" });
 
     expect(
-      await screen.findByText(/Couldn't load the review queue/),
+      await screen.findByText(/Couldn't load the client review queue/),
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   });
@@ -503,7 +571,9 @@ describe("AI clients section", () => {
     ).toBeTruthy();
     const views = screen.getByRole("navigation", { name: "AI client views" });
     const products = within(views).getByRole("link", { name: "AI products" });
-    const review = within(views).getByRole("link", { name: "Review queue" });
+    const review = within(views).getByRole("link", {
+      name: "Client review queue",
+    });
     expect(products.getAttribute("href")).toBe("/ai-clients/products");
     expect(review.getAttribute("href")).toBe("/ai-clients/review?q=agent");
     expect(review.getAttribute("aria-current")).toBe("page");
@@ -554,10 +624,13 @@ describe("CandidateDetail", () => {
     expect(
       within(header).getByRole("button", { name: "Mark customer-specific" }),
     ).toBeTruthy();
+    expect(
+      within(header).getByRole("button", { name: "Approve" }),
+    ).toBeTruthy();
     expect(within(header).getByText("Waiting for review")).toBeTruthy();
     expect(
       screen.getByText(
-        "Dismiss tests or unwanted clients. Choose customer-specific for a client built for one customer.",
+        "This client presented this CIMD URL as its client_id at MCP sign-in and is waiting for review. Approve runs a live check, then adds an enabled exact-URL CIMD to an AI product, or links the AI product's existing CIMD with this URL and leaves it on or off. Dismiss tests or unwanted clients. Choose customer-specific for a client built for one customer.",
       ),
     ).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Decision" })).toBeNull();
@@ -1055,6 +1128,79 @@ describe("CandidateDetail", () => {
     expect(screen.queryByText("Example Agent")).toBeNull();
   });
 
+  it("refetches a product list whose first read started before an approval", async () => {
+    const { router } = await renderRouteTree(routeTree, {
+      initialPath: `/ai-clients/review/${ID}`,
+    });
+    await screen.findByRole("heading", { name: "Example Agent", level: 1 });
+
+    let finishApproval: (
+      value: AdminCIMDClientCandidateDetail,
+    ) => void = () => {};
+    mocks.approve.mockReturnValue(
+      new Promise<AdminCIMDClientCandidateDetail>((resolve) => {
+        finishApproval = resolve;
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(
+      within(dialog).getByRole("radio", { name: "New AI product" }),
+    );
+    fireEvent.change(within(dialog).getByLabelText("Vendor key"), {
+      target: { value: "example-vendor" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(mocks.approve).toHaveBeenCalledTimes(1));
+
+    let finishStaleRead: (value: {
+      products: unknown[];
+      truncated: boolean;
+    }) => void = () => {};
+    mocks.listProducts.mockReset();
+    mocks.listProducts
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          finishStaleRead = resolve;
+        }),
+      )
+      .mockResolvedValue({
+        products: [
+          {
+            id: "example-agent",
+            displayName: "Example Agent Product",
+            vendorKey: "example-vendor",
+            documentCount: 1,
+            deleted: false,
+            updatedAt: new Date("2026-02-01T00:00:00Z"),
+          },
+        ],
+        truncated: false,
+      });
+    // Showing deleted products keeps this list's key apart from the picker's.
+    await act(() =>
+      router.navigate({
+        to: "/ai-clients/products",
+        search: { deleted: true },
+      }),
+    );
+    await waitFor(() => expect(mocks.listProducts).toHaveBeenCalledTimes(1));
+
+    await act(async () => {
+      finishApproval(
+        aCandidate({ status: "approved", productId: "example-agent" }),
+      );
+    });
+    await act(async () => {
+      finishStaleRead({ products: [], truncated: false });
+      await new Promise<void>((resolve) => {
+        setTimeout(() => resolve(), 20);
+      });
+    });
+
+    expect(await screen.findByText("Example Agent Product")).toBeTruthy();
+  });
+
   it("cancelling sends nothing", async () => {
     await renderRouteTree(routeTree, {
       initialPath: `/ai-clients/review/${ID}`,
@@ -1113,6 +1259,534 @@ describe("CandidateDetail", () => {
     ).toBeTruthy();
   });
 
+  it("approves a client onto an existing product from the revision it chose", async () => {
+    mocks.approve.mockResolvedValue(
+      aCandidate({
+        status: "approved",
+        reviewedAt: new Date("2026-11-02T00:00:00Z"),
+        reviewedBy: "user:staff",
+        documentId: "0190cccc-0000-7000-8000-000000000001",
+        productId: "example-cli",
+        productName: "Example CLI",
+      }),
+    );
+    await renderRouteTree(routeTree, {
+      initialPath: `/ai-clients/review/${ID}`,
+    });
+    const heading = await screen.findByRole("heading", {
+      name: "Example Agent",
+      level: 1,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Approve Example Agent?",
+    });
+    expect(dialog.textContent).toContain(
+      "https://client.example.test/oauth/client.json",
+    );
+    expect(dialog.textContent).toContain("Seen by 2 organizations");
+    const approve = within(dialog).getByRole("button", { name: "Approve" });
+    expect(approve.hasAttribute("disabled")).toBe(true);
+
+    fireEvent.change(within(dialog).getByLabelText("Search AI products"), {
+      target: { value: "exam" },
+    });
+    await waitFor(() =>
+      expect(mocks.listProducts).toHaveBeenLastCalledWith({
+        query: "exam",
+        includeDeleted: false,
+      }),
+    );
+    fireEvent.click(
+      await within(dialog).findByRole("radio", { name: /Example CLI/ }),
+    );
+    expect(
+      await within(dialog).findByText(
+        /Approving adds an enabled exact-URL CIMD to Example CLI\. Within about a minute it takes precedence for this client_id: issuers that only admit catalog clients admit it, and MCP sign-in attributes it to Example CLI, even if a URL pattern already matched it\./,
+      ),
+    ).toBeTruthy();
+    await waitFor(() => expect(approve.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(approve);
+
+    expect(await screen.findByText("Client approved.")).toBeTruthy();
+    expect(mocks.approve).toHaveBeenCalledWith({
+      id: ID,
+      productId: "example-cli",
+      revision: "2026-02-01T00:00:00.123456Z",
+    });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    expect(
+      screen.getByRole("link", { name: "Example CLI" }).getAttribute("href"),
+    ).toBe("/ai-clients/products/example-cli");
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  });
+
+  it("fills the ID from the name until staff type their own", async () => {
+    mocks.approve.mockResolvedValue(
+      aCandidate({ status: "approved", productId: "demo-agent-2" }),
+    );
+    await renderRouteTree(routeTree, {
+      initialPath: `/ai-clients/review/${ID}`,
+    });
+    await screen.findByRole("heading", { name: "Example Agent", level: 1 });
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(
+      within(dialog).getByRole("radio", { name: "New AI product" }),
+    );
+    const id = within(dialog).getByLabelText("ID") as HTMLInputElement;
+    const type = (label: string, value: string): void => {
+      fireEvent.change(within(dialog).getByLabelText(label), {
+        target: { value },
+      });
+    };
+    // Generated from the client name the form starts with.
+    expect(id.value).toBe("example-agent");
+
+    type("Name", "Demo Agent!");
+    expect(id.value).toBe("demo-agent");
+    type("Name", "!!!");
+    expect(id.value).toBe("");
+    type("Name", "Demo Agent");
+    expect(id.value).toBe("demo-agent");
+
+    type("ID", "demo-agent-2");
+    type("Name", "Demo Agent Two");
+    expect(id.value).toBe("demo-agent-2");
+
+    type("Vendor key", "democo");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Approve" }));
+    await waitFor(() =>
+      expect(mocks.approve).toHaveBeenCalledWith({
+        id: ID,
+        newProduct: {
+          id: "demo-agent-2",
+          vendorKey: "democo",
+          displayName: "Demo Agent Two",
+        },
+      }),
+    );
+  });
+
+  it("follows the name again after the ID is cleared", async () => {
+    await renderRouteTree(routeTree, {
+      initialPath: `/ai-clients/review/${ID}`,
+    });
+    await screen.findByRole("heading", { name: "Example Agent", level: 1 });
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(
+      within(dialog).getByRole("radio", { name: "New AI product" }),
+    );
+    const id = within(dialog).getByLabelText("ID") as HTMLInputElement;
+    const type = (label: string, value: string): void => {
+      fireEvent.change(within(dialog).getByLabelText(label), {
+        target: { value },
+      });
+    };
+    type("ID", "custom-id");
+    type("Name", "Demo Agent");
+    expect(id.value).toBe("custom-id");
+    type("ID", "");
+    type("Name", "Demo Agent Three");
+    expect(id.value).toBe("demo-agent-three");
+    // The vendor key is never generated.
+    expect(
+      (within(dialog).getByLabelText("Vendor key") as HTMLInputElement).value,
+    ).toBe("");
+  });
+
+  it("approves onto a new product named after the client", async () => {
+    mocks.approve.mockResolvedValue(
+      aCandidate({ status: "approved", productId: "example-agent" }),
+    );
+    await renderRouteTree(routeTree, {
+      initialPath: `/ai-clients/review/${ID}`,
+    });
+    await screen.findByRole("heading", { name: "Example Agent", level: 1 });
+
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(
+      within(dialog).getByRole("radio", { name: "New AI product" }),
+    );
+    expect(
+      (within(dialog).getByLabelText("Name") as HTMLInputElement).value,
+    ).toBe("Example Agent");
+    expect(
+      (within(dialog).getByLabelText("ID") as HTMLInputElement).value,
+    ).toBe("example-agent");
+    // Vendor starts empty, as in the new product dialog.
+    expect(
+      (within(dialog).getByLabelText("Vendor key") as HTMLInputElement).value,
+    ).toBe("");
+    const approve = within(dialog).getByRole("button", { name: "Approve" });
+    expect(approve.hasAttribute("disabled")).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText("Vendor key"), {
+      target: { value: "example-vendor" },
+    });
+    fireEvent.click(approve);
+
+    expect(await screen.findByText("Client approved.")).toBeTruthy();
+    expect(mocks.approve).toHaveBeenCalledWith({
+      id: ID,
+      newProduct: {
+        id: "example-agent",
+        vendorKey: "example-vendor",
+        displayName: "Example Agent",
+      },
+    });
+  });
+
+  it("says when the product lists the address but it is turned off", async () => {
+    mocks.getProduct.mockResolvedValue(
+      aProductDetail({
+        documents: [
+          {
+            id: "0190dddd-0000-7000-8000-000000000001",
+            url: "https://client.example.test/oauth/client.json",
+            displayName: "Example sign-in",
+            enabled: false,
+            isPattern: false,
+            deleted: false,
+            createdAt: new Date("2026-01-15T00:00:00Z"),
+            updatedAt: new Date("2026-01-15T00:00:00Z"),
+          },
+        ],
+      }),
+    );
+    await renderRouteTree(routeTree, {
+      initialPath: `/ai-clients/review/${ID}`,
+    });
+    await screen.findByRole("heading", { name: "Example Agent", level: 1 });
+
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(
+      await within(dialog).findByRole("radio", { name: /Example CLI/ }),
+    );
+    expect(
+      await within(dialog).findByText(
+        "Example CLI already has a CIMD with this URL, and it is off. Approving keeps it off. Turn it on from the AI product's page so issuers that only admit catalog clients admit this client.",
+        { exact: false },
+      ),
+    ).toBeTruthy();
+    expect(within(dialog).queryByText(/within about a minute/)).toBeNull();
+    await waitFor(() =>
+      expect(
+        within(dialog)
+          .getByRole("button", { name: "Approve" })
+          .hasAttribute("disabled"),
+      ).toBe(false),
+    );
+  });
+
+  it("says approving links an existing CIMD that is already on", async () => {
+    mocks.getProduct.mockResolvedValue(
+      aProductDetail({
+        documents: [
+          {
+            id: "0190dddd-0000-7000-8000-000000000002",
+            url: "https://client.example.test/oauth/client.json",
+            displayName: "Example sign-in",
+            enabled: true,
+            isPattern: false,
+            deleted: false,
+            createdAt: new Date("2026-01-15T00:00:00Z"),
+            updatedAt: new Date("2026-01-15T00:00:00Z"),
+          },
+        ],
+      }),
+    );
+    await renderRouteTree(routeTree, {
+      initialPath: `/ai-clients/review/${ID}`,
+    });
+    await screen.findByRole("heading", { name: "Example Agent", level: 1 });
+
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(
+      await within(dialog).findByRole("radio", { name: /Example CLI/ }),
+    );
+    expect(
+      await within(dialog).findByText(
+        "Example CLI already has a CIMD with this URL, and it is on. Approving links the client to that existing CIMD and records the check.",
+        { exact: false },
+      ),
+    ).toBeTruthy();
+    expect(dialog.textContent).not.toMatch(/adds an enabled|start admitting/);
+  });
+
+  it("cuts a long client name to the product name limit", async () => {
+    const long = `${"a".repeat(127)}😀b`;
+    mocks.get.mockResolvedValue(aCandidate({ clientName: long }));
+    await renderRouteTree(routeTree, {
+      initialPath: `/ai-clients/review/${ID}`,
+    });
+    await screen.findByRole("heading", { name: long, level: 1 });
+
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(
+      within(dialog).getByRole("radio", { name: "New AI product" }),
+    );
+    expect(
+      (within(dialog).getByLabelText("Name") as HTMLInputElement).value,
+    ).toBe(`${"a".repeat(127)}😀`);
+    // An unbroken name wraps rather than scrolling the dialog sideways.
+    expect(
+      within(dialog).getByText(/adds an enabled exact-URL CIMD to a{127}/)
+        .className,
+    ).toContain("[overflow-wrap:anywhere]");
+  });
+
+  it("limits a typed product name by characters, not UTF-16 units", async () => {
+    await renderRouteTree(routeTree, {
+      initialPath: `/ai-clients/review/${ID}`,
+    });
+    await screen.findByRole("heading", { name: "Example Agent", level: 1 });
+
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(
+      within(dialog).getByRole("radio", { name: "New AI product" }),
+    );
+    const nameInput = within(dialog).getByLabelText("Name");
+    expect(nameInput.hasAttribute("maxlength")).toBe(false);
+    fireEvent.change(within(dialog).getByLabelText("Vendor key"), {
+      target: { value: "example-vendor" },
+    });
+    const approve = within(dialog).getByRole("button", { name: "Approve" });
+
+    fireEvent.change(nameInput, {
+      target: { value: `${"a".repeat(127)}😀` },
+    });
+    expect(approve.hasAttribute("disabled")).toBe(false);
+    fireEvent.change(nameInput, { target: { value: "a".repeat(129) } });
+    expect(approve.hasAttribute("disabled")).toBe(true);
+    expect(nameInput.getAttribute("aria-invalid")).toBe("true");
+  });
+
+  it("shows the ID rule when no usable ID can be suggested", async () => {
+    mocks.get.mockResolvedValue(aCandidate({ clientName: "日本語" }));
+    await renderRouteTree(routeTree, {
+      initialPath: `/ai-clients/review/${ID}`,
+    });
+    await screen.findByRole("heading", { name: "日本語", level: 1 });
+
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(
+      within(dialog).getByRole("radio", { name: "New AI product" }),
+    );
+    const id = within(dialog).getByLabelText("ID");
+    expect((id as HTMLInputElement).value).toBe("");
+    const rule = document.getElementById(id.getAttribute("aria-describedby")!);
+    expect(rule?.textContent).toContain(
+      "Lowercase letters, digits and hyphens",
+    );
+
+    fireEvent.change(id, { target: { value: "Bad ID" } });
+    expect(id.getAttribute("aria-invalid")).toBe("true");
+    expect(
+      within(dialog)
+        .getByRole("button", { name: "Approve" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+  });
+
+  it("closes when someone else decided the client first", async () => {
+    mocks.approve.mockRejectedValue(serviceError(409, "conflict"));
+    await renderRouteTree(routeTree, {
+      initialPath: `/ai-clients/review/${ID}`,
+    });
+    await screen.findByRole("heading", { name: "Example Agent", level: 1 });
+
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(
+      await within(dialog).findByRole("radio", { name: /Example CLI/ }),
+    );
+    const approve = within(dialog).getByRole("button", { name: "Approve" });
+    await waitFor(() => expect(approve.hasAttribute("disabled")).toBe(false));
+    mocks.get.mockResolvedValue(
+      aCandidate({ status: "dismissed", reason: "noise" }),
+    );
+    fireEvent.click(approve);
+
+    expect(
+      await screen.findByText("This client was already decided."),
+    ).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("approves again from the product's new revision after it changed", async () => {
+    mocks.approve
+      .mockRejectedValueOnce(serviceError(409, "conflict"))
+      .mockResolvedValueOnce(aCandidate({ status: "approved" }));
+    await renderRouteTree(routeTree, {
+      initialPath: `/ai-clients/review/${ID}`,
+    });
+    await screen.findByRole("heading", { name: "Example Agent", level: 1 });
+
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(
+      await within(dialog).findByRole("radio", { name: /Example CLI/ }),
+    );
+    const approve = within(dialog).getByRole("button", { name: "Approve" });
+    await waitFor(() => expect(approve.hasAttribute("disabled")).toBe(false));
+    mocks.getProduct.mockResolvedValue(
+      aProductDetail({ revision: "2026-03-01T00:00:00.5Z" }),
+    );
+    fireEvent.click(approve);
+
+    expect(await within(dialog).findByRole("alert")).toBeTruthy();
+    await waitFor(() => expect(approve.hasAttribute("disabled")).toBe(false));
+    await waitFor(() => expect(mocks.getProduct).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(approve.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(approve);
+
+    expect(await screen.findByText("Client approved.")).toBeTruthy();
+    expect(mocks.approve).toHaveBeenLastCalledWith({
+      id: ID,
+      productId: "example-cli",
+      revision: "2026-03-01T00:00:00.5Z",
+    });
+  });
+
+  it("says when products fail to load or none match", async () => {
+    mocks.listProducts.mockRejectedValueOnce(new Error("boom"));
+    await renderRouteTree(routeTree, {
+      initialPath: `/ai-clients/review/${ID}`,
+    });
+    await screen.findByRole("heading", { name: "Example Agent", level: 1 });
+
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    const dialog = await screen.findByRole("dialog");
+    expect((await within(dialog).findByRole("alert")).textContent).toContain(
+      "Could not load AI products.",
+    );
+
+    mocks.listProducts.mockResolvedValue({ products: [], truncated: false });
+    fireEvent.change(within(dialog).getByLabelText("Search AI products"), {
+      target: { value: "nothing" },
+    });
+    expect(
+      await within(dialog).findByText("No AI product matches."),
+    ).toBeTruthy();
+    expect(
+      within(dialog)
+        .getByRole("button", { name: "Approve" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+  });
+
+  it("drops a chosen product the list no longer shows or the mode leaves", async () => {
+    await renderRouteTree(routeTree, {
+      initialPath: `/ai-clients/review/${ID}`,
+    });
+    await screen.findByRole("heading", { name: "Example Agent", level: 1 });
+
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(
+      await within(dialog).findByRole("radio", { name: /Example CLI/ }),
+    );
+    const approve = within(dialog).getByRole("button", { name: "Approve" });
+    await waitFor(() => expect(approve.hasAttribute("disabled")).toBe(false));
+
+    fireEvent.click(
+      within(dialog).getByRole("radio", { name: "New AI product" }),
+    );
+    fireEvent.click(
+      within(dialog).getByRole("radio", { name: "Existing AI product" }),
+    );
+    const product = await within(dialog).findByRole("radio", {
+      name: /Example CLI/,
+    });
+    expect((product as HTMLInputElement).checked).toBe(false);
+    expect(approve.hasAttribute("disabled")).toBe(true);
+
+    fireEvent.click(product);
+    await waitFor(() => expect(approve.hasAttribute("disabled")).toBe(false));
+    mocks.listProducts.mockResolvedValue({ products: [], truncated: false });
+    fireEvent.change(within(dialog).getByLabelText("Search AI products"), {
+      target: { value: "other" },
+    });
+    expect(
+      await within(dialog).findByText("No AI product matches."),
+    ).toBeTruthy();
+    expect(approve.hasAttribute("disabled")).toBe(true);
+    expect(
+      within(dialog).getByText(
+        /Choose the AI product to add this CIMD URL to\./,
+      ),
+    ).toBeTruthy();
+  });
+
+  it("keeps the dialog open with the reason when the live check refuses", async () => {
+    mocks.approve.mockRejectedValue(
+      new ServiceError(
+        {
+          name: "invalid",
+          id: "abc123",
+          message:
+            "The live check of the CIMD failed, so the client was not approved. The document endpoint returned HTTP 404. It must return 200 without redirecting.",
+          fault: false,
+          temporary: false,
+          timeout: false,
+        },
+        {
+          response: new Response("{}", {
+            status: 422,
+            headers: { "content-type": "application/json" },
+          }),
+          request: new Request("https://admin.example.test/"),
+          body: "{}",
+        },
+      ),
+    );
+    await renderRouteTree(routeTree, {
+      initialPath: `/ai-clients/review/${ID}`,
+    });
+    await screen.findByRole("heading", { name: "Example Agent", level: 1 });
+
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(
+      await within(dialog).findByRole("radio", { name: /Example CLI/ }),
+    );
+    const approve = within(dialog).getByRole("button", { name: "Approve" });
+    await waitFor(() => expect(approve.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(approve);
+
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert.textContent).toContain("Could not approve.");
+    expect(alert.textContent).toContain("returned HTTP 404");
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    // A long unbroken product name in a refusal wraps.
+    expect(alert.className).toContain("[overflow-wrap:anywhere]");
+  });
+
+  it("returns focus to Approve when the dialog is cancelled", async () => {
+    await renderRouteTree(routeTree, {
+      initialPath: `/ai-clients/review/${ID}`,
+    });
+    await screen.findByRole("heading", { name: "Example Agent", level: 1 });
+
+    const opener = screen.getByRole("button", { name: "Approve" });
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.className).toContain("max-h-[85dvh]");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(opener);
+    expect(mocks.approve).not.toHaveBeenCalled();
+  });
+
   it("shows a decided client read-only", async () => {
     mocks.get.mockResolvedValue(
       aCandidate({
@@ -1139,10 +1813,12 @@ describe("CandidateDetail", () => {
     });
 
     expect(
-      await screen.findByText("No client in the review queue has this ID."),
+      await screen.findByText(
+        "No client in the client review queue has this ID.",
+      ),
     ).toBeTruthy();
     expect(
-      screen.getByRole("link", { name: "Back to the review queue" }),
+      screen.getByRole("link", { name: "Back to the client review queue" }),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });

@@ -104,9 +104,11 @@ type Client struct {
 	CreateAIProductDocumentEndpoint                    goa.Endpoint
 	SetAIProductDocumentEnabledEndpoint                goa.Endpoint
 	DeleteAIProductDocumentEndpoint                    goa.Endpoint
+	ReverifyAIProductDocumentEndpoint                  goa.Endpoint
 	ListCIMDClientCandidatesEndpoint                   goa.Endpoint
 	GetCIMDClientCandidateEndpoint                     goa.Endpoint
 	DecideCIMDClientCandidateEndpoint                  goa.Endpoint
+	ApproveCIMDClientCandidateEndpoint                 goa.Endpoint
 	ListOnboardingStepsEndpoint                        goa.Endpoint
 	GetOnboardingStackOptionsEndpoint                  goa.Endpoint
 	GetOrganizationOnboardingStackEndpoint             goa.Endpoint
@@ -186,7 +188,7 @@ type Client struct {
 }
 
 // NewClient initializes a "admin" service client given the endpoints.
-func NewClient(login, callback, logout, getSession, getOrganizationFeatures, setOrganizationFeature, getOrganizationChatAnalysisSettings, setOrganizationChatAnalysisSettings, triggerOrganizationChatAnalysis, openOrganizationInDashboard, getProject, updateOrganization, bulkUpdateAccountType, disableOrganization, enableOrganization, resolveOrganizations, bulkDisableOrganizations, getOrganization, listOrganizationMembers, listOrganizationProjects, listProjectMcpServers, listOrganizationActivity, listUsers, listUserOrganizations, listOrganizations, extendTrial, createOrganization, rearmTrial, getOrganizationStats, repairInferenceKey, getInferenceKeys, setInferenceKeyMonthlyLimit, getInferenceSpendHistory, getPaygBillingSummary, getStripeCustomer, setStripeCustomer, setAdoptionDashboardURL, getStripeSubscription, cancelStripeSubscription, resumeStripeSubscription, markEnterpriseTrialConverted, createGlobalIssuer, getGlobalIssuerDuplicatePreflight, listGlobalIssuers, getGlobalIssuer, updateGlobalIssuer, deleteGlobalIssuer, fetchGlobalIssuerMetadata, refreshGlobalIssuerMetadata, listGlobalIssuerConvergenceCandidates, getGlobalIssuerMigratePreflight, migrateToGlobalIssuer, uploadPlatformImage, serveImage, startTrial, changeTrialEndDate, getMeterUsage, getSpendBreakdown, getSupportMatrix, updateSupportMatrix, getSupportCoverage, describeMcpServerHealth, setMcpServerScopePin, getMcpServerToolCalls, getHookClients, getOrganizationHookFleet, listRegistryPromotionCandidates, getRegistryPromotionCandidate, promoteRegistryCandidate, curateRegistryPromotionCandidate, retryRegistryPromotionDocs, getRegistryOktaCandidates, listRegistryOktaUnmapped, listRegistryEntries, getRegistryEntry, createRegistryEntry, saveRegistryEntry, setRegistryEntryPublished, listAIProducts, getAIProduct, createAIProduct, updateAIProduct, deleteAIProduct, restoreAIProduct, createAIProductDocument, setAIProductDocumentEnabled, deleteAIProductDocument, listCIMDClientCandidates, getCIMDClientCandidate, decideCIMDClientCandidate, listOnboardingSteps, getOnboardingStackOptions, getOrganizationOnboardingStack, setOrganizationOnboardingStack, listOnboardingUseCases, createOnboardingUseCase, updateOnboardingUseCase, deleteOnboardingUseCase, listOnboardingPlaybooks, createOnboardingPlaybook, updateOnboardingPlaybook, deleteOnboardingPlaybook, cloneOnboardingPlaybook, getOrganizationOnboardingPlaybook, assignOrganizationOnboardingPlaybook, listSignupOffers, createSignupOffer, updateSignupOffer, getSelfServeStatus, setSelfServeDisabled, listPlatformMcpFeedback, getStripeSubscriptionCandidate, setStripeSubscription, listCustomerUsage, listUpstreamOAuthMigrationOrganizations, getUpstreamOAuthMigrationStatus, runUpstreamOAuthMigration, enableUpstreamAuthEnforcement, disableUpstreamAuthEnforcement, backfillMcpAuthGrants, backfillMcpConnectGrants, getSecretBackfills, runMarketplaceTokenBackfill, runRunnerKeyOrganizationBackfill, getProjectRedeployPreview, redeployProject, searchAPIKeyRevocationTargets, previewAPIKeyRevocation, revokeAPIKeys, previewIdleAPIKeyRevocation, runIdleAPIKeyRevocation, listCustomDomains, listPlatformExternalCredentials, getGcpIamPlatformCredential, createGcpIamPlatformCredential, updateGcpIamPlatformCredential, verifyGcpIamPlatformCredential, deleteGcpIamPlatformCredential, getMemoryEvalOptions, listMemoryEvalRuns, getMemoryEvalRun, startMemoryEvalRun, listAssistantOrganizations, repairOrganizationAssistantAgentNames, backfillOrganizationAssistantBuiltinGrants, migrateOrganizationAssistantSlack, listOrganizationAssistants, migrateOrganizationAssistantIdentities, migrateOrganizationAssistantsToKit, getHooksRollout, getHooksReleaseProgress, setHooksRolloutDefault, getOrganizationHooksRollout, setOrganizationHooksRollout, clearOrganizationHooksRollout, listTailscaleOAuthMigration, runTailscaleOAuthMigrationStep, getOrganizationEncryption, listOrganizationEncryptionTransitions, enrollOrganizationEncryption, rollbackOrganizationEncryption, runOrganizationEncryption, finalizeOrganizationEncryption, listPluginRepositoryMigrations, applyPluginRepositoryMigrations, reprovisionPluginRepository goa.Endpoint) *Client {
+func NewClient(login, callback, logout, getSession, getOrganizationFeatures, setOrganizationFeature, getOrganizationChatAnalysisSettings, setOrganizationChatAnalysisSettings, triggerOrganizationChatAnalysis, openOrganizationInDashboard, getProject, updateOrganization, bulkUpdateAccountType, disableOrganization, enableOrganization, resolveOrganizations, bulkDisableOrganizations, getOrganization, listOrganizationMembers, listOrganizationProjects, listProjectMcpServers, listOrganizationActivity, listUsers, listUserOrganizations, listOrganizations, extendTrial, createOrganization, rearmTrial, getOrganizationStats, repairInferenceKey, getInferenceKeys, setInferenceKeyMonthlyLimit, getInferenceSpendHistory, getPaygBillingSummary, getStripeCustomer, setStripeCustomer, setAdoptionDashboardURL, getStripeSubscription, cancelStripeSubscription, resumeStripeSubscription, markEnterpriseTrialConverted, createGlobalIssuer, getGlobalIssuerDuplicatePreflight, listGlobalIssuers, getGlobalIssuer, updateGlobalIssuer, deleteGlobalIssuer, fetchGlobalIssuerMetadata, refreshGlobalIssuerMetadata, listGlobalIssuerConvergenceCandidates, getGlobalIssuerMigratePreflight, migrateToGlobalIssuer, uploadPlatformImage, serveImage, startTrial, changeTrialEndDate, getMeterUsage, getSpendBreakdown, getSupportMatrix, updateSupportMatrix, getSupportCoverage, describeMcpServerHealth, setMcpServerScopePin, getMcpServerToolCalls, getHookClients, getOrganizationHookFleet, listRegistryPromotionCandidates, getRegistryPromotionCandidate, promoteRegistryCandidate, curateRegistryPromotionCandidate, retryRegistryPromotionDocs, getRegistryOktaCandidates, listRegistryOktaUnmapped, listRegistryEntries, getRegistryEntry, createRegistryEntry, saveRegistryEntry, setRegistryEntryPublished, listAIProducts, getAIProduct, createAIProduct, updateAIProduct, deleteAIProduct, restoreAIProduct, createAIProductDocument, setAIProductDocumentEnabled, deleteAIProductDocument, reverifyAIProductDocument, listCIMDClientCandidates, getCIMDClientCandidate, decideCIMDClientCandidate, approveCIMDClientCandidate, listOnboardingSteps, getOnboardingStackOptions, getOrganizationOnboardingStack, setOrganizationOnboardingStack, listOnboardingUseCases, createOnboardingUseCase, updateOnboardingUseCase, deleteOnboardingUseCase, listOnboardingPlaybooks, createOnboardingPlaybook, updateOnboardingPlaybook, deleteOnboardingPlaybook, cloneOnboardingPlaybook, getOrganizationOnboardingPlaybook, assignOrganizationOnboardingPlaybook, listSignupOffers, createSignupOffer, updateSignupOffer, getSelfServeStatus, setSelfServeDisabled, listPlatformMcpFeedback, getStripeSubscriptionCandidate, setStripeSubscription, listCustomerUsage, listUpstreamOAuthMigrationOrganizations, getUpstreamOAuthMigrationStatus, runUpstreamOAuthMigration, enableUpstreamAuthEnforcement, disableUpstreamAuthEnforcement, backfillMcpAuthGrants, backfillMcpConnectGrants, getSecretBackfills, runMarketplaceTokenBackfill, runRunnerKeyOrganizationBackfill, getProjectRedeployPreview, redeployProject, searchAPIKeyRevocationTargets, previewAPIKeyRevocation, revokeAPIKeys, previewIdleAPIKeyRevocation, runIdleAPIKeyRevocation, listCustomDomains, listPlatformExternalCredentials, getGcpIamPlatformCredential, createGcpIamPlatformCredential, updateGcpIamPlatformCredential, verifyGcpIamPlatformCredential, deleteGcpIamPlatformCredential, getMemoryEvalOptions, listMemoryEvalRuns, getMemoryEvalRun, startMemoryEvalRun, listAssistantOrganizations, repairOrganizationAssistantAgentNames, backfillOrganizationAssistantBuiltinGrants, migrateOrganizationAssistantSlack, listOrganizationAssistants, migrateOrganizationAssistantIdentities, migrateOrganizationAssistantsToKit, getHooksRollout, getHooksReleaseProgress, setHooksRolloutDefault, getOrganizationHooksRollout, setOrganizationHooksRollout, clearOrganizationHooksRollout, listTailscaleOAuthMigration, runTailscaleOAuthMigrationStep, getOrganizationEncryption, listOrganizationEncryptionTransitions, enrollOrganizationEncryption, rollbackOrganizationEncryption, runOrganizationEncryption, finalizeOrganizationEncryption, listPluginRepositoryMigrations, applyPluginRepositoryMigrations, reprovisionPluginRepository goa.Endpoint) *Client {
 	return &Client{
 		LoginEndpoint:                                      login,
 		CallbackEndpoint:                                   callback,
@@ -275,9 +277,11 @@ func NewClient(login, callback, logout, getSession, getOrganizationFeatures, set
 		CreateAIProductDocumentEndpoint:                    createAIProductDocument,
 		SetAIProductDocumentEnabledEndpoint:                setAIProductDocumentEnabled,
 		DeleteAIProductDocumentEndpoint:                    deleteAIProductDocument,
+		ReverifyAIProductDocumentEndpoint:                  reverifyAIProductDocument,
 		ListCIMDClientCandidatesEndpoint:                   listCIMDClientCandidates,
 		GetCIMDClientCandidateEndpoint:                     getCIMDClientCandidate,
 		DecideCIMDClientCandidateEndpoint:                  decideCIMDClientCandidate,
+		ApproveCIMDClientCandidateEndpoint:                 approveCIMDClientCandidate,
 		ListOnboardingStepsEndpoint:                        listOnboardingSteps,
 		GetOnboardingStackOptionsEndpoint:                  getOnboardingStackOptions,
 		GetOrganizationOnboardingStackEndpoint:             getOrganizationOnboardingStack,
@@ -2353,6 +2357,29 @@ func (c *Client) DeleteAIProductDocument(ctx context.Context, p *DeleteAIProduct
 	return ires.(*AdminAIProduct), nil
 }
 
+// ReverifyAIProductDocument calls the "reverifyAIProductDocument" endpoint of
+// the "admin" service.
+// ReverifyAIProductDocument may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) ReverifyAIProductDocument(ctx context.Context, p *ReverifyAIProductDocumentPayload) (res *AdminAIProductDocumentCheck, err error) {
+	var ires any
+	ires, err = c.ReverifyAIProductDocumentEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*AdminAIProductDocumentCheck), nil
+}
+
 // ListCIMDClientCandidates calls the "listCIMDClientCandidates" endpoint of
 // the "admin" service.
 // ListCIMDClientCandidates may return the following errors:
@@ -2416,6 +2443,29 @@ func (c *Client) GetCIMDClientCandidate(ctx context.Context, p *GetCIMDClientCan
 func (c *Client) DecideCIMDClientCandidate(ctx context.Context, p *DecideCIMDClientCandidatePayload) (res *AdminCIMDClientCandidateDetail, err error) {
 	var ires any
 	ires, err = c.DecideCIMDClientCandidateEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*AdminCIMDClientCandidateDetail), nil
+}
+
+// ApproveCIMDClientCandidate calls the "approveCIMDClientCandidate" endpoint
+// of the "admin" service.
+// ApproveCIMDClientCandidate may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) ApproveCIMDClientCandidate(ctx context.Context, p *ApproveCIMDClientCandidatePayload) (res *AdminCIMDClientCandidateDetail, err error) {
+	var ires any
+	ires, err = c.ApproveCIMDClientCandidateEndpoint(ctx, p)
 	if err != nil {
 		return
 	}

@@ -23,6 +23,34 @@ func (q *Queries) AdminAcquireStripeSubscriptionLock(ctx context.Context, stripe
 	return err
 }
 
+const adminApproveCIMDClientCandidate = `-- name: AdminApproveCIMDClientCandidate :execrows
+UPDATE cimd_client_candidates
+SET
+  status = 'approved',
+  reason = NULL,
+  reviewed_by = $1::text,
+  reviewed_at = clock_timestamp(),
+  document_id = $2::uuid,
+  updated_at = clock_timestamp()
+WHERE id = $3
+  AND status = 'pending'
+`
+
+type AdminApproveCIMDClientCandidateParams struct {
+	ReviewedBy string
+	DocumentID uuid.UUID
+	ID         uuid.UUID
+}
+
+// Approves only a pending candidate, as AdminDecideCIMDClientCandidate decides.
+func (q *Queries) AdminApproveCIMDClientCandidate(ctx context.Context, arg AdminApproveCIMDClientCandidateParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adminApproveCIMDClientCandidate, arg.ReviewedBy, arg.DocumentID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const adminAuditProjectBelongsToOrganization = `-- name: AdminAuditProjectBelongsToOrganization :one
 SELECT EXISTS (
     SELECT 1 FROM projects
@@ -563,11 +591,13 @@ func (q *Queries) AdminCreateAIProduct(ctx context.Context, arg AdminCreateAIPro
 
 const adminCreateAIProductDocument = `-- name: AdminCreateAIProductDocument :one
 INSERT INTO ai_product_cimd_documents (
-  ai_product_id, url, display_name, enabled, is_pattern, created_by, updated_by
+  ai_product_id, url, display_name, enabled, is_pattern, verified_at, created_by, updated_by
 )
-SELECT p.id, $1, $2, $3, $4, $5::text, $5::text
+SELECT p.id, $1, $2, $3, $4,
+  CASE WHEN $5::boolean THEN clock_timestamp() END,
+  $6::text, $6::text
 FROM ai_products p
-WHERE p.id = $6 AND p.deleted IS FALSE
+WHERE p.id = $7 AND p.deleted IS FALSE
 RETURNING id
 `
 
@@ -576,16 +606,19 @@ type AdminCreateAIProductDocumentParams struct {
 	DisplayName string
 	Enabled     bool
 	IsPattern   bool
+	Verified    bool
 	Actor       string
 	AiProductID string
 }
 
+// verified records that the live document passed a check just now.
 func (q *Queries) AdminCreateAIProductDocument(ctx context.Context, arg AdminCreateAIProductDocumentParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, adminCreateAIProductDocument,
 		arg.Url,
 		arg.DisplayName,
 		arg.Enabled,
 		arg.IsPattern,
+		arg.Verified,
 		arg.Actor,
 		arg.AiProductID,
 	)
@@ -750,14 +783,16 @@ func (q *Queries) AdminFindAgentSlackAuthClient(ctx context.Context, arg AdminFi
 }
 
 const adminFindLiveAIProductDocumentByURL = `-- name: AdminFindLiveAIProductDocumentByURL :one
-SELECT d.ai_product_id, p.display_name AS product_display_name, p.deleted AS product_deleted
+SELECT d.id, d.ai_product_id, d.is_pattern, p.display_name AS product_display_name, p.deleted AS product_deleted
 FROM ai_product_cimd_documents d
 JOIN ai_products p ON p.id = d.ai_product_id
 WHERE d.url = $1 AND d.deleted IS FALSE
 `
 
 type AdminFindLiveAIProductDocumentByURLRow struct {
+	ID                 uuid.UUID
 	AiProductID        string
+	IsPattern          bool
 	ProductDisplayName string
 	ProductDeleted     bool
 }
@@ -766,7 +801,13 @@ type AdminFindLiveAIProductDocumentByURLRow struct {
 func (q *Queries) AdminFindLiveAIProductDocumentByURL(ctx context.Context, url string) (AdminFindLiveAIProductDocumentByURLRow, error) {
 	row := q.db.QueryRow(ctx, adminFindLiveAIProductDocumentByURL, url)
 	var i AdminFindLiveAIProductDocumentByURLRow
-	err := row.Scan(&i.AiProductID, &i.ProductDisplayName, &i.ProductDeleted)
+	err := row.Scan(
+		&i.ID,
+		&i.AiProductID,
+		&i.IsPattern,
+		&i.ProductDisplayName,
+		&i.ProductDeleted,
+	)
 	return i, err
 }
 
@@ -869,7 +910,7 @@ func (q *Queries) AdminGetAIProduct(ctx context.Context, id string) (AdminGetAIP
 }
 
 const adminGetAIProductDocumentState = `-- name: AdminGetAIProductDocumentState :one
-SELECT d.ai_product_id, d.enabled, d.deleted, p.deleted AS product_deleted
+SELECT d.ai_product_id, d.url, d.is_pattern, d.enabled, d.deleted, p.deleted AS product_deleted
 FROM ai_product_cimd_documents d
 JOIN ai_products p ON p.id = d.ai_product_id
 WHERE d.id = $1
@@ -877,6 +918,8 @@ WHERE d.id = $1
 
 type AdminGetAIProductDocumentStateRow struct {
 	AiProductID    string
+	Url            string
+	IsPattern      bool
 	Enabled        bool
 	Deleted        bool
 	ProductDeleted bool
@@ -887,6 +930,8 @@ func (q *Queries) AdminGetAIProductDocumentState(ctx context.Context, id uuid.UU
 	var i AdminGetAIProductDocumentStateRow
 	err := row.Scan(
 		&i.AiProductID,
+		&i.Url,
+		&i.IsPattern,
 		&i.Enabled,
 		&i.Deleted,
 		&i.ProductDeleted,
@@ -927,43 +972,32 @@ SELECT
   c.reviewed_by,
   c.reviewed_at,
   c.document_id,
+  d.ai_product_id AS product_id,
+  p.display_name AS product_name,
+  -- Whether the approval's document and its product are both still live.
+  COALESCE(d.deleted IS FALSE AND p.deleted IS FALSE, false)::boolean AS document_live,
   c.first_seen_at,
-  c.last_seen_at,
-  reach.issuer_count,
-  reach.organization_count,
-  reach.platform_wide
+  c.last_seen_at
 FROM cimd_client_candidates AS c
-CROSS JOIN LATERAL (
-  -- Live issuers only: a soft-deleted issuer, or one whose project is
-  -- soft-deleted, no longer reaches anyone.
-  SELECT
-    count(*)::bigint AS issuer_count,
-    count(DISTINCT s.organization_id)::bigint AS organization_count,
-    COALESCE(bool_or(s.organization_id IS NULL), false)::boolean AS platform_wide
-  FROM cimd_client_candidate_sightings AS s
-  JOIN user_session_issuers AS iss ON iss.id = s.user_session_issuer_id
-  LEFT JOIN projects AS project ON project.id = iss.project_id
-  WHERE s.candidate_id = c.id
-    AND iss.deleted IS FALSE
-    AND (iss.project_id IS NULL OR project.deleted IS FALSE)
-) AS reach
+LEFT JOIN ai_product_cimd_documents AS d ON d.id = c.document_id
+LEFT JOIN ai_products AS p ON p.id = d.ai_product_id
 WHERE c.id = $1
 `
 
 type AdminGetCIMDClientCandidateRow struct {
-	ID                uuid.UUID
-	Url               string
-	ClientName        pgtype.Text
-	Status            string
-	Reason            pgtype.Text
-	ReviewedBy        pgtype.Text
-	ReviewedAt        pgtype.Timestamptz
-	DocumentID        uuid.NullUUID
-	FirstSeenAt       pgtype.Timestamptz
-	LastSeenAt        pgtype.Timestamptz
-	IssuerCount       int64
-	OrganizationCount int64
-	PlatformWide      bool
+	ID           uuid.UUID
+	Url          string
+	ClientName   pgtype.Text
+	Status       string
+	Reason       pgtype.Text
+	ReviewedBy   pgtype.Text
+	ReviewedAt   pgtype.Timestamptz
+	DocumentID   uuid.NullUUID
+	ProductID    pgtype.Text
+	ProductName  pgtype.Text
+	DocumentLive bool
+	FirstSeenAt  pgtype.Timestamptz
+	LastSeenAt   pgtype.Timestamptz
 }
 
 func (q *Queries) AdminGetCIMDClientCandidate(ctx context.Context, id uuid.UUID) (AdminGetCIMDClientCandidateRow, error) {
@@ -978,11 +1012,11 @@ func (q *Queries) AdminGetCIMDClientCandidate(ctx context.Context, id uuid.UUID)
 		&i.ReviewedBy,
 		&i.ReviewedAt,
 		&i.DocumentID,
+		&i.ProductID,
+		&i.ProductName,
+		&i.DocumentLive,
 		&i.FirstSeenAt,
 		&i.LastSeenAt,
-		&i.IssuerCount,
-		&i.OrganizationCount,
-		&i.PlatformWide,
 	)
 	return i, err
 }
@@ -1792,7 +1826,11 @@ WHERE ($1::boolean OR p.deleted IS FALSE)
     OR strpos(lower(p.id), lower($2::text)) > 0
     OR strpos(lower(p.display_name), lower($2::text)) > 0
   )
-ORDER BY p.deleted, lower(p.display_name), p.id COLLATE "C"
+ORDER BY
+  p.deleted,
+  ($2::text IS NOT NULL AND p.id = lower($2::text)) DESC,
+  lower(p.display_name),
+  p.id COLLATE "C"
 LIMIT $3
 `
 
@@ -1814,6 +1852,8 @@ type AdminListAIProductsRow struct {
 
 // The AI client catalog is global reference data, not tenant-owned, so these
 // queries have no organization or project scope.
+// Live products lead; within each group an exact ID match leads, so the
+// limit never hides a live one.
 func (q *Queries) AdminListAIProducts(ctx context.Context, arg AdminListAIProductsParams) ([]AdminListAIProductsRow, error) {
 	rows, err := q.db.Query(ctx, adminListAIProducts, arg.IncludeDeleted, arg.Query, arg.RowLimit)
 	if err != nil {
@@ -1880,6 +1920,44 @@ func (q *Queries) AdminListAgentSlackAuthClientGrants(ctx context.Context, arg A
 	for rows.Next() {
 		var i AdminListAgentSlackAuthClientGrantsRow
 		if err := rows.Scan(&i.GrantID, &i.AuthClientID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminListApprovedCIMDClientCandidatesOnRemovedDocuments = `-- name: AdminListApprovedCIMDClientCandidatesOnRemovedDocuments :many
+SELECT c.id, c.url
+FROM cimd_client_candidates AS c
+JOIN ai_product_cimd_documents AS d ON d.id = c.document_id
+JOIN ai_products AS p ON p.id = d.ai_product_id
+WHERE c.status = 'approved'
+  AND (d.deleted OR p.deleted)
+ORDER BY c.id
+FOR UPDATE OF c
+`
+
+type AdminListApprovedCIMDClientCandidatesOnRemovedDocumentsRow struct {
+	ID  uuid.UUID
+	Url string
+}
+
+// Approved candidates whose document, or its product, is deleted. Locks them
+// so a removal and a concurrent decision serialize.
+func (q *Queries) AdminListApprovedCIMDClientCandidatesOnRemovedDocuments(ctx context.Context) ([]AdminListApprovedCIMDClientCandidatesOnRemovedDocumentsRow, error) {
+	rows, err := q.db.Query(ctx, adminListApprovedCIMDClientCandidatesOnRemovedDocuments)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminListApprovedCIMDClientCandidatesOnRemovedDocumentsRow
+	for rows.Next() {
+		var i AdminListApprovedCIMDClientCandidatesOnRemovedDocumentsRow
+		if err := rows.Scan(&i.ID, &i.Url); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -2303,7 +2381,24 @@ func (q *Queries) AdminListAssistantSlackTriggers(ctx context.Context, arg Admin
 }
 
 const adminListCIMDClientCandidateSightings = `-- name: AdminListCIMDClientCandidateSightings :many
+WITH reach AS (
+  -- Live issuers only: a soft-deleted issuer, or one whose project is
+  -- soft-deleted, no longer reaches anyone.
+  SELECT
+    count(*)::bigint AS issuer_count,
+    count(DISTINCT rs.organization_id)::bigint AS organization_count,
+    COALESCE(bool_or(rs.organization_id IS NULL), false)::boolean AS platform_wide
+  FROM cimd_client_candidate_sightings AS rs
+  JOIN user_session_issuers AS riss ON riss.id = rs.user_session_issuer_id
+  LEFT JOIN projects AS rproject ON rproject.id = riss.project_id
+  WHERE rs.candidate_id = $1
+    AND riss.deleted IS FALSE
+    AND (riss.project_id IS NULL OR rproject.deleted IS FALSE)
+)
 SELECT
+  reach.issuer_count,
+  reach.organization_count,
+  reach.platform_wide,
   s.user_session_issuer_id,
   iss.slug AS issuer_slug,
   -- Same liveness rule as reach: a deleted project takes its issuers with it.
@@ -2316,6 +2411,7 @@ FROM cimd_client_candidate_sightings AS s
 JOIN user_session_issuers AS iss ON iss.id = s.user_session_issuer_id
 LEFT JOIN projects AS project ON project.id = iss.project_id
 LEFT JOIN organization_metadata AS om ON om.id = s.organization_id
+CROSS JOIN reach
 WHERE s.candidate_id = $1
 ORDER BY s.last_seen_at DESC, s.user_session_issuer_id
 LIMIT $2
@@ -2327,6 +2423,9 @@ type AdminListCIMDClientCandidateSightingsParams struct {
 }
 
 type AdminListCIMDClientCandidateSightingsRow struct {
+	IssuerCount         int64
+	OrganizationCount   int64
+	PlatformWide        bool
 	UserSessionIssuerID uuid.UUID
 	IssuerSlug          string
 	IssuerDeleted       bool
@@ -2338,6 +2437,8 @@ type AdminListCIMDClientCandidateSightingsRow struct {
 
 // Most recent first, soft-deleted issuers included. Filtered by
 // cimd_client_candidate_sightings_candidate_issuer_key; the sort is in memory.
+// Each row carries the candidate's reach, so the two come from one statement
+// and agree; no rows means no sightings and so no reach.
 func (q *Queries) AdminListCIMDClientCandidateSightings(ctx context.Context, arg AdminListCIMDClientCandidateSightingsParams) ([]AdminListCIMDClientCandidateSightingsRow, error) {
 	rows, err := q.db.Query(ctx, adminListCIMDClientCandidateSightings, arg.CandidateID, arg.RowLimit)
 	if err != nil {
@@ -2348,6 +2449,9 @@ func (q *Queries) AdminListCIMDClientCandidateSightings(ctx context.Context, arg
 	for rows.Next() {
 		var i AdminListCIMDClientCandidateSightingsRow
 		if err := rows.Scan(
+			&i.IssuerCount,
+			&i.OrganizationCount,
+			&i.PlatformWide,
 			&i.UserSessionIssuerID,
 			&i.IssuerSlug,
 			&i.IssuerDeleted,
@@ -4383,6 +4487,49 @@ func (q *Queries) AdminLockAssistantAgentNames(ctx context.Context, organization
 	return err
 }
 
+const adminLockCIMDClientCandidateForApproval = `-- name: AdminLockCIMDClientCandidateForApproval :one
+SELECT
+  c.status,
+  c.url,
+  c.reviewed_by,
+  d.ai_product_id AS product_id,
+  COALESCE(d.deleted IS FALSE AND p.deleted IS FALSE, false)::boolean AS document_live,
+  c.reviewed_at,
+  c.document_id
+FROM cimd_client_candidates AS c
+LEFT JOIN ai_product_cimd_documents AS d ON d.id = c.document_id
+LEFT JOIN ai_products AS p ON p.id = d.ai_product_id
+WHERE c.id = $1
+FOR UPDATE OF c
+`
+
+type AdminLockCIMDClientCandidateForApprovalRow struct {
+	Status       string
+	Url          string
+	ReviewedBy   pgtype.Text
+	ProductID    pgtype.Text
+	DocumentLive bool
+	ReviewedAt   pgtype.Timestamptz
+	DocumentID   uuid.NullUUID
+}
+
+// Locks one candidate for an approval, with the product its document belongs
+// to, so a concurrent decision waits for the approval to commit or roll back.
+func (q *Queries) AdminLockCIMDClientCandidateForApproval(ctx context.Context, id uuid.UUID) (AdminLockCIMDClientCandidateForApprovalRow, error) {
+	row := q.db.QueryRow(ctx, adminLockCIMDClientCandidateForApproval, id)
+	var i AdminLockCIMDClientCandidateForApprovalRow
+	err := row.Scan(
+		&i.Status,
+		&i.Url,
+		&i.ReviewedBy,
+		&i.ProductID,
+		&i.DocumentLive,
+		&i.ReviewedAt,
+		&i.DocumentID,
+	)
+	return i, err
+}
+
 const adminLockPluginRepositoryMigrationConnection = `-- name: AdminLockPluginRepositoryMigrationConnection :one
 SELECT c.project_id
 FROM plugin_github_connections c
@@ -4590,6 +4737,43 @@ func (q *Queries) AdminRemoteSessionValidationCounts(ctx context.Context, arg Ad
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminReopenCIMDClientCandidates = `-- name: AdminReopenCIMDClientCandidates :many
+UPDATE cimd_client_candidates
+SET
+  status = 'pending',
+  reason = NULL,
+  reviewed_by = NULL,
+  reviewed_at = clock_timestamp(),
+  document_id = NULL,
+  updated_at = clock_timestamp()
+WHERE id = ANY($1::uuid[])
+  AND status = 'approved'
+RETURNING id
+`
+
+// Returns approved candidates to review, clearing the approval. reviewed_at
+// takes the reopen time, so an approval that started before this can tell
+// the review moved on; recording sightings never writes it.
+func (q *Queries) AdminReopenCIMDClientCandidates(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, adminReopenCIMDClientCandidates, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -5110,6 +5294,29 @@ type AdminSetAIProductDocumentEnabledParams struct {
 
 func (q *Queries) AdminSetAIProductDocumentEnabled(ctx context.Context, arg AdminSetAIProductDocumentEnabledParams) (int64, error) {
 	result, err := q.db.Exec(ctx, adminSetAIProductDocumentEnabled, arg.Enabled, arg.Actor, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const adminSetAIProductDocumentVerification = `-- name: AdminSetAIProductDocumentVerification :execrows
+UPDATE ai_product_cimd_documents d
+SET verified_at = clock_timestamp(), verification_error = $1::text
+FROM ai_products p
+WHERE d.id = $2 AND p.id = d.ai_product_id
+  AND d.deleted IS FALSE AND p.deleted IS FALSE
+`
+
+type AdminSetAIProductDocumentVerificationParams struct {
+	VerificationError pgtype.Text
+	ID                uuid.UUID
+}
+
+// A check is not an edit, so the document's change stamp stays. A NULL
+// verification_error records a pass.
+func (q *Queries) AdminSetAIProductDocumentVerification(ctx context.Context, arg AdminSetAIProductDocumentVerificationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adminSetAIProductDocumentVerification, arg.VerificationError, arg.ID)
 	if err != nil {
 		return 0, err
 	}

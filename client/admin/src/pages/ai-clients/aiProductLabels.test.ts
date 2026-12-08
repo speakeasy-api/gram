@@ -11,6 +11,10 @@ it("labels known check failures", () => {
   expect(checkFailureLabel("contains_secret")).toBe(
     "CIMD contains client_secret or client_secret_expires_at, which are not allowed",
   );
+  // Also a 200 whose body could not be read in full, so no status is named.
+  expect(checkFailureLabel("unreachable")).toBe(
+    "Could not retrieve the complete CIMD",
+  );
 });
 
 it("has no label for a code it does not know", () => {

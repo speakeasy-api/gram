@@ -8,6 +8,10 @@ import { adminRestoreAIProduct } from "@gram/admin-client/funcs/adminRestoreAIPr
 import { adminCreateAIProductDocument } from "@gram/admin-client/funcs/adminCreateAIProductDocument";
 import { adminSetAIProductDocumentEnabled } from "@gram/admin-client/funcs/adminSetAIProductDocumentEnabled";
 import { adminDeleteAIProductDocument } from "@gram/admin-client/funcs/adminDeleteAIProductDocument";
+import { adminReverifyAIProductDocument } from "@gram/admin-client/funcs/adminReverifyAIProductDocument";
+import { adminApproveCIMDClientCandidate } from "@gram/admin-client/funcs/adminApproveCIMDClientCandidate";
+import type { AdminAIProductDocumentCheck } from "@gram/admin-client/models/components/adminaiproductdocumentcheck";
+import type { ApproveCIMDClientCandidateRequestBody } from "@gram/admin-client/models/components/approvecimdclientcandidaterequestbody";
 import type { AdminAIProduct } from "@gram/admin-client/models/components/adminaiproduct";
 import type { CreateAIProductRequestBody } from "@gram/admin-client/models/components/createaiproductrequestbody";
 import type { UpdateAIProductRequestBody } from "@gram/admin-client/models/components/updateaiproductrequestbody";
@@ -1607,6 +1611,28 @@ export function deleteAIProductDocument(id: string): Promise<AdminAIProduct> {
   return redirecting(
     unwrapAsync(
       adminDeleteAIProductDocument(redirectingClient, { id }, NO_RETRY),
+    ),
+  );
+}
+
+// The same staff member repeating an approval gets it back, so a lost response
+// is safe to retry by hand; the client does not retry on its own.
+export function approveCIMDClientCandidate(
+  request: ApproveCIMDClientCandidateRequestBody,
+): Promise<AdminCIMDClientCandidateDetail> {
+  return redirecting(
+    unwrapAsync(
+      adminApproveCIMDClientCandidate(redirectingClient, request, NO_RETRY),
+    ),
+  );
+}
+
+export function reverifyAIProductDocument(
+  id: string,
+): Promise<AdminAIProductDocumentCheck> {
+  return redirecting(
+    unwrapAsync(
+      adminReverifyAIProductDocument(redirectingClient, { id }, NO_RETRY),
     ),
   );
 }

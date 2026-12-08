@@ -442,6 +442,11 @@ func DeleteAIProductDocumentAdminPath() string {
 	return "/admin/aiProductDocuments.delete"
 }
 
+// ReverifyAIProductDocumentAdminPath returns the URL path to the admin service reverifyAIProductDocument HTTP endpoint.
+func ReverifyAIProductDocumentAdminPath() string {
+	return "/admin/aiProductDocuments.reverify"
+}
+
 // ListCIMDClientCandidatesAdminPath returns the URL path to the admin service listCIMDClientCandidates HTTP endpoint.
 func ListCIMDClientCandidatesAdminPath() string {
 	return "/admin/cimdClientCandidates.list"
@@ -455,6 +460,11 @@ func GetCIMDClientCandidateAdminPath() string {
 // DecideCIMDClientCandidateAdminPath returns the URL path to the admin service decideCIMDClientCandidate HTTP endpoint.
 func DecideCIMDClientCandidateAdminPath() string {
 	return "/admin/cimdClientCandidates.decide"
+}
+
+// ApproveCIMDClientCandidateAdminPath returns the URL path to the admin service approveCIMDClientCandidate HTTP endpoint.
+func ApproveCIMDClientCandidateAdminPath() string {
+	return "/admin/cimdClientCandidates.approve"
 }
 
 // ListOnboardingStepsAdminPath returns the URL path to the admin service listOnboardingSteps HTTP endpoint.
