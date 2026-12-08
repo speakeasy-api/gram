@@ -198,6 +198,12 @@ func PluginPublishWorkflow(ctx workflow.Context, params PluginPublishParams) (*p
 			workflow.GetLogger(ctx).Warn("plugin project publish skipped: organization is disabled", "error", err.Error())
 			return &plugins.PublishProjectResult{RepoURL: "", Skipped: true}, nil
 		}
+		if errors.As(err, &appErr) && appErr.Type() == activities.ErrTypePluginServerAddressUnresolved {
+			// A plugin server has no usable address under the tenant's own
+			// network settings, so nothing publishes until they change.
+			workflow.GetLogger(ctx).Warn("plugin project publish skipped: plugin server has no usable address", "error", err.Error())
+			return &plugins.PublishProjectResult{RepoURL: "", Skipped: true}, nil
+		}
 		return nil, fmt.Errorf("publish plugin project: %w", err)
 	}
 	recordPluginProjectPublishOutcome(ctx, result, nil)

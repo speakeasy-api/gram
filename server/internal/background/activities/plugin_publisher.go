@@ -37,6 +37,12 @@ const ErrTypePluginActorNotMember = "PluginActorNotMember"
 // refused the same way until the organization is re-enabled.
 const ErrTypeOrganizationDisabled = "PluginOrganizationDisabled"
 
+// ErrTypePluginServerAddressUnresolved tags the non-retryable Temporal
+// application error returned when a plugin server has no usable address, such
+// as a private-only server in an organization without a private network. A
+// retry fails the same way until the tenant changes the server or network.
+const ErrTypePluginServerAddressUnresolved = "PluginServerAddressUnresolved"
+
 type PluginPublishClient interface {
 	PublishProject(ctx context.Context, input plugins.PublishProjectInput) (*plugins.PublishProjectResult, error)
 }
@@ -153,6 +159,11 @@ func (p *PluginPublisher) PublishProject(ctx context.Context, input plugins.Publ
 		}
 		if errors.Is(err, plugins.ErrOrganizationDisabled) {
 			return nil, temporal.NewNonRetryableApplicationError(err.Error(), ErrTypeOrganizationDisabled, err)
+		}
+		if errors.Is(err, plugins.ErrUnresolvedPluginServerAddress) {
+			// err.Error() names the server and plugin, which is what an
+			// operator needs to point the tenant at.
+			return nil, temporal.NewNonRetryableApplicationError(err.Error(), ErrTypePluginServerAddressUnresolved, err)
 		}
 		return nil, fmt.Errorf("publish plugin project: %w", err)
 	}

@@ -349,7 +349,10 @@ func newWorkerInterceptors() []interceptor.WorkerInterceptor {
 	return []interceptor.WorkerInterceptor{
 		&interceptors.Recovery{WorkerInterceptorBase: interceptor.WorkerInterceptorBase{}},
 		&interceptors.InjectExecutionInfo{WorkerInterceptorBase: interceptor.WorkerInterceptorBase{}},
-		&interceptors.Logging{WorkerInterceptorBase: interceptor.WorkerInterceptorBase{}},
+		&interceptors.Logging{
+			WorkerInterceptorBase: interceptor.WorkerInterceptorBase{},
+			ExpectedRejections:    []string{activitiespkg.ErrTypePluginServerAddressUnresolved},
+		},
 	}
 }
 

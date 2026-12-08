@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/converter"
+	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
 	"go.temporal.io/sdk/workflow"
 
@@ -357,6 +358,10 @@ func (c *rejectingPublishClient) PublishProject(context.Context, plugins.Publish
 // publish whose organization is disabled.
 var errDisabledOrganization = oops.E(oops.CodeForbidden, plugins.ErrOrganizationDisabled, "organization is disabled")
 
+// errUnresolvedServerAddress is the error the plugins service returns for a
+// publish whose plugin has a server with no usable address.
+var errUnresolvedServerAddress = oops.E(oops.CodeFailedPrecondition, fmt.Errorf("private-only server: %w", plugins.ErrUnresolvedPluginServerAddress), "Plugin packages can't include server %q in plugin %q: it needs a private network.", "Internal Docs", "Default")
+
 func TestPluginPublishWorkflow_NoActorIsRejectedOnce(t *testing.T) {
 	t.Parallel()
 
@@ -413,4 +418,48 @@ func TestPluginPublishWorkflow_DisabledOrganizationIsRejectedOnce(t *testing.T) 
 	require.NoError(t, env.GetWorkflowResult(&result))
 	require.True(t, result.Skipped)
 	require.Equal(t, 1, client.calls, "a disabled organization's publish must not be retried")
+}
+
+func TestPluginPublishWorkflow_UnresolvedServerAddressIsRejectedOnce(t *testing.T) {
+	t.Parallel()
+
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+
+	client := &rejectingPublishClient{mu: sync.Mutex{}, calls: 0, err: errUnresolvedServerAddress}
+	var a Activities
+	a.pluginPublisher = activities.NewPluginPublisher(testenv.NewLogger(t), nil, client)
+	env.RegisterActivity(a.PublishPluginProject)
+
+	env.ExecuteWorkflow(PluginPublishWorkflow, PluginPublishParams{
+		ProjectID:       uuid.New(),
+		CreatedByUserID: "user_01HZ",
+		CommitMessage:   "Update plugin packages",
+		SkipIfUnchanged: true,
+	})
+
+	require.True(t, env.IsWorkflowCompleted())
+	require.NoError(t, env.GetWorkflowError())
+
+	var result plugins.PublishProjectResult
+	require.NoError(t, env.GetWorkflowResult(&result))
+	require.True(t, result.Skipped)
+	require.Equal(t, 1, client.calls, "a publish with an unresolved server address must not be retried")
+}
+
+// The activity keeps the service's message, which names the server and plugin
+// an operator needs to point the tenant at.
+func TestPluginPublisher_UnresolvedServerAddressIsNonRetryable(t *testing.T) {
+	t.Parallel()
+
+	client := &rejectingPublishClient{mu: sync.Mutex{}, calls: 0, err: errUnresolvedServerAddress}
+	publisher := activities.NewPluginPublisher(testenv.NewLogger(t), nil, client)
+
+	_, err := publisher.PublishProject(t.Context(), plugins.PublishProjectInput{ProjectID: uuid.New()})
+	var appErr *temporal.ApplicationError
+	require.ErrorAs(t, err, &appErr)
+	require.Equal(t, activities.ErrTypePluginServerAddressUnresolved, appErr.Type())
+	require.True(t, appErr.NonRetryable())
+	require.Contains(t, appErr.Error(), `"Internal Docs"`)
+	require.Contains(t, appErr.Error(), `"Default"`)
 }

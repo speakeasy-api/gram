@@ -77,7 +77,7 @@ func TestLogActivityResult_Success(t *testing.T) {
 	t.Parallel()
 
 	logger := &captureLogger{}
-	logActivityResult(logger, nil)
+	logActivityResult(logger, nil, nil)
 
 	require.Equal(t, []capturedLog{{level: "info", message: "activity finished"}}, logger.calls)
 }
@@ -86,7 +86,7 @@ func TestLogActivityResult_GenericError(t *testing.T) {
 	t.Parallel()
 
 	logger := &captureLogger{}
-	logActivityResult(logger, errors.New("boom"))
+	logActivityResult(logger, errors.New("boom"), []string{"Rejected"})
 
 	require.Equal(t, []capturedLog{{level: "error", message: "activity failed"}}, logger.calls)
 }
@@ -95,7 +95,25 @@ func TestLogActivityResult_Canceled(t *testing.T) {
 	t.Parallel()
 
 	logger := &captureLogger{}
-	logActivityResult(logger, temporal.NewCanceledError())
+	logActivityResult(logger, temporal.NewCanceledError(), nil)
 
 	require.Equal(t, []capturedLog{{level: "info", message: "activity canceled"}}, logger.calls)
+}
+
+func TestLogActivityResult_ExpectedRejection(t *testing.T) {
+	t.Parallel()
+
+	logger := &captureLogger{}
+	logActivityResult(logger, temporal.NewNonRetryableApplicationError("no usable address", "Rejected", nil), []string{"Rejected"})
+
+	require.Equal(t, []capturedLog{{level: "warn", message: "activity rejected"}}, logger.calls)
+}
+
+func TestLogActivityResult_UnlistedApplicationError(t *testing.T) {
+	t.Parallel()
+
+	logger := &captureLogger{}
+	logActivityResult(logger, temporal.NewNonRetryableApplicationError("repo conflict", "Conflict", nil), []string{"Rejected"})
+
+	require.Equal(t, []capturedLog{{level: "error", message: "activity failed"}}, logger.calls)
 }
