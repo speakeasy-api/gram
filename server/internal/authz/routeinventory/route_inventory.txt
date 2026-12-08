@@ -557,7 +557,7 @@ mcpConnectionHealth.getAttempt | session+project, key(producer)+project | projec
 mcpConnectionHealth.getAttemptCounts | session+project, key(producer)+project | project:read (project slug), ResolveReadScope
 mcpConnectionHealth.getSessionActivity | session+project, key(producer)+project | project:read (project slug), project:read
 mcpConnectionHealth.getSignInSummary | session+project, key(producer)+project | project:read (project slug), ResolveReadScope
-mcpConnectionHealth.getSuspectedProblem | session+project, key(producer)+project | project:read (project slug), ResolveReadScope
+mcpConnectionHealth.getSuspectedProblem | session+project, key(producer)+project | project:read (project slug), ResolveReadScope, mcp:read, project:read
 mcpConnectionHealth.listAttempts | session+project, key(producer)+project | project:read (project slug), ResolveReadScope
 mcpConnectionHealth.listDeniedClients | session+project, key(producer)+project | project:read (project slug), ResolveReadScope
 mcpConnectionHealth.listProjectSuspectedProblems | session+project, key(producer)+project | project:read (project slug), ResolveReadScope, mcp:read, project:read

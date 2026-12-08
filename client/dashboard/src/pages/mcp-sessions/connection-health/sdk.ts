@@ -375,6 +375,12 @@ function problemDetail(d: SdkSuspectedProblemDetail): SuspectedProblemDetail {
     serversTotal: d.serversTotal,
     asOf: iso(d.asOf),
     countsWidened: d.countsWidened,
+    serverCount: d.serverCount,
+    serverLink: d.serverLink && {
+      id: d.serverLink.id,
+      name: d.serverLink.name,
+      slug: d.serverLink.slug,
+    },
     servers: d.servers.map((s) => ({
       server: serverOf(s.server),
       member: server(s.member),

@@ -704,6 +704,7 @@ export function ConnectionLogsView({
         lockedServerId={serverId}
         serverNoun={serverNoun}
         providerName={providers.find((p) => p.id === providerId)?.slug}
+        inConnectionLogs
         onClose={() => setParam(ATTEMPT_PARAM, null)}
       />
     </div>

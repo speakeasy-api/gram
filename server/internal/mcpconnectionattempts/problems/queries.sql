@@ -43,3 +43,25 @@ INSERT INTO mcp_servers (project_id, slug, tunneled_mcp_server_id, visibility)
 SELECT tunnel.project_id, @name::text, tunnel.id, 'private'
 FROM tunnel
 RETURNING id;
+
+-- name: ListRemovedGatewayIDs :many
+-- The removed gateways among the ids in the organization, and in the project when one is given.
+SELECT gateway.id
+FROM meta_mcp_servers AS gateway
+WHERE gateway.organization_id = @organization_id::text
+    AND (sqlc.narg('project_id')::uuid IS NULL OR gateway.project_id = sqlc.narg('project_id')::uuid)
+    AND gateway.id = ANY(@ids::uuid[])
+    AND gateway.deleted IS TRUE;
+
+-- name: SoftDeleteGatewayFixture :execrows
+-- Test fixture: soft-deletes a gateway in a project.
+UPDATE meta_mcp_servers
+SET deleted_at = clock_timestamp()
+WHERE id = @id
+    AND project_id = @project_id;
+
+-- name: CreateRemovedGatewaysFixture :exec
+-- Test fixture: many gateways in a project, every one removed.
+INSERT INTO meta_mcp_servers (organization_id, project_id, name, deleted_at)
+SELECT @organization_id::text, @project_id::uuid, 'removed-' || g, clock_timestamp()
+FROM generate_series(1, @count::int) AS g;

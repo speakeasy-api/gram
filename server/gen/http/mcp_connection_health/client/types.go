@@ -2275,6 +2275,13 @@ type SuspectedProblemDetailResponseBody struct {
 	// True when a filter list was too long to send and was left out, so the chart,
 	// messages and filters may include unrelated failures.
 	CountsWidened *bool `form:"counts_widened,omitempty" json:"counts_widened,omitempty" xml:"counts_widened,omitempty"`
+	// Distinct MCP servers, gateways and toolsets its failures reached, a gateway
+	// member counted as its MCP server. Missing when some failure reached none.
+	ServerCount *int64 `form:"server_count,omitempty" json:"server_count,omitempty" xml:"server_count,omitempty"`
+	// The one MCP server every failure reached, directly or through a gateway: set
+	// only when server_count is 1, it is a live MCP server and the caller may open
+	// its page.
+	ServerLink *SuspectedProblemServerPageResponseBody `form:"server_link,omitempty" json:"server_link,omitempty" xml:"server_link,omitempty"`
 	// Stable for the same kind of failure on the same scope. It can change when
 	// the problem is regrouped.
 	ID       *string                            `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
@@ -2342,6 +2349,16 @@ type SuspectedProblemServerResponseBody struct {
 	Server   *ConnectionServerResponseBody `form:"server,omitempty" json:"server,omitempty" xml:"server,omitempty"`
 	Member   *ConnectionServerResponseBody `form:"member,omitempty" json:"member,omitempty" xml:"member,omitempty"`
 	Attempts *int64                        `form:"attempts,omitempty" json:"attempts,omitempty" xml:"attempts,omitempty"`
+}
+
+// SuspectedProblemServerPageResponseBody is used to define fields on response
+// body types.
+type SuspectedProblemServerPageResponseBody struct {
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Missing when the MCP server has none.
+	Slug *string `form:"slug,omitempty" json:"slug,omitempty" xml:"slug,omitempty"`
+	// Missing when the MCP server has no name or slug.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
 }
 
 // ProjectSuspectedProblemResponseBody is used to define fields on response
@@ -7318,6 +7335,11 @@ func ValidateSuspectedProblemDetailResponseBody(body *SuspectedProblemDetailResp
 	if body.AsOf != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.as_of", *body.AsOf, goa.FormatDateTime))
 	}
+	if body.ServerLink != nil {
+		if err2 := ValidateSuspectedProblemServerPageResponseBody(body.ServerLink); err2 != nil {
+			err = goa.MergeErrors(err, err2)
+		}
+	}
 	if body.Rule != nil {
 		if !(*body.Rule == "same_server" || *body.Rule == "same_service" || *body.Rule == "same_app_version" || *body.Rule == "one_person") {
 			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.rule", *body.Rule, []any{"same_server", "same_service", "same_app_version", "one_person"}))
@@ -7468,6 +7490,18 @@ func ValidateSuspectedProblemServerResponseBody(body *SuspectedProblemServerResp
 		if err2 := ValidateConnectionServerResponseBody(body.Member); err2 != nil {
 			err = goa.MergeErrors(err, err2)
 		}
+	}
+	return
+}
+
+// ValidateSuspectedProblemServerPageResponseBody runs the validations defined
+// on SuspectedProblemServerPageResponseBody
+func ValidateSuspectedProblemServerPageResponseBody(body *SuspectedProblemServerPageResponseBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.ID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", *body.ID, goa.FormatUUID))
 	}
 	return
 }

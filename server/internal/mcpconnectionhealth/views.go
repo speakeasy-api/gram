@@ -14,6 +14,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/attemptlog"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionhealth/repo"
+	"github.com/speakeasy-api/gram/server/internal/orggateway"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
@@ -77,6 +78,15 @@ func (s *Service) resolve(ctx context.Context, c caller, ids *collector) (names,
 		}
 		for _, row := range rows {
 			out.servers[row.ID.String()] = append(out.servers[row.ID.String()], row)
+		}
+		// The Organization Gateway and its view of this project have no stored row to name them.
+		for id, name := range map[uuid.UUID]string{
+			orggateway.GatewayID(c.organizationID):                     "Organization Gateway",
+			orggateway.ProjectGatewayID(c.organizationID, c.projectID): "Project Gateway",
+		} {
+			if _, asked := ids.servers[id]; asked {
+				out.servers[id.String()] = append(out.servers[id.String()], repo.ListServerNamesRow{ID: id, Name: name, Kind: "gateway"})
+			}
 		}
 	}
 	if len(ids.users) > 0 {

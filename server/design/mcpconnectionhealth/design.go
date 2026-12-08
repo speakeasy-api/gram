@@ -600,6 +600,8 @@ var ProblemDetail = Type("SuspectedProblemDetail", func() {
 	Attribute("servers_total", Int64, "Servers before the cap.")
 	Attribute("as_of", String, "When the problem was read: the end of the chart, the message counts and the Connection Logs links.", func() { Format(FormatDateTime) })
 	Attribute("counts_widened", Boolean, "True when a filter list was too long to send and was left out, so the chart, messages and filters may include unrelated failures.")
+	Attribute("server_count", Int64, "Distinct MCP servers, gateways and toolsets its failures reached, a gateway member counted as its MCP server. Missing when some failure reached none.")
+	Attribute("server_link", ProblemServerPage, "The one MCP server every failure reached, directly or through a gateway: set only when server_count is 1, it is a live MCP server and the caller may open its page.")
 	Required("failed_per_10_minutes", "other_failures_on_service", "messages", "people", "people_total", "servers", "servers_total", "as_of", "counts_widened")
 })
 
@@ -608,6 +610,14 @@ var ListSuspectedProblemsResult = Type("ListSuspectedProblemsResult", func() {
 	Attribute("problems", ArrayOf(Problem), "At most 100. Problems each person fixes themselves come last; most people first within each group.")
 	Attribute("problems_total", Int64, "Problems before the cap.")
 	Required("logging_enabled", "viewer_scope", "problems", "problems_total")
+})
+
+var ProblemServerPage = Type("SuspectedProblemServerPage", func() {
+	Description("An MCP server whose page the caller may open.")
+	Attribute("id", String, func() { Format(FormatUUID) })
+	Attribute("slug", String, "Missing when the MCP server has none.")
+	Attribute("name", String, "Missing when the MCP server has no name or slug.")
+	Required("id")
 })
 
 var ProblemServerLink = Type("SuspectedProblemServerLink", func() {

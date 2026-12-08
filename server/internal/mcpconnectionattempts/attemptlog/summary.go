@@ -175,6 +175,10 @@ func CountOver(ctx context.Context, ch driver.Conn, s Scope, f Filters, width ti
 	if width < time.Second || width%time.Second != 0 || (24*time.Hour)%width != 0 {
 		return nil, errors.New("interval must be a whole number of seconds that divides a day")
 	}
+	ctx, err := filterContext(ctx, f)
+	if err != nil {
+		return nil, err
+	}
 	attempts, args, err := attemptsSQL(s, now)
 	if err != nil {
 		return nil, err
@@ -207,6 +211,10 @@ const maxReasons = 100
 
 // CountByReason counts the attempts matching the filters per reason, most first.
 func CountByReason(ctx context.Context, ch driver.Conn, s Scope, f Filters, now time.Time) ([]FacetValue, error) {
+	ctx, err := filterContext(ctx, f)
+	if err != nil {
+		return nil, err
+	}
 	attempts, args, err := attemptsSQL(s, now)
 	if err != nil {
 		return nil, err

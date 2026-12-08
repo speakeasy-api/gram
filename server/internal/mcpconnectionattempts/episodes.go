@@ -116,6 +116,18 @@ func (e Episode) BackingServerID() string {
 	return id.String()
 }
 
+// GatewayID is the gateway the episode's attempts reached, empty when they reached none.
+func (e Episode) GatewayID() string {
+	if e.ServerKind != serverKindMeta {
+		return ""
+	}
+	id, err := uuid.Parse(e.ServerID)
+	if err != nil {
+		return ""
+	}
+	return id.String()
+}
+
 // OnMCPServer reports whether the episode's server is an MCP server, gateway or toolset, by its kind and id only.
 func (e Episode) OnMCPServer() bool {
 	switch e.ServerKind {

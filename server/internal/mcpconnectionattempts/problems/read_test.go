@@ -2,6 +2,8 @@ package problems
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -377,3 +379,118 @@ func TestListServerUpstreams_KeepsOneProject(t *testing.T) {
 }
 
 func problemsOf(g Grouped, err error) ([]Problem, error) { return g.Problems, err }
+
+// seedGateway creates a gateway in the project.
+func seedGateway(t *testing.T, db *pgxpool.Pool, o orgFixture) uuid.UUID {
+	t.Helper()
+	id, err := testrepo.New(db).CreateMCPGatewayFixture(t.Context(), testrepo.CreateMCPGatewayFixtureParams{ID: uuid.New(), OrganizationID: o.organizationID, ProjectID: o.project, Name: "gw-" + uuid.NewString()[:8]})
+	require.NoError(t, err)
+	return id
+}
+
+func removeGateway(t *testing.T, db *pgxpool.Pool, o orgFixture, id uuid.UUID) {
+	t.Helper()
+	n, err := repo.New(db).SoftDeleteGatewayFixture(t.Context(), repo.SoftDeleteGatewayFixtureParams{ID: id, ProjectID: o.project})
+	require.NoError(t, err)
+	require.Equal(t, int64(1), n)
+}
+
+// Nobody can fix a removed gateway: its failures leave every problem, which is then grouped without them.
+func TestRead_LeavesOutRemovedGateways(t *testing.T) {
+	t.Parallel()
+	f := newReadFixture(t)
+	o := seedOrg(t, f.db)
+	direct := seedServer(t, f.db, o, "https://mcp.example.com/a")
+	memberServer := seedServer(t, f.db, o, "https://mcp.example.com/b")
+	spanning, alone, live := seedGateway(t, f.db, o), seedGateway(t, f.db, o), seedGateway(t, f.db, o)
+
+	down := mcpconnectionattempts.CodeProviderServerError
+	for range 2 {
+		f.failAs(urn.NewUserSubject("user-"+uuid.NewString()), mcpconnectionattempts.ServerScope(o.organizationID, o.project, direct, mcpconnectionattempts.AppDCR), time.Hour, down)
+		f.fail(mcpconnectionattempts.GatewayScope(o.organizationID, o.project, alone, mcpconnectionattempts.AppDCR), time.Hour)
+		f.fail(mcpconnectionattempts.GatewayScope(o.organizationID, o.project, live, mcpconnectionattempts.AppDCR), time.Hour)
+	}
+	f.failAs(urn.NewUserSubject("user-"+uuid.NewString()), mcpconnectionattempts.GatewayScope(o.organizationID, o.project, spanning, mcpconnectionattempts.AppDCR), time.Hour, down, mcpconnectionattempts.Member(memberServer))
+
+	keys := func(ps []Problem) map[Scope]int {
+		out := map[Scope]int{}
+		for _, p := range ps {
+			out[p.Scope] = p.People
+		}
+		return out
+	}
+	before := f.read(o.organizationID, o.project, time.Time{})
+	require.Equal(t, map[Scope]int{
+		{Kind: ScopeService, Key: "mcp.example.com"}:       3,
+		{Kind: ScopeServer, Key: "meta:" + alone.String()}: 2,
+		{Kind: ScopeServer, Key: "meta:" + live.String()}:  2,
+	}, keys(before))
+
+	removeGateway(t, f.db, o, spanning)
+	removeGateway(t, f.db, o, alone)
+	after := f.read(o.organizationID, o.project, time.Time{})
+	require.Equal(t, map[Scope]int{
+		{Kind: ScopeServer, Key: direct.String()}:         2,
+		{Kind: ScopeServer, Key: "meta:" + live.String()}: 2,
+	}, keys(after), "the service loses its removed gateway and is one server again; the problem only on a removed gateway is gone")
+	for _, p := range after {
+		for _, e := range p.Episodes {
+			require.NotEqual(t, spanning.String(), e.GatewayID())
+			require.NotEqual(t, alone.String(), e.GatewayID())
+		}
+	}
+}
+
+func TestListRemovedGatewayIDs(t *testing.T) {
+	t.Parallel()
+	db, err := infra.CloneTestDatabase(t, "testdb")
+	require.NoError(t, err)
+	mine, theirs := seedOrg(t, db), seedOrg(t, db)
+	sibling, err := testrepo.New(db).CreateProjectFixture(t.Context(), testrepo.CreateProjectFixtureParams{ID: uuid.New(), Name: "q", Slug: "q-" + uuid.NewString()[:8], OrganizationID: mine.organizationID})
+	require.NoError(t, err)
+	next := orgFixture{organizationID: mine.organizationID, project: sibling}
+
+	removed, live, theirsRemoved, siblingRemoved := seedGateway(t, db, mine), seedGateway(t, db, mine), seedGateway(t, db, theirs), seedGateway(t, db, next)
+	removeGateway(t, db, mine, removed)
+	removeGateway(t, db, theirs, theirsRemoved)
+	removeGateway(t, db, next, siblingRemoved)
+	ids := []uuid.UUID{removed, live, theirsRemoved, siblingRemoved, uuid.New()}
+
+	read := func(project uuid.UUID) []uuid.UUID {
+		t.Helper()
+		got, err := repo.New(db).ListRemovedGatewayIDs(t.Context(), repo.ListRemovedGatewayIDsParams{OrganizationID: mine.organizationID, ProjectID: uuid.NullUUID{UUID: project, Valid: project != uuid.Nil}, Ids: ids})
+		require.NoError(t, err)
+		slices.SortFunc(got, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+		return got
+	}
+	require.Equal(t, []uuid.UUID{removed}, read(mine.project), "no live gateway, unknown id, other project's or other organization's gateway")
+	require.Equal(t, []uuid.UUID{siblingRemoved}, read(sibling))
+	whole := []uuid.UUID{removed, siblingRemoved}
+	slices.SortFunc(whole, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+	require.Equal(t, whole, read(uuid.Nil), "a whole-organization read sees every project")
+}
+
+// A gateway removed and created again under the same name is a new gateway: its failures are listed, the old one's are not.
+func TestRead_ARecreatedGatewayIsListed(t *testing.T) {
+	t.Parallel()
+	f := newReadFixture(t)
+	o := seedOrg(t, f.db)
+	old, err := testrepo.New(f.db).CreateMCPGatewayFixture(t.Context(), testrepo.CreateMCPGatewayFixtureParams{ID: uuid.New(), OrganizationID: o.organizationID, ProjectID: o.project, Name: "same-name"})
+	require.NoError(t, err)
+	for range 2 {
+		f.fail(mcpconnectionattempts.GatewayScope(o.organizationID, o.project, old, mcpconnectionattempts.AppDCR), time.Hour)
+	}
+	removeGateway(t, f.db, o, old)
+	again, err := testrepo.New(f.db).CreateMCPGatewayFixture(t.Context(), testrepo.CreateMCPGatewayFixtureParams{ID: uuid.New(), OrganizationID: o.organizationID, ProjectID: o.project, Name: "same-name"})
+	require.NoError(t, err)
+	require.Empty(t, f.read(o.organizationID, o.project, time.Time{}))
+	for range 2 {
+		f.fail(mcpconnectionattempts.GatewayScope(o.organizationID, o.project, again, mcpconnectionattempts.AppDCR), time.Hour)
+	}
+	got := f.read(o.organizationID, o.project, time.Time{})
+	require.Len(t, got, 1)
+	require.Equal(t, Scope{Kind: ScopeServer, Key: "meta:" + again.String()}, got[0].Scope)
+	whole := f.read(o.organizationID, uuid.Nil, time.Time{})
+	require.Len(t, whole, 1, "a whole-organization read leaves the removed one out too")
+	require.Equal(t, got[0].Scope, whole[0].Scope)
+}

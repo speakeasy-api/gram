@@ -12,6 +12,24 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const createRemovedGatewaysFixture = `-- name: CreateRemovedGatewaysFixture :exec
+INSERT INTO meta_mcp_servers (organization_id, project_id, name, deleted_at)
+SELECT $1::text, $2::uuid, 'removed-' || g, clock_timestamp()
+FROM generate_series(1, $3::int) AS g
+`
+
+type CreateRemovedGatewaysFixtureParams struct {
+	OrganizationID string
+	ProjectID      uuid.UUID
+	Count          int32
+}
+
+// Test fixture: many gateways in a project, every one removed.
+func (q *Queries) CreateRemovedGatewaysFixture(ctx context.Context, arg CreateRemovedGatewaysFixtureParams) error {
+	_, err := q.db.Exec(ctx, createRemovedGatewaysFixture, arg.OrganizationID, arg.ProjectID, arg.Count)
+	return err
+}
+
 const createTunneledMCPServerFixture = `-- name: CreateTunneledMCPServerFixture :one
 WITH tunnel AS (
     INSERT INTO tunneled_mcp_servers (project_id, name, key_hash, key_prefix)
@@ -35,6 +53,42 @@ func (q *Queries) CreateTunneledMCPServerFixture(ctx context.Context, arg Create
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const listRemovedGatewayIDs = `-- name: ListRemovedGatewayIDs :many
+SELECT gateway.id
+FROM meta_mcp_servers AS gateway
+WHERE gateway.organization_id = $1::text
+    AND ($2::uuid IS NULL OR gateway.project_id = $2::uuid)
+    AND gateway.id = ANY($3::uuid[])
+    AND gateway.deleted IS TRUE
+`
+
+type ListRemovedGatewayIDsParams struct {
+	OrganizationID string
+	ProjectID      uuid.NullUUID
+	Ids            []uuid.UUID
+}
+
+// The removed gateways among the ids in the organization, and in the project when one is given.
+func (q *Queries) ListRemovedGatewayIDs(ctx context.Context, arg ListRemovedGatewayIDsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listRemovedGatewayIDs, arg.OrganizationID, arg.ProjectID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listServerUpstreams = `-- name: ListServerUpstreams :many
@@ -95,6 +149,27 @@ func (q *Queries) ListServerUpstreams(ctx context.Context, arg ListServerUpstrea
 		return nil, err
 	}
 	return items, nil
+}
+
+const softDeleteGatewayFixture = `-- name: SoftDeleteGatewayFixture :execrows
+UPDATE meta_mcp_servers
+SET deleted_at = clock_timestamp()
+WHERE id = $1
+    AND project_id = $2
+`
+
+type SoftDeleteGatewayFixtureParams struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+// Test fixture: soft-deletes a gateway in a project.
+func (q *Queries) SoftDeleteGatewayFixture(ctx context.Context, arg SoftDeleteGatewayFixtureParams) (int64, error) {
+	result, err := q.db.Exec(ctx, softDeleteGatewayFixture, arg.ID, arg.ProjectID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const softDeleteMCPServerFixture = `-- name: SoftDeleteMCPServerFixture :execrows

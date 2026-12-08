@@ -212,6 +212,8 @@ interface BaseButtonProps extends Attributes {
   context?: ButtonContext;
   className?: string;
   "aria-label"?: string;
+  /** Brand only: false keeps the frame still under the cursor, for callers that animate it themselves. */
+  brandFollowsCursor?: boolean;
 }
 
 const BaseButton = React.forwardRef<HTMLButtonElement, BaseButtonProps>(
@@ -222,6 +224,7 @@ const BaseButton = React.forwardRef<HTMLButtonElement, BaseButtonProps>(
       context = "product",
       asChild = false,
       className,
+      brandFollowsCursor = true,
       onMouseEnter,
       onMouseLeave,
       onMouseDown,
@@ -299,6 +302,7 @@ const BaseButton = React.forwardRef<HTMLButtonElement, BaseButtonProps>(
     });
 
     const isBrandVariant = variant === "brand";
+    const followsCursor = isBrandVariant && brandFollowsCursor;
 
     // Get gap class for the current size
     const getGapClass = (size: ButtonSize) => {
@@ -373,7 +377,7 @@ const BaseButton = React.forwardRef<HTMLButtonElement, BaseButtonProps>(
         },
         [cursorPosition],
       ),
-      isBrandVariant, // Only enable animation for brand variant
+      followsCursor, // Only enable animation for brand variant
     );
 
     if (process.env.NODE_ENV === "development") {
@@ -394,7 +398,7 @@ const BaseButton = React.forwardRef<HTMLButtonElement, BaseButtonProps>(
 
     const handleMouseMove = React.useCallback(
       (e: React.MouseEvent<HTMLButtonElement>) => {
-        if (isBrandVariant && buttonRef.current) {
+        if (followsCursor && buttonRef.current) {
           const rect = buttonRef.current.getBoundingClientRect();
           const x = e.clientX - rect.left;
           const y = e.clientY - rect.top;
@@ -402,12 +406,12 @@ const BaseButton = React.forwardRef<HTMLButtonElement, BaseButtonProps>(
         }
         onMouseMove?.(e);
       },
-      [isBrandVariant, onMouseMove],
+      [followsCursor, onMouseMove],
     );
 
     const handleMouseEnter = React.useCallback(
       (e: React.MouseEvent<HTMLButtonElement>) => {
-        if (isBrandVariant && buttonRef.current) {
+        if (followsCursor && buttonRef.current) {
           const rect = buttonRef.current.getBoundingClientRect();
           // Cache dimensions for animation frame
           buttonDimensionsRef.current = {
@@ -420,12 +424,12 @@ const BaseButton = React.forwardRef<HTMLButtonElement, BaseButtonProps>(
         }
         onMouseEnter?.(e);
       },
-      [isBrandVariant, onMouseEnter],
+      [followsCursor, onMouseEnter],
     );
 
     const handleMouseLeave = React.useCallback(
       (e: React.MouseEvent<HTMLButtonElement>) => {
-        if (isBrandVariant) {
+        if (followsCursor) {
           setCursorPosition(null);
           buttonDimensionsRef.current = null;
           // Explicitly set target to ensure reset
@@ -433,7 +437,7 @@ const BaseButton = React.forwardRef<HTMLButtonElement, BaseButtonProps>(
         }
         onMouseLeave?.(e);
       },
-      [isBrandVariant, onMouseLeave],
+      [followsCursor, onMouseLeave],
     );
 
     const handleMouseDown = React.useCallback(

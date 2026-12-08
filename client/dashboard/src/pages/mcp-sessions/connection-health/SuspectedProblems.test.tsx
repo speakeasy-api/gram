@@ -1,4 +1,5 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { ProblemDetailSheet } from "./ProblemDetailSheet";
@@ -36,6 +37,8 @@ const state = vi.hoisted(() => ({
   query: {} as Record<string, unknown>,
   investigation: undefined as { question: string; context: string } | undefined,
   tooltips: [] as string[],
+  canAsk: true,
+  asked: 0,
 }));
 
 vi.mock("./api", async (original) => ({
@@ -45,6 +48,10 @@ vi.mock("./api", async (original) => ({
 
 vi.mock("@/routes", () => ({
   useRoutes: () => ({
+    mcp: {
+      details: { href: (id: string) => `/mcp/${id}` },
+      gateway: { overview: { href: (id: string) => `/mcp/gateway/${id}` } },
+    },
     mcpSessions: {
       provider: {
         connectionLogs: { href: (id: string) => `/providers/${id}/logs` },
@@ -53,14 +60,33 @@ vi.mock("@/routes", () => ({
   }),
 }));
 
+vi.mock("./askAi", () => ({
+  ASK_AI_LABEL: "Ask AI to help fix this",
+  useCanAskAi: () => state.canAsk,
+}));
 vi.mock("./AskAiButton", () => ({
   AskAiButton: ({
     investigation,
+    live,
+    "aria-label": ariaLabel,
   }: {
     investigation: { question: string; context: string };
+    live?: boolean;
+    "aria-label"?: string;
   }) => {
     state.investigation = investigation;
-    return null;
+    return state.canAsk ? (
+      <button
+        type="button"
+        aria-label={ariaLabel}
+        data-live={live}
+        onClick={() => {
+          state.asked += 1;
+        }}
+      >
+        Ask AI to help fix this
+      </button>
+    ) : null;
   },
 }));
 vi.mock("./HealthBarChart", () => ({
@@ -161,6 +187,10 @@ const DETAIL: SuspectedProblemDetail = {
     { server: { id: "srv_1", kind: "mcp", name: "Linear" }, attempts: 6 },
   ],
 };
+
+function openWhy() {
+  fireEvent.click(screen.getByRole("button", { name: /Why this is listed/ }));
+}
 
 function renderSheet(now: Date = NOW) {
   render(
@@ -379,8 +409,11 @@ describe("ProblemDetailSheet", () => {
       },
     };
     renderSheet();
+    openWhy();
     expect(screen.getByTitle("Linear, GitHub and 1 more")).toBeTruthy();
-    expect(screen.getByText(/2 people have been failing/)).toBeTruthy();
+    expect(
+      screen.getByText(/2 people have hit this problem since/),
+    ).toBeTruthy();
     expect(screen.getByText(/by these people on/)).toBeTruthy();
     expect(screen.getByText(/Attempts since/)).toBeTruthy();
     // Server rows are not links, so they are not styled as links.
@@ -393,8 +426,8 @@ describe("ProblemDetailSheet", () => {
     expect(screen.getByText("2 people can't connect to Linear")).toBeTruthy();
     expect(screen.getByText(/Showing the first 50 of 51/)).toBeTruthy();
     expect(
-      screen.getByText("The server rejected the credential saved for it."),
-    ).toBeTruthy();
+      screen.getAllByText("The server rejected the credential saved for it."),
+    ).toHaveLength(2);
     expect(screen.getByText(/1 other person failing on Linear/)).toBeTruthy();
 
     const link = screen.getByRole("link", { name: "Open in Connection Logs" });
@@ -425,6 +458,7 @@ describe("ProblemDetailSheet", () => {
       },
     };
     renderSheet();
+    openWhy();
     expect(
       screen.getByText(/The messages and Connection Logs links count/),
     ).toBeTruthy();
@@ -447,6 +481,7 @@ describe("ProblemDetailSheet", () => {
       },
     };
     renderSheet();
+    openWhy();
     expect(
       screen.getByText("A Speakeasy admin should look into these failures."),
     ).toBeTruthy();
@@ -522,6 +557,7 @@ describe("ProblemDetailSheet", () => {
       },
     };
     renderSheet();
+    openWhy();
     expect(
       screen.getByText("These failures point to the app (Claude Code 2.1.4)."),
     ).toBeTruthy();
@@ -535,6 +571,7 @@ describe("ProblemDetailSheet", () => {
       },
     };
     renderSheet();
+    openWhy();
     expect(screen.getByText("These failures point to the app.")).toBeTruthy();
   });
 
@@ -562,6 +599,7 @@ describe("ProblemDetailSheet", () => {
         },
       };
       renderSheet();
+      openWhy();
       expect(screen.getByText("These failures point to the app.")).toBeTruthy();
       cleanup();
     }
@@ -577,6 +615,7 @@ describe("ProblemDetailSheet", () => {
       },
     };
     renderSheet();
+    openWhy();
     expect(screen.getByText(/Some filters could not be applied/)).toBeTruthy();
   });
 
@@ -651,8 +690,325 @@ describe("ProblemDetailSheet", () => {
       },
     };
     renderSheet();
-    expect(screen.getByText(/Dana has been failing/)).toBeTruthy();
+    openWhy();
+    expect(screen.getByText(/Dana has hit this problem since/)).toBeTruthy();
     expect(screen.getByText(/by this person on/)).toBeTruthy();
     expect(screen.queryByText(/these people/)).toBeNull();
+  });
+});
+
+describe("SuspectedProblems rows: Ask AI", () => {
+  afterEach(() => {
+    cleanup();
+    state.canAsk = true;
+    state.asked = 0;
+  });
+
+  const second: SuspectedProblem = {
+    ...PROBLEM,
+    id: "def",
+    headline: "Dana can't sign in to Jira",
+  };
+
+  function renderList(onOpen = vi.fn<(problem: SuspectedProblem) => void>()) {
+    render(
+      <MemoryRouter>
+        <SuspectedProblems
+          query={listed([PROBLEM, second])}
+          now={NOW}
+          onOpen={onOpen}
+        />
+      </MemoryRouter>,
+    );
+    return onOpen;
+  }
+
+  it("names each button with the whole label and its own problem", () => {
+    renderList();
+    const names = screen
+      .getAllByRole("button", { name: /^Ask AI/ })
+      .map((b) => b.getAttribute("aria-label"));
+    expect(names).toEqual([
+      "Ask AI to help fix this: 2 people can't connect to Linear since 10:00 today",
+      "Ask AI to help fix this: Dana can't sign in to Jira since 10:00 today",
+    ]);
+    expect(state.investigation?.question).toMatch(/how do I fix it\?/);
+  });
+
+  it("asks without opening the row, by mouse and by keyboard", async () => {
+    const user = userEvent.setup();
+    const onOpen = renderList();
+    const row = screen.getByRole("button", {
+      name: /^2 people can't connect to Linear/,
+    });
+    const ask = screen.getByRole("button", {
+      name: /^Ask AI to help fix this: 2 people/,
+    });
+    expect(row.contains(ask)).toBe(false);
+
+    await user.click(ask);
+    row.focus();
+    await user.tab();
+    expect(document.activeElement).toBe(ask);
+    await user.keyboard("{Enter}");
+    await user.keyboard(" ");
+    expect(state.asked).toBe(3);
+    expect(onOpen).not.toHaveBeenCalled();
+
+    await user.click(row);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the row as it was without assistant access", () => {
+    state.canAsk = false;
+    const onOpen = renderList();
+    expect(screen.queryByRole("button", { name: /Ask AI/ })).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: /^2 people can't connect to Linear/ }),
+    );
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ProblemDetailSheet: what's wrong", () => {
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    state.query = {};
+    state.canAsk = true;
+  });
+
+  function show(problem: SuspectedProblemDetail) {
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+    state.query = {
+      data: { loggingEnabled: true, viewerScope: "all", found: true, problem },
+    };
+    renderSheet();
+  }
+
+  const card = () =>
+    screen.getByRole("region", { name: "What's wrong" }) as HTMLElement;
+
+  it("leads with the one message, who hit it, then the button and the disclosure", () => {
+    show(DETAIL);
+    const text = card().textContent ?? "";
+    const order = [
+      "What's wrong",
+      "The server rejected the credential saved for it.",
+      "2 people have hit this problem since 10:00 today.",
+      "Ask AI to help fix this",
+      "Why this is listed",
+    ].map((s) => text.indexOf(s));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(
+      screen.getByRole("button", { name: "Ask AI to help fix this" }).dataset
+        .live,
+    ).toBe("true");
+    expect(text).not.toMatch(/last worked/);
+  });
+
+  it("opens the rule and what the numbers count in place, as a disclosure", () => {
+    show(DETAIL);
+    const why = screen.getByRole("button", { name: /Why this is listed/ });
+    expect(why.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText(/^Rule:/)).toBeNull();
+    fireEvent.click(why);
+    expect(why.getAttribute("aria-expanded")).toBe("true");
+    const panel = document.getElementById(
+      why.getAttribute("aria-controls") ?? "",
+    );
+    // It opens inside the card, under the action row.
+    expect(card().contains(panel)).toBe(true);
+    expect(why.compareDocumentPosition(panel!)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(panel?.textContent).toMatch(/^Rule: /);
+    expect(panel?.textContent).toMatch(/count every failed attempt/);
+    fireEvent.click(why);
+    expect(screen.queryByText(/^Rule:/)).toBeNull();
+  });
+
+  // Counted messages reach back before the problem and include recovered failures.
+  it("leads with the fact when several messages were counted, and keeps them all below", () => {
+    show({
+      ...DETAIL,
+      messages: [
+        { reason: "a", message: "Recovered long ago.", attempts: 9 },
+        { reason: "b", message: "Failing now.", attempts: 2 },
+      ],
+    });
+    expect(card().textContent).toContain(
+      "Signing in to the service fails.2 people have hit this problem since 10:00 today.",
+    );
+    expect(card().textContent).not.toContain("Recovered long ago.");
+    expect(screen.getByText("Recovered long ago.")).toBeTruthy();
+    expect(screen.getByText("Messages · 2")).toBeTruthy();
+  });
+
+  it("leads with the fact when the counts were widened", () => {
+    show({ ...DETAIL, countsWidened: true });
+    expect(card().textContent).toContain("Signing in to the service fails.");
+    expect(card().textContent).not.toContain(
+      "The server rejected the credential saved for it.",
+    );
+  });
+
+  it.each([
+    ["no message", []],
+    [
+      "a message with no text",
+      [{ reason: "unknown", message: "", attempts: 4 }],
+    ],
+  ] as const)("leads with the fact with %s", (_, messages) => {
+    show({ ...DETAIL, messages: [...messages] });
+    expect(card().textContent).toContain("Signing in to the service fails.");
+  });
+
+  it.each([
+    [
+      "speakeasy",
+      false,
+      "The failing sign-in last worked for one of them at 19 Nov, 08:00.",
+    ],
+    ["speakeasy", true, "The failing sign-in last worked at 19 Nov, 08:00."],
+    ["service", false, null],
+    ["service", true, null],
+  ] as const)(
+    "says when the failing sign-in last worked: %s, one person %s",
+    (part, onePerson, sentence) => {
+      show({
+        ...DETAIL,
+        part,
+        lastConnectedAt: "2026-11-19T08:00:00Z",
+        ...(onePerson
+          ? {
+              peopleCount: 1,
+              peopleTotal: 1,
+              people: [person("Dana")],
+              rule: "one_person" as const,
+              scope: { kind: "person" as const, id: "user:Dana", name: "Dana" },
+            }
+          : {}),
+      });
+      const text = card().textContent ?? "";
+      if (sentence) expect(text).toContain(sentence);
+      else expect(text).not.toMatch(/last worked|has not|None of them/);
+      expect(text).not.toMatch(/has not|None of them/);
+    },
+  );
+
+  it("has only Open in Connection Logs in the footer, as a secondary link", () => {
+    show(DETAIL);
+    const link = screen.getByRole("link", { name: "Open in Connection Logs" });
+    const footer = link.parentElement as HTMLElement;
+    expect(footer.children).toHaveLength(1);
+    expect(link.className).not.toContain("bg-btn-primary");
+    expect(link.className).toContain("border");
+  });
+
+  it("links the one MCP server only when the viewer may open it", () => {
+    show({
+      ...DETAIL,
+      serverCount: 1,
+      serverLink: { id: "srv_1", name: "Linear", slug: "linear" },
+    });
+    expect(screen.getByText("MCP server")).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Linear" }).getAttribute("href"),
+    ).toBe("/mcp/linear");
+    cleanup();
+    show({ ...DETAIL, serverCount: 1 });
+    expect(screen.getByText("MCP server")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Linear" })).toBeNull();
+    expect(screen.getByText("MCP server").nextElementSibling?.textContent).toBe(
+      "Linear",
+    );
+  });
+
+  // Reached directly and through a gateway, it is still one server.
+  it("names a gateway member's server, not the path", () => {
+    show({
+      ...DETAIL,
+      serverCount: 1,
+      servers: [
+        {
+          server: { id: "gw_1", kind: "gateway", name: "Tools" },
+          member: { id: "srv_9", kind: "mcp", name: "Jira" },
+          attempts: 6,
+        },
+        { server: { id: "srv_9", kind: "mcp", name: "Jira" }, attempts: 2 },
+      ],
+      serversTotal: 2,
+    });
+    expect(screen.getByText("MCP server").nextElementSibling?.textContent).toBe(
+      "Jira",
+    );
+    expect(screen.queryByText("MCP servers")).toBeNull();
+  });
+
+  it("never calls a gateway it cannot name removed", () => {
+    show({
+      ...DETAIL,
+      serverCount: 1,
+      servers: [{ server: { id: "gw_x", kind: "gateway" }, attempts: 6 }],
+    });
+    expect(screen.getByText("Gateway").nextElementSibling?.textContent).toBe(
+      "Unnamed gateway",
+    );
+    const header = screen.getByText("Gateway").parentElement as HTMLElement;
+    expect(header.textContent).not.toMatch(/Removed/);
+    expect(header.querySelector("a")).toBeNull();
+  });
+
+  it("counts several servers and names none, or shows nothing when a failure reached none", () => {
+    show({ ...DETAIL, serverCount: 3 });
+    expect(
+      screen.getByText("MCP servers").nextElementSibling?.textContent,
+    ).toBe("3");
+    expect(screen.queryByText("MCP server")).toBeNull();
+    cleanup();
+    show({ ...DETAIL, serverCount: undefined });
+    expect(screen.queryByText("MCP server")).toBeNull();
+    expect(screen.queryByText("MCP servers")).toBeNull();
+  });
+
+  it("keeps the disclosure without the button for people without assistant access", () => {
+    state.canAsk = false;
+    show(DETAIL);
+    expect(screen.queryByRole("button", { name: /Ask AI/ })).toBeNull();
+    const why = screen.getByRole("button", { name: /Why this is listed/ });
+    expect(why.parentElement?.className).toContain("justify-start");
+  });
+});
+
+describe("Ask AI context", () => {
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    state.query = {};
+  });
+
+  it("names the server page a row is asked from, with its people and the total", () => {
+    render(
+      <MemoryRouter>
+        <SuspectedProblems
+          query={listed([
+            { ...PROBLEM, peopleOnServerCount: 1, peopleCount: 5 },
+          ])}
+          now={NOW}
+          onOpen={noop}
+          serverNoun="gateway"
+          viewedOn={{ id: "gw_1", name: "Engineering Tools" }}
+        />
+      </MemoryRouter>,
+    );
+    expect(state.investigation?.context).toContain(
+      "Asked from the page of gateway Engineering Tools (gw_1)",
+    );
+    expect(state.investigation?.context).toContain(
+      "People: 1 on this gateway, 5 in all",
+    );
+    expect(state.investigation?.question).not.toContain("Engineering Tools");
   });
 });

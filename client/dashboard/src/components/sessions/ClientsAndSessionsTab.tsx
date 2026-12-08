@@ -57,6 +57,8 @@ type ClientsAndSessionsTabProps = {
    * listing covers the whole Organization Gateway.
    */
   gateway?: { id?: string; projectId?: string };
+  /** The page's server or gateway, named in what its suspected problems send the assistant. */
+  serverName?: string;
 };
 
 /**
@@ -151,6 +153,7 @@ function IssuerClientsAndSessions(
       key={`${issuerId}:${originatingMcpServerId}`}
       providerId={issuerId}
       serverId={originatingMcpServerId}
+      serverName={props.serverName}
       sessions={<IssuerSessionsList {...props} />}
     />
   ) : (
@@ -247,6 +250,7 @@ function GatewayClientsAndSessions(
       key={`${issuerId}:${gatewayId}`}
       providerId={issuerId}
       serverId={gatewayId}
+      serverName={props.serverName}
       serverNoun="gateway"
       sessions={<GatewaySessionsList {...props} />}
       sessionParams={GATEWAY_SESSION_PARAMS}

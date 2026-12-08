@@ -1,11 +1,10 @@
 import { useInsightsState } from "@/components/insights-context";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
-import { useProject } from "@/contexts/Auth";
-import { useProjectAssistantAvailable } from "@/hooks/useAssistantsAvailability";
-import { useRBAC } from "@/hooks/useRBAC";
+import { cn } from "@/lib/utils";
 import { useRoutes } from "@/routes";
 import { useNavigate } from "react-router";
+import { ASK_AI_LABEL, useCanAskAi } from "./askAi";
 import { investigationPrompt, type Investigation } from "./investigation";
 
 function useInvestigate(): (investigation: Investigation) => void {
@@ -24,40 +23,48 @@ function useInvestigate(): (investigation: Investigation) => void {
   };
 }
 
-/** "Ask AI to investigate", shown only to people who can use the assistant. */
+/**
+ * Sends the facts on screen to the assistant. Shown only to people who can use it.
+ * `live` moves at rest (the one in a problem's panel); otherwise it is still until hovered.
+ */
 export function AskAiButton({
   investigation,
   onLaunched,
+  live = false,
+  label = ASK_AI_LABEL,
+  "aria-label": ariaLabel,
+  className,
 }: {
   investigation: Investigation;
   /** Called once the question is sent, e.g. to close the sheet over the dock. */
   onLaunched?: () => void;
+  live?: boolean;
+  label?: string;
+  "aria-label"?: string;
+  className?: string;
 }): JSX.Element | null {
-  const project = useProject();
-  const { hasScope } = useRBAC();
-  const assistantsAvailable = useProjectAssistantAvailable();
+  const canAsk = useCanAskAi();
   const investigate = useInvestigate();
-  // Without a project assistant to answer, the chat would only ask for an admin.
-  const { assistantNeedsAdmin } = useInsightsState();
-  if (
-    !assistantsAvailable ||
-    assistantNeedsAdmin ||
-    !hasScope("assistant:read", undefined, project.id)
-  )
-    return null;
+  if (!canAsk) return null;
   return (
-    <Button
-      variant="secondary"
-      onClick={() => {
-        // Close first: a later close would navigate back from the chat.
-        onLaunched?.();
-        investigate(investigation);
-      }}
-    >
-      <Button.LeftIcon>
-        <Icon name="sparkles" className="size-4" />
-      </Button.LeftIcon>
-      <Button.Text>Ask AI to investigate</Button.Text>
-    </Button>
+    <span className={cn("ask-ai shrink-0", live && "ask-ai-live", className)}>
+      <Button
+        variant="brand"
+        brandFollowsCursor={false}
+        className="ask-ai-button"
+        aria-label={ariaLabel}
+        onClick={() => {
+          // Close first: a later close would navigate back from the chat.
+          onLaunched?.();
+          investigate(investigation);
+        }}
+      >
+        <Button.LeftIcon>
+          <Icon name="sparkles" className="ask-ai-sparkle size-4" />
+        </Button.LeftIcon>
+        <Button.Text>{label}</Button.Text>
+      </Button>
+      <span className="ask-ai-wash" aria-hidden />
+    </span>
   );
 }

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/ClickHouse/clickhouse-go/v2/ext"
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"github.com/google/uuid"
 
@@ -98,6 +100,10 @@ type Filters struct {
 	AppVersions []string
 	Reasons     []string
 	Services    []string
+
+	// ExcludeServerIDs leaves out attempts on these servers or gateways. They travel as an
+	// external table, so the query text stays the same size however many there are.
+	ExcludeServerIDs []string
 }
 
 // Row is one row of the list: one attempt, or a run of the same failure.
@@ -314,6 +320,27 @@ func attemptsSQL(s Scope, now time.Time) (string, []any, error) {
 	return query, args, nil
 }
 
+// excludedServersTable is the external table filterSQL reads ExcludeServerIDs from.
+const excludedServersTable = "excluded_servers"
+
+// filterContext attaches the external table filterSQL reads, when it reads one. Each query gets
+// its own table, so queries running at once never share one.
+func filterContext(ctx context.Context, f Filters) (context.Context, error) {
+	if len(f.ExcludeServerIDs) == 0 {
+		return ctx, nil
+	}
+	table, err := ext.NewTable(excludedServersTable, ext.Column("server_id", "String"))
+	if err != nil {
+		return nil, fmt.Errorf("create excluded servers table: %w", err)
+	}
+	for _, id := range f.ExcludeServerIDs {
+		if err := table.Append(id); err != nil {
+			return nil, fmt.Errorf("append excluded server: %w", err)
+		}
+	}
+	return clickhouse.Context(ctx, clickhouse.WithExternalTable(table)), nil
+}
+
 func filterSQL(f Filters) (string, []any) {
 	conds := []string{"1"}
 	var args []any
@@ -335,6 +362,9 @@ func filterSQL(f Filters) (string, []any) {
 	add("d_app_version", f.AppVersions)
 	add("d_reason", f.Reasons)
 	add("d_service", f.Services)
+	if len(f.ExcludeServerIDs) > 0 {
+		conds = append(conds, "a_server NOT IN (SELECT server_id FROM "+excludedServersTable+")")
+	}
 	return strings.Join(conds, " AND "), args
 }
 
@@ -342,6 +372,10 @@ func filterSQL(f Filters) (string, []any) {
 func List(ctx context.Context, ch driver.Conn, s Scope, f Filters, after *Cursor, limit int, now time.Time) ([]Row, *Cursor, error) {
 	if limit < 1 || limit > MaxPageSize {
 		return nil, nil, fmt.Errorf("page size must be between 1 and %d", MaxPageSize)
+	}
+	ctx, err := filterContext(ctx, f)
+	if err != nil {
+		return nil, nil, err
 	}
 	attempts, args, err := attemptsSQL(s, now)
 	if err != nil {

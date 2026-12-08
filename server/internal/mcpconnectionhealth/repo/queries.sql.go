@@ -12,6 +12,39 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const getLiveServerPage = `-- name: GetLiveServerPage :one
+SELECT server.id, server.slug, COALESCE(server.name, server.slug, '')::text AS name, COALESCE(server.toolset_id, server.id) AS grant_id
+FROM mcp_servers AS server
+WHERE server.project_id = $1
+  AND server.id = $2
+  AND server.deleted IS FALSE
+`
+
+type GetLiveServerPageParams struct {
+	ProjectID uuid.UUID
+	ID        uuid.UUID
+}
+
+type GetLiveServerPageRow struct {
+	ID      uuid.UUID
+	Slug    pgtype.Text
+	Name    string
+	GrantID uuid.UUID
+}
+
+// A live MCP server in the project: its slug, and the id its permissions name (its toolset when it has one).
+func (q *Queries) GetLiveServerPage(ctx context.Context, arg GetLiveServerPageParams) (GetLiveServerPageRow, error) {
+	row := q.db.QueryRow(ctx, getLiveServerPage, arg.ProjectID, arg.ID)
+	var i GetLiveServerPageRow
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.Name,
+		&i.GrantID,
+	)
+	return i, err
+}
+
 const getLogsOnSince = `-- name: GetLogsOnSince :one
 SELECT created_at
 FROM organization_features
@@ -276,6 +309,40 @@ func (q *Queries) ListMemberNames(ctx context.Context, arg ListMemberNamesParams
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRemovedGatewaysInProject = `-- name: ListRemovedGatewaysInProject :many
+SELECT gateway.id
+FROM meta_mcp_servers AS gateway
+WHERE gateway.project_id = $1
+  AND gateway.organization_id = $2::text
+  AND gateway.deleted IS TRUE
+`
+
+type ListRemovedGatewaysInProjectParams struct {
+	ProjectID      uuid.UUID
+	OrganizationID string
+}
+
+// Every removed gateway in the project, read through the project_id index.
+func (q *Queries) ListRemovedGatewaysInProject(ctx context.Context, arg ListRemovedGatewaysInProjectParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listRemovedGatewaysInProject, arg.ProjectID, arg.OrganizationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

@@ -15,12 +15,14 @@ const SHEET_PARAMS = [PROBLEM_PARAM];
 export function ServerConnectionHealth({
   providerId,
   serverId,
+  serverName,
   serverNoun = "server",
   sessions,
   sessionParams = [],
 }: {
   providerId: string;
   serverId: string;
+  serverName?: string;
   serverNoun?: ServerNoun;
   sessions: ReactNode;
   /** URL parameters the sessions view reads; those the logs also read are cleared on switching. */
@@ -78,6 +80,7 @@ export function ServerConnectionHealth({
         now={now}
         onOpen={(problem) => setParam(PROBLEM_PARAM, problem.id)}
         serverNoun={serverNoun}
+        viewedOn={{ id: serverId, name: serverName }}
         note={
           shownProblems.some((p) => p.part === "service") ? (
             <p className="text-muted-foreground text-sm">

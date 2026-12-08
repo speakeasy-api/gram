@@ -617,3 +617,183 @@ html.chat-launching::view-transition-new(root) {
     0 0 8px 0 rgb(200 50 40 / 0.18),
     0 0 8px 0 rgb(40 115 215 / 0.18);
 }
+
+/* "Ask AI to help fix this" on connection problems (AskAiButton): motion on
+   the brand Button. Its frame turns instead of following the cursor, and its
+   hover halo becomes a soft glow. Timings were tuned by eye in the design. */
+@property --ask-ai-angle {
+  syntax: "<angle>";
+  inherits: true;
+  initial-value: 220deg;
+}
+
+.ask-ai {
+  position: relative;
+  display: inline-flex;
+  isolation: isolate;
+}
+
+.ask-ai-button::before,
+.ask-ai-button::after {
+  --gradient-rotation: var(--ask-ai-angle);
+}
+
+.ask-ai-button::after {
+  inset: -3px;
+  filter: blur(6px);
+  opacity: 0;
+}
+
+.ask-ai:is(:hover, :has(:focus-visible)) .ask-ai-button::after {
+  opacity: 0.5;
+}
+
+.ask-ai-sparkle {
+  transform-origin: 50% 50%;
+}
+
+.ask-ai-wash {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ask-ai-wash::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -45%;
+  width: 38%;
+  background: linear-gradient(
+    100deg,
+    transparent 0%,
+    hsl(23 96% 62% / 0.22) 30%,
+    hsl(68 52% 72% / 0.26) 50%,
+    hsl(214 69% 50% / 0.22) 70%,
+    transparent 100%
+  );
+  transform: skewX(-18deg);
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ask-ai-live .ask-ai-button {
+    animation: ask-ai-turn 6s linear infinite;
+  }
+  .ask-ai-live .ask-ai-button::after {
+    animation: ask-ai-glow 4s ease-in-out infinite;
+  }
+  .ask-ai-live .ask-ai-sparkle {
+    animation: ask-ai-twinkle 4s ease-in-out infinite;
+  }
+
+  .ask-ai:is(:hover, :has(:focus-visible)) .ask-ai-button {
+    animation: ask-ai-turn 2.5s linear infinite;
+  }
+  .ask-ai:is(:hover, :has(:focus-visible)) .ask-ai-button::after {
+    animation: ask-ai-breathe-row 1.5s ease-in-out infinite;
+  }
+  .ask-ai-live:is(:hover, :has(:focus-visible)) .ask-ai-button::after {
+    animation-name: ask-ai-breathe;
+  }
+  .ask-ai:is(:hover, :has(:focus-visible)) .ask-ai-sparkle {
+    animation: ask-ai-cheer 1.5s ease-in-out infinite;
+  }
+  .ask-ai:is(:hover, :has(:focus-visible)) .ask-ai-wash::after {
+    opacity: 1;
+    animation: ask-ai-wash 1.5s ease-in-out infinite;
+  }
+}
+
+@keyframes ask-ai-turn {
+  from {
+    --ask-ai-angle: 220deg;
+  }
+  to {
+    --ask-ai-angle: 580deg;
+  }
+}
+
+@keyframes ask-ai-glow {
+  0%,
+  45%,
+  100% {
+    opacity: 0;
+  }
+  65% {
+    opacity: 0.6;
+  }
+  85% {
+    opacity: 0.18;
+  }
+}
+
+@keyframes ask-ai-breathe {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.7;
+  }
+}
+
+@keyframes ask-ai-breathe-row {
+  0%,
+  100% {
+    opacity: 0.3;
+  }
+  50% {
+    opacity: 0.6;
+  }
+}
+
+@keyframes ask-ai-twinkle {
+  0%,
+  50%,
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+  62% {
+    transform: scale(1.25) rotate(12deg);
+  }
+  74% {
+    transform: scale(0.95) rotate(-6deg);
+  }
+  86% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes ask-ai-cheer {
+  0%,
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+  20% {
+    transform: scale(1.3) rotate(18deg);
+  }
+  40% {
+    transform: scale(0.95) rotate(-8deg);
+  }
+  60% {
+    transform: scale(1.15) rotate(6deg);
+  }
+  80% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+/* The wash crosses from 45% left of the button to 115%: 160% of the button,
+   421% of its own 38% width. Moved by transform, so nothing is laid out. */
+@keyframes ask-ai-wash {
+  0% {
+    transform: translateX(0) skewX(-18deg);
+  }
+  70%,
+  100% {
+    transform: translateX(421%) skewX(-18deg);
+  }
+}

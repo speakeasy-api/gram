@@ -343,6 +343,10 @@ export interface SuspectedProblemDetail extends SuspectedProblem {
   asOf: string;
   /** A filter list was too long to send, so unrelated failures may be counted. */
   countsWidened: boolean;
+  /** Servers its failures reached, a gateway member counted as its server; missing when one reached none. */
+  serverCount?: number;
+  /** The one MCP server, when the viewer may open its page. */
+  serverLink?: { id: string; name?: string; slug?: string };
 }
 
 export interface GetSuspectedProblemResponse {

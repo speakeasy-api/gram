@@ -193,3 +193,19 @@ FROM organization_features
 WHERE organization_id = @organization_id
   AND feature_name = @feature_name
   AND deleted IS FALSE;
+
+-- name: GetLiveServerPage :one
+-- A live MCP server in the project: its slug, and the id its permissions name (its toolset when it has one).
+SELECT server.id, server.slug, COALESCE(server.name, server.slug, '')::text AS name, COALESCE(server.toolset_id, server.id) AS grant_id
+FROM mcp_servers AS server
+WHERE server.project_id = @project_id
+  AND server.id = @id
+  AND server.deleted IS FALSE;
+
+-- name: ListRemovedGatewaysInProject :many
+-- Every removed gateway in the project, read through the project_id index.
+SELECT gateway.id
+FROM meta_mcp_servers AS gateway
+WHERE gateway.project_id = @project_id
+  AND gateway.organization_id = @organization_id::text
+  AND gateway.deleted IS TRUE;

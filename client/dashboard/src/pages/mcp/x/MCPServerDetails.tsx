@@ -358,6 +358,7 @@ export default function MCPServerDetails(): JSX.Element | null {
               <ClientsAndSessionsTab
                 issuerId={mcpServer.userSessionIssuerId}
                 originatingMcpServerId={mcpServer.id}
+                serverName={mcpServer.name ?? mcpServer.slug ?? undefined}
                 attachedSessions={
                   mcpServer.userSessionIssuerId ? (
                     <AttachedUserSessions

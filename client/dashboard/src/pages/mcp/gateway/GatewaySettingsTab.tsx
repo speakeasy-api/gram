@@ -1,3 +1,4 @@
+import { resetSuspectedProblems } from "@/pages/mcp-sessions/connection-health/api";
 import { Spinner } from "@/components/ui/Spinner";
 import { AUTHORIZATION_SERVERS_FIELD_ID } from "@/pages/mcp/x/tabs/settings/sections/authentication/AuthorizationServersField";
 import { GatewayDiscoverySection } from "./GatewayDiscoverySection";
@@ -491,6 +492,8 @@ function GatewayDangerZoneSection({
       await Promise.all([
         invalidateAllMetaMcpServers(queryClient, { refetchType: "all" }),
         invalidateAllMcpEndpoints(queryClient, { refetchType: "all" }),
+        // Problems on a removed gateway are no longer listed.
+        resetSuspectedProblems(queryClient),
       ]);
       toast.success("Gateway deleted");
       void navigate(routes.mcp.href());

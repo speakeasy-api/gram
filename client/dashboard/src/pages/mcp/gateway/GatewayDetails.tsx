@@ -172,6 +172,7 @@ function GatewayDetailsContent(): JSX.Element {
             <ClientsAndSessionsTab
               gateway={{ id: metaMcpServer.id }}
               issuerId={metaMcpServer.userSessionIssuerId}
+              serverName={metaMcpServer.name}
             />
           </RequireScope>
         );

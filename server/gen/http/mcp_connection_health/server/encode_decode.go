@@ -2805,6 +2805,7 @@ func marshalMcpconnectionhealthSuspectedProblemDetailToSuspectedProblemDetailRes
 		ServersTotal:           v.ServersTotal,
 		AsOf:                   v.AsOf,
 		CountsWidened:          v.CountsWidened,
+		ServerCount:            v.ServerCount,
 		ID:                     v.ID,
 		Rule:                   string(v.Rule),
 		Part:                   string(v.Part),
@@ -2870,6 +2871,9 @@ func marshalMcpconnectionhealthSuspectedProblemDetailToSuspectedProblemDetailRes
 		}
 	} else {
 		res.Servers = []*SuspectedProblemServerResponseBody{}
+	}
+	if v.ServerLink != nil {
+		res.ServerLink = marshalMcpconnectionhealthSuspectedProblemServerPageToSuspectedProblemServerPageResponseBody(v.ServerLink)
 	}
 	if v.Scope != nil {
 		res.Scope = marshalMcpconnectionhealthSuspectedProblemScopeToSuspectedProblemScopeResponseBody(v.Scope)
@@ -2975,6 +2979,22 @@ func marshalMcpconnectionhealthSuspectedProblemServerToSuspectedProblemServerRes
 	}
 	if v.Member != nil {
 		res.Member = marshalMcpconnectionhealthConnectionServerToConnectionServerResponseBody(v.Member)
+	}
+
+	return res
+}
+
+// marshalMcpconnectionhealthSuspectedProblemServerPageToSuspectedProblemServerPageResponseBody
+// builds a value of type *SuspectedProblemServerPageResponseBody from a value
+// of type *mcpconnectionhealth.SuspectedProblemServerPage.
+func marshalMcpconnectionhealthSuspectedProblemServerPageToSuspectedProblemServerPageResponseBody(v *mcpconnectionhealth.SuspectedProblemServerPage) *SuspectedProblemServerPageResponseBody {
+	if v == nil {
+		return nil
+	}
+	res := &SuspectedProblemServerPageResponseBody{
+		ID:   v.ID,
+		Slug: v.Slug,
+		Name: v.Name,
 	}
 
 	return res

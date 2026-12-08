@@ -34,6 +34,10 @@ export interface InsightsContextValue {
    *  (e.g. the full-page chat) gate on this before rendering chat UI that
    *  needs the runtime. */
   assistantReady: boolean;
+  /** True when a question sent now would reach the Project Assistant: it was found or
+   *  provisioned and nothing since says otherwise. False while loading, when it is missing,
+   *  needs an admin, is refused, or failed. */
+  canUseProjectAssistant: boolean;
   /** True when the project has no managed assistant yet and the caller lacks
    *  `project:write`. Surfaces should render an "ask an admin" notice instead
    *  of waiting on `assistantReady`. */
@@ -58,6 +62,7 @@ export const InsightsContext = createContext<InsightsContextValue>({
   setOverride: () => {},
   sendPrompt: () => {},
   assistantReady: false,
+  canUseProjectAssistant: false,
   assistantNeedsAdmin: false,
   assistantError: null,
   retryAssistant: () => {},

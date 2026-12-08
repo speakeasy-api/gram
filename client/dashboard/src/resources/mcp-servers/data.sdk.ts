@@ -38,6 +38,7 @@ import { usePlugins } from "@gram/client/react-query/plugins.js";
 import { useUpdateMcpServerMutation } from "@gram/client/react-query/updateMcpServer.js";
 import { useUpdateMetaMcpServerMutation } from "@gram/client/react-query/updateMetaMcpServer.js";
 import { useQueryClient } from "@tanstack/react-query";
+import { resetSuspectedProblems } from "@/pages/mcp-sessions/connection-health/api";
 import { useState } from "react";
 import { toast } from "sonner";
 import type { ActionHandlers, Query, ResourceData } from "../kit/types";
@@ -426,7 +427,14 @@ function useRecordActions(rec: McpServerRecord | undefined): ActionHandlers {
         if (gateway) {
           deleteGateway.mutate(
             { request: { id: rawId, gramProject } },
-            { onSuccess: done, onError: failed },
+            {
+              onSuccess: () => {
+                // Problems on a removed gateway are no longer listed.
+                void resetSuspectedProblems(queryClient);
+                done();
+              },
+              onError: failed,
+            },
           );
         } else {
           deleteServer.mutate(

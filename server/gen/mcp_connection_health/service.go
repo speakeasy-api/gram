@@ -588,6 +588,13 @@ type SuspectedProblemDetail struct {
 	// True when a filter list was too long to send and was left out, so the chart,
 	// messages and filters may include unrelated failures.
 	CountsWidened bool
+	// Distinct MCP servers, gateways and toolsets its failures reached, a gateway
+	// member counted as its MCP server. Missing when some failure reached none.
+	ServerCount *int64
+	// The one MCP server every failure reached, directly or through a gateway: set
+	// only when server_count is 1, it is a live MCP server and the caller may open
+	// its page.
+	ServerLink *SuspectedProblemServerPage
 	// Stable for the same kind of failure on the same scope. It can change when
 	// the problem is regrouped.
 	ID       string
@@ -685,6 +692,15 @@ type SuspectedProblemServer struct {
 
 // An MCP server whose Sessions tab lists the problem.
 type SuspectedProblemServerLink struct {
+	ID string
+	// Missing when the MCP server has none.
+	Slug *string
+	// Missing when the MCP server has no name or slug.
+	Name *string
+}
+
+// An MCP server whose page the caller may open.
+type SuspectedProblemServerPage struct {
 	ID string
 	// Missing when the MCP server has none.
 	Slug *string

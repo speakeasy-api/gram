@@ -372,8 +372,17 @@ export function useSuspectedProblem(
   id: string | null,
 ): UseQueryResult<GetSuspectedProblemResponse> {
   const { client, gramProject, projectId } = useClient();
+  // Its server link follows the caller's access, so a role preview change must not reuse it.
+  const scopeOverride = useRBACScopeOverride();
   return useQuery({
-    queryKey: [ROOT, projectId, "getSuspectedProblem", scope, id],
+    queryKey: [
+      ROOT,
+      projectId,
+      "getSuspectedProblem",
+      scope,
+      id,
+      scopeOverride,
+    ],
     queryFn: () =>
       sdk.getSuspectedProblem(client, gramProject, {
         userSessionIssuerId: scope.providerId,

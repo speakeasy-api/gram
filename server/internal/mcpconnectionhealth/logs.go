@@ -31,6 +31,8 @@ func filtersOf(f *gen.ConnectionAttemptFilters) attemptlog.Filters {
 			AppVersions: f.AppVersions,
 			Reasons:     f.Reasons,
 			Services:    f.Services,
+			// Connection Logs shows every attempt, removed gateways' included.
+			ExcludeServerIDs: nil,
 		}
 	}
 	return out

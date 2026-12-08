@@ -33,6 +33,10 @@ import {
   SuspectedProblemServer,
   SuspectedProblemServer$inboundSchema,
 } from "./suspectedproblemserver.js";
+import {
+  SuspectedProblemServerPage,
+  SuspectedProblemServerPage$inboundSchema,
+} from "./suspectedproblemserverpage.js";
 
 /**
  * speakeasy when the app's sign-in to Speakeasy fails; service when signing in to the service or the server answering fails.
@@ -158,6 +162,14 @@ export type SuspectedProblemDetail = {
   suspectedProblemRule: SuspectedProblemRule;
   scope: SuspectedProblemScope;
   /**
+   * Distinct MCP servers, gateways and toolsets its failures reached, a gateway member counted as its MCP server. Missing when some failure reached none.
+   */
+  serverCount?: number | undefined;
+  /**
+   * An MCP server whose page the caller may open.
+   */
+  serverLink?: SuspectedProblemServerPage | undefined;
+  /**
    * At most 50, most attempts first.
    */
   servers: Array<SuspectedProblemServer>;
@@ -236,6 +248,8 @@ export const SuspectedProblemDetail$inboundSchema: z.ZodMiniType<
     people_total: z.int(),
     rule: SuspectedProblemRule$inboundSchema,
     scope: SuspectedProblemScope$inboundSchema,
+    server_count: z.optional(z.int()),
+    server_link: z.optional(SuspectedProblemServerPage$inboundSchema),
     servers: z.array(SuspectedProblemServer$inboundSchema),
     servers_total: z.int(),
     since: z.pipe(
@@ -260,6 +274,8 @@ export const SuspectedProblemDetail$inboundSchema: z.ZodMiniType<
       "people_on_server_count": "peopleOnServerCount",
       "people_total": "peopleTotal",
       "rule": "suspectedProblemRule",
+      "server_count": "serverCount",
+      "server_link": "serverLink",
       "servers_total": "serversTotal",
       "source": "connectionFailureSource",
       "who_fixes": "suspectedProblemWhoFixes",

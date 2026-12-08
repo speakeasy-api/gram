@@ -13,12 +13,21 @@ import {
 } from "@/components/ui/Sheet";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useRoutes } from "@/routes";
-import { ArrowRight } from "lucide-react";
-import { useMemo, type ReactNode } from "react";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/Collapsible";
+import { mcpServerRouteParam } from "@/lib/sources";
+import { cn } from "@/lib/utils";
+import { ArrowRight, ChevronDown, Network } from "lucide-react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { isUnavailable, useSuspectedProblem } from "./api";
+import { ActionCard } from "./ActionCard";
 import { AskAiButton } from "./AskAiButton";
-import type { Investigation } from "./investigation";
+import { useCanAskAi } from "./askAi";
+import { PROBLEM_FIX_QUESTION, type Investigation } from "./investigation";
 import { logsSearch } from "./filters";
 import {
   appLabel,
@@ -126,16 +135,75 @@ function problemTarget(problem: SuspectedProblemDetail): string | undefined {
   return server ? serverLabel(server) : undefined;
 }
 
-/** "on mcp.linear.app", "on Internal Wiki"; nothing for one person. */
-function problemPlace(problem: SuspectedProblemDetail): string {
-  switch (problem.scope.kind) {
-    case "service":
-    case "server":
-    case "app_version":
-      return ` on ${problem.scope.name}`;
-    case "person":
-      return "";
+/**
+ * What is wrong now. The counted messages start an hour before the first failure and include
+ * failures people recovered from, so a message leads only when it is the one every counted
+ * failure had and no filter was left out; otherwise the fact drawn from the open failures leads.
+ */
+function leadMessage(problem: SuspectedProblemDetail): string {
+  const only =
+    problem.messages.length === 1 && !problem.countsWidened
+      ? problem.messages[0]
+      : undefined;
+  return (
+    only?.adminMessage || only?.message || problem.fact || problem.headline
+  );
+}
+
+/**
+ * Who has hit it and since when, then when the failing sign-in last worked. That time is the
+ * latest any of them last signed in on the connection that now fails. It is not said for a
+ * connection to a service: for a server that stopped answering it is when the server last
+ * answered anyone, not one of these people.
+ */
+function whoLine(
+  problem: SuspectedProblemDetail,
+  sinceLabel: string,
+  now: Date,
+): string {
+  const one = problem.peopleCount === 1 ? problem.people[0] : undefined;
+  const sentences = [
+    one
+      ? `${personLabel(one)} has hit this problem since ${sinceLabel}.`
+      : `${formatCount(problem.peopleCount)} people have hit this problem since ${sinceLabel}.`,
+  ];
+  if (problem.lastConnectedAt && problem.part === "speakeasy") {
+    const at = formatSince(problem.lastConnectedAt, now);
+    sentences.push(
+      one
+        ? `The failing sign-in last worked at ${at}.`
+        : `The failing sign-in last worked for one of them at ${at}.`,
+    );
   }
+  return sentences.join(" ");
+}
+
+type PlaceChip =
+  | { kind: "one"; label: string; name: string; href?: string }
+  | { kind: "many"; label: string; count: number };
+
+/** The MCP server the failures reached, named only when it is one; linked only when the viewer may open it. */
+function problemPlaceChip(
+  problem: SuspectedProblemDetail,
+  routes: ReturnType<typeof useRoutes>,
+): PlaceChip | null {
+  const count = problem.serverCount;
+  if (count === undefined || count < 1) return null;
+  if (count > 1) return { kind: "many", label: "MCP servers", count };
+  const only = problem.servers[0];
+  // A gateway member is its MCP server, however it was reached.
+  const target = only?.member ?? only?.server;
+  const link = problem.serverLink;
+  const name =
+    link?.name ??
+    target?.name ??
+    (target?.kind === "gateway" ? "Unnamed gateway" : "Removed server");
+  return {
+    kind: "one",
+    label: target?.kind === "gateway" ? "Gateway" : "MCP server",
+    name,
+    href: link ? routes.mcp.details.href(mcpServerRouteParam(link)) : undefined,
+  };
 }
 
 /** The service or app the failures came from, when the problem names one. */
@@ -168,8 +236,7 @@ function sourceName(problem: SuspectedProblemDetail): string | undefined {
 function investigationFor(problem: SuspectedProblemDetail): Investigation {
   const target = problemTarget(problem);
   return {
-    question:
-      "Why are the people in this suspected problem failing to connect, and is there anything I should change?",
+    question: PROBLEM_FIX_QUESTION,
     context: [
       `Suspected problem · ${problem.headline}`,
       `People: ${problem.people.map((p) => personLabel(p)).join("; ")}`,
@@ -204,6 +271,8 @@ function ProblemBody({
   onClose: () => void;
 }): JSX.Element {
   const routes = useRoutes();
+  const canAsk = useCanAskAi();
+  const [whyOpen, setWhyOpen] = useState(false);
   const failed = problem.failedPer10Minutes.reduce(
     (sum, b) => sum + b.attempts,
     0,
@@ -220,7 +289,7 @@ function ProblemBody({
   // Dates show against the day the sheet renders, not the day the page opened.
   const today = new Date();
   const sinceLabel = formatSince(problem.since, today);
-  const succeeded = problem.part === "speakeasy" ? "signed in" : "connected";
+  const place = problemPlaceChip(problem, routes);
   return (
     <div className="flex min-h-full flex-col">
       <SheetHeader className="gap-1.5 border-b px-6 py-5 pr-12">
@@ -238,42 +307,94 @@ function ProblemBody({
             Date.parse(problem.lastFailedAt) - Date.parse(problem.since),
           )}
         </SheetDescription>
+        {place ? (
+          <div className="mt-1 flex min-w-0 items-center gap-2">
+            <span className="text-eyebrow text-trim-cap shrink-0">
+              {place.label}
+            </span>
+            {place.kind === "many" ? (
+              <span className="text-trim-cap text-sm">{place.count}</span>
+            ) : place.href ? (
+              <Link
+                to={place.href}
+                className="bg-muted/40 hover:bg-muted flex h-6 min-w-0 items-center gap-1.5 border px-2 text-[13px] no-underline"
+              >
+                <Network
+                  className="text-muted-foreground size-3.5 shrink-0"
+                  aria-hidden
+                />
+                <span className="truncate">{place.name}</span>
+              </Link>
+            ) : (
+              <span className="bg-muted/40 flex h-6 min-w-0 items-center gap-1.5 border px-2 text-[13px]">
+                <Network
+                  className="text-muted-foreground size-3.5 shrink-0"
+                  aria-hidden
+                />
+                <span className="truncate">{place.name}</span>
+              </span>
+            )}
+          </div>
+        ) : null}
       </SheetHeader>
 
       <div className="flex-1 space-y-6 px-6 py-5">
-        <div className="border-foreground space-y-2 border-l-2 pl-3 text-sm">
-          <div className="text-eyebrow">Why this is listed</div>
-          <p>
-            {peopleCount === 1
-              ? `${personLabel(problem.people[0]!)} has been failing`
-              : `${peopleCount} people have been failing`}
-            {problemPlace(problem)} since {sinceLabel}.
-            {problem.lastConnectedAt
-              ? problem.scope.kind === "person"
-                ? ` ${problem.scope.name} has not ${succeeded} since ${formatSince(problem.lastConnectedAt, now)}.`
-                : ` None of them has ${succeeded} since ${formatSince(problem.lastConnectedAt, now)}.`
-              : ""}
-          </p>
-          <p className="text-muted-foreground">Rule: {problemRule(problem)}</p>
-          {problem.source ? (
-            <p className="text-muted-foreground">
-              {sourceSentence(problem.source, sourceName(problem))}
+        <Collapsible open={whyOpen} onOpenChange={setWhyOpen}>
+          <ActionCard
+            title="What's wrong"
+            tone="failure"
+            action={
+              canAsk ? (
+                <AskAiButton
+                  live
+                  investigation={investigationFor(problem)}
+                  onLaunched={onClose}
+                />
+              ) : null
+            }
+            aside={
+              <CollapsibleTrigger className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-xs underline underline-offset-2">
+                Why this is listed
+                <ChevronDown
+                  className={cn(
+                    "size-3.5 transition-transform",
+                    whyOpen && "rotate-180",
+                  )}
+                  aria-hidden
+                />
+              </CollapsibleTrigger>
+            }
+            footer={
+              <CollapsibleContent className="text-muted-foreground space-y-2 border-t px-5 py-4 text-sm">
+                <p>Rule: {problemRule(problem)}</p>
+                {problem.source ? (
+                  <p>{sourceSentence(problem.source, sourceName(problem))}</p>
+                ) : null}
+                <p>
+                  {chartIsCut
+                    ? "The messages and Connection Logs links"
+                    : "The chart, messages and Connection Logs links"}{" "}
+                  count every failed attempt by{" "}
+                  {peopleCount === 1 ? "this person" : "these people"} on these
+                  servers with these messages since {countedFrom}, an hour
+                  before the first failure, including failures they later
+                  recovered from.
+                  {chartIsCut
+                    ? " The chart shows the last 24 hours of them."
+                    : ""}
+                  {problem.countsWidened
+                    ? " Some filters could not be applied, so unrelated failures may be included."
+                    : ""}
+                </p>
+              </CollapsibleContent>
+            }
+          >
+            <p className="text-[15px] leading-snug">{leadMessage(problem)}</p>
+            <p className="text-muted-foreground text-sm">
+              {whoLine(problem, sinceLabel, now)}
             </p>
-          ) : null}
-          <p className="text-muted-foreground">
-            {chartIsCut
-              ? "The messages and Connection Logs links"
-              : "The chart, messages and Connection Logs links"}{" "}
-            count every failed attempt by{" "}
-            {peopleCount === 1 ? "this person" : "these people"} on these
-            servers with these messages since {countedFrom}, an hour before the
-            first failure, including failures they later recovered from.
-            {chartIsCut ? " The chart shows the last 24 hours of them." : ""}
-            {problem.countsWidened
-              ? " Some filters could not be applied, so unrelated failures may be included."
-              : ""}
-          </p>
-        </div>
+          </ActionCard>
+        </Collapsible>
 
         <Block
           title={`Failed attempts ${chartIsCut ? "in the last 24 hours" : `since ${countedFrom}`} · ${formatCount(failed)}`}
@@ -384,12 +505,8 @@ function ProblemBody({
         ) : null}
       </div>
 
-      <SheetFooter className="bg-card sticky bottom-0 flex-row justify-between border-t px-6 py-4">
-        <AskAiButton
-          investigation={investigationFor(problem)}
-          onLaunched={onClose}
-        />
-        <Button asChild>
+      <SheetFooter className="bg-card sticky bottom-0 flex-row justify-end border-t px-6 py-4">
+        <Button variant="secondary" asChild>
           <Link to={logsHref}>Open in Connection Logs</Link>
         </Button>
       </SheetFooter>

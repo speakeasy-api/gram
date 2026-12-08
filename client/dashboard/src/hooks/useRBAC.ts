@@ -366,6 +366,14 @@ export function canInGrants(grants: EffectiveGrant[], check: Check): boolean {
 /** A resource id no grant names, standing for every resource of that kind. */
 const anyUnnamedResource = "\u0000";
 
+/** When role preview last changed, so grants fetched before it can be told apart. */
+let overrideChangedAt = 0;
+if (typeof window !== "undefined") {
+  window.addEventListener("rbac-override-change", () => {
+    overrideChangedAt = Date.now();
+  });
+}
+
 /**
  * Core RBAC hook. Fetches the current user's effective grants and provides
  * helpers to check whether the user holds a particular scope.
@@ -386,7 +394,7 @@ function useRBACImpl() {
   // Always fetch grants so we can detect a broken org membership (404/403) and
   // show a recovery prompt via MembershipSyncGuard. throwOnError is disabled
   // so the error doesn't crash the app; it's surfaced via `error` instead.
-  const { data, isLoading, error } = useGrants(
+  const { data, dataUpdatedAt, isLoading, error } = useGrants(
     { gramSession: session.session },
     undefined,
     {
@@ -442,6 +450,9 @@ function useRBACImpl() {
     [hasScope],
   );
 
+  // Read each render: the toolbar's change event re-renders this hook.
+  const grantsCurrent = !!grants && dataUpdatedAt >= overrideChangedAt;
+
   /**
    * Whether the server would allow check, built by a constructor in
    * lib/authz.gen.ts: can(authz.mcpServer(id, projectId).write()).
@@ -482,6 +493,8 @@ function useRBACImpl() {
       canWriteMCPServer,
       canWriteProjectMCPServers,
       isLoading,
+      /** False while the grants shown were fetched before the latest role preview change. */
+      grantsCurrent,
       grants: grants ?? [],
       /** Non-null when the grants query failed (e.g. missing org membership). */
       error: error ?? null,
@@ -495,6 +508,7 @@ function useRBACImpl() {
       canWriteMCPServer,
       canWriteProjectMCPServers,
       isLoading,
+      grantsCurrent,
       grants,
       error,
     ],

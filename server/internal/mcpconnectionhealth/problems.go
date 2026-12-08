@@ -15,6 +15,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	gen "github.com/speakeasy-api/gram/server/gen/mcp_connection_health"
+	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/attemptlog"
@@ -271,6 +272,18 @@ func (s *Service) GetSuspectedProblem(ctx context.Context, payload *gen.GetSuspe
 		To:              now,
 		OwnSubjects:     nil,
 	}
+	// A filter that names no server would count the same people's failures on removed gateways,
+	// with or without an open episode, so every removed gateway in the project is left out. The
+	// ids travel as an external table, so the recount's query text does not grow with them.
+	if len(filters.ServerIDs) == 0 {
+		removed, err := repo.New(s.db).ListRemovedGatewaysInProject(ctx, repo.ListRemovedGatewaysInProjectParams{ProjectID: c.projectID, OrganizationID: c.organizationID})
+		if err != nil {
+			return nil, s.unexpected(ctx, err, "list removed gateways")
+		}
+		for _, id := range removed {
+			filters.ExcludeServerIDs = append(filters.ExcludeServerIDs, id.String())
+		}
+	}
 	chart := scope
 	chart.From = later(from, now.Add(-problemChartSpan))
 	var reasons []attemptlog.FacetValue
@@ -296,7 +309,50 @@ func (s *Service) GetSuspectedProblem(ctx context.Context, payload *gen.GetSuspe
 
 	result.Found = true
 	result.Problem = detailView(n, p, view, widened, rows, reasons, buckets, now)
+	if result.Problem.ServerCount, result.Problem.ServerLink, err = s.problemServer(ctx, c, p); err != nil {
+		return nil, err
+	}
 	return result, nil
+}
+
+// problemServer counts the servers the problem's failures reached, nil when one reached none, and links
+// the one MCP server when there is exactly one, it is live and the caller may open its page.
+func (s *Service) problemServer(ctx context.Context, c caller, p problems.Problem) (*int64, *gen.SuspectedProblemServerPage, error) {
+	servers := map[string]string{}
+	for _, e := range p.Episodes {
+		if !e.OnMCPServer() {
+			return nil, nil, nil
+		}
+		servers[problems.ServerOf(e)] = e.BackingServerID()
+	}
+	count := int64(len(servers))
+	if count != 1 {
+		return &count, nil, nil
+	}
+	var backing string
+	for _, id := range servers {
+		backing = id
+	}
+	id, err := uuid.Parse(backing)
+	if err != nil {
+		return &count, nil, nil
+	}
+	row, err := repo.New(s.db).GetLiveServerPage(ctx, repo.GetLiveServerPageParams{ProjectID: c.projectID, ID: id})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return &count, nil, nil
+	case err != nil:
+		return nil, nil, s.unexpected(ctx, err, "load the problem's MCP server")
+	}
+	project := authz.ProjectIDOf(c.projectID)
+	decision, err := s.authz.Decide(authz.WithoutChallenges(ctx), authz.Project(project).Read(), authz.MCPServer(authz.MCPServerIDOf(row.GrantID), project).Read())
+	if err != nil {
+		return nil, nil, fmt.Errorf("check the problem's MCP server: %w", err)
+	}
+	if !decision.AllAllowed {
+		return &count, nil, nil
+	}
+	return &count, &gen.SuspectedProblemServerPage{ID: row.ID.String(), Slug: conv.FromPGText[string](row.Slug), Name: conv.PtrEmpty(row.Name)}, nil
 }
 
 // capProblems lists what each person fixes last, keeps the first limit and counts them all.
@@ -587,6 +643,8 @@ func detailView(n names, p problems.Problem, view *gen.SuspectedProblem, widened
 		ServersTotal:           int64(rows.serversTotal),
 		AsOf:                   formatTime(asOf),
 		CountsWidened:          widened,
+		ServerCount:            nil,
+		ServerLink:             nil,
 		ID:                     view.ID,
 		Rule:                   view.Rule,
 		Part:                   view.Part,

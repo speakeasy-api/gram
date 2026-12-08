@@ -2252,6 +2252,13 @@ type SuspectedProblemDetailResponseBody struct {
 	// True when a filter list was too long to send and was left out, so the chart,
 	// messages and filters may include unrelated failures.
 	CountsWidened bool `form:"counts_widened" json:"counts_widened" xml:"counts_widened"`
+	// Distinct MCP servers, gateways and toolsets its failures reached, a gateway
+	// member counted as its MCP server. Missing when some failure reached none.
+	ServerCount *int64 `form:"server_count,omitempty" json:"server_count,omitempty" xml:"server_count,omitempty"`
+	// The one MCP server every failure reached, directly or through a gateway: set
+	// only when server_count is 1, it is a live MCP server and the caller may open
+	// its page.
+	ServerLink *SuspectedProblemServerPageResponseBody `form:"server_link,omitempty" json:"server_link,omitempty" xml:"server_link,omitempty"`
 	// Stable for the same kind of failure on the same scope. It can change when
 	// the problem is regrouped.
 	ID       string                             `form:"id" json:"id" xml:"id"`
@@ -2319,6 +2326,16 @@ type SuspectedProblemServerResponseBody struct {
 	Server   *ConnectionServerResponseBody `form:"server" json:"server" xml:"server"`
 	Member   *ConnectionServerResponseBody `form:"member,omitempty" json:"member,omitempty" xml:"member,omitempty"`
 	Attempts int64                         `form:"attempts" json:"attempts" xml:"attempts"`
+}
+
+// SuspectedProblemServerPageResponseBody is used to define fields on response
+// body types.
+type SuspectedProblemServerPageResponseBody struct {
+	ID string `form:"id" json:"id" xml:"id"`
+	// Missing when the MCP server has none.
+	Slug *string `form:"slug,omitempty" json:"slug,omitempty" xml:"slug,omitempty"`
+	// Missing when the MCP server has no name or slug.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
 }
 
 // ProjectSuspectedProblemResponseBody is used to define fields on response

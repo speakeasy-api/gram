@@ -1039,6 +1039,7 @@ export function InsightsProvider({
     transport: serverTransport,
     assistantId: managedAssistantId,
     ready: assistantReady,
+    usable: assistantUsable,
     allowed: assistantAllowed,
     error: assistantError,
     retry: retryAssistant,
@@ -1574,6 +1575,7 @@ export function InsightsProvider({
       // `assistantReady`: chat pages render AUI hooks
       // only once the provider actually exists.
       assistantReady: runtimeMounted,
+      canUseProjectAssistant: assistantUsable,
       assistantNeedsAdmin,
       assistantError,
       retryAssistant,
@@ -1587,6 +1589,7 @@ export function InsightsProvider({
       handleSetOverride,
       handleSendPrompt,
       runtimeMounted,
+      assistantUsable,
       assistantNeedsAdmin,
       assistantError,
       retryAssistant,

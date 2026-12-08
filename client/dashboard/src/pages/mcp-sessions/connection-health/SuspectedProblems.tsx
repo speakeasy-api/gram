@@ -3,7 +3,10 @@ import { InlineEmptyState } from "@/components/inline-empty-state";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
+import { ASK_AI_LABEL } from "./askAi";
+import { AskAiButton } from "./AskAiButton";
 import { problemHeadline, type ServerNoun } from "./format";
+import { listedProblemInvestigation } from "./investigation";
 import { isUnavailable } from "./api";
 import type { ListSuspectedProblemsResponse, SuspectedProblem } from "./types";
 
@@ -49,6 +52,7 @@ export function SuspectedProblems({
   rule,
   note,
   serverNoun = "server",
+  viewedOn,
 }: {
   query: Pick<
     UseQueryResult<ListSuspectedProblemsResponse>,
@@ -61,6 +65,8 @@ export function SuspectedProblems({
   /** Shown under the panel, only when it lists problems. */
   note?: ReactNode;
   serverNoun?: ServerNoun;
+  /** The server or gateway page the list is on, sent with a row's question. */
+  viewedOn?: { id: string; name?: string };
 }): JSX.Element | null {
   const [expanded, setExpanded] = useState(false);
   // Cached results show at once; with none, nothing is reserved, so an empty result moves nothing.
@@ -107,11 +113,15 @@ export function SuspectedProblems({
         </div>
         <ul className="bg-card border-l-destructive divide-y border border-l-2">
           {shown.map((problem) => (
-            <li key={problem.id}>
+            <li
+              key={problem.id}
+              className="hover:bg-muted/40 relative flex flex-wrap items-center gap-x-3 gap-y-3 px-5 py-4"
+            >
+              {/* The open button covers the row; the Ask AI button sits above it. */}
               <button
                 type="button"
                 onClick={() => onOpen(problem)}
-                className="hover:bg-muted/40 flex w-full items-center gap-3 px-5 py-4 text-left"
+                className="flex min-w-[min(100%,20rem)] flex-1 items-center gap-3 text-left after:absolute after:inset-0"
               >
                 <span
                   className="bg-destructive size-2 shrink-0 rounded-full"
@@ -129,11 +139,19 @@ export function SuspectedProblems({
                     {problem.fact}
                   </span>
                 </span>
-                <ArrowRight
-                  className="text-muted-foreground size-4 shrink-0"
-                  aria-hidden
-                />
               </button>
+              <AskAiButton
+                className="z-10"
+                investigation={listedProblemInvestigation(
+                  problem,
+                  viewedOn && { ...viewedOn, noun: serverNoun },
+                )}
+                aria-label={`${ASK_AI_LABEL}: ${problemHeadline(problem, now)}`}
+              />
+              <ArrowRight
+                className="text-muted-foreground size-4 shrink-0"
+                aria-hidden
+              />
             </li>
           ))}
           {problems.length > VISIBLE ? (

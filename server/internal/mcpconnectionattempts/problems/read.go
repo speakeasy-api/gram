@@ -102,6 +102,10 @@ func Read(ctx context.Context, ch driver.Conn, db repo.DBTX, logsEnabled func(co
 		return none, fmt.Errorf("read failing now: %w", err)
 	}
 	episodes = sinceRecording(episodes, triedSince, recordedSince, now)
+	episodes, err = withoutRemovedGateways(ctx, db, organizationID, scope.ProjectID, episodes)
+	if err != nil {
+		return none, err
+	}
 	if len(episodes) == 0 {
 		return none, nil
 	}
@@ -147,6 +151,40 @@ func sinceRecording(episodes []mcpconnectionattempts.FailingPerson, triedSince, 
 		out = append(out, e)
 	}
 	return out
+}
+
+// withoutRemovedGateways drops the episodes on removed gateways: nobody can fix a gateway that is gone.
+// Their attempts stay in Connection Logs.
+func withoutRemovedGateways(ctx context.Context, db repo.DBTX, organizationID string, projectID uuid.UUID, episodes []mcpconnectionattempts.FailingPerson) ([]mcpconnectionattempts.FailingPerson, error) {
+	set := map[uuid.UUID]bool{}
+	for _, e := range episodes {
+		if id, err := uuid.Parse(e.GatewayID()); err == nil {
+			set[id] = true
+		}
+	}
+	if len(set) == 0 {
+		return episodes, nil
+	}
+	rows, err := repo.New(db).ListRemovedGatewayIDs(ctx, repo.ListRemovedGatewayIDsParams{
+		OrganizationID: organizationID,
+		ProjectID:      uuid.NullUUID{UUID: projectID, Valid: projectID != uuid.Nil},
+		Ids:            slices.Collect(maps.Keys(set)),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list removed gateways: %w", err)
+	}
+	if len(rows) == 0 {
+		return episodes, nil
+	}
+	removed := make([]string, len(rows))
+	for i, id := range rows {
+		removed[i] = id.String()
+	}
+	slices.Sort(removed)
+	return slices.DeleteFunc(episodes, func(e mcpconnectionattempts.FailingPerson) bool {
+		_, gone := slices.BinarySearch(removed, e.GatewayID())
+		return gone
+	}), nil
 }
 
 // readUpstreams reads the configured upstream of each episode's mcp_servers row.

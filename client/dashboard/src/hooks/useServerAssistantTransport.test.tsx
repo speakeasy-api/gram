@@ -243,3 +243,64 @@ describe("managed assistant authorization", () => {
     expect(state.mutateAsync).not.toHaveBeenCalled();
   });
 });
+
+// Whether a question sent now would reach the Project Assistant, for every state of its lookup.
+describe("usable", () => {
+  function usableNow() {
+    return renderHook(() => useServerAssistantTransport("example", true), {
+      wrapper,
+    }).result;
+  }
+
+  it.each([
+    ["the lookup is pending", { data: undefined, error: null }, false],
+    ["the lookup found it", { data: { id: "assistant-a" }, error: null }, true],
+    [
+      "it is missing and needs an admin",
+      { data: undefined, error: 404 },
+      false,
+    ],
+    ["the lookup is refused", { data: undefined, error: 403 }, false],
+    ["the lookup failed", { data: undefined, error: 500 }, false],
+    // The query keeps the earlier id after a later 404.
+    [
+      "it was deleted after a lookup found it",
+      { data: { id: "assistant-a" }, error: 404 },
+      false,
+    ],
+    [
+      "a refusal follows a lookup that found it",
+      { data: { id: "assistant-a" }, error: 403 },
+      false,
+    ],
+  ] as const)("is %s → %s", (_, lookup, usable) => {
+    state.data = lookup.data;
+    state.error = lookup.error;
+    expect(usableNow().current.usable).toBe(usable);
+  });
+
+  it("is false without read access, even with a cached id", () => {
+    state.canRead = false;
+    expect(usableNow().current.usable).toBe(false);
+  });
+
+  it("waits for provisioning, then is true; a failed provisioning is false", async () => {
+    state.data = undefined;
+    state.error = 404;
+    state.canWrite = true;
+    const ensures = deferEnsures();
+    const result = usableNow();
+    expect(result.current.usable).toBe(false);
+    await act(async () => {
+      ensures[0]!.resolve({ id: "provisioned-a" });
+    });
+    expect(result.current.usable).toBe(true);
+
+    queryClient = new QueryClient();
+    const failing = usableNow();
+    await act(async () => {
+      ensures[1]!.reject(new Error("boom"));
+    });
+    expect(failing.current.usable).toBe(false);
+  });
+});

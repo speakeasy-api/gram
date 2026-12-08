@@ -122,6 +122,9 @@ func (f Filters) values(facet Facet) []string {
 
 // matches applies every filter but skip, as filterSQL does.
 func (f Filters) matches(r cubeRow, skip Facet) bool {
+	if slices.Contains(f.ExcludeServerIDs, r.Server) {
+		return false
+	}
 	for _, facet := range Facets {
 		if facet == skip {
 			continue
@@ -178,6 +181,10 @@ func Count(ctx context.Context, ch driver.Conn, s Scope, f Filters, now time.Tim
 
 // countTotal is the exact weighted total under every filter, for when the cube is cut.
 func countTotal(ctx context.Context, ch driver.Conn, s Scope, f Filters, now time.Time) (uint64, error) {
+	ctx, err := filterContext(ctx, f)
+	if err != nil {
+		return 0, err
+	}
 	attempts, args, err := attemptsSQL(s, now)
 	if err != nil {
 		return 0, err

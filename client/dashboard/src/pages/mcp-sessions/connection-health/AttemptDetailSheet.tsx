@@ -23,10 +23,12 @@ import { ArrowRight, ChevronDown, Globe, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { connectionHealthNow, useAttemptHere } from "./api";
+import { ASK_AI_LABEL, useCanAskAi } from "./askAi";
+import { ActionCard } from "./ActionCard";
 import { AskAiButton } from "./AskAiButton";
 import type { Investigation } from "./investigation";
 import { OutcomeLabel } from "./AttemptsTable";
-import { logsSearch, RETENTION_MS } from "./filters";
+import { ATTEMPT_PARAM, logsSearch, RETENTION_MS } from "./filters";
 import {
   appLabel,
   formatClock,
@@ -50,6 +52,7 @@ export function AttemptDetailSheet({
   providerName,
   lockedServerId,
   serverNoun = "server",
+  inConnectionLogs = false,
   onClose,
 }: {
   reference: string | null;
@@ -58,6 +61,8 @@ export function AttemptDetailSheet({
   /** On a server's or gateway's tab, only its attempts open. */
   lockedServerId?: string;
   serverNoun?: ServerNoun;
+  /** Opened from Connection Logs, so the footer does not link back to it. */
+  inConnectionLogs?: boolean;
   onClose: () => void;
 }): JSX.Element {
   const { query, attempt, elsewhere, failed, isPending, retry } =
@@ -75,6 +80,7 @@ export function AttemptDetailSheet({
             attempt={attempt}
             providerId={providerId}
             providerName={providerName}
+            inConnectionLogs={inConnectionLogs}
             onClose={onClose}
           />
         ) : (
@@ -139,14 +145,24 @@ function questionFor(attempt: AttemptDetail) {
   switch (attempt.outcome) {
     case "in_progress":
       return "This connection is still in progress. What has happened so far?";
-    case "connected":
     case "failed":
     case "blocked":
-    case "declined":
     case "didnt_finish":
+      return `Why did this connection end as "${outcomeLabel(attempt.outcome)}", and how do I fix it? Give me the steps to take. If it needs no fix, or someone else has to make it, say so.`;
+    case "connected":
+    case "declined":
     default:
       return `Why did this connection end as "${outcomeLabel(attempt.outcome)}", and is there anything I should change?`;
   }
+}
+
+/** "Help fix" only where something broke: a decline is the person's choice, and an attempt in progress has not ended. */
+function askLabelFor(attempt: AttemptDetail): string {
+  return attempt.outcome === "failed" ||
+    attempt.outcome === "blocked" ||
+    attempt.outcome === "didnt_finish"
+    ? ASK_AI_LABEL
+    : "Ask AI about this";
 }
 
 /** The attempt's local day start, or null when that is older than the log. */
@@ -187,14 +203,17 @@ function AttemptDetailBody({
   attempt,
   providerId,
   providerName,
+  inConnectionLogs,
   onClose,
 }: {
   attempt: AttemptDetail;
   providerId: string;
   providerName?: string;
+  inConnectionLogs: boolean;
   onClose: () => void;
 }): JSX.Element {
   const routes = useRoutes();
+  const canAsk = useCanAskAi();
   const who = personLabel(attempt);
   const where = serverLabel(attempt);
   // The link filters by server, not gateway member.
@@ -204,6 +223,24 @@ function AttemptDetailBody({
     now.getTime() - Date.parse(attempt.startedAt) <
     24 * 60 * 60 * 1000 - 5 * 60 * 1000;
   const dayStart = inLastDay ? null : startOfDay(attempt.startedAt);
+  // A connected attempt has nothing to fix; without the assistant there is no button.
+  const ask = attempt.outcome !== "connected" && canAsk;
+  const hasMessage = Boolean(attempt.message || attempt.technicalMessage);
+  // The same rows as the person's related link, with this attempt open.
+  const logsQuery = new URLSearchParams(
+    logsSearch(
+      {
+        ...(dayStart
+          ? { from: dayStart }
+          : { range: inLastDay ? "1d" : "30d" }),
+        people: attempt.person ? [attempt.person.subjectUrn] : [],
+        serverIds: attempt.server ? [attempt.server.id] : [],
+      },
+      now,
+    ),
+  );
+  logsQuery.set(ATTEMPT_PARAM, attempt.id);
+  const logsHref = `${routes.mcpSessions.provider.connectionLogs.href(providerId)}?${logsQuery.toString()}`;
   return (
     <div className="flex min-h-full flex-col">
       <SheetHeader className="gap-2 border-b px-6 py-5 pr-12">
@@ -245,6 +282,39 @@ function AttemptDetailBody({
         </SheetDescription>
       </SheetHeader>
 
+      {/* Above the tabs, as the problem panel's card is above its content, so it shows on both. */}
+      {hasMessage || ask ? (
+        <div className="px-6 pt-5">
+          <ActionCard
+            title={hasMessage ? "Message" : undefined}
+            tone={
+              attempt.outcome === "failed" || attempt.outcome === "blocked"
+                ? "failure"
+                : "neutral"
+            }
+            action={
+              ask ? (
+                <AskAiButton
+                  live
+                  label={askLabelFor(attempt)}
+                  investigation={investigationFor(attempt)}
+                  onLaunched={onClose}
+                />
+              ) : null
+            }
+          >
+            {attempt.message ? (
+              <p className="text-sm">{attempt.message}</p>
+            ) : null}
+            {attempt.technicalMessage ? (
+              <p className="text-muted-foreground text-sm">
+                {attempt.technicalMessage}
+              </p>
+            ) : null}
+          </ActionCard>
+        </div>
+      ) : null}
+
       <Tabs defaultValue="details" className="flex-1 gap-0 px-6 py-5">
         <TabsList className="h-9 w-full p-0.5">
           <TabsTrigger value="details" className={SHEET_TAB}>
@@ -255,20 +325,6 @@ function AttemptDetailBody({
           </TabsTrigger>
         </TabsList>
         <TabsContent value="details" className="mt-5 space-y-6">
-          {attempt.message || attempt.technicalMessage ? (
-            <div className="border-foreground border-l-2 pl-3">
-              <div className="text-eyebrow mb-1">Message</div>
-              {attempt.message ? (
-                <p className="text-sm">{attempt.message}</p>
-              ) : null}
-              {attempt.technicalMessage ? (
-                <p className="text-muted-foreground mt-1 text-sm">
-                  {attempt.technicalMessage}
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-
           <Section title="Steps in this attempt">
             <div className="divide-y border">
               {attempt.steps.map((step) => (
@@ -345,14 +401,11 @@ function AttemptDetailBody({
         </TabsContent>
       </Tabs>
 
-      {attempt.outcome === "connected" ? null : (
-        <SheetFooter className="bg-card sticky bottom-0 border-t px-6 py-4">
-          <div className="flex">
-            <AskAiButton
-              investigation={investigationFor(attempt)}
-              onLaunched={onClose}
-            />
-          </div>
+      {inConnectionLogs ? null : (
+        <SheetFooter className="bg-card sticky bottom-0 flex-row justify-end border-t px-6 py-4">
+          <Button variant="secondary" asChild>
+            <Link to={logsHref}>Open in Connection Logs</Link>
+          </Button>
         </SheetFooter>
       )}
     </div>

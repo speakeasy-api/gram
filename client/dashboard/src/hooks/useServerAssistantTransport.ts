@@ -27,6 +27,12 @@ export interface UseServerAssistantTransportResult {
   assistantId: string;
   /** Whether the managed assistant has resolved and the transport is live. */
   ready: boolean;
+  /**
+   * Whether a question sent now would reach the Project Assistant: a lookup or provisioning
+   * found it, and no later answer contradicts that (a 404, needing an admin, a refusal or
+   * another error). A cached id kept after a later 404 does not count.
+   */
+  usable: boolean;
   /** Whether the caller can use assistants in the target project. */
   allowed: boolean;
   /** Connection error message, if resolving the managed assistant failed. */
@@ -239,6 +245,13 @@ export function useServerAssistantTransport(
       (provisionedForSlugRef.current === projectSlug ? provisionedId : "")
     : "";
   const ready = assistantId !== "";
+  const provisioned =
+    provisionedForSlugRef.current === projectSlug ? provisionedId : "";
+  const usable =
+    authorized &&
+    !isOtherError &&
+    provisionError === null &&
+    (is404 ? provisioned !== "" : fetchedId !== "" || provisioned !== "");
   const needsAdmin = authorized && is404 && !rbacLoading && !canCreate;
   const error = isOtherError ? UNAVAILABLE_MESSAGE : provisionError;
   const refetchManaged = getQuery.refetch;
@@ -275,6 +288,7 @@ export function useServerAssistantTransport(
     transport,
     assistantId,
     ready,
+    usable,
     allowed: canRead,
     error,
     retry,

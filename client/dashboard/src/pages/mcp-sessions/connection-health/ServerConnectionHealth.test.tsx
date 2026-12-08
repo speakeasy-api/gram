@@ -33,6 +33,7 @@ vi.mock("./ConnectionLogsView", () => ({
 }));
 
 vi.mock("./ProblemDetailSheet", () => ({ ProblemDetailSheet: () => null }));
+vi.mock("./AskAiButton", () => ({ AskAiButton: () => null }));
 
 function problem(id: string, part: string) {
   return {

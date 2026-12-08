@@ -145514,6 +145514,12 @@ components:
                     x-speakeasy-name-override: SuspectedProblemRule
                 scope:
                     $ref: '#/components/schemas/SuspectedProblemScope'
+                server_count:
+                    type: integer
+                    description: Distinct MCP servers, gateways and toolsets its failures reached, a gateway member counted as its MCP server. Missing when some failure reached none.
+                    format: int64
+                server_link:
+                    $ref: '#/components/schemas/SuspectedProblemServerPage'
                 servers:
                     type: array
                     items:
@@ -145768,6 +145774,21 @@ components:
                     type: string
                     description: Missing when the MCP server has none.
             description: An MCP server whose Sessions tab lists the problem.
+            required:
+                - id
+        SuspectedProblemServerPage:
+            type: object
+            properties:
+                id:
+                    type: string
+                    format: uuid
+                name:
+                    type: string
+                    description: Missing when the MCP server has no name or slug.
+                slug:
+                    type: string
+                    description: Missing when the MCP server has none.
+            description: An MCP server whose page the caller may open.
             required:
                 - id
         SwitchOrgEncryptionKeyRequestBody:
