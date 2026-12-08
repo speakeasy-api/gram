@@ -33,11 +33,15 @@ var constructors = []constructor{
 	{name: "mcpServer", method: "write", scope: "mcp:write", parent: "", ref: "", keys: []string{"", "project_id"}, build: func(args []string) authz.Check {
 		return authz.MCPServer(authz.MCPServerIDFrom(args[0]), authz.ProjectIDFrom(args[1])).Write()
 	}},
+	{name: "mcpServer", method: "create", scope: "mcp:create", parent: "", ref: "", keys: []string{"", "project_id"}, build: func(args []string) authz.Check {
+		return authz.MCPServer(authz.MCPServerIDFrom(args[0]), authz.ProjectIDFrom(args[1])).Create()
+	}},
 	{name: "mcpServer", method: "connect", scope: "mcp:connect", parent: "", ref: "", keys: []string{"", "project_id"}, build: func(args []string) authz.Check {
 		return authz.MCPServer(authz.MCPServerIDFrom(args[0]), authz.ProjectIDFrom(args[1])).Connect()
 	}},
 	{name: "mcpServers", method: "read", scope: "mcp:read", parent: "project", ref: "mcpServer", keys: []string{""}, build: func(args []string) authz.Check { return authz.MCPServers(authz.ProjectIDFrom(args[0])).Read() }},
 	{name: "mcpServers", method: "write", scope: "mcp:write", parent: "project", ref: "mcpServer", keys: []string{""}, build: func(args []string) authz.Check { return authz.MCPServers(authz.ProjectIDFrom(args[0])).Write() }},
+	{name: "mcpServers", method: "create", scope: "mcp:create", parent: "project", ref: "mcpServer", keys: []string{""}, build: func(args []string) authz.Check { return authz.MCPServers(authz.ProjectIDFrom(args[0])).Create() }},
 	{name: "mcpServers", method: "connect", scope: "mcp:connect", parent: "project", ref: "mcpServer", keys: []string{""}, build: func(args []string) authz.Check { return authz.MCPServers(authz.ProjectIDFrom(args[0])).Connect() }},
 	{name: "environment", method: "read", scope: "environment:read", parent: "", ref: "", keys: []string{"", "project_id"}, build: func(args []string) authz.Check {
 		return authz.Environment(authz.EnvironmentIDFrom(args[0]), authz.ProjectIDFrom(args[1])).Read()

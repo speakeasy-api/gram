@@ -5,6 +5,7 @@ package serveraccess
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 
 	"github.com/google/uuid"
@@ -88,4 +89,30 @@ func BackendReadCheck(projectID uuid.UUID, fronting []authz.Check) authz.Check {
 		return authz.MCPServers(authz.ProjectIDOf(projectID)).Read()
 	}
 	return authz.Either(fronting...)
+}
+
+// RemoteBackendWriteChecks are the write checks for one remote backend, all of
+// which must pass: Manage on every MCP server in front of it, since a change to
+// the backend reaches each of them, or Manage on every server in the project
+// when none uses it yet.
+func RemoteBackendWriteChecks(ctx context.Context, db repo.DBTX, projectID uuid.UUID, remoteID uuid.UUID) ([]authz.Check, error) {
+	none := uuid.NullUUID{UUID: uuid.Nil, Valid: false}
+	servers, err := repo.New(db).ListMCPServersByProjectID(ctx, repo.ListMCPServersByProjectIDParams{
+		ProjectID:            projectID,
+		RemoteMcpServerID:    uuid.NullUUID{UUID: remoteID, Valid: true},
+		TunneledMcpServerID:  none,
+		ToolsetID:            none,
+		UnproxiedMcpServerID: none,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list mcp servers in front of remote backend: %w", err)
+	}
+	if len(servers) == 0 {
+		return []authz.Check{authz.MCPServers(authz.ProjectIDOf(projectID)).Write()}, nil
+	}
+	fronting := make([]authz.Check, len(servers))
+	for i, server := range servers {
+		fronting[i] = authz.MCPServer(ResourceID(server.ID, server.ToolsetID), authz.ProjectIDOf(projectID)).Write()
+	}
+	return fronting, nil
 }

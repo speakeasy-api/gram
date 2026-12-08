@@ -125,7 +125,10 @@ function GatedAddOptionCard(option: AddOption): JSX.Element {
   if (!option.createsServer) return <AddOptionCard {...option} />;
   return (
     <RequireScope
-      check={authz.mcpServers(project.id).write()}
+      check={[
+        authz.mcpServers(project.id).create(),
+        authz.mcpServers(project.id).write(),
+      ]}
       level="component"
       className="h-full w-full"
     >
@@ -289,7 +292,7 @@ export default function AddMcpServer(): JSX.Element {
 
   return (
     <SettingsPage
-      scope="mcp:write"
+      scope={["mcp:create", "mcp:write"]}
       title="Add MCP server"
       description="Bring a server under the gateway so you can put it in front of your people."
     >

@@ -161,7 +161,15 @@ func (s *Service) CreateMcpServer(ctx context.Context, payload *gen.CreateMcpSer
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
+	servers := authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID))
+	if err := s.authz.Require(ctx, authz.Either(servers.Create(), servers.Write())); err != nil {
+		return nil, err
+	}
+	creator, err := serveraccess.CreatorOf(ctx, s.authz, *authCtx.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	if err := creator.RequireUnblocked(ctx); err != nil {
 		return nil, err
 	}
 
@@ -191,6 +199,14 @@ func (s *Service) CreateMcpServer(ctx context.Context, payload *gen.CreateMcpSer
 		return nil, err
 	}
 	if err := s.requireReadableEnvironment(ctx, *authCtx.ProjectID, ids.EnvironmentID); err != nil {
+		return nil, err
+	}
+	if err := creator.RequireUnusedBackends(ctx, logger, s.db, s.authz, serveraccess.Backends{
+		RemoteMCPServerID:    ids.RemoteMcpServerID,
+		TunneledMCPServerID:  ids.TunneledMcpServerID,
+		UnproxiedMCPServerID: ids.UnproxiedMcpServerID,
+		ToolsetID:            ids.ToolsetID,
+	}); err != nil {
 		return nil, err
 	}
 
@@ -249,6 +265,13 @@ func (s *Service) CreateMcpServer(ctx context.Context, payload *gen.CreateMcpSer
 			return nil, oops.E(oops.CodeConflict, err, "mcp server slug already in use").LogError(ctx, logger)
 		}
 		return nil, oops.E(oops.CodeUnexpected, err, "create mcp server").LogError(ctx, logger)
+	}
+	// A server over an existing toolset shares its identity, which the caller
+	// already manages; a grant would make that access permanent.
+	if !server.ToolsetID.Valid {
+		if err := creator.GrantWrite(ctx, dbtx, authz.MCPServerIDOf(server.ID)); err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "grant creator access").LogError(ctx, logger)
+		}
 	}
 
 	if err := dbtx.Commit(ctx); err != nil {
@@ -849,6 +872,21 @@ func (s *Service) UpdateMcpServer(ctx context.Context, payload *gen.UpdateMcpSer
 		ids.UnproxiedMcpServerID != existing.UnproxiedMcpServerID
 	if ids.EnvironmentID != existing.EnvironmentID || backendChanged {
 		if err := s.requireReadableEnvironment(ctx, *authCtx.ProjectID, ids.EnvironmentID); err != nil {
+			return nil, err
+		}
+	}
+	// Managing one server is not a way into a backend another server uses.
+	if backendChanged {
+		creator, err := serveraccess.CreatorOf(ctx, s.authz, *authCtx.ProjectID)
+		if err != nil {
+			return nil, err
+		}
+		if err := creator.RequireUnusedBackends(ctx, logger, dbtx, s.authz, serveraccess.Backends{
+			RemoteMCPServerID:    changedBackend(existing.RemoteMcpServerID, ids.RemoteMcpServerID),
+			TunneledMCPServerID:  changedBackend(existing.TunneledMcpServerID, ids.TunneledMcpServerID),
+			UnproxiedMCPServerID: changedBackend(existing.UnproxiedMcpServerID, ids.UnproxiedMcpServerID),
+			ToolsetID:            changedBackend(existing.ToolsetID, ids.ToolsetID),
+		}); err != nil {
 			return nil, err
 		}
 	}
@@ -1592,4 +1630,11 @@ func verifyServerReferenceOwnership(
 	}
 
 	return nil
+}
+
+func changedBackend(current, next uuid.NullUUID) uuid.NullUUID {
+	if next == current {
+		return uuid.NullUUID{UUID: uuid.Nil, Valid: false}
+	}
+	return next
 }

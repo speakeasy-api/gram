@@ -47,8 +47,10 @@ import {
   removeOtherMcpRule,
   roleDenies,
   viewOnlyRows,
+  mcpCreateAllows,
   setMcpAllow,
   setMcpBlock,
+  setMcpCreate,
   setMcpRowBlocked,
   setMcpToolBlocked,
 } from "./roleMatrixModel";
@@ -208,8 +210,11 @@ function Legend(): JSX.Element {
 // Eyebrow carries its own colour; a text colour beside it would merge it away.
 const TH = "text-eyebrow px-2 py-3 text-center";
 const TD = "px-2 py-2 text-center align-middle";
-/** Name, three levels, tools, credentials, the row menu. */
-const COLUMN_COUNT = 7;
+/** Name, three levels, create, tools, credentials, the row menu. */
+const COLUMN_COUNT = 8;
+
+const CREATE_HINT =
+  "Add new servers to the project. Whoever adds one can manage it. Manage on every server includes this.";
 
 function MatrixSkeleton(): JSX.Element {
   return (
@@ -709,6 +714,38 @@ function McpMatrix({
       : { connect: "none", limit: { kind: "all" } };
   };
 
+  // Adding a server names no server, so only All servers and project rows
+  // take Create. Manage on the row or above still lets the role add servers.
+  const createCell = (view: McpRowView): ReactNode => {
+    const { row } = view;
+    if (row.kind === "server") return null;
+    const label = `Create on ${rowName(view)}`;
+    const toggle = (on: boolean) => () =>
+      onChange((prev) => setMcpCreate(prev, row, on));
+    if (mcpCreateAllows(grants, row)) {
+      return <Cell state="on" label={label} onToggle={toggle(false)} />;
+    }
+    const all = { kind: "all" } as const;
+    const from: McpRowView | undefined = [view, ...ancestors(row)].find((up) =>
+      mcpAllows(grants, up.row, "manage"),
+    );
+    if (from) {
+      return (
+        <Cell
+          state="inherited"
+          label={label}
+          reason={`Manage on ${rowName(from)} includes adding servers`}
+        />
+      );
+    }
+    if (row.kind === "project" && mcpCreateAllows(grants, all)) {
+      return (
+        <Cell state="inherited" label={label} reason="Create on all servers" />
+      );
+    }
+    return <Cell state="off" label={label} onToggle={toggle(true)} />;
+  };
+
   const toolsCell = (view: McpRowView): ReactNode => {
     const denied = deniedOn(view);
     if (denied) {
@@ -903,8 +940,9 @@ function McpMatrix({
             <colgroup>
               <col className="w-[30%]" />
               {columns.map((column) => (
-                <col key={column.level} className="w-[12%]" />
+                <col key={column.level} className="w-[11%]" />
               ))}
+              <col className="w-[11%]" />
               <col />
               <col className="w-[13%]" />
               <col className="w-12" />
@@ -928,6 +966,18 @@ function McpMatrix({
                     </SimpleTooltip>
                   </th>
                 ))}
+                <th scope="col" className={TH}>
+                  <SimpleTooltip tooltip={CREATE_HINT}>
+                    <span
+                      tabIndex={0}
+                      aria-label={`Create: ${CREATE_HINT}`}
+                      className="inline-flex cursor-default items-center gap-1"
+                    >
+                      Create
+                      <Info aria-hidden="true" className="size-3" />
+                    </span>
+                  </SimpleTooltip>
+                </th>
                 <th scope="col" className={cn(TH, "text-left")}>
                   Tools
                 </th>
@@ -1074,6 +1124,7 @@ function McpMatrix({
                           </td>
                         );
                       })}
+                      <td className={TD}>{createCell(view)}</td>
                       <td className="truncate py-2 pr-2 pl-2 text-left">
                         {toolsCell(view)}
                       </td>
@@ -1358,6 +1409,7 @@ function ServerToolRows({
             <td className={TD}>
               <span className="text-muted-foreground">—</span>
             </td>
+            <td className={TD} />
             <td className="py-1.5 pr-2 pl-2 text-left">
               <span className="flex flex-wrap items-center gap-2">
                 <Cell

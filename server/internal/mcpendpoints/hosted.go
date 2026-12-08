@@ -24,6 +24,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpendpoints/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
+	"github.com/speakeasy-api/gram/server/internal/mcpservers/serveraccess"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/tombstone"
 	"github.com/speakeasy-api/gram/server/internal/mv"
 	"github.com/speakeasy-api/gram/server/internal/networkaccess"
@@ -233,25 +234,52 @@ func requireDomainLeavable(ctx context.Context, tx pgx.Tx, logger *slog.Logger, 
 	return nil
 }
 
+// endpointCreateAuthorization is how an endpoint create was authorized.
+type endpointCreateAuthorization struct {
+	// Hosted is true when the server was a canonical hosted server.
+	Hosted bool
+	// ServerOnly is true when the caller manages only this server, not every
+	// server in the project: such a caller may give it a platform address, but
+	// not a custom-domain path or a place in a plugin.
+	ServerOnly bool
+	// Server is the identity whose Manage authorized a ServerOnly create.
+	Server string
+}
+
 // requireEndpointCreateWrite authorizes an endpoint create: mcp:write on the server for a canonical hosted
-// server, otherwise on the project. It reports whether the server was hosted when authorized.
-func (s *Service) requireEndpointCreateWrite(ctx context.Context, logger *slog.Logger, authCtx *contextvalues.AuthContext, mcpServerID uuid.NullUUID) (bool, error) {
+// server, otherwise on the project, or on the server alone for a caller who manages just that server, such as
+// the person who created it.
+func (s *Service) requireEndpointCreateWrite(ctx context.Context, logger *slog.Logger, authCtx *contextvalues.AuthContext, mcpServerID uuid.NullUUID) (endpointCreateAuthorization, error) {
+	none := endpointCreateAuthorization{Hosted: false, ServerOnly: false, Server: ""}
+	project := authz.ProjectIDOf(*authCtx.ProjectID)
 	if mcpServerID.Valid {
 		server, err := mcpserversrepo.New(s.db).GetMCPServerByIDAndProjectID(ctx, mcpserversrepo.GetMCPServerByIDAndProjectIDParams{ID: mcpServerID.UUID, ProjectID: *authCtx.ProjectID})
 		switch {
 		case err == nil && isCanonicalHosted(server):
-			if err := s.authz.Require(ctx, authz.MCPServer(authz.MCPServerIDOf(server.ID), authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
-				return false, err
+			if err := s.authz.Require(ctx, authz.MCPServer(authz.MCPServerIDOf(server.ID), project).Write()); err != nil {
+				return none, err
 			}
-			return true, nil
-		case err != nil && !errors.Is(err, pgx.ErrNoRows):
-			return false, oops.E(oops.CodeUnexpected, err, "get endpoint backing server").LogError(ctx, logger)
+			return endpointCreateAuthorization{Hosted: true, ServerOnly: false, Server: ""}, nil
+		case err == nil:
+			managesAll, err := s.authz.Decide(authz.WithoutChallenges(ctx), authz.MCPServers(project).Write())
+			if err != nil {
+				return none, err
+			}
+			if !managesAll.AllAllowed {
+				identity := serveraccess.ResourceID(server.ID, server.ToolsetID)
+				if err := s.authz.Require(ctx, authz.MCPServer(identity, project).Write()); err != nil {
+					return none, err
+				}
+				return endpointCreateAuthorization{Hosted: false, ServerOnly: true, Server: identity.String()}, nil
+			}
+		case !errors.Is(err, pgx.ErrNoRows):
+			return none, oops.E(oops.CodeUnexpected, err, "get endpoint backing server").LogError(ctx, logger)
 		}
 	}
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
-		return false, err
+	if err := s.authz.Require(ctx, authz.MCPServers(project).Write()); err != nil {
+		return none, err
 	}
-	return false, nil
+	return none, nil
 }
 
 // isCanonicalHosted reports whether server is a toolset's canonical hosted wrapper.

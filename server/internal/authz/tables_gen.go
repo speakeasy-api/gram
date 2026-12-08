@@ -41,6 +41,7 @@ var scopeExpansions = map[Scope][]Scope{
 	"mcp:blocked_read":          nil,
 	"mcp:blocked_write":         {"mcp:blocked_read"},
 	"mcp:connect":               nil,
+	"mcp:create":                nil,
 	"mcp:read":                  {"mcp:write"},
 	"mcp:write":                 nil,
 	"memory:read":               {"memory:write"},
@@ -102,6 +103,7 @@ var scopeExclusions = map[Scope]Scope{
 	"mcp:blocked_read":          "",
 	"mcp:blocked_write":         "",
 	"mcp:connect":               "mcp:blocked_connect",
+	"mcp:create":                "",
 	"mcp:read":                  "mcp:blocked_read",
 	"mcp:write":                 "mcp:blocked_write",
 	"memory:read":               "",
@@ -162,6 +164,7 @@ var scopeGrantSource = map[Scope]GrantSource{
 	"mcp:blocked_read":          "access",
 	"mcp:blocked_write":         "access",
 	"mcp:connect":               "access",
+	"mcp:create":                "access",
 	"mcp:read":                  "access",
 	"mcp:write":                 "access",
 	"memory:read":               "access",
@@ -222,6 +225,7 @@ var scopeResourceKinds = map[Scope]string{
 	"mcp:blocked_read":          "mcp",
 	"mcp:blocked_write":         "mcp",
 	"mcp:connect":               "mcp",
+	"mcp:create":                "mcp",
 	"mcp:read":                  "mcp",
 	"mcp:write":                 "mcp",
 	"memory:read":               "project",
@@ -337,7 +341,7 @@ var validDispositions = map[string]bool{
 
 // systemRoleScopes lists the scopes each built-in role is seeded with.
 var systemRoleScopes = map[string][]Scope{
-	"admin":  {"channels:connect", "channels:admin", "org:read", "org:admin", "project:read", "project:write", "mcp:read", "mcp:write", "mcp:connect", "mcp:auth", "environment:read", "environment:write", "skill:read", "skill:write", "assistant:read", "assistant:write", "plugin:write", "agent:read", "agent:write", "agent:authorize", "agent:transfer", "workload:read", "workload:write", "memory:read", "memory:write"},
+	"admin":  {"channels:connect", "channels:admin", "org:read", "org:admin", "project:read", "project:write", "mcp:read", "mcp:write", "mcp:create", "mcp:connect", "mcp:auth", "environment:read", "environment:write", "skill:read", "skill:write", "assistant:read", "assistant:write", "plugin:write", "agent:read", "agent:write", "agent:authorize", "agent:transfer", "workload:read", "workload:write", "memory:read", "memory:write"},
 	"member": {"org:read", "project:read", "mcp:read", "mcp:connect", "mcp:auth", "skill:read", "assistant:read", "workload:read"},
 }
 
@@ -345,7 +349,7 @@ var systemRoleScopes = map[string][]Scope{
 var apiKeyPresetScopes = map[string][]Scope{
 	"consumer": {"org:read", "project:read", "mcp:read", "mcp:connect", "mcp:auth"},
 	"hooks":    {"org:hooks_ingest"},
-	"producer": {"org:read", "project:read", "project:write", "mcp:read", "mcp:write", "mcp:connect", "mcp:auth", "environment:read", "skill:read", "skill:write", "assistant:read"},
+	"producer": {"org:read", "project:read", "project:write", "mcp:read", "mcp:write", "mcp:create", "mcp:connect", "mcp:auth", "environment:read", "skill:read", "skill:write", "assistant:read"},
 }
 
 // agentEligibilityByScope is the agent eligibility of every scope the registry
@@ -378,6 +382,7 @@ var agentEligibilityByScope = map[Scope]DerivedAgentEligibility{
 	"mcp:blocked_read":          {SafeSince: 4, Retired: false},
 	"mcp:blocked_write":         {SafeSince: 4, Retired: false},
 	"mcp:connect":               {SafeSince: 1, Retired: false},
+	"mcp:create":                {SafeSince: 0, Retired: false},
 	"mcp:read":                  {SafeSince: 1, Retired: false},
 	"mcp:write":                 {SafeSince: 1, Retired: false},
 	"mcp_approval:decide":       {SafeSince: 0, Retired: true},
@@ -435,6 +440,7 @@ var scopeCatalog = []ScopeEntry{
 	{Scope: "mcp:blocked_read", Label: "Exception: view MCP servers", Category: "mcp", ResourceType: "mcp", Description: "Store exceptions for MCP read access.", Sensitivity: ""},
 	{Scope: "mcp:write", Label: "Manage MCP servers", Category: "mcp", ResourceType: "mcp", Description: "Create, change and delete MCP servers and their configuration.", Sensitivity: ""},
 	{Scope: "mcp:blocked_write", Label: "Exception: manage MCP servers", Category: "mcp", ResourceType: "mcp", Description: "Store exceptions for MCP write access.", Sensitivity: ""},
+	{Scope: "mcp:create", Label: "Create MCP servers", Category: "mcp", ResourceType: "mcp", Description: "Add new MCP servers to a project. The creator can manage each server they add.", Sensitivity: ""},
 	{Scope: "mcp:connect", Label: "Connect to MCP servers", Category: "mcp", ResourceType: "mcp", Description: "Connect to MCP servers and call their tools.", Sensitivity: ""},
 	{Scope: "mcp:blocked_connect", Label: "Exception: connect to MCP servers", Category: "mcp", ResourceType: "mcp", Description: "Store exceptions for MCP connect access.", Sensitivity: ""},
 	{Scope: "mcp:auth", Label: "Use shared auth clients", Category: "mcp_auth_client", ResourceType: "mcp_auth_client", Description: "Use an upstream auth client to reach MCP servers. Applies on every server that shares the client.", Sensitivity: ""},
@@ -503,6 +509,7 @@ var scopeVisibilityByScope = map[Scope]scopeVisibility{
 	"mcp:blocked_read":          scopeVisibilityInternal,
 	"mcp:blocked_write":         scopeVisibilityInternal,
 	"mcp:connect":               scopeVisibilityUserVisible,
+	"mcp:create":                scopeVisibilityUserVisible,
 	"mcp:read":                  scopeVisibilityUserVisible,
 	"mcp:write":                 scopeVisibilityUserVisible,
 	"memory:read":               scopeVisibilityUserVisible,

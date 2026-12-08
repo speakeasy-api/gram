@@ -266,7 +266,7 @@ function CreateRemoteMcpForm() {
 
   return (
     <FormPage
-      scope="mcp:write"
+      scope={["mcp:create", "mcp:write"]}
       title="New remote MCP server"
       description="Register a server that already runs somewhere else by its URL."
     >

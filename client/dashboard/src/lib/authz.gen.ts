@@ -32,6 +32,7 @@ export const scopeResourceKinds: Readonly<Record<string, string>> = {
   "mcp:blocked_read": "mcp",
   "mcp:blocked_write": "mcp",
   "mcp:connect": "mcp",
+  "mcp:create": "mcp",
   "mcp:read": "mcp",
   "mcp:write": "mcp",
   "memory:read": "project",
@@ -353,6 +354,7 @@ export function project(id: string): {
 export function mcpServer(id: string, projectId: string): {
   readonly read: () => Check;
   readonly write: () => Check;
+  readonly create: () => Check;
   readonly connect: () => Check;
 } {
   return {
@@ -362,6 +364,9 @@ export function mcpServer(id: string, projectId: string): {
     /** mcp:write: Manage MCP servers */
     write: (): Check =>
       newCheck("mcp:write", "mcp", id, { projectId: projectId }, [id, projectId]),
+    /** mcp:create: Create MCP servers */
+    create: (): Check =>
+      newCheck("mcp:create", "mcp", id, { projectId: projectId }, [id, projectId]),
     /** mcp:connect: Connect to MCP servers */
     connect: (): Check =>
       newCheck("mcp:connect", "mcp", id, { projectId: projectId }, [id, projectId], { connection: true }),
@@ -372,6 +377,7 @@ export function mcpServer(id: string, projectId: string): {
 export function mcpServers(projectId: string): {
   readonly read: () => Check;
   readonly write: () => Check;
+  readonly create: () => Check;
   readonly connect: () => Check;
 } {
   return {
@@ -381,6 +387,9 @@ export function mcpServers(projectId: string): {
     /** mcp:write: Manage MCP servers */
     write: (): Check =>
       newCheck("mcp:write", "mcp", projectId, { projectId: projectId }, [projectId], { collection: true }),
+    /** mcp:create: Create MCP servers */
+    create: (): Check =>
+      newCheck("mcp:create", "mcp", projectId, { projectId: projectId }, [projectId], { collection: true }),
     /** mcp:connect: Connect to MCP servers */
     connect: (): Check =>
       newCheck("mcp:connect", "mcp", projectId, { projectId: projectId }, [projectId], { connection: true, collection: true }),

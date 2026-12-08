@@ -39,6 +39,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcp/toolfilter"
 	mcpmetadataRepo "github.com/speakeasy-api/gram/server/internal/mcpmetadata/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers"
+	"github.com/speakeasy-api/gram/server/internal/mcpservers/serveraccess"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
@@ -154,7 +155,15 @@ func (s *Service) CreateToolset(ctx context.Context, payload *gen.CreateToolsetP
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
+	servers := authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID))
+	if err := s.authz.Require(ctx, authz.Either(servers.Create(), servers.Write())); err != nil {
+		return nil, err
+	}
+	creator, err := serveraccess.CreatorOf(ctx, s.authz, *authCtx.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	if err := creator.RequireUnblocked(ctx); err != nil {
 		return nil, err
 	}
 
@@ -187,11 +196,15 @@ func (s *Service) CreateToolset(ctx context.Context, payload *gen.CreateToolsetP
 		OriginRegistrySpecifier: originRegistrySpecifier,
 		ToolURNs:                payload.ToolUrns,
 		ResourceURNs:            payload.ResourceUrns,
+		StaysPrivate:            !creator.WritesAll,
 	})
 	if err != nil {
 		return nil, err
 	}
 	createdToolset := created.Toolset
+	if err := creator.GrantWrite(ctx, dbtx, authz.MCPServerIDOf(createdToolset.ID)); err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "grant creator access").LogError(ctx, logger)
+	}
 
 	if err := dbtx.Commit(ctx); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "error saving toolset").LogError(ctx, logger)

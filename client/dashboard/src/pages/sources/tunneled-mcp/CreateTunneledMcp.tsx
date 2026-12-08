@@ -113,7 +113,7 @@ export default function CreateTunneledMcp(): JSX.Element {
   if (created) {
     return (
       <FormPage
-        scope="mcp:write"
+        scope={["mcp:create", "mcp:write"]}
         width="wide"
         title="Tunneled MCP server added"
         description="Use this tunnel key to connect an MCP server running in your own network."
@@ -218,7 +218,7 @@ export default function CreateTunneledMcp(): JSX.Element {
 
   return (
     <FormPage
-      scope="mcp:write"
+      scope={["mcp:create", "mcp:write"]}
       title="New tunneled MCP server"
       description="Register an MCP server that runs in your private network and connects outbound to Speakeasy through a tunnel."
     >

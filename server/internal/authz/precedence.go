@@ -2,6 +2,7 @@ package authz
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -140,4 +141,24 @@ func directOverrideCheck(check Check) Check {
 		check.exact = true
 	}
 	return check
+}
+
+// CoveredByBlock reports whether any block among grants withdraws check,
+// whoever holds it and whether or not a grant allows check. Example: a role's
+// mcp:blocked_write on every server in project P covers a server not created
+// yet in P, and so does mcp:blocked_read, which takes write away too; a block
+// on servers A and B does not.
+func CoveredByBlock(grants []Grant, check Check) bool {
+	exclusion, ok := ExclusionScopeFor(check.Scope)
+	if !ok {
+		return false
+	}
+	block := check
+	block.Scope = exclusion
+	block.exact = true
+	block.probe = false
+	block.group = nil
+	blocks := slices.DeleteFunc(block.expand(), func(c Check) bool { return c.Scope == ScopeRoot })
+	grant, _ := matchingGrant(grants, blocks)
+	return grant != nil
 }

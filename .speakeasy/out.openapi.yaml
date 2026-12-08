@@ -108987,6 +108987,7 @@ components:
             - mcp:blocked_read
             - mcp:write
             - mcp:blocked_write
+            - mcp:create
             - mcp:connect
             - mcp:blocked_connect
             - mcp:auth
@@ -109051,6 +109052,7 @@ components:
               - mcp:blocked_read
               - mcp:write
               - mcp:blocked_write
+              - mcp:create
               - mcp:connect
               - mcp:blocked_connect
               - mcp:auth
@@ -119085,6 +119087,7 @@ components:
             - mcp:blocked_read
             - mcp:write
             - mcp:blocked_write
+            - mcp:create
             - mcp:connect
             - mcp:blocked_connect
             - mcp:auth
@@ -119519,6 +119522,7 @@ components:
             - mcp:blocked_read
             - mcp:write
             - mcp:blocked_write
+            - mcp:create
             - mcp:connect
             - mcp:blocked_connect
             - mcp:auth
@@ -119610,6 +119614,7 @@ components:
               - mcp:blocked_read
               - mcp:write
               - mcp:blocked_write
+              - mcp:create
               - mcp:connect
               - mcp:blocked_connect
               - mcp:auth

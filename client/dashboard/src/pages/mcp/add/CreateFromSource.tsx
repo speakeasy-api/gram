@@ -172,7 +172,7 @@ export default function CreateFromSource(): JSX.Element {
 
   return (
     <FormPage
-      scope="mcp:write"
+      scope={["mcp:create", "mcp:write"]}
       width="wide"
       title="New MCP server from a source"
       description={

@@ -247,7 +247,7 @@ func (s *MCPToolExposureService) createMCPFromFunctionsInTransaction(ctx context
 		OrganizationID: principal.OrganizationID, OrganizationSlug: organizationSlug, ProjectID: project.ID, Authz: s.engine,
 		ActorUserID: principal.UserID, ActorEmail: email, Name: name, Description: nil,
 		DefaultEnvironmentSlug: nil, OriginRegistrySpecifier: nil,
-		ToolURNs: values, ResourceURNs: nil,
+		ToolURNs: values, ResourceURNs: nil, StaysPrivate: false,
 	})
 	if err != nil {
 		return mcpFromFunctionsReceipt{}, classifyMCPFromFunctionsError(err)

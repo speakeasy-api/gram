@@ -53,6 +53,10 @@ type ToolsetCreateInput struct {
 	// no version at all, exactly as the management API always has.
 	ToolURNs     []string
 	ResourceURNs []string
+	// StaysPrivate keeps the toolset out of the Default plugin even when it is
+	// the organization's first server: joining publishes it to everyone, which
+	// permission to create a private server does not cover.
+	StaysPrivate bool
 }
 
 // ToolsetCreateResult reports what the creation decided as well as what it
@@ -155,7 +159,7 @@ func CreateToolsetInTransaction(ctx context.Context, tx pgx.Tx, logger *slog.Log
 	if err != nil {
 		return ToolsetCreateResult{}, oops.E(oops.CodeUnexpected, err, "error getting enabled server count").LogError(ctx, logger)
 	}
-	joinsDefaultPlugin := enabled == 0
+	joinsDefaultPlugin := enabled == 0 && !input.StaysPrivate
 
 	// A toolset's default environment reaches every tool it runs, so choosing
 	// one takes environment:read on it, as linking does.

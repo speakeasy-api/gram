@@ -165,7 +165,10 @@ export default function Sources(): JSX.Element {
           <DeploymentErrorsButton failedDeploymentId={failedDeploymentId} />
           {/* h-10 matches the toolbar's own controls, as on the servers tab. */}
           <RequireScope
-            check={authz.mcpServers(project.id).write()}
+            check={[
+              authz.mcpServers(project.id).create(),
+              authz.mcpServers(project.id).write(),
+            ]}
             level="component"
           >
             <Button variant="primary" className="h-10" asChild>
