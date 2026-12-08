@@ -121,7 +121,7 @@
     "oxlint": "^1.94.0",
     "react-grab": "^0.2.0",
     "storybook": "^10.6.7",
-    "svix": "2.10.0",
+    "svix": "2.11.2",
     "svix-react": "^1.13.9",
     "tsrs": "0.25.0-ts7.1.0-beta",
     "typescript": "catalog:",

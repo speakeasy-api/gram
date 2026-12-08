@@ -506,11 +506,11 @@ importers:
         specifier: ^10.6.7
         version: 10.6.7(@types/react@19.3.0)
       svix:
-        specifier: 2.10.0
-        version: 2.10.0
+        specifier: 2.11.2
+        version: 2.11.2
       svix-react:
         specifier: ^1.13.9
-        version: 1.13.9(react@19.3.1)(react-dom@19.3.1(react@19.3.1))(svix@2.10.0)
+        version: 1.13.9(react@19.3.1)(react-dom@19.3.1(react@19.3.1))(svix@2.11.2)
       tsrs:
         specifier: 0.25.0-ts7.1.0-beta
         version: 0.25.0-ts7.1.0-beta
@@ -6954,8 +6954,8 @@ packages:
     engines: {node: '>=20.16.0'}
     hasBin: true
 
-  standardwebhooks@1.1.1:
-    resolution: {integrity: sha512-bCbX9ZEyFkWPsRz7Bl3NuQUJohmwGSev/yhr7vhaGPlc4AfIrspIRa6cPTBuI1ItmrTDJ4d/S2hCsfe4+vQGnQ==}
+  standardwebhooks@1.3.0:
+    resolution: {integrity: sha512-5W9skHjqAm2dlA9wWvglTP+oX47JX4lFXVk1aJV7+TG1snvTR4QXaVgPscEzvOw9GRreeavMwbqEeL+MGhZHCg==}
 
   state-local@1.0.7:
     resolution: {integrity: sha512-HTEHMNieakEnoe33shBYcZ7NX83ACUjCu8c40iOGEZsngj9zRnkqS9j1pqQPXwobB0ZcVTk27REb7COQ0UR59w==}
@@ -7074,8 +7074,8 @@ packages:
       react-dom: '>=16'
       svix: '>=1.26.0'
 
-  svix@2.10.0:
-    resolution: {integrity: sha512-dlRV27sT8XSRU9izvxXUKPor923DDLEXzPgMPYe+JrCjQ8w0w4lNipKeXFhhVKvNPyrkmXe/1ynVhzm24Nem3Q==}
+  svix@2.11.2:
+    resolution: {integrity: sha512-03yLoKb/nD111sw9nNhREAbdJ3HR/Pt9SmI9YUmCsL8AzUUXLwY4P2eTbxIVldDcjmNQt73p6SzRgW/wPZNH4w==}
     engines: {node: '>=22'}
 
   swr@2.5.0:
@@ -14153,7 +14153,7 @@ snapshots:
 
   srvx@1.0.8: {}
 
-  standardwebhooks@1.1.1:
+  standardwebhooks@1.3.0:
     dependencies:
       '@stablelib/base64': 1.0.1
       fast-sha256: 1.3.0
@@ -14272,15 +14272,15 @@ snapshots:
 
   supports-preserve-symlinks-flag@1.0.0: {}
 
-  svix-react@1.13.9(react@19.3.1)(react-dom@19.3.1(react@19.3.1))(svix@2.10.0):
+  svix-react@1.13.9(react@19.3.1)(react-dom@19.3.1(react@19.3.1))(svix@2.11.2):
     dependencies:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
-      svix: 2.10.0
+      svix: 2.11.2
 
-  svix@2.10.0:
+  svix@2.11.2:
     dependencies:
-      standardwebhooks: 1.1.1
+      standardwebhooks: 1.3.0
 
   swr@2.5.0(react@19.3.1):
     dependencies:
