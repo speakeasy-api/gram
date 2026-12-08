@@ -16,7 +16,7 @@ import (
 type GetMCPClientAdmissionToolInput struct {
 	ProjectSlug           string   `json:"project_slug" jsonschema:"the project's slug, as list_projects returns it"`
 	MCPID                 string   `json:"mcp_id" jsonschema:"MCP server ID from find_mcp or get_mcp, or the mcp_id setup returned"`
-	ProposedRedirectHosts []string `json:"proposed_redirect_hosts,omitempty" jsonschema:"preview the impact of this exact replacement OAuth callback host list on a dedicated project issuer; [] previews removing the host restriction; omit to read current settings and registered hosts only"`
+	ProposedRedirectHosts []string `json:"proposed_redirect_hosts,omitempty" jsonschema:"preview the impact of this exact replacement OAuth callback host list on the issuer this MCP signs in through; [] previews removing the host restriction; omit to read current settings and registered hosts only"`
 }
 
 type SetMCPClientAdmissionToolInput struct {
@@ -34,13 +34,14 @@ type MCPClientAdmissionToolOutput struct {
 	MCPID                                 string                      `json:"mcp_id"`
 	Mode                                  string                      `json:"mode"`
 	AllowedModes                          []string                    `json:"allowed_modes"`
-	CustomClientURLs                      []string                    `json:"custom_client_urls"`
+	CustomClientURLs                      *[]string                   `json:"custom_client_urls,omitempty" jsonschema:"custom client ID metadata URLs the issuer admits; omitted when the caller cannot read the issuer (project read for a project issuer, organization read for an organization-managed one)"`
 	DynamicClientRegistrationMode         string                      `json:"dynamic_client_registration_mode"`
 	DynamicClientRegistrationAllowedModes []string                    `json:"dynamic_client_registration_allowed_modes"`
-	AllowedRedirectHosts                  *[]string                   `json:"allowed_redirect_hosts,omitempty" jsonschema:"the issuer’s allowed OAuth callback hosts; an empty list means no extra host restriction; omitted when the caller cannot read the project"`
-	RegisteredRedirectClients             *[]RegisteredRedirectClient `json:"registered_redirect_clients,omitempty" jsonschema:"credential-free registered callback hosts by client; omitted unless this MCP has a dedicated project issuer"`
+	AllowedRedirectHosts                  *[]string                   `json:"allowed_redirect_hosts,omitempty" jsonschema:"the issuer’s allowed OAuth callback hosts; an empty list means no extra host restriction; omitted when the caller cannot read the issuer (project read for a project issuer, organization read for an organization-managed one)"`
+	RegisteredRedirectClients             *[]RegisteredRedirectClient `json:"registered_redirect_clients,omitempty" jsonschema:"credential-free registered callback hosts by client, across every server that signs in through the issuer; omitted when the caller cannot read the issuer or registered_redirect_clients_omitted says why"`
 	RegisteredRedirectClientsOmitted      string                      `json:"registered_redirect_clients_omitted,omitempty" jsonschema:"why registered_redirect_clients is left out; when set, host changes cannot be previewed or applied here"`
 	RedirectHostPreview                   *RedirectHostPreview        `json:"redirect_host_preview,omitempty" jsonschema:"normalized proposed hosts, affected registrations and a review token for the confirmed write"`
+	IssuerSharing                         *IssuerSharing              `json:"issuer_sharing,omitempty" jsonschema:"what else signs in through the same issuer: other_mcp_servers counts other MCP servers and gateways, organization_gateway is true when the organization gateway and its project routes use it; every change here applies to them too, so tell the user before they confirm; omitted when the caller cannot read the issuer"`
 	LockoutWarning                        string                      `json:"lockout_warning,omitempty"`
 	Message                               string                      `json:"message"`
 }
@@ -122,7 +123,7 @@ func registerClientAdmissionTools(reg *Registrar, registrations *RegistrationSer
 	addTool(reg, &mcp.Tool{
 		Name:        "get_mcp_client_admission",
 		Title:       "See Which Apps Can Sign In",
-		Description: "Show which MCP clients are allowed to sign in to one MCP server: the client ID metadata document setting in force now and the settings you can choose, any custom client ID metadata URLs, whether apps without such a document may register themselves (dynamic client registration), and any issuer-level OAuth callback host restriction. For a dedicated project issuer, show registered callback hosts by client. Pass proposed_redirect_hosts to preview which stored callbacks a proposed replacement would block and obtain the review token required to apply it; the preview's note says what it does not check. This tool does not change settings.",
+		Description: "Show which MCP clients are allowed to sign in to one MCP server: the client ID metadata document setting in force now and the settings you can choose, any custom client ID metadata URLs, whether apps without such a document may register themselves (dynamic client registration), and any issuer-level OAuth callback host restriction. Show registered callback hosts by client, and what else signs in through the same issuer and so shares these settings: other MCP servers and the organization gateway. Pass proposed_redirect_hosts to preview which stored callbacks a proposed replacement would block and obtain the review token required to apply it; the preview's note says what it does not check. This tool does not change settings.",
 		Annotations: readOnlyAnnotations(),
 	}, ToolMeta{Authorization: ExternalAuthorizationOrgAdmin, Audiences: bothAudiences, ProjectScope: ProjectScopeExplicit}, func(ctx context.Context, _ *mcp.CallToolRequest, input GetMCPClientAdmissionToolInput) (*mcp.CallToolResult, MCPClientAdmissionToolOutput, error) {
 		principal, err := principalFromToolContext(ctx)
@@ -152,7 +153,7 @@ func registerClientAdmissionTools(reg *Registrar, registrations *RegistrationSer
 	addTool(reg, &mcp.Tool{
 		Name:        "set_mcp_client_admission",
 		Title:       "Choose Which Apps Can Sign In",
-		Description: "Change which MCP clients may sign in to one MCP server: set mode (client ID metadata documents), dynamic_client_registration_mode (whether apps may register themselves), the hosts that can receive OAuth callbacks, or any combination. OAuth callback hosts can only be changed here for a dedicated project issuer. For a host change, first call get_mcp_client_admission with the proposed hosts, show the user the current settings, exact changes, affected callbacks and the preview's note, then obtain explicit confirmation. Apply the same hosts with the returned redirect_host_preview.review_token as redirect_host_review_token and confirmed: true. For a change of modes only, read the current settings and ask for explicit confirmation; no review token is required. A nonempty host list blocks OAuth callbacks to all other hosts and callbacks without a web hostname, including native app schemes. An empty list removes this extra host restriction, while normal OAuth redirect URI rules still apply. Constraints: \"known apps only\" turns away every app that is not on the list, with no way through — make sure the user accepts that. Turning self-registration off stops new apps from registering; apps that already registered keep working. This tool never accepts or returns credentials, OAuth codes, tokens, or client secrets.",
+		Description: "Change which MCP clients may sign in to one MCP server: set mode (client ID metadata documents), dynamic_client_registration_mode (whether apps may register themselves), the hosts that can receive OAuth callbacks, or any combination. These settings belong to the issuer the server signs in through: when get_mcp_client_admission reports issuer_sharing with other servers or the organization gateway, tell the user the change also applies to them, for a change of modes as well as hosts. For a host change, first call get_mcp_client_admission with the proposed hosts, show the user the current settings, exact changes, affected callbacks and the preview's note, then obtain explicit confirmation. Apply the same hosts with the returned redirect_host_preview.review_token as redirect_host_review_token and confirmed: true. For a change of modes only, read the current settings and ask for explicit confirmation; no review token is required. A nonempty host list blocks OAuth callbacks to all other hosts and callbacks without a web hostname, including native app schemes. An empty list removes this extra host restriction, while normal OAuth redirect URI rules still apply. Constraints: \"known apps only\" turns away every app that is not on the list, with no way through — make sure the user accepts that. Turning self-registration off stops new apps from registering; apps that already registered keep working. This tool never accepts or returns credentials, OAuth codes, tokens, or client secrets.",
 		Annotations: setMCPClientAdmissionAnnotations(),
 	}, ToolMeta{Authorization: ExternalAuthorizationOrgAdmin, Audiences: bothAudiences, ProjectScope: ProjectScopeExplicit}, func(ctx context.Context, _ *mcp.CallToolRequest, input SetMCPClientAdmissionToolInput) (*mcp.CallToolResult, MCPClientAdmissionToolOutput, error) {
 		principal, err := principalFromToolContext(ctx)
@@ -203,7 +204,7 @@ func registerClientAdmissionTools(reg *Registrar, registrations *RegistrationSer
 // caller is sent there first; a change of modes only needs no preview.
 func unconfirmedClientAdmissionGuidance(change ClientAdmissionChange) string {
 	if change.AllowedRedirectHosts == nil {
-		return "Nothing was changed. Tell the user " + modeChangeReview(change) + ", ask them to explicitly confirm those settings for this MCP, then call this tool again with confirmed: true."
+		return "Nothing was changed. Tell the user " + modeChangeReview(change) + ", and what else signs in through this MCP's issuer (issuer_sharing in its current settings), since the change applies to all of it. Ask them to explicitly confirm those settings, then call this tool again with confirmed: true."
 	}
 	return hostChangeReviewGuidance(change)
 }
@@ -224,7 +225,7 @@ func hostChangeReviewGuidance(change ClientAdmissionChange) string {
 			modeRetry = ", including dynamic_client_registration_mode only if the user confirmed it"
 		}
 	}
-	return "Nothing was changed. Call get_mcp_client_admission with proposed_redirect_hosts set to exactly these hosts. Show the user the current settings, the exact changes, the affected callbacks and the preview's note" + modeReview + ", and get explicit confirmation of the whole change. Then call this tool again with confirmed: true, the preview's proposed_hosts as allowed_redirect_hosts (an explicit [] removes the restriction), and its review_token as redirect_host_review_token" + modeRetry + "."
+	return "Nothing was changed. Call get_mcp_client_admission with proposed_redirect_hosts set to exactly these hosts. Show the user the current settings, the exact changes, the affected callbacks, the preview's note and what else shares the issuer (issuer_sharing)" + modeReview + ", and get explicit confirmation of the whole change. Then call this tool again with confirmed: true, the preview's proposed_hosts as allowed_redirect_hosts (an explicit [] removes the restriction), and its review_token as redirect_host_review_token" + modeRetry + "."
 }
 
 // modeChangeReview names what the user must hear about each mode the change
@@ -250,16 +251,26 @@ func clientAdmissionToolOutput(projectSlug, mcpID string, result ClientAdmission
 		MCPID:                                 mcpID,
 		Mode:                                  result.Mode,
 		AllowedModes:                          result.AllowedModes,
-		CustomClientURLs:                      result.CustomClientURLs,
+		CustomClientURLs:                      customClientURLsOutput(result.CustomClientURLs),
 		DynamicClientRegistrationMode:         result.DynamicClientRegistrationMode,
 		DynamicClientRegistrationAllowedModes: result.DynamicClientRegistrationAllowedModes,
 		AllowedRedirectHosts:                  result.AllowedRedirectHosts,
 		RegisteredRedirectClients:             result.RegisteredRedirectClients,
 		RegisteredRedirectClientsOmitted:      result.RegisteredRedirectClientsOmitted,
 		RedirectHostPreview:                   result.RedirectHostPreview,
+		IssuerSharing:                         result.Sharing,
 		LockoutWarning:                        lockoutWarning,
 		Message:                               message,
 	}
+}
+
+// customClientURLsOutput omits the URLs a caller may not read, which the
+// service reports as nil, rather than showing an empty list.
+func customClientURLsOutput(urls []string) *[]string {
+	if urls == nil {
+		return nil
+	}
+	return &urls
 }
 
 func clientAdmissionToolError(err error) (*mcp.CallToolResult, bool) {
@@ -267,13 +278,15 @@ func clientAdmissionToolError(err error) (*mcp.CallToolResult, bool) {
 	case errors.Is(err, ErrClientAdmissionInvalid):
 		return clientAdmissionErrorTool("invalid_request", "This MCP server is not fully set up with its own sign-in settings, or something about it changed since you last looked. Read it again with find_mcp or get_mcp; do not retry the same input."), true
 	case errors.Is(err, ErrForbidden):
-		return clientAdmissionErrorTool("forbidden", "You do not have the required access to OAuth callback settings in this project."), true
+		return clientAdmissionErrorTool("forbidden", "You do not have the required access to this MCP server's sign-in issuer. A project issuer needs project access; an organization-managed issuer needs organization read to view and organization administration to change. Nothing was changed."), true
 	case errors.Is(err, ErrClientAdmissionStaleReview):
 		return clientAdmissionErrorTool("redirect_host_review_required", hostChangeReviewGuidance(ClientAdmissionChange{})), true
 	case errors.Is(err, ErrClientAdmissionInventoryTooLarge):
 		return clientAdmissionErrorTool("redirect_host_inventory_too_large", "Nothing was changed. "+redirectInventoryOmittedTooLarge), true
-	case errors.Is(err, ErrClientAdmissionSharedIssuer):
-		return clientAdmissionErrorTool("invalid_request", "This MCP server does not have a dedicated project issuer. Manage its OAuth callback hosts in the issuer settings instead; nothing was changed."), true
+	case errors.Is(err, ErrClientAdmissionNoIssuer):
+		return clientAdmissionErrorTool("invalid_request", "This MCP server does not sign in through an MCP Sign-In issuer, so it has no client admission settings. Nothing was changed."), true
+	case errors.Is(err, ErrClientAdmissionInventoryIncomplete):
+		return clientAdmissionErrorTool("redirect_host_inventory_incomplete", "Nothing was changed. "+redirectInventoryOmittedIncomplete), true
 	case errors.Is(err, ErrClientAdmissionUnavailable):
 		return clientAdmissionErrorTool(unavailableCode, "This setting is temporarily unavailable, and nothing was changed. Try again later, or use the MCP server's Authentication settings page."), true
 	default:

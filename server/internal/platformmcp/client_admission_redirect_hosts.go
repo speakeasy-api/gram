@@ -56,32 +56,16 @@ const redirectHostClearPreviewNote = "An empty list removes the host restriction
 
 const redirectHostPreviewNote = "This preview checks stored callbacks and Dashboard Inspect's configured callbacks. A client that uses a client ID metadata document signs in with a callback from its published document, which can differ from the stored one, so it can still be blocked when affected_clients is empty."
 
-func dedicatedRedirectHostIssuer(ctx context.Context, q *usersessionsrepo.Queries, issuer usersessionsrepo.UserSessionIssuer, registration platformrepo.PlatformMcpCatalogRegistration, organizationID string, projectID uuid.UUID) (bool, error) {
-	if !issuer.ProjectID.Valid || issuer.ProjectID.UUID != projectID || issuer.AuthorizationServerMode != "endpoint" {
-		return false, nil
-	}
-	attachments, err := q.ListOrganizationManagedUserSessionIssuerMCPServers(ctx, usersessionsrepo.ListOrganizationManagedUserSessionIssuerMCPServersParams{
-		UserSessionIssuerID: issuer.ID,
-		OrganizationID:      organizationID,
-		Cursor:              uuid.NullUUID{UUID: uuid.Nil, Valid: false},
-		LimitValue:          2,
-	})
-	if err != nil {
-		return false, fmt.Errorf("check platform mcp redirect host scope: %w", err)
-	}
-	return len(attachments) == 1 && attachments[0].Kind == "mcp_server" && attachments[0].ID == registration.McpServerID.UUID && attachments[0].ProjectID == projectID, nil
-}
-
-// The caller has already authorized the exact registration and checked that the
-// issuer is dedicated to its project. Use the dashboard inventory query and host
-// normalization, and refuse any unexpected cross-project row before exposing it.
+// The caller has already been authorized on the issuer itself, so the inventory
+// covers every client that signs in through it, whichever project registered
+// it. Use the dashboard inventory query and host normalization.
 //
 // lock takes a share lock on every listed client, for a confirmed write that
 // must check its review against callbacks that cannot change before commit.
 // An inventory over redirectInventoryLimit clients or redirectInventoryMaxBytes
 // is refused with ErrClientAdmissionInventoryTooLarge rather than truncated:
 // a review of part of it would understate a change's impact.
-func (s *ClientAdmissionService) registeredRedirectClients(ctx context.Context, db platformrepo.DBTX, issuerID uuid.UUID, organizationID string, projectID uuid.UUID, lock bool) ([]RegisteredRedirectClient, error) {
+func (s *ClientAdmissionService) registeredRedirectClients(ctx context.Context, db platformrepo.DBTX, issuerID uuid.UUID, organizationID string, lock bool) ([]RegisteredRedirectClient, error) {
 	q := platformrepo.New(db)
 	var rows []platformrepo.ListPlatformMCPIssuerRedirectClientsRow
 	var err error
@@ -104,14 +88,9 @@ func (s *ClientAdmissionService) registeredRedirectClients(ctx context.Context, 
 	if len(rows) > redirectInventoryLimit {
 		return nil, ErrClientAdmissionInventoryTooLarge
 	}
-	for _, row := range rows {
-		if row.ProjectID.Valid && row.ProjectID.UUID != projectID {
-			return nil, ErrClientAdmissionSharedIssuer
-		}
-	}
-	// The inventory only lists this project's registrations, while sign-in
-	// resolves every live registration at the issuer and applies the same
-	// policy. Refuse rather than preview a change whose impact it cannot show.
+	// Sign-in resolves every live registration at the issuer and applies the
+	// same policy. Refuse rather than preview a change whose impact the
+	// inventory cannot show in full.
 	served, err := q.CountLiveUserSessionIssuerRedirectClients(ctx, issuerID)
 	if err != nil {
 		return nil, fmt.Errorf("count platform mcp issuer redirect registrations: %w", err)
@@ -120,7 +99,7 @@ func (s *ClientAdmissionService) registeredRedirectClients(ctx context.Context, 
 		return nil, ErrClientAdmissionInventoryTooLarge
 	}
 	if served != int64(len(rows)) {
-		return nil, ErrClientAdmissionSharedIssuer
+		return nil, ErrClientAdmissionInventoryIncomplete
 	}
 	clients := make([]RegisteredRedirectClient, 0, len(rows)+1)
 	inspectRegistered := false
@@ -152,7 +131,7 @@ func (s *ClientAdmissionService) registeredRedirectClients(ctx context.Context, 
 }
 
 // redirectInventoryLimit and redirectInventoryMaxBytes bound the callback
-// inventory a tool result carries. A dedicated issuer's clients are the apps
+// inventory a tool result carries. An issuer's clients are the apps
 // its users signed in with, usually a few dozen; past the bound, the dashboard
 // shows the inventory and reviews the change instead.
 const (
@@ -163,6 +142,11 @@ const (
 // redirectInventoryOmittedTooLarge explains a read that leaves out the
 // inventory. Preview and apply are refused in that case.
 const redirectInventoryOmittedTooLarge = "This issuer has too many registered clients to list here. Review and change its OAuth callback hosts in the dashboard's issuer settings."
+
+// redirectInventoryOmittedIncomplete explains a read whose inventory would
+// miss clients that sign in through the issuer. Preview and apply are refused
+// in that case.
+const redirectInventoryOmittedIncomplete = "Some clients that sign in through this issuer cannot be listed here. Review and change its OAuth callback hosts in the dashboard's issuer settings."
 
 func redirectClient(id, name, source string, redirectURIs []string) RegisteredRedirectClient {
 	hosts := make(map[string]struct{})
@@ -187,8 +171,8 @@ func redirectClient(id, name, source string, redirectURIs []string) RegisteredRe
 	}
 }
 
-func previewRedirectHosts(issuer usersessionsrepo.UserSessionIssuer, registrationID uuid.UUID, hosts []string, clients []RegisteredRedirectClient) (RedirectHostPreview, error) {
-	token, err := redirectHostReviewTokenFor(issuer, registrationID, hosts, clients)
+func previewRedirectHosts(issuer usersessionsrepo.UserSessionIssuer, serverID uuid.UUID, sharing IssuerSharing, hosts []string, clients []RegisteredRedirectClient) (RedirectHostPreview, error) {
+	token, err := redirectHostReviewTokenFor(issuer, serverID, sharing, hosts, clients)
 	if err != nil {
 		return RedirectHostPreview{}, err
 	}
@@ -226,12 +210,16 @@ func previewRedirectHosts(issuer usersessionsrepo.UserSessionIssuer, registratio
 // The review token is an optimistic concurrency check, not authorization or
 // proof of consent. Compare it only after authorizing the caller and taking
 // the same issuer row lock as a management API update.
-func redirectHostReviewTokenFor(issuer usersessionsrepo.UserSessionIssuer, registrationID uuid.UUID, hosts []string, clients []RegisteredRedirectClient) (string, error) {
+//
+// What else shares the issuer is part of the review too: another server or the
+// organization gateway starting to sign in through it changes who the change
+// reaches, so the user must review it again.
+func redirectHostReviewTokenFor(issuer usersessionsrepo.UserSessionIssuer, serverID uuid.UUID, sharing IssuerSharing, hosts []string, clients []RegisteredRedirectClient) (string, error) {
 	usable := make([][]string, 0, len(clients))
 	for _, client := range clients {
 		usable = append(usable, client.usableHosts)
 	}
-	state, err := json.Marshal([]any{issuer.ID, issuer.UpdatedAt.Time, registrationID, hosts, clients, usable})
+	state, err := json.Marshal([]any{issuer.ID, issuer.UpdatedAt.Time, serverID, sharing, hosts, clients, usable})
 	if err != nil {
 		return "", fmt.Errorf("encode platform mcp redirect host review: %w", err)
 	}

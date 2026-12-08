@@ -41,7 +41,7 @@ func newClientAdmissionInventoryFixture(t *testing.T, ctx context.Context, name 
 	receipt, err = store.CompleteRegistrationWithRemoteURL(ctx, connected, project, request, receipt, "https://reviewed.example.test/admission-"+name)
 	require.NoError(t, err)
 	service := NewClientAdmissionService(conn, audit.NewLogger())
-	registration, err := service.admissionRegistration(ctx, conn, connected, project, receipt.RegistrationID.UUID)
+	registration, err := admissionTestRegistration(ctx, conn, connected, project, receipt.RegistrationID.UUID)
 	require.NoError(t, err)
 	return clientAdmissionInventoryFixture{
 		service: service, principal: connected, project: project,
@@ -79,7 +79,7 @@ func TestClientAdmissionWriteSerializesWithCallbackRefresh(t *testing.T) {
 	}
 
 	proposed := []string{"app.example.test"}
-	preview, err := fx.service.Get(ctx, fx.principal, fx.project, fx.registrationID, proposed, true)
+	preview, err := fx.service.Get(ctx, fx.principal, fx.project, fx.registrationID, proposed, allowIssuer)
 	require.NoError(t, err)
 	require.Empty(t, preview.RedirectHostPreview.AffectedClients)
 
@@ -90,20 +90,20 @@ func TestClientAdmissionWriteSerializesWithCallbackRefresh(t *testing.T) {
 	require.NoError(t, refresh(usersessionsrepo.New(inFlight), "https://moved.example.test/callback"))
 	written := make(chan error, 1)
 	go func() {
-		_, err := fx.service.Set(ctx, fx.principal, fx.project, fx.registrationID, ClientAdmissionChange{AllowedRedirectHosts: proposed, RedirectHostReviewToken: preview.RedirectHostPreview.ReviewToken}, true)
+		_, err := fx.service.Set(ctx, fx.principal, fx.project, fx.registrationID, ClientAdmissionChange{AllowedRedirectHosts: proposed, RedirectHostReviewToken: preview.RedirectHostPreview.ReviewToken}, allowIssuer)
 		written <- err
 	}()
 	testenv.WaitForQueryBlockedBy(t, ctx, conn, testenv.BackendPID(inFlight), "%LockPlatformMCPIssuerRedirectClients :many%")
 	require.NoError(t, inFlight.Commit(ctx))
 	require.ErrorIs(t, <-written, ErrClientAdmissionStaleReview)
-	stored, err := fx.service.Get(ctx, fx.principal, fx.project, fx.registrationID, nil, true)
+	stored, err := fx.service.Get(ctx, fx.principal, fx.project, fx.registrationID, nil, allowIssuer)
 	require.NoError(t, err)
 	require.Equal(t, &[]string{}, stored.AllowedRedirectHosts, "the stale review changed nothing")
 
 	// The reverse order: callbacks locked for a write hold a refresh until the
 	// write commits, so the refresh cannot change what the write reviewed.
 	holder := testenv.BeginTx(t, ctx, conn)
-	_, err = fx.service.registeredRedirectClients(ctx, holder, fx.issuerID, fx.principal.OrganizationID, fx.project.ID, true)
+	_, err = fx.service.registeredRedirectClients(ctx, holder, fx.issuerID, fx.principal.OrganizationID, true)
 	require.NoError(t, err)
 	refreshed := make(chan error, 1)
 	go func() { refreshed <- refresh(queries, "https://later.example.test/callback") }()
@@ -149,15 +149,15 @@ func TestClientAdmissionRefusesAnInventoryTooLargeToReview(t *testing.T) {
 				require.NoError(t, err)
 			})
 
-			read, err := fx.service.Get(ctx, fx.principal, fx.project, fx.registrationID, nil, true)
+			read, err := fx.service.Get(ctx, fx.principal, fx.project, fx.registrationID, nil, allowIssuer)
 			require.NoError(t, err, "a plain read still reports the settings")
 			require.Nil(t, read.RegisteredRedirectClients)
 			require.Equal(t, redirectInventoryOmittedTooLarge, read.RegisteredRedirectClientsOmitted)
 			require.Equal(t, &[]string{}, read.AllowedRedirectHosts)
 
-			_, err = fx.service.Get(ctx, fx.principal, fx.project, fx.registrationID, []string{"app-1.example.test"}, true)
+			_, err = fx.service.Get(ctx, fx.principal, fx.project, fx.registrationID, []string{"app-1.example.test"}, allowIssuer)
 			require.ErrorIs(t, err, ErrClientAdmissionInventoryTooLarge)
-			_, err = fx.service.Set(ctx, fx.principal, fx.project, fx.registrationID, ClientAdmissionChange{AllowedRedirectHosts: []string{"app-1.example.test"}, RedirectHostReviewToken: "any-token"}, true)
+			_, err = fx.service.Set(ctx, fx.principal, fx.project, fx.registrationID, ClientAdmissionChange{AllowedRedirectHosts: []string{"app-1.example.test"}, RedirectHostReviewToken: "any-token"}, allowIssuer)
 			require.ErrorIs(t, err, ErrClientAdmissionInventoryTooLarge)
 			result, ok := clientAdmissionToolError(ErrClientAdmissionInventoryTooLarge)
 			require.True(t, ok)

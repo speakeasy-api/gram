@@ -6317,7 +6317,7 @@
     },
     {
       "name": "get_mcp_client_admission",
-      "description": "Show which MCP clients are allowed to sign in to one MCP server: the client ID metadata document setting in force now and the settings you can choose, any custom client ID metadata URLs, whether apps without such a document may register themselves (dynamic client registration), and any issuer-level OAuth callback host restriction. For a dedicated project issuer, show registered callback hosts by client. Pass proposed_redirect_hosts to preview which stored callbacks a proposed replacement would block and obtain the review token required to apply it; the preview's note says what it does not check. This tool does not change settings.",
+      "description": "Show which MCP clients are allowed to sign in to one MCP server: the client ID metadata document setting in force now and the settings you can choose, any custom client ID metadata URLs, whether apps without such a document may register themselves (dynamic client registration), and any issuer-level OAuth callback host restriction. Show registered callback hosts by client, and what else signs in through the same issuer and so shares these settings: other MCP servers and the organization gateway. Pass proposed_redirect_hosts to preview which stored callbacks a proposed replacement would block and obtain the review token required to apply it; the preview's note says what it does not check. This tool does not change settings.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -6334,7 +6334,7 @@
             "items": {
               "type": "string"
             },
-            "description": "preview the impact of this exact replacement OAuth callback host list on a dedicated project issuer; [] previews removing the host restriction; omit to read current settings and registered hosts only"
+            "description": "preview the impact of this exact replacement OAuth callback host list on the issuer this MCP signs in through; [] previews removing the host restriction; omit to read current settings and registered hosts only"
           }
         },
         "required": ["project_slug", "mcp_id"],
@@ -6350,7 +6350,7 @@
     },
     {
       "name": "set_mcp_client_admission",
-      "description": "Change which MCP clients may sign in to one MCP server: set mode (client ID metadata documents), dynamic_client_registration_mode (whether apps may register themselves), the hosts that can receive OAuth callbacks, or any combination. OAuth callback hosts can only be changed here for a dedicated project issuer. For a host change, first call get_mcp_client_admission with the proposed hosts, show the user the current settings, exact changes, affected callbacks and the preview's note, then obtain explicit confirmation. Apply the same hosts with the returned redirect_host_preview.review_token as redirect_host_review_token and confirmed: true. For a change of modes only, read the current settings and ask for explicit confirmation; no review token is required. A nonempty host list blocks OAuth callbacks to all other hosts and callbacks without a web hostname, including native app schemes. An empty list removes this extra host restriction, while normal OAuth redirect URI rules still apply. Constraints: \"known apps only\" turns away every app that is not on the list, with no way through — make sure the user accepts that. Turning self-registration off stops new apps from registering; apps that already registered keep working. This tool never accepts or returns credentials, OAuth codes, tokens, or client secrets.",
+      "description": "Change which MCP clients may sign in to one MCP server: set mode (client ID metadata documents), dynamic_client_registration_mode (whether apps may register themselves), the hosts that can receive OAuth callbacks, or any combination. These settings belong to the issuer the server signs in through: when get_mcp_client_admission reports issuer_sharing with other servers or the organization gateway, tell the user the change also applies to them, for a change of modes as well as hosts. For a host change, first call get_mcp_client_admission with the proposed hosts, show the user the current settings, exact changes, affected callbacks and the preview's note, then obtain explicit confirmation. Apply the same hosts with the returned redirect_host_preview.review_token as redirect_host_review_token and confirmed: true. For a change of modes only, read the current settings and ask for explicit confirmation; no review token is required. A nonempty host list blocks OAuth callbacks to all other hosts and callbacks without a web hostname, including native app schemes. An empty list removes this extra host restriction, while normal OAuth redirect URI rules still apply. Constraints: \"known apps only\" turns away every app that is not on the list, with no way through — make sure the user accepts that. Turning self-registration off stops new apps from registering; apps that already registered keep working. This tool never accepts or returns credentials, OAuth codes, tokens, or client secrets.",
       "input_schema": {
         "type": "object",
         "properties": {

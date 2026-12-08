@@ -14,6 +14,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
+	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
+	"github.com/speakeasy-api/gram/server/internal/orggateway"
 	platformrepo "github.com/speakeasy-api/gram/server/internal/platformmcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/usersessions"
@@ -29,17 +31,22 @@ import (
 const clientAdmissionCustomURLLimit = 50
 
 var (
-	ErrClientAdmissionInvalid      = errors.New("invalid platform mcp client admission request")
-	ErrClientAdmissionUnavailable  = errors.New("platform mcp client admission unavailable")
-	ErrClientAdmissionStaleReview  = errors.New("platform mcp redirect host review missing or stale")
-	ErrClientAdmissionSharedIssuer = errors.New("platform mcp redirect hosts require a dedicated project issuer")
+	ErrClientAdmissionInvalid     = errors.New("invalid platform mcp client admission request")
+	ErrClientAdmissionUnavailable = errors.New("platform mcp client admission unavailable")
+	ErrClientAdmissionStaleReview = errors.New("platform mcp redirect host review missing or stale")
+	// ErrClientAdmissionNoIssuer refuses an MCP server that signs in through
+	// no issuer, so it has no client admission to read or change.
+	ErrClientAdmissionNoIssuer = errors.New("platform mcp server has no sign-in issuer")
+	// ErrClientAdmissionInventoryIncomplete refuses a redirect host review
+	// whose inventory would miss clients that sign in through the issuer.
+	ErrClientAdmissionInventoryIncomplete = errors.New("platform mcp redirect host inventory incomplete")
 	// ErrClientAdmissionInventoryTooLarge refuses a redirect host review
 	// whose complete callback inventory does not fit in a tool result.
 	ErrClientAdmissionInventoryTooLarge = errors.New("platform mcp redirect host inventory too large")
 )
 
-// ClientAdmission is the client admission state of one registered MCP's
-// session issuer. Both modes are always the EFFECTIVE modes: an issuer that
+// ClientAdmission is the client admission state of the issuer one registered
+// MCP signs in through. Both modes are always the EFFECTIVE modes: an issuer that
 // never had one set reports the resolved default, matching what the dashboard
 // shows.
 type ClientAdmission struct {
@@ -68,6 +75,10 @@ type ClientAdmission struct {
 	// inventory leaves it out; empty otherwise.
 	RegisteredRedirectClientsOmitted string
 	RedirectHostPreview              *RedirectHostPreview
+
+	// Sharing is what else signs in through the same issuer, which every change
+	// here also affects. Nil when the caller may not read the issuer.
+	Sharing *IssuerSharing
 }
 
 // LocksOutNewClients reports that the issuer accepts neither client ID
@@ -109,7 +120,7 @@ func (c ClientAdmissionChange) valid() bool {
 }
 
 // ClientAdmissionService reads and writes the CIMD and DCR admission policies
-// of the session issuer a Platform MCP registration owns. It is the tool-surface
+// of the session issuer a Platform MCP setup server signs in through now. It is the tool-surface
 // equivalent of MCP Server -> Settings -> Authentication, and writes the same
 // audit event the management API writes for the same change.
 //
@@ -144,15 +155,54 @@ func (s *ClientAdmissionService) valid() bool {
 	return s != nil && s.db != nil && s.audit != nil
 }
 
-func (s *ClientAdmissionService) Get(ctx context.Context, principal Principal, project ResolvedProject, registrationID uuid.UUID, proposedRedirectHosts []string, includeRedirectInventory bool) (ClientAdmission, error) {
-	if !s.valid() || principal.OrganizationID == "" || principal.UserID == "" || project.ID == uuid.Nil || registrationID == uuid.Nil {
+// IssuerSharing is what else signs in through an issuer besides the MCP server
+// the caller named.
+type IssuerSharing struct {
+	// OtherMCPServers counts the other MCP servers and gateways in the
+	// organization attached to the issuer.
+	OtherMCPServers int `json:"other_mcp_servers"`
+
+	// OrganizationGateway is set when the organization's gateway, and every
+	// project route it serves, signs in through the issuer.
+	OrganizationGateway bool `json:"organization_gateway"`
+}
+
+// IssuerAuthorizer decides whether the caller may read or change one issuer's
+// settings. A project issuer follows its project's permissions; an
+// organization-managed issuer is read with organization read and changed with
+// organization administration. Every server that signs in through the issuer
+// is affected by a change, so the decision is made on the issuer itself, not
+// on the server the caller named.
+type IssuerAuthorizer func(ctx context.Context, issuer usersessionsrepo.UserSessionIssuer, write bool) (bool, error)
+
+// admissionTarget is one MCP server and the issuer it signs in through now.
+type admissionTarget struct {
+	registration platformrepo.PlatformMcpCatalogRegistration
+	serverID     uuid.UUID
+	issuer       usersessionsrepo.UserSessionIssuer
+
+	// sharing is what else signs in through the same issuer.
+	sharing IssuerSharing
+}
+
+// issuerProjectID is the project an issuer belongs to, or uuid.Nil for an
+// organization-managed issuer.
+func issuerProjectID(issuer usersessionsrepo.UserSessionIssuer) uuid.UUID {
+	if issuer.ProjectID.Valid {
+		return issuer.ProjectID.UUID
+	}
+	return uuid.Nil
+}
+
+func (s *ClientAdmissionService) Get(ctx context.Context, principal Principal, project ResolvedProject, registrationID uuid.UUID, proposedRedirectHosts []string, authorize IssuerAuthorizer) (ClientAdmission, error) {
+	if !s.valid() || authorize == nil || principal.OrganizationID == "" || principal.UserID == "" || project.ID == uuid.Nil || registrationID == uuid.Nil {
 		return ClientAdmission{}, ErrClientAdmissionUnavailable
 	}
 	hosts, err := oauthwire.NormalizeRedirectHosts(proposedRedirectHosts)
 	if err != nil {
 		return ClientAdmission{}, fmt.Errorf("%w: %w", ErrClientAdmissionInvalid, err)
 	}
-	// Read the policy version, attachment scope and inventory in one snapshot.
+	// Read the policy version, attachment and inventory in one snapshot.
 	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{
 		IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly,
 		DeferrableMode: "", BeginQuery: "", CommitQuery: "",
@@ -161,79 +211,64 @@ func (s *ClientAdmissionService) Get(ctx context.Context, principal Principal, p
 		return ClientAdmission{}, fmt.Errorf("begin platform mcp client admission read: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	registration, err := s.admissionRegistration(ctx, tx, principal, project, registrationID)
+	target, err := s.admissionTarget(ctx, tx, principal, project, registrationID, false)
 	if err != nil {
 		return ClientAdmission{}, err
 	}
-	issuerID := registration.UserSessionIssuerID.UUID
+	canRead, err := authorize(ctx, target.issuer, false)
+	if err != nil {
+		return ClientAdmission{}, err
+	}
+	if !canRead && hosts != nil {
+		return ClientAdmission{}, ErrForbidden
+	}
+	if !canRead {
+		// The modes only: custom client URLs, the redirect policy and what
+		// else shares the issuer are issuer configuration the caller may not
+		// read.
+		return clientAdmission(target.issuer, nil, false), nil
+	}
 	q := usersessionsrepo.New(tx)
-	issuer, err := q.GetUserSessionIssuerByID(ctx, usersessionsrepo.GetUserSessionIssuerByIDParams{ID: issuerID, ProjectID: project.ID, OrganizationID: principal.OrganizationID})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ClientAdmission{}, ErrRegistrationInvalid
-	}
-	if err != nil {
-		return ClientAdmission{}, fmt.Errorf("load platform mcp client admission issuer: %w", err)
-	}
-	urls, err := s.customClientURLs(ctx, q, project.ID, principal.OrganizationID, issuerID)
+	urls, err := s.customClientURLs(ctx, q, project.ID, principal.OrganizationID, target.issuer.ID)
 	if err != nil {
 		return ClientAdmission{}, err
 	}
-	attached, err := registrationIssuerAttached(ctx, platformrepo.New(tx).GetPlatformMCPServerIssuerAttachment, registration, issuerID, project.ID)
-	if err != nil {
-		return ClientAdmission{}, err
-	}
-	// The redirect policy is reported only while the MCP still signs in
-	// through this issuer, so a replaced attachment never shows the former
-	// issuer's hosts as this MCP's.
-	result := clientAdmission(issuer, urls, includeRedirectInventory && attached)
-	if !includeRedirectInventory {
+	result := clientAdmission(target.issuer, urls, true)
+	sharing := target.sharing
+	result.Sharing = &sharing
+	clients, err := s.registeredRedirectClients(ctx, tx, target.issuer.ID, principal.OrganizationID, false)
+	if errors.Is(err, ErrClientAdmissionInventoryTooLarge) && hosts == nil {
+		// The settings stay readable; only the review needs the inventory.
+		result.RegisteredRedirectClientsOmitted = redirectInventoryOmittedTooLarge
 		return result, nil
 	}
-	if !attached {
-		if hosts != nil {
-			return ClientAdmission{}, ErrClientAdmissionSharedIssuer
-		}
+	if errors.Is(err, ErrClientAdmissionInventoryIncomplete) && hosts == nil {
+		// A plain read still reports the settings, without an inventory
+		// that would miss registrations sign-in serves.
+		result.RegisteredRedirectClientsOmitted = redirectInventoryOmittedIncomplete
 		return result, nil
 	}
-	dedicated, err := dedicatedRedirectHostIssuer(ctx, q, issuer, registration, principal.OrganizationID, project.ID)
 	if err != nil {
 		return ClientAdmission{}, err
 	}
-	if dedicated {
-		clients, err := s.registeredRedirectClients(ctx, tx, issuer.ID, principal.OrganizationID, project.ID, false)
-		if errors.Is(err, ErrClientAdmissionInventoryTooLarge) && hosts == nil {
-			// The settings stay readable; only the review needs the inventory.
-			result.RegisteredRedirectClientsOmitted = redirectInventoryOmittedTooLarge
-			return result, nil
-		}
-		if errors.Is(err, ErrClientAdmissionSharedIssuer) && hosts == nil {
-			// A plain read still reports the settings, without an inventory
-			// that would miss registrations sign-in serves.
-			return result, nil
-		}
+	result.RegisteredRedirectClients = &clients
+	if hosts != nil {
+		preview, err := previewRedirectHosts(target.issuer, target.serverID, target.sharing, hosts, clients)
 		if err != nil {
 			return ClientAdmission{}, err
 		}
-		result.RegisteredRedirectClients = &clients
-		if hosts != nil {
-			preview, err := previewRedirectHosts(issuer, registration.ID, hosts, clients)
-			if err != nil {
-				return ClientAdmission{}, err
-			}
-			result.RedirectHostPreview = &preview
-		}
-	} else if hosts != nil {
-		return ClientAdmission{}, ErrClientAdmissionSharedIssuer
+		result.RedirectHostPreview = &preview
 	}
 	return result, nil
 }
 
 // Set writes a confirmed admission change. The caller is responsible for having
 // obtained explicit user confirmation: this changes which MCP clients may
-// authorize against the registered server, and either mode set to disabled
-// also withdraws that mechanism from the issuer's RFC 8414 metadata.
-func (s *ClientAdmissionService) Set(ctx context.Context, principal Principal, project ResolvedProject, registrationID uuid.UUID, change ClientAdmissionChange, includeRedirectPolicy bool) (ClientAdmission, error) {
-	if !s.valid() || principal.OrganizationID == "" || principal.UserID == "" || project.ID == uuid.Nil || registrationID == uuid.Nil {
+// authorize against every server that signs in through the issuer, and either
+// mode set to disabled also withdraws that mechanism from the issuer's RFC 8414
+// metadata.
+func (s *ClientAdmissionService) Set(ctx context.Context, principal Principal, project ResolvedProject, registrationID uuid.UUID, change ClientAdmissionChange, authorize IssuerAuthorizer) (ClientAdmission, error) {
+	if !s.valid() || authorize == nil || principal.OrganizationID == "" || principal.UserID == "" || project.ID == uuid.Nil || registrationID == uuid.Nil {
 		return ClientAdmission{}, ErrClientAdmissionUnavailable
 	}
 	// Validated here as well as at the tool boundary: the enum documented on
@@ -252,55 +287,40 @@ func (s *ClientAdmissionService) Set(ctx context.Context, principal Principal, p
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	registration, err := s.admissionRegistration(ctx, tx, principal, project, registrationID)
+	// Hold the server's attachment through commit, taken before the issuer
+	// lock as a management update of the server does, so the issuer written
+	// and reported is still the one this MCP signs in through when it commits.
+	target, err := s.admissionTarget(ctx, tx, principal, project, registrationID, true)
 	if err != nil {
 		return ClientAdmission{}, err
 	}
-	issuerID := registration.UserSessionIssuerID.UUID
-	q := usersessionsrepo.New(tx)
-	// Hold the MCP's attachment through commit, taken before the issuer lock
-	// as a management update of the server does, so the issuer written and
-	// reported is still the one this MCP signs in through when it commits.
-	attached, err := registrationIssuerAttached(ctx, func(ctx context.Context, arg platformrepo.GetPlatformMCPServerIssuerAttachmentParams) (uuid.NullUUID, error) {
-		return platformrepo.New(tx).LockPlatformMCPServerIssuerAttachment(ctx, platformrepo.LockPlatformMCPServerIssuerAttachmentParams(arg))
-	}, registration, issuerID, project.ID)
+	canWrite, err := authorize(ctx, target.issuer, true)
 	if err != nil {
 		return ClientAdmission{}, err
 	}
-	if hosts != nil && !attached {
-		return ClientAdmission{}, ErrClientAdmissionStaleReview
+	if !canWrite {
+		return ClientAdmission{}, ErrForbidden
 	}
+	issuerProject := issuerProjectID(target.issuer)
 	// Take the lifecycle locks in advisory-then-row order. This serializes with
 	// EMA preparation and owner binding; the admission mode does not affect
 	// identity-chaining bindings, so changing it is not guarded.
-	if err := lifecycle.LockUserIssuer(ctx, tx, principal.OrganizationID, project.ID, issuerID); err != nil {
+	if err := lifecycle.LockUserIssuer(ctx, tx, principal.OrganizationID, issuerProject, target.issuer.ID); err != nil {
 		return ClientAdmission{}, fmt.Errorf("lock platform mcp client admission issuer: %w", err)
 	}
-	existing, err := q.GetProjectUserSessionIssuerByID(ctx, usersessionsrepo.GetProjectUserSessionIssuerByIDParams{ID: issuerID, ProjectID: project.ID})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ClientAdmission{}, ErrRegistrationInvalid
-	}
+	q := usersessionsrepo.New(tx)
+	existing, err := s.lockedIssuer(ctx, q, principal.OrganizationID, target.issuer)
 	if err != nil {
-		return ClientAdmission{}, fmt.Errorf("load platform mcp client admission issuer: %w", err)
+		return ClientAdmission{}, err
 	}
 	if hosts != nil {
-		// The issuer row lock also conflicts with foreign-key checks on new
-		// attachments. Read live attachments after taking the lock; registration
-		// ownership alone does not establish that this setting only affects one MCP.
-		dedicated, err := dedicatedRedirectHostIssuer(ctx, q, existing, registration, principal.OrganizationID, project.ID)
-		if err != nil {
-			return ClientAdmission{}, err
-		}
-		if !dedicated {
-			return ClientAdmission{}, ErrClientAdmissionSharedIssuer
-		}
 		// Lock the listed clients so their callbacks match the token checked
 		// below until this policy commits.
-		clients, err := s.registeredRedirectClients(ctx, tx, issuerID, principal.OrganizationID, project.ID, true)
+		clients, err := s.registeredRedirectClients(ctx, tx, existing.ID, principal.OrganizationID, true)
 		if err != nil {
 			return ClientAdmission{}, err
 		}
-		token, err := redirectHostReviewTokenFor(existing, registration.ID, hosts, clients)
+		token, err := redirectHostReviewTokenFor(existing, target.serverID, target.sharing, hosts, clients)
 		if err != nil {
 			return ClientAdmission{}, err
 		}
@@ -308,28 +328,13 @@ func (s *ClientAdmissionService) Set(ctx context.Context, principal Principal, p
 			return ClientAdmission{}, ErrClientAdmissionStaleReview
 		}
 	}
-	updated, err := q.UpdateUserSessionIssuer(ctx, usersessionsrepo.UpdateUserSessionIssuerParams{
-		// Omitted fields keep their stored values: only the settings the
-		// change sets are written here.
-		Slug:                                   pgtype.Text{String: "", Valid: false},
-		AuthnChallengeMode:                     pgtype.Text{String: "", Valid: false},
-		SessionDuration:                        pgtype.Interval{Microseconds: 0, Days: 0, Months: 0, Valid: false},
-		SessionInactivityTimeoutSeconds:        pgtype.Int4{Int32: 0, Valid: false},
-		ClientIDMetadataAdmissionMode:          conv.ToPGTextEmpty(change.Mode),
-		DynamicClientRegistrationAdmissionMode: conv.ToPGTextEmpty(change.DynamicClientRegistrationMode),
-		AllowedRedirectHosts:                   hosts,
-		ID:                                     issuerID,
-		ProjectID:                              project.ID,
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ClientAdmission{}, ErrRegistrationInvalid
-	}
+	updated, err := s.updateIssuer(ctx, q, principal.OrganizationID, existing, change, hosts)
 	if err != nil {
-		return ClientAdmission{}, fmt.Errorf("update platform mcp client admission: %w", err)
+		return ClientAdmission{}, err
 	}
 	if err := s.audit.LogUserSessionIssuerUpdate(ctx, tx, audit.LogUserSessionIssuerUpdateEvent{
 		OrganizationID:                  principal.OrganizationID,
-		ProjectID:                       project.ID,
+		ProjectID:                       issuerProject,
 		Actor:                           urn.NewPrincipal(urn.PrincipalTypeUser, principal.UserID),
 		ActorDisplayName:                nil,
 		ActorSlug:                       nil,
@@ -340,35 +345,148 @@ func (s *ClientAdmissionService) Set(ctx context.Context, principal Principal, p
 	}); err != nil {
 		return ClientAdmission{}, fmt.Errorf("audit platform mcp client admission: %w", err)
 	}
-	urls, err := s.customClientURLs(ctx, q, project.ID, principal.OrganizationID, issuerID)
+	urls, err := s.customClientURLs(ctx, q, project.ID, principal.OrganizationID, updated.ID)
 	if err != nil {
 		return ClientAdmission{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return ClientAdmission{}, fmt.Errorf("commit platform mcp client admission update: %w", err)
 	}
-	// Like a read, report the policy only while the MCP signs in through
-	// this issuer; the attachment lock held that true through commit.
-	return clientAdmission(updated, urls, attached && (includeRedirectPolicy || hosts != nil)), nil
+	// A caller allowed to change the issuer may also read its redirect policy.
+	result := clientAdmission(updated, urls, true)
+	sharing := target.sharing
+	result.Sharing = &sharing
+	return result, nil
 }
 
-// admissionRegistration resolves a complete registration the
-// caller may act on. An incomplete registration has no issuer to configure yet.
-func (s *ClientAdmissionService) admissionRegistration(ctx context.Context, db platformrepo.DBTX, principal Principal, project ResolvedProject, registrationID uuid.UUID) (platformrepo.PlatformMcpCatalogRegistration, error) {
-	registration, err := lifecycleRegistration(ctx, platformrepo.New(db), principal, project.ID, registrationID)
+// admissionTarget resolves a complete registration the caller may act on and
+// the issuer its MCP server signs in through now. A server with no issuer
+// attached has no client admission to read or change. lock holds the server's
+// attachment until the transaction ends.
+func (s *ClientAdmissionService) admissionTarget(ctx context.Context, tx pgx.Tx, principal Principal, project ResolvedProject, registrationID uuid.UUID, lock bool) (admissionTarget, error) {
+	platform := platformrepo.New(tx)
+	registration, err := lifecycleRegistration(ctx, platform, principal, project.ID, registrationID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return platformrepo.PlatformMcpCatalogRegistration{}, ErrRegistrationInvalid
+		return admissionTarget{}, ErrRegistrationInvalid
 	}
 	if err != nil {
-		return platformrepo.PlatformMcpCatalogRegistration{}, fmt.Errorf("load platform mcp client admission registration: %w", err)
+		return admissionTarget{}, fmt.Errorf("load platform mcp client admission registration: %w", err)
 	}
-	// Ownership matters here as it does for metadata updates: an issuer this
-	// registration did not create may serve other MCPs, and an admission mode is
-	// a property of the issuer, not of one server attached to it.
-	if registration.Status != registrationStatusRegistered || !registrationComponentsComplete(registration) || !registration.UserSessionIssuerOwned {
-		return platformrepo.PlatformMcpCatalogRegistration{}, ErrRegistrationInvalid
+	if registration.Status != registrationStatusRegistered || !registration.McpServerID.Valid {
+		return admissionTarget{}, ErrRegistrationInvalid
 	}
-	return registration, nil
+	serverID := registration.McpServerID.UUID
+	var attached uuid.NullUUID
+	if lock {
+		attached, err = platform.LockPlatformMCPServerIssuerAttachment(ctx, platformrepo.LockPlatformMCPServerIssuerAttachmentParams{ID: serverID, ProjectID: project.ID})
+	} else {
+		attached, err = platform.GetPlatformMCPServerIssuerAttachment(ctx, platformrepo.GetPlatformMCPServerIssuerAttachmentParams{ID: serverID, ProjectID: project.ID})
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return admissionTarget{}, ErrRegistrationInvalid
+	}
+	if err != nil {
+		return admissionTarget{}, fmt.Errorf("load platform mcp server issuer attachment: %w", err)
+	}
+	if !attached.Valid {
+		return admissionTarget{}, ErrClientAdmissionNoIssuer
+	}
+	q := usersessionsrepo.New(tx)
+	issuer, err := q.GetUserSessionIssuerByID(ctx, usersessionsrepo.GetUserSessionIssuerByIDParams{ID: attached.UUID, ProjectID: project.ID, OrganizationID: principal.OrganizationID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return admissionTarget{}, ErrClientAdmissionNoIssuer
+	}
+	if err != nil {
+		return admissionTarget{}, fmt.Errorf("load platform mcp client admission issuer: %w", err)
+	}
+	servers, err := q.CountOrganizationManagedUserSessionIssuerMCPServers(ctx, usersessionsrepo.CountOrganizationManagedUserSessionIssuerMCPServersParams{
+		UserSessionIssuerID: issuer.ID,
+		OrganizationID:      principal.OrganizationID,
+	})
+	if err != nil {
+		return admissionTarget{}, fmt.Errorf("count platform mcp client admission issuer servers: %w", err)
+	}
+	sharing := IssuerSharing{OtherMCPServers: max(int(servers)-1, 0), OrganizationGateway: false}
+	if !issuer.ProjectID.Valid {
+		// The organization gateway is built at request time, not stored, and
+		// signs in through the organization's sole organization issuer.
+		organization, err := orgrepo.New(tx).GetOrganizationMetadata(ctx, principal.OrganizationID)
+		if err != nil {
+			return admissionTarget{}, fmt.Errorf("load platform mcp client admission organization: %w", err)
+		}
+		gatewayIssuerID, _, err := orggateway.Availability(ctx, tx, organization)
+		if err != nil {
+			return admissionTarget{}, fmt.Errorf("resolve platform mcp client admission organization gateway: %w", err)
+		}
+		sharing.OrganizationGateway = gatewayIssuerID == issuer.ID
+	}
+	return admissionTarget{registration: registration, serverID: serverID, issuer: issuer, sharing: sharing}, nil
+}
+
+// lockedIssuer re-reads the issuer under its row lock, from the tier it
+// belongs to.
+func (s *ClientAdmissionService) lockedIssuer(ctx context.Context, q *usersessionsrepo.Queries, organizationID string, issuer usersessionsrepo.UserSessionIssuer) (usersessionsrepo.UserSessionIssuer, error) {
+	var (
+		existing usersessionsrepo.UserSessionIssuer
+		err      error
+	)
+	if issuer.ProjectID.Valid {
+		existing, err = q.GetProjectUserSessionIssuerByID(ctx, usersessionsrepo.GetProjectUserSessionIssuerByIDParams{ID: issuer.ID, ProjectID: issuer.ProjectID.UUID})
+	} else {
+		existing, err = q.LockOrganizationUserSessionIssuer(ctx, usersessionsrepo.LockOrganizationUserSessionIssuerParams{ID: issuer.ID, OrganizationID: organizationID})
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return usersessionsrepo.UserSessionIssuer{}, ErrClientAdmissionNoIssuer
+	}
+	if err != nil {
+		return usersessionsrepo.UserSessionIssuer{}, fmt.Errorf("load platform mcp client admission issuer: %w", err)
+	}
+	return existing, nil
+}
+
+// updateIssuer writes only the settings the change sets, through the update
+// for the issuer's tier.
+func (s *ClientAdmissionService) updateIssuer(ctx context.Context, q *usersessionsrepo.Queries, organizationID string, existing usersessionsrepo.UserSessionIssuer, change ClientAdmissionChange, hosts []string) (usersessionsrepo.UserSessionIssuer, error) {
+	var (
+		updated usersessionsrepo.UserSessionIssuer
+		err     error
+	)
+	if existing.ProjectID.Valid {
+		updated, err = q.UpdateUserSessionIssuer(ctx, usersessionsrepo.UpdateUserSessionIssuerParams{
+			// Omitted fields keep their stored values.
+			Slug:                                   pgtype.Text{String: "", Valid: false},
+			AuthnChallengeMode:                     pgtype.Text{String: "", Valid: false},
+			SessionDuration:                        pgtype.Interval{Microseconds: 0, Days: 0, Months: 0, Valid: false},
+			SessionInactivityTimeoutSeconds:        pgtype.Int4{Int32: 0, Valid: false},
+			ClientIDMetadataAdmissionMode:          conv.ToPGTextEmpty(change.Mode),
+			DynamicClientRegistrationAdmissionMode: conv.ToPGTextEmpty(change.DynamicClientRegistrationMode),
+			AllowedRedirectHosts:                   hosts,
+			ID:                                     existing.ID,
+			ProjectID:                              existing.ProjectID.UUID,
+		})
+	} else {
+		updated, err = q.UpdateOrganizationUserSessionIssuer(ctx, usersessionsrepo.UpdateOrganizationUserSessionIssuerParams{
+			// Omitted fields keep their stored values.
+			Slug:                                   pgtype.Text{String: "", Valid: false},
+			AuthnChallengeMode:                     pgtype.Text{String: "", Valid: false},
+			SessionDuration:                        pgtype.Interval{Microseconds: 0, Days: 0, Months: 0, Valid: false},
+			SessionInactivityTimeoutSeconds:        pgtype.Int4{Int32: 0, Valid: false},
+			ClientIDMetadataAdmissionMode:          conv.ToPGTextEmpty(change.Mode),
+			AllowedRedirectHosts:                   hosts,
+			DynamicClientRegistrationAdmissionMode: conv.ToPGTextEmpty(change.DynamicClientRegistrationMode),
+			TrustedRemoteSessionIssuerID:           pgtype.Text{String: "", Valid: false},
+			TrustedRemoteSessionClientID:           pgtype.Text{String: "", Valid: false},
+			ID:                                     existing.ID,
+			OrganizationID:                         organizationID,
+		})
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return usersessionsrepo.UserSessionIssuer{}, ErrClientAdmissionNoIssuer
+	}
+	if err != nil {
+		return usersessionsrepo.UserSessionIssuer{}, fmt.Errorf("update platform mcp client admission: %w", err)
+	}
+	return updated, nil
 }
 
 func (s *ClientAdmissionService) customClientURLs(ctx context.Context, q *usersessionsrepo.Queries, projectID uuid.UUID, organizationID string, issuerID uuid.UUID) ([]string, error) {
@@ -416,23 +534,6 @@ func clientAdmission(issuer usersessionsrepo.UserSessionIssuer, urls []string, i
 		RegisteredRedirectClients:             nil,
 		RegisteredRedirectClientsOmitted:      "",
 		RedirectHostPreview:                   nil,
+		Sharing:                               nil,
 	}
-}
-
-type issuerAttachmentQuery func(context.Context, platformrepo.GetPlatformMCPServerIssuerAttachmentParams) (uuid.NullUUID, error)
-
-// registrationIssuerAttached reports whether the registration's MCP server
-// is still attached to the issuer the registration recorded.
-func registrationIssuerAttached(ctx context.Context, query issuerAttachmentQuery, registration platformrepo.PlatformMcpCatalogRegistration, issuerID, projectID uuid.UUID) (bool, error) {
-	if !registration.McpServerID.Valid {
-		return false, nil
-	}
-	attached, err := query(ctx, platformrepo.GetPlatformMCPServerIssuerAttachmentParams{ID: registration.McpServerID.UUID, ProjectID: projectID})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("load platform mcp server issuer attachment: %w", err)
-	}
-	return attached.Valid && attached.UUID == issuerID, nil
 }
