@@ -6,8 +6,14 @@ import * as authz from "@/lib/authz.gen";
 export const SESSION_LENGTH_ADMIN_ONLY =
   "Only org admins can change session length.";
 
+/** Shown by a group of session limits the viewer cannot change. */
+export const SESSION_LIMITS_ADMIN_ONLY =
+  "Only org admins can change these settings.";
+
 /**
- * Whether the viewer may change an MCP sign-in's session length. Mirrors the
+ * Whether the viewer may change session limits: an MCP sign-in's session
+ * length, or a Client's connection limits (pass no projectId; the
+ * organization update saves those). Mirrors the
  * server, which requires org:admin for it even on a project's own MCP sign-in,
  * whose other settings project:write changes. A project's own MCP sign-in is
  * saved through that project, so pass its projectId to also require write

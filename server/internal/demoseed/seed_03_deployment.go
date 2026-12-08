@@ -184,6 +184,9 @@ func (s *seeder) seedDeploymentConnections(ctx context.Context) error {
 	proj := s.projectID()
 	org := s.orgID()
 
+	// A 30-day session length with a 1-week inactivity timeout, so the MCP
+	// sign-in's Session length section shows both limits set. The seeded
+	// sessions predate the timeout, as legacy fixed-length sessions do.
 	if err := s.q.DeployInsertUserSessionIssuer(ctx, repo.DeployInsertUserSessionIssuerParams{
 		ID:             s.usIssuer(),
 		ProjectID:      proj,
@@ -197,7 +200,9 @@ func (s *seeder) seedDeploymentConnections(ctx context.Context) error {
 	// that a provisioned human can use this resource. Reserved example URLs
 	// and a public client keep this fixture free of operational credentials.
 	// This projection is administrator-declared, not a completed discovery
-	// visit.
+	// visit. The client carries a 1-week inactivity timeout and a 30-day
+	// maximum, so its Overview's Advanced section shows connection limits;
+	// with no remote session, the limits end nothing.
 	if err := s.q.DeployInsertChainingIssuer(ctx, repo.DeployInsertChainingIssuerParams{
 		ID:             s.chainingIssuer(),
 		ProjectID:      proj,

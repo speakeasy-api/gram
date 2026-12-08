@@ -2,6 +2,7 @@ import type { RemoteSessionClient } from "@gram/client/models/components/remotes
 import type { RemoteSessionIssuer } from "@gram/client/models/components/remotesessionissuer.js";
 import { ClientCard } from "./ClientCard";
 import { ClientLifecycleSections } from "./ClientLifecycleSections";
+import { ClientSessionLimits } from "./ClientSessionLimits";
 import { IdentityProviderCard } from "./IdentityProviderCard";
 
 export function OverviewTab({
@@ -21,6 +22,11 @@ export function OverviewTab({
         <IdentityProviderCard issuerId={issuerId} issuer={issuer} />
       )}
       <ClientCard client={client} issuer={issuer} issuerId={issuerId} />
+      {/* A service account's credential is used without a person's
+          connection, so connection limits would have no effect. */}
+      {client.credentialOwner !== "self" && (
+        <ClientSessionLimits client={client} issuer={issuer} />
+      )}
       <ClientLifecycleSections
         client={client}
         issuer={issuer}

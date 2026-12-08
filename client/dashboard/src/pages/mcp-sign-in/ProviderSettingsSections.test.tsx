@@ -41,6 +41,23 @@ vi.mock("@/components/sessions/useSessionLengthAccess", () => ({
   useSessionLengthAccess: () => sessionLengthAccess,
 }));
 
+const mcpServers = vi.hoisted(() => ({
+  query: {
+    data: undefined as
+      | { pages: { result: { items: { id: string }[] } }[] }
+      | undefined,
+    hasNextPage: false,
+  },
+}));
+vi.mock(
+  import("@gram/client/react-query/organizationUserSessionIssuerMcpServers.js"),
+  async (original) => ({
+    ...(await original()),
+    useOrganizationUserSessionIssuerMcpServersInfinite: (() =>
+      mcpServers.query) as never,
+  }),
+);
+
 vi.mock(
   "@gram/client/react-query/updateOrganizationUserSessionIssuer.js",
   () => ({
@@ -138,6 +155,7 @@ afterEach(() => {
   mutations.organizationError = null;
   sessionLengthAccess.canChange = true;
   sessionLengthAccess.resolved = true;
+  mcpServers.query = { data: undefined, hasNextPage: false };
 });
 
 function issuer(
@@ -178,6 +196,18 @@ function show(node: ReactNode, client = new QueryClient()) {
   });
 }
 
+function inactivityInput(): HTMLInputElement {
+  return screen.getByLabelText("Inactivity timeout") as HTMLInputElement;
+}
+
+function maximumInput(): HTMLInputElement {
+  return screen.getByLabelText("Maximum session length") as HTMLInputElement;
+}
+
+function saveButton(): HTMLButtonElement {
+  return screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
+}
+
 it("saves session length on its own through the organization for an organization-wide provider", () => {
   show(
     <SessionLengthSection
@@ -185,12 +215,9 @@ it("saves session length on its own through the organization for an organization
       editableProjectId="p_a"
     />,
   );
-  const save = screen.getByRole("button", { name: "Save" });
-  expect((save as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.change(screen.getByLabelText("Session length"), {
-    target: { value: "3" },
-  });
-  fireEvent.click(save);
+  expect(saveButton().disabled).toBe(true);
+  fireEvent.change(maximumInput(), { target: { value: "3" } });
+  fireEvent.click(saveButton());
   expect(mutations.organization).toHaveBeenCalledWith({
     request: {
       updateOrganizationUserSessionIssuerForm: {
@@ -201,18 +228,230 @@ it("saves session length on its own through the organization for an organization
   });
 });
 
+it("shows a missing inactivity timeout as no timeout without inventing a default", () => {
+  show(<SessionLengthSection issuer={issuer("")} />);
+  expect(inactivityInput().value).toBe("");
+  expect(inactivityInput().placeholder).toBe("No timeout");
+  const picks = within(
+    screen.getByRole("group", { name: "Inactivity timeout quick picks" }),
+  );
+  expect(
+    picks
+      .getByRole("button", { name: "No timeout" })
+      .getAttribute("aria-pressed"),
+  ).toBe("true");
+  expect(maximumInput().value).toBe("2");
+  expect(saveButton().disabled).toBe(true);
+});
+
+it("saves a chosen inactivity timeout in seconds and leaves the maximum out", () => {
+  show(<SessionLengthSection issuer={issuer("")} />);
+  fireEvent.click(screen.getByRole("button", { name: "1 week" }));
+  expect(inactivityInput().value).toBe("1");
+  fireEvent.click(saveButton());
+  expect(mutations.organization).toHaveBeenCalledWith({
+    request: {
+      updateOrganizationUserSessionIssuerForm: {
+        id: "usi_1",
+        sessionInactivityTimeoutSeconds: 7 * 24 * 3600,
+      },
+    },
+  });
+});
+
+it("sends both limits together through the project for its own MCP sign-in", () => {
+  show(<SessionLengthSection issuer={issuer("p_a")} editableProjectId="p_a" />);
+  fireEvent.change(inactivityInput(), { target: { value: "36" } });
+  fireEvent.change(maximumInput(), { target: { value: "4" } });
+  fireEvent.click(saveButton());
+  expect(mutations.project).toHaveBeenCalledWith({
+    request: {
+      updateUserSessionIssuerForm: {
+        id: "usi_1",
+        // A new field starts in days.
+        sessionInactivityTimeoutSeconds: 36 * 24 * 3600,
+        sessionDurationHours: 4 * 24 * 7,
+      },
+    },
+  });
+  expect(mutations.organization).not.toHaveBeenCalled();
+});
+
+it("sends 0 to clear an inactivity timeout that was set", () => {
+  show(
+    <SessionLengthSection
+      issuer={{ ...issuer(""), sessionInactivityTimeoutSeconds: 2 * 3600 }}
+    />,
+  );
+  expect(inactivityInput().value).toBe("2");
+  fireEvent.click(screen.getByRole("button", { name: "No timeout" }));
+  expect(inactivityInput().value).toBe("");
+  fireEvent.click(saveButton());
+  expect(mutations.organization).toHaveBeenCalledWith({
+    request: {
+      updateOrganizationUserSessionIssuerForm: {
+        id: "usi_1",
+        sessionInactivityTimeoutSeconds: 0,
+      },
+    },
+  });
+});
+
+it("refuses limits under an hour before saving", () => {
+  show(<SessionLengthSection issuer={issuer("")} />);
+  // 0.02 days is under 29 minutes.
+  fireEvent.change(inactivityInput(), { target: { value: "0.02" } });
+  expect(screen.getByText("Enter a duration of at least 1 hour.")).toBeTruthy();
+  expect(saveButton().disabled).toBe(true);
+
+  fireEvent.change(inactivityInput(), { target: { value: "" } });
+  fireEvent.change(maximumInput(), { target: { value: "0" } });
+  expect(screen.getByText("Enter a duration of at least 1 hour.")).toBeTruthy();
+  expect(saveButton().disabled).toBe(true);
+  fireEvent.click(saveButton());
+  expect(mutations.organization).not.toHaveBeenCalled();
+});
+
+it("refuses a malformed timeout instead of clearing the one that is set", () => {
+  show(
+    <SessionLengthSection
+      issuer={{ ...issuer(""), sessionInactivityTimeoutSeconds: 2 * 3600 }}
+    />,
+  );
+  fireEvent.change(inactivityInput(), { target: { value: "2..5" } });
+  expect(inactivityInput().value).toBe("2..5");
+  expect(screen.getByText("Enter a number, such as 12 or 1.5.")).toBeTruthy();
+  expect(saveButton().disabled).toBe(true);
+  fireEvent.click(saveButton());
+  expect(mutations.organization).not.toHaveBeenCalled();
+});
+
+it("refuses a blank timeout instead of clearing the one that is set", () => {
+  show(
+    <SessionLengthSection
+      issuer={{ ...issuer(""), sessionInactivityTimeoutSeconds: 2 * 3600 }}
+    />,
+  );
+  fireEvent.change(inactivityInput(), { target: { value: "  " } });
+  expect(screen.getByText("Enter a number, such as 12 or 1.5.")).toBeTruthy();
+  expect(saveButton().disabled).toBe(true);
+  fireEvent.click(saveButton());
+  expect(mutations.organization).not.toHaveBeenCalled();
+});
+
+it("saves a timeout alone on an MCP sign-in with a long saved maximum", () => {
+  // Past the 32-bit seconds an inactivity timeout is held to, but within the
+  // maximum's own bound.
+  show(
+    <SessionLengthSection
+      issuer={{ ...issuer(""), sessionDurationHours: 1_000_000 }}
+    />,
+  );
+  expect(screen.queryByText("Enter a duration under 3,500 weeks.")).toBeNull();
+  fireEvent.change(inactivityInput(), { target: { value: "1" } });
+  fireEvent.click(saveButton());
+  expect(mutations.organization).toHaveBeenCalledWith({
+    request: {
+      updateOrganizationUserSessionIssuerForm: {
+        id: "usi_1",
+        sessionInactivityTimeoutSeconds: 86400,
+      },
+    },
+  });
+});
+
+it("refuses a maximum session length past what the server accepts", () => {
+  show(<SessionLengthSection issuer={issuer("")} />);
+  fireEvent.change(maximumInput(), { target: { value: "2562048" } });
+  expect(
+    screen.getByText("Enter a duration of at most 2,562,047 hours."),
+  ).toBeTruthy();
+  expect(saveButton().disabled).toBe(true);
+});
+
+it("keeps a saved session length in detail caches when the refetch fails", async () => {
+  const refetch = vi.fn().mockRejectedValue(new Error("refetch failed"));
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, queryFn: refetch } },
+  });
+  const value = issuer("");
+  const key = queryKeyOrganizationUserSessionIssuer({ id: value.id });
+  client.setQueryData(key, value);
+  show(<SessionLengthSection issuer={value} />, client);
+  fireEvent.change(inactivityInput(), { target: { value: "7" } });
+  fireEvent.click(saveButton());
+  const options = mutations.organizationOptions.mock.lastCall?.[0] as {
+    onSuccess: (updated: UserSessionIssuer) => Promise<void>;
+  };
+  const updated = {
+    ...value,
+    sessionInactivityTimeoutSeconds: 7 * 86400,
+    updatedAt: new Date(20),
+  };
+  await act(() => options.onSuccess(updated));
+  expect(client.getQueryData(key)).toEqual(updated);
+});
+
+it("keeps an unsaved edit when the saved session length changes underneath it", () => {
+  const before = { ...issuer(""), sessionInactivityTimeoutSeconds: 86400 };
+  const { rerender } = show(<SessionLengthSection issuer={before} />);
+  fireEvent.change(maximumInput(), { target: { value: "5" } });
+
+  // Another admin changes the inactivity timeout only.
+  rerender(
+    <SessionLengthSection
+      issuer={{ ...before, sessionInactivityTimeoutSeconds: 3 * 86400 }}
+    />,
+  );
+  expect(inactivityInput().value).toBe("3");
+  expect(maximumInput().value).toBe("5");
+
+  // Then the maximum, to another value: the unsent edit still wins.
+  rerender(
+    <SessionLengthSection
+      issuer={{
+        ...before,
+        sessionInactivityTimeoutSeconds: 3 * 86400,
+        sessionDurationHours: 24 * 7 * 3,
+      }}
+    />,
+  );
+  expect(maximumInput().value).toBe("5");
+});
+
+it("shows the saved value once a save comes back", () => {
+  const before = issuer("");
+  const { rerender } = show(<SessionLengthSection issuer={before} />);
+  fireEvent.change(inactivityInput(), { target: { value: "7" } });
+  rerender(
+    <SessionLengthSection
+      issuer={{ ...before, sessionInactivityTimeoutSeconds: 7 * 86400 }}
+    />,
+  );
+  // Saved as 1 week: the draft takes the saved form and is clean again.
+  expect(inactivityInput().value).toBe("1");
+  expect(screen.queryByRole("button", { name: "Discard" })).toBeNull();
+});
+
 it("shows a project's own session length read-only to a member without org:admin", () => {
   sessionLengthAccess.canChange = false;
-  show(<SessionLengthSection issuer={issuer("p_a")} editableProjectId="p_a" />);
-  const length = screen.getByLabelText("Session length") as HTMLInputElement;
-  expect(length.disabled).toBe(true);
+  show(
+    <SessionLengthSection
+      issuer={{ ...issuer("p_a"), sessionInactivityTimeoutSeconds: 86400 }}
+      editableProjectId="p_a"
+    />,
+  );
+  expect(inactivityInput().disabled).toBe(true);
+  expect(inactivityInput().value).toBe("1");
+  expect(maximumInput().disabled).toBe(true);
+  expect(
+    (screen.getByRole("button", { name: "No timeout" }) as HTMLButtonElement)
+      .disabled,
+  ).toBe(true);
   expect(
     screen.getByText("Only org admins can change session length."),
   ).toBeTruthy();
-  expect(
-    (screen.getByRole("button", { name: "Save" }) as HTMLButtonElement)
-      .disabled,
-  ).toBe(true);
+  expect(saveButton().disabled).toBe(true);
 });
 
 it("waits for grants before explaining a read-only session length", () => {
@@ -222,6 +461,36 @@ it("waits for grants before explaining a read-only session length", () => {
   expect(
     screen.queryByText("Only org admins can change session length."),
   ).toBeNull();
+});
+
+it("shows another project's session length read-only without a save", () => {
+  show(<SessionLengthSection issuer={issuer("p_b")} editableProjectId="p_a" />);
+  expect(inactivityInput().disabled).toBe(true);
+  expect(maximumInput().disabled).toBe(true);
+  expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  expect(
+    screen.getByText(
+      "Change this on the MCP Sign-in page of the Default project.",
+    ),
+  ).toBeTruthy();
+});
+
+it("says how many MCP servers a change reaches once they load", () => {
+  const { rerender } = show(<SessionLengthSection issuer={issuer("")} />);
+  expect(screen.queryByText(/use this MCP sign-in/)).toBeNull();
+
+  mcpServers.query = {
+    data: { pages: [{ result: { items: [{ id: "a" }, { id: "b" }] } }] },
+    hasNextPage: false,
+  };
+  rerender(<SessionLengthSection issuer={issuer("")} />);
+  expect(screen.getByText("2 MCP servers use this MCP sign-in.")).toBeTruthy();
+
+  mcpServers.query = { ...mcpServers.query, hasNextPage: true };
+  rerender(<SessionLengthSection issuer={issuer("")} />);
+  expect(
+    screen.getByText("At least 2 MCP servers use this MCP sign-in."),
+  ).toBeTruthy();
 });
 
 it("offers Known clients and Any client only, and warns before narrowing to known clients", () => {
