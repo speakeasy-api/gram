@@ -42,7 +42,7 @@ function RequestAccessPage(): React.JSX.Element {
   const resourceName = searchParams.get("resource_name") || undefined;
 
   const [requestState, setRequestState] = useState<
-    "idle" | "sending" | "sent" | "no-admin" | "error"
+    "idle" | "sending" | "sent" | "recorded" | "no-admin" | "error"
   >("idle");
 
   const requestAccessMutation = useRequestAccessMutation();
@@ -90,17 +90,20 @@ function RequestAccessPage(): React.JSX.Element {
           },
         },
       });
-      // A stored request reached the admins, including one asked for again
-      // while pending, which notifies nobody a second time.
-      setRequestState(
-        result.request !== undefined || result.sentToCount > 0
-          ? "sent"
-          : "no-admin",
-      );
+      if (result.sentToCount > 0) {
+        setRequestState("sent");
+      } else if (result.request !== undefined) {
+        setRequestState("recorded");
+      } else {
+        setRequestState("no-admin");
+      }
     } catch {
       setRequestState("error");
     }
   };
+
+  const requestConfirmed =
+    requestState === "sent" || requestState === "recorded";
 
   const handleGoBack = (): void => {
     void navigate(-1);
@@ -158,7 +161,7 @@ function RequestAccessPage(): React.JSX.Element {
             {askInDialog && (
               <RequestAccessDialog
                 key={`${scope ?? ""}|${resourceId ?? ""}`}
-                open={dialogOpen && requestState !== "sent"}
+                open={dialogOpen && !requestConfirmed}
                 onOpenChange={setDialogOpen}
                 permissions={[scopeLabel(catalogue, scope ?? "")]}
                 resourceName={resourceName}
@@ -195,17 +198,21 @@ function RequestAccessPage(): React.JSX.Element {
               </p>
             )}
 
-            {requestState === "sent" && (
+            {requestConfirmed && (
               <div className="flex w-full flex-col items-center gap-3">
                 <div className="flex flex-col items-center gap-1">
                   <div className="text-default-success flex items-center gap-1.5 text-sm font-medium">
                     <Icon name="check" className="size-4" />
-                    Request sent successfully
+                    {requestState === "sent"
+                      ? "Request sent successfully"
+                      : "Request recorded"}
                   </div>
-                  <p className="text-muted-foreground text-xs">
-                    Your organization administrators have been notified. They
-                    will review your request and grant access if appropriate.
-                  </p>
+                  {requestState === "sent" && (
+                    <p className="text-muted-foreground text-xs">
+                      Your organization administrators have been notified. They
+                      will review your request and grant access if appropriate.
+                    </p>
+                  )}
                 </div>
                 <Button variant="secondary" size="sm" onClick={handleGoBack}>
                   Go Back

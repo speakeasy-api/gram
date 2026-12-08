@@ -1764,6 +1764,10 @@ func (s *Service) requestAccess(ctx context.Context, ac *contextvalues.AuthConte
 		}
 	}
 
+	if !s.email.Enabled() {
+		return &gen.RequestAccessResult{SentToCount: 0, Request: storedView}, created, nil
+	}
+
 	// Get active organization administrators.
 	admins, err := repo.New(s.db).ListActiveOrganizationAdmins(ctx, ac.ActiveOrganizationID)
 	if err != nil {

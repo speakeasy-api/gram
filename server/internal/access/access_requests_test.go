@@ -23,6 +23,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authztest"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/email"
 	envrepo "github.com/speakeasy-api/gram/server/internal/environments/repo"
 	"github.com/speakeasy-api/gram/server/internal/feature"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
@@ -123,6 +124,36 @@ func TestAccessRequest_StoredOnceWhilePending(t *testing.T) {
 	after, err := audittest.AuditLogCountByAction(ctx, ti.conn, audit.ActionAccessRequestCreate)
 	require.NoError(t, err)
 	require.Equal(t, before+1, after)
+}
+
+func TestAccessRequest_DisabledEmailDoesNotCountAsSent(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		store bool
+	}{
+		{name: "stored", store: true},
+		{name: "email only", store: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, ti, orgID := newAccessRequestService(t)
+			flags := &feature.InMemory{}
+			flags.SetFlag(feature.FlagAccessRequests, orgID, tc.store)
+			ti.service.WithFeatures(flags)
+			ti.service.email = email.NewService(ti.service.logger, ti.emailSender, nil, false)
+
+			result := requestChatRead(t, ctx, ti)
+			require.Zero(t, result.SentToCount)
+			if tc.store {
+				require.NotNil(t, result.Request)
+				require.Equal(t, AccessRequestStatusPending, result.Request.Status)
+			} else {
+				require.Nil(t, result.Request)
+			}
+			require.Empty(t, ti.emailSender.Attempts())
+		})
+	}
 }
 
 func TestAccessRequest_RefusesScopesThatCannotBeGivenTemporarily(t *testing.T) {

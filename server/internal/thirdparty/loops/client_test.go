@@ -121,7 +121,7 @@ func TestHTTPClient_SendTransactional_ErrorOnNon200(t *testing.T) {
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
-		_, _ = w.Write([]byte(`{"message":"bad token"}`))
+		_, _ = w.Write([]byte(`{"message":"cannot send to user@example.com"}`))
 	}))
 	t.Cleanup(server.Close)
 
@@ -133,9 +133,7 @@ func TestHTTPClient_SendTransactional_ErrorOnNon200(t *testing.T) {
 		DataVariables:   nil,
 		AddToAudience:   false,
 	})
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "HTTP 401")
-	require.Contains(t, err.Error(), "bad token")
+	require.EqualError(t, err, "loops API returned HTTP 401: transactional request failed")
 }
 
 func TestHTTPClient_SendTransactional_ErrorOnAPIFailure(t *testing.T) {
@@ -143,7 +141,7 @@ func TestHTTPClient_SendTransactional_ErrorOnAPIFailure(t *testing.T) {
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"success":false,"message":"template not found"}`))
+		_, _ = w.Write([]byte(`{"success":false,"message":"cannot send to user@example.com"}`))
 	}))
 	t.Cleanup(server.Close)
 
@@ -155,8 +153,7 @@ func TestHTTPClient_SendTransactional_ErrorOnAPIFailure(t *testing.T) {
 		DataVariables:   nil,
 		AddToAudience:   false,
 	})
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "template not found")
+	require.EqualError(t, err, "loops API returned HTTP 200: transactional email rejected")
 }
 
 func TestHTTPClient_SendTransactional_ErrorOnInvalidJSONResponse(t *testing.T) {
@@ -397,15 +394,13 @@ func TestHTTPClient_WorkflowMethodsReturnAPIErrors(t *testing.T) {
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
-		_, _ = w.Write([]byte(`{"success":false,"message":"invalid property"}`))
+		_, _ = w.Write([]byte(`{"success":false,"message":"invalid contact user@example.com"}`))
 	}))
 	t.Cleanup(server.Close)
 
 	c := newTestHTTPClient(t, server.URL, "workflow-key")
-	err := c.UpdateContact(t.Context(), UpdateContactInput{Email: "<EMAIL>@example.com"})
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "HTTP 400")
-	require.Contains(t, err.Error(), "invalid property")
+	err := c.UpdateContact(t.Context(), UpdateContactInput{Email: "user@example.com"})
+	require.EqualError(t, err, "update contact: loops API returned HTTP 400: workflow request failed")
 }
 
 func newTestPolicy(t *testing.T) *guardian.Policy {
