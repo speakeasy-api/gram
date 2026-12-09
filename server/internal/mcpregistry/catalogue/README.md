@@ -80,7 +80,7 @@ Edit an existing version in place for inconsequential changes: title, descriptio
      -asset-url https://<public asset host>
    ```
 
-   `-database-url` must name the host, port and database, and the tool refuses to run while `PGHOST`, `PGPORT`, `PGDATABASE`, `PGSERVICE`, `PGOPTIONS`, `STORAGE_EMULATOR_HOST` or similar target variables are set. It always reads the `public` schema. If the role needs a password, set it in `PGPASSWORD` rather than in `-database-url`, so it stays out of shell history and process listings. Add `-convert <name>` (repeatable) for promoted entries you have reviewed.
+   `-database-url` must name the host, port and database, and the tool refuses to run while `PGHOST`, `PGPORT`, `PGDATABASE`, `PGSERVICE`, `PGOPTIONS`, `STORAGE_EMULATOR_HOST` or similar target variables are set. It reads the `public` schema unless `-schema` names another one; production keeps these tables in `gram`, so add `-schema gram` there. If the role needs a password, set it in `PGPASSWORD` rather than in `-database-url`, so it stays out of shell history and process listings. Add `-convert <name>` (repeatable) for promoted entries you have reviewed.
 
 4. Read the report and review the diff before committing. The command exits non-zero if any entry was refused or failed, a stored icon is missing, or the result does not validate.
 

@@ -36,6 +36,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -54,6 +55,7 @@ type config struct {
 	assetsBackend string
 	assetsURI     string
 	assetURL      string
+	schema        string
 	out           string
 	convert       []string
 }
@@ -68,6 +70,10 @@ func main() {
 	}
 }
 
+// schemaName is an unquoted Postgres identifier, so -schema names exactly
+// one schema and cannot add others to the search path.
+var schemaName = regexp.MustCompile(`^[a-z_][a-z0-9_]{0,62}$`)
+
 func parseConfig(args []string) (config, error) {
 	var cfg config
 	fs := flag.NewFlagSet("catalogue_export", flag.ContinueOnError)
@@ -75,6 +81,7 @@ func parseConfig(args []string) (config, error) {
 	fs.StringVar(&cfg.assetsBackend, "assets-backend", "gcs", "asset storage backend: gcs or fs")
 	fs.StringVar(&cfg.assetsURI, "assets-uri", "", "asset storage location, such as the environment's gs:// assets bucket (required)")
 	fs.StringVar(&cfg.assetURL, "asset-url", "", "origin of the environment's public assets, which stored icon URLs must use (required)")
+	fs.StringVar(&cfg.schema, "schema", "public", "database schema holding the registry tables (production uses gram)")
 	fs.StringVar(&cfg.out, "out", "server/internal/mcpregistry/catalogue/entries", "catalogue entries directory")
 	fs.Func("convert", "promoted entry to write after reviewing it for customer details; repeatable", func(name string) error {
 		cfg.convert = append(cfg.convert, name)
@@ -85,6 +92,9 @@ func parseConfig(args []string) (config, error) {
 	}
 	if fs.NArg() > 0 {
 		return cfg, fmt.Errorf("unexpected arguments: %v", fs.Args())
+	}
+	if !schemaName.MatchString(cfg.schema) {
+		return cfg, errors.New("-schema must be a single unquoted schema name")
 	}
 	for name, value := range map[string]string{"-database-url": cfg.databaseURL, "-assets-uri": cfg.assetsURI, "-asset-url": cfg.assetURL} {
 		if value == "" {
@@ -119,7 +129,7 @@ func run(ctx context.Context, args []string, w io.Writer) error {
 	poolConfig.ConnConfig.RuntimeParams["default_transaction_read_only"] = "on"
 	// The export queries name tables without a schema; pin the schema the
 	// registry uses so a role or session default cannot redirect them.
-	poolConfig.ConnConfig.RuntimeParams["search_path"] = "public"
+	poolConfig.ConnConfig.RuntimeParams["search_path"] = cfg.schema
 	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
 	if err != nil {
 		return fmt.Errorf("connect to postgres: %w", err)

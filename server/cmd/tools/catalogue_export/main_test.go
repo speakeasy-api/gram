@@ -16,6 +16,15 @@ func TestParseConfigRequiresExplicitTargets(t *testing.T) {
 	require.Equal(t, "gcs", cfg.assetsBackend)
 	require.Equal(t, "server/internal/mcpregistry/catalogue/entries", cfg.out)
 	require.Equal(t, []string{"example.test/a", "example.test/b"}, cfg.convert)
+	require.Equal(t, "public", cfg.schema)
+
+	cfg, err = parseConfig(append(full, "-schema", "gram"))
+	require.NoError(t, err)
+	require.Equal(t, "gram", cfg.schema)
+	for _, bad := range []string{"", "gram,public", "Gram", `"gram"`, "gram public"} {
+		_, err := parseConfig(append(full, "-schema", bad))
+		require.ErrorContains(t, err, "-schema", bad)
+	}
 
 	for i := 0; i < len(full); i += 2 {
 		without := append(append([]string{}, full[:i]...), full[i+2:]...)
@@ -28,7 +37,7 @@ func TestParseConfigRequiresExplicitTargets(t *testing.T) {
 
 func TestCheckTargetsRefusesInheritedSelectors(t *testing.T) {
 	t.Parallel()
-	good := config{databaseURL: "postgres://reader@127.0.0.1:5432/gram?sslmode=disable", assetsBackend: "gcs", assetsURI: "gs://bucket", assetURL: "", out: "", convert: nil}
+	good := config{databaseURL: "postgres://reader@127.0.0.1:5432/gram?sslmode=disable", assetsBackend: "gcs", assetsURI: "gs://bucket", assetURL: "", schema: "public", out: "", convert: nil}
 	noEnv := func(string) string { return "" }
 	require.NoError(t, checkTargets(good, noEnv))
 
@@ -80,7 +89,7 @@ func TestCheckTargetsRefusesInheritedSelectors(t *testing.T) {
 func TestCheckTargetsAllowsTheDefaultTLSFallback(t *testing.T) {
 	t.Setenv("PGSSLMODE", "")
 	t.Setenv("PGOPTIONS", "")
-	documented := config{databaseURL: "postgres://reader@127.0.0.1:5432/gram", assetsBackend: "gcs", assetsURI: "gs://bucket", assetURL: "", out: "", convert: nil}
+	documented := config{databaseURL: "postgres://reader@127.0.0.1:5432/gram", assetsBackend: "gcs", assetsURI: "gs://bucket", assetURL: "", schema: "public", out: "", convert: nil}
 	parsed, err := pgconn.ParseConfig(documented.databaseURL)
 	require.NoError(t, err)
 	require.NotEmpty(t, parsed.Fallbacks, "the default sslmode adds a fallback")
