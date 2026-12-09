@@ -75,8 +75,10 @@ interaction.
 
 In the organizations list, internal rows are muted: their text uses the muted
 foreground colour. There is no badge, dot or extra column. Because colour
-alone is not readable by a screen reader, the row's name cell also carries
-visually hidden "Internal" text. Muting uses text colour, not opacity, since
+alone is not readable by a screen reader, the row also carries "Internal"
+text. It sits in the Actions cell, the one column that cannot be hidden, and
+is visually hidden except in forced-colors mode, where the muted colour is
+replaced. Muting uses text colour, not opacity, since
 the whole table already dims with opacity while a page is loading. No other
 row state is muted today, so the treatment is unambiguous.
 

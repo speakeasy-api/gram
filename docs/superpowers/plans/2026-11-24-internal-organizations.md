@@ -450,8 +450,8 @@ it("marks an organization internal after confirmation", async () => {
 });
 
 it("describes the current internal state", () => {
-  // internal true  -> "Hidden from customer analytics"
-  // internal false -> "Counts as a customer"
+  // internal true  -> "Marked as employee-owned"
+  // internal false -> "Not marked as employee-owned"
 });
 ```
 
@@ -558,7 +558,7 @@ Expected: FAIL.
 - `Toolbar.tsx`: `filters.internal` comes from `internalSelection(search)`; chip text is `"Internal: only"` for `internal` and `"Internal: excluded"` for `external`.
 - `organizationSearch.ts` and `applyFilters.ts`: carry `internalStatus` wherever `disabledStatus` is carried.
 - `index.tsx`: spread `internalParams(search)` into the list request and its cache key; add `row.original.internal && "text-muted-foreground"` to the `Table.Row` `className`.
-- `columns.tsx`: in the name cell, after the `Link`, render `<span className="sr-only">Internal</span>` when `row.original.internal`. Keep it outside the link.
+- `columns.tsx`: in the Actions cell, which cannot be hidden, render `<span className="sr-only forced-colors:not-sr-only">Internal</span>` when `row.original.internal`. Keep it outside the action controls.
 
 - [ ] **Step 4: Run tests, type-check, lint**
 

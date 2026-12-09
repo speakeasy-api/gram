@@ -118,6 +118,16 @@ export const ORG_COLUMNS = column.columns([
     },
     cell: ({ row }) => (
       <div className="flex items-center gap-1">
+        {/* The row is muted for sighted operators; colour alone tells a
+            screen reader nothing, and forced-colors mode replaces the muted
+            colour, so there the text is shown. It lives in this cell because
+            this is the one column that cannot be hidden, and outside the
+            controls so their names stay their own. */}
+        {row.original.internal && (
+          <span className="sr-only forced-colors:not-sr-only forced-colors:text-sm">
+            Internal
+          </span>
+        )}
         <PeekTrigger org={row.original} />
         <OrganizationActions org={row.original} layout="menu" />
       </div>
