@@ -115,7 +115,10 @@ type CreateToolsetPayload struct {
 	// The slug of the environment to use as the default for the toolset
 	DefaultEnvironmentSlug *types.Slug
 	// Optional registry lineage for toolsets installed from an external MCP catalog
-	Origin           *types.ToolsetOrigin
+	Origin *types.ToolsetOrigin
+	// Also give the signed-in user creating the server Connect on it. Creating a
+	// server gives its creator Manage only, never Connect. Ignored for API keys.
+	CreatorConnects  *bool
 	ProjectSlugInput *string
 }
 

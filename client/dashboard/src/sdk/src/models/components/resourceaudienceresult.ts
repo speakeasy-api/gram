@@ -8,6 +8,10 @@ import { safeParse } from "../../lib/schemas.js";
 import { Result as SafeParseResult } from "../../types/fp.js";
 import { SDKValidationError } from "../errors/sdkvalidationerror.js";
 import {
+  ResourceAudienceCreatorBlocks,
+  ResourceAudienceCreatorBlocks$inboundSchema,
+} from "./resourceaudiencecreatorblocks.js";
+import {
   ResourceAudienceEntry,
   ResourceAudienceEntry$inboundSchema,
 } from "./resourceaudienceentry.js";
@@ -17,6 +21,7 @@ import {
 } from "./resourceaudienceroleplugin.js";
 
 export type ResourceAudienceResult = {
+  creatorBlocks?: ResourceAudienceCreatorBlocks | undefined;
   /**
    * Rules deciding access to this resource, widest first.
    */
@@ -37,12 +42,14 @@ export const ResourceAudienceResult$inboundSchema: z.ZodMiniType<
   unknown
 > = z.pipe(
   z.object({
+    creator_blocks: z.optional(ResourceAudienceCreatorBlocks$inboundSchema),
     entries: z.array(ResourceAudienceEntry$inboundSchema),
     role_plugins: z.optional(z.array(ResourceAudienceRolePlugin$inboundSchema)),
     version: z.string(),
   }),
   z.transform((v) => {
     return remap$(v, {
+      "creator_blocks": "creatorBlocks",
       "role_plugins": "rolePlugins",
     });
   }),

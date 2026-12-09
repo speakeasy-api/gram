@@ -295,6 +295,7 @@ var CreateMetaMcpServerForm = Type("CreateMetaMcpServerForm", func() {
 	Attribute("visibility", MetaMcpServerVisibility, "The visibility of the gateway. Defaults to private, which requires callers to authenticate.")
 	Attribute("network_access_mode", shared.NetworkAccessMode, "The allowed network surfaces. Omit to default to public_only.")
 
+	Attribute("creator_connects", Boolean, "Also give the signed-in user creating the server Connect on it. Creating a server gives its creator Manage only, never Connect. Ignored for API keys.")
 	Required("name")
 })
 

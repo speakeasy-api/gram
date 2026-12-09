@@ -52,6 +52,7 @@ export function buildResourceAudienceQuery(
     queryKey: queryKeyResourceAudience({
       resourceKind: request.resourceKind,
       resourceId: request.resourceId,
+      projectId: request.projectId,
       gramKey: request.gramKey,
       gramSession: request.gramSession,
     }),
@@ -82,7 +83,8 @@ export function buildResourceAudienceQuery(
 export function queryKeyResourceAudience(
   parameters: {
     resourceKind: QueryParamResourceKind;
-    resourceId: string;
+    resourceId?: string | undefined;
+    projectId?: string | undefined;
     gramKey?: string | undefined;
     gramSession?: string | undefined;
   },

@@ -7363,7 +7363,8 @@ func DecodeListResourceAudienceRequest(mux goahttp.Muxer, decoder func(*http.Req
 		var payload *access.ListResourceAudiencePayload
 		var (
 			resourceKind string
-			resourceID   string
+			resourceID   *string
+			projectID    *string
 			apikeyToken  *string
 			sessionToken *string
 			err          error
@@ -7376,9 +7377,13 @@ func DecodeListResourceAudienceRequest(mux goahttp.Muxer, decoder func(*http.Req
 		if !(resourceKind == "mcp") {
 			err = goa.MergeErrors(err, goa.InvalidEnumValueError("resource_kind", resourceKind, []any{"mcp"}))
 		}
-		resourceID = qp.Get("resource_id")
-		if resourceID == "" {
-			err = goa.MergeErrors(err, goa.MissingFieldError("resource_id", "query string"))
+		resourceIDRaw := qp.Get("resource_id")
+		if resourceIDRaw != "" {
+			resourceID = &resourceIDRaw
+		}
+		projectIDRaw := qp.Get("project_id")
+		if projectIDRaw != "" {
+			projectID = &projectIDRaw
 		}
 		apikeyTokenRaw := r.Header.Get("Gram-Key")
 		if apikeyTokenRaw != "" {
@@ -7391,7 +7396,7 @@ func DecodeListResourceAudienceRequest(mux goahttp.Muxer, decoder func(*http.Req
 		if err != nil {
 			return payload, err
 		}
-		payload = NewListResourceAudiencePayload(resourceKind, resourceID, apikeyToken, sessionToken)
+		payload = NewListResourceAudiencePayload(resourceKind, resourceID, projectID, apikeyToken, sessionToken)
 		if payload.ApikeyToken != nil {
 			if strings.Contains(*payload.ApikeyToken, " ") {
 				// Remove authorization scheme prefix (e.g. "Bearer")
@@ -11866,6 +11871,21 @@ func marshalAccessResourceAudienceEntryToResourceAudienceEntryResponseBody(v *ac
 		for i, val := range v.Dispositions {
 			res.Dispositions[i] = val
 		}
+	}
+
+	return res
+}
+
+// marshalAccessResourceAudienceCreatorBlocksToResourceAudienceCreatorBlocksResponseBody
+// builds a value of type *ResourceAudienceCreatorBlocksResponseBody from a
+// value of type *access.ResourceAudienceCreatorBlocks.
+func marshalAccessResourceAudienceCreatorBlocksToResourceAudienceCreatorBlocksResponseBody(v *access.ResourceAudienceCreatorBlocks) *ResourceAudienceCreatorBlocksResponseBody {
+	if v == nil {
+		return nil
+	}
+	res := &ResourceAudienceCreatorBlocksResponseBody{
+		Manage:  v.Manage,
+		Connect: v.Connect,
 	}
 
 	return res

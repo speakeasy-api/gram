@@ -1,5 +1,4 @@
 import { useFunctionsAvailable } from "@/hooks/useFunctionsAvailability";
-import { InputDialog } from "@/components/input-dialog";
 import { SettingsPage, SettingsSection } from "@/components/page-templates";
 import { Card } from "@/components/ui/Card";
 import { RequireScope } from "@/components/require-scope";
@@ -14,13 +13,7 @@ import { useRBAC } from "@/hooks/useRBAC";
 import { FEATURE_FLAGS } from "@/lib/featureFlags";
 import { useIconDither } from "@/components/icon-dither";
 import { Text } from "@/components/ui/Text";
-import { useSdkClient, useSlugs } from "@/contexts/Sdk";
-import { createDefaultGatewayEndpoint } from "@/lib/mcpEndpoints";
 import { useRoutes } from "@/routes";
-import { invalidateAllGrants } from "@gram/client/react-query/grants.js";
-import { invalidateAllMcpEndpoints } from "@gram/client/react-query/mcpEndpoints.js";
-import { invalidateAllMetaMcpServers } from "@gram/client/react-query/metaMcpServers.js";
-import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRight,
   Blocks,
@@ -34,8 +27,8 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useState } from "react";
+import { CreateGatewayDialog } from "./CreateGatewayDialog";
 import { Link, Outlet } from "react-router";
-import { toast } from "sonner";
 
 /** Outlet wrapper for the `/mcp/add/*` server creation routes. */
 export function AddMcpServerRoot(): JSX.Element {
@@ -170,42 +163,7 @@ function AddOptionGrid({ options }: { options: AddOption[] }): JSX.Element {
  */
 export default function AddMcpServer(): JSX.Element {
   const routes = useRoutes();
-  const client = useSdkClient();
-  const queryClient = useQueryClient();
-  const { orgSlug } = useSlugs();
   const [gatewayDialogOpen, setGatewayDialogOpen] = useState(false);
-  const [gatewayName, setGatewayName] = useState("");
-
-  // Creation is two calls: the gateway, then its default address. The address
-  // is best-effort (createDefaultGatewayEndpoint warns rather than throwing),
-  // so a failure there still lands the user on a usable gateway page.
-  const handleCreateGateway = async () => {
-    const gateway = await client.metaMcp.create({
-      createMetaMcpServerForm: { name: gatewayName },
-    });
-
-    if (orgSlug) {
-      await createDefaultGatewayEndpoint(
-        client,
-        gateway.id,
-        gateway.name,
-        orgSlug,
-      );
-    }
-
-    // Only the lists on screen refetch now; the rest refetch when next shown.
-    // Refetching every cached list re-read each project's gateways once the
-    // role editor had loaded them. Grants refetch because creating the gateway
-    // gave its creator Manage on it, which its Settings tab checks; that
-    // refetch is not awaited so a slow grants call never holds the dialog.
-    void invalidateAllGrants(queryClient);
-    await Promise.all([
-      invalidateAllMetaMcpServers(queryClient),
-      invalidateAllMcpEndpoints(queryClient),
-    ]);
-    toast.success(`Gateway "${gateway.name}" created`);
-    routes.mcp.gateway.overview.goTo(gateway.id);
-  };
 
   const functionsAvailable = useFunctionsAvailable();
   const oktaSync = useFeatureFlag(FEATURE_FLAGS.oktaMcpImport);
@@ -342,32 +300,9 @@ export default function AddMcpServer(): JSX.Element {
         </SettingsSection>
       </div>
 
-      <InputDialog
-        open={gatewayDialogOpen}
-        onOpenChange={setGatewayDialogOpen}
-        title="Create gateway"
-        description="One MCP endpoint fronting a set of MCP servers. Add members after creating it."
-        submitButtonText="Create"
-        // The dialog's own onSubmit keeps it open and its button disabled until
-        // the gateway, its address and the refreshed lists are done, so a slow
-        // create can't be submitted twice.
-        onSubmit={handleCreateGateway}
-        inputs={{
-          label: "Gateway name",
-          placeholder: "My Gateway",
-          value: gatewayName,
-          onChange: setGatewayName,
-          validate: (value) => value.length > 0 && value.length <= 40,
-          hint: (value) => (
-            <div className="flex w-full justify-between">
-              <p className="text-destructive">
-                {value.length > 40 && "Must be 40 characters or less"}
-              </p>
-              <p>{value.length}/40</p>
-            </div>
-          ),
-        }}
-      />
+      {gatewayDialogOpen ? (
+        <CreateGatewayDialog onClose={() => setGatewayDialogOpen(false)} />
+      ) : null}
     </SettingsPage>
   );
 }

@@ -55,6 +55,8 @@ vi.mock("@/hooks/useRBAC", () => ({
       permissions.scopes.has(`mcp:write:${serverId}`),
     canWriteProjectMCPServers: (projectId: string) =>
       permissions.scopes.has(`mcp:write:${projectId}`),
+    can: (check: { scope: string; resourceId: string }) =>
+      permissions.scopes.has(`${check.scope}:${check.resourceId}`),
     isLoading: false,
   }),
 }));
@@ -609,6 +611,28 @@ describe("Add servers sheet", () => {
       }
     },
   );
+
+  it("offers creating a server with Create instead of Manage on every server", () => {
+    permissions.scopes.delete("mcp:write:project");
+    permissions.scopes.add("mcp:create:project");
+    setup();
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Add new" }), {
+      button: 0,
+      ctrlKey: false,
+      pointerType: "mouse",
+    });
+    for (const label of [
+      "Hosted remotely",
+      "Reachable through a tunnel",
+      "From an existing source",
+    ]) {
+      expect(
+        screen
+          .getByRole("menuitem", { name: new RegExp(`^${label}`) })
+          .getAttribute("aria-disabled") === "true",
+      ).toBe(false);
+    }
+  });
 
   it("prevents submitting without gateway write permission", () => {
     permissions.scopes.delete("mcp:write:gateway");

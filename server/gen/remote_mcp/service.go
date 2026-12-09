@@ -113,6 +113,11 @@ type CreateServerAndMcpServerPayload struct {
 	// mint a project issuer. The source-only createServer method rejects this
 	// field.
 	UserSessionIssuerID *string
+	// For createServerAndMcpServer, also give the signed-in user creating the
+	// server Connect on the linked MCP server. Creating a server gives its creator
+	// Manage only, never Connect. Ignored for API keys. The source-only
+	// createServer method rejects this field.
+	CreatorConnects *bool
 }
 
 // CreateServerAndMcpServerResult is the result type of the remoteMcp service
@@ -164,6 +169,11 @@ type CreateServerPayload struct {
 	// mint a project issuer. The source-only createServer method rejects this
 	// field.
 	UserSessionIssuerID *string
+	// For createServerAndMcpServer, also give the signed-in user creating the
+	// server Connect on the linked MCP server. Creating a server gives its creator
+	// Manage only, never Connect. Ignored for API keys. The source-only
+	// createServer method rejects this field.
+	CreatorConnects *bool
 }
 
 // DeleteServerHeaderPayload is the payload type of the remoteMcp service

@@ -30,6 +30,11 @@ type CreateServerRequestBody struct {
 	// mint a project issuer. The source-only createServer method rejects this
 	// field.
 	UserSessionIssuerID *string `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
+	// For createServerAndMcpServer, also give the signed-in user creating the
+	// server Connect on the linked MCP server. Creating a server gives its creator
+	// Manage only, never Connect. Ignored for API keys. The source-only
+	// createServer method rejects this field.
+	CreatorConnects *bool `form:"creator_connects,omitempty" json:"creator_connects,omitempty" xml:"creator_connects,omitempty"`
 }
 
 // CreateServerAndMcpServerRequestBody is the type of the "remoteMcp" service
@@ -47,6 +52,11 @@ type CreateServerAndMcpServerRequestBody struct {
 	// mint a project issuer. The source-only createServer method rejects this
 	// field.
 	UserSessionIssuerID *string `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
+	// For createServerAndMcpServer, also give the signed-in user creating the
+	// server Connect on the linked MCP server. Creating a server gives its creator
+	// Manage only, never Connect. Ignored for API keys. The source-only
+	// createServer method rejects this field.
+	CreatorConnects *bool `form:"creator_connects,omitempty" json:"creator_connects,omitempty" xml:"creator_connects,omitempty"`
 }
 
 // UpdateServerRequestBody is the type of the "remoteMcp" service
@@ -6149,6 +6159,7 @@ func NewCreateServerPayload(body *CreateServerRequestBody, sessionToken *string,
 		URL:                 *body.URL,
 		TransportType:       *body.TransportType,
 		UserSessionIssuerID: body.UserSessionIssuerID,
+		CreatorConnects:     body.CreatorConnects,
 	}
 	v.SessionToken = sessionToken
 	v.ApikeyToken = apikeyToken
@@ -6165,6 +6176,7 @@ func NewCreateServerAndMcpServerPayload(body *CreateServerAndMcpServerRequestBod
 		URL:                 *body.URL,
 		TransportType:       *body.TransportType,
 		UserSessionIssuerID: body.UserSessionIssuerID,
+		CreatorConnects:     body.CreatorConnects,
 	}
 	v.SessionToken = sessionToken
 	v.ApikeyToken = apikeyToken

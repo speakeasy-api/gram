@@ -40,6 +40,8 @@ export function InputDialog({
   inputs,
   submitButtonText = "Submit",
   cancelButtonText = "Cancel",
+  submitDisabled = false,
+  children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -49,13 +51,17 @@ export function InputDialog({
   description?: string;
   submitButtonText?: string;
   cancelButtonText?: string;
+  /** Holds submit for a reason outside the inputs, such as a section below them. */
+  submitDisabled?: boolean;
+  /** Shown below the inputs; a function is told while submit is pending. */
+  children?: React.ReactNode | ((pending: boolean) => React.ReactNode);
 }): JSX.Element {
   const inputsArray = Array.isArray(inputs) ? inputs : [inputs];
   inputsArray.sort((a, b) => (a.optional ? 1 : b.optional ? -1 : 0));
   const [pending, setPending] = useState(false);
 
   const submit = async () => {
-    if (pending) return;
+    if (pending || submitDisabled) return;
     inputsArray.forEach((input) => {
       if (!input.optional || input.value !== "") {
         input.onSubmit?.(input.value);
@@ -132,6 +138,7 @@ export function InputDialog({
               )}
             </Stack>
           ))}
+          {typeof children === "function" ? children(pending) : children}
         </Stack>
         <Dialog.Footer>
           <Button
@@ -143,7 +150,7 @@ export function InputDialog({
           </Button>
           <Button
             onClick={() => void submit()}
-            disabled={!formValid || pending}
+            disabled={!formValid || pending || submitDisabled}
           >
             {pending ? "Submitting\u2026" : submitButtonText}
           </Button>

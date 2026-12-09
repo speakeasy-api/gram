@@ -25,7 +25,7 @@ func BuildCreateMetaMcpServerPayload(metaMcpCreateMetaMcpServerBody string, meta
 	{
 		err = json.Unmarshal([]byte(metaMcpCreateMetaMcpServerBody), &body)
 		if err != nil {
-			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"name\": \"aa\",\n      \"network_access_mode\": \"dual\",\n      \"user_session_issuer_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"visibility\": \"private\"\n   }'")
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"creator_connects\": false,\n      \"name\": \"aa\",\n      \"network_access_mode\": \"dual\",\n      \"user_session_issuer_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"visibility\": \"private\"\n   }'")
 		}
 		if utf8.RuneCountInString(body.Name) < 1 {
 			err = goa.MergeErrors(err, goa.InvalidLengthError("body.name", body.Name, utf8.RuneCountInString(body.Name), 1, true))
@@ -71,6 +71,7 @@ func BuildCreateMetaMcpServerPayload(metaMcpCreateMetaMcpServerBody string, meta
 	v := &metamcp.CreateMetaMcpServerPayload{
 		Name:                body.Name,
 		UserSessionIssuerID: body.UserSessionIssuerID,
+		CreatorConnects:     body.CreatorConnects,
 	}
 	if body.Visibility != nil {
 		visibility := types.MetaMcpServerVisibility(*body.Visibility)

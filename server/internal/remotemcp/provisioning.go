@@ -130,7 +130,7 @@ func (s *RemoteMCPProvisioningService) ProvisionDashboardRemoteMCP(ctx context.C
 		}
 		return RemoteMCPProvisioningResult{}, oops.E(oops.CodeUnexpected, err, "materialize remote-backed MCP server")
 	}
-	if err := input.Creator.GrantWrite(ctx, tx, serveraccess.ResourceID(mcpServer.ID, mcpServer.ToolsetID)); err != nil {
+	if err := input.Creator.Grant(ctx, tx, serveraccess.ResourceID(mcpServer.ID, mcpServer.ToolsetID)); err != nil {
 		return RemoteMCPProvisioningResult{}, oops.E(oops.CodeUnexpected, err, "grant creator access")
 	}
 	if err := tx.Commit(ctx); err != nil {

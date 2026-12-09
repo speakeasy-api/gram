@@ -27,6 +27,9 @@ type CreateMetaMcpServerRequestBody struct {
 	Visibility *string `form:"visibility,omitempty" json:"visibility,omitempty" xml:"visibility,omitempty"`
 	// The allowed network surfaces. Omit to default to public_only.
 	NetworkAccessMode *string `form:"network_access_mode,omitempty" json:"network_access_mode,omitempty" xml:"network_access_mode,omitempty"`
+	// Also give the signed-in user creating the server Connect on it. Creating a
+	// server gives its creator Manage only, never Connect. Ignored for API keys.
+	CreatorConnects *bool `form:"creator_connects,omitempty" json:"creator_connects,omitempty" xml:"creator_connects,omitempty"`
 }
 
 // UpdateMetaMcpServerRequestBody is the type of the "metaMcp" service
@@ -3784,6 +3787,7 @@ func NewCreateMetaMcpServerPayload(body *CreateMetaMcpServerRequestBody, session
 	v := &metamcp.CreateMetaMcpServerPayload{
 		Name:                *body.Name,
 		UserSessionIssuerID: body.UserSessionIssuerID,
+		CreatorConnects:     body.CreatorConnects,
 	}
 	if body.Visibility != nil {
 		visibility := types.MetaMcpServerVisibility(*body.Visibility)

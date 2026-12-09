@@ -768,7 +768,7 @@ export class Access extends ClientSDK {
    * listResourceAudience access
    *
    * @remarks
-   * List who can reach one resource: the principals granted or blocked on it, and the organization-wide rules they inherit.
+   * List who can reach one resource: the principals granted or blocked on it, and the organization-wide rules they inherit. Name a project instead of a resource to see who would reach a server created there: only the rules on every server, and whether the caller is blocked from managing or connecting to it.
    */
   async listResourceAudience(
     request: ListResourceAudienceRequest,

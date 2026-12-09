@@ -28,6 +28,11 @@ type CreateServerRequestBody struct {
 	// mint a project issuer. The source-only createServer method rejects this
 	// field.
 	UserSessionIssuerID *string `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
+	// For createServerAndMcpServer, also give the signed-in user creating the
+	// server Connect on the linked MCP server. Creating a server gives its creator
+	// Manage only, never Connect. Ignored for API keys. The source-only
+	// createServer method rejects this field.
+	CreatorConnects *bool `form:"creator_connects,omitempty" json:"creator_connects,omitempty" xml:"creator_connects,omitempty"`
 }
 
 // CreateServerAndMcpServerRequestBody is the type of the "remoteMcp" service
@@ -45,6 +50,11 @@ type CreateServerAndMcpServerRequestBody struct {
 	// mint a project issuer. The source-only createServer method rejects this
 	// field.
 	UserSessionIssuerID *string `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
+	// For createServerAndMcpServer, also give the signed-in user creating the
+	// server Connect on the linked MCP server. Creating a server gives its creator
+	// Manage only, never Connect. Ignored for API keys. The source-only
+	// createServer method rejects this field.
+	CreatorConnects *bool `form:"creator_connects,omitempty" json:"creator_connects,omitempty" xml:"creator_connects,omitempty"`
 }
 
 // UpdateServerRequestBody is the type of the "remoteMcp" service
@@ -3558,6 +3568,7 @@ func NewCreateServerRequestBody(p *remotemcp.CreateServerPayload) *CreateServerR
 		URL:                 p.URL,
 		TransportType:       p.TransportType,
 		UserSessionIssuerID: p.UserSessionIssuerID,
+		CreatorConnects:     p.CreatorConnects,
 	}
 	return body
 }
@@ -3571,6 +3582,7 @@ func NewCreateServerAndMcpServerRequestBody(p *remotemcp.CreateServerAndMcpServe
 		URL:                 p.URL,
 		TransportType:       p.TransportType,
 		UserSessionIssuerID: p.UserSessionIssuerID,
+		CreatorConnects:     p.CreatorConnects,
 	}
 	return body
 }

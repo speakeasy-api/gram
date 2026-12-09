@@ -28,9 +28,13 @@ export type ListResourceAudienceRequest = {
    */
   resourceKind: QueryParamResourceKind;
   /**
-   * The resource to describe.
+   * The resource to describe. Give this or project_id.
    */
-  resourceId: string;
+  resourceId?: string | undefined;
+  /**
+   * Describe a server not created yet in this project. Give this or resource_id.
+   */
+  projectId?: string | undefined;
   /**
    * API Key header
    */
@@ -82,7 +86,8 @@ export const QueryParamResourceKind$outboundSchema: z.ZodMiniEnum<
 /** @internal */
 export type ListResourceAudienceRequest$Outbound = {
   resource_kind: string;
-  resource_id: string;
+  resource_id?: string | undefined;
+  project_id?: string | undefined;
   "Gram-Key"?: string | undefined;
   "Gram-Session"?: string | undefined;
 };
@@ -94,7 +99,8 @@ export const ListResourceAudienceRequest$outboundSchema: z.ZodMiniType<
 > = z.pipe(
   z.object({
     resourceKind: QueryParamResourceKind$outboundSchema,
-    resourceId: z.string(),
+    resourceId: z.optional(z.string()),
+    projectId: z.optional(z.string()),
     gramKey: z.optional(z.string()),
     gramSession: z.optional(z.string()),
   }),
@@ -102,6 +108,7 @@ export const ListResourceAudienceRequest$outboundSchema: z.ZodMiniType<
     return remap$(v, {
       resourceKind: "resource_kind",
       resourceId: "resource_id",
+      projectId: "project_id",
       gramKey: "Gram-Key",
       gramSession: "Gram-Session",
     });

@@ -176,7 +176,10 @@ type Service interface {
 	// session authorized for org:admin on the active organization.
 	SetAIToolDecision(context.Context, *SetAIToolDecisionPayload) (res *SetAIToolDecisionResult, err error)
 	// List who can reach one resource: the principals granted or blocked on it,
-	// and the organization-wide rules they inherit.
+	// and the organization-wide rules they inherit. Name a project instead of a
+	// resource to see who would reach a server created there: only the rules on
+	// every server, and whether the caller is blocked from managing or connecting
+	// to it.
 	ListResourceAudience(context.Context, *ListResourceAudiencePayload) (res *ResourceAudienceResult, err error)
 	// Replace the rules that name one resource. Organization-wide rules are left
 	// untouched.
@@ -1334,8 +1337,10 @@ type ListMembersResult struct {
 type ListResourceAudiencePayload struct {
 	// The kind of resource to describe.
 	ResourceKind string
-	// The resource to describe.
-	ResourceID   string
+	// The resource to describe. Give this or project_id.
+	ResourceID *string
+	// Describe a server not created yet in this project. Give this or resource_id.
+	ProjectID    *string
 	ApikeyToken  *string
 	SessionToken *string
 }
@@ -1594,6 +1599,14 @@ type ResolveShadowMCPInventoryRequestPayload struct {
 	PolicyIds    []string
 }
 
+type ResourceAudienceCreatorBlocks struct {
+	// The caller is blocked from managing a new server, so they can't create one.
+	Manage bool
+	// The caller is blocked from connecting to a new server, so they can't give
+	// themselves Use on it.
+	Connect bool
+}
+
 type ResourceAudienceEntry struct {
 	// Canonical principal URN this rule belongs to.
 	PrincipalUrn string
@@ -1632,6 +1645,9 @@ type ResourceAudienceResult struct {
 	// Fingerprint of the rules naming this resource. Send it back when saving so a
 	// change made elsewhere is a conflict rather than a silent overwrite.
 	Version string
+	// Set when a project is described instead of a resource: the blocks that would
+	// cover a server the caller creates there.
+	CreatorBlocks *ResourceAudienceCreatorBlocks
 }
 
 type ResourceAudienceRolePlugin struct {

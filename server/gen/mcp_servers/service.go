@@ -151,6 +151,11 @@ type CreateMcpServerPayload struct {
 	Visibility types.McpServerVisibility
 	// The allowed network surfaces. Omit to default to public_only.
 	NetworkAccessMode *types.NetworkAccessMode
+	// Also give the signed-in user creating the server Connect on it. Creating a
+	// server gives its creator Manage only, never Connect. Ignored for API keys.
+	// Rejected with toolset_id, since a server over an existing toolset shares its
+	// access.
+	CreatorConnects *bool
 }
 
 // DeleteMcpServerPayload is the payload type of the mcpServers service

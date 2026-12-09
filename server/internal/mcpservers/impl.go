@@ -165,12 +165,14 @@ func (s *Service) CreateMcpServer(ctx context.Context, payload *gen.CreateMcpSer
 	if err := s.authz.Require(ctx, authz.Either(servers.Create(), servers.Write())); err != nil {
 		return nil, err
 	}
-	creator, err := serveraccess.CreatorOf(ctx, s.authz, *authCtx.ProjectID)
+	creator, err := serveraccess.CreatorOf(ctx, s.authz, *authCtx.ProjectID, conv.PtrValOr(payload.CreatorConnects, false))
 	if err != nil {
 		return nil, err
 	}
-	if err := creator.RequireUnblocked(ctx); err != nil {
-		return nil, err
+	// A server over an existing toolset shares the toolset's access, which
+	// this call does not change.
+	if creator.Connects && payload.ToolsetID != nil {
+		return nil, oops.E(oops.CodeBadRequest, nil, "creator_connects can't be used for a server over an existing toolset; give Use on the toolset instead")
 	}
 
 	logger := s.logger.With(attr.SlogProjectID(authCtx.ProjectID.String()))
@@ -269,7 +271,7 @@ func (s *Service) CreateMcpServer(ctx context.Context, payload *gen.CreateMcpSer
 	// A server over an existing toolset shares its identity, which the caller
 	// already manages; a grant would make that access permanent.
 	if !server.ToolsetID.Valid {
-		if err := creator.GrantWrite(ctx, dbtx, authz.MCPServerIDOf(server.ID)); err != nil {
+		if err := creator.Grant(ctx, dbtx, authz.MCPServerIDOf(server.ID)); err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "grant creator access").LogError(ctx, logger)
 		}
 	}
@@ -877,7 +879,7 @@ func (s *Service) UpdateMcpServer(ctx context.Context, payload *gen.UpdateMcpSer
 	}
 	// Managing one server is not a way into a backend another server uses.
 	if backendChanged {
-		creator, err := serveraccess.CreatorOf(ctx, s.authz, *authCtx.ProjectID)
+		creator, err := serveraccess.ManagerOf(ctx, s.authz, *authCtx.ProjectID)
 		if err != nil {
 			return nil, err
 		}

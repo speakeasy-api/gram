@@ -26,6 +26,7 @@ import { SHADOW_MCP_SETUP_PARAMS } from "@/components/shadow-mcp/shadowMCPOffici
 import { useCreateUnproxiedMcpSource } from "../unproxied-mcp/hooks";
 import { useVerifyRemoteMcpUrl } from "./useVerifyRemoteMcpUrl";
 import { VerifyRemoteMcpUrlAlert } from "./VerifyRemoteMcpUrlButton";
+import type { McpServer } from "@gram/client/models/components/mcpserver.js";
 import { McpSignInSelect } from "@/components/mcp-sign-in-select";
 import {
   PROJECT_SPECIFIC_ISSUER_VALUE,
@@ -41,6 +42,11 @@ import {
   guardrailFailureMessage,
   useNewServerGuardrail,
 } from "@/pages/security/server-guardrails/useNewServerGuardrail";
+import { NewServerAccessSection } from "@/pages/mcp/add/NewServerAccessSection";
+import {
+  accessFailureMessage,
+  useNewServerAccess,
+} from "@/pages/mcp/add/useNewServerAccess";
 
 // Both backends are, to the administrator, the same thing: a server that lives
 // at a URL somewhere else. The only difference is whether Speakeasy sits in the
@@ -66,6 +72,7 @@ function CreateRemoteMcpForm() {
   const createUnproxied = useCreateUnproxiedMcpSource();
   const issuerQuery = useEffectiveUserSessionIssuers();
   const newGuardrail = useNewServerGuardrail();
+  const newAccess = useNewServerAccess();
 
   // A link can open the form with the server's URL and name already filled
   // in; the admin still verifies and saves.
@@ -175,6 +182,20 @@ function CreateRemoteMcpForm() {
     void verify.trigger();
   };
 
+  // People and roles picked in the Access section are saved only once the
+  // server exists. A failure leaves the server and is reported, since they
+  // can be added again from its Team access tab.
+  const shareNewServer = async (
+    mcpServer: Pick<McpServer, "id" | "toolsetId">,
+  ) => {
+    const outcome = await newAccess.applyTo(
+      mcpServer.toolsetId ?? mcpServer.id,
+    );
+    if (outcome.status === "failed") {
+      toast.error(accessFailureMessage(outcome), { duration: 12000 });
+    }
+  };
+
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (creationLocked) return;
@@ -189,6 +210,8 @@ function CreateRemoteMcpForm() {
     }
     if (issuerSelectionBlocked) return;
     if (mode === "proxied" && isVerified && !newGuardrail.validation.ok) return;
+    if ((mode === "proxied" || proxyRequired) && !newAccess.validation.ok)
+      return;
     if (submitting) return;
 
     const trimmedName = name.trim();
@@ -217,7 +240,9 @@ function CreateRemoteMcpForm() {
             identityMode === "agent"
               ? agentCredential.authorizationValue.trim()
               : undefined,
+          creatorConnects: newAccess.creatorConnects,
         });
+      await shareNewServer(mcpServer);
       // The guardrail is attempted only now that the server exists. If it
       // fails the server stays, the failure is reported, and the user lands on
       // the server's Guardrails tab, where the guardrail can be added again.
@@ -447,6 +472,19 @@ function CreateRemoteMcpForm() {
             />
           ) : null}
 
+          {mode === "proxied" || proxyRequired ? (
+            <NewServerAccessSection
+              access={newAccess}
+              serverName={
+                name.trim() ||
+                deriveRemoteSessionIssuerNameFromUrl(url) ||
+                "this server"
+              }
+              disabled={creationLocked || isPending}
+              startsOff="when-setup-is-unfinished"
+            />
+          ) : null}
+
           {isCreateError && createError && (
             <Alert variant="error" dismissible={false}>
               {createError.message}
@@ -477,6 +515,9 @@ function CreateRemoteMcpForm() {
                 (mode === "proxied" &&
                   isVerified &&
                   !newGuardrail.validation.ok) ||
+                ((mode === "proxied" || proxyRequired) &&
+                  readyToSave &&
+                  !newAccess.validation.ok) ||
                 issuerSelectionBlocked
               }
             >

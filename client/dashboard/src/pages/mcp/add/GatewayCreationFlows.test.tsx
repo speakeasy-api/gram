@@ -28,6 +28,17 @@ const state = vi.hoisted(() => ({
   verifyResult: vi.fn(),
 }));
 const functionsAvailability = vi.hoisted(() => ({ available: true }));
+vi.mock("@/pages/mcp/add/useNewServerAccess", () => ({
+  useNewServerAccess: () => ({
+    creatorConnects: false,
+    validation: { ok: true },
+    applyTo: async () => ({ status: "skipped" }),
+  }),
+  accessFailureMessage: () => "",
+}));
+vi.mock("@/pages/mcp/add/NewServerAccessSection", () => ({
+  NewServerAccessSection: () => null,
+}));
 vi.mock("@/hooks/useFunctionsAvailability", () => ({
   useFunctionsAvailability: () =>
     functionsAvailability.available ? "available" : "unavailable",

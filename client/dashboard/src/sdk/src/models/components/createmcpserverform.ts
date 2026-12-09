@@ -39,6 +39,10 @@ export type CreateMcpServerFormVisibility = ClosedEnum<
  */
 export type CreateMcpServerForm = {
   /**
+   * Also give the signed-in user creating the server Connect on it. Creating a server gives its creator Manage only, never Connect. Ignored for API keys. Rejected with toolset_id, since a server over an existing toolset shares its access.
+   */
+  creatorConnects?: boolean | undefined;
+  /**
    * The ID of the environment to associate with the server
    */
   environmentId?: string | undefined;
@@ -92,6 +96,7 @@ export const CreateMcpServerFormVisibility$outboundSchema: z.ZodMiniEnum<
 
 /** @internal */
 export type CreateMcpServerForm$Outbound = {
+  creator_connects?: boolean | undefined;
   environment_id?: string | undefined;
   name: string;
   network_access_mode?: string | undefined;
@@ -110,6 +115,7 @@ export const CreateMcpServerForm$outboundSchema: z.ZodMiniType<
   CreateMcpServerForm
 > = z.pipe(
   z.object({
+    creatorConnects: z.optional(z.boolean()),
     environmentId: z.optional(z.string()),
     name: z.string(),
     networkAccessMode: z.optional(NetworkAccessMode$outboundSchema),
@@ -123,6 +129,7 @@ export const CreateMcpServerForm$outboundSchema: z.ZodMiniType<
   }),
   z.transform((v) => {
     return remap$(v, {
+      creatorConnects: "creator_connects",
       environmentId: "environment_id",
       networkAccessMode: "network_access_mode",
       remoteMcpServerId: "remote_mcp_server_id",

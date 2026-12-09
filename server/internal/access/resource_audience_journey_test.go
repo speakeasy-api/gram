@@ -9,6 +9,7 @@ import (
 	gen "github.com/speakeasy-api/gram/server/gen/access"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/workos"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
@@ -44,7 +45,7 @@ func TestResourceAudience_AdministratorJourney(t *testing.T) {
 		t.Helper()
 		result, err := ti.service.ListResourceAudience(ctx, &gen.ListResourceAudiencePayload{
 			ResourceKind: "mcp",
-			ResourceID:   serverID,
+			ResourceID:   &serverID,
 			SessionToken: nil,
 			ApikeyToken:  nil,
 		})
@@ -206,7 +207,7 @@ func TestResourceAudience_NarrowedBlockSubtractsByAnnotation(t *testing.T) {
 		t.Helper()
 		result, err := ti.service.ListResourceAudience(ctx, &gen.ListResourceAudiencePayload{
 			ResourceKind: "mcp",
-			ResourceID:   serverID,
+			ResourceID:   &serverID,
 			SessionToken: nil,
 			ApikeyToken:  nil,
 		})
@@ -232,7 +233,7 @@ func TestResourceAudience_NarrowedBlockSubtractsByAnnotation(t *testing.T) {
 	// save what it just read without dropping one of them.
 	after, err := ti.service.ListResourceAudience(ctx, &gen.ListResourceAudiencePayload{
 		ResourceKind: "mcp",
-		ResourceID:   serverID,
+		ResourceID:   &serverID,
 		SessionToken: nil,
 		ApikeyToken:  nil,
 	})
@@ -283,7 +284,7 @@ func TestResourceAudience_ReachesEveryKindOfServer(t *testing.T) {
 
 			before, err := ti.service.ListResourceAudience(ctx, &gen.ListResourceAudiencePayload{
 				ResourceKind: "mcp",
-				ResourceID:   resourceID,
+				ResourceID:   &resourceID,
 				SessionToken: nil,
 				ApikeyToken:  nil,
 			})
@@ -321,7 +322,7 @@ func TestResourceAudience_RefusesServersOutsideTheOrganization(t *testing.T) {
 
 	_, err := ti.service.ListResourceAudience(ctx, &gen.ListResourceAudiencePayload{
 		ResourceKind: "mcp",
-		ResourceID:   elsewhere,
+		ResourceID:   &elsewhere,
 		SessionToken: nil,
 		ApikeyToken:  nil,
 	})
@@ -329,7 +330,7 @@ func TestResourceAudience_RefusesServersOutsideTheOrganization(t *testing.T) {
 
 	_, err = ti.service.ListResourceAudience(ctx, &gen.ListResourceAudiencePayload{
 		ResourceKind: "mcp",
-		ResourceID:   uuid.New().String(),
+		ResourceID:   conv.PtrEmpty(uuid.New().String()),
 		SessionToken: nil,
 		ApikeyToken:  nil,
 	})

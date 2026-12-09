@@ -23,6 +23,8 @@ export type CreateUnproxiedMcpSourceVariables = {
   name?: string | undefined;
   url: string;
   description?: string | undefined;
+  /** Also give the signed-in creator Connect on the new server. */
+  creatorConnects?: boolean;
 };
 
 export type CreateUnproxiedMcpSourceData = {
@@ -39,7 +41,7 @@ export function useCreateUnproxiedMcpSource(): UseMutationResult<
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ name, url, description }) => {
+    mutationFn: async ({ name, url, description, creatorConnects }) => {
       const unproxiedMcpServer = await client.unproxiedMcp.createServer({
         createUnproxiedMcpServerForm: { name, url, description },
       });
@@ -58,6 +60,7 @@ export function useCreateUnproxiedMcpSource(): UseMutationResult<
             // the vendor's own server is reachable regardless. "public" is
             // the only value that isn't misleading.
             visibility: "public",
+            creatorConnects,
           },
         });
       } catch (linkError) {

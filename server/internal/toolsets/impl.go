@@ -159,11 +159,8 @@ func (s *Service) CreateToolset(ctx context.Context, payload *gen.CreateToolsetP
 	if err := s.authz.Require(ctx, authz.Either(servers.Create(), servers.Write())); err != nil {
 		return nil, err
 	}
-	creator, err := serveraccess.CreatorOf(ctx, s.authz, *authCtx.ProjectID)
+	creator, err := serveraccess.CreatorOf(ctx, s.authz, *authCtx.ProjectID, conv.PtrValOr(payload.CreatorConnects, false))
 	if err != nil {
-		return nil, err
-	}
-	if err := creator.RequireUnblocked(ctx); err != nil {
 		return nil, err
 	}
 
@@ -202,7 +199,7 @@ func (s *Service) CreateToolset(ctx context.Context, payload *gen.CreateToolsetP
 		return nil, err
 	}
 	createdToolset := created.Toolset
-	if err := creator.GrantWrite(ctx, dbtx, authz.MCPServerIDOf(createdToolset.ID)); err != nil {
+	if err := creator.Grant(ctx, dbtx, authz.MCPServerIDOf(createdToolset.ID)); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "grant creator access").LogError(ctx, logger)
 	}
 

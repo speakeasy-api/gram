@@ -33,7 +33,7 @@ func currentAudienceVersion(t *testing.T, ctx context.Context, ti *testInstance,
 
 	result, err := ti.service.ListResourceAudience(ctx, &gen.ListResourceAudiencePayload{
 		ResourceKind: "mcp",
-		ResourceID:   resourceID,
+		ResourceID:   &resourceID,
 		SessionToken: nil,
 		ApikeyToken:  nil,
 	})
@@ -533,7 +533,7 @@ func TestService_ListResourceAudience_HonoursProjectScopedGrants(t *testing.T) {
 
 	_, err := ti.service.ListResourceAudience(scopedCtx, &gen.ListResourceAudiencePayload{
 		ResourceKind: "mcp",
-		ResourceID:   serverID,
+		ResourceID:   &serverID,
 		SessionToken: nil,
 		ApikeyToken:  nil,
 	})
@@ -561,7 +561,7 @@ func TestService_ListResourceAudience_BlockedOrgAdminForbidden(t *testing.T) {
 
 	_, err := ti.service.ListResourceAudience(adminCtx, &gen.ListResourceAudiencePayload{
 		ResourceKind: "mcp",
-		ResourceID:   serverID,
+		ResourceID:   &serverID,
 		SessionToken: nil,
 		ApikeyToken:  nil,
 	})
@@ -588,7 +588,7 @@ func TestService_ListResourceAudience_BlockedNonAdminForbidden(t *testing.T) {
 
 	_, err := ti.service.ListResourceAudience(blockedCtx, &gen.ListResourceAudiencePayload{
 		ResourceKind: "mcp",
-		ResourceID:   serverID,
+		ResourceID:   &serverID,
 		SessionToken: nil,
 		ApikeyToken:  nil,
 	})
@@ -611,7 +611,7 @@ func TestService_SetResourceAudience_RefusesStaleVersion(t *testing.T) {
 
 	before, err := ti.service.ListResourceAudience(ctx, &gen.ListResourceAudiencePayload{
 		ResourceKind: "mcp",
-		ResourceID:   serverID,
+		ResourceID:   &serverID,
 		SessionToken: nil,
 		ApikeyToken:  nil,
 	})
@@ -1170,7 +1170,7 @@ func TestService_SetResourceAudience_HidesAndRemovesRulesForDeletedAgent(t *test
 
 	listed, err := ti.service.ListResourceAudience(ctx, &gen.ListResourceAudiencePayload{
 		ResourceKind: "mcp",
-		ResourceID:   serverID,
+		ResourceID:   &serverID,
 		SessionToken: nil,
 		ApikeyToken:  nil,
 	})

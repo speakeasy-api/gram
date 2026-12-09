@@ -10,6 +10,10 @@ import { remap as remap$ } from "../../lib/primitives.js";
  */
 export type CreateServerForm = {
   /**
+   * For createServerAndMcpServer, also give the signed-in user creating the server Connect on the linked MCP server. Creating a server gives its creator Manage only, never Connect. Ignored for API keys. The source-only createServer method rejects this field.
+   */
+  creatorConnects?: boolean | undefined;
+  /**
    * Optional human-readable name for the remote MCP server. Empty values are stored as null.
    */
   name?: string | undefined;
@@ -29,6 +33,7 @@ export type CreateServerForm = {
 
 /** @internal */
 export type CreateServerForm$Outbound = {
+  creator_connects?: boolean | undefined;
   name?: string | undefined;
   transport_type: string;
   url: string;
@@ -41,6 +46,7 @@ export const CreateServerForm$outboundSchema: z.ZodMiniType<
   CreateServerForm
 > = z.pipe(
   z.object({
+    creatorConnects: z.optional(z.boolean()),
     name: z.optional(z.string()),
     transportType: z.string(),
     url: z.string(),
@@ -48,6 +54,7 @@ export const CreateServerForm$outboundSchema: z.ZodMiniType<
   }),
   z.transform((v) => {
     return remap$(v, {
+      creatorConnects: "creator_connects",
       transportType: "transport_type",
       userSessionIssuerId: "user_session_issuer_id",
     });

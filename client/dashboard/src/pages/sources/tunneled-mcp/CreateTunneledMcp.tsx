@@ -21,6 +21,11 @@ import {
   useNewServerGuardrail,
   type NewServerGuardrailOutcome,
 } from "@/pages/security/server-guardrails/useNewServerGuardrail";
+import { NewServerAccessSection } from "@/pages/mcp/add/NewServerAccessSection";
+import {
+  accessFailureMessage,
+  useNewServerAccess,
+} from "@/pages/mcp/add/useNewServerAccess";
 import { TechnicalDetails } from "@/components/technical-details";
 import {
   RESOURCE_IDENTIFIER_EXPLAINER,
@@ -53,6 +58,7 @@ export default function CreateTunneledMcp(): JSX.Element {
   const createSource = useCreateTunneledMcpSource();
   const issuerQuery = useEffectiveUserSessionIssuers();
   const newGuardrail = useNewServerGuardrail();
+  const newAccess = useNewServerAccess();
   const [guardrailOutcome, setGuardrailOutcome] =
     useState<NewServerGuardrailOutcome | null>(null);
   const [name, setName] = useState("");
@@ -72,6 +78,7 @@ export default function CreateTunneledMcp(): JSX.Element {
     createSource.isPending ||
     validateDisplayName(name) !== null ||
     !newGuardrail.validation.ok ||
+    !newAccess.validation.ok ||
     issuerQuery.isLoading ||
     issuerQuery.isError ||
     selectedIssuer === "";
@@ -82,6 +89,7 @@ export default function CreateTunneledMcp(): JSX.Element {
     setTouched(true);
     if (validateDisplayName(name) !== null) return;
     if (!newGuardrail.validation.ok) return;
+    if (!newAccess.validation.ok) return;
 
     try {
       const result = await createSource.mutateAsync({
@@ -91,9 +99,16 @@ export default function CreateTunneledMcp(): JSX.Element {
           selectedIssuer === PROJECT_SPECIFIC_ISSUER_VALUE
             ? undefined
             : selectedIssuer,
+        creatorConnects: newAccess.creatorConnects,
       });
       setCreated(result);
       toast.success("Tunneled MCP server added");
+      const shared = await newAccess.applyTo(
+        result.mcpServer.toolsetId ?? result.mcpServer.id,
+      );
+      if (shared.status === "failed") {
+        toast.error(accessFailureMessage(shared), { duration: 12000 });
+      }
       // Attempted only now that the server exists; a failure keeps the server
       // and is reported on the confirmation screen.
       const outcome = await newGuardrail.createFor(result.mcpServer);
@@ -324,6 +339,12 @@ export default function CreateTunneledMcp(): JSX.Element {
             guardrail={newGuardrail}
             serverName={name.trim() || "this server"}
             disabled={creationLocked || createSource.isPending}
+          />
+          <NewServerAccessSection
+            access={newAccess}
+            serverName={name.trim() || "this server"}
+            disabled={creationLocked || createSource.isPending}
+            startsOff="always"
           />
           <GatewayAttachmentStatus flow={flow} />
           {createSource.isError && (

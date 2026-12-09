@@ -210,12 +210,82 @@ func requireAuthCtx(t *testing.T, ctx context.Context) *contextvalues.AuthContex
 	return authCtx
 }
 
+func TestCreateMcpServer_CreatorGetsNoConnectUnlessAsked(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+	authCtx := requireAuthCtx(t, ctx)
+	backendID := seedRemoteMcpServer(t, ctx, ti.conn, *authCtx.ProjectID).String()
+
+	createOnly := signedIn(withExactAuthzGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPCreate, authCtx.ProjectID.String())))
+	_, err := createRemoteBacked(createOnly, ti, backendID)
+	require.NoError(t, err)
+
+	require.Len(t, creatorGrants(t, ctx, ti, authCtx), 1)
+	require.Empty(t, creatorGrantsOf(t, ctx, ti, authCtx, authz.ScopeMCPConnect))
+}
+
+func TestCreateMcpServer_CreatorWhoAsksGetsConnectOnTheirServer(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+	authCtx := requireAuthCtx(t, ctx)
+	backendID := seedRemoteMcpServer(t, ctx, ti.conn, *authCtx.ProjectID).String()
+
+	createOnly := signedIn(withExactAuthzGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeMCPCreate, authCtx.ProjectID.String())))
+	created, err := createRemoteBackedConnecting(createOnly, ti, backendID, true)
+	require.NoError(t, err)
+
+	server := authz.MCPServer(authz.MCPServerIDFrom(created.ID), authz.ProjectIDOf(*authCtx.ProjectID))
+	require.True(t, grantsAllow(creatorGrants(t, ctx, ti, authCtx), server.Write()))
+	require.True(t, grantsAllow(creatorGrantsOf(t, ctx, ti, authCtx, authz.ScopeMCPConnect), server.Connect()))
+}
+
+func TestCreateMcpServer_ManagingEveryServerAndAskingGetsOnlyConnect(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+	authCtx := requireAuthCtx(t, ctx)
+	backendID := seedRemoteMcpServer(t, ctx, ti.conn, *authCtx.ProjectID).String()
+
+	manageAll := signedIn(withExactAuthzGrants(t, ctx, ti.conn, authz.NewGrantWithSelector(authz.ScopeMCPWrite, projectRow(authz.ScopeMCPWrite, authCtx.ProjectID.String()))))
+	created, err := createRemoteBackedConnecting(manageAll, ti, backendID, true)
+	require.NoError(t, err)
+
+	require.Empty(t, creatorGrants(t, ctx, ti, authCtx))
+	connects := creatorGrantsOf(t, ctx, ti, authCtx, authz.ScopeMCPConnect)
+	require.True(t, grantsAllow(connects, authz.MCPServer(authz.MCPServerIDFrom(created.ID), authz.ProjectIDOf(*authCtx.ProjectID)).Connect()))
+}
+
+func TestCreateMcpServer_RoleConnectBlockRefusesAskingToConnect(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+	authCtx := requireAuthCtx(t, ctx)
+	backendID := seedRemoteMcpServer(t, ctx, ti.conn, *authCtx.ProjectID).String()
+
+	connectBlocked := signedIn(withExactAuthzGrants(t, ctx, ti.conn,
+		authz.NewGrant(authz.ScopeMCPCreate, authCtx.ProjectID.String()),
+		authz.NewGrantWithSelector(authz.ScopeMCPBlockedConnect, projectRow(authz.ScopeMCPBlockedConnect, authCtx.ProjectID.String())),
+	))
+	_, err := createRemoteBackedConnecting(connectBlocked, ti, backendID, true)
+	requireOopsCode(t, err, oops.CodeForbidden)
+	require.Empty(t, creatorGrants(t, ctx, ti, authCtx))
+
+	_, err = createRemoteBacked(connectBlocked, ti, backendID)
+	require.NoError(t, err)
+}
+
 func signedIn(ctx context.Context) context.Context {
 	authCtx, _ := contextvalues.GetAuthContext(ctx)
 	return contextvalues.WithValidatedGramSession(ctx, authCtx, false)
 }
 
 func createRemoteBacked(ctx context.Context, ti *testInstance, backendID string) (*types.McpServer, error) {
+	return createRemoteBackedConnecting(ctx, ti, backendID, false)
+}
+
+func createRemoteBackedConnecting(ctx context.Context, ti *testInstance, backendID string, connects bool) (*types.McpServer, error) {
 	//nolint:wrapcheck // tests inspect the handler's own error
 	return ti.service.CreateMcpServer(ctx, &gen.CreateMcpServerPayload{
 		SessionToken:          nil,
@@ -229,16 +299,22 @@ func createRemoteBacked(ctx context.Context, ti *testInstance, backendID string)
 		UnproxiedMcpServerID:  nil,
 		ToolVariationsGroupID: nil,
 		Visibility:            types.McpServerVisibility("private"),
+		CreatorConnects:       &connects,
 	})
 }
 
 func creatorGrants(t *testing.T, ctx context.Context, ti *testInstance, authCtx *contextvalues.AuthContext) []authz.Grant {
 	t.Helper()
+	return creatorGrantsOf(t, ctx, ti, authCtx, authz.ScopeMCPWrite)
+}
+
+func creatorGrantsOf(t *testing.T, ctx context.Context, ti *testInstance, authCtx *contextvalues.AuthContext, scope authz.Scope) []authz.Grant {
+	t.Helper()
 	grants, err := authz.LoadGrants(ctx, ti.conn, authCtx.ActiveOrganizationID, []urn.Principal{urn.NewPrincipal(urn.PrincipalTypeUser, authCtx.UserID)})
 	require.NoError(t, err)
 	mcpWrites := make([]authz.Grant, 0, len(grants))
 	for _, grant := range grants {
-		if grant.Scope == authz.ScopeMCPWrite {
+		if grant.Scope == scope {
 			mcpWrites = append(mcpWrites, grant)
 		}
 	}
@@ -258,4 +334,86 @@ func projectRow(scope authz.Scope, projectID string) authz.Selector {
 	selector := authz.NewSelector(scope, authz.WildcardResource)
 	selector[authz.SelectorKeyProjectID] = projectID
 	return selector
+}
+
+func TestCreateMcpServer_ToolConnectBlockRefusesAskingToConnect(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+	authCtx := requireAuthCtx(t, ctx)
+	backendID := seedRemoteMcpServer(t, ctx, ti.conn, *authCtx.ProjectID).String()
+
+	toolBlock := projectRow(authz.ScopeMCPBlockedConnect, authCtx.ProjectID.String())
+	toolBlock[authz.SelectorKeyTool] = "delete_everything"
+	roleBlocksTool := signedIn(withExactAuthzGrants(t, ctx, ti.conn,
+		authz.NewGrant(authz.ScopeMCPCreate, authCtx.ProjectID.String()),
+		authz.NewGrantWithSelector(authz.ScopeMCPBlockedConnect, toolBlock),
+	))
+	_, err := createRemoteBackedConnecting(roleBlocksTool, ti, backendID, true)
+	requireOopsCode(t, err, oops.CodeForbidden)
+	require.Empty(t, creatorGrants(t, ctx, ti, authCtx))
+}
+
+func TestCreateMcpServer_AskingToConnectOverAnExistingToolsetIsRejected(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+	toolsetID := uuid.NewString()
+	connects := true
+	_, err := ti.service.CreateMcpServer(signedIn(ctx), &gen.CreateMcpServerPayload{
+		Name:            "wrapper",
+		ToolsetID:       &toolsetID,
+		Visibility:      "private",
+		CreatorConnects: &connects,
+	})
+	requireOopsCode(t, err, oops.CodeBadRequest)
+}
+
+func TestCreateMcpServer_AskingToConnectOverAnExistingToolsetIsIgnoredForAnAPIKey(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+	authCtx := requireAuthCtx(t, ctx)
+	apiKey := contextvalues.WithLegacyAPIKeyAuthorization(ctx, &contextvalues.AuthContext{
+		ActiveOrganizationID: authCtx.ActiveOrganizationID,
+		UserID:               authCtx.UserID,
+		APIKeyID:             uuid.NewString(),
+		ProjectID:            authCtx.ProjectID,
+		OrganizationSlug:     authCtx.OrganizationSlug,
+		ProjectSlug:          authCtx.ProjectSlug,
+		APIKeyScopes:         []string{"producer"},
+	})
+	toolsetID := uuid.NewString()
+	connects := true
+	_, err := ti.service.CreateMcpServer(apiKey, &gen.CreateMcpServerPayload{
+		Name:            "wrapper",
+		ToolsetID:       &toolsetID,
+		Visibility:      "private",
+		CreatorConnects: &connects,
+	})
+	var oopsErr *oops.ShareableError
+	require.ErrorAs(t, err, &oopsErr)
+	require.NotEqual(t, oops.CodeBadRequest, oopsErr.Code, err.Error())
+}
+
+func TestUpdateMcpServer_OwnManageOnTheServerRepointsPastARoleBlockOnEveryServer(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+	authCtx := requireAuthCtx(t, ctx)
+	existing := createRemoteServerFixture(t, ctx, ti, "existing")
+	unused := seedRemoteMcpServer(t, ctx, ti.conn, *authCtx.ProjectID).String()
+
+	roleBlocked := withExactAuthzGrants(t, ctx, ti.conn,
+		authz.NewGrant(authz.ScopeMCPCreate, authCtx.ProjectID.String()),
+		authz.NewGrantWithSelector(authz.ScopeMCPBlockedWrite, projectRow(authz.ScopeMCPBlockedWrite, authCtx.ProjectID.String())),
+	)
+	grants, ok := authz.GrantsFromContext(roleBlocked)
+	require.True(t, ok)
+	ownManage := authz.NewGrant(authz.ScopeMCPWrite, existing.server.ID)
+	ownManage.PrincipalUrn = urn.NewPrincipal(urn.PrincipalTypeUser, authCtx.UserID).String()
+	managesThisOne := signedIn(authz.GrantsToContext(roleBlocked, append(grants, ownManage)))
+
+	_, err := ti.service.UpdateMcpServer(managesThisOne, newBackendUpdatePayload(existing.server.ID, "existing", &unused, nil))
+	require.NoError(t, err)
 }

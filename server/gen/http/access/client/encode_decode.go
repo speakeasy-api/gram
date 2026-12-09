@@ -8057,7 +8057,12 @@ func EncodeListResourceAudienceRequest(encoder func(*http.Request) goahttp.Encod
 		}
 		values := req.URL.Query()
 		values.Add("resource_kind", p.ResourceKind)
-		values.Add("resource_id", p.ResourceID)
+		if p.ResourceID != nil {
+			values.Add("resource_id", *p.ResourceID)
+		}
+		if p.ProjectID != nil {
+			values.Add("project_id", *p.ProjectID)
+		}
 		req.URL.RawQuery = values.Encode()
 		return nil
 	}
@@ -12803,6 +12808,21 @@ func unmarshalResourceAudienceEntryResponseBodyToAccessResourceAudienceEntry(v *
 		for i, val := range v.Dispositions {
 			res.Dispositions[i] = val
 		}
+	}
+
+	return res
+}
+
+// unmarshalResourceAudienceCreatorBlocksResponseBodyToAccessResourceAudienceCreatorBlocks
+// builds a value of type *access.ResourceAudienceCreatorBlocks from a value of
+// type *ResourceAudienceCreatorBlocksResponseBody.
+func unmarshalResourceAudienceCreatorBlocksResponseBodyToAccessResourceAudienceCreatorBlocks(v *ResourceAudienceCreatorBlocksResponseBody) *access.ResourceAudienceCreatorBlocks {
+	if v == nil {
+		return nil
+	}
+	res := &access.ResourceAudienceCreatorBlocks{
+		Manage:  *v.Manage,
+		Connect: *v.Connect,
 	}
 
 	return res

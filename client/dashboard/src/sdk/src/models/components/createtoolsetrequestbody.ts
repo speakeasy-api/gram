@@ -12,6 +12,10 @@ import {
 
 export type CreateToolsetRequestBody = {
   /**
+   * Also give the signed-in user creating the server Connect on it. Creating a server gives its creator Manage only, never Connect. Ignored for API keys.
+   */
+  creatorConnects?: boolean | undefined;
+  /**
    * The slug of the environment to use as the default for the toolset
    */
   defaultEnvironmentSlug?: string | undefined;
@@ -36,6 +40,7 @@ export type CreateToolsetRequestBody = {
 
 /** @internal */
 export type CreateToolsetRequestBody$Outbound = {
+  creator_connects?: boolean | undefined;
   default_environment_slug?: string | undefined;
   description?: string | undefined;
   name: string;
@@ -50,6 +55,7 @@ export const CreateToolsetRequestBody$outboundSchema: z.ZodMiniType<
   CreateToolsetRequestBody
 > = z.pipe(
   z.object({
+    creatorConnects: z.optional(z.boolean()),
     defaultEnvironmentSlug: z.optional(z.string()),
     description: z.optional(z.string()),
     name: z.string(),
@@ -59,6 +65,7 @@ export const CreateToolsetRequestBody$outboundSchema: z.ZodMiniType<
   }),
   z.transform((v) => {
     return remap$(v, {
+      creatorConnects: "creator_connects",
       defaultEnvironmentSlug: "default_environment_slug",
       resourceUrns: "resource_urns",
       toolUrns: "tool_urns",

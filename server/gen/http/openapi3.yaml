@@ -16672,7 +16672,7 @@ paths:
                 name: Members
     /rpc/access.listResourceAudience:
         get:
-            description: 'List who can reach one resource: the principals granted or blocked on it, and the organization-wide rules they inherit.'
+            description: 'List who can reach one resource: the principals granted or blocked on it, and the organization-wide rules they inherit. Name a project instead of a resource to see who would reach a server created there: only the rules on every server, and whether the caller is blocked from managing or connecting to it.'
             operationId: listResourceAudience
             parameters:
                 - allowEmptyValue: true
@@ -16686,12 +16686,18 @@ paths:
                         - mcp
                     type: string
                 - allowEmptyValue: true
-                  description: The resource to describe.
+                  description: The resource to describe. Give this or project_id.
                   in: query
                   name: resource_id
-                  required: true
                   schema:
-                    description: The resource to describe.
+                    description: The resource to describe. Give this or project_id.
+                    type: string
+                - allowEmptyValue: true
+                  description: Describe a server not created yet in this project. Give this or resource_id.
+                  in: query
+                  name: project_id
+                  schema:
+                    description: Describe a server not created yet in this project. Give this or resource_id.
                     type: string
                 - allowEmptyValue: true
                   description: API Key header
@@ -117284,6 +117290,9 @@ components:
         CreateMcpServerForm:
             type: object
             properties:
+                creator_connects:
+                    type: boolean
+                    description: Also give the signed-in user creating the server Connect on it. Creating a server gives its creator Manage only, never Connect. Ignored for API keys. Rejected with toolset_id, since a server over an existing toolset shares its access.
                 environment_id:
                     type: string
                     description: The ID of the environment to associate with the server
@@ -117336,6 +117345,9 @@ components:
         CreateMetaMcpServerForm:
             type: object
             properties:
+                creator_connects:
+                    type: boolean
+                    description: Also give the signed-in user creating the server Connect on it. Creating a server gives its creator Manage only, never Connect. Ignored for API keys.
                 name:
                     type: string
                     description: The display name of the meta MCP server
@@ -118225,6 +118237,9 @@ components:
         CreateServerForm:
             type: object
             properties:
+                creator_connects:
+                    type: boolean
+                    description: For createServerAndMcpServer, also give the signed-in user creating the server Connect on the linked MCP server. Creating a server gives its creator Manage only, never Connect. Ignored for API keys. The source-only createServer method rejects this field.
                 name:
                     type: string
                     description: Optional human-readable name for the remote MCP server. Empty values are stored as null.
@@ -118537,6 +118552,9 @@ components:
         CreateToolsetForm:
             type: object
             properties:
+                creator_connects:
+                    type: boolean
+                    description: Also give the signed-in user creating the server Connect on it. Creating a server gives its creator Manage only, never Connect. Ignored for API keys.
                 default_environment_slug:
                     type: string
                     description: A short url-friendly label that uniquely identifies a resource.
@@ -118567,6 +118585,9 @@ components:
         CreateToolsetRequestBody:
             type: object
             properties:
+                creator_connects:
+                    type: boolean
+                    description: Also give the signed-in user creating the server Connect on it. Creating a server gives its creator Manage only, never Connect. Ignored for API keys.
                 default_environment_slug:
                     type: string
                     description: The slug of the environment to use as the default for the toolset
@@ -137452,6 +137473,18 @@ components:
                 function_resource_definition:
                     $ref: '#/components/schemas/FunctionResourceDefinition'
             description: A polymorphic resource - currently only function resources are supported
+        ResourceAudienceCreatorBlocks:
+            type: object
+            properties:
+                connect:
+                    type: boolean
+                    description: The caller is blocked from connecting to a new server, so they can't give themselves Use on it.
+                manage:
+                    type: boolean
+                    description: The caller is blocked from managing a new server, so they can't create one.
+            required:
+                - manage
+                - connect
         ResourceAudienceEntry:
             type: object
             properties:
@@ -137531,6 +137564,8 @@ components:
         ResourceAudienceResult:
             type: object
             properties:
+                creator_blocks:
+                    $ref: '#/components/schemas/ResourceAudienceCreatorBlocks'
                 entries:
                     type: array
                     items:

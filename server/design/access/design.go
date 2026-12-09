@@ -950,7 +950,7 @@ var _ = Service("access", func() {
 	})
 
 	Method("listResourceAudience", func() {
-		Description("List who can reach one resource: the principals granted or blocked on it, and the organization-wide rules they inherit.")
+		Description("List who can reach one resource: the principals granted or blocked on it, and the organization-wide rules they inherit. Name a project instead of a resource to see who would reach a server created there: only the rules on every server, and whether the caller is blocked from managing or connecting to it.")
 		Security(security.ByKey, func() {
 			Scope("consumer")
 		})
@@ -960,8 +960,9 @@ var _ = Service("access", func() {
 			Attribute("resource_kind", String, "The kind of resource to describe.", func() {
 				Enum("mcp")
 			})
-			Attribute("resource_id", String, "The resource to describe.")
-			Required("resource_kind", "resource_id")
+			Attribute("resource_id", String, "The resource to describe. Give this or project_id.")
+			Attribute("project_id", String, "Describe a server not created yet in this project. Give this or resource_id.")
+			Required("resource_kind")
 			security.ByKeyPayload()
 			security.SessionPayload()
 		})
@@ -972,6 +973,7 @@ var _ = Service("access", func() {
 			GET("/rpc/access.listResourceAudience")
 			Param("resource_kind")
 			Param("resource_id")
+			Param("project_id")
 			security.ByKeyHeader()
 			security.SessionHeader()
 			Response(StatusOK)
@@ -1671,6 +1673,13 @@ var ResourceAudienceResult = Type("ResourceAudienceResult", func() {
 	})
 	Attribute("entries", ArrayOf(ResourceAudienceEntryModel), "Rules deciding access to this resource, widest first.")
 	Attribute("version", String, "Fingerprint of the rules naming this resource. Send it back when saving so a change made elsewhere is a conflict rather than a silent overwrite.")
+	Attribute("creator_blocks", ResourceAudienceCreatorBlocks, "Set when a project is described instead of a resource: the blocks that would cover a server the caller creates there.")
+})
+
+var ResourceAudienceCreatorBlocks = Type("ResourceAudienceCreatorBlocks", func() {
+	Required("manage", "connect")
+	Attribute("manage", Boolean, "The caller is blocked from managing a new server, so they can't create one.")
+	Attribute("connect", Boolean, "The caller is blocked from connecting to a new server, so they can't give themselves Use on it.")
 })
 
 var SetResourceAudienceEntryModel = Type("SetResourceAudienceEntry", func() {

@@ -42,7 +42,7 @@ import { Result } from "../types/fp.js";
  * listResourceAudience access
  *
  * @remarks
- * List who can reach one resource: the principals granted or blocked on it, and the organization-wide rules they inherit.
+ * List who can reach one resource: the principals granted or blocked on it, and the organization-wide rules they inherit. Name a project instead of a resource to see who would reach a server created there: only the rules on every server, and whether the caller is blocked from managing or connecting to it.
  */
 export function accessListResourceAudience(
   client: GramCore,
@@ -107,6 +107,7 @@ async function $do(
   const path = pathToFunc("/rpc/access.listResourceAudience")();
 
   const query = encodeFormQuery({
+    "project_id": payload.project_id,
     "resource_id": payload.resource_id,
     "resource_kind": payload.resource_kind,
   });

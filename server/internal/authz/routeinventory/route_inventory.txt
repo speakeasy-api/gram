@@ -24,7 +24,7 @@ access.listEmployeeAIDetections | session+project | project:read (project slug),
 access.listGrants | key(consumer), session | none
 access.listIdentityAccess | session | org:read
 access.listMembers | key(consumer), session | org:read, project:read
-access.listResourceAudience | key(consumer), session | mcp:read, org:admin, org:read
+access.listResourceAudience | key(consumer), session | mcp:create, mcp:read, mcp:write, org:admin, org:read
 access.listRoles | key(consumer), session | org:read, project:read
 access.listScopes | key(consumer), session | org:read
 access.listShadowMCPInventory | session | org:admin, org:demo_admin_read

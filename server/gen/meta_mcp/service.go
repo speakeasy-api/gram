@@ -99,6 +99,9 @@ type CreateMetaMcpServerPayload struct {
 	Visibility *types.MetaMcpServerVisibility
 	// The allowed network surfaces. Omit to default to public_only.
 	NetworkAccessMode *types.NetworkAccessMode
+	// Also give the signed-in user creating the server Connect on it. Creating a
+	// server gives its creator Manage only, never Connect. Ignored for API keys.
+	CreatorConnects *bool
 }
 
 // DeleteMetaMcpServerPayload is the payload type of the metaMcp service

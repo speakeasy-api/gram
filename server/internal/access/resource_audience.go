@@ -17,12 +17,15 @@ import (
 	accessrepo "github.com/speakeasy-api/gram/server/internal/access/repo"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/authz"
+	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/mcpservers/serveraccess"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/plugins"
 	"github.com/speakeasy-api/gram/server/internal/plugins/audience"
 	pluginsrepo "github.com/speakeasy-api/gram/server/internal/plugins/repo"
 	"github.com/speakeasy-api/gram/server/internal/plugins/roledelivery"
+	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/shadowmcp/admission"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"go.opentelemetry.io/otel/trace"
@@ -114,7 +117,14 @@ func (s *Service) ListResourceAudience(ctx context.Context, payload *gen.ListRes
 	if err != nil {
 		return nil, oops.E(oops.CodeUnauthorized, err, "missing auth context").LogError(ctx, s.logger)
 	}
-	projectID, err := s.resourceProjectID(ctx, ac.ActiveOrganizationID, payload.ResourceID)
+	switch {
+	case payload.ResourceID != nil && payload.ProjectID != nil, payload.ResourceID == nil && payload.ProjectID == nil:
+		return nil, oops.E(oops.CodeBadRequest, nil, "name either a resource or a project")
+	case payload.ProjectID != nil:
+		return s.newServerAudience(ctx, ac, *payload.ProjectID)
+	}
+	resourceID := *payload.ResourceID
+	projectID, err := s.resourceProjectID(ctx, ac.ActiveOrganizationID, resourceID)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +133,7 @@ func (s *Service) ListResourceAudience(ctx context.Context, payload *gen.ListRes
 	// server reaches them.
 	if err := s.authz.Require(ctx, authz.Either(
 		authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin(),
-		authz.MCPServer(authz.MCPServerIDFrom(payload.ResourceID), authz.ProjectIDFrom(projectID)).Read(),
+		authz.MCPServer(authz.MCPServerIDFrom(resourceID), authz.ProjectIDFrom(projectID)).Read(),
 	)); err != nil {
 		return nil, err
 	}
@@ -137,7 +147,7 @@ func (s *Service) ListResourceAudience(ctx context.Context, payload *gen.ListRes
 		attr.UserID(ac.UserID),
 	)
 
-	entries, version, err := s.resourceAudienceEntries(ctx, ac.ActiveOrganizationID, payload.ResourceID, projectID)
+	entries, version, err := s.resourceAudienceEntries(ctx, ac.ActiveOrganizationID, resourceID, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +158,7 @@ func (s *Service) ListResourceAudience(ctx context.Context, payload *gen.ListRes
 			principals = append(principals, entry.PrincipalUrn)
 		}
 	}
-	matches, err := plugins.RolePluginsForResource(ctx, s.db, s.authz, ac.ActiveOrganizationID, uuid.MustParse(projectID), uuid.MustParse(payload.ResourceID), principals)
+	matches, err := plugins.RolePluginsForResource(ctx, s.db, s.authz, ac.ActiveOrganizationID, uuid.MustParse(projectID), uuid.MustParse(resourceID), principals)
 	if err != nil {
 		return nil, fmt.Errorf("read audience role plugins: %w", err)
 	}
@@ -159,7 +169,70 @@ func (s *Service) ListResourceAudience(ctx context.Context, payload *gen.ListRes
 	for _, match := range matches {
 		rolePlugins = append(rolePlugins, &gen.ResourceAudienceRolePlugin{PrincipalUrn: match.PrincipalUrn, PluginID: match.PluginID.String(), Name: match.Name, Slug: match.Slug})
 	}
-	return &gen.ResourceAudienceResult{Entries: entries, Version: version, RolePlugins: rolePlugins}, nil
+	return &gen.ResourceAudienceResult{Entries: entries, Version: version, RolePlugins: rolePlugins, CreatorBlocks: nil}, nil
+}
+
+// newServerAudience reports who would reach a server created in the project:
+// the rules on every server there, since nothing names the server yet, and the
+// blocks that would cover it for the caller. Anyone who can create or manage
+// the project's servers may ask, as may an organization admin. Each is decided
+// on its own rather than as one Either group, where a block on any of them
+// would refuse the rest: a creator blocked from managing, or from reading, is
+// exactly who needs to be told what the blocks mean for a new server.
+func (s *Service) newServerAudience(ctx context.Context, ac *contextvalues.AuthContext, rawProjectID string) (*gen.ResourceAudienceResult, error) {
+	projectUUID, err := uuid.Parse(rawProjectID)
+	if err != nil {
+		return nil, oops.E(oops.CodeBadRequest, err, "project id is not a valid identifier")
+	}
+	project := authz.ProjectIDOf(projectUUID)
+	servers := authz.MCPServers(project)
+	mayAsk, err := s.authz.Decide(authz.WithoutChallenges(ctx),
+		authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin(),
+		servers.Create(),
+		servers.Write(),
+	)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.ContainsFunc(mayAsk.Each, func(d authz.Decision) bool { return d.Allowed }) {
+		if err := s.authz.Require(ctx, servers.Create()); err != nil {
+			return nil, err
+		}
+	}
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Read()); err != nil {
+		return nil, err
+	}
+	if _, err := projectsrepo.New(s.db).GetProjectByIDAndOrganizationID(ctx, projectsrepo.GetProjectByIDAndOrganizationIDParams{
+		ID:             projectUUID,
+		OrganizationID: ac.ActiveOrganizationID,
+	}); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, oops.E(oops.CodeNotFound, err, "project not found")
+		}
+		return nil, oops.E(oops.CodeUnexpected, err, "load project").LogError(ctx, s.logger)
+	}
+
+	entries, version, err := s.resourceAudienceEntries(ctx, ac.ActiveOrganizationID, uuid.NewString(), projectUUID.String())
+	if err != nil {
+		return nil, err
+	}
+	blocks, err := serveraccess.BlockedFromCreating(ctx, projectUUID)
+	if err != nil {
+		return nil, err
+	}
+	// A caller blocked from reading the project's servers is still told what
+	// their blocks mean for a new one, but not who reaches the servers there.
+	// API keys carry no grant list here; they passed the checks above.
+	grants, ok := authz.GrantsFromContext(ctx)
+	if ok && authz.CoveredByBlock(grants, authz.MCPServer(authz.MCPServerIDOf(uuid.New()), project).Read()) {
+		entries = []*gen.ResourceAudienceEntry{}
+	}
+	return &gen.ResourceAudienceResult{
+		Entries:       entries,
+		Version:       version,
+		RolePlugins:   nil,
+		CreatorBlocks: &gen.ResourceAudienceCreatorBlocks{Manage: blocks.Manage, Connect: blocks.Connect},
+	}, nil
 }
 
 // SetResourceAudience replaces the rules that name one resource. Rules that
@@ -431,7 +504,7 @@ func (s *Service) SetResourceAudience(ctx context.Context, payload *gen.SetResou
 		return nil, err
 	}
 
-	return &gen.ResourceAudienceResult{Entries: entries, Version: version, RolePlugins: nil}, nil
+	return &gen.ResourceAudienceResult{Entries: entries, Version: version, RolePlugins: nil, CreatorBlocks: nil}, nil
 }
 
 // lockAudienceRoleDeliveryProjects follows RoleChanged's project ordering across

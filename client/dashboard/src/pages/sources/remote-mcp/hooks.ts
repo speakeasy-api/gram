@@ -38,6 +38,8 @@ export type CreateRemoteMcpSourceVariables = {
   userSessionIssuerId?: string | undefined;
   identityMode: RemoteMcpCreationIdentity;
   agentAuthorization?: string;
+  /** Also give the signed-in creator Connect on the new server. */
+  creatorConnects?: boolean;
 };
 
 export type CreateRemoteMcpSourceData = {
@@ -62,6 +64,7 @@ export function useCreateRemoteMcpSource(): UseMutationResult<
       identityMode,
       agentAuthorization,
       userSessionIssuerId,
+      creatorConnects,
     }) => {
       const { remoteMcpServer, mcpServer } =
         await client.remoteMcp.createServerAndMcpServer({
@@ -70,6 +73,7 @@ export function useCreateRemoteMcpSource(): UseMutationResult<
             url,
             transportType: "streamable-http",
             userSessionIssuerId,
+            creatorConnects,
           },
         });
 

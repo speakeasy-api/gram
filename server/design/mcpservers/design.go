@@ -514,6 +514,8 @@ var CreateMcpServerForm = Type("CreateMcpServerForm", func() {
 	Attribute("visibility", McpServerVisibility, "The visibility of the server")
 	Attribute("network_access_mode", shared.NetworkAccessMode, "The allowed network surfaces. Omit to default to public_only.")
 
+	Attribute("creator_connects", Boolean, "Also give the signed-in user creating the server Connect on it. Creating a server gives its creator Manage only, never Connect. Ignored for API keys. Rejected with toolset_id, since a server over an existing toolset shares its access.")
+
 	Required("name", "visibility")
 })
 

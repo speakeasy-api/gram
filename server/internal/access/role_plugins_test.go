@@ -139,7 +139,7 @@ func TestListResourceAudienceRolePluginsDisclosure(t *testing.T) {
 		if admin {
 			grants = append(grants, authz.NewGrant(authz.ScopeOrgAdmin, ac.ActiveOrganizationID))
 		}
-		result, err := ti.service.ListResourceAudience(authz.GrantsToContext(ctx, grants), &gen.ListResourceAudiencePayload{ResourceKind: "mcp", ResourceID: id})
+		result, err := ti.service.ListResourceAudience(authz.GrantsToContext(ctx, grants), &gen.ListResourceAudiencePayload{ResourceKind: "mcp", ResourceID: &id})
 		require.NoError(t, err)
 		if admin {
 			require.NotNil(t, result.RolePlugins)
@@ -155,7 +155,7 @@ func TestListResourceAudienceRolePluginsDisclosure(t *testing.T) {
 	_, err = mcpserversrepo.New(ti.conn).DeleteMCPServer(ctx, mcpserversrepo.DeleteMCPServerParams{ID: target.ID, ProjectID: target.ProjectID})
 	require.NoError(t, err)
 	adminCtx := authz.GrantsToContext(ctx, []authz.Grant{authz.NewGrant(authz.ScopeOrgAdmin, ac.ActiveOrganizationID), authz.NewGrant(authz.ScopeMCPRead, id)})
-	result, err := ti.service.ListResourceAudience(adminCtx, &gen.ListResourceAudiencePayload{ResourceKind: "mcp", ResourceID: id})
+	result, err := ti.service.ListResourceAudience(adminCtx, &gen.ListResourceAudiencePayload{ResourceKind: "mcp", ResourceID: &id})
 	require.Error(t, err)
 	require.Nil(t, result)
 

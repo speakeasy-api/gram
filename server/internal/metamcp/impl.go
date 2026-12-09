@@ -186,11 +186,8 @@ func (s *Service) CreateMetaMcpServer(ctx context.Context, payload *gen.CreateMe
 	if err := s.authz.Require(ctx, authz.Either(servers.Create(), servers.Write())); err != nil {
 		return nil, err
 	}
-	creator, err := serveraccess.CreatorOf(ctx, s.authz, *authCtx.ProjectID)
+	creator, err := serveraccess.CreatorOf(ctx, s.authz, *authCtx.ProjectID, conv.PtrValOr(payload.CreatorConnects, false))
 	if err != nil {
-		return nil, err
-	}
-	if err := creator.RequireUnblocked(ctx); err != nil {
 		return nil, err
 	}
 
@@ -226,7 +223,7 @@ func (s *Service) CreateMetaMcpServer(ctx context.Context, payload *gen.CreateMe
 	if err != nil {
 		return nil, gatewayWriteError(ctx, logger, err, "create meta mcp server")
 	}
-	if err := creator.GrantWrite(ctx, dbtx, authz.MCPServerIDOf(created.ID)); err != nil {
+	if err := creator.Grant(ctx, dbtx, authz.MCPServerIDOf(created.ID)); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "grant creator access").LogError(ctx, logger)
 	}
 

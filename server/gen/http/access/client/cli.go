@@ -1409,7 +1409,7 @@ func BuildSetAIToolDecisionPayload(accessSetAIToolDecisionBody string, accessSet
 
 // BuildListResourceAudiencePayload builds the payload for the access
 // listResourceAudience endpoint from CLI flags.
-func BuildListResourceAudiencePayload(accessListResourceAudienceResourceKind string, accessListResourceAudienceResourceID string, accessListResourceAudienceApikeyToken string, accessListResourceAudienceSessionToken string) (*access.ListResourceAudiencePayload, error) {
+func BuildListResourceAudiencePayload(accessListResourceAudienceResourceKind string, accessListResourceAudienceResourceID string, accessListResourceAudienceProjectID string, accessListResourceAudienceApikeyToken string, accessListResourceAudienceSessionToken string) (*access.ListResourceAudiencePayload, error) {
 	var err error
 	var resourceKind string
 	{
@@ -1421,9 +1421,17 @@ func BuildListResourceAudiencePayload(accessListResourceAudienceResourceKind str
 			return nil, err
 		}
 	}
-	var resourceID string
+	var resourceID *string
 	{
-		resourceID = accessListResourceAudienceResourceID
+		if accessListResourceAudienceResourceID != "" {
+			resourceID = &accessListResourceAudienceResourceID
+		}
+	}
+	var projectID *string
+	{
+		if accessListResourceAudienceProjectID != "" {
+			projectID = &accessListResourceAudienceProjectID
+		}
 	}
 	var apikeyToken *string
 	{
@@ -1440,6 +1448,7 @@ func BuildListResourceAudiencePayload(accessListResourceAudienceResourceKind str
 	v := &access.ListResourceAudiencePayload{}
 	v.ResourceKind = resourceKind
 	v.ResourceID = resourceID
+	v.ProjectID = projectID
 	v.ApikeyToken = apikeyToken
 	v.SessionToken = sessionToken
 

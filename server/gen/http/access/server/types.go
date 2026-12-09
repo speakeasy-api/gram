@@ -718,6 +718,9 @@ type ListResourceAudienceResponseBody struct {
 	// Fingerprint of the rules naming this resource. Send it back when saving so a
 	// change made elsewhere is a conflict rather than a silent overwrite.
 	Version string `form:"version" json:"version" xml:"version"`
+	// Set when a project is described instead of a resource: the blocks that would
+	// cover a server the caller creates there.
+	CreatorBlocks *ResourceAudienceCreatorBlocksResponseBody `form:"creator_blocks,omitempty" json:"creator_blocks,omitempty" xml:"creator_blocks,omitempty"`
 }
 
 // SetResourceAudienceResponseBody is the type of the "access" service
@@ -732,6 +735,9 @@ type SetResourceAudienceResponseBody struct {
 	// Fingerprint of the rules naming this resource. Send it back when saving so a
 	// change made elsewhere is a conflict rather than a silent overwrite.
 	Version string `form:"version" json:"version" xml:"version"`
+	// Set when a project is described instead of a resource: the blocks that would
+	// cover a server the caller creates there.
+	CreatorBlocks *ResourceAudienceCreatorBlocksResponseBody `form:"creator_blocks,omitempty" json:"creator_blocks,omitempty" xml:"creator_blocks,omitempty"`
 }
 
 // ListAudienceOptionsResponseBody is the type of the "access" service
@@ -11011,6 +11017,16 @@ type ResourceAudienceEntryResponseBody struct {
 	Dispositions []string `form:"dispositions,omitempty" json:"dispositions,omitempty" xml:"dispositions,omitempty"`
 }
 
+// ResourceAudienceCreatorBlocksResponseBody is used to define fields on
+// response body types.
+type ResourceAudienceCreatorBlocksResponseBody struct {
+	// The caller is blocked from managing a new server, so they can't create one.
+	Manage bool `form:"manage" json:"manage" xml:"manage"`
+	// The caller is blocked from connecting to a new server, so they can't give
+	// themselves Use on it.
+	Connect bool `form:"connect" json:"connect" xml:"connect"`
+}
+
 // AudienceOptionResponseBody is used to define fields on response body types.
 type AudienceOptionResponseBody struct {
 	// Canonical principal URN to grant access to.
@@ -12295,6 +12311,9 @@ func NewListResourceAudienceResponseBody(res *access.ResourceAudienceResult) *Li
 	} else {
 		body.Entries = []*ResourceAudienceEntryResponseBody{}
 	}
+	if res.CreatorBlocks != nil {
+		body.CreatorBlocks = marshalAccessResourceAudienceCreatorBlocksToResourceAudienceCreatorBlocksResponseBody(res.CreatorBlocks)
+	}
 	return body
 }
 
@@ -12325,6 +12344,9 @@ func NewSetResourceAudienceResponseBody(res *access.ResourceAudienceResult) *Set
 		}
 	} else {
 		body.Entries = []*ResourceAudienceEntryResponseBody{}
+	}
+	if res.CreatorBlocks != nil {
+		body.CreatorBlocks = marshalAccessResourceAudienceCreatorBlocksToResourceAudienceCreatorBlocksResponseBody(res.CreatorBlocks)
 	}
 	return body
 }
@@ -20507,10 +20529,11 @@ func NewSetAIToolDecisionPayload(body *SetAIToolDecisionRequestBody, sessionToke
 
 // NewListResourceAudiencePayload builds a access service listResourceAudience
 // endpoint payload.
-func NewListResourceAudiencePayload(resourceKind string, resourceID string, apikeyToken *string, sessionToken *string) *access.ListResourceAudiencePayload {
+func NewListResourceAudiencePayload(resourceKind string, resourceID *string, projectID *string, apikeyToken *string, sessionToken *string) *access.ListResourceAudiencePayload {
 	v := &access.ListResourceAudiencePayload{}
 	v.ResourceKind = resourceKind
 	v.ResourceID = resourceID
+	v.ProjectID = projectID
 	v.ApikeyToken = apikeyToken
 	v.SessionToken = sessionToken
 

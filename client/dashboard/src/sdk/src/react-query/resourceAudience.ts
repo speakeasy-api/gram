@@ -60,7 +60,7 @@ export type ResourceAudienceQueryError =
  * listResourceAudience access
  *
  * @remarks
- * List who can reach one resource: the principals granted or blocked on it, and the organization-wide rules they inherit.
+ * List who can reach one resource: the principals granted or blocked on it, and the organization-wide rules they inherit. Name a project instead of a resource to see who would reach a server created there: only the rules on every server, and whether the caller is blocked from managing or connecting to it.
  */
 export function useResourceAudience(
   request: ListResourceAudienceRequest,
@@ -86,7 +86,7 @@ export function useResourceAudience(
  * listResourceAudience access
  *
  * @remarks
- * List who can reach one resource: the principals granted or blocked on it, and the organization-wide rules they inherit.
+ * List who can reach one resource: the principals granted or blocked on it, and the organization-wide rules they inherit. Name a project instead of a resource to see who would reach a server created there: only the rules on every server, and whether the caller is blocked from managing or connecting to it.
  */
 export function useResourceAudienceSuspense(
   request: ListResourceAudienceRequest,
@@ -116,7 +116,8 @@ export function setResourceAudienceData(
   queryKeyBase: [
     parameters: {
       resourceKind: QueryParamResourceKind;
-      resourceId: string;
+      resourceId?: string | undefined;
+      projectId?: string | undefined;
       gramKey?: string | undefined;
       gramSession?: string | undefined;
     },
@@ -133,7 +134,8 @@ export function invalidateResourceAudience(
   queryKeyBase: TupleToPrefixes<
     [parameters: {
       resourceKind: QueryParamResourceKind;
-      resourceId: string;
+      resourceId?: string | undefined;
+      projectId?: string | undefined;
       gramKey?: string | undefined;
       gramSession?: string | undefined;
     }]

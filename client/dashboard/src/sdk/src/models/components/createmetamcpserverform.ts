@@ -40,6 +40,10 @@ export type CreateMetaMcpServerFormVisibility = ClosedEnum<
  */
 export type CreateMetaMcpServerForm = {
   /**
+   * Also give the signed-in user creating the server Connect on it. Creating a server gives its creator Manage only, never Connect. Ignored for API keys.
+   */
+  creatorConnects?: boolean | undefined;
+  /**
    * The display name of the meta MCP server
    */
   name: string;
@@ -70,6 +74,7 @@ export const CreateMetaMcpServerFormVisibility$outboundSchema: z.ZodMiniEnum<
 
 /** @internal */
 export type CreateMetaMcpServerForm$Outbound = {
+  creator_connects?: boolean | undefined;
   name: string;
   network_access_mode?: string | undefined;
   user_session_issuer_id?: string | undefined;
@@ -82,6 +87,7 @@ export const CreateMetaMcpServerForm$outboundSchema: z.ZodMiniType<
   CreateMetaMcpServerForm
 > = z.pipe(
   z.object({
+    creatorConnects: z.optional(z.boolean()),
     name: z.string(),
     networkAccessMode: z.optional(
       CreateMetaMcpServerFormNetworkAccessMode$outboundSchema,
@@ -91,6 +97,7 @@ export const CreateMetaMcpServerForm$outboundSchema: z.ZodMiniType<
   }),
   z.transform((v) => {
     return remap$(v, {
+      creatorConnects: "creator_connects",
       networkAccessMode: "network_access_mode",
       userSessionIssuerId: "user_session_issuer_id",
     });

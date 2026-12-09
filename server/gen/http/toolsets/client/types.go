@@ -30,6 +30,9 @@ type CreateToolsetRequestBody struct {
 	DefaultEnvironmentSlug *string `form:"default_environment_slug,omitempty" json:"default_environment_slug,omitempty" xml:"default_environment_slug,omitempty"`
 	// Optional registry lineage for toolsets installed from an external MCP catalog
 	Origin *ToolsetOriginRequestBody `form:"origin,omitempty" json:"origin,omitempty" xml:"origin,omitempty"`
+	// Also give the signed-in user creating the server Connect on it. Creating a
+	// server gives its creator Manage only, never Connect. Ignored for API keys.
+	CreatorConnects *bool `form:"creator_connects,omitempty" json:"creator_connects,omitempty" xml:"creator_connects,omitempty"`
 }
 
 // UpdateToolsetRequestBody is the type of the "toolsets" service
@@ -3727,8 +3730,9 @@ type ExternalOAuthServerFormRequestBody struct {
 // the "createToolset" endpoint of the "toolsets" service.
 func NewCreateToolsetRequestBody(p *toolsets.CreateToolsetPayload) *CreateToolsetRequestBody {
 	body := &CreateToolsetRequestBody{
-		Name:        p.Name,
-		Description: p.Description,
+		Name:            p.Name,
+		Description:     p.Description,
+		CreatorConnects: p.CreatorConnects,
 	}
 	if p.DefaultEnvironmentSlug != nil {
 		defaultEnvironmentSlug := string(*p.DefaultEnvironmentSlug)

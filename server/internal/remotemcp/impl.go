@@ -134,6 +134,9 @@ func (s *Service) CreateServer(ctx context.Context, payload *gen.CreateServerPay
 	if payload.UserSessionIssuerID != nil {
 		return nil, oops.E(oops.CodeBadRequest, nil, "user_session_issuer_id is only supported when creating a linked MCP server").LogError(ctx, s.logger)
 	}
+	if payload.CreatorConnects != nil {
+		return nil, oops.E(oops.CodeBadRequest, nil, "creator_connects is only supported when creating a linked MCP server").LogError(ctx, s.logger)
+	}
 
 	logger := s.logger.With(attr.SlogProjectID(authCtx.ProjectID.String()))
 
@@ -178,11 +181,8 @@ func (s *Service) CreateServerAndMcpServer(ctx context.Context, payload *gen.Cre
 	if err := s.authz.Require(ctx, authz.Either(servers.Create(), servers.Write())); err != nil {
 		return nil, err
 	}
-	creator, err := serveraccess.CreatorOf(ctx, s.authz, *authCtx.ProjectID)
+	creator, err := serveraccess.CreatorOf(ctx, s.authz, *authCtx.ProjectID, conv.PtrValOr(payload.CreatorConnects, false))
 	if err != nil {
-		return nil, err
-	}
-	if err := creator.RequireUnblocked(ctx); err != nil {
 		return nil, err
 	}
 

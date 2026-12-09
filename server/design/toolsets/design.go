@@ -365,6 +365,7 @@ var CreateToolsetForm = Type("CreateToolsetForm", func() {
 	Attribute("resource_urns", ArrayOf(String), "List of resource URNs to include in the toolset")
 	Attribute("default_environment_slug", shared.Slug, "The slug of the environment to use as the default for the toolset")
 	Attribute("origin", shared.ToolsetOrigin, "Optional registry lineage for toolsets installed from an external MCP catalog")
+	Attribute("creator_connects", Boolean, "Also give the signed-in user creating the server Connect on it. Creating a server gives its creator Manage only, never Connect. Ignored for API keys.")
 	security.ProjectPayload()
 	Required("name")
 })

@@ -457,6 +457,7 @@ var CreateServerForm = Type("CreateServerForm", func() {
 	Attribute("user_session_issuer_id", String, "For createServerAndMcpServer, the ID of an existing project- or organization-owned MCP sign-in to attach to the linked MCP server. Omit to mint a project issuer. The source-only createServer method rejects this field.", func() {
 		Format(FormatUUID)
 	})
+	Attribute("creator_connects", Boolean, "For createServerAndMcpServer, also give the signed-in user creating the server Connect on the linked MCP server. Creating a server gives its creator Manage only, never Connect. Ignored for API keys. The source-only createServer method rejects this field.")
 
 	Required("url", "transport_type")
 })

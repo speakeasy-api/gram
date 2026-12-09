@@ -39,6 +39,11 @@ type CreateMcpServerRequestBody struct {
 	Visibility *string `form:"visibility,omitempty" json:"visibility,omitempty" xml:"visibility,omitempty"`
 	// The allowed network surfaces. Omit to default to public_only.
 	NetworkAccessMode *string `form:"network_access_mode,omitempty" json:"network_access_mode,omitempty" xml:"network_access_mode,omitempty"`
+	// Also give the signed-in user creating the server Connect on it. Creating a
+	// server gives its creator Manage only, never Connect. Ignored for API keys.
+	// Rejected with toolset_id, since a server over an existing toolset shares its
+	// access.
+	CreatorConnects *bool `form:"creator_connects,omitempty" json:"creator_connects,omitempty" xml:"creator_connects,omitempty"`
 }
 
 // UpdateMcpServerRequestBody is the type of the "mcpServers" service
@@ -6104,6 +6109,7 @@ func NewCreateMcpServerPayload(body *CreateMcpServerRequestBody, sessionToken *s
 		ToolVariationsGroupID: body.ToolVariationsGroupID,
 		UserSessionIssuerID:   body.UserSessionIssuerID,
 		Visibility:            types.McpServerVisibility(*body.Visibility),
+		CreatorConnects:       body.CreatorConnects,
 	}
 	if body.NetworkAccessMode != nil {
 		networkAccessMode := types.NetworkAccessMode(*body.NetworkAccessMode)

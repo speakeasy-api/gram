@@ -714,6 +714,9 @@ type ListResourceAudienceResponseBody struct {
 	// Fingerprint of the rules naming this resource. Send it back when saving so a
 	// change made elsewhere is a conflict rather than a silent overwrite.
 	Version *string `form:"version,omitempty" json:"version,omitempty" xml:"version,omitempty"`
+	// Set when a project is described instead of a resource: the blocks that would
+	// cover a server the caller creates there.
+	CreatorBlocks *ResourceAudienceCreatorBlocksResponseBody `form:"creator_blocks,omitempty" json:"creator_blocks,omitempty" xml:"creator_blocks,omitempty"`
 }
 
 // SetResourceAudienceResponseBody is the type of the "access" service
@@ -728,6 +731,9 @@ type SetResourceAudienceResponseBody struct {
 	// Fingerprint of the rules naming this resource. Send it back when saving so a
 	// change made elsewhere is a conflict rather than a silent overwrite.
 	Version *string `form:"version,omitempty" json:"version,omitempty" xml:"version,omitempty"`
+	// Set when a project is described instead of a resource: the blocks that would
+	// cover a server the caller creates there.
+	CreatorBlocks *ResourceAudienceCreatorBlocksResponseBody `form:"creator_blocks,omitempty" json:"creator_blocks,omitempty" xml:"creator_blocks,omitempty"`
 }
 
 // ListAudienceOptionsResponseBody is the type of the "access" service
@@ -11079,6 +11085,16 @@ type ResourceAudienceEntryResponseBody struct {
 	Dispositions []string `form:"dispositions,omitempty" json:"dispositions,omitempty" xml:"dispositions,omitempty"`
 }
 
+// ResourceAudienceCreatorBlocksResponseBody is used to define fields on
+// response body types.
+type ResourceAudienceCreatorBlocksResponseBody struct {
+	// The caller is blocked from managing a new server, so they can't create one.
+	Manage *bool `form:"manage,omitempty" json:"manage,omitempty" xml:"manage,omitempty"`
+	// The caller is blocked from connecting to a new server, so they can't give
+	// themselves Use on it.
+	Connect *bool `form:"connect,omitempty" json:"connect,omitempty" xml:"connect,omitempty"`
+}
+
 // SetResourceAudienceEntryRequestBody is used to define fields on request body
 // types.
 type SetResourceAudienceEntryRequestBody struct {
@@ -17635,6 +17651,9 @@ func NewListResourceAudienceResourceAudienceResultOK(body *ListResourceAudienceR
 		}
 		v.Entries[i] = unmarshalResourceAudienceEntryResponseBodyToAccessResourceAudienceEntry(val)
 	}
+	if body.CreatorBlocks != nil {
+		v.CreatorBlocks = unmarshalResourceAudienceCreatorBlocksResponseBodyToAccessResourceAudienceCreatorBlocks(body.CreatorBlocks)
+	}
 
 	return v
 }
@@ -17812,6 +17831,9 @@ func NewSetResourceAudienceResourceAudienceResultOK(body *SetResourceAudienceRes
 			continue
 		}
 		v.Entries[i] = unmarshalResourceAudienceEntryResponseBodyToAccessResourceAudienceEntry(val)
+	}
+	if body.CreatorBlocks != nil {
+		v.CreatorBlocks = unmarshalResourceAudienceCreatorBlocksResponseBodyToAccessResourceAudienceCreatorBlocks(body.CreatorBlocks)
 	}
 
 	return v
@@ -21175,6 +21197,11 @@ func ValidateListResourceAudienceResponseBody(body *ListResourceAudienceResponse
 			}
 		}
 	}
+	if body.CreatorBlocks != nil {
+		if err2 := ValidateResourceAudienceCreatorBlocksResponseBody(body.CreatorBlocks); err2 != nil {
+			err = goa.MergeErrors(err, err2)
+		}
+	}
 	return
 }
 
@@ -21199,6 +21226,11 @@ func ValidateSetResourceAudienceResponseBody(body *SetResourceAudienceResponseBo
 			if err2 := ValidateResourceAudienceEntryResponseBody(e); err2 != nil {
 				err = goa.MergeErrors(err, err2)
 			}
+		}
+	}
+	if body.CreatorBlocks != nil {
+		if err2 := ValidateResourceAudienceCreatorBlocksResponseBody(body.CreatorBlocks); err2 != nil {
+			err = goa.MergeErrors(err, err2)
 		}
 	}
 	return
@@ -34961,6 +34993,18 @@ func ValidateResourceAudienceEntryResponseBody(body *ResourceAudienceEntryRespon
 		if !(e == "read_only" || e == "destructive" || e == "idempotent" || e == "open_world" || e == "unannotated") {
 			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.dispositions[*]", e, []any{"read_only", "destructive", "idempotent", "open_world", "unannotated"}))
 		}
+	}
+	return
+}
+
+// ValidateResourceAudienceCreatorBlocksResponseBody runs the validations
+// defined on ResourceAudienceCreatorBlocksResponseBody
+func ValidateResourceAudienceCreatorBlocksResponseBody(body *ResourceAudienceCreatorBlocksResponseBody) (err error) {
+	if body.Manage == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("manage", "body"))
+	}
+	if body.Connect == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("connect", "body"))
 	}
 	return
 }

@@ -22,6 +22,8 @@ import { SearchBar } from "@/components/ui/SearchBar";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { toast } from "sonner";
+import { NewServerAccessSection } from "./NewServerAccessSection";
+import { accessFailureMessage, useNewServerAccess } from "./useNewServerAccess";
 
 const VISIBLE_SOURCE_LIMIT = 10;
 
@@ -38,6 +40,7 @@ export default function CreateFromSource(): JSX.Element {
   const creationLocked = flow.createdServerId !== null || flow.isAttaching;
   const routes = useRoutes();
   const client = useSdkClient();
+  const newAccess = useNewServerAccess();
   const { openPanel } = useSidePanel();
   const { sources: projectSources, isLoading: isLoadingDeployment } =
     useProjectSources();
@@ -125,14 +128,25 @@ export default function CreateFromSource(): JSX.Element {
     event.preventDefault();
     if (creationLocked || isCreating) return;
     if (!selected || !name.trim()) return;
+    if (!newAccess.validation.ok) return;
     setError(null);
     setIsCreating(true);
     try {
+      const retained = retainedToolset.current;
       const toolset =
-        retainedToolset.current ??
+        retained ??
         (await client.toolsets.create({
-          createToolsetRequestBody: { name: name.trim() },
+          createToolsetRequestBody: {
+            name: name.trim(),
+            creatorConnects: newAccess.creatorConnects,
+          },
         }));
+      if (!retained) {
+        const shared = await newAccess.applyTo(toolset.id);
+        if (shared.status === "failed") {
+          toast.error(accessFailureMessage(shared), { duration: 12000 });
+        }
+      }
       if (flow.gatewayId) {
         retainedToolset.current = toolset;
         setHasRetainedToolset(true);
@@ -292,6 +306,11 @@ export default function CreateFromSource(): JSX.Element {
               )}
             </Stack>
           </fieldset>
+          <NewServerAccessSection
+            access={newAccess}
+            serverName={name.trim() || "this server"}
+            disabled={creationLocked || isCreating || hasRetainedToolset}
+          />
           <GatewayAttachmentStatus flow={flow} />
           {error && (
             <Alert variant="error" dismissible={false}>
@@ -304,7 +323,11 @@ export default function CreateFromSource(): JSX.Element {
               type="submit"
               variant="primary"
               disabled={
-                creationLocked || !selected || !name.trim() || isCreating
+                creationLocked ||
+                !selected ||
+                !name.trim() ||
+                isCreating ||
+                !newAccess.validation.ok
               }
             >
               {isCreating ? (

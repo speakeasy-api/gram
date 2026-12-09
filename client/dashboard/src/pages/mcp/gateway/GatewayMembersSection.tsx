@@ -1,3 +1,4 @@
+import * as authz from "@/lib/authz.gen";
 import { InlineEmptyState } from "@/components/inline-empty-state";
 import { mcpServerTabHref } from "@/pages/mcp/x/MCPServerDetailsRouting";
 import { SETTINGS_GROUPS } from "@/components/detail/settings-groups";
@@ -761,6 +762,7 @@ export function AddServersSheet({
   const routes = useRoutes();
   const navigate = useNavigate();
   const {
+    can,
     hasScope,
     canWriteMCPServer,
     canWriteProjectMCPServers,
@@ -770,6 +772,9 @@ export function AddServersSheet({
     !permissionsLoading &&
     canWriteMCPServer({ serverId: gatewayId, projectId });
   const canCreate = !permissionsLoading && canWriteProjectMCPServers(projectId);
+  const canCreateServer =
+    canCreate ||
+    (!permissionsLoading && can(authz.mcpServers(projectId).create()));
   const functionsAvailable = useFunctionsAvailable();
   const canWriteProject =
     !permissionsLoading && hasScope("project:write", projectId);
@@ -854,7 +859,7 @@ export function AddServersSheet({
         routes.mcp.add.remote.href() +
         "?attachToGateway=" +
         encodeURIComponent(gatewayId),
-      allowed: canCreate,
+      allowed: canCreateServer,
     },
     {
       label: "Reachable through a tunnel",
@@ -866,7 +871,7 @@ export function AddServersSheet({
         routes.mcp.add.tunneled.href() +
         "?attachToGateway=" +
         encodeURIComponent(gatewayId),
-      allowed: canCreate,
+      allowed: canCreateServer,
     },
     {
       label: "From your API",
@@ -890,7 +895,7 @@ export function AddServersSheet({
         routes.mcp.add.fromSource.href() +
         "?attachToGateway=" +
         encodeURIComponent(gatewayId),
-      allowed: canCreate,
+      allowed: canCreateServer,
     },
     // Hidden, not disabled, on a deployment without Functions: there is
     // nothing the user could do to make it available.

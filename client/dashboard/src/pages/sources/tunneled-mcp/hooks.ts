@@ -29,6 +29,8 @@ export type CreateTunneledMcpSourceVariables = {
   name: string;
   resourceIdentifier?: string;
   userSessionIssuerId?: string;
+  /** Also give the signed-in creator Connect on the new server. */
+  creatorConnects?: boolean;
 };
 
 export type CreateTunneledMcpSourceData = {
@@ -47,7 +49,12 @@ export function useCreateTunneledMcpSource(): UseMutationResult<
   const { orgSlug } = useSlugs();
 
   return useMutation({
-    mutationFn: async ({ name, resourceIdentifier, userSessionIssuerId }) => {
+    mutationFn: async ({
+      name,
+      resourceIdentifier,
+      userSessionIssuerId,
+      creatorConnects,
+    }) => {
       const result = await client.tunneledMcp.createServer({
         createTunneledMcpServerForm: { name, resourceIdentifier },
       });
@@ -61,6 +68,7 @@ export function useCreateTunneledMcpSource(): UseMutationResult<
             tunneledMcpServerId: tunneledMcpServer.id,
             userSessionIssuerId,
             visibility: "disabled",
+            creatorConnects,
           },
         });
       } catch (linkError) {
