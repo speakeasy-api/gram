@@ -403,6 +403,12 @@ WHERE ccp.chat_id = @chat_id
   )
 ORDER BY created_at ASC, id ASC;
 
+-- name: LockExternalChatMessageWrites :exec
+-- Serializes imported-message transactions for one chat until commit, so two
+-- chunks that share unseen external ids cannot each hold one while waiting on
+-- the other.
+SELECT pg_advisory_xact_lock(hashtextextended('external-chat-messages:' || (@chat_id::uuid)::text, 0));
+
 -- name: GetProjectOrganizationID :one
 SELECT organization_id
 FROM projects

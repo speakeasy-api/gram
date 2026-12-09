@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"path"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -742,9 +743,45 @@ func (w *ChatMessageWriter) WriteExternal(ctx context.Context, projectID uuid.UU
 	return w.WriteExternalWithContentParts(ctx, projectID, writes, nil)
 }
 
-// WriteExternalWithContentParts commits each imported message and its content
-// parts together. Parts are keyed by the parent's explicit message ID. A retry
-// that conflicts with an existing message also skips its parts and metering.
+// externalWriteChunkMessages bounds how many imported messages commit together.
+// A chunk costs about a dozen round trips however many messages it holds, so
+// 100 keeps a several-hundred-message transcript to a few chunks while keeping
+// each transaction small. Chunks commit in order, so a write cut short by its
+// deadline keeps a stored prefix for a redelivery to resume from.
+const externalWriteChunkMessages = 100
+
+// externalWriteChunkBytes bounds the message bodies one chunk carries. The
+// transcript store canonicalizes a chunk's JSON fields as a single jsonb
+// value, which Postgres caps at 256 MiB, and the inference hook repeats a
+// message's whole content array on each of its block rows, so the message
+// bound alone can exceed it. 32 MiB leaves ample headroom for encoding.
+const externalWriteChunkBytes = 32 << 20 // 32 MiB
+
+// externalWriteChunks splits writes, in order, into chunks of at most
+// maxMessages messages and maxBytes of message bodies. A message larger than
+// maxBytes gets a chunk of its own.
+func externalWriteChunks(writes []ExternalMessageWrite, maxMessages, maxBytes int) [][]ExternalMessageWrite {
+	var chunks [][]ExternalMessageWrite
+	start, size := 0, 0
+	for i := range writes {
+		param := writes[i].Params
+		bodyBytes := len(param.Content) + len(param.ContentRaw) + len(param.ToolCalls)
+		if i > start && (i-start == maxMessages || size+bodyBytes > maxBytes) {
+			chunks = append(chunks, writes[start:i])
+			start, size = i, 0
+		}
+		size += bodyBytes
+	}
+	if start < len(writes) {
+		chunks = append(chunks, writes[start:])
+	}
+	return chunks
+}
+
+// WriteExternalWithContentParts commits imported messages and their content
+// parts in ordered chunks. Parts are keyed by the parent's explicit message ID.
+// A retry that conflicts with an existing message also skips its parts and
+// metering. On error, the returned count covers the chunks already committed.
 func (w *ChatMessageWriter) WriteExternalWithContentParts(ctx context.Context, projectID uuid.UUID, writes []ExternalMessageWrite, parts map[uuid.UUID][]repo.CreateChatContentPartParams) (int64, error) {
 	if len(writes) == 0 {
 		return 0, nil
@@ -757,17 +794,15 @@ func (w *ChatMessageWriter) WriteExternalWithContentParts(ctx context.Context, p
 	occurredAt := time.Now().UTC()
 	createdAt := conv.ToPGTimestamptz(occurredAt)
 
-	var total int64
 	for i := range writes {
-		write := &writes[i]
-		param := &write.Params
+		param := &writes[i].Params
 		if param.ProjectID != projectID {
-			return total, fmt.Errorf("external chat message project id does not match writer project")
+			return 0, fmt.Errorf("external chat message project id does not match writer project")
 		}
 		if param.ID == uuid.Nil {
 			param.ID, err = uuid.NewV7()
 			if err != nil {
-				return total, fmt.Errorf("generate external chat message id: %w", err)
+				return 0, fmt.Errorf("generate external chat message id: %w", err)
 			}
 		}
 		if !param.CreatedAt.Valid {
@@ -782,7 +817,38 @@ func (w *ChatMessageWriter) WriteExternalWithContentParts(ctx context.Context, p
 		if bytes.Contains(param.ContentRaw, jsonNULEscape) || bytes.IndexByte(param.ContentRaw, 0) >= 0 {
 			param.ContentRaw = nil
 		}
-		readings, err := w.meterMessage(ctx, meterMessageInput{
+	}
+
+	var total int64
+	for _, chunk := range externalWriteChunks(writes, externalWriteChunkMessages, externalWriteChunkBytes) {
+		inserted, err := w.writeExternalChunk(ctx, organizationID, projectID, chunk, parts, occurredAt)
+		total += inserted
+		if err != nil {
+			// Committed chunks are stored even though a later one failed.
+			if total > 0 {
+				w.notifyMessagesStored(ctx, projectID)
+			}
+			return total, fmt.Errorf("write external chat messages: %w", err)
+		}
+	}
+	if total > 0 {
+		w.notifyMessagesStored(ctx, projectID)
+	}
+	return total, nil
+}
+
+// writeExternalChunk commits one chunk of prepared imported messages with their
+// content parts, readings and events in a single transaction, and returns how
+// many it inserted. The inserts are pipelined; everything that follows only
+// covers the inserted messages.
+func (w *ChatMessageWriter) writeExternalChunk(ctx context.Context, organizationID string, projectID uuid.UUID, writes []ExternalMessageWrite, parts map[uuid.UUID][]repo.CreateChatContentPartParams, occurredAt time.Time) (int64, error) {
+	readings := make([][]metering.Reading, len(writes))
+	params := make([]repo.CreateExternalChatMessageParams, len(writes))
+	for i := range writes {
+		write := &writes[i]
+		param := &write.Params
+		params[i] = *param
+		messageReadings, err := w.meterMessage(ctx, meterMessageInput{
 			organizationID:        organizationID,
 			projectID:             projectID,
 			messageID:             param.ID,
@@ -809,76 +875,108 @@ func (w *ChatMessageWriter) WriteExternalWithContentParts(ctx context.Context, p
 				attr.SlogMessageID(param.ID.String()),
 				attr.SlogProjectID(projectID.String()),
 			)
-			readings = nil
+			messageReadings = nil
 		}
-
-		inserted, err := w.writeExternalOne(ctx, organizationID, projectID, *write, parts[param.ID], readings, occurredAt)
-		if err != nil {
-			return total, fmt.Errorf("write external chat message: %w", err)
-		}
-		if inserted {
-			total++
-		}
+		readings[i] = messageReadings
 	}
-	if total > 0 {
-		w.notifyMessagesStored(ctx, projectID)
-	}
-	return total, nil
-}
 
-// writeExternalOne commits one imported message with its content parts,
-// readings and events in its own transaction. It reports whether the message
-// was new.
-func (w *ChatMessageWriter) writeExternalOne(ctx context.Context, organizationID string, projectID uuid.UUID, write ExternalMessageWrite, attached []repo.CreateChatContentPartParams, readings []metering.Reading, occurredAt time.Time) (bool, error) {
-	param := write.Params
+	// begin loads the transcript key before every chunk, so a rotation
+	// between chunks is picked up.
 	tx, err := w.begin(ctx, organizationID, projectID)
 	if err != nil {
-		if w.alreadyImported(ctx, param) {
-			return false, nil
+		if w.allAlreadyImported(ctx, params) {
+			return 0, nil
 		}
-		return false, err
+		return 0, err
 	}
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
-	if err := requireChatProject(ctx, tx, param.ChatID, param.ProjectID); err != nil {
-		return false, err
+
+	// Lock chats in one order so concurrent chunks touching several chats
+	// cannot wait on each other's locks.
+	chats := make([]chatProjectKey, 0, 1)
+	for _, param := range params {
+		key := chatProjectKey{chatID: param.ChatID, projectID: param.ProjectID}
+		if !slices.Contains(chats, key) {
+			chats = append(chats, key)
+		}
 	}
-	created, err := w.transcripts.InsertExternalChatMessage(ctx, tx, organizationID, projectID, param)
+	slices.SortFunc(chats, func(a, b chatProjectKey) int { return bytes.Compare(a.chatID[:], b.chatID[:]) })
+	for _, key := range chats {
+		if err := repo.New(tx).LockExternalChatMessageWrites(ctx, key.chatID); err != nil {
+			return 0, fmt.Errorf("lock external chat message writes: %w", err)
+		}
+		if err := requireChatProject(ctx, tx, key.chatID, key.projectID); err != nil {
+			return 0, err
+		}
+	}
+
+	inserted, err := w.transcripts.InsertExternalChatMessages(ctx, tx, organizationID, projectID, params)
 	if err != nil {
-		return false, fmt.Errorf("insert external chat message: %w", err)
+		return 0, fmt.Errorf("insert external chat messages: %w", err)
 	}
-	if !created {
-		return false, nil
+
+	var (
+		newParts     []repo.CreateChatContentPartParams
+		newReadings  []metering.Reading
+		observations []outbox.Message
+		publications []MessageWrite
+	)
+	for i := range writes {
+		if !inserted[i] {
+			continue
+		}
+		write := writes[i]
+		param := write.Params
+		for _, part := range parts[param.ID] {
+			if part.ProjectID != projectID || part.ChatID != param.ChatID || !part.ParentChatMessageID.Valid || part.ParentChatMessageID.UUID != param.ID {
+				return 0, fmt.Errorf("external content part does not match its parent message")
+			}
+		}
+		newParts = append(newParts, parts[param.ID]...)
+		newReadings = append(newReadings, readings[i]...)
+		observations = append(observations, outbox.Message{Proto: telemetryv1.SessionObserved_builder{
+			ProjectId:    new(projectID.String()),
+			MessageId:    new(param.ID.String()),
+			Provider:     new(write.Provider),
+			HookHostname: new(write.HookHostname),
+			AccountType:  new(write.AccountType),
+			BillingMode:  new(write.BillingMode),
+		}.Build(), PublicID: uuid.Nil, Attributes: nil})
+		publications = append(publications, externalPublication(write))
 	}
-	for _, part := range attached {
-		if part.ProjectID != projectID || part.ChatID != param.ChatID || !part.ParentChatMessageID.Valid || part.ParentChatMessageID.UUID != param.ID {
-			return false, fmt.Errorf("external content part does not match its parent message")
+	if len(publications) == 0 {
+		return 0, nil
+	}
+
+	if len(newParts) > 0 {
+		if _, err := repo.New(tx).CreateChatContentPart(ctx, newParts); err != nil {
+			return 0, fmt.Errorf("create external message content parts: %w", err)
 		}
 	}
-	if len(attached) > 0 {
-		if _, err := repo.New(tx).CreateChatContentPart(ctx, attached); err != nil {
-			return false, fmt.Errorf("create external message content parts: %w", err)
-		}
+	if err := metering.Enqueue(ctx, tx, newReadings); err != nil {
+		return 0, fmt.Errorf("enqueue external chat message readings: %w", err)
 	}
-	if err := metering.Enqueue(ctx, tx, readings); err != nil {
-		return false, fmt.Errorf("enqueue external chat message readings: %w", err)
+	if _, err := outbox.PublishBatch(ctx, tx, organizationID, observations); err != nil {
+		return 0, fmt.Errorf("enqueue imported session observations: %w", err)
 	}
-	if _, err := outbox.Publish(ctx, tx, organizationID, outbox.Message{Proto: telemetryv1.SessionObserved_builder{
-		ProjectId:    new(projectID.String()),
-		MessageId:    new(param.ID.String()),
-		Provider:     new(write.Provider),
-		HookHostname: new(write.HookHostname),
-		AccountType:  new(write.AccountType),
-		BillingMode:  new(write.BillingMode),
-	}.Build(), PublicID: uuid.Nil, Attributes: nil}); err != nil {
-		return false, fmt.Errorf("enqueue imported session observation: %w", err)
-	}
-	if err := w.enqueueMessageEvents(ctx, tx, organizationID, projectID, []MessageWrite{externalPublication(write)}, occurredAt); err != nil {
-		return false, err
+	if err := w.enqueueMessageEvents(ctx, tx, organizationID, projectID, publications, occurredAt); err != nil {
+		return 0, err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return false, fmt.Errorf("commit external chat message transaction: %w", err)
+		return 0, fmt.Errorf("commit external chat message transaction: %w", err)
 	}
-	return true, nil
+	return int64(len(publications)), nil
+}
+
+// allAlreadyImported reports whether every message is already in its chat, so
+// a chunk that cannot load the transcript key would store nothing anyway.
+func (w *ChatMessageWriter) allAlreadyImported(ctx context.Context, params []repo.CreateExternalChatMessageParams) bool {
+	for _, param := range params {
+		if !w.alreadyImported(ctx, param) {
+			return false
+		}
+	}
+	return true
 }
 
 // alreadyImported reports whether the chat holds the imported message, by the

@@ -16,6 +16,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	chatrepo "github.com/speakeasy-api/gram/server/internal/chat/repo"
 	"github.com/speakeasy-api/gram/server/internal/chat/transcriptcrypto"
+	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore/internal/batchrepo"
 	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore/internal/plainrepo"
 	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore/repo"
 )
@@ -274,6 +275,72 @@ func (t *Transcripts) InsertExternalChatMessage(ctx context.Context, db chatrepo
 	return true, nil
 }
 
+// InsertExternalChatMessages stores imported messages in one pipelined batch,
+// skipping each whose external message ID is already in its chat, and reports
+// which it inserted. It applies the project's mode exactly as
+// InsertExternalChatMessage does for one message. Run it in a transaction from
+// Begin, and roll back on error.
+func (t *Transcripts) InsertExternalChatMessages(ctx context.Context, db pgx.Tx, organizationID string, projectID uuid.UUID, params []chatrepo.CreateExternalChatMessageParams) (inserted []bool, err error) {
+	if len(params) == 0 {
+		return nil, nil
+	}
+	for _, r := range params {
+		if r.ProjectID != projectID {
+			return nil, fmt.Errorf("%w: a message belongs to another project", ErrInvalid)
+		}
+	}
+	p, err := t.protector(ctx, db, organizationID, projectID)
+	if err != nil {
+		return nil, err
+	}
+	ctx, span := p.observe(ctx, "transcriptstore.InsertExternalChatMessages", sealMetrics, len(params))
+	defer span.end(ctx, &err)
+	fields := make([]transcriptcrypto.ProtectedFields, len(params))
+	for i, r := range params {
+		fields[i] = insertedFields(r.Content, r.ContentRaw, r.ToolCalls, r.StorageError)
+	}
+	writes := make([]write, 0, len(params))
+	for _, run := range canonicalRuns(fields) {
+		prepared, err := p.prepare(ctx, fields[run[0]:run[1]])
+		if err != nil {
+			return nil, err
+		}
+		writes = append(writes, prepared...)
+	}
+	rows := make([]batchrepo.InsertExternalChatMessagesParams, len(params))
+	for i, r := range params {
+		rows[i] = batchrepo.InsertExternalChatMessagesParams(externalRow(r, writes[i]))
+	}
+
+	inserted = make([]bool, len(params))
+	ids := make([]uuid.UUID, len(params))
+	var insertErr error
+	batchrepo.New(db).InsertExternalChatMessages(ctx, rows).QueryRow(func(i int, id uuid.UUID, err error) {
+		switch {
+		case err == nil:
+			inserted[i], ids[i] = true, id
+		case errors.Is(err, pgx.ErrNoRows):
+		case insertErr == nil:
+			insertErr = fmt.Errorf("create external chat message: %w", err)
+		}
+	})
+	if insertErr != nil {
+		return nil, insertErr
+	}
+
+	sealed := make([]insertedMessage, 0, len(params))
+	for i, r := range params {
+		if inserted[i] {
+			sealed = append(sealed, insertedMessage{chatID: r.ChatID, messageID: ids[i], write: writes[i]})
+		}
+	}
+	if err := p.finishInserted(ctx, sealed); err != nil {
+		return nil, err
+	}
+	span.wrote(len(sealed))
+	return inserted, nil
+}
+
 // UpsertCorrelatedChatMessage stores a message, or promotes the earlier
 // LiteLLM row for the same turn to the native-hook source. A promotion changes
 // attribution only, so the protected fields, their metadata and their
@@ -356,6 +423,56 @@ func (t *Transcripts) Begin(ctx context.Context, db Beginner, organizationID str
 		return nil, fmt.Errorf("begin transaction: %w", err)
 	}
 	return tx, nil
+}
+
+// canonicalRuns splits fields, in order, into the [start, end) runs that are
+// canonicalized in one query each. Postgres renders a jsonb number without an
+// exponent, so a few bytes such as 1e100000 come back as 100,000 digits. A
+// message holding such a number gets a run of its own, as a single-row insert
+// does, so one query never returns several of them; other messages render
+// close to their input size and share a run.
+func canonicalRuns(fields []transcriptcrypto.ProtectedFields) [][2]int {
+	var runs [][2]int
+	for start := 0; start < len(fields); {
+		end := start + 1
+		if !expandsWhenCanonical(fields[start]) {
+			for end < len(fields) && !expandsWhenCanonical(fields[end]) {
+				end++
+			}
+		}
+		runs = append(runs, [2]int{start, end})
+		start = end
+	}
+	return runs
+}
+
+func expandsWhenCanonical(f transcriptcrypto.ProtectedFields) bool {
+	return hasExponentNumber(f.ContentRaw) || hasExponentNumber(f.ToolCalls) || hasExponentNumber(f.ToolCallSummaries)
+}
+
+// hasExponentNumber reports whether a JSON document holds a number written
+// with an exponent, outside any string. An exponent marker directly follows a
+// digit; the e of true and false does not.
+func hasExponentNumber(doc []byte) bool {
+	inString, escaped := false, false
+	for i, c := range doc {
+		switch {
+		case inString:
+			switch {
+			case escaped:
+				escaped = false
+			case c == '\\':
+				escaped = true
+			case c == '"':
+				inString = false
+			}
+		case c == '"':
+			inString = true
+		case (c == 'e' || c == 'E') && i > 0 && doc[i-1] >= '0' && doc[i-1] <= '9':
+			return true
+		}
+	}
+	return false
 }
 
 // canonicalAll returns each message's fields with their JSON in the text form

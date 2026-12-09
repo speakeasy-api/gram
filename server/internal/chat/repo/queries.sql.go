@@ -3295,6 +3295,18 @@ func (q *Queries) LockChatRowForTest(ctx context.Context, arg LockChatRowForTest
 	return err
 }
 
+const lockExternalChatMessageWrites = `-- name: LockExternalChatMessageWrites :exec
+SELECT pg_advisory_xact_lock(hashtextextended('external-chat-messages:' || ($1::uuid)::text, 0))
+`
+
+// Serializes imported-message transactions for one chat until commit, so two
+// chunks that share unseen external ids cannot each hold one while waiting on
+// the other.
+func (q *Queries) LockExternalChatMessageWrites(ctx context.Context, chatID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockExternalChatMessageWrites, chatID)
+	return err
+}
+
 const lockSubsessionLinks = `-- name: LockSubsessionLinks :exec
 SELECT pg_advisory_xact_lock(hashtextextended('subsession:' || CAST($1 AS text), 0))
 `
