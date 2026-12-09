@@ -4231,14 +4231,22 @@ describe("Editing an agent that already exists", () => {
   // Until the agent's servers are read, its reach is unknown, not empty:
   // checking every project then could tell the operator to withdraw an issuer
   // in a project the agent never calls.
-  it("checks no project for an overriding issuer before its servers are read", async () => {
+  // The workflow's own project does not depend on the servers, so it is
+  // checked while they load; the projects they are in wait for them.
+  it("checks only the workflow's project before its servers are read", async () => {
     mocks.mcpServers.mockReturnValue(new Promise(() => {}));
     await reachExistingGitHubRule();
-    expect(mocks.workloadList).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(
+        mocks.workloadList.mock.calls.map(
+          (call) => (call[0] as { gramProject: string }).gramProject,
+        ),
+      ).toEqual(["project-one"]),
+    );
     expect(screen.queryByText(/could not read this agent/)).toBeNull();
   });
 
-  it("says it checked no project when the agent's servers could not be read", async () => {
+  it("says it could not check the servers' projects when they could not be read", async () => {
     mocks.mcpServers.mockRejectedValue(new Error("unavailable"));
     await reachExistingGitHubRule();
     expect(
@@ -4246,7 +4254,12 @@ describe("Editing an agent that already exists", () => {
         "Speakeasy could not read this agent's servers, so it could not check whether a project they are in also trusts GitHub Actions on its own.",
       ),
     ).toBeTruthy();
-    expect(mocks.workloadList).not.toHaveBeenCalled();
+    // The workflow's own project is still checked.
+    expect(
+      mocks.workloadList.mock.calls.map(
+        (call) => (call[0] as { gramProject: string }).gramProject,
+      ),
+    ).toEqual(["project-one"]);
   });
 
   // All servers scoped to one project reaches that project, even when it

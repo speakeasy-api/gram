@@ -484,9 +484,17 @@ export function useWorkloadSetup({
       ? { kind: "projects", projectIds: serverProjects }
       : { kind: "everywhere" });
   // Null checks every project; a set checks those only.
-  const reachKey =
+  // An unknown reach still checks the projects known without the servers.
+  const knownProjects =
     reach.kind === "projects"
-      ? `projects:${[...new Set(reach.projectIds.filter((id) => id !== ""))].sort().join(",")}`
+      ? reach.projectIds
+      : reach.kind === "unknown"
+        ? (reach.known ?? [])
+        : [];
+  const reachKey =
+    reach.kind === "projects" ||
+    (reach.kind === "unknown" && knownProjects.length > 0)
+      ? `projects:${[...new Set(knownProjects.filter((id) => id !== ""))].sort().join(",")}`
       : reach.kind;
   const checkedProjects = useMemo(() => {
     if (!reachKey.startsWith("projects:")) return null;
@@ -494,13 +502,14 @@ export function useWorkloadSetup({
     return new Set(ids === "" ? [] : ids.split(","));
   }, [reachKey]);
   const { shadows, unchecked, settle } = useProjectIssuers(
-    organizationTier && connection !== null && reach.kind !== "unknown"
+    organizationTier && connection !== null && reachKey !== "unknown"
       ? connection.issuer
       : null,
     checkedProjects,
   );
-  // The agent's servers could not be read, so no project was checked: say so
-  // rather than let the silence read as "nothing overrides this rule".
+  // The agent's servers could not be read, so the projects they are in were
+  // not checked: say so rather than let the silence read as "nothing
+  // overrides this rule".
   const reachFailed =
     organizationTier &&
     connection !== null &&
@@ -1095,11 +1104,12 @@ function connectFailureMessage(
 /**
  * Where an agent's servers are. Unknown while they are being read (or when
  * reading them failed), which is not the same as none: an unknown reach checks
- * no project, where none would be taken for no restriction. "everywhere" is an
- * organization-wide All servers grant.
+ * only the `known` projects, which do not depend on the servers, where none
+ * would be taken for no restriction. "everywhere" is an organization-wide All
+ * servers grant.
  */
 export type ServerReach =
-  | { kind: "unknown"; failed: boolean }
+  | { kind: "unknown"; failed: boolean; known?: string[] }
   | { kind: "everywhere" }
   | { kind: "projects"; projectIds: string[] };
 

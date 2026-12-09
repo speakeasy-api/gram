@@ -1662,6 +1662,10 @@ export function CredentialsWizard({
     }
   };
 
+  /** The project a GitHub Actions workflow names, whose issuer its sign-in
+   *  resolves first. */
+  const workflowProjects =
+    platformKey === GITHUB_ACTIONS_KEY ? [project.id] : [];
   const workload = useWorkloadSetup({
     requireOneProvider: !editing,
     // A GitHub Actions rule for an agent bound to this project applies to
@@ -1683,10 +1687,15 @@ export function CredentialsWizard({
     // there, or every project when it is organization-wide. Servers named on
     // their own count too: saving keeps those grants beside the wildcard.
     // A GitHub Actions workflow also names this project, and its sign-in
-    // resolves this project's own issuer first, servers there or not.
+    // resolves this project's own issuer first, servers there or not, so it
+    // is checked even before the servers are read.
     reach:
       existing && !reconciled
-        ? { kind: "unknown", failed: inventory.isError }
+        ? {
+            kind: "unknown",
+            failed: inventory.isError,
+            known: workflowProjects,
+          }
         : allServers && allServersProjectIDs.length === 0
           ? { kind: "everywhere" }
           : {
@@ -1695,7 +1704,7 @@ export function CredentialsWizard({
                 ...(allServers ? allServersProjectIDs : []),
                 ...connectionReach().map((server) => server.projectId),
                 ...selected.map((entry) => entry.server.projectId),
-                ...(platformKey === GITHUB_ACTIONS_KEY ? [project.id] : []),
+                ...workflowProjects,
               ],
             },
     servers: connectionReach().flatMap((server) =>
