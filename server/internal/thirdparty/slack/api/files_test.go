@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -132,6 +133,52 @@ func TestFetchImageFileRejectsNonSlackHost(t *testing.T) {
 	_, err := client.FetchImageFile(t.Context(), "F123", "tok")
 	require.ErrorContains(t, err, "not a slack.com host")
 	require.False(t, downloaded)
+}
+
+func TestFetchImageFileRevalidatesEachRedirect(t *testing.T) {
+	t.Parallel()
+
+	const signature = "signature=synthetic-slack-file-signature"
+	var trustedCalls, untrustedCalls atomic.Int32
+	untrusted := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		untrustedCalls.Add(1)
+		_, _ = w.Write(pngBytes)
+	}))
+	defer untrusted.Close()
+
+	client := newFileServer(t, func(r *http.Request) string {
+		return fmt.Sprintf(`{"ok":true,"file":{"id":"F123","url_private_download":"http://%s/download"}}`, r.Host)
+	}, func(w http.ResponseWriter, r *http.Request) {
+		trustedCalls.Add(1)
+		if r.URL.RawQuery == "" {
+			http.Redirect(w, r, "/download?hop=1", http.StatusFound)
+			return
+		}
+		http.Redirect(w, r, untrusted.URL+"/?"+signature, http.StatusFound)
+	})
+	_, err := client.FetchImageFile(t.Context(), "F123", "test-token")
+	require.ErrorIs(t, err, errFileRedirectURL)
+	require.NotContains(t, err.Error(), untrusted.URL)
+	require.NotContains(t, err.Error(), signature)
+	require.EqualValues(t, 2, trustedCalls.Load())
+	require.Zero(t, untrustedCalls.Load())
+}
+
+func TestFetchImageFileRedirectLimitOmitsLocation(t *testing.T) {
+	t.Parallel()
+
+	const signature = "signature=synthetic-slack-file-signature"
+	var calls atomic.Int32
+	client := newFileServer(t, func(r *http.Request) string {
+		return fmt.Sprintf(`{"ok":true,"file":{"id":"F123","url_private_download":"http://%s/download"}}`, r.Host)
+	}, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		http.Redirect(w, r, "/download?"+signature, http.StatusFound)
+	})
+	_, err := client.FetchImageFile(t.Context(), "F123", "test-token")
+	require.ErrorIs(t, err, errFileRedirectLimit)
+	require.NotContains(t, err.Error(), signature)
+	require.EqualValues(t, 10, calls.Load())
 }
 
 func TestFetchImageFileSurfacesSlackError(t *testing.T) {

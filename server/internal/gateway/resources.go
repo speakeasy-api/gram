@@ -183,6 +183,7 @@ func (tp *ToolProxy) doFunctionResource(
 			}
 			return nil
 		},
+		CheckRedirect:     nil,
 		RetryConfig:       functionRunnerRetryConfig(),
 		Timeout:           functionRunnerCallTimeout,
 		DisableKeepAlives: true,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -20,6 +21,11 @@ const (
 
 	// imageFetchTimeout bounds the full resolve+download of one file.
 	imageFetchTimeout = 30 * time.Second
+)
+
+var (
+	errFileRedirectURL   = errors.New("refused Slack file redirect to an untrusted destination")
+	errFileRedirectLimit = errors.New("stopped after 10 redirects")
 )
 
 // allowedImageMIMEs is the sniffed-MIME allowlist for downloaded files.
@@ -159,8 +165,32 @@ func (c *Client) downloadFile(ctx context.Context, fileURL string, token string)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 
-	resp, err := c.httpClient.Do(req)
+	// Keep the shared client's transport, timeout, and redirect policy, but
+	// also require each file redirect to pass the initial URL's trust checks.
+	client := *c.httpClient
+	checkRedirect := client.CheckRedirect
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if err := c.checkFileURL(req.URL); err != nil {
+			return errFileRedirectURL
+		}
+		if checkRedirect != nil {
+			return checkRedirect(req, via)
+		}
+		if len(via) >= 10 {
+			return errFileRedirectLimit
+		}
+		return nil
+	}
+	resp, err := client.Do(req)
 	if err != nil {
+		// net/http wraps a redirect refusal with the raw Location. Do not
+		// propagate a potentially signed URL to callers that log this error.
+		switch {
+		case errors.Is(err, errFileRedirectURL):
+			err = errFileRedirectURL
+		case errors.Is(err, errFileRedirectLimit):
+			err = errFileRedirectLimit
+		}
 		return nil, fmt.Errorf("get file content: %w", err)
 	}
 	defer o11y.NoLogDefer(func() error { return resp.Body.Close() })

@@ -10,12 +10,14 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"path"
 	"reflect"
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,6 +29,7 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
+	"golang.org/x/net/idna"
 
 	"github.com/google/uuid"
 	"github.com/speakeasy-api/gram/server/internal/attr"
@@ -68,6 +71,7 @@ const (
 	// caller cancelling mid-execution (which yields a non-retryable
 	// context.DeadlineExceeded and a PP03 at the Fly edge).
 	functionRunnerCallTimeout = 6 * time.Minute
+	maxHTTPToolRedirects      = 5
 )
 
 var proxiedHeaders = []string{
@@ -551,6 +555,7 @@ func (tp *ToolProxy) doFunction(
 			responseStatusCode = resp.StatusCode
 			return oops.E(oops.CodeFailedPrecondition, nil, "server not configured: missing environment variables %s", strings.Join(missingVariables, ", ")).LogWarn(ctx, logger)
 		},
+		CheckRedirect:     nil,
 		RetryConfig:       functionRunnerRetryConfig(),
 		Timeout:           functionRunnerCallTimeout,
 		DisableKeepAlives: true,
@@ -900,6 +905,7 @@ func (tp *ToolProxy) doHTTP(
 			}
 			return nil
 		},
+		CheckRedirect:     checkHTTPToolRedirect,
 		RetryConfig:       httpToolRetryConfig(),
 		Timeout:           httpToolCallTimeout,
 		ID:                descriptor.ID,
@@ -955,6 +961,76 @@ func (tp *ToolProxy) doPrompt(ctx context.Context, logger *slog.Logger, w http.R
 	return nil
 }
 
+var (
+	errHTTPToolRedirectOrigin = errors.New("tool redirect must stay on the original origin")
+	errHTTPToolRedirectLimit  = fmt.Errorf("stopped after %d tool redirects", maxHTTPToolRedirects)
+)
+
+func checkHTTPToolRedirect(req *http.Request, via []*http.Request) error {
+	origin, originOK := canonicalHTTPToolOrigin(via[0].URL)
+	target, targetOK := canonicalHTTPToolOrigin(req.URL)
+	// A scheme change includes HTTPS-to-HTTP downgrades. Reject any origin
+	// change before net/http can replay a request body. Clear all copied
+	// headers because tool credentials can use arbitrary header names.
+	if !originOK || !targetOK || origin != target {
+		clear(req.Header)
+		return errHTTPToolRedirectOrigin
+	}
+	if len(via) > maxHTTPToolRedirects {
+		return errHTTPToolRedirectLimit
+	}
+	return nil
+}
+
+type httpToolOrigin struct {
+	scheme string
+	host   string
+	port   uint16
+}
+
+func canonicalHTTPToolOrigin(u *url.URL) (httpToolOrigin, bool) {
+	var invalid httpToolOrigin
+	var port uint16
+	switch u.Scheme {
+	case "http":
+		port = 80
+	case "https":
+		port = 443
+	default:
+		return invalid, false
+	}
+	if value := u.Port(); value != "" {
+		n, err := strconv.ParseUint(value, 10, 16)
+		if err != nil {
+			return invalid, false
+		}
+		port = uint16(n)
+	}
+
+	host := u.Hostname()
+	if strings.HasPrefix(u.Host, "[") {
+		ip, err := netip.ParseAddr(host)
+		if err != nil || !ip.Is6() {
+			return invalid, false
+		}
+		host = ip.String()
+	} else {
+		// Like net/http, apply IDNA Lookup only to non-ASCII hostnames.
+		if strings.IndexFunc(host, func(r rune) bool { return r > 127 }) != -1 {
+			ascii, err := idna.Lookup.ToASCII(host)
+			if err != nil {
+				return invalid, false
+			}
+			host = ascii
+		}
+		host = strings.ToLower(host)
+	}
+	if host == "" {
+		return invalid, false
+	}
+	return httpToolOrigin{scheme: u.Scheme, host: host, port: port}, true
+}
+
 type ReverseProxyOptions struct {
 	Logger                    *slog.Logger
 	Tracer                    trace.Tracer
@@ -966,6 +1042,7 @@ type ReverseProxyOptions struct {
 	Policy                    *guardian.Policy
 	ResponseStatusCodeCapture *int
 	VerifyResponse            func(*http.Response) error
+	CheckRedirect             func(*http.Request, []*http.Request) error
 	Attributes                tm.HTTPLogAttributes
 	// RetryConfig is the retry policy applied to the proxied request. Callers
 	// pass functionRunnerRetryConfig (POST retries on the pre-execution-safe
@@ -1037,8 +1114,9 @@ func reverseProxyRequest(ctx context.Context, opts ReverseProxyOptions) error {
 	)
 
 	client := &http.Client{
-		Timeout:   opts.Timeout,
-		Transport: otelTransport,
+		Timeout:       opts.Timeout,
+		Transport:     otelTransport,
+		CheckRedirect: opts.CheckRedirect,
 	}
 
 	executeRequest := func() (*http.Response, error) {
@@ -1059,6 +1137,14 @@ func reverseProxyRequest(ctx context.Context, opts ReverseProxyOptions) error {
 	}
 	resp, err := retryWithBackoff(ctx, opts.RetryConfig, executeRequest)
 	if err != nil {
+		// net/http wraps a redirect refusal with the raw Location, which can
+		// contain credentials. Keep only the policy reason for diagnostics.
+		switch {
+		case errors.Is(err, errHTTPToolRedirectOrigin):
+			err = errHTTPToolRedirectOrigin
+		case errors.Is(err, errHTTPToolRedirectLimit):
+			err = errHTTPToolRedirectLimit
+		}
 		// The caller answers a call abandoned for shutdown itself, so it is
 		// not logged as a gateway failure here. The proxied request did fail,
 		// so its span still records the interrupt.

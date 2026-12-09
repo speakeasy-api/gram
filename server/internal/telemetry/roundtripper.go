@@ -43,8 +43,7 @@ var allowedNonSensitiveHeaders = map[string]bool{
 	"user-agent": true,
 	"referer":    true,
 
-	// Content location
-	"location":         true,
+	// Do not retain Location: redirect targets can contain signed URLs.
 	"content-location": true,
 
 	// Range requests

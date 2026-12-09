@@ -6,16 +6,18 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/internal/functions"
@@ -3260,63 +3262,170 @@ func TestToolProxy_Do_HTTPTool_ArgumentVariablesIgnoredAndServerVariableReported
 	require.Equal(t, "TEST_SERVER_URL", report.ServerVariable)
 }
 
-func TestToolProxy_Do_HTTPTool_RedirectStrippedCredentialNotReported(t *testing.T) {
+func TestToolProxy_Do_HTTPTool_RedirectPolicy(t *testing.T) {
 	t.Parallel()
 
-	var finalAuthorization atomic.Value
-	final := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		finalAuthorization.Store(r.Header.Get("Authorization"))
-		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
-		w.WriteHeader(http.StatusUnauthorized)
-	}))
-	defer final.Close()
-	// localhost is another host than the listener's IP literal, whether IPv4 or [::1].
-	parsed, err := url.Parse(final.URL)
-	require.NoError(t, err)
-	finalURL := "http://" + net.JoinHostPort("localhost", parsed.Port())
-	start := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, finalURL+r.URL.Path, http.StatusTemporaryRedirect)
-	}))
-	defer start.Close()
+	for _, tc := range []struct {
+		name        string
+		crossOrigin bool
+		tooMany     bool
+		wantErr     error
+	}{
+		{name: "five same-origin redirects are allowed"},
+		{name: "sixth redirect is refused", tooMany: true, wantErr: errHTTPToolRedirectLimit},
+		{name: "cross-origin redirect is refused", crossOrigin: true, wantErr: errHTTPToolRedirectOrigin},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			const (
+				payload       = `{"message":"test payload"}`
+				locationQuery = "?signature=synthetic-redirect-signature"
+			)
+			var foreignCalls, toolCalls atomic.Int32
+			foreign := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				foreignCalls.Add(1)
+				assert.Empty(t, r.Header.Get("X-API-Key"))
+				body, err := io.ReadAll(r.Body)
+				assert.NoError(t, err)
+				assert.Empty(t, body)
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			defer foreign.Close()
+			start := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				toolCalls.Add(1)
+				assert.Equal(t, http.MethodPost, r.Method)
+				assert.Equal(t, "test-key", r.Header.Get("X-API-Key"))
+				body, err := io.ReadAll(r.Body)
+				assert.NoError(t, err)
+				assert.JSONEq(t, payload, string(body))
 
-	logger := testenv.NewLogger(t)
-	tracerProvider := testenv.NewTracerProvider(t)
-	policy, err := guardian.NewUnsafePolicy(tracerProvider, []string{})
-	require.NoError(t, err)
+				hop, err := strconv.Atoi(strings.TrimPrefix(r.URL.Path, "/"))
+				if !assert.NoError(t, err) {
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				switch {
+				case tc.crossOrigin && hop == 1:
+					http.Redirect(w, r, foreign.URL+locationQuery, http.StatusTemporaryRedirect)
+				case hop < 5:
+					http.Redirect(w, r, fmt.Sprintf("/%d", hop+1), http.StatusTemporaryRedirect)
+				case hop == 5 && tc.tooMany:
+					http.Redirect(w, r, "/6"+locationQuery, http.StatusTemporaryRedirect)
+				default:
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = io.WriteString(w, `{"ok":true}`)
+				}
+			}))
+			defer start.Close()
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&logs, nil))
+			recorder := tracetest.NewSpanRecorder()
+			tracerProvider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+			t.Cleanup(func() { require.NoError(t, tracerProvider.Shutdown(context.Background())) })
+			policy, err := guardian.NewUnsafePolicy(tracerProvider, []string{})
+			require.NoError(t, err)
 
-	plan := &HTTPToolCallPlan{
-		ServerEnvVar:     "TEST_SERVER_URL",
-		DefaultServerUrl: NullString{Value: start.URL, Valid: true},
-		Security: []*HTTPToolSecurity{
-			{
-				Type:         NullString{Value: "http", Valid: true},
-				Scheme:       NullString{Value: "bearer", Valid: true},
-				EnvVariables: []string{"API_TOKEN"},
-			},
-		},
-		SecurityScopes:     map[string][]string{},
-		Method:             "GET",
-		Path:               "/test",
-		Schema:             []byte{},
-		HeaderParams:       map[string]*HTTPParameter{},
-		QueryParams:        map[string]*HTTPParameter{},
-		PathParams:         map[string]*HTTPParameter{},
-		RequestContentType: NullString{Value: "application/json", Valid: true},
-		ResponseFilter:     nil,
+			plan := &HTTPToolCallPlan{
+				ServerEnvVar:     "TEST_SERVER_URL",
+				DefaultServerUrl: NullString{Value: start.URL, Valid: true},
+				Security: []*HTTPToolSecurity{
+					{
+						Type:         NullString{Value: "apiKey", Valid: true},
+						Scheme:       NullString{Value: "apiKey", Valid: true},
+						Name:         NullString{Value: "X-API-Key", Valid: true},
+						Placement:    NullString{Value: "header", Valid: true},
+						EnvVariables: []string{"API_KEY"},
+					},
+				},
+				SecurityScopes:     map[string][]string{},
+				Method:             http.MethodPost,
+				Path:               "/0",
+				Schema:             []byte{},
+				HeaderParams:       map[string]*HTTPParameter{},
+				QueryParams:        map[string]*HTTPParameter{},
+				PathParams:         map[string]*HTTPParameter{},
+				RequestContentType: NullString{Value: "application/json", Valid: true},
+				ResponseFilter:     nil,
+			}
+			bodyBytes, err := json.Marshal(ToolCallBody{Body: json.RawMessage(payload)})
+			require.NoError(t, err)
+
+			proxy := NewToolProxy(logger, tracerProvider, testenv.NewMeterProvider(t), ToolCallSourceDirect, testenv.NewEncryptionClient(t), nil, policy, funcs, nil, nil)
+			w := httptest.NewRecorder()
+			attributes := tm.HTTPLogAttributes{}
+			err = proxy.Do(t.Context(), w, bytes.NewReader(bodyBytes), toolconfig.ToolCallEnv{
+				SystemEnv:  toolconfig.CIEnvFrom(map[string]string{"API_KEY": "test-key"}),
+				UserConfig: toolconfig.NewCaseInsensitiveEnv(),
+			}, NewHTTPToolCallPlan(newTestToolDescriptor(), plan), attributes)
+			if tc.wantErr != nil {
+				require.ErrorIs(t, err, tc.wantErr)
+				require.Contains(t, logs.String(), tc.wantErr.Error())
+				require.NotContains(t, logs.String(), locationQuery)
+				require.NotContains(t, fmt.Sprint(attributes), locationQuery)
+				var proxySpanError string
+				for _, span := range recorder.Ended() {
+					if strings.HasPrefix(span.Name(), "gateway_proxy.") {
+						proxySpanError = span.Status().Description
+					}
+				}
+				require.Equal(t, "failed to execute request: "+tc.wantErr.Error(), proxySpanError)
+			} else {
+				require.NoError(t, err)
+				require.Equal(t, http.StatusOK, w.Code)
+				require.JSONEq(t, `{"ok":true}`, w.Body.String())
+			}
+			require.Zero(t, foreignCalls.Load())
+			if tc.crossOrigin {
+				require.EqualValues(t, 2, toolCalls.Load())
+			} else {
+				require.EqualValues(t, 6, toolCalls.Load())
+			}
+		})
 	}
-	bodyBytes, err := json.Marshal(ToolCallBody{})
-	require.NoError(t, err)
+}
 
-	proxy := NewToolProxy(logger, tracerProvider, testenv.NewMeterProvider(t), ToolCallSourceDirect, testenv.NewEncryptionClient(t), nil, policy, funcs, nil, nil)
-	report := &toolconfig.CredentialReport{}
-	err = proxy.Do(t.Context(), httptest.NewRecorder(), bytes.NewReader(bodyBytes), toolconfig.ToolCallEnv{
-		SystemEnv:   toolconfig.CIEnvFrom(map[string]string{"API_TOKEN": "saved-token"}),
-		UserConfig:  toolconfig.NewCaseInsensitiveEnv(),
-		Credentials: report,
-	}, NewHTTPToolCallPlan(newTestToolDescriptor(), plan), tm.HTTPLogAttributes{})
-	require.NoError(t, err)
-
-	require.Empty(t, finalAuthorization.Load(), "the redirect to another host dropped the credential")
-	require.Empty(t, report.Sent, "a credential the final request did not carry is not reported")
-	require.Equal(t, []string{`Bearer error="invalid_token"`}, report.Challenges)
+func TestCheckHTTPToolRedirectOrigin(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		origin string
+		target string
+		allow  bool
+	}{
+		{name: "relative redirect on an ASCII name with underscore", origin: "http://api_internal.example.test", target: "/next", allow: true},
+		{name: "relative redirect on an ASCII name with literal hyphens", origin: "http://ab--cd.example.test", target: "/next", allow: true},
+		{name: "relative redirect on a literal ACE-like ASCII name", origin: "http://xn--a.example.test", target: "/next", allow: true},
+		{name: "different ASCII names with underscore", origin: "http://api_internal.example.test", target: "http://other_internal.example.test"},
+		{name: "DNS case and default port", origin: "https://api.example.test", target: "https://API.example.test:443", allow: true},
+		{name: "numeric port", origin: "http://api.example.test:8080", target: "http://api.example.test:08080", allow: true},
+		{name: "IPv6 spelling", origin: "https://[2001:db8::1]", target: "https://[2001:0DB8:0:0:0:0:0:1]", allow: true},
+		{name: "IDNA spelling", origin: "https://bücher.example.test", target: "https://xn--bcher-kva.example.test", allow: true},
+		{name: "distinct names under IDNA", origin: "https://σ.example.test", target: "https://ς.example.test"},
+		{name: "different DNS name", origin: "https://api.example.test", target: "https://sub.api.example.test"},
+		{name: "different port", origin: "https://api.example.test", target: "https://api.example.test:8443"},
+		{name: "downgrade", origin: "https://api.example.test", target: "http://api.example.test:443"},
+		{name: "invalid port", origin: "https://api.example.test:65536", target: "https://api.example.test:65536"},
+		{name: "different IPv6 address", origin: "https://[2001:db8::1]", target: "https://[2001:db8::2]"},
+		{name: "invalid IDNA", origin: "https://a\u200db.example.test", target: "https://a\u200db.example.test"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			origin := httptest.NewRequest(http.MethodPost, tc.origin, nil)
+			req := origin.Clone(t.Context())
+			var err error
+			req.URL, err = origin.URL.Parse(tc.target)
+			require.NoError(t, err)
+			req.Header.Set("X-API-Key", "test-key")
+			req.Header.Set("Authorization", "Bearer test-token")
+			err = checkHTTPToolRedirect(req, []*http.Request{origin})
+			if tc.allow {
+				require.NoError(t, err)
+				require.Equal(t, "test-key", req.Header.Get("X-API-Key"))
+				require.Equal(t, "Bearer test-token", req.Header.Get("Authorization"))
+			} else {
+				require.ErrorIs(t, err, errHTTPToolRedirectOrigin)
+				require.Empty(t, req.Header)
+			}
+		})
+	}
 }
