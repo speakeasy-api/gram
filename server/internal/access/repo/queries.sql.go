@@ -3447,6 +3447,62 @@ func (q *Queries) ListAgentRolePrincipals(ctx context.Context, arg ListAgentRole
 	return items, nil
 }
 
+const listAgentWorkloadAssignments = `-- name: ListAgentWorkloadAssignments :many
+SELECT wa.workload_issuer_id, wa.match_kind, wa.subject
+FROM workload_agent_assignments AS wa
+JOIN workload_issuers AS wi ON wi.organization_id = wa.organization_id AND wi.id = wa.workload_issuer_id
+WHERE wa.organization_id = $1
+  AND wa.agent_id = $2
+  AND wa.deleted IS FALSE
+  AND wi.deleted IS FALSE
+  AND (
+    wa.match_kind = 'exact'
+    OR (
+      wa.match_kind = 'wildcard'
+      AND wi.allow_wildcard_admission
+      AND wa.subject LIKE '%*'
+      AND length(wa.subject) > 1
+    )
+  )
+ORDER BY wa.workload_issuer_id, wa.match_kind, wa.subject
+`
+
+type ListAgentWorkloadAssignmentsParams struct {
+	OrganizationID string
+	AgentID        uuid.UUID
+}
+
+type ListAgentWorkloadAssignmentsRow struct {
+	WorkloadIssuerID uuid.UUID
+	MatchKind        string
+	Subject          string
+}
+
+// The live assignments that can sign workloads in as one agent, for finding
+// the workloads whose challenges count as the agent's. Wildcard rules count
+// only while their issuer allows wildcard admission. A workload these rules
+// match can still resolve to another agent through an exact or longer rule,
+// so callers confirm each candidate with ResolveChallengeWorkloadAgents.
+func (q *Queries) ListAgentWorkloadAssignments(ctx context.Context, arg ListAgentWorkloadAssignmentsParams) ([]ListAgentWorkloadAssignmentsRow, error) {
+	rows, err := q.db.Query(ctx, listAgentWorkloadAssignments, arg.OrganizationID, arg.AgentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAgentWorkloadAssignmentsRow
+	for rows.Next() {
+		var i ListAgentWorkloadAssignmentsRow
+		if err := rows.Scan(&i.WorkloadIssuerID, &i.MatchKind, &i.Subject); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAssignableAgents = `-- name: ListAssignableAgents :many
 SELECT id, name
 FROM agents
@@ -5665,6 +5721,76 @@ func (q *Queries) ReplaceOrganizationRoleAssignment(ctx context.Context, arg Rep
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const resolveChallengeWorkloadAgents = `-- name: ResolveChallengeWorkloadAgents :many
+SELECT w.principal_urn::text AS principal_urn, workload_agent.agent_id
+FROM unnest($1::text[]) AS w(principal_urn)
+JOIN LATERAL (
+  SELECT wa.agent_id
+  FROM workload_agent_assignments AS wa
+  JOIN workload_issuers AS wi ON wi.organization_id = wa.organization_id AND wi.id = wa.workload_issuer_id
+  WHERE starts_with(w.principal_urn, 'workload:')
+    AND wa.organization_id = $2::text
+    AND wa.workload_issuer_id::text = substring(w.principal_urn FROM 10 FOR 36)
+    AND wa.deleted IS FALSE
+    AND wi.deleted IS FALSE
+    AND (
+      (wa.match_kind = 'exact' AND wa.subject = substring(w.principal_urn FROM 47))
+      OR (
+        wa.match_kind = 'wildcard'
+        AND wi.allow_wildcard_admission
+        AND wa.subject LIKE '%*'
+        AND length(wa.subject) > 1
+        AND starts_with(substring(w.principal_urn FROM 47), left(wa.subject, length(wa.subject) - 1))
+      )
+    )
+  ORDER BY (wa.match_kind = 'exact') DESC, length(wa.subject) DESC
+  LIMIT 1
+) AS workload_agent ON TRUE
+JOIN agents AS a
+  ON a.organization_id = $2::text
+  AND a.id = workload_agent.agent_id
+  AND a.deleted IS FALSE
+`
+
+type ResolveChallengeWorkloadAgentsParams struct {
+	PrincipalUrns  []string
+	OrganizationID string
+}
+
+type ResolveChallengeWorkloadAgentsRow struct {
+	PrincipalUrn string
+	AgentID      uuid.UUID
+}
+
+// The agent each workload principal signs in as, for naming a workload's
+// challenges after its agent. Resolved the way
+// workloadidentity.ResolveWorkloadAgentAssignment resolves one workload: exact
+// before wildcard, the longer stem first, live issuers only, and wildcard
+// rules only while the issuer allows them. An agent that has been deleted
+// resolves to nothing, as does a workload with no assignment.
+//
+// `workload:` is 9 characters and the issuer id a 36-character UUID, so the
+// issuer id starts at 10 and the external subject at 47.
+func (q *Queries) ResolveChallengeWorkloadAgents(ctx context.Context, arg ResolveChallengeWorkloadAgentsParams) ([]ResolveChallengeWorkloadAgentsRow, error) {
+	rows, err := q.db.Query(ctx, resolveChallengeWorkloadAgents, arg.PrincipalUrns, arg.OrganizationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ResolveChallengeWorkloadAgentsRow
+	for rows.Next() {
+		var i ResolveChallengeWorkloadAgentsRow
+		if err := rows.Scan(&i.PrincipalUrn, &i.AgentID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const revokeTemporaryGrant = `-- name: RevokeTemporaryGrant :one

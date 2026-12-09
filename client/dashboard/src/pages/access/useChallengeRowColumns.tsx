@@ -1,5 +1,4 @@
 import { IdentityLink } from "@/components/identity-link";
-import { actingPrincipalText } from "@/components/ui/ActingPrincipal/text";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/Avatar";
 import {
   Tooltip,
@@ -19,7 +18,9 @@ import { OutcomeBadge } from "./ChallengesTab";
 import { ResourceLink } from "./ResourceLink";
 import { useResourceLinkMaps } from "./useResourceLinkMaps";
 import {
+  challengeAgentDisplay,
   getInitials,
+  isAgentChallenge,
   hasActiveTemporaryGrant,
   principalDisplayName,
   reasonLabel,
@@ -78,7 +79,8 @@ export function useChallengeRowColumns(
         render: (row: ChallengeBucket) => {
           if (isChild(row)) return null;
           const isApiKey = row.principalType === "api_key";
-          const isAgent = row.principalType === "agent";
+          // A workload signs in as an agent, so it wears the agent's face.
+          const isAgent = isAgentChallenge(row);
           const display = principalDisplayName(row.userEmail, row.principalUrn);
           return (
             <div className={cn("shrink-0", rowFade(row))}>
@@ -118,35 +120,50 @@ export function useChallengeRowColumns(
           // renders just the name/link. No authorizer — a challenge records
           // the one principal that was checked, so naming a person here would
           // invent a delegation this row knows nothing about.
-          if (row.principalType === "agent") {
-            const agentId = row.principalUrn.replace(/^agent:/, "");
-            const agent = agentsById?.get(agentId);
-            const agentLabel = actingPrincipalText({
-              id: agentId,
-              name: agent?.name,
-            });
+          //
+          // A workload is named after the agent it signs in as; its own
+          // identifier is detail for the tooltip, never the label.
+          if (isAgentChallenge(row)) {
+            const { agentId, label, readable } = challengeAgentDisplay(
+              row,
+              agentsById,
+            );
+            const isWorkload = row.principalType === "workload";
+            const hasTooltip = isWorkload || row.roleSlugs.length > 0;
+            const linked = readable && agentId !== null;
             return (
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Text
+                    // An unlinked workload label takes focus itself, so the
+                    // tooltip with the workload's identifier opens from the
+                    // keyboard too; a linked label opens it from the link.
+                    tabIndex={isWorkload && !linked ? 0 : undefined}
                     variant="body"
                     className={cn(
                       "min-w-0 truncate text-sm font-medium",
                       rowFade(row),
                     )}
                   >
-                    {agent !== undefined ? (
-                      <IdentityLink identifier={{ urn: row.principalUrn }}>
-                        {agentLabel}
+                    {linked && agentId ? (
+                      <IdentityLink identifier={{ urn: `agent:${agentId}` }}>
+                        {label}
                       </IdentityLink>
                     ) : (
-                      agentLabel
+                      label
                     )}
                   </Text>
                 </TooltipTrigger>
-                {row.roleSlugs.length > 0 && (
-                  <TooltipContent side="bottom">
-                    Roles: {row.roleSlugs.join(", ")}
+                {hasTooltip && (
+                  <TooltipContent side="bottom" className="max-w-sm">
+                    {isWorkload && (
+                      <p className="break-all">
+                        Signed in as workload {row.principalUrn}
+                      </p>
+                    )}
+                    {row.roleSlugs.length > 0 && (
+                      <p>Roles: {row.roleSlugs.join(", ")}</p>
+                    )}
                   </TooltipContent>
                 )}
               </Tooltip>

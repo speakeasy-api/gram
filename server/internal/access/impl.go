@@ -971,12 +971,18 @@ func (s *Service) ListChallenges(ctx context.Context, payload *gen.ListChallenge
 		return nil, oops.E(oops.CodeBadRequest, err, "%s", err.Error()).LogError(ctx, s.logger)
 	}
 
+	principalURNs, err := s.challengePrincipalURNs(ctx, authCtx.ActiveOrganizationID, payload.PrincipalUrn, true)
+	if err != nil {
+		return nil, err
+	}
+
 	filters := chrepo.ChallengeListFilters{
 		ChallengeFilters: chrepo.ChallengeFilters{
 			OrganizationID: authCtx.ActiveOrganizationID,
 			ProjectID:      payload.ProjectID,
 			Outcome:        payload.Outcome,
 			PrincipalURN:   payload.PrincipalUrn,
+			PrincipalURNs:  principalURNs,
 			Scope:          payload.Scope,
 			ExcludeScopes:  payload.ExcludeScopes,
 			MemberUserIDs:  memberIDs,
@@ -1141,6 +1147,12 @@ func (s *Service) buildChallengeResult(ctx context.Context, authCtx *contextvalu
 	}
 	userMap := s.fetchChallengeUserInfo(ctx, userIDs)
 
+	principalURNs := make([]string, 0, len(challenges))
+	for _, c := range challenges {
+		principalURNs = append(principalURNs, c.PrincipalURN)
+	}
+	workloadAgents := s.challengeRowAgents(ctx, authCtx.ActiveOrganizationID, principalURNs)
+
 	// Build response.
 	result := make([]*gen.AuthzChallenge, 0, len(challenges))
 	for _, c := range challenges {
@@ -1210,6 +1222,7 @@ func (s *Service) buildChallengeResult(ctx context.Context, authCtx *contextvalu
 			ProjectID:                pProjectID,
 			PrincipalUrn:             c.PrincipalURN,
 			PrincipalType:            c.PrincipalType,
+			AgentID:                  challengeAgentID(c.PrincipalType, c.PrincipalURN, workloadAgents),
 			UserEmail:                pUserEmail,
 			PhotoURL:                 pPhotoURL,
 			Operation:                c.Operation,
@@ -1268,12 +1281,18 @@ func (s *Service) ListChallengeBuckets(ctx context.Context, payload *gen.ListCha
 		return nil, err
 	}
 
+	principalURNs, err := s.challengePrincipalURNs(ctx, authCtx.ActiveOrganizationID, payload.PrincipalUrn, false)
+	if err != nil {
+		return nil, err
+	}
+
 	filters := chrepo.ChallengeBucketFilters{
 		ChallengeFilters: chrepo.ChallengeFilters{
 			OrganizationID: authCtx.ActiveOrganizationID,
 			ProjectID:      payload.ProjectID,
 			Outcome:        payload.Outcome,
 			PrincipalURN:   payload.PrincipalUrn,
+			PrincipalURNs:  principalURNs,
 			Scope:          payload.Scope,
 			ExcludeScopes:  nil,
 			MemberUserIDs:  memberIDs,
@@ -1330,6 +1349,12 @@ func (s *Service) ListChallengeBuckets(ctx context.Context, payload *gen.ListCha
 		}
 	}
 	userMap := s.fetchChallengeUserInfo(ctx, userIDs)
+
+	principalURNs = make([]string, 0, len(buckets))
+	for _, b := range buckets {
+		principalURNs = append(principalURNs, b.PrincipalURN)
+	}
+	workloadAgents := s.challengeRowAgents(ctx, authCtx.ActiveOrganizationID, principalURNs)
 
 	// Build response.
 	result := make([]*gen.ChallengeBucket, 0, len(buckets))
@@ -1397,6 +1422,7 @@ func (s *Service) ListChallengeBuckets(ctx context.Context, payload *gen.ListCha
 			ProjectID:                pProjectID,
 			PrincipalUrn:             b.PrincipalURN,
 			PrincipalType:            b.PrincipalType,
+			AgentID:                  challengeAgentID(b.PrincipalType, b.PrincipalURN, workloadAgents),
 			UserEmail:                pUserEmail,
 			PhotoURL:                 pPhotoURL,
 			Operation:                b.Operation,

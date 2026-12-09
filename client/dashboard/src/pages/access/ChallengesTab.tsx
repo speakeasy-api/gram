@@ -7,7 +7,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/Select";
-import { actingPrincipalText } from "@/components/ui/ActingPrincipal/text";
 import { SkeletonTable } from "@/components/ui/SkeletonTable";
 import { Text } from "@/components/ui/Text";
 import { cn } from "@/lib/utils";
@@ -24,7 +23,13 @@ import { Check } from "lucide-react";
 import { keepPreviousData } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
-import { isDisplayableBucket, principalDisplayName } from "./challengeHelpers";
+import {
+  challengeAgentFilterLabel,
+  challengeAgentId,
+  isAgentChallenge,
+  isDisplayableBucket,
+  principalDisplayName,
+} from "./challengeHelpers";
 import { useChallengeRowColumns } from "./useChallengeRowColumns";
 import { useGrantFlow } from "./useGrantFlow";
 
@@ -56,6 +61,7 @@ function challengeToBucket(c: AuthzChallenge): ChallengeBucket {
     projectId: c.projectId,
     principalUrn: c.principalUrn,
     principalType: c.principalType,
+    agentId: c.agentId,
     userEmail: c.userEmail,
     photoUrl: c.photoUrl,
     operation: c.operation,
@@ -377,9 +383,7 @@ export function ChallengesTab(): JSX.Element {
   // Named agents for the rows and the dropdown. The challenge carries only
   // the urn, and an id off a challenge is not permission to open the agent,
   // so the roster is both the name and the decision to link.
-  const agents = useReadableAgents(
-    rows.some((bucket) => bucket.principalType === "agent"),
-  );
+  const agents = useReadableAgents(rows.some(isAgentChallenge));
   const agentsById = useMemo(
     () =>
       new Map(
@@ -399,20 +403,21 @@ export function ChallengesTab(): JSX.Element {
       // `principal_urn`, and an agent challenge can carry the acting user's
       // address — keying by that would have hung an agent's name on a
       // person's filter value, and merged two agents into one option.
-      const value =
-        bucket.principalType === "agent"
-          ? bucket.principalUrn
-          : (bucket.userEmail ?? bucket.principalUrn);
+      //
+      // A workload is filed under the agent it signs in as: the API widens
+      // an agent's urn to its workloads, so choosing the agent returns both.
+      // A workload whose agent is unknown keeps its own urn as the value.
+      const agentId = challengeAgentId(bucket);
+      const value = isAgentChallenge(bucket)
+        ? agentId
+          ? `agent:${agentId}`
+          : bucket.principalUrn
+        : (bucket.userEmail ?? bucket.principalUrn);
       if (!value) continue;
-      // An option is plain text, so an agent takes the shared wording rather
-      // than the urn the identity helper falls back to. Said in one place, so
-      // the dropdown and the rows below it name the same agent the same way.
-      if (bucket.principalType === "agent") {
-        const id = bucket.principalUrn.replace(/^agent:/, "");
-        principals.set(
-          value,
-          actingPrincipalText({ id, name: agentsById.get(id)?.name }),
-        );
+      // An option is plain text, so an agent takes the same wording as the
+      // rows below it, plus what tells two unknown agents apart.
+      if (isAgentChallenge(bucket)) {
+        principals.set(value, challengeAgentFilterLabel(bucket, agentsById));
       } else {
         principals.set(
           value,

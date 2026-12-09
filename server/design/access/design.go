@@ -2240,6 +2240,10 @@ var AuthzChallengeModel = Type("AuthzChallenge", func() {
 		Description("Kind of principal.")
 		Enum("user", "api_key", "assistant", "agent", "workload")
 	})
+	Attribute("agent_id", String, func() {
+		Description("The agent this principal acts as: the agent itself, or the agent a workload signs in as. Absent for other principals and when a workload's agent is not assigned or no longer exists.")
+		Format(FormatUUID)
+	})
 	Attribute("user_email", String, "Email when available.")
 	Attribute("photo_url", String, "User avatar URL when available.")
 	Attribute("operation", String, func() {
@@ -2315,6 +2319,10 @@ var ChallengeBucketModel = Type("ChallengeBucket", func() {
 	Attribute("principal_type", String, func() {
 		Description("Kind of principal.")
 		Enum("user", "api_key", "assistant", "agent", "workload")
+	})
+	Attribute("agent_id", String, func() {
+		Description("The agent this principal acts as: the agent itself, or the agent a workload signs in as. Absent for other principals and when a workload's agent is not assigned or no longer exists.")
+		Format(FormatUUID)
 	})
 	Attribute("user_email", String, "Email when available.")
 	Attribute("photo_url", String, "User avatar URL when available.")

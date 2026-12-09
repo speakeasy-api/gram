@@ -11292,6 +11292,10 @@ type AuthzChallengeResponseBody struct {
 	PrincipalUrn *string `form:"principal_urn,omitempty" json:"principal_urn,omitempty" xml:"principal_urn,omitempty"`
 	// Kind of principal.
 	PrincipalType *string `form:"principal_type,omitempty" json:"principal_type,omitempty" xml:"principal_type,omitempty"`
+	// The agent this principal acts as: the agent itself, or the agent a workload
+	// signs in as. Absent for other principals and when a workload's agent is not
+	// assigned or no longer exists.
+	AgentID *string `form:"agent_id,omitempty" json:"agent_id,omitempty" xml:"agent_id,omitempty"`
 	// Email when available.
 	UserEmail *string `form:"user_email,omitempty" json:"user_email,omitempty" xml:"user_email,omitempty"`
 	// User avatar URL when available.
@@ -11356,6 +11360,10 @@ type ChallengeBucketResponseBody struct {
 	PrincipalUrn *string `form:"principal_urn,omitempty" json:"principal_urn,omitempty" xml:"principal_urn,omitempty"`
 	// Kind of principal.
 	PrincipalType *string `form:"principal_type,omitempty" json:"principal_type,omitempty" xml:"principal_type,omitempty"`
+	// The agent this principal acts as: the agent itself, or the agent a workload
+	// signs in as. Absent for other principals and when a workload's agent is not
+	// assigned or no longer exists.
+	AgentID *string `form:"agent_id,omitempty" json:"agent_id,omitempty" xml:"agent_id,omitempty"`
 	// Email when available.
 	UserEmail *string `form:"user_email,omitempty" json:"user_email,omitempty" xml:"user_email,omitempty"`
 	// User avatar URL when available.
@@ -35330,6 +35338,9 @@ func ValidateAuthzChallengeResponseBody(body *AuthzChallengeResponseBody) (err e
 			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.principal_type", *body.PrincipalType, []any{"user", "api_key", "assistant", "agent", "workload"}))
 		}
 	}
+	if body.AgentID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.agent_id", *body.AgentID, goa.FormatUUID))
+	}
 	if body.Operation != nil {
 		if !(*body.Operation == "require" || *body.Operation == "require_any" || *body.Operation == "filter") {
 			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.operation", *body.Operation, []any{"require", "require_any", "filter"}))
@@ -35442,6 +35453,9 @@ func ValidateChallengeBucketResponseBody(body *ChallengeBucketResponseBody) (err
 		if !(*body.PrincipalType == "user" || *body.PrincipalType == "api_key" || *body.PrincipalType == "assistant" || *body.PrincipalType == "agent" || *body.PrincipalType == "workload") {
 			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.principal_type", *body.PrincipalType, []any{"user", "api_key", "assistant", "agent", "workload"}))
 		}
+	}
+	if body.AgentID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.agent_id", *body.AgentID, goa.FormatUUID))
 	}
 	if body.Operation != nil {
 		if !(*body.Operation == "require" || *body.Operation == "require_any" || *body.Operation == "filter") {

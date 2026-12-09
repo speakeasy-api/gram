@@ -13,7 +13,6 @@ import { buildProjectOverviewQuery } from "@/components/project/projectOverviewQ
 import { RequireScope } from "@/components/require-scope";
 import { CardContextMenu } from "@/components/card-context-menu";
 import { TableRowContextMenu } from "@/components/table-row-context-menu";
-import { actingPrincipalText } from "@/components/ui/ActingPrincipal/text";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -36,7 +35,9 @@ import { dateTimeFormatters } from "@/lib/dates";
 import { getPreferredProject } from "@/lib/preferredProject";
 import { cn } from "@/lib/utils";
 import {
+  challengeAgentDisplay,
   getInitials,
+  isAgentChallenge,
   isDisplayableBucket,
 } from "@/pages/access/challengeHelpers";
 import { OrgHomeNoAccess } from "@/pages/org/OrgHomeNoAccess";
@@ -1130,9 +1131,7 @@ function RecentChallengesCompact() {
   // Named agents for the rows. The challenge carries only the urn, and an id
   // off a challenge is not permission to open the agent, so the roster is the
   // name and the decision to link.
-  const agents = useReadableAgents(
-    buckets.some((bucket) => bucket.principalType === "agent"),
-  );
+  const agents = useReadableAgents(buckets.some(isAgentChallenge));
   const agentsById = useMemo(
     () =>
       new Map(
@@ -1200,13 +1199,11 @@ function CompactChallengeRow({
 }) {
   const orgRoutes = useOrgRoutes();
   const isApiKey = bucket.principalType === "api_key";
-  const isAgent = bucket.principalType === "agent";
-  const agentId = isAgent ? bucket.principalUrn.replace(/^agent:/, "") : null;
-  // An agent label uses the shared text helper for consistent naming, with the
-  // resolved name when available (falling back to the id otherwise).
-  const agent = agentId ? agentsById.get(agentId) : undefined;
-  const label = agentId
-    ? actingPrincipalText({ id: agentId, name: agent?.name })
+  // A workload signs in as an agent, so it is named after that agent and
+  // wears its face.
+  const isAgent = isAgentChallenge(bucket);
+  const label = isAgent
+    ? challengeAgentDisplay(bucket, agentsById).label
     : shortenPrincipal(bucket);
   const lastSeen = new Date(bucket.lastSeen);
   const count = Number(bucket.challengeCount);

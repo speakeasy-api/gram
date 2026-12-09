@@ -73,6 +73,10 @@ export type ResolutionType = OpenEnum<typeof ResolutionType>;
  */
 export type ChallengeBucket = {
   /**
+   * The agent this principal acts as: the agent itself, or the agent a workload signs in as. Absent for other principals and when a workload's agent is not assigned or no longer exists.
+   */
+  agentId?: string | undefined;
+  /**
    * Number of individual challenges in this bucket.
    */
   challengeCount: number;
@@ -194,6 +198,7 @@ export const ChallengeBucket$inboundSchema: z.ZodMiniType<
   unknown
 > = z.pipe(
   z.object({
+    agent_id: z.optional(z.string()),
     challenge_count: z.int(),
     challenge_ids: z.array(z.string()),
     evaluated_grant_count: z.int(),
@@ -232,6 +237,7 @@ export const ChallengeBucket$inboundSchema: z.ZodMiniType<
   }),
   z.transform((v) => {
     return remap$(v, {
+      "agent_id": "agentId",
       "challenge_count": "challengeCount",
       "challenge_ids": "challengeIds",
       "evaluated_grant_count": "evaluatedGrantCount",

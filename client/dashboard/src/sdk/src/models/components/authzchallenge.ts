@@ -74,6 +74,10 @@ export type AuthzChallengeResolutionType = OpenEnum<
 
 export type AuthzChallenge = {
   /**
+   * The agent this principal acts as: the agent itself, or the agent a workload signs in as. Absent for other principals and when a workload's agent is not assigned or no longer exists.
+   */
+  agentId?: string | undefined;
+  /**
    * Total grants evaluated.
    */
   evaluatedGrantCount: number;
@@ -191,6 +195,7 @@ export const AuthzChallenge$inboundSchema: z.ZodMiniType<
   unknown
 > = z.pipe(
   z.object({
+    agent_id: z.optional(z.string()),
     evaluated_grant_count: z.int(),
     id: z.string(),
     matched_grant_count: z.int(),
@@ -224,6 +229,7 @@ export const AuthzChallenge$inboundSchema: z.ZodMiniType<
   }),
   z.transform((v) => {
     return remap$(v, {
+      "agent_id": "agentId",
       "evaluated_grant_count": "evaluatedGrantCount",
       "matched_grant_count": "matchedGrantCount",
       "organization_id": "organizationId",

@@ -561,6 +561,13 @@ func insertCHChallengeRow(t *testing.T, ti *testInstance, orgID, challengeID, ou
 
 func insertCHChallengeRowWithSelector(t *testing.T, ti *testInstance, orgID, challengeID, outcome, principalURN, scope, resourceKind, resourceID, selector string, userID, userEmail *string) {
 	t.Helper()
+	insertCHChallengeRowAs(t, ti, orgID, challengeID, outcome, principalURN, "user", scope, resourceKind, resourceID, selector, userID, userEmail)
+}
+
+// insertCHChallengeRowAs inserts a challenge row recorded against a principal
+// of the given type, such as an agent or a workload.
+func insertCHChallengeRowAs(t *testing.T, ti *testInstance, orgID, challengeID, outcome, principalURN, principalType, scope, resourceKind, resourceID, selector string, userID, userEmail *string) {
+	t.Helper()
 
 	err := ti.chConn.Exec(t.Context(), `
 		INSERT INTO authz_challenges (
@@ -578,7 +585,7 @@ func insertCHChallengeRowWithSelector(t *testing.T, ti *testInstance, orgID, cha
 		) VALUES (
 			?, now64(9), ?, '',
 			'00000000000000000000000000000000', '0000000000000000',
-			?, 'user',
+			?, ?,
 			?, ?,
 			array(),
 			'require', ?, 'no_grants',
@@ -589,7 +596,7 @@ func insertCHChallengeRowWithSelector(t *testing.T, ti *testInstance, orgID, cha
 			0, 0, 0
 		)`,
 		challengeID, orgID,
-		principalURN,
+		principalURN, principalType,
 		userID, userEmail,
 		outcome,
 		scope, resourceKind, resourceID, selector,

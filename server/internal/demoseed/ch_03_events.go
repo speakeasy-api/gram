@@ -260,6 +260,11 @@ func (s *seeder) chTelemetryChecks() []chCheck {
 			msg:      "demo seed postflight: authz_challenges empty",
 		},
 		{
+			cond:     `(SELECT count() FROM authz_challenges WHERE organization_id = @org AND principal_type = 'workload') < 3`,
+			settings: "",
+			msg:      "demo seed postflight: authz_challenges has no workload refusals",
+		},
+		{
 			cond:     `(SELECT count() FROM skill_session_versions WHERE organization_id = @org) < 90`,
 			settings: "",
 			msg:      "demo seed postflight: skill_session_versions missing rows",

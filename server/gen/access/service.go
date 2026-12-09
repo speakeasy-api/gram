@@ -531,6 +531,10 @@ type AuthzChallenge struct {
 	PrincipalUrn string
 	// Kind of principal.
 	PrincipalType string
+	// The agent this principal acts as: the agent itself, or the agent a workload
+	// signs in as. Absent for other principals and when a workload's agent is not
+	// assigned or no longer exists.
+	AgentID *string
 	// Email when available.
 	UserEmail *string
 	// User avatar URL when available.
@@ -582,6 +586,10 @@ type ChallengeBucket struct {
 	PrincipalUrn string
 	// Kind of principal.
 	PrincipalType string
+	// The agent this principal acts as: the agent itself, or the agent a workload
+	// signs in as. Absent for other principals and when a workload's agent is not
+	// assigned or no longer exists.
+	AgentID *string
 	// Email when available.
 	UserEmail *string
 	// User avatar URL when available.

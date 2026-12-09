@@ -2,6 +2,9 @@
 import { unrecognized } from "@gram/client/types/unrecognized.js";
 import {
   canAssignChallengeRole,
+  challengeAgentDisplay,
+  challengeAgentFilterLabel,
+  challengeAgentId,
   countChallenges,
   hasActiveTemporaryGrant,
   reasonLabel,
@@ -27,6 +30,10 @@ describe("canAssignChallengeRole", () => {
     { principalType: "api_key" as const, principalUrn: "api_key:key1" },
     { principalType: "assistant" as const, principalUrn: "assistant:a1" },
     { principalType: "agent" as const, principalUrn: "agent:a1" },
+    {
+      principalType: "workload" as const,
+      principalUrn: "workload:issuer:subject",
+    },
   ])("rejects $principalType principal $principalUrn", (principal) => {
     expect(canAssignChallengeRole(principal)).toBe(false);
   });
@@ -322,5 +329,129 @@ describe("hasActiveTemporaryGrant", () => {
         now,
       ),
     ).toBe(false);
+  });
+});
+
+describe("challengeAgentDisplay", () => {
+  const agentId = "00000000-0000-4000-8000-0000000000a1";
+  const workloadUrn = "workload:00000000-0000-4000-8000-0000000000b1:runner";
+  const roster = new Map([[agentId, { name: "Release agent" }]]);
+
+  it("names a workload after the agent the server resolved", () => {
+    const workload = {
+      principalType: "workload" as const,
+      principalUrn: workloadUrn,
+      agentId,
+    };
+    expect(challengeAgentId(workload)).toBe(agentId);
+    expect(challengeAgentDisplay(workload, roster)).toEqual({
+      agentId,
+      label: "Release agent",
+      readable: true,
+    });
+  });
+
+  it("calls a workload without a live agent an unknown agent", () => {
+    const workload = {
+      principalType: "workload" as const,
+      principalUrn: workloadUrn,
+    };
+    expect(challengeAgentId(workload)).toBeNull();
+    expect(challengeAgentDisplay(workload, roster)).toEqual({
+      agentId: null,
+      label: "Unknown agent",
+      readable: false,
+    });
+  });
+
+  it("does not show a workload's agent the reader cannot see by id", () => {
+    expect(
+      challengeAgentDisplay(
+        { principalType: "workload", principalUrn: workloadUrn, agentId },
+        new Map(),
+      ).label,
+    ).toBe("Unknown agent");
+  });
+
+  it("names an agent from its own urn", () => {
+    expect(
+      challengeAgentDisplay(
+        { principalType: "agent", principalUrn: `agent:${agentId}` },
+        roster,
+      ),
+    ).toEqual({ agentId, label: "Release agent", readable: true });
+  });
+
+  it("has no agent for a person", () => {
+    expect(
+      challengeAgentId({ principalType: "user", principalUrn: "user:u1" }),
+    ).toBeNull();
+  });
+});
+
+describe("challengeAgentFilterLabel", () => {
+  const roster = new Map([
+    ["00000000-0000-4000-8000-0000000000a1", { name: "Release agent" }],
+  ]);
+
+  it("uses the agent's name when the reader can see it", () => {
+    expect(
+      challengeAgentFilterLabel(
+        {
+          principalType: "workload",
+          principalUrn: "workload:00000000-0000-4000-8000-0000000000b1:ci",
+          agentId: "00000000-0000-4000-8000-0000000000a1",
+        },
+        roster,
+      ),
+    ).toBe("Release agent");
+  });
+
+  it("tells unassigned workloads apart", () => {
+    const first = challengeAgentFilterLabel(
+      {
+        principalType: "workload",
+        principalUrn: "workload:00000000-0000-4000-8000-0000000000b1:first",
+      },
+      roster,
+    );
+    const second = challengeAgentFilterLabel(
+      {
+        principalType: "workload",
+        principalUrn: "workload:00000000-0000-4000-8000-0000000000b1:second",
+      },
+      roster,
+    );
+    const otherIssuer = challengeAgentFilterLabel(
+      {
+        principalType: "workload",
+        principalUrn: "workload:00000000-0000-4000-8000-0000000000b2:first",
+      },
+      roster,
+    );
+    expect(first).toMatch(/^Unknown agent \(workload .*:first\)$/);
+    expect(new Set([first, second, otherIssuer]).size).toBe(3);
+  });
+
+  it("tells agents the reader cannot see apart", () => {
+    // UUIDv7 ids created together share their leading digits.
+    const first = challengeAgentFilterLabel(
+      {
+        principalType: "workload",
+        principalUrn: "workload:00000000-0000-4000-8000-0000000000b1:ci",
+        agentId: "01900000-0000-7000-8000-0000000000c1",
+      },
+      new Map(),
+    );
+    const second = challengeAgentFilterLabel(
+      {
+        principalType: "workload",
+        principalUrn: "workload:00000000-0000-4000-8000-0000000000b1:cd",
+        agentId: "01900000-0000-7000-8000-0000000000c2",
+      },
+      new Map(),
+    );
+    expect(first).toMatch(/^Unknown agent \(agent …/);
+    expect(first).not.toBe(second);
   });
 });

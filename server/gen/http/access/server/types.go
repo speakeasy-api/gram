@@ -11207,6 +11207,10 @@ type AuthzChallengeResponseBody struct {
 	PrincipalUrn string `form:"principal_urn" json:"principal_urn" xml:"principal_urn"`
 	// Kind of principal.
 	PrincipalType string `form:"principal_type" json:"principal_type" xml:"principal_type"`
+	// The agent this principal acts as: the agent itself, or the agent a workload
+	// signs in as. Absent for other principals and when a workload's agent is not
+	// assigned or no longer exists.
+	AgentID *string `form:"agent_id,omitempty" json:"agent_id,omitempty" xml:"agent_id,omitempty"`
 	// Email when available.
 	UserEmail *string `form:"user_email,omitempty" json:"user_email,omitempty" xml:"user_email,omitempty"`
 	// User avatar URL when available.
@@ -11271,6 +11275,10 @@ type ChallengeBucketResponseBody struct {
 	PrincipalUrn string `form:"principal_urn" json:"principal_urn" xml:"principal_urn"`
 	// Kind of principal.
 	PrincipalType string `form:"principal_type" json:"principal_type" xml:"principal_type"`
+	// The agent this principal acts as: the agent itself, or the agent a workload
+	// signs in as. Absent for other principals and when a workload's agent is not
+	// assigned or no longer exists.
+	AgentID *string `form:"agent_id,omitempty" json:"agent_id,omitempty" xml:"agent_id,omitempty"`
 	// Email when available.
 	UserEmail *string `form:"user_email,omitempty" json:"user_email,omitempty" xml:"user_email,omitempty"`
 	// User avatar URL when available.

@@ -333,6 +333,69 @@ WHERE organization_id = @organization_id
   AND id = ANY(@ids::uuid[])
   AND expires_at IS NOT NULL;
 
+-- name: ResolveChallengeWorkloadAgents :many
+-- The agent each workload principal signs in as, for naming a workload's
+-- challenges after its agent. Resolved the way
+-- workloadidentity.ResolveWorkloadAgentAssignment resolves one workload: exact
+-- before wildcard, the longer stem first, live issuers only, and wildcard
+-- rules only while the issuer allows them. An agent that has been deleted
+-- resolves to nothing, as does a workload with no assignment.
+--
+-- `workload:` is 9 characters and the issuer id a 36-character UUID, so the
+-- issuer id starts at 10 and the external subject at 47.
+SELECT w.principal_urn::text AS principal_urn, workload_agent.agent_id
+FROM unnest(@principal_urns::text[]) AS w(principal_urn)
+JOIN LATERAL (
+  SELECT wa.agent_id
+  FROM workload_agent_assignments AS wa
+  JOIN workload_issuers AS wi ON wi.organization_id = wa.organization_id AND wi.id = wa.workload_issuer_id
+  WHERE starts_with(w.principal_urn, 'workload:')
+    AND wa.organization_id = @organization_id::text
+    AND wa.workload_issuer_id::text = substring(w.principal_urn FROM 10 FOR 36)
+    AND wa.deleted IS FALSE
+    AND wi.deleted IS FALSE
+    AND (
+      (wa.match_kind = 'exact' AND wa.subject = substring(w.principal_urn FROM 47))
+      OR (
+        wa.match_kind = 'wildcard'
+        AND wi.allow_wildcard_admission
+        AND wa.subject LIKE '%*'
+        AND length(wa.subject) > 1
+        AND starts_with(substring(w.principal_urn FROM 47), left(wa.subject, length(wa.subject) - 1))
+      )
+    )
+  ORDER BY (wa.match_kind = 'exact') DESC, length(wa.subject) DESC
+  LIMIT 1
+) AS workload_agent ON TRUE
+JOIN agents AS a
+  ON a.organization_id = @organization_id::text
+  AND a.id = workload_agent.agent_id
+  AND a.deleted IS FALSE;
+
+-- name: ListAgentWorkloadAssignments :many
+-- The live assignments that can sign workloads in as one agent, for finding
+-- the workloads whose challenges count as the agent's. Wildcard rules count
+-- only while their issuer allows wildcard admission. A workload these rules
+-- match can still resolve to another agent through an exact or longer rule,
+-- so callers confirm each candidate with ResolveChallengeWorkloadAgents.
+SELECT wa.workload_issuer_id, wa.match_kind, wa.subject
+FROM workload_agent_assignments AS wa
+JOIN workload_issuers AS wi ON wi.organization_id = wa.organization_id AND wi.id = wa.workload_issuer_id
+WHERE wa.organization_id = @organization_id
+  AND wa.agent_id = @agent_id
+  AND wa.deleted IS FALSE
+  AND wi.deleted IS FALSE
+  AND (
+    wa.match_kind = 'exact'
+    OR (
+      wa.match_kind = 'wildcard'
+      AND wi.allow_wildcard_admission
+      AND wa.subject LIKE '%*'
+      AND length(wa.subject) > 1
+    )
+  )
+ORDER BY wa.workload_issuer_id, wa.match_kind, wa.subject;
+
 -- name: GetGlobalRoleBySlug :one
 SELECT *
 FROM global_roles

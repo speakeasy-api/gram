@@ -155,6 +155,11 @@ type ChallengeFilters struct {
 	PrincipalURN   *string
 	Scope          *string
 
+	// PrincipalURNs, when non-empty, keeps rows of any of these principals and
+	// takes the place of PrincipalURN. An agent's challenges are asked for this
+	// way together with those of the workloads that sign in as it.
+	PrincipalURNs []string
+
 	// ExcludeScopes leaves out checks of these scopes. A caller hides routine
 	// checks this way (an agent's hook ingestion records one per event) so they
 	// neither fill a page nor inflate its total.
@@ -210,7 +215,10 @@ func challengeDimensionWhere(sb squirrel.SelectBuilder, f ChallengeFilters) squi
 	if f.Outcome != nil {
 		sb = sb.Where("outcome = ?", *f.Outcome)
 	}
-	if f.PrincipalURN != nil {
+	switch {
+	case len(f.PrincipalURNs) > 0:
+		sb = sb.Where(squirrel.Eq{"principal_urn": f.PrincipalURNs})
+	case f.PrincipalURN != nil:
 		sb = sb.Where("principal_urn = ?", *f.PrincipalURN)
 	}
 	if f.Scope != nil {
@@ -528,6 +536,66 @@ var challengeBucketColumns = []string{
 	"arrayMap(x -> toString(x), groupUniqArrayMerge(challenge_ids)) AS bucket_challenge_ids",
 	"formatDateTime(min(first_seen), '%Y-%m-%dT%H:%i:%S.000Z', 'UTC') AS bucket_first_seen",
 	"count() OVER () AS total_count",
+}
+
+// WorkloadPrincipalMatch selects workload principals by exact URN or by URN
+// prefix, for finding the workloads one agent's assignments can match.
+type WorkloadPrincipalMatch struct {
+	URNs     []string
+	Prefixes []string
+}
+
+// ListWorkloadChallengePrincipals returns, in URN order, up to limit distinct
+// workload principals with challenges in the organization that match, after
+// the given URN. raw reads the raw challenge rows, which include checks the
+// bucket summaries leave out; otherwise it reads the bucket summaries. Callers
+// page by passing the last URN returned as after.
+func (q *Queries) ListWorkloadChallengePrincipals(ctx context.Context, organizationID string, raw bool, match WorkloadPrincipalMatch, after string, limit uint64) ([]string, error) {
+	if len(match.URNs) == 0 && len(match.Prefixes) == 0 {
+		return []string{}, nil
+	}
+	table := "authz_challenge_bucket_summaries"
+	if raw {
+		table = "authz_challenges"
+	}
+	matches := squirrel.Or{}
+	if len(match.URNs) > 0 {
+		matches = append(matches, squirrel.Eq{"principal_urn": match.URNs})
+	}
+	for _, prefix := range match.Prefixes {
+		matches = append(matches, squirrel.Expr("startsWith(principal_urn, ?)", prefix))
+	}
+	query, args, err := sq.Select("DISTINCT principal_urn").
+		From(table).
+		Where("organization_id = ?", organizationID).
+		Where("startsWith(principal_urn, 'workload:')").
+		Where(matches).
+		Where("principal_urn > ?", after).
+		OrderBy("principal_urn").
+		Limit(limit).
+		ToSql()
+	if err != nil {
+		return nil, fmt.Errorf("build list workload challenge principals query: %w", err)
+	}
+
+	rows, err := q.conn.Query(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("exec list workload challenge principals: %w", err)
+	}
+	defer rows.Close() //nolint:errcheck // best-effort close
+
+	principals := []string{}
+	for rows.Next() {
+		var principal string
+		if err := rows.Scan(&principal); err != nil {
+			return nil, fmt.Errorf("scan workload challenge principal: %w", err)
+		}
+		principals = append(principals, principal)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate workload challenge principals: %w", err)
+	}
+	return principals, nil
 }
 
 const challengeBucketGroupBy = "organization_id, project_id, principal_urn, scope, outcome, resource_kind, resource_id"

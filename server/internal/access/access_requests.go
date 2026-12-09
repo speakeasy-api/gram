@@ -1680,6 +1680,7 @@ func (s *Service) openChallengesForRequest(ctx context.Context, request repo.Acc
 				ProjectID:      nil,
 				Outcome:        &outcome,
 				PrincipalURN:   &principal,
+				PrincipalURNs:  nil,
 				Scope:          &scope,
 				ExcludeScopes:  nil,
 				MemberUserIDs:  nil,

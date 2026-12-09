@@ -81,6 +81,90 @@ export function canAssignChallengeRole(
   );
 }
 
+/** What a workload row says when the agent it signs in as cannot be named. */
+const UNKNOWN_AGENT_LABEL = "Unknown agent";
+
+/** Whether the challenge was refused to an agent or to a workload signed in as one. */
+export function isAgentChallenge(
+  challenge: Pick<ChallengeBucket, "principalType">,
+): boolean {
+  return (
+    challenge.principalType === "agent" ||
+    challenge.principalType === "workload"
+  );
+}
+
+/**
+ * The agent a challenge belongs to: the agent itself, or the agent a workload
+ * signs in as, which the server resolves. Null for other principals and for a
+ * workload whose agent is gone or was never assigned.
+ */
+export function challengeAgentId(
+  challenge: Pick<
+    ChallengeBucket,
+    "principalType" | "principalUrn" | "agentId"
+  >,
+): string | null {
+  if (challenge.principalType === "agent") {
+    return challenge.agentId ?? challenge.principalUrn.replace(/^agent:/, "");
+  }
+  if (challenge.principalType === "workload") {
+    return challenge.agentId ?? null;
+  }
+  return null;
+}
+
+/**
+ * How an agent or workload challenge names its agent. `readable` says the
+ * agent resolved through the roster the reader may open, which is what lets a
+ * row link to it. A workload never shows its own identifier as the label: when
+ * its agent cannot be named it reads as an unknown agent.
+ */
+export function challengeAgentDisplay(
+  challenge: Pick<
+    ChallengeBucket,
+    "principalType" | "principalUrn" | "agentId"
+  >,
+  agentsById: ReadonlyMap<string, { name: string }> | undefined,
+): { agentId: string | null; label: string; readable: boolean } {
+  const agentId = challengeAgentId(challenge);
+  const agent = agentId ? agentsById?.get(agentId) : undefined;
+  if (agent && agentId) {
+    return { agentId, label: agent.name || `agent:${agentId}`, readable: true };
+  }
+  if (challenge.principalType === "agent" && agentId) {
+    return { agentId, label: `agent:${agentId}`, readable: false };
+  }
+  return { agentId, label: UNKNOWN_AGENT_LABEL, readable: false };
+}
+
+/**
+ * The label of an agent or workload in the principal filter. Options are plain
+ * text, so an agent that cannot be named carries what tells it apart: the
+ * agent id it resolved to, or else the subject of the workload, which its row
+ * shows in the tooltip. Two unknown agents never share an option label.
+ */
+export function challengeAgentFilterLabel(
+  challenge: Pick<
+    ChallengeBucket,
+    "principalType" | "principalUrn" | "agentId"
+  >,
+  agentsById: ReadonlyMap<string, { name: string }> | undefined,
+): string {
+  const { agentId, label } = challengeAgentDisplay(challenge, agentsById);
+  if (label !== UNKNOWN_AGENT_LABEL) return label;
+  // Ids are UUIDv7, whose leading digits are a timestamp, so the tail is what
+  // tells two of them apart.
+  if (agentId) return `${UNKNOWN_AGENT_LABEL} (agent …${agentId.slice(-12)})`;
+  // workload:<issuer uuid>:<subject>
+  const [, issuer = "", ...rest] = challenge.principalUrn.split(":");
+  const subject = rest.join(":");
+  if (!issuer || !subject) {
+    return `${UNKNOWN_AGENT_LABEL} (${challenge.principalUrn})`;
+  }
+  return `${UNKNOWN_AGENT_LABEL} (workload …${issuer.slice(-12)}:${subject})`;
+}
+
 export function principalDisplayName(
   userEmail: string | undefined,
   principalUrn: string,

@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/speakeasy-api/gram/server/internal/orggateway"
+	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
 // chDetectionsAndFindings: Shadow MCP inventory, AI detections and scans, authz challenges, risk findings, skill versions and efficacy, billing meter readings.
@@ -456,6 +457,35 @@ func (s *seeder) chfAuthzChallenges(ctx context.Context, ch driver.Conn) error {
 				uint32(3),
 			); err != nil {
 				return fmt.Errorf("append refused auth client challenge: %w", err)
+			}
+		}
+
+		// The payments CI workload signs in as its assigned agent through
+		// federation and was refused a server that agent cannot connect to.
+		// The challenge records the workload; the Challenges tab names it
+		// after the agent the assignment resolves to.
+		workloadURN := urn.NewWorkloadPrincipal(s.det("workload-issuer-1"), demoPaymentsSubject).String()
+		server := s.det("mcpserver-linear").String()
+		serverSelector := `{"project_id":"` + proj + `","resource_id":"` + server + `","resource_kind":"mcp"}`
+		for n := range 3 {
+			if err := b.Append(
+				now.Add(-time.Duration(3+n*7)*time.Hour),
+				s.orgID(),
+				proj,
+				md5Hex(s.name("chal-workload-"+strconv.Itoa(n))),
+				md5Hex(s.name("chalspan-workload-" + strconv.Itoa(n)))[:16],
+				"req_"+md5Hex(s.name("chalreq-workload-" + strconv.Itoa(n)))[:16],
+				workloadURN, "workload", (*string)(nil), (*string)(nil), (*string)(nil),
+				[]string{},
+				"require",
+				"deny", "scope_unsatisfied", "mcp:connect", "mcp", server,
+				serverSelector,
+				[]string{"mcp:connect"},
+				[]string{"mcp:connect"}, []string{"mcp"}, []string{server}, []string{serverSelector},
+				[]string{}, []string{}, []string{}, []string{},
+				uint32(2),
+			); err != nil {
+				return fmt.Errorf("append workload challenge: %w", err)
 			}
 		}
 		return nil

@@ -94892,6 +94892,10 @@ components:
     AuthzChallenge:
       type: object
       properties:
+        agent_id:
+          type: string
+          description: 'The agent this principal acts as: the agent itself, or the agent a workload signs in as. Absent for other principals and when a workload''s agent is not assigned or no longer exists.'
+          format: uuid
         evaluated_grant_count:
           type: integer
           description: Total grants evaluated.
@@ -95430,6 +95434,10 @@ components:
     ChallengeBucket:
       type: object
       properties:
+        agent_id:
+          type: string
+          description: 'The agent this principal acts as: the agent itself, or the agent a workload signs in as. Absent for other principals and when a workload''s agent is not assigned or no longer exists.'
+          format: uuid
         challenge_count:
           type: integer
           description: Number of individual challenges in this bucket.

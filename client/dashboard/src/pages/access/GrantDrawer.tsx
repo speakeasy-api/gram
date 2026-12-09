@@ -27,8 +27,12 @@ import type { ChallengeBucket } from "@gram/client/models/components/challengebu
 import { invalidateAllChallengeBuckets } from "@gram/client/react-query/challengeBuckets.js";
 import {
   canAssignChallengeRole,
+  challengeAgentDisplay,
+  isAgentChallenge,
   principalDisplayName,
 } from "./challengeHelpers";
+import { useReadableAgents } from "@/hooks/useReadableAgents";
+import { ViewUserProfileLink } from "@/components/identity-link";
 import { rolesCoveringChallengeScopes } from "./roleSuggestions";
 import { useScopeCatalogue } from "@/hooks/useScopeCatalogue";
 import { visiblePermissionCount } from "./roleDialogState";
@@ -66,6 +70,17 @@ export function GrantDrawer({
     isError: catalogueFailed,
   } = useScopeCatalogue();
   const allRoles = rolesData?.roles ?? [];
+  // The roster names an agent or a workload's agent, and decides whether the
+  // reader may open it.
+  const agents = useReadableAgents(
+    open && challenge !== null && isAgentChallenge(challenge),
+  );
+  const agentsById = new Map(
+    (agents.isError ? [] : (agents.data ?? [])).map((agent) => [
+      agent.id,
+      agent,
+    ]),
+  );
   const canAssignRole = challenge ? canAssignChallengeRole(challenge) : false;
   const challengeIds = challengeIdsProp ?? (challenge ? [challenge.id] : []);
   const {
@@ -186,16 +201,19 @@ export function GrantDrawer({
   // An agent gets the shared renderer in place of its raw urn. Unlinked: the
   // drawer is a flow the reader is in the middle of, and a link out of it
   // abandons the grant they came here to make.
-  const agentId =
-    challenge.principalType === "agent"
-      ? challenge.principalUrn.replace(/^agent:/, "")
-      : null;
+  // A workload is named after the agent it signs in as.
+  const agentDisplay = isAgentChallenge(challenge)
+    ? challengeAgentDisplay(challenge, agentsById)
+    : null;
   const principalSubject =
-    agentId === null ? (
+    agentDisplay === null ? (
       <strong>{principalDisplay}</strong>
     ) : (
       <ActingPrincipal
-        agent={{ id: agentId }}
+        agent={{
+          id: agentDisplay.agentId ?? challenge.principalUrn,
+          name: agentDisplay.label,
+        }}
         linked={false}
         className="inline-flex align-middle font-semibold"
       />
@@ -264,6 +282,12 @@ export function GrantDrawer({
                     This challenge can be dismissed, but access for this
                     identity must be managed through its own settings.
                   </Text>
+                  {agentDisplay?.readable && agentDisplay.agentId && (
+                    <ViewUserProfileLink
+                      identifier={{ urn: `agent:${agentDisplay.agentId}` }}
+                      label="Manage agent access"
+                    />
+                  )}
                   <Button
                     variant="secondary"
                     className="w-full"
