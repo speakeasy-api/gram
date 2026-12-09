@@ -25,18 +25,24 @@ function useConnectionProblemsEligibility(): "pending" | "on" | "off" {
 /**
  * The project's suspected MCP connection problems. `visible` is true once the
  * viewer is eligible, unless the API answers that they may not see them.
+ * With `enabled` false nothing is read.
  */
-export function useConnectionProblems(limit: number): {
+export function useConnectionProblems(
+  limit: number,
+  enabled = true,
+): {
   visible: boolean;
   problems: ProjectSuspectedProblem[];
   total: number;
   /** When the problems were read; links to Connection Logs end there. */
   asOf: Date;
   pending: boolean;
+  /** A read is in flight, including a refresh behind cached rows. */
+  fetching: boolean;
   error: boolean;
 } {
   const eligibility = useConnectionProblemsEligibility();
-  const on = eligibility === "on";
+  const on = enabled && eligibility === "on";
   const query = useProjectSuspectedProblems({ limit, enabled: on });
   // 404: connection health off for this organization; 403: this session may not read it.
   const status =
@@ -57,7 +63,8 @@ export function useConnectionProblems(limit: number): {
     problems: shown?.problems ?? [],
     total: shown?.problemsTotal ?? 0,
     asOf: new Date(query.dataUpdatedAt),
-    pending: eligibility === "pending" || (on && query.isPending),
+    pending: (enabled && eligibility === "pending") || (on && query.isPending),
+    fetching: on && query.isFetching,
     error,
   };
 }

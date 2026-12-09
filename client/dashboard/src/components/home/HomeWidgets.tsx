@@ -22,7 +22,10 @@ import {
   problemHeadline,
   problemSince,
 } from "@/pages/mcp-sessions/connection-health/format";
-import { connectionProblemHref } from "@/pages/mcp-sessions/connection-health/links";
+import {
+  connectionProblemHref,
+  connectionProblemScope,
+} from "@/pages/mcp-sessions/connection-health/links";
 import { useRoutes } from "@/routes";
 import { telemetryGetObservabilityOverview } from "@gram/client/funcs/telemetryGetObservabilityOverview";
 import { telemetryGetToolUsageUsers } from "@gram/client/funcs/telemetryGetToolUsageUsers";
@@ -58,6 +61,8 @@ import {
   useWeekWindow,
 } from "./home-widget-hooks";
 import { useConnectionProblems } from "./useConnectionProblems";
+import { ConnectionProblemSheet } from "./ConnectionProblemPanel";
+import { useProblemPanel } from "./useProblemPanel";
 
 // Rows in the most active list.
 const MOST_ACTIVE_LIMIT = 5;
@@ -151,7 +156,11 @@ type AttentionItem = {
   labelNode?: ReactNode;
   detail: string;
   tone: "destructive" | "warning";
-} & ({ prompt: string } | { href: string });
+} & (
+  | { prompt: string }
+  | { href: string }
+  | { onOpen: (row: HTMLButtonElement) => void }
+);
 
 function NeedsAttention({ className }: { className?: string }): JSX.Element {
   const { hasScope } = useRBAC();
@@ -170,6 +179,7 @@ function NeedsAttention({ className }: { className?: string }): JSX.Element {
   });
   const routes = useRoutes();
   const connections = useConnectionProblems(ATTENTION_ROWS);
+  const panel = useProblemPanel(connections);
   const now = new Date();
 
   const own: AttentionItem[] = [
@@ -236,7 +246,10 @@ function NeedsAttention({ className }: { className?: string }): JSX.Element {
           ),
           detail: p.fact,
           tone: "destructive",
-          href: connectionProblemHref(routes, p, connections.asOf),
+          // Opens in place when the panel can read it here; otherwise the page that lists it.
+          ...(connectionProblemScope(p)
+            ? { onOpen: (row) => panel.show(p.id, row) }
+            : { href: connectionProblemHref(routes, p, connections.asOf) }),
         }) satisfies AttentionItem,
     ),
     ...own,
@@ -292,7 +305,9 @@ function NeedsAttention({ className }: { className?: string }): JSX.Element {
               <ActionRow
                 {...("prompt" in item
                   ? { prompt: item.prompt }
-                  : { href: item.href })}
+                  : "href" in item
+                    ? { href: item.href }
+                    : { onOpen: item.onOpen })}
               >
                 <span
                   aria-hidden="true"
@@ -322,6 +337,8 @@ function NeedsAttention({ className }: { className?: string }): JSX.Element {
           ))}
         </ul>
       )}
+      {/* Portalled, so it shows while the card's body is collapsed. */}
+      <ConnectionProblemSheet panel={panel} />
     </HomeCard>
   );
 }

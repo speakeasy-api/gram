@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   renderHook,
   screen,
@@ -9,7 +10,7 @@ import {
   within,
 } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectSuspectedProblem } from "@gram/client/models/components/projectsuspectedproblem.js";
 import { GramError } from "@gram/client/models/errors/gramerror.js";
@@ -33,8 +34,16 @@ const state = vi.hoisted(() => ({
     problems: [] as ProjectSuspectedProblem[],
     total: undefined as number | undefined,
     status: 503,
+    // Listed only to a read of more than the card's five rows.
+    more: [] as ProjectSuspectedProblem[],
   },
   connectionCalls: [] as unknown[],
+  // The detail endpoint's answer: ok, or the status it refuses with.
+  detailStatus: 200,
+  detailCalls: 0,
+  detailHold: null as null | { release: () => void },
+  prompts: [] as { prompt: string; options?: unknown }[],
+  dockOpened: 0,
   failingTools: [] as Record<string, unknown>[],
   weekFails: false,
   signals: [] as Record<string, unknown>[],
@@ -57,6 +66,11 @@ vi.mock(
     ) => {
       state.connectionCalls.push(request);
       const c = state.connections;
+      const limit = (
+        request as {
+          listProjectSuspectedProblemsRequestBody: { limit: number };
+        }
+      ).listProjectSuspectedProblemsRequestBody.limit;
       const answer = () =>
         c.ok
           ? {
@@ -64,7 +78,7 @@ vi.mock(
               value: {
                 loggingEnabled: c.loggingEnabled,
                 connectionViewerScope: c.viewerScope,
-                problems: c.problems,
+                problems: limit > 5 ? [...c.problems, ...c.more] : c.problems,
                 problemsTotal: c.total ?? c.problems.length,
               },
             }
@@ -76,6 +90,26 @@ vi.mock(
     },
   }),
 );
+vi.mock("@gram/client/funcs/mcpConnectionHealthGetSuspectedProblem.js", () => ({
+  mcpConnectionHealthGetSuspectedProblem: () => {
+    state.detailCalls += 1;
+    const answer = () =>
+      state.detailStatus === 200
+        ? {
+            ok: true,
+            value: {
+              loggingEnabled: true,
+              connectionViewerScope: "all",
+              found: false,
+            },
+          }
+        : { ok: false, error: unavailable(state.detailStatus) };
+    if (!state.detailHold) return Promise.resolve(answer());
+    return new Promise((resolve) => {
+      state.detailHold = { release: () => resolve(answer()) };
+    });
+  },
+}));
 vi.mock("@gram/client/funcs/telemetryGetObservabilityOverview", () => ({
   telemetryGetObservabilityOverview: () =>
     Promise.resolve(
@@ -153,8 +187,69 @@ vi.mock("@/contexts/Sdk", () => ({
   useSlugs: () => ({ orgSlug: "org", projectSlug: "project" }),
 }));
 vi.mock("@/components/insights-context", () => ({
-  useInsightsState: () => ({ sendPrompt: () => undefined }),
+  useInsightsState: () => ({
+    sendPrompt: (prompt: string, options?: unknown) =>
+      state.prompts.push({ prompt, options }),
+    setIsExpanded: () => (state.dockOpened += 1),
+  }),
 }));
+// The panel itself is tested with its pages; here it shows what it was given.
+vi.mock(
+  "@/pages/mcp-sessions/connection-health/ProblemDetailSheet",
+  async () => {
+    const { useAskAiTarget } =
+      await import("@/pages/mcp-sessions/connection-health/askTarget");
+    const { investigationPrompt } =
+      await import("@/pages/mcp-sessions/connection-health/investigation");
+    const { useSuspectedProblem } =
+      await import("@/pages/mcp-sessions/connection-health/api");
+    return {
+      ProblemDetailSheet: ({
+        id,
+        providerId,
+        serverId,
+        onClose,
+      }: {
+        id: string | null;
+        providerId: string;
+        serverId?: string;
+        onClose: () => void;
+      }) => {
+        const ask = useAskAiTarget();
+        // Reads the detail as the real sheet does, so a test can see a cached payload.
+        const detail = useSuspectedProblem({ providerId, serverId }, id);
+        if (!id) return null;
+        return (
+          <div
+            role="dialog"
+            aria-label={`Problem ${id}`}
+            data-provider={providerId}
+            data-server={serverId ?? ""}
+            data-detail={detail.data ? "shown" : "none"}
+          >
+            <button type="button" onClick={onClose}>
+              Close
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                ask?.(
+                  investigationPrompt({
+                    question: "Why are they failing?",
+                    context: "People: <b>Ann</b>",
+                  }),
+                );
+              }}
+            >
+              Ask AI to investigate
+            </button>
+          </div>
+        );
+      },
+    };
+  },
+);
 vi.mock("@/hooks/useReadableAgents", () => ({
   useReadableAgents: () => ({ data: [], isError: false }),
 }));
@@ -213,14 +308,34 @@ function problem(
   };
 }
 
-function renderWidgets(): { rerender: () => void; client: QueryClient } {
-  const client = new QueryClient({
+/** Shows the address and goes back, as the browser would. */
+function Address(): JSX.Element {
+  const location = useLocation();
+  const navigate = useNavigate();
+  return (
+    <>
+      <output aria-label="Address">{`${location.pathname}${location.search}`}</output>
+      <button type="button" onClick={() => void navigate(-1)}>
+        Back
+      </button>
+    </>
+  );
+}
+
+function renderWidgets(
+  at = "/org/projects/project",
+  client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
-  });
+  }),
+): {
+  rerender: () => void;
+  client: QueryClient;
+} {
   const tree = () => (
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[at]}>
         <HomeWidgets />
+        <Address />
       </MemoryRouter>
     </QueryClientProvider>
   );
@@ -282,8 +397,14 @@ afterEach(() => {
     problems: [],
     total: undefined,
     status: 503,
+    more: [],
   };
   state.connectionCalls = [];
+  state.detailStatus = 200;
+  state.detailCalls = 0;
+  state.detailHold = null;
+  state.prompts = [];
+  state.dockOpened = 0;
   state.failingTools = [];
   state.weekFails = false;
   state.signals = [];
@@ -643,7 +764,7 @@ describe("Needs attention connection rows", () => {
     expect(links[1]!.textContent).not.toContain("16:05");
   });
 
-  it("links each problem to the page that lists it", async () => {
+  it("links a problem the Overview cannot open to the page that lists it", async () => {
     state.connections.problems = [
       problem("on-server", {
         server: { id: "srv-1", slug: "wiki" },
@@ -651,31 +772,16 @@ describe("Needs attention connection rows", () => {
       }),
       problem("no-slug", { server: { id: "srv-2" } }),
       problem("reserved-slug", { server: { id: "srv-3", slug: "add" } }),
-      problem("sign-in", {
-        suspectedProblemPart: "speakeasy",
-        userSessionIssuerId: "iss-1",
-      }),
-      problem("service", {
-        userSessionIssuerId: "iss-2",
-        filters: { from: today(9, 0), serverIds: ["gw-1"], reasons: ["r1"] },
-      }),
     ];
     renderWidgets();
     await settled();
+    // Without an MCP sign-in the panel cannot read it, so the row keeps its link.
     const hrefs = rows().map((l) => l.getAttribute("href") ?? "");
     const base = "/org/projects/project";
-    expect(hrefs[0]).toBe(`${base}/mcp/wiki/sessions?problem=on-server`);
-    expect(hrefs[1]).toBe(`${base}/mcp/srv-2/sessions?problem=no-slug`);
-    expect(hrefs[2]).toBe(`${base}/mcp/srv-3/sessions?problem=reserved-slug`);
-    expect(hrefs[3]).toBe(
-      `${base}/mcp-sessions/iss-1/overview?problem=sign-in`,
-    );
-    const logs = new URL(hrefs[4]!, "http://localhost");
-    expect(logs.pathname).toBe(`${base}/mcp-sessions/iss-2/connection-logs`);
-    expect(logs.searchParams.get("from")).toBe(today(9, 0).toISOString());
-    expect(logs.searchParams.get("server")).toBe("gw-1");
-    expect(logs.searchParams.get("message")).toBe("r1");
-    expect(logs.searchParams.has("problem")).toBe(false);
+    expect(hrefs).toEqual([
+      `${base}/mcp/srv-2/sessions?problem=no-slug`,
+      `${base}/mcp/srv-3/sessions?problem=reserved-slug`,
+    ]);
   });
 
   it("links a problem with no server or sign-in to the MCP Sign-in index", async () => {
@@ -784,6 +890,316 @@ describe("Needs attention connection rows", () => {
     expect(state.connectionCalls).toHaveLength(0);
     expect(within(card()).getByText(LOAD_ERROR)).toBeTruthy();
     expect(within(card()).queryByText(PARTIAL)).toBeNull();
+  });
+});
+
+describe("Needs attention problem panel", () => {
+  const address = () =>
+    screen.getByRole("status", { name: "Address" }).textContent;
+  const panel = () => screen.queryByRole("dialog");
+  const base = "/org/projects/project";
+  const problems = () => [
+    problem("on-server", {
+      server: { id: "srv-1", slug: "wiki" },
+      userSessionIssuerId: "iss-1",
+    }),
+    problem("sign-in", {
+      suspectedProblemPart: "speakeasy",
+      userSessionIssuerId: "iss-1",
+    }),
+    problem("service", { userSessionIssuerId: "iss-2" }),
+  ];
+  const open = (headline: string) =>
+    fireEvent.click(
+      within(card()).getByRole("button", { name: new RegExp(headline) }),
+    );
+
+  it.each([
+    ["on-server", "iss-1", "srv-1"],
+    ["sign-in", "iss-1", ""],
+    ["service", "iss-2", ""],
+  ])(
+    "opens %s in place, read where its page reads it",
+    async (id, provider, server) => {
+      state.connections.problems = problems();
+      renderWidgets();
+      await settled();
+      expect(rows()).toHaveLength(0);
+      open(`Problem ${id}`);
+      const sheet = screen.getByRole("dialog", { name: `Problem ${id}` });
+      expect(sheet.dataset.provider).toBe(provider);
+      expect(sheet.dataset.server).toBe(server);
+      expect(address()).toBe(`${base}?problem=${id}`);
+    },
+  );
+
+  it("clears the address on close and keeps the Overview", async () => {
+    state.connections.problems = problems();
+    renderWidgets();
+    await settled();
+    open("Problem sign-in");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(panel()).toBeNull();
+    expect(address()).toBe(base);
+  });
+
+  it("closes on Back", async () => {
+    state.connections.problems = problems();
+    renderWidgets();
+    await settled();
+    open("Problem on-server");
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(panel()).toBeNull();
+    expect(address()).toBe(base);
+  });
+
+  it("opens from the address on load", async () => {
+    state.connections.problems = problems();
+    renderWidgets(`${base}?problem=service`);
+    await settled();
+    await waitFor(() =>
+      expect(screen.getByRole("dialog").dataset.provider).toBe("iss-2"),
+    );
+  });
+
+  it("finds a linked problem below the card's rows", async () => {
+    state.connections.problems = problems();
+    state.connections.total = 7;
+    state.connections.more = [
+      problem("deep", { userSessionIssuerId: "iss-3" }),
+    ];
+    renderWidgets(`${base}?problem=deep`);
+    await waitFor(() =>
+      expect(screen.getByRole("dialog").dataset.provider).toBe("iss-3"),
+    );
+  });
+
+  it.each([
+    ["no longer listed", "gone", 3],
+    ["no longer listed after a deeper read", "gone", 7],
+    ["one the Overview cannot open", "nowhere", 3],
+  ])("closes quietly for a problem %s", async (_name, id, total) => {
+    state.connections.problems = [...problems(), problem("nowhere")];
+    state.connections.total = total;
+    renderWidgets(`${base}?problem=${id}`);
+    await settled();
+    await waitFor(() => expect(address()).toBe(base));
+    expect(panel()).toBeNull();
+  });
+
+  it("closes quietly for a viewer who gets no problems", async () => {
+    state.flag = "disabled";
+    renderWidgets(`${base}?problem=sign-in`);
+    await settled();
+    await waitFor(() => expect(address()).toBe(base));
+    expect(state.connectionCalls).toHaveLength(0);
+  });
+
+  it("sends Ask AI to the terminal with the context escaped, not to the dock", async () => {
+    state.connections.problems = problems();
+    renderWidgets();
+    await settled();
+    open("Problem sign-in");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Ask AI to investigate" }),
+    );
+    expect(panel()).toBeNull();
+    expect(state.dockOpened).toBe(0);
+    expect(state.prompts).toEqual([
+      {
+        prompt:
+          "<dashboard_context>\nPeople: &lt;b&gt;Ann&lt;/b&gt;\n</dashboard_context>\n\nWhy are they failing?",
+        options: { newConversation: false },
+      },
+    ]);
+  });
+
+  it("gives focus back to the row on close", async () => {
+    state.connections.problems = problems();
+    renderWidgets();
+    await settled();
+    const row = within(card()).getByRole("button", {
+      name: /Problem on-server/,
+    });
+    // A pointer click need not move focus to the row.
+    screen.getByRole("button", { name: "Back" }).focus();
+    fireEvent.click(row);
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(document.activeElement).toBe(row));
+  });
+
+  it("moves focus to the terminal's message box after Ask AI", async () => {
+    state.connections.problems = problems();
+    const terminal = document.createElement("section");
+    terminal.id = "home-terminal";
+    const scrolled = vi.fn<() => void>();
+    terminal.scrollIntoView = scrolled;
+    const host = terminal.appendChild(document.createElement("div"));
+    // A message being edited comes first and has its own box.
+    const editor = document.createElement("textarea");
+    editor.className = "aui-edit-composer-input";
+    const composer = document.createElement("div");
+    composer.className = "aui-composer-input";
+    composer.setAttribute("contenteditable", "plaintext-only");
+    composer.tabIndex = 0;
+    host.attachShadow({ mode: "open" }).append(editor, composer);
+    document.body.appendChild(terminal);
+    try {
+      renderWidgets();
+      await settled();
+      const row = within(card()).getByRole("button", {
+        name: /Problem sign-in/,
+      });
+      fireEvent.click(row);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Ask AI to investigate" }),
+      );
+      await waitFor(() =>
+        expect(host.shadowRoot!.activeElement).toBe(composer),
+      );
+      expect(scrolled).toHaveBeenCalled();
+    } finally {
+      terminal.remove();
+    }
+  });
+
+  it("closes when a refreshed list denies access", async () => {
+    state.connections.problems = problems();
+    const { client } = renderWidgets();
+    await settled();
+    fireEvent.click(
+      within(card()).getByRole("button", { name: /Problem on-server/ }),
+    );
+    expect(panel()).toBeTruthy();
+    state.connections.ok = false;
+    state.connections.status = 403;
+    await act(() => client.refetchQueries());
+    await waitFor(() => expect(panel()).toBeNull());
+    expect(address()).toBe(base);
+  });
+
+  it("closes when a refreshed list says the viewer reads only their own logs", async () => {
+    state.connections.problems = problems();
+    const { client } = renderWidgets();
+    await settled();
+    fireEvent.click(
+      within(card()).getByRole("button", { name: /Problem on-server/ }),
+    );
+    state.connections.viewerScope = "own";
+    await act(() => client.refetchQueries());
+    await waitFor(() => expect(panel()).toBeNull());
+    expect(address()).toBe(base);
+  });
+
+  it("closes when a refetch of cached details is refused", async () => {
+    state.connections.problems = problems();
+    const { client } = renderWidgets();
+    await settled();
+    const row = () =>
+      within(card()).getByRole("button", { name: /Problem on-server/ });
+    fireEvent.click(row());
+    await waitFor(() => expect(state.detailCalls).toBe(1));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await client.invalidateQueries({ refetchType: "none" });
+    state.detailStatus = 403;
+    fireEvent.click(row());
+    await waitFor(() => expect(state.detailCalls).toBe(2));
+    await waitFor(() => expect(panel()).toBeNull());
+    expect(address()).toBe(base);
+    // Dropping the refused detail starts no new read.
+    await act(async () => {});
+    expect(state.detailCalls).toBe(2);
+  });
+
+  it("lets a reopened problem finish revalidating after a refusal", async () => {
+    state.connections.problems = problems();
+    const { client } = renderWidgets();
+    await settled();
+    const row = () =>
+      within(card()).getByRole("button", { name: /Problem on-server/ });
+    fireEvent.click(row());
+    await waitFor(() => expect(state.detailCalls).toBe(1));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await client.invalidateQueries({ refetchType: "none" });
+    state.detailStatus = 403;
+    fireEvent.click(row());
+    await waitFor(() => expect(panel()).toBeNull());
+    await waitFor(() => expect(address()).toBe(base));
+    // Access is back; the next read answers late.
+    await client.invalidateQueries({ refetchType: "none" });
+    state.detailStatus = 200;
+    state.detailHold = { release: () => undefined };
+    fireEvent.click(row());
+    await waitFor(() => expect(state.detailCalls).toBe(3));
+    await act(async () => {});
+    expect(address()).toBe(`${base}?problem=on-server`);
+    expect(screen.getByRole("dialog").dataset.detail).toBe("none");
+    await act(async () => state.detailHold!.release());
+    await waitFor(() =>
+      expect(screen.getByRole("dialog").dataset.detail).toBe("shown"),
+    );
+  });
+
+  it("shows no refused details when the next read fails", async () => {
+    state.connections.problems = problems();
+    const { client } = renderWidgets();
+    await settled();
+    const row = () =>
+      within(card()).getByRole("button", { name: /Problem on-server/ });
+    fireEvent.click(row());
+    await waitFor(() => expect(state.detailCalls).toBe(1));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await client.invalidateQueries({ refetchType: "none" });
+    state.detailStatus = 403;
+    fireEvent.click(row());
+    await waitFor(() => expect(address()).toBe(base));
+    await client.invalidateQueries({ refetchType: "none" });
+    state.detailStatus = 503;
+    fireEvent.click(row());
+    await waitFor(() => expect(state.detailCalls).toBe(3));
+    await act(async () => {});
+    expect(address()).toBe(`${base}?problem=on-server`);
+    expect(screen.getByRole("dialog").dataset.detail).toBe("none");
+  });
+
+  it("keeps a shared link while a stale list refreshes", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    renderWidgets(base, client);
+    await settled();
+    cleanup();
+    await client.invalidateQueries({ refetchType: "none" });
+    state.connections.problems = problems();
+    state.hold = { release: () => undefined };
+    renderWidgets(`${base}?problem=service`, client);
+    await act(async () => {});
+    expect(address()).toBe(`${base}?problem=service`);
+    expect(panel()).toBeNull();
+    await act(async () => state.hold!.release());
+    await waitFor(() =>
+      expect(screen.getByRole("dialog").dataset.provider).toBe("iss-2"),
+    );
+  });
+
+  it("drops an empty problem parameter and keeps the rest", async () => {
+    renderWidgets(`${base}?problem=&tab=usage`);
+    await waitFor(() => expect(address()).toBe(`${base}?tab=usage`));
+  });
+
+  it("keeps the card's own rows asking the terminal", async () => {
+    state.scopes = ["log:read", "org:admin"];
+    state.signals = [criticalSignal];
+    state.connections.problems = problems();
+    renderWidgets();
+    await settled();
+    fireEvent.click(
+      within(card()).getByRole("button", { name: /Agent reads secrets/ }),
+    );
+    expect(panel()).toBeNull();
+    expect(address()).toBe(base);
+    expect(state.prompts).toHaveLength(1);
+    expect(state.prompts[0]!.prompt).toContain("Agent reads secrets");
   });
 });
 

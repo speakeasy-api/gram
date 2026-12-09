@@ -18,7 +18,7 @@ const ACTION_ROW_CLASS =
 
 /**
  * One row that sends its question to the terminal beside every widget, or,
- * given an href, opens that page with no hover hint.
+ * given an href or onOpen, opens that page or panel with no hover hint.
  */
 export function ActionRow({
   children,
@@ -26,8 +26,20 @@ export function ActionRow({
 }: { children: ReactNode } & (
   | { prompt: string }
   | { href: string }
+  | { onOpen: (row: HTMLButtonElement) => void }
 )): JSX.Element {
   const sendPrompt = useAskTerminal();
+  if ("onOpen" in target) {
+    return (
+      <button
+        type="button"
+        className={ACTION_ROW_CLASS}
+        onClick={(event) => target.onOpen(event.currentTarget)}
+      >
+        {children}
+      </button>
+    );
+  }
   if ("href" in target) {
     return (
       <Link to={target.href} className={cn(ACTION_ROW_CLASS, "no-underline")}>

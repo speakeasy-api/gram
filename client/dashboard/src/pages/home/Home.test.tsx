@@ -1,11 +1,12 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   assistantsAvailable: true,
-  terminalHome: "disabled" as "enabled" | "disabled" | "loading",
+  terminalHome: "disabled" as "enabled" | "disabled" | "loading" | "error",
   canReadAssistants: true,
+  projectRead: true,
 }));
 vi.mock("@/hooks/useFeatureFlag", () => ({
   useFeatureFlag: () => ({ status: state.terminalHome }),
@@ -58,7 +59,8 @@ vi.mock("@/components/page-layout", () => {
 vi.mock("@/hooks/useRBAC", () => ({
   useRBAC: () => ({
     hasAnyScope: (scopes: string[]) =>
-      !scopes.includes("assistant:read") || state.canReadAssistants,
+      (!scopes.includes("assistant:read") || state.canReadAssistants) &&
+      (!scopes.includes("project:read") || state.projectRead),
     hasAnyScopeInProject: () => true,
     isLoading: false,
   }),
@@ -70,15 +72,25 @@ afterEach(() => {
   state.assistantsAvailable = true;
   state.terminalHome = "disabled";
   state.canReadAssistants = true;
+  state.projectRead = true;
 });
 
-function renderHome(): void {
+function Location(): JSX.Element {
+  const { pathname, search } = useLocation();
+  return <output aria-label="Location">{`${pathname}${search}`}</output>;
+}
+
+function renderHome(at = "/"): void {
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[at]}>
       <Home />
+      <Location />
     </MemoryRouter>,
   );
 }
+
+const address = () =>
+  screen.getByRole("status", { name: "Location" }).textContent;
 
 describe("Home", () => {
   it("always renders the normal project overview", () => {
@@ -140,5 +152,22 @@ describe("Home", () => {
     expect(
       screen.getByRole("status", { name: "Loading the project home" }),
     ).toBeTruthy();
+  });
+
+  describe("a shared problem link", () => {
+    it("still sends an MCP-only member to MCP", () => {
+      state.projectRead = false;
+      renderHome("/?problem=p1");
+      expect(address()).toBe("/org/projects/project/mcp");
+    });
+
+    it.each([
+      ["the classic overview", {}],
+      ["a flag error", { terminalHome: "error" as const }],
+    ])("is left in the address on %s", (_name, patch) => {
+      Object.assign(state, patch);
+      renderHome("/?problem=p1&tab=usage");
+      expect(address()).toBe("/?problem=p1&tab=usage");
+    });
   });
 });

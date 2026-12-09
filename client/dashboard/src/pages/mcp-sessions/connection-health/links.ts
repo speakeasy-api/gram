@@ -23,3 +23,17 @@ export function connectionProblemHref(
   }
   return routes.mcpSessions.href();
 }
+
+/**
+ * Where a problem's panel reads it, as its page does: the server's tab, else its MCP sign-in.
+ * None without an MCP sign-in, which the panel needs.
+ */
+export function connectionProblemScope(
+  problem: ProjectSuspectedProblem,
+): { providerId: string; serverId?: string } | null {
+  const providerId = problem.userSessionIssuerId;
+  if (!providerId) return null;
+  return problem.server
+    ? { providerId, serverId: problem.server.id }
+    : { providerId };
+}

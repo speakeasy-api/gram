@@ -5,14 +5,20 @@ import { cn } from "@/lib/utils";
 import { useRoutes } from "@/routes";
 import { useNavigate } from "react-router";
 import { ASK_AI_LABEL, useCanAskAi } from "./askAi";
+import { useAskAiTarget } from "./askTarget";
 import { investigationPrompt, type Investigation } from "./investigation";
 
 function useInvestigate(): (investigation: Investigation) => void {
   const routes = useRoutes();
   const navigate = useNavigate();
   const { available, setIsExpanded, sendPrompt } = useInsightsState();
+  const target = useAskAiTarget();
   return (investigation) => {
     const prompt = investigationPrompt(investigation);
+    if (target) {
+      target(prompt);
+      return;
+    }
     if (!available) {
       sendPrompt(prompt);
       void navigate(routes.chat.conversation.href("new"));
