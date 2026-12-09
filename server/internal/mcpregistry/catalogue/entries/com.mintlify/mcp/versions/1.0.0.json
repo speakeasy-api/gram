@@ -1,0 +1,27 @@
+{
+  "server": {
+    "name": "com.mintlify/mcp",
+    "icons": [
+      {
+        "src": "https://mintlify.com/favicon.svg",
+        "mimeType": "image/svg+xml"
+      }
+    ],
+    "title": "Mintlify",
+    "remotes": [
+      {
+        "url": "https://mcp.mintlify.com",
+        "type": "streamable-http"
+      }
+    ],
+    "version": "1.0.0",
+    "websiteUrl": "https://www.mintlify.com",
+    "description": "Manage Mintlify docs. A Mintlify admin must allow ai.speakeasy.com under MCP > Redirect URIs."
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "supportsDcr": true,
+      "documentationUrl": "https://www.mintlify.com/docs/ai/mintlify-mcp#redirect-uris"
+    }
+  }
+}

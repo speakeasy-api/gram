@@ -1,0 +1,73 @@
+{
+  "server": {
+    "name": "com.salesforce/hosted-mcp",
+    "icons": [],
+    "title": "Salesforce",
+    "remotes": [
+      {
+        "url": "https://api.salesforce.com/platform/mcp/v1/platform/sobject-reads",
+        "type": "streamable-http"
+      },
+      {
+        "url": "https://api.salesforce.com/platform/mcp/v1/sandbox/platform/sobject-reads",
+        "type": "streamable-http"
+      },
+      {
+        "url": "https://api.salesforce.com/platform/mcp/v1/platform/sobject-mutations",
+        "type": "streamable-http"
+      },
+      {
+        "url": "https://api.salesforce.com/platform/mcp/v1/sandbox/platform/sobject-mutations",
+        "type": "streamable-http"
+      },
+      {
+        "url": "https://api.salesforce.com/platform/mcp/v1/platform/sobject-deletes",
+        "type": "streamable-http"
+      },
+      {
+        "url": "https://api.salesforce.com/platform/mcp/v1/sandbox/platform/sobject-deletes",
+        "type": "streamable-http"
+      },
+      {
+        "url": "https://api.salesforce.com/platform/mcp/v1/platform/sobject-all",
+        "type": "streamable-http"
+      },
+      {
+        "url": "https://api.salesforce.com/platform/mcp/v1/sandbox/platform/sobject-all",
+        "type": "streamable-http"
+      },
+      {
+        "url": "https://api.salesforce.com/platform/mcp/v1/data/data360",
+        "type": "streamable-http"
+      },
+      {
+        "url": "https://api.salesforce.com/platform/mcp/v1/data/sandbox/data360",
+        "type": "streamable-http"
+      },
+      {
+        "url": "https://api.salesforce.com/platform/mcp/v1/platform/headless-360",
+        "type": "streamable-http"
+      },
+      {
+        "url": "https://api.salesforce.com/platform/mcp/v1/sandbox/platform/headless-360",
+        "type": "streamable-http"
+      },
+      {
+        "url": "https://api.salesforce.com/platform/mcp/v1/analytics/tableau-next",
+        "type": "streamable-http"
+      },
+      {
+        "url": "https://api.salesforce.com/platform/mcp/v1/sandbox/analytics/tableau-next",
+        "type": "streamable-http"
+      }
+    ],
+    "version": "1.0.0",
+    "description": "Salesforce Platform MCP server connects AI agents to CRM data and platform actions."
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "authSetup": "manual",
+      "documentationUrl": "https://www.speakeasy.com/docs/ai-control-plane/guides/salesforce"
+    }
+  }
+}

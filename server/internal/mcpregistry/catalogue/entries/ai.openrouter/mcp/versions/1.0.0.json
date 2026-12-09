@@ -1,0 +1,21 @@
+{
+  "server": {
+    "name": "ai.openrouter/mcp",
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "description": "OpenRouter's hosted MCP server for models, pricing, and usage across providers.",
+    "remotes": [
+      {
+        "url": "https://mcp.openrouter.ai/mcp",
+        "type": "streamable-http"
+      }
+    ],
+    "title": "OpenRouter",
+    "version": "1.0.0",
+    "websiteUrl": "https://openrouter.ai"
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "supportsDcr": true
+    }
+  }
+}

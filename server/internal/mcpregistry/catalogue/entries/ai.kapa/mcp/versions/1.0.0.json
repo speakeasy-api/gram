@@ -1,0 +1,21 @@
+{
+  "server": {
+    "name": "ai.kapa/mcp",
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "description": "Kapa's hosted MCP server for answers grounded in your docs and knowledge sources.",
+    "remotes": [
+      {
+        "url": "https://mcp.kapa.ai/mcp",
+        "type": "streamable-http"
+      }
+    ],
+    "title": "Kapa",
+    "version": "1.0.0",
+    "websiteUrl": "https://www.kapa.ai"
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "supportsDcr": true
+    }
+  }
+}

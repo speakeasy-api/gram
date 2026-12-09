@@ -1,0 +1,21 @@
+{
+  "server": {
+    "name": "com.grain/mcp",
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "description": "Grain's hosted MCP server for meeting recordings, notes, and transcripts.",
+    "remotes": [
+      {
+        "url": "https://api.grain.com/_/mcp",
+        "type": "streamable-http"
+      }
+    ],
+    "title": "Grain",
+    "version": "1.0.0",
+    "websiteUrl": "https://grain.com"
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "supportsDcr": true
+    }
+  }
+}

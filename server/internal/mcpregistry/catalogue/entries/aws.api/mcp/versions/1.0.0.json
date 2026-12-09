@@ -1,0 +1,52 @@
+{
+  "server": {
+    "name": "aws.api/mcp",
+    "title": "AWS",
+    "remotes": [
+      {
+        "url": "https://aws-mcp.us-east-1.api.aws/mcp",
+        "type": "streamable-http"
+      },
+      {
+        "url": "https://aws-mcp.us-west-2.api.aws/mcp",
+        "type": "streamable-http"
+      },
+      {
+        "url": "https://aws-mcp.ap-southeast-1.api.aws/mcp",
+        "type": "streamable-http"
+      },
+      {
+        "url": "https://aws-mcp.ap-southeast-2.api.aws/mcp",
+        "type": "streamable-http"
+      },
+      {
+        "url": "https://aws-mcp.ap-northeast-1.api.aws/mcp",
+        "type": "streamable-http"
+      },
+      {
+        "url": "https://aws-mcp.eu-central-1.api.aws/mcp",
+        "type": "streamable-http"
+      },
+      {
+        "url": "https://aws-mcp.eu-west-1.api.aws/mcp",
+        "type": "streamable-http"
+      },
+      {
+        "url": "https://aws-mcp.eu-west-2.api.aws/mcp",
+        "type": "streamable-http"
+      }
+    ],
+    "version": "1.0.0",
+    "websiteUrl": "https://docs.aws.amazon.com/agent-toolkit/latest/userguide/getting-started-aws-mcp-server.html",
+    "description": "Runs AWS API calls under your IAM credentials and provides current AWS documentation and guidance."
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "authSetup": "dcr",
+      "supportsDcr": true,
+      "supportsCimd": false,
+      "documentationUrl": "https://docs.aws.amazon.com/agent-toolkit/latest/userguide/getting-started-aws-mcp-server.html",
+      "authDiscoveryStatus": "complete"
+    }
+  }
+}

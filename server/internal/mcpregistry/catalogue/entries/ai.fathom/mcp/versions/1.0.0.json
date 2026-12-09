@@ -1,0 +1,21 @@
+{
+  "server": {
+    "name": "ai.fathom/mcp",
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "description": "Fathom's hosted MCP server for meeting recordings, summaries, and transcripts.",
+    "remotes": [
+      {
+        "url": "https://api.fathom.ai/mcp",
+        "type": "streamable-http"
+      }
+    ],
+    "title": "Fathom",
+    "version": "1.0.0",
+    "websiteUrl": "https://fathom.ai"
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "supportsDcr": true
+    }
+  }
+}

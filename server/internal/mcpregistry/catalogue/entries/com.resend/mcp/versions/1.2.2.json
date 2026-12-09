@@ -1,0 +1,24 @@
+{
+  "server": {
+    "name": "com.resend/mcp",
+    "title": "Resend",
+    "remotes": [
+      {
+        "url": "https://mcp.resend.com/mcp",
+        "type": "streamable-http"
+      }
+    ],
+    "version": "1.2.2",
+    "websiteUrl": "https://resend.com/docs/mcp-server",
+    "description": "Send emails and manage Resend resources through the hosted MCP server."
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "authSetup": "dcr",
+      "supportsDcr": true,
+      "supportsCimd": true,
+      "documentationUrl": "https://resend.com/docs/mcp-server",
+      "authDiscoveryStatus": "complete"
+    }
+  }
+}

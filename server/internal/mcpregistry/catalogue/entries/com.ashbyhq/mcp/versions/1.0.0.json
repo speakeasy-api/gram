@@ -1,0 +1,21 @@
+{
+  "server": {
+    "name": "com.ashbyhq/mcp",
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "description": "Ashby's hosted MCP server for recruiting: candidates, jobs, and interviews.",
+    "remotes": [
+      {
+        "url": "https://mcp.ashbyhq.com/mcp/v1",
+        "type": "streamable-http"
+      }
+    ],
+    "title": "Ashby",
+    "version": "1.0.0",
+    "websiteUrl": "https://www.ashbyhq.com"
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "supportsDcr": true
+    }
+  }
+}

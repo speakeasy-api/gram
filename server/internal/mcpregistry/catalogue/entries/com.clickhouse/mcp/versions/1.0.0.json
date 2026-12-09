@@ -1,0 +1,21 @@
+{
+  "server": {
+    "name": "com.clickhouse/mcp",
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "description": "ClickHouse's hosted MCP server for querying ClickHouse Cloud services.",
+    "remotes": [
+      {
+        "url": "https://mcp.clickhouse.cloud/mcp",
+        "type": "streamable-http"
+      }
+    ],
+    "title": "ClickHouse",
+    "version": "1.0.0",
+    "websiteUrl": "https://clickhouse.com"
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "supportsDcr": true
+    }
+  }
+}

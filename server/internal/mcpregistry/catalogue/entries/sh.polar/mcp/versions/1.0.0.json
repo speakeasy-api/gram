@@ -1,0 +1,21 @@
+{
+  "server": {
+    "name": "sh.polar/mcp",
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "description": "Polar's hosted MCP server for products, orders, and subscriptions.",
+    "remotes": [
+      {
+        "url": "https://mcp.polar.sh/mcp/polar-mcp",
+        "type": "streamable-http"
+      }
+    ],
+    "title": "Polar",
+    "version": "1.0.0",
+    "websiteUrl": "https://polar.sh"
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "supportsDcr": true
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "server": {
+    "name": "com.make/mcp",
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "description": "Make's hosted MCP server for running scenarios and automations.",
+    "remotes": [
+      {
+        "url": "https://mcp.make.com/",
+        "type": "streamable-http"
+      }
+    ],
+    "title": "Make",
+    "version": "1.0.0",
+    "websiteUrl": "https://www.make.com"
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "supportsDcr": true
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "server": {
+    "name": "com.posthog/mcp",
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "description": "PostHog's hosted MCP server for product analytics, flags, and experiments.",
+    "remotes": [
+      {
+        "url": "https://mcp.posthog.com/mcp",
+        "type": "streamable-http"
+      }
+    ],
+    "title": "PostHog",
+    "version": "1.0.0",
+    "websiteUrl": "https://posthog.com"
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "supportsDcr": true
+    }
+  }
+}

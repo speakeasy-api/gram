@@ -1,0 +1,21 @@
+{
+  "server": {
+    "name": "dev.cubic/mcp",
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "description": "cubic's hosted MCP server for AI code review findings.",
+    "remotes": [
+      {
+        "url": "https://www.cubic.dev/api/mcp",
+        "type": "streamable-http"
+      }
+    ],
+    "title": "cubic",
+    "version": "1.0.0",
+    "websiteUrl": "https://www.cubic.dev"
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "supportsDcr": true
+    }
+  }
+}

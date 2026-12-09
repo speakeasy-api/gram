@@ -1,0 +1,21 @@
+{
+  "server": {
+    "name": "com.context7/mcp",
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "description": "Context7's hosted MCP server for up-to-date library documentation.",
+    "remotes": [
+      {
+        "url": "https://mcp.context7.com/mcp",
+        "type": "streamable-http"
+      }
+    ],
+    "title": "Context7",
+    "version": "1.0.0",
+    "websiteUrl": "https://context7.com"
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "supportsDcr": true
+    }
+  }
+}

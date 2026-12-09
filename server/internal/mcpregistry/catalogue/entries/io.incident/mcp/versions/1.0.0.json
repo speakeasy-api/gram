@@ -1,0 +1,21 @@
+{
+  "server": {
+    "name": "io.incident/mcp",
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "description": "incident.io's hosted MCP server for incidents, alerts, and on-call.",
+    "remotes": [
+      {
+        "url": "https://mcp.incident.io/mcp",
+        "type": "streamable-http"
+      }
+    ],
+    "title": "incident.io",
+    "version": "1.0.0",
+    "websiteUrl": "https://incident.io"
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "supportsDcr": true
+    }
+  }
+}

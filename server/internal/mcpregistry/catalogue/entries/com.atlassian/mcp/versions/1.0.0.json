@@ -1,31 +1,31 @@
 {
   "server": {
     "name": "com.atlassian/mcp",
-    "title": "Atlassian",
-    "description": "Atlassian's hosted MCP server for Jira and Confluence Cloud.",
-    "version": "1.0.0",
-    "websiteUrl": "https://www.atlassian.com",
     "icons": [
       {
-        "mimeType": "image/png",
-        "src": "https://wac-cdn.atlassian.com/assets/img/favicons/atlassian/favicon.png"
+        "src": "https://wac-cdn.atlassian.com/assets/img/favicons/atlassian/favicon.png",
+        "mimeType": "image/png"
       }
     ],
+    "title": "Atlassian (Legacy - v1)",
     "remotes": [
       {
-        "type": "streamable-http",
-        "url": "https://mcp.atlassian.com/v1/mcp"
+        "url": "https://mcp.atlassian.com/v1/mcp",
+        "type": "streamable-http"
       },
       {
-        "type": "sse",
-        "url": "https://mcp.atlassian.com/v1/sse"
+        "url": "https://mcp.atlassian.com/v1/sse",
+        "type": "sse"
       }
-    ]
+    ],
+    "version": "1.0.0",
+    "websiteUrl": "https://www.atlassian.com",
+    "description": "Atlassian's hosted MCP server for Jira and Confluence Cloud."
   },
   "_meta": {
     "com.speakeasy.ai/catalog": {
-      "documentationUrl": "https://support.atlassian.com/atlassian-rovo-mcp-server/",
-      "supportsDcr": true
+      "supportsDcr": true,
+      "documentationUrl": "https://support.atlassian.com/atlassian-rovo-mcp-server/"
     },
     "com.speakeasy.ai/okta": {
       "oinNames": ["atlassian"]

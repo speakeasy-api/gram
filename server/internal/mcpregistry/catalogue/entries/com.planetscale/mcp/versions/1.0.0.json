@@ -1,0 +1,21 @@
+{
+  "server": {
+    "name": "com.planetscale/mcp",
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "description": "PlanetScale's hosted MCP server for databases, branches, and queries.",
+    "remotes": [
+      {
+        "url": "https://mcp.pscale.dev/mcp/planetscale",
+        "type": "streamable-http"
+      }
+    ],
+    "title": "PlanetScale",
+    "version": "1.0.0",
+    "websiteUrl": "https://planetscale.com"
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "supportsDcr": true
+    }
+  }
+}

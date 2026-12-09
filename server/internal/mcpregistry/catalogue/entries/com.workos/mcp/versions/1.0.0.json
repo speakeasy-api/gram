@@ -1,0 +1,21 @@
+{
+  "server": {
+    "name": "com.workos/mcp",
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "description": "WorkOS's hosted MCP server for SSO, directory sync, and enterprise auth APIs.",
+    "remotes": [
+      {
+        "url": "https://mcp.workos.com/mcp",
+        "type": "streamable-http"
+      }
+    ],
+    "title": "WorkOS",
+    "version": "1.0.0",
+    "websiteUrl": "https://workos.com"
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "supportsDcr": true
+    }
+  }
+}

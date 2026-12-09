@@ -1,0 +1,21 @@
+{
+  "server": {
+    "name": "com.launchdarkly/mcp",
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "description": "LaunchDarkly's hosted MCP server for feature flags, segments, and environments.",
+    "remotes": [
+      {
+        "url": "https://mcp.launchdarkly.com/mcp/fm",
+        "type": "streamable-http"
+      }
+    ],
+    "title": "LaunchDarkly",
+    "version": "1.0.0",
+    "websiteUrl": "https://launchdarkly.com"
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "supportsDcr": true
+    }
+  }
+}

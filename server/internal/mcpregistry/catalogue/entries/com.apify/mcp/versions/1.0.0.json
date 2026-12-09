@@ -1,0 +1,21 @@
+{
+  "server": {
+    "name": "com.apify/mcp",
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "description": "Apify's hosted MCP server for running Actors to scrape and extract web data.",
+    "remotes": [
+      {
+        "url": "https://mcp.apify.com/",
+        "type": "streamable-http"
+      }
+    ],
+    "title": "Apify",
+    "version": "1.0.0",
+    "websiteUrl": "https://apify.com"
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "supportsDcr": true
+    }
+  }
+}

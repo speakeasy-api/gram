@@ -1,0 +1,21 @@
+{
+  "server": {
+    "name": "ai.higgsfield/mcp",
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "description": "Higgsfield's hosted MCP server for AI image and video generation.",
+    "remotes": [
+      {
+        "url": "https://mcp.higgsfield.ai/mcp",
+        "type": "streamable-http"
+      }
+    ],
+    "title": "Higgsfield",
+    "version": "1.0.0",
+    "websiteUrl": "https://higgsfield.ai"
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "supportsDcr": true
+    }
+  }
+}

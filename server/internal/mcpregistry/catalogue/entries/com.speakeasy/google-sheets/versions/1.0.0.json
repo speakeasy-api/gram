@@ -1,0 +1,16 @@
+{
+  "server": {
+    "name": "com.speakeasy/google-sheets",
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "description": "Speakeasy-hosted MCP server for reading and editing Google Sheets.",
+    "remotes": [
+      {
+        "url": "https://catalog.speakeasy.com/sheets/mcp",
+        "type": "streamable-http"
+      }
+    ],
+    "title": "Google Sheets",
+    "version": "1.0.0",
+    "websiteUrl": "https://workspace.google.com/products/sheets/"
+  }
+}

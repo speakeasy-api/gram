@@ -1,0 +1,21 @@
+{
+  "server": {
+    "name": "com.usepylon/mcp",
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "description": "Pylon's hosted MCP server for customer support issues and accounts.",
+    "remotes": [
+      {
+        "url": "https://mcp.usepylon.com/",
+        "type": "streamable-http"
+      }
+    ],
+    "title": "Pylon",
+    "version": "1.0.0",
+    "websiteUrl": "https://www.usepylon.com"
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "supportsDcr": true
+    }
+  }
+}

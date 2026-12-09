@@ -1,0 +1,14 @@
+{
+  "server": {
+    "name": "com.airbyte/mcp",
+    "title": "Airbyte",
+    "remotes": [
+      {
+        "url": "https://mcp.airbyte.com/mcp",
+        "type": "streamable-http"
+      }
+    ],
+    "version": "1.0.0",
+    "description": "Airbyte MCP server for connecting AI applications to Airbyte data integration workflows."
+  }
+}
