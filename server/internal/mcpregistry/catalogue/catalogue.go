@@ -17,10 +17,12 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"image/png"
 	"io"
 	"io/fs"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -39,9 +41,16 @@ const (
 	versionsDir   = "versions"
 	iconFileName  = "icon.svg"
 	darkIconName  = "icon-dark.svg"
+	// serverIconName is the PNG the seed publishes as server.icons for
+	// versions that do not list their own icons.
+	serverIconName = "server-icon.png"
 
-	// iconByteLimit bounds a curated SVG icon.
+	// iconByteLimit bounds a curated icon file.
 	iconByteLimit = 256 << 10
+	// serverIconMinSide and serverIconMaxSide bound a server icon's width
+	// and height in pixels.
+	serverIconMinSide = 16
+	serverIconMaxSide = 1024
 
 	// seedRevision is raised when Apply changes what it writes for the same
 	// files, so that deployed environments apply the seed again.
@@ -72,6 +81,10 @@ type Entry struct {
 	Versions map[string]json.RawMessage
 	// Icons are the curated light and dark SVG icons, when present.
 	Icons Icons
+	// ServerIcon is the PNG from server-icon.png, or nil. The seed stores
+	// it as a platform image and lists it as server.icons on versions that
+	// have none, so no environment's asset URL lives in the repository.
+	ServerIcon []byte
 }
 
 // SecretSlot declares one per-environment secret an entry needs.
@@ -164,6 +177,7 @@ func LoadFS(fsys fs.FS) ([]Entry, error) {
 			Secrets:        nil,
 			Versions:       map[string]json.RawMessage{},
 			Icons:          Icons{Light: nil, Dark: nil},
+			ServerIcon:     nil,
 		}
 	}
 	for _, p := range files {
@@ -186,12 +200,17 @@ func LoadFS(fsys fs.FS) ([]Entry, error) {
 		case rel == darkIconName:
 			e.Icons.Dark = data
 			errs = append(errs, checkIcon(p, data)...)
+		case rel == serverIconName:
+			e.ServerIcon = data
+			if err := checkServerIcon(data); err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", p, err))
+			}
 		case path.Dir(rel) == versionsDir && path.Ext(rel) == ".json":
 			version := strings.TrimSuffix(path.Base(rel), ".json")
 			e.Versions[version] = data
 			errs = append(errs, checkVersion(e.Name, version, p, data)...)
 		default:
-			errs = append(errs, fmt.Errorf("%s: unexpected file; entries contain only %s, %s, %s and %s/<version>.json", p, entryFileName, iconFileName, darkIconName, versionsDir))
+			errs = append(errs, fmt.Errorf("%s: unexpected file; entries contain only %s, %s, %s, %s and %s/<version>.json", p, entryFileName, iconFileName, darkIconName, serverIconName, versionsDir))
 		}
 	}
 
@@ -272,7 +291,74 @@ func checkVersion(name, version, p string, data []byte) []error {
 	if got := stringField(server, "version"); got != version {
 		errs = append(errs, fmt.Errorf("%s: server.version %q must match the file name %q", p, got, version))
 	}
+	if referencesPlatformImage(data) {
+		errs = append(errs, fmt.Errorf("%s: record must not reference a platform-hosted image (assets.serveImage), whose URL carries one environment's asset ID; add the icon as %s or icon.svg instead", p, serverIconName))
+	}
 	return errs
+}
+
+// platformImageEndpoint is the lowercased name of the platform's image
+// endpoint. Its URLs carry one environment's asset IDs.
+const platformImageEndpoint = "assets.serveimage"
+
+// referencesPlatformImage reports whether a JSON value mentions the
+// platform's image endpoint anywhere, in any case. Raw bytes, decoded JSON
+// strings and keys, and their percent-decoded forms are all checked, so a
+// JSON escape or URL encoding of the endpoint name is still caught.
+func referencesPlatformImage(raw []byte) bool {
+	if bytes.Contains(bytes.ToLower(raw), []byte(platformImageEndpoint)) {
+		return true
+	}
+	// UseNumber keeps an out-of-range number from failing the decode and
+	// skipping every string in the record.
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if dec.Decode(&v) != nil {
+		return false
+	}
+	return valueReferencesPlatformImage(v)
+}
+
+func valueReferencesPlatformImage(v any) bool {
+	switch t := v.(type) {
+	case string:
+		return stringReferencesPlatformImage(t)
+	case []any:
+		if slices.ContainsFunc(t, valueReferencesPlatformImage) {
+			return true
+		}
+	case map[string]any:
+		for k, item := range t {
+			if stringReferencesPlatformImage(k) || valueReferencesPlatformImage(item) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// percentEscape matches one valid percent-encoded byte.
+var percentEscape = regexp.MustCompile(`%[0-9A-Fa-f]{2}`)
+
+// stringReferencesPlatformImage checks s and up to three rounds of
+// percent-decoding, which covers double-encoded URLs. Only valid escapes
+// are decoded, so a stray % elsewhere in the text cannot stop the check.
+func stringReferencesPlatformImage(s string) bool {
+	for range 4 {
+		if strings.Contains(strings.ToLower(s), platformImageEndpoint) {
+			return true
+		}
+		decoded := percentEscape.ReplaceAllStringFunc(s, func(esc string) string {
+			b, _ := hex.DecodeString(esc[1:])
+			return string(b)
+		})
+		if decoded == s {
+			return false
+		}
+		s = decoded
+	}
+	return false
 }
 
 // object decodes a JSON object keeping its keys exactly as written. Struct
@@ -360,6 +446,64 @@ func checkIcon(p string, data []byte) []error {
 		return []error{fmt.Errorf("%s: icon must be a static SVG using only paths, basic shapes and local clip paths, with no scripts, event handlers, styles, links, embedded content or external references", p)}
 	}
 	return nil
+}
+
+// pngSignature starts every PNG file.
+var pngSignature = []byte("\x89PNG\r\n\x1a\n")
+
+// checkServerIcon requires a bounded PNG that decodes completely, so a
+// truncated or disguised file fails CI rather than the seed. Errors are
+// relative to the file.
+func checkServerIcon(data []byte) error {
+	if len(data) == 0 || len(data) > iconByteLimit {
+		return fmt.Errorf("server icon must be between 1 byte and %d bytes", iconByteLimit)
+	}
+	if !bytes.HasPrefix(data, pngSignature) {
+		return errors.New("server icon is not a PNG file")
+	}
+	cfg, err := png.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return errors.New("server icon has an unreadable PNG header")
+	}
+	if cfg.Width < serverIconMinSide || cfg.Height < serverIconMinSide || cfg.Width > serverIconMaxSide || cfg.Height > serverIconMaxSide {
+		return fmt.Errorf("server icon must be between %d and %d pixels on each side", serverIconMinSide, serverIconMaxSide)
+	}
+	r := bytes.NewReader(data)
+	if _, err := png.Decode(r); err != nil {
+		return errors.New("server icon is not a complete PNG image")
+	}
+	// The decoder stops at the end chunk, so anything after it would be
+	// stored and served unchecked.
+	if r.Len() != 0 {
+		return errors.New("server icon has data after the end of the PNG image")
+	}
+	return nil
+}
+
+// serverIconSizes is the server.icons sizes value for a checked PNG.
+func serverIconSizes(data []byte) (string, error) {
+	cfg, err := png.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return "", fmt.Errorf("read server icon size: %w", err)
+	}
+	return fmt.Sprintf("%dx%d", cfg.Width, cfg.Height), nil
+}
+
+// hasServerIcons reports whether a record lists any server.icons.
+func hasServerIcons(raw json.RawMessage) bool {
+	root, err := object(raw)
+	if err != nil {
+		return false
+	}
+	server, err := object(root["server"])
+	if err != nil {
+		return false
+	}
+	var icons []json.RawMessage
+	if err := json.Unmarshal(server["icons"], &icons); err != nil {
+		return false
+	}
+	return len(icons) > 0
 }
 
 func decodeStrict(data []byte, v any) error {
@@ -481,6 +625,15 @@ func Validate(entries []Entry, validator RecordValidator) []error {
 			versions = append(versions, v)
 		}
 		sort.Strings(versions)
+		if e.ServerIcon != nil {
+			used := false
+			for _, v := range versions {
+				used = used || !hasServerIcons(e.Versions[v])
+			}
+			if !used {
+				errs = append(errs, fmt.Errorf("%s: %s is unused because every version lists its own server.icons", e.Name, serverIconName))
+			}
+		}
 		names := map[string]bool{}
 		for _, v := range versions {
 			raw := e.Versions[v]

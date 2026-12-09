@@ -115,6 +115,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpmetadata"
 	mcpmetadata_repo "github.com/speakeasy-api/gram/server/internal/mcpmetadata/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
+	"github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogue"
 	"github.com/speakeasy-api/gram/server/internal/mcpriskscan"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers"
 	"github.com/speakeasy-api/gram/server/internal/memory"
@@ -2434,7 +2435,7 @@ func newStartCommand() *cli.Command {
 						IssuerKeySweeper:               issuerKeySweeper(identityProviderProvisioner),
 						OrganizationEncryptionSweeper:  orgEncryptionSweeper(orgEncryption.Provisioner),
 						OrganizationEncryptionMigrator: orgEncryptionMigrator,
-						StartupSeeds:                   startupSeeds(logger, db, siteURL, callbackOrigins.Outbound),
+						StartupSeeds:                   startupSeeds(logger, db, siteURL, catalogue.NewPlatformIconStore(assets.NewPlatformService(logger, tracerProvider, guardianPolicy, db, assetStorage), siteURL, logger), callbackOrigins.Outbound),
 						EmailService:                   emailService,
 						AssistantsCore:                 assistantsCore,
 						TemporalEnv:                    temporalEnv,

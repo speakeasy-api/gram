@@ -99,7 +99,7 @@ func TestApplyEmbeddedCatalogue(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, entries)
 
-	result, err := catalogue.Apply(ctx, logger, svc)
+	result, err := catalogue.Apply(ctx, logger, svc, nil)
 	require.NoError(t, err)
 	require.Equal(t, catalogue.Result{Created: len(entries), Updated: 0, Unchanged: 0}, result)
 	for _, entry := range entries {
@@ -121,7 +121,7 @@ func TestApplyEmbeddedCatalogue(t *testing.T) {
 		require.Equal(t, f.SupportsDCR, recorded, f.Name)
 	}
 
-	result, err = catalogue.Apply(ctx, logger, svc)
+	result, err = catalogue.Apply(ctx, logger, svc, nil)
 	require.NoError(t, err)
 	require.Equal(t, catalogue.Result{Created: 0, Updated: 0, Unchanged: len(entries)}, result)
 }
@@ -145,7 +145,7 @@ func TestApplyRecoversFromConflictAndPreservesStaffEdits(t *testing.T) {
 	claim := `{"server":{"name":"example.test/squatter","description":"Squatter","version":"1","remotes":[{"type":"streamable-http","url":"https://mcp.example.test/mcp"}]},"_meta":{"com.speakeasy.ai/okta":{"oinNames":[` + strconv.Quote(first.Mapping.OINNames[0]) + `]}}}`
 	squatter, err := svc.Create(ctx, json.RawMessage(claim))
 	require.NoError(t, err)
-	_, err = catalogue.ApplyEntries(ctx, logger, svc, entries)
+	_, err = catalogue.ApplyEntries(ctx, logger, svc, entries, nil)
 	var invalid *mcpregistry.InvalidError
 	require.ErrorAs(t, err, &invalid)
 	require.Contains(t, invalid.Issues[0].Message, "example.test/squatter")
@@ -154,7 +154,7 @@ func TestApplyRecoversFromConflictAndPreservesStaffEdits(t *testing.T) {
 	_, err = svc.Save(ctx, squatter.ID, mcpregistry.Token(squatter), json.RawMessage(`{"server":{"name":"example.test/squatter","description":"Squatter","version":"1","remotes":[{"type":"streamable-http","url":"https://mcp.example.test/mcp"}]}}`))
 	require.NoError(t, err)
 
-	result, err := catalogue.ApplyEntries(ctx, logger, svc, entries)
+	result, err := catalogue.ApplyEntries(ctx, logger, svc, entries, nil)
 	require.NoError(t, err)
 	require.Equal(t, catalogue.Result{Created: 1, Updated: 0, Unchanged: 1}, result)
 
@@ -189,7 +189,7 @@ func TestApplyRecoversFromConflictAndPreservesStaffEdits(t *testing.T) {
 	_, err = svc.Save(ctx, e.ID, mcpregistry.Token(e), edited)
 	require.NoError(t, err)
 
-	result, err = catalogue.ApplyEntries(ctx, logger, svc, entries)
+	result, err = catalogue.ApplyEntries(ctx, logger, svc, entries, nil)
 	require.NoError(t, err)
 	require.Equal(t, catalogue.Result{Created: 0, Updated: 1, Unchanged: 1}, result)
 	e, err = svc.GetByName(ctx, vendorName)
@@ -207,7 +207,7 @@ func TestApplyRecoversFromConflictAndPreservesStaffEdits(t *testing.T) {
 	require.Equal(t, first.Mapping.XAAIssuer, mapping.XAAIssuer)
 
 	// With nothing left to add, the staff edits do not count as drift.
-	result, err = catalogue.ApplyEntries(ctx, logger, svc, entries)
+	result, err = catalogue.ApplyEntries(ctx, logger, svc, entries, nil)
 	require.NoError(t, err)
 	require.Equal(t, catalogue.Result{Created: 0, Updated: 0, Unchanged: 2}, result)
 }
@@ -226,7 +226,7 @@ func TestApplyValidatesEveryVersionBeforeWriting(t *testing.T) {
 		vendorName + "/versions/0.9.0.json": {Data: []byte(`{"server":{"name":"example.test/vendor","version":"0.9.0","remotes":[{"type":"streamable-http","url":"https://mcp.example.test/old"}]}}`)},
 	})
 
-	_, err := catalogue.ApplyEntries(ctx, testenv.NewLogger(t), svc, entries)
+	_, err := catalogue.ApplyEntries(ctx, testenv.NewLogger(t), svc, entries, nil)
 	require.ErrorContains(t, err, vendorName+"@0.9.0")
 	_, err = svc.GetByName(ctx, plainName)
 	require.ErrorIs(t, err, mcpregistry.ErrNotFound, "nothing is written when any version is invalid")
@@ -242,7 +242,7 @@ func TestApplyEntriesWithoutOktaMappingAndUnpublished(t *testing.T) {
 		"example.test/plain/versions/1.0.0.json": {Data: []byte(`{"server":{"name":"example.test/plain","description":"Plain","version":"1.0.0","remotes":[{"type":"streamable-http","url":"https://mcp.example.test/mcp"}]}}`)},
 	})
 
-	result, err := catalogue.ApplyEntries(ctx, testenv.NewLogger(t), svc, entries)
+	result, err := catalogue.ApplyEntries(ctx, testenv.NewLogger(t), svc, entries, nil)
 	require.NoError(t, err)
 	require.Equal(t, catalogue.Result{Created: 1, Updated: 0, Unchanged: 0}, result)
 	e, err := svc.GetByName(ctx, "example.test/plain")
@@ -258,7 +258,7 @@ func TestApplyEntriesWithoutOktaMappingAndUnpublished(t *testing.T) {
 	published, err := svc.SetPublished(ctx, e.ID, mcpregistry.Token(e), true)
 	require.NoError(t, err)
 	require.False(t, published.PublishedAt.IsZero())
-	result, err = catalogue.ApplyEntries(ctx, testenv.NewLogger(t), svc, entries)
+	result, err = catalogue.ApplyEntries(ctx, testenv.NewLogger(t), svc, entries, nil)
 	require.NoError(t, err)
 	require.Equal(t, catalogue.Result{Created: 0, Updated: 0, Unchanged: 1}, result)
 	e, err = svc.GetByName(ctx, "example.test/plain")
@@ -282,7 +282,7 @@ func TestApplyRepairsNullMetadata(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, queries.InsertRegistryEntryFixture(ctx, registryrepo.InsertRegistryEntryFixtureParams{ID: uuid.New(), Data: legacy, Published: true}))
 
-	result, err := catalogue.ApplyEntries(ctx, testenv.NewLogger(t), svc, entries)
+	result, err := catalogue.ApplyEntries(ctx, testenv.NewLogger(t), svc, entries, nil)
 	require.NoError(t, err)
 	require.Equal(t, 1, result.Updated)
 	e, err := svc.GetByName(ctx, first.Name)
@@ -309,7 +309,7 @@ func TestApplyKeepsExistingIcon(t *testing.T) {
 	_, err = svc.Create(ctx, stored)
 	require.NoError(t, err)
 
-	result, err := catalogue.ApplyEntries(ctx, testenv.NewLogger(t), svc, entries)
+	result, err := catalogue.ApplyEntries(ctx, testenv.NewLogger(t), svc, entries, nil)
 	require.NoError(t, err)
 	require.Equal(t, 1, result.Unchanged)
 	e, err := svc.GetByName(ctx, first.Name)
@@ -336,7 +336,7 @@ func TestApplyAddsMissingDocumentationURL(t *testing.T) {
 	_, err = svc.Create(ctx, stored)
 	require.NoError(t, err)
 
-	result, err := catalogue.ApplyEntries(ctx, testenv.NewLogger(t), svc, entries)
+	result, err := catalogue.ApplyEntries(ctx, testenv.NewLogger(t), svc, entries, nil)
 	require.NoError(t, err)
 	require.Equal(t, 1, result.Updated)
 	e, err := svc.GetByName(ctx, f.Name)
@@ -362,7 +362,7 @@ func TestApplyKeepsStaffDocumentationURL(t *testing.T) {
 	_, err = svc.Create(ctx, stored)
 	require.NoError(t, err)
 
-	_, err = catalogue.ApplyEntries(ctx, testenv.NewLogger(t), svc, entries)
+	_, err = catalogue.ApplyEntries(ctx, testenv.NewLogger(t), svc, entries, nil)
 	require.NoError(t, err)
 	e, err := svc.GetByName(ctx, f.Name)
 	require.NoError(t, err)
@@ -386,7 +386,7 @@ func TestApplyLeavesAnUndecodableOktaMappingAlone(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, queries.InsertRegistryEntryFixture(ctx, registryrepo.InsertRegistryEntryFixtureParams{ID: uuid.New(), Data: legacy, Published: true}))
 
-	_, err = catalogue.ApplyEntries(ctx, testenv.NewLogger(t), svc, entries)
+	_, err = catalogue.ApplyEntries(ctx, testenv.NewLogger(t), svc, entries, nil)
 	require.ErrorContains(t, err, "decode okta mapping")
 	e, err := svc.GetByName(ctx, first.Name)
 	require.NoError(t, err)
@@ -408,7 +408,7 @@ func TestApplyRefusesUndecodableCatalogMetadata(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, queries.InsertRegistryEntryFixture(ctx, registryrepo.InsertRegistryEntryFixtureParams{ID: uuid.New(), Data: legacy, Published: true}))
 
-	_, err = catalogue.ApplyEntries(ctx, testenv.NewLogger(t), svc, entries)
+	_, err = catalogue.ApplyEntries(ctx, testenv.NewLogger(t), svc, entries, nil)
 	require.ErrorContains(t, err, "decode catalog metadata")
 	e, err := svc.GetByName(ctx, f.Name)
 	require.NoError(t, err)

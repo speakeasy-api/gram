@@ -39,6 +39,9 @@ type Snapshot struct {
 	// icons maps each referenced asset to its location, or nil when the
 	// asset is not a public catalogue SVG.
 	icons map[uuid.UUID]*iconAsset
+	// serverIcons maps each asset listed in server.icons to its location,
+	// or nil when the asset is not a public PNG.
+	serverIcons map[uuid.UUID]*iconAsset
 }
 
 // ReadSnapshot reads the snapshot. assetBase is the environment's public
@@ -73,9 +76,10 @@ func readSnapshot(ctx context.Context, db *pgxpool.Pool, assetBase *url.URL, inT
 		return nil, fmt.Errorf("read registry entries: %w", err)
 	}
 	snap := &Snapshot{
-		Records:   make([]ExportRecord, 0, len(rows)),
-		assetBase: assetBase,
-		icons:     map[uuid.UUID]*iconAsset{},
+		Records:     make([]ExportRecord, 0, len(rows)),
+		assetBase:   assetBase,
+		icons:       map[uuid.UUID]*iconAsset{},
+		serverIcons: map[uuid.UUID]*iconAsset{},
 	}
 	for _, row := range rows {
 		snap.Records = append(snap.Records, ExportRecord{
@@ -91,6 +95,24 @@ func readSnapshot(ctx context.Context, db *pgxpool.Pool, assetBase *url.URL, inT
 		root, err := object(row.Data)
 		if err != nil {
 			continue
+		}
+		for _, src := range serverIconSources(root) {
+			id, err := mcpregistry.CatalogIconAssetID(assetBase, src)
+			if err != nil {
+				continue
+			}
+			if _, seen := snap.serverIcons[id]; seen {
+				continue
+			}
+			asset, err := queries.GetCatalogPNGAssetLocation(ctx, id)
+			switch {
+			case errors.Is(err, pgx.ErrNoRows):
+				snap.serverIcons[id] = nil
+			case err != nil:
+				return nil, fmt.Errorf("look up server icon asset: %w", err)
+			default:
+				snap.serverIcons[id] = &iconAsset{location: asset.Url, contentLength: asset.ContentLength}
+			}
 		}
 		meta, err := object(root["_meta"])
 		if err != nil {
@@ -126,17 +148,51 @@ func readSnapshot(ctx context.Context, db *pgxpool.Pool, assetBase *url.URL, inT
 // saved. Its errors never include the source or storage location, because
 // the export report prints them.
 func (s *Snapshot) IconFetcher(storage blobio.Reader) IconFetcher {
+	return s.fetcher(storage, "image/svg+xml", "an SVG", "SVG", s.icons)
+}
+
+// ServerIconFetcher reads PNGs listed in server.icons, under the same rules
+// as IconFetcher: PNG metadata, a canonical image URL on the asset origin,
+// and a public platform PNG asset in the snapshot.
+func (s *Snapshot) ServerIconFetcher(storage blobio.Reader) IconFetcher {
+	return s.fetcher(storage, "image/png", "a PNG", "PNG", s.serverIcons)
+}
+
+// serverIconSources returns the string src of every server.icons item.
+func serverIconSources(root map[string]json.RawMessage) []string {
+	server, err := object(root["server"])
+	if err != nil {
+		return nil
+	}
+	var icons []json.RawMessage
+	if err := json.Unmarshal(server["icons"], &icons); err != nil {
+		return nil
+	}
+	var sources []string
+	for _, raw := range icons {
+		icon, err := object(raw)
+		if err != nil {
+			continue
+		}
+		if src := stringField(icon, "src"); src != "" {
+			sources = append(sources, src)
+		}
+	}
+	return sources
+}
+
+func (s *Snapshot) fetcher(storage blobio.Reader, mimeType, named, kind string, eligible map[uuid.UUID]*iconAsset) IconFetcher {
 	return func(ctx context.Context, icon mcpregistry.CatalogIcon) ([]byte, error) {
-		if icon.MimeType != "image/svg+xml" {
-			return nil, errors.New("icon metadata does not name an SVG")
+		if icon.MimeType != mimeType {
+			return nil, fmt.Errorf("icon metadata does not name %s", named)
 		}
 		id, err := mcpregistry.CatalogIconAssetID(s.assetBase, icon.Src)
 		if err != nil {
 			return nil, errors.New("icon source is not a canonical asset URL on -asset-url")
 		}
-		asset, ok := s.icons[id]
+		asset, ok := eligible[id]
 		if !ok || asset == nil {
-			return nil, errors.New("icon is not a public platform SVG asset")
+			return nil, fmt.Errorf("icon is not a public platform %s asset", kind)
 		}
 		if asset.contentLength > iconSizeLimit {
 			return nil, errors.New("icon is too large")

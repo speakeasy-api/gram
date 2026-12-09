@@ -19,6 +19,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/admin"
 	"github.com/speakeasy-api/gram/server/internal/agents/runtimepolicy"
+	"github.com/speakeasy-api/gram/server/internal/assets"
 	"github.com/speakeasy-api/gram/server/internal/assistants"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/auth/assistanttokens"
@@ -50,6 +51,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	mcpmetadata_repo "github.com/speakeasy-api/gram/server/internal/mcpmetadata/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
+	"github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogue"
 	"github.com/speakeasy-api/gram/server/internal/metering"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/organizations/orgprovision"
@@ -968,7 +970,7 @@ func newWorkerCommand() *cli.Command {
 				IssuerKeySweeper:               issuerKeySweeper(issuerProvisioner),
 				OrganizationEncryptionSweeper:  orgEncryptionSweeper(orgEncryption.Provisioner),
 				OrganizationEncryptionMigrator: orgEncryptionMigrator,
-				StartupSeeds:                   startupSeeds(logger, db, siteURL, outboundOrigin),
+				StartupSeeds:                   startupSeeds(logger, db, siteURL, catalogue.NewPlatformIconStore(assets.NewPlatformService(logger, tracerProvider, guardianPolicy, db, assetStorage), siteURL, logger), outboundOrigin),
 				AssistantsCore:                 assistantsCore,
 				TemporalEnv:                    temporalEnv,
 				PIScanner:                      piScanner,

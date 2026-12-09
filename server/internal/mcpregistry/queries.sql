@@ -234,6 +234,13 @@ SELECT url, content_length FROM assets
 WHERE id = @id AND project_id IS NULL AND organization_id IS NULL
   AND kind = 'image' AND content_type = 'image/svg+xml' AND deleted IS FALSE;
 
+-- name: GetCatalogPNGAssetLocation :one
+-- Staff catalogue export: where a public PNG listed in server.icons is
+-- stored, so it can be exported as the entry's server-icon.png.
+SELECT url, content_length FROM assets
+WHERE id = @id AND project_id IS NULL AND organization_id IS NULL
+  AND kind = 'image' AND content_type = 'image/png' AND deleted IS FALSE;
+
 -- name: InsertPromotionCandidateFixture :exec
 -- Test fixture: links a registry entry to a promotion candidate.
 INSERT INTO registry_promotion_candidates (organization_id, source_revision, reason, registry_entry_id, promoted_at)

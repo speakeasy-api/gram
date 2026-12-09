@@ -22,15 +22,17 @@ func exportOptions(t *testing.T, icons map[string]string) catalogue.ExportOption
 	t.Helper()
 	v, err := mcpregistry.LoadValidator()
 	require.NoError(t, err)
+	fetch := func(_ context.Context, icon mcpregistry.CatalogIcon) ([]byte, error) {
+		if data, ok := icons[icon.Src]; ok {
+			return []byte(data), nil
+		}
+		return nil, errors.New("not found")
+	}
 	return catalogue.ExportOptions{
-		Convert:   nil,
-		Validator: v,
-		FetchIcon: func(_ context.Context, icon mcpregistry.CatalogIcon) ([]byte, error) {
-			if data, ok := icons[icon.Src]; ok {
-				return []byte(data), nil
-			}
-			return nil, errors.New("not found")
-		},
+		Convert:         nil,
+		Validator:       v,
+		FetchIcon:       fetch,
+		FetchServerIcon: fetch,
 	}
 }
 

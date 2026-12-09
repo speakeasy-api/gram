@@ -72,6 +72,9 @@ type ExportOptions struct {
 	// FetchIcon reads stored icons. Nil reports every stored icon as
 	// missing.
 	FetchIcon IconFetcher
+	// FetchServerIcon reads platform-hosted PNGs listed in server.icons.
+	// Nil reports each one as missing.
+	FetchServerIcon IconFetcher
 	// Validator applies the registry contract to the exported tree.
 	Validator RecordValidator
 }
@@ -169,7 +172,7 @@ func Export(ctx context.Context, dir string, records []ExportRecord, opts Export
 		}
 		delete(convert, rec.Name)
 		before, hasPrior := prior[rec.Name]
-		files, missing, warnings, refusals, failure := exportFiles(ctx, rec, before, hasPrior, opts.FetchIcon)
+		files, missing, warnings, refusals, failure := exportFiles(ctx, rec, before, hasPrior, opts.FetchIcon, opts.FetchServerIcon)
 		report.Warnings = append(report.Warnings, warnings...)
 		report.MissingIcons = append(report.MissingIcons, missing...)
 		switch {
@@ -242,7 +245,7 @@ func Export(ctx context.Context, dir string, records []ExportRecord, opts Export
 // failure means the record cannot be represented as catalogue files;
 // refusals mean it could expose private details. Either way nothing is
 // planned.
-func exportFiles(ctx context.Context, rec ExportRecord, before Entry, hasPrior bool, fetch IconFetcher) (files []plannedFile, missing, warnings, refusals []string, failure string) {
+func exportFiles(ctx context.Context, rec ExportRecord, before Entry, hasPrior bool, fetch, fetchServer IconFetcher) (files []plannedFile, missing, warnings, refusals []string, failure string) {
 	if !entryNamePattern.MatchString(rec.Name) || strings.HasPrefix(rec.Name, ".") || strings.Contains(rec.Name, "./") || strings.HasSuffix(rec.Name, ".") {
 		return nil, nil, nil, nil, "name is not a valid server name"
 	}
@@ -273,6 +276,20 @@ func exportFiles(ctx context.Context, rec ExportRecord, before Entry, hasPrior b
 	for _, problem := range problems {
 		missing = append(missing, rec.Name+": "+problem)
 	}
+	serverIconData, iconsChanged, problems, failure := exportServerIcons(ctx, server, fetchServer)
+	if failure != "" {
+		return nil, nil, nil, nil, failure
+	}
+	for _, problem := range problems {
+		missing = append(missing, rec.Name+": "+problem)
+	}
+	if iconsChanged {
+		encoded, err := encodeObject(server, "name")
+		if err != nil {
+			return nil, nil, nil, nil, err.Error()
+		}
+		root["server"] = encoded
+	}
 	for _, ns := range backendOwnedNamespaces {
 		delete(meta, ns)
 	}
@@ -288,6 +305,10 @@ func exportFiles(ctx context.Context, rec ExportRecord, before Entry, hasPrior b
 	record, err := encodeObject(root, "server", "_meta")
 	if err != nil {
 		return nil, nil, nil, nil, err.Error()
+	}
+	// Asset IDs are per environment and must not reach the repository.
+	if isPlatformImage(record) {
+		return nil, nil, nil, nil, "record references a platform-hosted image outside server.icons"
 	}
 
 	old, hadVersion := before.Versions[version]
@@ -327,6 +348,9 @@ func exportFiles(ctx context.Context, rec ExportRecord, before Entry, hasPrior b
 			files = append(files, plannedFile{path: path.Join(rec.Name, file), data: data})
 		}
 	}
+	if serverIconData != nil && !bytes.Equal(before.ServerIcon, serverIconData) {
+		files = append(files, plannedFile{path: path.Join(rec.Name, serverIconName), data: serverIconData})
+	}
 
 	if hasPrior && before.DefaultVersion != "" && before.DefaultVersion != version {
 		warnings = append(warnings, fmt.Sprintf("%s: defaultVersion moves from %s to %s", rec.Name, before.DefaultVersion, version))
@@ -339,6 +363,79 @@ func exportFiles(ctx context.Context, rec ExportRecord, before Entry, hasPrior b
 		files = append(files, plannedFile{path: path.Join(rec.Name, entryFileName), data: entryJSON})
 	}
 	return files, missing, warnings, nil, ""
+}
+
+// isPlatformImage reports whether a server.icons item or record points at
+// the platform's image endpoint. Those URLs carry one environment's asset
+// IDs, so they are never exported. It shares referencesPlatformImage with
+// catalogue validation, so preserved and hand-authored versions get the
+// same check.
+func isPlatformImage(item json.RawMessage) bool {
+	return referencesPlatformImage(item)
+}
+
+// exportServerIcons removes platform-hosted icons from server.icons. When
+// one is the version's only icon and a public PNG, its bytes are returned
+// to be written as server-icon.png, which the seed publishes again in each
+// environment. Other platform-hosted icons are reported as missing. changed
+// reports whether server was modified; a failure means the icons could not
+// be inspected, so nothing should be written.
+func exportServerIcons(ctx context.Context, server map[string]json.RawMessage, fetch IconFetcher) (data []byte, changed bool, missing []string, failure string) {
+	raw, ok := server["icons"]
+	if !ok {
+		return nil, false, nil, ""
+	}
+	var items []json.RawMessage
+	if err := json.Unmarshal(raw, &items); err != nil {
+		if isPlatformImage(raw) {
+			return nil, false, nil, "server.icons is not an array and references a platform-hosted image"
+		}
+		return nil, false, nil, ""
+	}
+	kept := make([]json.RawMessage, 0, len(items))
+	var platform []int
+	for i, item := range items {
+		if isPlatformImage(item) {
+			platform = append(platform, i)
+			continue
+		}
+		kept = append(kept, item)
+	}
+	if len(platform) == 0 {
+		return nil, false, nil, ""
+	}
+	if len(items) == 1 {
+		var icon mcpregistry.CatalogIcon
+		switch {
+		case json.Unmarshal(items[0], &icon) != nil:
+			missing = append(missing, serverIconName+": icon metadata is unreadable")
+		case fetch == nil:
+			missing = append(missing, serverIconName+": icon reading is off")
+		default:
+			fetched, err := fetch(ctx, icon)
+			if err != nil {
+				missing = append(missing, fmt.Sprintf("%s: %v", serverIconName, err))
+			} else if err := checkServerIcon(fetched); err != nil {
+				missing = append(missing, fmt.Sprintf("%s: %v", serverIconName, err))
+			} else {
+				data = fetched
+			}
+		}
+	} else {
+		for _, i := range platform {
+			missing = append(missing, fmt.Sprintf("server.icons[%d]: a platform-hosted icon is only exported as %s when it is the version's only icon", i, serverIconName))
+		}
+	}
+	if len(kept) == 0 {
+		delete(server, "icons")
+	} else {
+		encoded, err := json.Marshal(kept)
+		if err != nil {
+			return nil, false, nil, fmt.Sprintf("encode server.icons: %v", err)
+		}
+		server["icons"] = encoded
+	}
+	return data, true, missing, ""
 }
 
 // sensitiveKeys are fields the privacy check reads, by lowercase spelling.

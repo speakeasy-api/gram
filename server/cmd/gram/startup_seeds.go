@@ -16,10 +16,12 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/aivendors"
 	"github.com/speakeasy-api/gram/server/internal/aivendors/catalogseed"
 	"github.com/speakeasy-api/gram/server/internal/aivendors/cimdcandidates"
+	"github.com/speakeasy-api/gram/server/internal/assets"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/background/activities"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogue"
+	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/risk/policylifecycle"
 )
 
@@ -27,9 +29,10 @@ import (
 // new data, change the seed's source in code: its Version moves and the next
 // deploy applies it. To add a kind of seed, append one here.
 //
-// outboundOrigin is the origin admission treats as first party for assistant
-// documents; nil when the caller does not configure one.
-func startupSeeds(logger *slog.Logger, db *pgxpool.Pool, assetBaseURL *url.URL, outboundOrigin *url.URL) []activities.StartupSeed {
+// catalogueIcons stores MCP catalogue server icons; nil seeds entries
+// without them. outboundOrigin is the origin admission treats as first party
+// for assistant documents; nil when the caller does not configure one.
+func startupSeeds(logger *slog.Logger, db *pgxpool.Pool, assetBaseURL *url.URL, catalogueIcons catalogue.IconStore, outboundOrigin *url.URL) []activities.StartupSeed {
 	return []activities.StartupSeed{
 		{
 			Name:    "ai-client-catalog",
@@ -49,7 +52,7 @@ func startupSeeds(logger *slog.Logger, db *pgxpool.Pool, assetBaseURL *url.URL, 
 				if err != nil {
 					return fmt.Errorf("load registry validator: %w", err)
 				}
-				if _, err := catalogue.Apply(ctx, logger, mcpregistry.New(db, validator).WithAssetBaseURL(assetBaseURL)); err != nil {
+				if _, err := catalogue.Apply(ctx, logger, mcpregistry.New(db, validator).WithAssetBaseURL(assetBaseURL), catalogueIcons); err != nil {
 					return fmt.Errorf("apply mcp catalogue seed: %w", err)
 				}
 				return nil
@@ -104,6 +107,16 @@ func newAppSeedCommand() *cli.Command {
 				Usage: "Apply only the named seed; repeat for several. Applies every seed when omitted",
 			},
 			&cli.StringFlag{
+				Name:    "assets-backend",
+				Usage:   "Asset storage backend (fs or gcs) for MCP catalogue server icons. When omitted, catalogue entries are seeded without them",
+				EnvVars: []string{"GRAM_ASSETS_BACKEND"},
+			},
+			&cli.StringFlag{
+				Name:    "assets-uri",
+				Usage:   "Asset storage location for --assets-backend",
+				EnvVars: []string{"GRAM_ASSETS_URI"},
+			},
+			&cli.StringFlag{
 				Name:    outboundCallbackURLFlag,
 				Usage:   "The deployment's outbound callback origin, so the CIMD candidate backfill excludes assistant documents only on that origin. When omitted, it excludes them on any origin",
 				EnvVars: []string{"GRAM_OUTBOUND_CALLBACK_URL"},
@@ -129,7 +142,22 @@ func newAppSeedCommand() *cli.Command {
 			}
 			defer db.Close()
 
-			seeds, err := selectStartupSeeds(startupSeeds(logger, db, assetBaseURL, outboundOrigin), c.StringSlice("name"))
+			var catalogueIcons catalogue.IconStore
+			if backend := c.String("assets-backend"); backend != "" {
+				// An empty location would resolve to the working directory,
+				// publishing icon URLs the API cannot read.
+				if strings.TrimSpace(c.String("assets-uri")) == "" {
+					return fmt.Errorf("--assets-uri is required with --assets-backend")
+				}
+				storage, shutdown, err := newAssetStorage(ctx, logger, assetStorageOptions{assetsBackend: backend, assetsURI: c.String("assets-uri")})
+				if err != nil {
+					return fmt.Errorf("initialize asset storage: %w", err)
+				}
+				defer o11y.LogDefer(ctx, logger, "shut down asset storage", func() error { return shutdown(ctx) })
+				catalogueIcons = catalogue.NewPlatformIconStore(assets.NewPlatformService(logger, otel.GetTracerProvider(), nil, db, storage), assetBaseURL, logger)
+			}
+
+			seeds, err := selectStartupSeeds(startupSeeds(logger, db, assetBaseURL, catalogueIcons, outboundOrigin), c.StringSlice("name"))
 			if err != nil {
 				return err
 			}

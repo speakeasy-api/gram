@@ -1,18 +1,57 @@
 package catalogue
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"slices"
 
+	"github.com/google/uuid"
+
+	"github.com/speakeasy-api/gram/server/internal/assets"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
 )
 
 const catalogNamespace = "com.speakeasy.ai/catalog"
+
+// IconStore stores an entry's server icon as a publicly served image and
+// returns its URL in the current environment. Storing the same bytes again
+// returns the same URL.
+type IconStore interface {
+	StoreIcon(ctx context.Context, data []byte, contentType string) (string, error)
+}
+
+// seedOperator names the catalogue seed in platform asset audit logs.
+const seedOperator = "mcp-catalogue-seed"
+
+type platformIconStore struct {
+	assets *assets.Service
+	base   *url.URL
+	logger *slog.Logger
+}
+
+// NewPlatformIconStore stores server icons as platform-tier images, the
+// same way staff uploads do, served from base.
+func NewPlatformIconStore(svc *assets.Service, base *url.URL, logger *slog.Logger) IconStore {
+	return &platformIconStore{assets: svc, base: base, logger: logger}
+}
+
+func (s *platformIconStore) StoreIcon(ctx context.Context, data []byte, contentType string) (string, error) {
+	result, err := s.assets.StorePlatformImage(ctx, s.logger, seedOperator, bytes.NewReader(data), int64(len(data)), contentType)
+	if err != nil {
+		return "", fmt.Errorf("store platform image: %w", err)
+	}
+	id, err := uuid.Parse(result.Asset.ID)
+	if err != nil {
+		return "", fmt.Errorf("parse stored asset id: %w", err)
+	}
+	return assets.ServeImageURL(s.base, id), nil
+}
 
 // Result counts what Apply did.
 type Result struct {
@@ -112,13 +151,14 @@ func (e Entry) SeedFields() (SeedFields, error) {
 	return fields, nil
 }
 
-// Apply writes the embedded catalogue to the registry.
-func Apply(ctx context.Context, logger *slog.Logger, svc *mcpregistry.Service) (Result, error) {
+// Apply writes the embedded catalogue to the registry. icons stores server
+// icons; when nil, entries are seeded without them and a warning is logged.
+func Apply(ctx context.Context, logger *slog.Logger, svc *mcpregistry.Service, icons IconStore) (Result, error) {
 	entries, err := Load()
 	if err != nil {
 		return Result{}, fmt.Errorf("load catalogue: %w", err)
 	}
-	return ApplyEntries(ctx, logger, svc, entries)
+	return ApplyEntries(ctx, logger, svc, entries, icons)
 }
 
 // ApplyEntries creates missing entries from their default version and, on
@@ -131,13 +171,13 @@ func Apply(ctx context.Context, logger *slog.Logger, svc *mcpregistry.Service) (
 //
 // Code does not yet own existing entries: making the repository authoritative
 // is a later step of the code-driven catalogue plan.
-func ApplyEntries(ctx context.Context, logger *slog.Logger, svc *mcpregistry.Service, entries []Entry) (Result, error) {
+func ApplyEntries(ctx context.Context, logger *slog.Logger, svc *mcpregistry.Service, entries []Entry, icons IconStore) (Result, error) {
 	if errs := Validate(entries, svc); len(errs) > 0 {
 		return Result{}, fmt.Errorf("invalid catalogue: %w", errors.Join(errs...))
 	}
 	var result Result
 	for _, e := range entries {
-		outcome, err := apply(ctx, svc, e)
+		outcome, err := apply(ctx, logger, svc, icons, e)
 		if err != nil {
 			return result, fmt.Errorf("seed %s: %w", e.Name, err)
 		}
@@ -154,7 +194,33 @@ func ApplyEntries(ctx context.Context, logger *slog.Logger, svc *mcpregistry.Ser
 	return result, nil
 }
 
-func apply(ctx context.Context, svc *mcpregistry.Service, e Entry) (string, error) {
+// serverIcon stores the entry's server icon and returns it as a
+// server.icons item. It returns nil when the entry has no server icon or
+// there is no store to put it in.
+func serverIcon(ctx context.Context, logger *slog.Logger, icons IconStore, e Entry) (json.RawMessage, error) {
+	if e.ServerIcon == nil {
+		return nil, nil
+	}
+	if icons == nil {
+		logger.WarnContext(ctx, "mcp catalogue seed has no icon store; entry seeded without its server icon", attr.SlogRegistryEntryName(e.Name))
+		return nil, nil
+	}
+	sizes, err := serverIconSizes(e.ServerIcon)
+	if err != nil {
+		return nil, err
+	}
+	src, err := icons.StoreIcon(ctx, e.ServerIcon, "image/png")
+	if err != nil {
+		return nil, fmt.Errorf("store server icon: %w", err)
+	}
+	icon, err := json.Marshal(map[string]any{"src": src, "mimeType": "image/png", "sizes": []string{sizes}})
+	if err != nil {
+		return nil, fmt.Errorf("encode server icon: %w", err)
+	}
+	return icon, nil
+}
+
+func apply(ctx context.Context, logger *slog.Logger, svc *mcpregistry.Service, icons IconStore, e Entry) (string, error) {
 	fields, err := e.SeedFields()
 	if err != nil {
 		return "", err
@@ -162,16 +228,33 @@ func apply(ctx context.Context, svc *mcpregistry.Service, e Entry) (string, erro
 	existing, err := svc.GetByName(ctx, e.Name)
 	switch {
 	case errors.Is(err, mcpregistry.ErrNotFound):
+		record := e.Default()
+		if fields.icon == nil {
+			icon, err := serverIcon(ctx, logger, icons, e)
+			if err != nil {
+				return "", err
+			}
+			if record, _, err = withIcon(record, icon); err != nil {
+				return "", err
+			}
+		}
 		create := svc.Create
 		if !e.Published {
 			create = svc.CreateUnpublished
 		}
-		if _, err := create(ctx, e.Default()); err != nil {
+		if _, err := create(ctx, record); err != nil {
 			return "", fmt.Errorf("create: %w", err)
 		}
 		return "created", nil
 	case err != nil:
 		return "", fmt.Errorf("lookup: %w", err)
+	}
+	// Only store the server icon when the record would take it, so an
+	// unchanged entry never writes an asset.
+	if fields.icon == nil && !hasServerIcons(existing.Data) {
+		if fields.icon, err = serverIcon(ctx, logger, icons, e); err != nil {
+			return "", err
+		}
 	}
 
 	// Staff edit the same namespaces in the registry editor, so the seed only

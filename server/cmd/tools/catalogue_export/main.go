@@ -150,9 +150,10 @@ func run(ctx context.Context, args []string, w io.Writer) error {
 	pool.Close()
 
 	report, err := catalogue.Export(ctx, cfg.out, snap.Records, catalogue.ExportOptions{
-		Convert:   cfg.convert,
-		FetchIcon: snap.IconFetcher(storage),
-		Validator: validator,
+		Convert:         cfg.convert,
+		FetchIcon:       snap.IconFetcher(storage),
+		FetchServerIcon: snap.ServerIconFetcher(storage),
+		Validator:       validator,
 	})
 	if err != nil {
 		return fmt.Errorf("export catalogue: %w", err)

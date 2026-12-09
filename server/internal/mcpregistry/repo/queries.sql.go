@@ -231,6 +231,26 @@ func (q *Queries) ExportCatalogueEntries(ctx context.Context) ([]ExportCatalogue
 	return items, nil
 }
 
+const getCatalogPNGAssetLocation = `-- name: GetCatalogPNGAssetLocation :one
+SELECT url, content_length FROM assets
+WHERE id = $1 AND project_id IS NULL AND organization_id IS NULL
+  AND kind = 'image' AND content_type = 'image/png' AND deleted IS FALSE
+`
+
+type GetCatalogPNGAssetLocationRow struct {
+	Url           string
+	ContentLength int64
+}
+
+// Staff catalogue export: where a public PNG listed in server.icons is
+// stored, so it can be exported as the entry's server-icon.png.
+func (q *Queries) GetCatalogPNGAssetLocation(ctx context.Context, id uuid.UUID) (GetCatalogPNGAssetLocationRow, error) {
+	row := q.db.QueryRow(ctx, getCatalogPNGAssetLocation, id)
+	var i GetCatalogPNGAssetLocationRow
+	err := row.Scan(&i.Url, &i.ContentLength)
+	return i, err
+}
+
 const getCatalogSVGAssetLocation = `-- name: GetCatalogSVGAssetLocation :one
 SELECT url, content_length FROM assets
 WHERE id = $1 AND project_id IS NULL AND organization_id IS NULL
