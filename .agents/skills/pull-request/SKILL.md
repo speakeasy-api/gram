@@ -1,6 +1,6 @@
 ---
 name: pull-request
-description: Create a Pull Request for the current changes and/or branch
+description: Create a Pull Request for the current changes and/or branch, and determine when to mark an existing draft PR ready for review
 ---
 
 # Creating a Pull Request
@@ -22,11 +22,21 @@ Create a Pull Request for the current changes and/or branch:
 8. Push the branch to `origin`
 9. Draft the PR description in a uniquely named file under `/tmp`, following [Writing style](#writing-style).
 10. **Scrub the PR metadata**: Check the PR title and the drafted description against the same rules. Fix them in place before opening the PR — once created, they are public.
-11. Create PR as a draft with the description file using GitHub CLI (`gh pr create --draft`), ensuring the title starts with `chore:`, `feat:`, `fix:`, or `mig:` and targets `main`. Open it ready for review only when the user asks.
+11. Create PR as a draft with the description file using GitHub CLI (`gh pr create --draft`), ensuring the title starts with `chore:`, `feat:`, `fix:`, or `mig:` and targets `main`. Open it ready for review only when the user asks, or promote it later once the criteria in [Marking a draft PR ready for review](#marking-a-draft-pr-ready-for-review) are met.
 12. Add appropriate labels based on change type (enhancement, bug, documentation, etc.). Ensure to query for the available labels beforehand.
 13. Provide a clickable link to the PR in the output
+14. If the PR was opened as a draft and automated review or CI is still pending, follow up on them (or hand off to event-driven review/CI wakes when running in an event-driven agent session) and promote the PR once [Marking a draft PR ready for review](#marking-a-draft-pr-ready-for-review) is satisfied.
 
 Follow conventional commit standards and keep PR descriptions concise but informative. **IMPORTANT**: All PR titles MUST start with one of the four prefixes: `chore:`, `feat:`, `fix:`, or `mig:`.
+
+## Marking a draft PR ready for review
+
+When following up on an existing draft PR, mark it ready for review (`gh pr ready <number>`) once **both** of the following hold for the current head commit:
+
+1. **Automated review passed**: the automated reviewer has approved the current head (or completed its review with no remaining actionable or unresolved findings).
+2. **CI passed**: `gh pr checks` shows `Pull Request/CI Gate` succeeded for the current head commit, and no applicable check is missing, pending, failing, or cancelled. Intentional `skipped` results for inapplicable or path-filtered jobs (such as `docker-build-server` on pull-request events) are allowed.
+
+Leave the PR in draft if review comments are still being addressed, a new push has not yet been re-reviewed, current-head CI evidence is missing, or any applicable check is still running, failing, or cancelled.
 
 ## Writing style
 
