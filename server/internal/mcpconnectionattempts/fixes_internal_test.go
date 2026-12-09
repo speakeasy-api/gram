@@ -41,6 +41,9 @@ var touchedOnlyFixes = map[string]string{
 	CodeIneligibleIdentity.String():  "another account, which is another person",
 	CodeNetworkDenied.String():       "not recorded yet; when it is, decide whether moving networks counts as a retry",
 	CodeRefreshedUnverified.String(): "a connected result, never a failure to fix",
+
+	// Fixed by changing the address the workload or agent calls, a change Speakeasy does not record.
+	CodeOrganizationGatewayPeopleOnly.String(): "the address the workload or agent connects to",
 }
 
 func TestAdminFixesAreAdminReasons(t *testing.T) {

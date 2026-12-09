@@ -65,6 +65,13 @@ func (s *Service) recordGateRejection(ctx context.Context, r *http.Request, endp
 	}
 	code := gateHappened(valErr)
 	opts := []mcpconnectionattempts.Option{mcpconnectionattempts.Detail(reason), s.reportedClient(ctx, r, endpoint.clientInfoProjectID(), endpoint.clientInfoScope)}
+	if refusal, ok := errors.AsType[*peopleOnlyError](valErr); ok {
+		if refusal.subject == nil {
+			return
+		}
+		s.recordRequestOutcome(ctx, connectionScope(endpoint, mcpconnectionattempts.AppUnverified), code, r, append(opts, mcpconnectionattempts.Subject(refusal.subject))...)
+		return
+	}
 	subject, verifyErr := s.userSessionSigner.VerifiedSubject(token)
 	switch {
 	case verifyErr == nil:
@@ -77,6 +84,9 @@ func (s *Service) recordGateRejection(ctx context.Context, r *http.Request, endp
 
 // gateHappened keeps an outage on our side from reading as a person's bad token.
 func gateHappened(valErr error) mcpconnectionattempts.Code {
+	if errors.Is(valErr, errServesPeopleOnly) {
+		return mcpconnectionattempts.CodeOrganizationGatewayPeopleOnly
+	}
 	if errors.Is(valErr, errWorkloadSessionOutOfReach) {
 		return mcpconnectionattempts.CodeNoServerAccess
 	}

@@ -480,6 +480,8 @@ func issuerGateFailureReason(err error) string {
 		return issuerGateReasonAgentOwnerCannotConnect
 	case errors.Is(err, errWorkloadSessionOutOfReach):
 		return issuerGateReasonWorkloadSessionOutOfReach
+	case errors.Is(err, errServesPeopleOnly):
+		return servesPeopleOnlyReason
 	case credentialCheckFault(err):
 		return "credential_check_failed"
 	default:
@@ -640,7 +642,11 @@ func (s *Service) validateUserSessionToken(ctx context.Context, token, baseURL s
 	}
 	// A gateway that serves people only refuses machine callers here, before
 	// session state is read.
-	if !endpoint.gatewayKind().admitsMachineCallers() && session.Subject().Kind != urn.SessionSubjectKindUser {
+	if kind := session.Subject().Kind; !endpoint.gatewayKind().admitsMachineCallers() && kind != urn.SessionSubjectKindUser {
+		if kind == urn.SessionSubjectKindAgent || kind == urn.SessionSubjectKindWorkload {
+			subject := session.Subject()
+			return ctx, nil, nil, false, fmt.Errorf("%w: %w", errCredentialRejected, &peopleOnlyError{subject: &subject})
+		}
 		return ctx, nil, nil, false, fmt.Errorf("%w: the organization gateway accepts user sessions only", errCredentialRejected)
 	}
 	if endpoint.IsProjectGateway() && session.Subject().Kind == urn.SessionSubjectKindAnonymous {
@@ -1185,7 +1191,7 @@ func (s *Service) authenticateIssuerGate(
 	case principalcredential.IsToken(authToken) && machineCallers:
 		newCtx, subject, valErr = s.authenticateIssuerGatePrincipalCredential(ctx, authToken, endpoint)
 	case principalcredential.IsToken(authToken):
-		valErr = fmt.Errorf("%w: the organization gateway accepts user sessions only", errCredentialRejected)
+		valErr = fmt.Errorf("%w: %w", errCredentialRejected, s.principalCredentialPeopleOnlyRefusal(authToken, endpoint.OrganizationID))
 	default:
 		newCtx, subject, toolSelection, refreshable, valErr = s.validateUserSessionToken(ctx, authToken, baseURL, endpoint)
 	}
@@ -1226,6 +1232,14 @@ func (s *Service) authenticateIssuerGate(
 		}
 		if credentialCheckFault(valErr) {
 			return ctx, nil, nil, oops.E(oops.CodeUnexpected, valErr, "check credential").LogError(ctx, s.logger)
+		}
+		if errors.Is(valErr, errServesPeopleOnly) {
+			errorCode := ""
+			if s.isWorkloadSessionBearer(authToken) {
+				errorCode = oautherr.CodeInvalidToken
+			}
+			w.Header().Set("WWW-Authenticate", bearerErrorChallengeHeader(protectedResourceURL, errorCode, servesPeopleOnlyDescription))
+			return ctx, nil, nil, oops.E(oops.CodeUnauthorized, valErr, "%s", servesPeopleOnlyDescription)
 		}
 		if errors.Is(valErr, errWorkloadSessionOutOfReach) {
 			message := "access token does not grant access to this MCP server"

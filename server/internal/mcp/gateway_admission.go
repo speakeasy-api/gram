@@ -102,7 +102,11 @@ func (s *Service) admitGatewayCaller(
 	authedCtx, authentication, toolSelection, err := s.authenticateIssuerGate(ctx, w, r, authToken, baseURL, endpoint)
 	if err != nil {
 		if target.kind == gatewayKindOrganization {
-			if callerKind, ok := s.rejectedMachineCallerKind(ctx, authToken, endpoint.OrganizationID); ok {
+			callerKind, ok, judged := peopleOnlyCallerKind(err)
+			if !judged {
+				callerKind, ok = s.rejectedMachineCallerKind(ctx, authToken, endpoint.OrganizationID)
+			}
+			if ok {
 				decision, decisionErr := target.admits(newGatewayCaller(callerKind), endpoint.ProjectID)
 				if decisionErr == nil {
 					s.metrics.RecordGatewayAdmission(ctx, callerKind.String(), target.kind.String(), decision.admitted, string(decision.refusalReason))

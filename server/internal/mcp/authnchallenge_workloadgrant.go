@@ -499,7 +499,7 @@ func (s *Service) handleWorkloadAssertionGrant(
 		target, ok = gateway.authorizationTarget(endpoint.ProjectID)
 	}
 	if !ok {
-		refusal := refuseWorkloadGrant("endpoint_not_agent_addressable", errors.New("endpoint cannot carry an agent session policy"))
+		refusal := refuseWorkloadGrant(endpointNotAgentAddressableReason, errors.New("endpoint has no organization, project, issuer or server id to bind a workload session to"))
 		refuseWorkloadGrantRow(ctx, t, refusal)
 		return s.writeWorkloadGrantRefusal(ctx, w, logger, presented, refusal)
 	}
@@ -944,7 +944,11 @@ func (s *Service) writeWorkloadGrantRefusal(ctx context.Context, w http.Response
 
 	switch refusal.outcome {
 	case workloadGrantRefused:
-		return writeTokenError(ctx, w, logger, http.StatusBadRequest, oautherr.CodeInvalidGrant, "assertion is invalid")
+		description := "assertion is invalid"
+		if refusal.reason == endpointNotAgentAddressableReason {
+			description = endpointNotAgentAddressableDescription
+		}
+		return writeTokenError(ctx, w, logger, http.StatusBadRequest, oautherr.CodeInvalidGrant, description)
 	case workloadGrantRateLimited:
 		w.Header().Set("Retry-After", retryAfterSeconds(refusal.retryAfter))
 		return writeTokenError(ctx, w, logger, http.StatusTooManyRequests, oautherr.CodeTemporarilyUnavailable, "too many requests; retry later")

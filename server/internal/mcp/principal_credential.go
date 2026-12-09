@@ -71,16 +71,9 @@ func (s *Service) authenticateIssuerGatePrincipalCredential(ctx context.Context,
 		return ctx, nil, markCredentialDenial(err)
 	}
 	credential, _ := principalcredential.FromContext(authed)
-	principal := credential.Credential.Principal
-	var subject urn.SessionSubject
-	if principal.Type == urn.PrincipalTypeAgent {
-		subject = urn.NewAgentSubject(uuid.MustParse(principal.ID))
-	} else {
-		issuerID, externalSubject, err := principal.Workload()
-		if err != nil {
-			return ctx, nil, oops.C(oops.CodeUnauthorized)
-		}
-		subject = urn.NewWorkloadSubject(issuerID, externalSubject)
+	subject, err := principalSessionSubject(credential.Credential.Principal)
+	if err != nil {
+		return ctx, nil, oops.C(oops.CodeUnauthorized)
 	}
 	return authed, &subject, nil
 }

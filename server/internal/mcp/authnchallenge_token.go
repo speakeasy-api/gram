@@ -362,7 +362,15 @@ func (s *Service) ServeToken(w http.ResponseWriter, r *http.Request, endpoint *R
 	// A workload's assertion signs in a workload, which a gateway that serves
 	// people only refuses.
 	if ok && grant.clientless != nil && !endpoint.gatewayKind().admitsMachineCallers() {
-		ok = false
+		// The caller is not authenticated here, so the refusal is a metric and never a row.
+		s.metrics.RecordConnectionRefusalWithoutRow(ctx, "token_"+servesPeopleOnlyReason)
+		logOAuthClientCredentialEvent(ctx, logger, r, "oauth token request rejected", "", creds.method, grantType, oautherr.CodeUnsupportedGrantType)
+		description := servesPeopleOnlyDescription
+		if s.workloadGrant == nil {
+			// No surface here serves the grant, so there is nowhere else to send it.
+			description = servesPeopleOnly
+		}
+		return writeTokenError(ctx, w, logger, http.StatusBadRequest, oautherr.CodeUnsupportedGrantType, description)
 	}
 	if !ok {
 		clientID, _ := resolvePresentedClientID(creds)

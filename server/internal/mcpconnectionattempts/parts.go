@@ -53,7 +53,7 @@ func PartOf(step, reason string) Part {
 		return PartServiceSignIn
 	case StepMCPRequest.name, StepDiscoveryListing.name, StepDiscoveryMember.name:
 		switch {
-		case reason == CodeInvalidBearerToken.name:
+		case reason == CodeInvalidBearerToken.name, reason == CodeOrganizationGatewayPeopleOnly.name:
 			return PartAppSignIn
 		case slices.Contains(serverDidNotAnswer, reason):
 			return PartServer

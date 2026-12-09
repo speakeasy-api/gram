@@ -137,6 +137,7 @@ var frozenCodes = []string{
 	"gateway_machine_access_disabled",
 	"redirect_host_denied",
 	"registration_disabled",
+	"organization_gateway_people_only",
 }
 
 // frozenResults pins each result's stored name, append-only like the codes.
@@ -307,6 +308,7 @@ func TestCatalog_MessagesHoldOnEverySite(t *testing.T) {
 		{CodeUpstreamCredentialNotChosen, WhoAdmin, []string{"more than one", "choose"}, []string{"the app", "not set up"}},
 		{CodeCredentialChoiceInvalid, WhoApp, []string{"sign-in choice", "does not fit"}, []string{"does not accept", "picked"}},
 		{CodeSignInMethodNotAccepted, WhoApp, []string{"does not accept"}, []string{"ask for it to be allowed", "not allowed"}},
+		{CodeOrganizationGatewayPeopleOnly, WhoAdmin, []string{"people only", "workloads or agents", "project gateway"}, []string{"no longer valid", "connect to the server again"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.code.String(), func(t *testing.T) {

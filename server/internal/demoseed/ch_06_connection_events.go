@@ -402,7 +402,8 @@ func (s *seeder) stoppedAttemptRows(attempt mcpconnectionattempts.Attempt, key s
 }
 
 // connectionWorkloadRows seeds token requests from a workload, an assistant and an app using company-managed
-// sign-in, and a server that rejected the credential on initialize, one of each on the last few days.
+// sign-in, a server that rejected the credential on initialize, and a workload's request the organization
+// gateway refused, one of each on the last few days.
 func (s *seeder) connectionWorkloadRows() ([]mcpconnectionattempts.Row, error) {
 	admitted := urn.NewWorkloadSubject(s.det("workload-issuer-1"), "repo:acme/payments-api:ref:refs/heads/main")
 	stranger := urn.NewWorkloadSubject(s.det("workload-issuer-1"), "repo:acme/sandbox:ref:refs/heads/experiment")
@@ -411,6 +412,7 @@ func (s *seeder) connectionWorkloadRows() ([]mcpconnectionattempts.Row, error) {
 	server := mcpconnectionattempts.ServerScope(s.orgID(), s.projectID(), s.det("mcpserver-linear"), mcpconnectionattempts.AppWorkload)
 	sharedServer := mcpconnectionattempts.AuthorizationServerScope(s.orgID(), s.projectID(), s.usIssuer(), mcpconnectionattempts.AppWorkload)
 	assistant := mcpconnectionattempts.ServerScope(s.orgID(), s.projectID(), s.det("mcpserver-linear"), mcpconnectionattempts.AppDCR)
+	organizationGateway := mcpconnectionattempts.OrganizationGatewayScope(s.orgID(), orggateway.GatewayID(s.orgID()), mcpconnectionattempts.AppUnverified)
 	seeded := []struct {
 		scope  mcpconnectionattempts.Scope
 		step   mcpconnectionattempts.Step
@@ -424,6 +426,7 @@ func (s *seeder) connectionWorkloadRows() ([]mcpconnectionattempts.Row, error) {
 		{s.connectionServerScope(), mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeProviderRejected, "", []mcpconnectionattempts.Option{mcpconnectionattempts.Subject(&person), mcpconnectionattempts.RequestMethod("initialize"), mcpconnectionattempts.Provider(demoConnectionProvider)}},
 		{s.connectionServerScope(), mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.ResultSignedIn, "app", append([]mcpconnectionattempts.Option{mcpconnectionattempts.Subject(&person)}, jwtBearer...)},
 		{s.connectionServerScope(), mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeSubjectNotProvisioned, "app", append([]mcpconnectionattempts.Option{mcpconnectionattempts.Detail("subject_not_provisioned")}, jwtBearer...)},
+		{organizationGateway, mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeOrganizationGatewayPeopleOnly, "", []mcpconnectionattempts.Option{mcpconnectionattempts.Subject(&admitted), mcpconnectionattempts.Detail("organization_gateway_people_only")}},
 	}
 	rows := make([]mcpconnectionattempts.Row, 0, len(seeded))
 	for n, row := range seeded {

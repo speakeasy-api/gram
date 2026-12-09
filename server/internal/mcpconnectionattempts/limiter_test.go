@@ -47,6 +47,30 @@ func TestOnceLimiter_RepeatingKeyGetsABurstThenAboutOneAMinute(t *testing.T) {
 	})
 }
 
+// A workload hammering the organization gateway gets a burst, then one row that keeps its subject
+// and counts the refusals held back.
+func TestOnceLimiter_PeopleOnlyRefusalsFoldPerSubject(t *testing.T) {
+	t.Parallel()
+
+	limiter := newOnceLimiter()
+	now := time.Now()
+	row := limiterRow("org", "gateway", CodeOrganizationGatewayPeopleOnly.String(), "workload:"+uuid.NewString()+":repo:acme/app")
+	row.Step = StepMCPRequest.String()
+	const sent = 21
+	allowed := 0
+	for range sent {
+		if limiterAllows(limiter, row, now) {
+			allowed++
+		}
+	}
+	require.Equal(t, onceKeyBurst, allowed)
+
+	folded := limiter.pendingRows(now, true)
+	require.Len(t, folded, 1)
+	require.Equal(t, row.SubjectURN, folded[0].SubjectURN)
+	require.Equal(t, uint32(sent-onceKeyBurst-1), folded[0].Repeats, "the row written stands for itself and the repeats")
+}
+
 func TestOnceLimiter_KeysAreSeparate(t *testing.T) {
 	t.Parallel()
 

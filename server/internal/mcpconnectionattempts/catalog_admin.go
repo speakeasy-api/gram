@@ -38,6 +38,7 @@ var adminMeanings = map[Code]adminMeaning{
 	CodeCanceled:                         {"The person declined to connect on the approval page.", ""},
 	CodeEndpointNotAgentAddressable:      {"This server cannot take agent sign-ins, so Speakeasy refused the agent.", "The endpoint cannot carry an agent session policy."},
 	CodeGatewayMachineAccessDisabled:     {"Machine access to this gateway was not yet enabled for this organization, so Speakeasy refused the workload.", "The gateway machine access rollout had not reached the organization. Speakeasy no longer records this reason; inspect a newer attempt."},
+	CodeOrganizationGatewayPeopleOnly:    {"The organization gateway serves people only, so Speakeasy refused this workload or agent.", "The organization-wide gateway refuses the workload assertion grant and agent and workload credentials. Project gateways, other gateways and servers take them, subject to their own admission."},
 	CodeSubjectNotAdmitted:               {"Speakeasy did not allow this identity to connect, because it is not admitted here or could not be found.", ""},
 	CodeClientNotCIMD:                    {"This app cannot use this kind of sign-in, because it does not publish its details at a public address.", ""},
 	CodeSubjectNotProvisioned:            {"The account is not set up in the organization's directory.", ""},

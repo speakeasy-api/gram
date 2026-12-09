@@ -969,7 +969,7 @@ func workloadGrantHappened(err error) (mcpconnectionattempts.Code, mcpconnection
 			return mcpconnectionattempts.CodeIssuerNotTrusted, detail
 		case "subject_not_admitted":
 			return mcpconnectionattempts.CodeSubjectNotAdmitted, detail
-		case "endpoint_not_agent_addressable":
+		case endpointNotAgentAddressableReason:
 			return mcpconnectionattempts.CodeEndpointNotAgentAddressable, detail
 		case "gateway_no_reachable_members":
 			return mcpconnectionattempts.CodeNoServerAccess, detail
