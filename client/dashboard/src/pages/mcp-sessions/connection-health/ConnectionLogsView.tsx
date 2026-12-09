@@ -246,9 +246,17 @@ export function ConnectionLogsView({
     const parsed = toAttemptFilters(filters.values);
     return serverId ? { ...parsed, serverIds: undefined } : parsed;
   }, [filters.values, serverId]);
+  // One server filter also narrows the read itself, so someone who manages
+  // only that server sees everyone's attempts on it, as on its own tab.
+  const readScope = useMemo(() => {
+    const only = baseFilters.serverIds;
+    return !serverId && only?.length === 1
+      ? { providerId, serverId: only[0] }
+      : scope;
+  }, [baseFilters.serverIds, providerId, scope, serverId]);
   const isReference = REFERENCE_PATTERN.test(search.trim());
 
-  const counts = useAttemptCounts(scope, window, baseFilters, {
+  const counts = useAttemptCounts(readScope, window, baseFilters, {
     enabled: !beforeRetention && !tooMany,
   });
   // Labels come from unfiltered counts so a chip keeps its name, also in a link over the limit.
@@ -279,11 +287,11 @@ export function ConnectionLogsView({
         : baseFilters,
     [baseFilters, textFilters],
   );
-  const searchedCounts = useAttemptCounts(scope, window, listFilters, {
+  const searchedCounts = useAttemptCounts(readScope, window, listFilters, {
     enabled: !beforeRetention && !tooMany && searching,
   });
 
-  const list = useConnectionAttempts(scope, window, listFilters, {
+  const list = useConnectionAttempts(readScope, window, listFilters, {
     enabled: !beforeRetention && !tooMany && !isReference && !searchBlocked,
   });
   const {
@@ -791,8 +799,8 @@ function EnableLoggingAction(): JSX.Element {
 export function OwnAttemptsNotice(): JSX.Element {
   return (
     <p className="text-muted-foreground text-sm">
-      This shows only your own connection attempts. To see everyone&apos;s, ask
-      an administrator for permission to read logs.
+      You see only your own connection attempts. To see everyone&apos;s, ask an
+      admin for Manage MCP servers on this project.
     </p>
   );
 }

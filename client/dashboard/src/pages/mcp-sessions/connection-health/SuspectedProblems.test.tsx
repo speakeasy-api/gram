@@ -634,7 +634,7 @@ describe("ProblemDetailSheet", () => {
     renderSheet();
     expect(
       screen.getByText(
-        "Suspected problems name other people. You need permission to read every log in this project to see them.",
+        "Suspected problems name other people. To see them, ask an admin for Manage MCP servers on this project.",
       ),
     ).toBeTruthy();
   });

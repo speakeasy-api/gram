@@ -202,6 +202,33 @@ WHERE server.project_id = @project_id
   AND server.id = @id
   AND server.deleted IS FALSE;
 
+-- name: GetServerGrantID :one
+-- The id permissions name for a live MCP server (its toolset when it has one),
+-- gateway or toolset of the project.
+SELECT grant_id::uuid AS grant_id
+FROM (
+  SELECT COALESCE(server.toolset_id, server.id) AS grant_id
+  FROM mcp_servers AS server
+  WHERE server.project_id = @project_id
+    AND server.id = @id
+    AND server.deleted IS FALSE
+  UNION ALL
+  SELECT gateway.id AS grant_id
+  FROM meta_mcp_servers AS gateway
+  WHERE gateway.project_id = @project_id
+    AND gateway.organization_id = @organization_id::text
+    AND gateway.id = @id
+    AND gateway.deleted IS FALSE
+  UNION ALL
+  SELECT toolset.id AS grant_id
+  FROM toolsets AS toolset
+  WHERE toolset.project_id = @project_id
+    AND toolset.organization_id = @organization_id::text
+    AND toolset.id = @id
+    AND toolset.deleted IS FALSE
+) AS candidates
+LIMIT 1;
+
 -- name: ListRemovedGatewaysInProject :many
 -- Every removed gateway in the project, read through the project_id index.
 SELECT gateway.id

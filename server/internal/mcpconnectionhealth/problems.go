@@ -189,7 +189,7 @@ func (s *Service) ListSuspectedProblems(ctx context.Context, payload *gen.ListSu
 	ctx, cancel := s.problemsContext(ctx)
 	defer cancel()
 	defer func() { err = s.answerProblems(ctx, err) }()
-	c, err := s.beginLogs(ctx)
+	c, err := s.beginLogs(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -224,7 +224,7 @@ func (s *Service) GetSuspectedProblem(ctx context.Context, payload *gen.GetSuspe
 	ctx, cancel := s.problemsContext(ctx)
 	defer cancel()
 	defer func() { err = s.answerProblems(ctx, err) }()
-	c, err := s.beginLogs(ctx)
+	c, err := s.beginLogs(ctx, nil)
 	if err != nil {
 		return nil, err
 	}

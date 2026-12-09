@@ -18,7 +18,7 @@ import (
 )
 
 func (s *Service) GetSignInSummary(ctx context.Context, payload *gen.GetSignInSummaryPayload) (*gen.ConnectionSignInSummaryResult, error) {
-	c, err := s.beginLogs(ctx)
+	c, err := s.beginLogs(ctx, payload.ServerID)
 	if err != nil {
 		return nil, err
 	}
@@ -55,7 +55,7 @@ func (s *Service) GetSignInSummary(ctx context.Context, payload *gen.GetSignInSu
 }
 
 func (s *Service) ListDeniedClients(ctx context.Context, payload *gen.ListDeniedClientsPayload) (*gen.ConnectionDeniedClientsResult, error) {
-	c, err := s.beginLogs(ctx)
+	c, err := s.beginLogs(ctx, payload.ServerID)
 	if err != nil {
 		return nil, err
 	}

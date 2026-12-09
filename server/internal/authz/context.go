@@ -20,8 +20,9 @@ const (
 	// ran last. Principal credential and workload admission share it, so a
 	// later admission always replaces an earlier one instead of being shadowed
 	// by it.
-	admittedPoliciesContextKey contextKey = "authz_admitted_policies"
-	admittedCeilingContextKey  contextKey = "authz_admitted_ceiling"
+	admittedPoliciesContextKey    contextKey = "authz_admitted_policies"
+	admittedCeilingContextKey     contextKey = "authz_admitted_ceiling"
+	personDelegatedTurnContextKey contextKey = "authz_person_delegated_turn"
 )
 
 // grantAuthorization is the set of independent policies a caller acts under.
@@ -90,6 +91,19 @@ func GrantsFromContext(ctx context.Context) ([]Grant, bool) {
 func WithoutAdmittedPolicies(ctx context.Context) context.Context {
 	ctx = context.WithValue(ctx, admittedPoliciesContextKey, struct{}{})
 	return context.WithValue(ctx, admittedCeilingContextKey, struct{}{})
+}
+
+// WithPersonDelegatedAssistantTurn marks a Project Assistant turn that acts
+// for its person with that person's own grants and its agent policy set
+// aside. ResolveConnectionReadScope reads such a turn as the person. Only the
+// assistant platform adapter sets it, after loading the person's grants.
+func WithPersonDelegatedAssistantTurn(ctx context.Context) context.Context {
+	return context.WithValue(ctx, personDelegatedTurnContextKey, true)
+}
+
+func isPersonDelegatedAssistantTurn(ctx context.Context) bool {
+	marked, _ := ctx.Value(personDelegatedTurnContextKey).(bool)
+	return marked
 }
 
 // RefreshContext reloads authorization for a new operation within a long-lived

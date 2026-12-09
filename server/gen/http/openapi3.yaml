@@ -51793,7 +51793,7 @@ paths:
                 name: McpSignInSummary
     /rpc/mcpConnectionHealth.getSuspectedProblem:
         post:
-            description: Get one suspected problem of a provider by id. Not found once it has cleared, or without log:read.
+            description: Get one suspected problem of a provider by id. Not found once it has cleared, or without mcp:write on every server of the project or log:read.
             operationId: getMcpSuspectedProblem
             parameters:
                 - allowEmptyValue: true
@@ -52111,7 +52111,7 @@ paths:
                 name: McpDeniedClients
     /rpc/mcpConnectionHealth.listProjectSuspectedProblems:
         post:
-            description: List the project's suspected problems across all its MCP sign-ins, grouped and counted from this project's failures only, in the same order as one MCP sign-in's list. A problem names an MCP sign-in, and an MCP server, only when that page lists the same problem. A member without log:read gets an empty list. A legacy API key, an API key without log:read, or an impersonation session outside the demo organization gets 403.
+            description: List the project's suspected problems across all its MCP sign-ins, grouped and counted from this project's failures only, in the same order as one MCP sign-in's list. A problem names an MCP sign-in, and an MCP server, only when that page lists the same problem. A member without mcp:write on every server of the project or log:read gets an empty list. API keys and impersonation sessions outside the demo organization get 403.
             operationId: listMcpProjectSuspectedProblems
             parameters:
                 - allowEmptyValue: true
@@ -52221,7 +52221,7 @@ paths:
                 name: McpProjectSuspectedProblems
     /rpc/mcpConnectionHealth.listSuspectedProblems:
         post:
-            description: 'List suspected problems for a provider: 2 or more people who cannot connect now and failed the same way on one MCP server, one service or one app version, or one person failing for 24 hours. Only failures on the provider''s servers, gateways and authorization server count. Empty without log:read.'
+            description: 'List suspected problems for a provider: 2 or more people who cannot connect now and failed the same way on one MCP server, one service or one app version, or one person failing for 24 hours. Only failures on the provider''s servers, gateways and authorization server count. Empty without mcp:write on every server of the project or log:read.'
             operationId: listMcpSuspectedProblems
             parameters:
                 - allowEmptyValue: true
@@ -115744,7 +115744,7 @@ components:
                     type: boolean
                     description: True when counts were cut at the server's cap.
                 viewer_scope:
-                    description: all when the caller reads the whole project, own when only their own attempts.
+                    description: all when the caller reads every member's attempts within the request's scope (the project, or the server the request names), own when only their own.
                     enum:
                         - all
                         - own
@@ -116179,7 +116179,7 @@ components:
                     type: boolean
                     description: False when the organization has logging off. Nothing else is returned then.
                 viewer_scope:
-                    description: all when the caller reads the whole project, own when only their own attempts.
+                    description: all when the caller reads every member's attempts within the request's scope (the project, or the server the request names), own when only their own.
                     enum:
                         - all
                         - own
@@ -116364,7 +116364,7 @@ components:
                     type: boolean
                     description: False when the organization has logging off. Nothing else is returned then.
                 viewer_scope:
-                    description: all when the caller reads the whole project, own when only their own attempts.
+                    description: all when the caller reads every member's attempts within the request's scope (the project, or the server the request names), own when only their own.
                     enum:
                         - all
                         - own
@@ -122971,7 +122971,7 @@ components:
                     type: boolean
                     description: False when the organization has logging off. Nothing else is returned then.
                 viewer_scope:
-                    description: all when the caller reads the whole project, own when only their own attempts.
+                    description: all when the caller reads every member's attempts within the request's scope (the project, or the server the request names), own when only their own.
                     enum:
                         - all
                         - own
@@ -124022,7 +124022,7 @@ components:
                 problem:
                     $ref: '#/components/schemas/SuspectedProblemDetail'
                 viewer_scope:
-                    description: all when the caller reads the whole project, own when only their own attempts.
+                    description: all when the caller reads every member's attempts within the request's scope (the project, or the server the request names), own when only their own.
                     enum:
                         - all
                         - own
@@ -127800,7 +127800,7 @@ components:
                 next_cursor:
                     type: string
                 viewer_scope:
-                    description: all when the caller reads the whole project, own when only their own attempts.
+                    description: all when the caller reads every member's attempts within the request's scope (the project, or the server the request names), own when only their own.
                     enum:
                         - all
                         - own
@@ -128770,7 +128770,7 @@ components:
                     description: Problems before the limit.
                     format: int64
                 viewer_scope:
-                    description: all when the caller reads the whole project, own when only their own attempts.
+                    description: all when the caller reads every member's attempts within the request's scope (the project, or the server the request names), own when only their own.
                     enum:
                         - all
                         - own
@@ -129573,7 +129573,7 @@ components:
                     description: Problems before the cap.
                     format: int64
                 viewer_scope:
-                    description: all when the caller reads the whole project, own when only their own attempts.
+                    description: all when the caller reads every member's attempts within the request's scope (the project, or the server the request names), own when only their own.
                     enum:
                         - all
                         - own

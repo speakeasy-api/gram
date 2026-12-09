@@ -111,7 +111,7 @@ export function ProblemDetailSheet({
                 <InlineEmptyState
                   icon="lock"
                   heading="You can't see suspected problems"
-                  description="Suspected problems name other people. You need permission to read every log in this project to see them."
+                  description="Suspected problems name other people. To see them, ask an admin for Manage MCP servers on this project."
                 />
               ) : (
                 <InlineEmptyState

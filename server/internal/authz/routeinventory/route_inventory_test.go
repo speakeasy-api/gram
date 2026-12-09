@@ -151,6 +151,7 @@ var engineChecks = []string{
 	"RequirePluginWrite",
 	"RequireUserOrganizationScope",
 	"RequireUserOrganizationScopeWithDBTX",
+	"ResolveConnectionReadScope",
 	"ResolveReadScope",
 }
 

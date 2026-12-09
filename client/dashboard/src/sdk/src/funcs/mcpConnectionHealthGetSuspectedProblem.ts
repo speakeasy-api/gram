@@ -42,7 +42,7 @@ import { Result } from "../types/fp.js";
  * getSuspectedProblem mcpConnectionHealth
  *
  * @remarks
- * Get one suspected problem of a provider by id. Not found once it has cleared, or without log:read.
+ * Get one suspected problem of a provider by id. Not found once it has cleared, or without mcp:write on every server of the project or log:read.
  */
 export function mcpConnectionHealthGetSuspectedProblem(
   client: GramCore,

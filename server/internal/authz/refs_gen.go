@@ -152,7 +152,7 @@ func (r MCPServerRef) Read() Check {
 	return newRefCheck(ScopeMCPRead, r.id.String(), r.dimensions())
 }
 
-// Write requests ScopeMCPWrite: Create, change and delete MCP servers and their configuration.
+// Write requests ScopeMCPWrite: Create, change and delete MCP servers and their configuration. Also shows every member's connection attempts on those servers. With every server in a project, it also shows that project's suspected connection problems.
 func (r MCPServerRef) Write() Check {
 	return newRefCheck(ScopeMCPWrite, r.id.String(), r.dimensions())
 }

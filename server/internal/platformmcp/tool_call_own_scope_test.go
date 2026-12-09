@@ -121,6 +121,7 @@ func TestToolCallListingsMemberReadsOwnScope(t *testing.T) {
 			authz.NewGrant(authz.ScopeOrgAdmin, f.principal.OrganizationID),
 		},
 		"log:read on another project": {authz.NewGrant(authz.ScopeLogRead, uuid.NewString())},
+		"mcp:write on every server":   {authz.NewGrantWithSelector(authz.ScopeMCPWrite, authz.Selector{authz.SelectorKeyResourceKind: authz.ResourceKindMCP, authz.SelectorKeyResourceID: authz.WildcardResource, authz.SelectorKeyProjectID: f.project.ID.String()})},
 	} {
 		recent, search := f.callBoth(t, platformMemberContext(ctx, f.principal, grants...), f.principal)
 		require.Equal(t, f.ownScope(), recent, name)
@@ -144,6 +145,8 @@ func TestToolCallListingsRefuseNonHumanCallersWithoutLogRead(t *testing.T) {
 
 	assistantRuntime := contextvalues.SetAssistantPrincipal(member, contextvalues.AssistantPrincipal{AssistantID: uuid.New(), ThreadID: uuid.New()})
 	f.refuseBoth(t, assistantRuntime, f.principal, "assistant runtime")
+	serverManager := contextvalues.SetAssistantPrincipal(platformMemberContext(ctx, f.principal, authz.NewGrantWithSelector(authz.ScopeMCPWrite, authz.Selector{authz.SelectorKeyResourceKind: authz.ResourceKindMCP, authz.SelectorKeyResourceID: authz.WildcardResource, authz.SelectorKeyProjectID: f.project.ID.String()})), contextvalues.AssistantPrincipal{AssistantID: uuid.New(), ThreadID: uuid.New()})
+	f.refuseBoth(t, serverManager, f.principal, "assistant runtime with mcp:write")
 
 	projectAssistant := f.principal
 	projectAssistant.Surface = SurfaceProjectAssistant

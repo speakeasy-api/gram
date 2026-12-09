@@ -27,7 +27,7 @@ var FailureSource = Type("ConnectionFailureSource", String, func() {
 })
 
 var ViewerScope = Type("ConnectionViewerScope", String, func() {
-	Description("all when the caller reads the whole project, own when only their own attempts.")
+	Description("all when the caller reads every member's attempts within the request's scope (the project, or the server the request names), own when only their own.")
 	Enum("all", "own")
 	Meta("openapi:extension:x-speakeasy-name-override", "ConnectionViewerScope")
 })
@@ -182,7 +182,7 @@ var _ = Service("mcpConnectionHealth", func() {
 	})
 
 	Method("listSuspectedProblems", func() {
-		Description("List suspected problems for a provider: 2 or more people who cannot connect now and failed the same way on one MCP server, one service or one app version, or one person failing for 24 hours. Only failures on the provider's servers, gateways and authorization server count. Empty without log:read.")
+		Description("List suspected problems for a provider: 2 or more people who cannot connect now and failed the same way on one MCP server, one service or one app version, or one person failing for 24 hours. Only failures on the provider's servers, gateways and authorization server count. Empty without mcp:write on every server of the project or log:read.")
 		// The suspected problem reads answer 503 when a read runs out of time or is over its limits.
 		Error(string(oops.CodeUnavailable), func() {
 			Description(oops.CodeUnavailable.UserMessage())
@@ -218,7 +218,7 @@ var _ = Service("mcpConnectionHealth", func() {
 	})
 
 	Method("getSuspectedProblem", func() {
-		Description("Get one suspected problem of a provider by id. Not found once it has cleared, or without log:read.")
+		Description("Get one suspected problem of a provider by id. Not found once it has cleared, or without mcp:write on every server of the project or log:read.")
 		// The suspected problem reads answer 503 when a read runs out of time or is over its limits.
 		Error(string(oops.CodeUnavailable), func() {
 			Description(oops.CodeUnavailable.UserMessage())
@@ -254,7 +254,7 @@ var _ = Service("mcpConnectionHealth", func() {
 	})
 
 	Method("listProjectSuspectedProblems", func() {
-		Description("List the project's suspected problems across all its MCP sign-ins, grouped and counted from this project's failures only, in the same order as one MCP sign-in's list. A problem names an MCP sign-in, and an MCP server, only when that page lists the same problem. A member without log:read gets an empty list. A legacy API key, an API key without log:read, or an impersonation session outside the demo organization gets 403.")
+		Description("List the project's suspected problems across all its MCP sign-ins, grouped and counted from this project's failures only, in the same order as one MCP sign-in's list. A problem names an MCP sign-in, and an MCP server, only when that page lists the same problem. A member without mcp:write on every server of the project or log:read gets an empty list. API keys and impersonation sessions outside the demo organization get 403.")
 		// The suspected problem reads answer 503 when a read runs out of time or is over its limits.
 		Error(string(oops.CodeUnavailable), func() {
 			Description(oops.CodeUnavailable.UserMessage())

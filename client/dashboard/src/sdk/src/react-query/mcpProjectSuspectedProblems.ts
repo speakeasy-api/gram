@@ -55,7 +55,7 @@ export type McpProjectSuspectedProblemsMutationError =
  * listProjectSuspectedProblems mcpConnectionHealth
  *
  * @remarks
- * List the project's suspected problems across all its MCP sign-ins, grouped and counted from this project's failures only, in the same order as one MCP sign-in's list. A problem names an MCP sign-in, and an MCP server, only when that page lists the same problem. A member without log:read gets an empty list. A legacy API key, an API key without log:read, or an impersonation session outside the demo organization gets 403.
+ * List the project's suspected problems across all its MCP sign-ins, grouped and counted from this project's failures only, in the same order as one MCP sign-in's list. A problem names an MCP sign-in, and an MCP server, only when that page lists the same problem. A member without mcp:write on every server of the project or log:read gets an empty list. API keys and impersonation sessions outside the demo organization get 403.
  */
 export function useMcpProjectSuspectedProblemsMutation(
   options?: MutationHookOptions<

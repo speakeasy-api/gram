@@ -214,7 +214,7 @@
     {
       "slug": "mcp:write",
       "label": "Manage MCP servers",
-      "description": "Create, change and delete MCP servers and their configuration.",
+      "description": "Create, change and delete MCP servers and their configuration. Also shows every member's connection attempts on those servers. With every server in a project, it also shows that project's suspected connection problems.",
       "resource_type": "mcp",
       "category": "mcp",
       "sensitive": false,

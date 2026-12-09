@@ -438,7 +438,7 @@ var scopeCatalog = []ScopeEntry{
 	{Scope: "project:blocked_write", Label: "Exception: manage projects", Category: "project", ResourceType: "project", Description: "Store exceptions for project write access.", Sensitivity: ""},
 	{Scope: "mcp:read", Label: "View MCP servers", Category: "mcp", ResourceType: "mcp", Description: "View MCP servers and their configuration.", Sensitivity: ""},
 	{Scope: "mcp:blocked_read", Label: "Exception: view MCP servers", Category: "mcp", ResourceType: "mcp", Description: "Store exceptions for MCP read access.", Sensitivity: ""},
-	{Scope: "mcp:write", Label: "Manage MCP servers", Category: "mcp", ResourceType: "mcp", Description: "Create, change and delete MCP servers and their configuration.", Sensitivity: ""},
+	{Scope: "mcp:write", Label: "Manage MCP servers", Category: "mcp", ResourceType: "mcp", Description: "Create, change and delete MCP servers and their configuration. Also shows every member's connection attempts on those servers. With every server in a project, it also shows that project's suspected connection problems.", Sensitivity: ""},
 	{Scope: "mcp:blocked_write", Label: "Exception: manage MCP servers", Category: "mcp", ResourceType: "mcp", Description: "Store exceptions for MCP write access.", Sensitivity: ""},
 	{Scope: "mcp:create", Label: "Create MCP servers", Category: "mcp", ResourceType: "mcp", Description: "Add new MCP servers to a project. The creator can manage each server they add.", Sensitivity: ""},
 	{Scope: "mcp:connect", Label: "Connect to MCP servers", Category: "mcp", ResourceType: "mcp", Description: "Connect to MCP servers and call their tools.", Sensitivity: ""},

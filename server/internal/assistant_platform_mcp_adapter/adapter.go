@@ -397,6 +397,7 @@ func actAs(ctx context.Context, authorizer platformmcp.Authorizer) (context.Cont
 			return ctx, acting{}, fmt.Errorf("act for the assistant turn's person: %w", err)
 		}
 		ctx = authz.WithoutAdmittedPolicies(ctx)
+		ctx = authz.WithPersonDelegatedAssistantTurn(ctx)
 
 		// The person acts in the assistant's project, which the platform
 		// toolset reads from the auth context.

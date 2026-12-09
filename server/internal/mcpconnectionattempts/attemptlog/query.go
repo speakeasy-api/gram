@@ -475,6 +475,35 @@ func Get(ctx context.Context, ch driver.Conn, s Scope, now time.Time) (*Row, []S
 	return &rows[0], steps, nil
 }
 
+// ServersOf lists every server, gateway, toolset, issuer or gateway member the
+// events of one attempt name, sorted.
+func ServersOf(ctx context.Context, ch driver.Conn, s Scope) ([]string, error) {
+	if s.OrganizationID == "" || s.ProjectID == uuid.Nil || s.AttemptID == uuid.Nil || s.From.IsZero() || s.To.IsZero() {
+		return nil, errors.New("servers of an attempt need organization, project, attempt and range")
+	}
+	query := `
+	SELECT DISTINCT s_server
+	FROM ` + mcpconnectionattempts.EventsTable + `
+	ARRAY JOIN [toString(server_id), toString(member_id)] AS s_server
+	WHERE organization_id = ? AND project_id = ? AND attempt_id = ?
+		AND attempt_started_at >= fromUnixTimestamp64Nano(?)
+		AND attempt_started_at < fromUnixTimestamp64Nano(?)
+		AND s_server != ''
+	ORDER BY s_server` + readSettings
+	type serverRow struct {
+		ServerID string `ch:"s_server"`
+	}
+	rows, err := queryAll[serverRow](ctx, ch, "attempt servers", query, s.OrganizationID, s.ProjectID, s.AttemptID, s.From.UnixNano(), s.To.UnixNano())
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, len(rows))
+	for i, row := range rows {
+		out[i] = row.ServerID
+	}
+	return out, nil
+}
+
 func queryAll[T any](ctx context.Context, ch driver.Conn, what, query string, args ...any) ([]T, error) {
 	var out []T
 	if err := ch.Select(ctx, &out, query, args...); err != nil {

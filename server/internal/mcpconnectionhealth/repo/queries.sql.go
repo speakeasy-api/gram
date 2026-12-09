@@ -97,6 +97,47 @@ func (q *Queries) GetProviderIssuer(ctx context.Context, arg GetProviderIssuerPa
 	return i, err
 }
 
+const getServerGrantID = `-- name: GetServerGrantID :one
+SELECT grant_id::uuid AS grant_id
+FROM (
+  SELECT COALESCE(server.toolset_id, server.id) AS grant_id
+  FROM mcp_servers AS server
+  WHERE server.project_id = $1
+    AND server.id = $2
+    AND server.deleted IS FALSE
+  UNION ALL
+  SELECT gateway.id AS grant_id
+  FROM meta_mcp_servers AS gateway
+  WHERE gateway.project_id = $1
+    AND gateway.organization_id = $3::text
+    AND gateway.id = $2
+    AND gateway.deleted IS FALSE
+  UNION ALL
+  SELECT toolset.id AS grant_id
+  FROM toolsets AS toolset
+  WHERE toolset.project_id = $1
+    AND toolset.organization_id = $3::text
+    AND toolset.id = $2
+    AND toolset.deleted IS FALSE
+) AS candidates
+LIMIT 1
+`
+
+type GetServerGrantIDParams struct {
+	ProjectID      uuid.UUID
+	ID             uuid.UUID
+	OrganizationID string
+}
+
+// The id permissions name for a live MCP server (its toolset when it has one),
+// gateway or toolset of the project.
+func (q *Queries) GetServerGrantID(ctx context.Context, arg GetServerGrantIDParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getServerGrantID, arg.ProjectID, arg.ID, arg.OrganizationID)
+	var grant_id uuid.UUID
+	err := row.Scan(&grant_id)
+	return grant_id, err
+}
+
 const getSessionActivity = `-- name: GetSessionActivity :many
 WITH endpoints AS (
   SELECT endpoint.project_id, endpoint.slug, domain.domain AS host, COALESCE(endpoint.is_domain_root, FALSE) AS is_root,

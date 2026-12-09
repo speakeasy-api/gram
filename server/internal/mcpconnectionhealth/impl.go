@@ -139,14 +139,27 @@ func (s *Service) begin(ctx context.Context) (caller, error) {
 	return caller{organizationID: authCtx.ActiveOrganizationID, projectID: *authCtx.ProjectID, ownSubjects: nil}, nil
 }
 
-// beginLogs adds the read scope: the whole project under log:read, otherwise the
-// member's own attempts and those of agents they own.
-func (s *Service) beginLogs(ctx context.Context) (caller, error) {
+// beginLogs adds the read scope. Every member's attempts need mcp:write on every
+// server of the project, or log:read; a read limited to serverID also accepts
+// mcp:write on that server, gateway or toolset. Otherwise the member reads their
+// own attempts and those of agents they own.
+func (s *Service) beginLogs(ctx context.Context, serverID *string) (caller, error) {
 	c, err := s.begin(ctx)
 	if err != nil {
 		return caller{}, err
 	}
-	scope, err := s.authz.ResolveReadScope(ctx, authz.ScopeLogRead, c.projectID.String())
+	project := authz.ProjectIDOf(c.projectID)
+	var server *authz.MCPServerID
+	if serverID != nil {
+		grant, ok, err := s.serverGrantID(ctx, c, *serverID)
+		if err != nil {
+			return caller{}, err
+		}
+		if ok {
+			server = new(authz.MCPServerIDOf(grant))
+		}
+	}
+	scope, err := s.authz.ResolveConnectionReadScope(ctx, project, server)
 	if err != nil {
 		return caller{}, err //nolint:wrapcheck // authz errors carry the code the caller must see
 	}
@@ -157,6 +170,109 @@ func (s *Service) beginLogs(ctx context.Context) (caller, error) {
 		}
 	}
 	return c, nil
+}
+
+// managesAttempt reports whether the caller reads every member's activity on
+// each server, gateway, toolset and gateway member the attempt's events name,
+// and returns the ids it authorized. An attempt with none, or with any the
+// caller does not manage, is not readable this way.
+func (s *Service) managesAttempt(ctx context.Context, c caller, scope attemptlog.Scope) (bool, map[string]bool, error) {
+	servers, err := attemptlog.ServersOf(ctx, s.ch, scope)
+	if err != nil {
+		return false, nil, oops.E(oops.CodeUnexpected, err, "list the attempt's servers").LogError(ctx, s.logger)
+	}
+	project := authz.ProjectIDOf(c.projectID)
+	authorized := make(map[string]bool, len(servers))
+	managed := false
+	for _, serverID := range servers {
+		grant, ok, err := s.serverGrantID(ctx, c, serverID)
+		if err != nil {
+			return false, nil, err
+		}
+		if !ok {
+			// An MCP sign-in's own steps carry its issuer; anything else
+			// (a removed server, another project's) is not readable this way.
+			issuer, err := s.isProjectIssuer(ctx, c, serverID)
+			if err != nil || !issuer {
+				return false, nil, err
+			}
+			authorized[serverID] = true
+			continue
+		}
+		read, err := s.authz.ResolveConnectionReadScope(ctx, project, new(authz.MCPServerIDOf(grant)))
+		if isForbidden(err) {
+			// A person-delegated assistant turn is refused rather than given
+			// its person's own attempts.
+			return false, nil, nil
+		}
+		if err != nil {
+			return false, nil, err //nolint:wrapcheck // authz errors carry the code the caller must see
+		}
+		if !read.Unrestricted() {
+			return false, nil, nil
+		}
+		authorized[serverID] = true
+		managed = true
+	}
+	return managed, authorized, nil
+}
+
+// onlyAuthorized reports whether every id in servers was authorized.
+func onlyAuthorized(servers []string, authorized map[string]bool) bool {
+	for _, id := range servers {
+		if !authorized[id] {
+			return false
+		}
+	}
+	return true
+}
+
+// isForbidden reports whether err is an authorization refusal.
+func isForbidden(err error) bool {
+	var shareable *oops.ShareableError
+	return errors.As(err, &shareable) && shareable.Code == oops.CodeForbidden
+}
+
+// isProjectIssuer reports whether id is a live MCP sign-in of the caller's project.
+func (s *Service) isProjectIssuer(ctx context.Context, c caller, id string) (bool, error) {
+	issuerID, err := uuid.Parse(id)
+	if err != nil {
+		return false, nil
+	}
+	_, err = repo.New(s.db).GetProviderIssuer(ctx, repo.GetProviderIssuerParams{
+		IssuerID:       issuerID,
+		ProjectID:      uuid.NullUUID{UUID: c.projectID, Valid: true},
+		OrganizationID: c.organizationID,
+	})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return false, nil
+	case err != nil:
+		return false, s.unexpected(ctx, err, "load the attempt's MCP sign-in")
+	}
+	return true, nil
+}
+
+// serverGrantID is the id permissions name for a live server, gateway or
+// toolset of the caller's project; ok is false for anything else.
+func (s *Service) serverGrantID(ctx context.Context, c caller, serverID string) (uuid.UUID, bool, error) {
+	id, err := uuid.Parse(serverID)
+	if err != nil || id == uuid.Nil {
+		return uuid.Nil, false, nil
+	}
+	// The project's view of the organization gateway has no row; permissions
+	// name it by this id, as Connection Logs does.
+	if id == orggateway.ProjectGatewayID(c.organizationID, c.projectID) {
+		return id, true, nil
+	}
+	grant, err := repo.New(s.db).GetServerGrantID(ctx, repo.GetServerGrantIDParams{ProjectID: c.projectID, ID: id, OrganizationID: c.organizationID})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return uuid.Nil, false, nil
+	case err != nil:
+		return uuid.Nil, false, s.unexpected(ctx, err, "load the server's permissions id")
+	}
+	return grant, true, nil
 }
 
 // loggingOn reports the organization's logs setting.

@@ -140,7 +140,7 @@ export class McpConnectionHealth extends ClientSDK {
    * getSuspectedProblem mcpConnectionHealth
    *
    * @remarks
-   * Get one suspected problem of a provider by id. Not found once it has cleared, or without log:read.
+   * Get one suspected problem of a provider by id. Not found once it has cleared, or without mcp:write on every server of the project or log:read.
    */
   async getSuspectedProblem(
     request: GetMcpSuspectedProblemRequest,
@@ -197,7 +197,7 @@ export class McpConnectionHealth extends ClientSDK {
    * listProjectSuspectedProblems mcpConnectionHealth
    *
    * @remarks
-   * List the project's suspected problems across all its MCP sign-ins, grouped and counted from this project's failures only, in the same order as one MCP sign-in's list. A problem names an MCP sign-in, and an MCP server, only when that page lists the same problem. A member without log:read gets an empty list. A legacy API key, an API key without log:read, or an impersonation session outside the demo organization gets 403.
+   * List the project's suspected problems across all its MCP sign-ins, grouped and counted from this project's failures only, in the same order as one MCP sign-in's list. A problem names an MCP sign-in, and an MCP server, only when that page lists the same problem. A member without mcp:write on every server of the project or log:read gets an empty list. API keys and impersonation sessions outside the demo organization get 403.
    */
   async listProjectSuspectedProblems(
     request: ListMcpProjectSuspectedProblemsRequest,
@@ -216,7 +216,7 @@ export class McpConnectionHealth extends ClientSDK {
    * listSuspectedProblems mcpConnectionHealth
    *
    * @remarks
-   * List suspected problems for a provider: 2 or more people who cannot connect now and failed the same way on one MCP server, one service or one app version, or one person failing for 24 hours. Only failures on the provider's servers, gateways and authorization server count. Empty without log:read.
+   * List suspected problems for a provider: 2 or more people who cannot connect now and failed the same way on one MCP server, one service or one app version, or one person failing for 24 hours. Only failures on the provider's servers, gateways and authorization server count. Empty without mcp:write on every server of the project or log:read.
    */
   async listSuspectedProblems(
     request: ListMcpSuspectedProblemsRequest,

@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
   rbacLoading: false,
   logsEnabled: true,
   logsPending: false,
+  logsError: false,
   projectId: "project-1",
   projectSlug: "project",
   // The project the viewer's log:read grant is on.
@@ -135,9 +136,12 @@ vi.mock("@gram/client/react-query/_context.js", () => ({
 }));
 vi.mock("@gram/client/react-query/productFeatures.js", () => ({
   useProductFeatures: () => ({
-    data: state.logsPending ? undefined : { logsEnabled: state.logsEnabled },
+    data:
+      state.logsPending || state.logsError
+        ? undefined
+        : { logsEnabled: state.logsEnabled },
     isPending: state.logsPending,
-    isError: false,
+    isError: state.logsError,
   }),
 }));
 vi.mock("@gram/client/react-query/riskSignals.js", () => ({
@@ -386,6 +390,7 @@ afterEach(() => {
   state.rbacLoading = false;
   state.logsEnabled = true;
   state.logsPending = false;
+  state.logsError = false;
   state.projectId = "project-1";
   state.projectSlug = "project";
   state.logReadProject = "project-1";
@@ -439,7 +444,7 @@ describe("Needs attention connection rows", () => {
     expect(within(card()).getByText(EMPTY)).toBeTruthy();
   });
 
-  it("reads nothing and shows no rows without log:read", async () => {
+  it("reads nothing and shows no rows without connection activity access", async () => {
     state.scopes = [];
     state.connections.problems = [problem("a")];
     renderWidgets();
@@ -447,6 +452,44 @@ describe("Needs attention connection rows", () => {
     expect(state.connectionCalls).toHaveLength(0);
     expect(rows()).toHaveLength(0);
     expect(within(card()).getByText(EMPTY)).toBeTruthy();
+  });
+
+  it("reads problems with Manage MCP servers on the project", async () => {
+    state.scopes = ["mcp:write"];
+    state.connections.problems = [problem("a")];
+    renderWidgets();
+    await settled();
+    expect(state.connectionCalls.length).toBeGreaterThan(0);
+    expect(rows()).toHaveLength(1);
+  });
+
+  it("reads nothing with organization admin alone", async () => {
+    state.scopes = ["org:admin"];
+    state.connections.problems = [problem("a")];
+    renderWidgets();
+    await settled();
+    expect(state.connectionCalls).toHaveLength(0);
+  });
+
+  it("reads problems when the organization setting is unreadable", async () => {
+    // A role without org:read cannot read product features.
+    state.scopes = ["mcp:write"];
+    state.logsError = true;
+    state.connections.problems = [problem("a")];
+    renderWidgets();
+    await settled();
+    expect(state.connectionCalls.length).toBeGreaterThan(0);
+    expect(rows()).toHaveLength(1);
+  });
+
+  it("shows no rows when the setting is unreadable and the answer says logging is off", async () => {
+    state.scopes = ["mcp:write"];
+    state.logsError = true;
+    state.connections.loggingEnabled = false;
+    state.connections.problems = [problem("a")];
+    renderWidgets();
+    await settled();
+    expect(rows()).toHaveLength(0);
   });
 
   it("reads nothing with log:read on another project only", async () => {

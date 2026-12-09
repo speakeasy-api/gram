@@ -4021,6 +4021,53 @@ func (q *Queries) ListLiveDirectoryRoleMappingsForSource(ctx context.Context, ar
 	return items, nil
 }
 
+const listMCPResourceProjects = `-- name: ListMCPResourceProjects :many
+SELECT resources.resource_id::uuid AS resource_id, resources.project_id::uuid AS project_id
+FROM (
+  SELECT server.id AS resource_id, server.project_id FROM mcp_servers AS server WHERE server.id = ANY($1::uuid[])
+  UNION ALL
+  SELECT server.toolset_id AS resource_id, server.project_id FROM mcp_servers AS server WHERE server.toolset_id = ANY($1::uuid[])
+  UNION ALL
+  SELECT gateway.id AS resource_id, gateway.project_id FROM meta_mcp_servers AS gateway WHERE gateway.id = ANY($1::uuid[]) AND gateway.organization_id = $2::text
+  UNION ALL
+  SELECT toolset.id AS resource_id, toolset.project_id FROM toolsets AS toolset WHERE toolset.id = ANY($1::uuid[]) AND toolset.organization_id = $2::text
+) AS resources
+JOIN projects AS project ON project.id = resources.project_id AND project.organization_id = $2::text
+`
+
+type ListMCPResourceProjectsParams struct {
+	Ids            []uuid.UUID
+	OrganizationID string
+}
+
+type ListMCPResourceProjectsRow struct {
+	ResourceID uuid.UUID
+	ProjectID  uuid.UUID
+}
+
+// The project of each MCP server, gateway or toolset id among ids in the
+// organization, deleted ones included. An MCP server is listed under its own id
+// and under its toolset's.
+func (q *Queries) ListMCPResourceProjects(ctx context.Context, arg ListMCPResourceProjectsParams) ([]ListMCPResourceProjectsRow, error) {
+	rows, err := q.db.Query(ctx, listMCPResourceProjects, arg.Ids, arg.OrganizationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMCPResourceProjectsRow
+	for rows.Next() {
+		var i ListMCPResourceProjectsRow
+		if err := rows.Scan(&i.ResourceID, &i.ProjectID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listManagedAssistantAgentIDs = `-- name: ListManagedAssistantAgentIDs :many
 SELECT aab.agent_id::uuid AS agent_id
 FROM assistant_agent_bindings AS aab

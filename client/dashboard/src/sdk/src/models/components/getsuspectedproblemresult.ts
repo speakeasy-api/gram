@@ -15,14 +15,14 @@ import {
 } from "./suspectedproblemdetail.js";
 
 /**
- * all when the caller reads the whole project, own when only their own attempts.
+ * all when the caller reads every member's attempts within the request's scope (the project, or the server the request names), own when only their own.
  */
 export const GetSuspectedProblemResultConnectionViewerScope = {
   All: "all",
   Own: "own",
 } as const;
 /**
- * all when the caller reads the whole project, own when only their own attempts.
+ * all when the caller reads every member's attempts within the request's scope (the project, or the server the request names), own when only their own.
  */
 export type GetSuspectedProblemResultConnectionViewerScope = OpenEnum<
   typeof GetSuspectedProblemResultConnectionViewerScope
@@ -36,7 +36,7 @@ export type GetSuspectedProblemResult = {
   loggingEnabled: boolean;
   problem?: SuspectedProblemDetail | undefined;
   /**
-   * all when the caller reads the whole project, own when only their own attempts.
+   * all when the caller reads every member's attempts within the request's scope (the project, or the server the request names), own when only their own.
    */
   connectionViewerScope: GetSuspectedProblemResultConnectionViewerScope;
 };

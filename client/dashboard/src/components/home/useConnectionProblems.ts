@@ -1,12 +1,13 @@
 import { useProject } from "@/contexts/Auth";
 import { useRBAC } from "@/hooks/useRBAC";
 import { getHttpStatusCode } from "@/lib/route-errors";
+import { canViewConnectionActivity } from "@/pages/mcp-sessions/connection-health/access";
 import { useProjectSuspectedProblems } from "@/pages/mcp-sessions/connection-health/api";
 import { useConnectionHealthFlag } from "@/pages/mcp-sessions/connection-health/flag";
 import type { ProjectSuspectedProblem } from "@/pages/mcp-sessions/connection-health/types";
 import { useLogsEnabled } from "./home-widget-hooks";
 
-/** Whether this viewer may ask for connection problems: the flag, logs on and `log:read`. */
+/** Whether this viewer may ask for connection problems: the flag, logs not off and connection activity access. */
 function useConnectionProblemsEligibility(): "pending" | "on" | "off" {
   const flag = useConnectionHealthFlag();
   const project = useProject();
@@ -15,8 +16,9 @@ function useConnectionProblemsEligibility(): "pending" | "on" | "off" {
   // Each gate: true, false, or undefined while unknown. Any known false wins.
   const gates = [
     flag === "pending" ? undefined : flag === "on",
-    logs.pending ? undefined : logs.enabled,
-    isLoading ? undefined : !!project.id && hasScope("log:read", project.id),
+    // An unreadable setting (no org:read) is not "off": the answer says.
+    logs.pending ? undefined : !logs.off,
+    isLoading ? undefined : canViewConnectionActivity(hasScope, project.id),
   ];
   if (gates.includes(false)) return "off";
   return gates.includes(undefined) ? "pending" : "on";

@@ -15,14 +15,14 @@ import {
 } from "./connectiondeniedclient.js";
 
 /**
- * all when the caller reads the whole project, own when only their own attempts.
+ * all when the caller reads every member's attempts within the request's scope (the project, or the server the request names), own when only their own.
  */
 export const ConnectionDeniedClientsResultConnectionViewerScope = {
   All: "all",
   Own: "own",
 } as const;
 /**
- * all when the caller reads the whole project, own when only their own attempts.
+ * all when the caller reads every member's attempts within the request's scope (the project, or the server the request names), own when only their own.
  */
 export type ConnectionDeniedClientsResultConnectionViewerScope = OpenEnum<
   typeof ConnectionDeniedClientsResultConnectionViewerScope
@@ -35,7 +35,7 @@ export type ConnectionDeniedClientsResult = {
    */
   loggingEnabled: boolean;
   /**
-   * all when the caller reads the whole project, own when only their own attempts.
+   * all when the caller reads every member's attempts within the request's scope (the project, or the server the request names), own when only their own.
    */
   connectionViewerScope: ConnectionDeniedClientsResultConnectionViewerScope;
 };

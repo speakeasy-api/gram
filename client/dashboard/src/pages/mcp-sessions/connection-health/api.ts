@@ -244,10 +244,12 @@ function useAttemptBelongs(
   // Read per lookup, so the window holds the attempt just found.
   const [now] = useRangeClock(attempt?.id ?? "");
   // The server is this provider's when the provider has attempts on it.
+  // The server goes in the read itself, so someone who manages only that
+  // server is answered for everyone's attempts on it.
   const counts = useAttemptCounts(
-    { providerId },
+    { providerId, serverId },
     presetWindow("30d", now),
-    { serverIds: serverId ? [serverId] : undefined },
+    {},
     { enabled: !!serverId },
   );
   const retry = () => void counts.refetch();

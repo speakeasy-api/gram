@@ -554,15 +554,15 @@ mcpApproval.promote | session+project | project:read (project slug), org:admin
 mcpApproval.recordDecision | session+project, key(producer)+project | project:read (project slug), org:admin
 mcpApproval.refreshEvidence | session+project | project:read (project slug), org:admin
 mcpApproval.startResearch | session+project, key(producer)+project | project:read (project slug), org:admin
-mcpConnectionHealth.getAttempt | session+project, key(producer)+project | project:read (project slug), ResolveReadScope
-mcpConnectionHealth.getAttemptCounts | session+project, key(producer)+project | project:read (project slug), ResolveReadScope
+mcpConnectionHealth.getAttempt | session+project, key(producer)+project | project:read (project slug), ResolveConnectionReadScope
+mcpConnectionHealth.getAttemptCounts | session+project, key(producer)+project | project:read (project slug), ResolveConnectionReadScope
 mcpConnectionHealth.getSessionActivity | session+project, key(producer)+project | project:read (project slug), project:read
-mcpConnectionHealth.getSignInSummary | session+project, key(producer)+project | project:read (project slug), ResolveReadScope
-mcpConnectionHealth.getSuspectedProblem | session+project, key(producer)+project | project:read (project slug), ResolveReadScope, mcp:read, project:read
-mcpConnectionHealth.listAttempts | session+project, key(producer)+project | project:read (project slug), ResolveReadScope
-mcpConnectionHealth.listDeniedClients | session+project, key(producer)+project | project:read (project slug), ResolveReadScope
-mcpConnectionHealth.listProjectSuspectedProblems | session+project, key(producer)+project | project:read (project slug), ResolveReadScope, mcp:read, project:read
-mcpConnectionHealth.listSuspectedProblems | session+project, key(producer)+project | project:read (project slug), ResolveReadScope
+mcpConnectionHealth.getSignInSummary | session+project, key(producer)+project | project:read (project slug), ResolveConnectionReadScope
+mcpConnectionHealth.getSuspectedProblem | session+project, key(producer)+project | project:read (project slug), ResolveConnectionReadScope, mcp:read, project:read
+mcpConnectionHealth.listAttempts | session+project, key(producer)+project | project:read (project slug), ResolveConnectionReadScope
+mcpConnectionHealth.listDeniedClients | session+project, key(producer)+project | project:read (project slug), ResolveConnectionReadScope
+mcpConnectionHealth.listProjectSuspectedProblems | session+project, key(producer)+project | project:read (project slug), ResolveConnectionReadScope, mcp:read, project:read
+mcpConnectionHealth.listSuspectedProblems | session+project, key(producer)+project | project:read (project slug), ResolveConnectionReadScope
 mcpEndpoints.checkMcpEndpointSlugAvailability | session+project, key(producer)+project | project:read (project slug), mcp:read
 mcpEndpoints.createMcpEndpoint | session+project, key(producer)+project | project:read (project slug), mcp:write
 mcpEndpoints.deleteMcpEndpoint | session+project, key(producer)+project | project:read (project slug), mcp:write

@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	gen "github.com/speakeasy-api/gram/server/gen/mcp_connection_health"
+	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/attemptlog"
@@ -39,7 +40,7 @@ func filtersOf(f *gen.ConnectionAttemptFilters) attemptlog.Filters {
 }
 
 func (s *Service) ListAttempts(ctx context.Context, payload *gen.ListAttemptsPayload) (*gen.ListConnectionAttemptsResult, error) {
-	c, err := s.beginLogs(ctx)
+	c, err := s.beginLogs(ctx, payload.ServerID)
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +88,7 @@ func (s *Service) ListAttempts(ctx context.Context, payload *gen.ListAttemptsPay
 }
 
 func (s *Service) GetAttemptCounts(ctx context.Context, payload *gen.GetAttemptCountsPayload) (*gen.ConnectionAttemptCountsResult, error) {
-	c, err := s.beginLogs(ctx)
+	c, err := s.beginLogs(ctx, payload.ServerID)
 	if err != nil {
 		return nil, err
 	}
@@ -173,7 +174,13 @@ func (n names) facetLabel(facet attemptlog.Facet, value string) *string {
 }
 
 func (s *Service) GetAttempt(ctx context.Context, payload *gen.GetAttemptPayload) (*gen.GetConnectionAttemptResult, error) {
-	c, err := s.beginLogs(ctx)
+	c, err := s.beginLogs(ctx, nil)
+	if isForbidden(err) && authz.IsPersonDelegatedAssistantTurn(ctx) {
+		// The turn reads no own attempts, but may still read one on servers
+		// its person manages.
+		c, err = s.begin(ctx)
+		c.ownSubjects = []string{}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -204,6 +211,37 @@ func (s *Service) GetAttempt(ctx context.Context, payload *gen.GetAttemptPayload
 	row, steps, err := attemptlog.Get(ctx, s.ch, scope, now)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "get connection attempt").LogError(ctx, s.logger)
+	}
+	if row == nil && c.ownSubjects != nil {
+		// Someone else's attempt: readable with mcp:write on every server it
+		// names. Authorize before reading it.
+		scope.OwnSubjects = nil
+		managed, authorized, err := s.managesAttempt(ctx, c, scope)
+		if err != nil {
+			return nil, err
+		}
+		if managed {
+			row, steps, err = attemptlog.Get(ctx, s.ch, scope, now)
+			if err != nil {
+				return nil, oops.E(oops.CodeUnexpected, err, "get connection attempt").LogError(ctx, s.logger)
+			}
+			// Events are only appended, so listing the attempt's servers after
+			// reading it covers every one the detail shows. A server or
+			// member added since the check was not authorized.
+			if row != nil {
+				after, err := attemptlog.ServersOf(ctx, s.ch, scope)
+				if err != nil {
+					return nil, oops.E(oops.CodeUnexpected, err, "list the attempt's servers").LogError(ctx, s.logger)
+				}
+				if !onlyAuthorized(after, authorized) {
+					row, steps = nil, nil
+				}
+			}
+			if row != nil {
+				c.ownSubjects = nil
+				result.ViewerScope = c.viewerScope()
+			}
+		}
 	}
 	if row == nil {
 		return result, nil

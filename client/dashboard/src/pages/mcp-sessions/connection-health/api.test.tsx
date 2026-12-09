@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CONNECTION_HEALTH_QUERY_ROOT,
   resetSuspectedProblems,
+  useAttemptHere,
   useProjectSuspectedProblems,
   useSuspectedProblems,
 } from "./api";
@@ -12,6 +13,7 @@ import {
 const mocks = vi.hoisted(() => ({
   scopeOverride: null as string | null,
   listProjectSuspectedProblems: vi.fn(),
+  getAttemptCounts: vi.fn(),
 }));
 
 vi.mock("@/contexts/Auth", () => ({
@@ -28,6 +30,14 @@ vi.mock("./sdk", () => ({
   listProjectSuspectedProblems: (...args: unknown[]) =>
     mocks.listProjectSuspectedProblems(...args),
   listSuspectedProblems: () => new Promise(() => undefined),
+  getAttempt: () =>
+    Promise.resolve({
+      loggingEnabled: true,
+      viewerScope: "all",
+      found: true,
+      attempt: { id: "attempt-1", server: { id: "srv_1" } },
+    }),
+  getAttemptCounts: (...args: unknown[]) => mocks.getAttemptCounts(...args),
 }));
 
 describe("problem reads", () => {
@@ -91,5 +101,31 @@ describe("problem reads", () => {
         .refetchOnWindowFocus;
     expect(focus("listProjectSuspectedProblems")).toBe(true);
     expect(focus("listSuspectedProblems")).toBe(false);
+  });
+});
+
+describe("attempt lookups", () => {
+  it("asks whether an attempt belongs to the provider with its server as the read's own server", async () => {
+    mocks.getAttemptCounts.mockResolvedValue({
+      loggingEnabled: true,
+      viewerScope: "all",
+      totalAttempts: 1,
+    });
+    const client = new QueryClient();
+    const { result } = renderHook(
+      () => useAttemptHere("attempt-1", "provider-1"),
+      {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      },
+    );
+    await waitFor(() => expect(result.current.attempt?.id).toBe("attempt-1"));
+    const request = mocks.getAttemptCounts.mock.calls[0]?.[2] as {
+      serverId?: string;
+      filters?: { serverIds?: string[] };
+    };
+    expect(request.serverId).toBe("srv_1");
+    expect(request.filters?.serverIds).toBeUndefined();
   });
 });

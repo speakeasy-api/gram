@@ -29,7 +29,7 @@ func (s *Service) ListProjectSuspectedProblems(ctx context.Context, payload *gen
 	ctx, cancel := s.problemsContext(ctx)
 	defer cancel()
 	defer func() { err = s.answerProblems(ctx, err) }()
-	c, err := s.beginLogs(ctx)
+	c, err := s.beginLogs(ctx, nil)
 	if err != nil {
 		return nil, err
 	}

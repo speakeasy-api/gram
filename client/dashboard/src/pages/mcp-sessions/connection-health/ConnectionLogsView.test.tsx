@@ -1,13 +1,14 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ConnectionLogsView } from "./ConnectionLogsView";
+import { ConnectionLogsView, OwnAttemptsNotice } from "./ConnectionLogsView";
 
 const enabled = vi.hoisted(() => ({
   calls: [] as (boolean | undefined)[],
   sent: [] as { people: number; enabled: boolean | undefined }[],
   refetched: [] as number[],
   logging: true,
+  listScopes: [] as { providerId?: string; serverId?: string }[],
 }));
 
 vi.mock("./api", async (original) => ({
@@ -38,11 +39,12 @@ vi.mock("./api", async (original) => ({
     };
   },
   useConnectionAttempts: (
-    _scope: unknown,
+    scope: { providerId?: string; serverId?: string },
     _window: unknown,
     filters: { people?: string[] },
     options?: { enabled?: boolean },
   ) => ({
+    ___: enabled.listScopes.push(scope),
     _: enabled.calls.push(options?.enabled),
     __: enabled.sent.push({
       people: filters.people?.length ?? 0,
@@ -157,6 +159,16 @@ describe("ConnectionLogsView on a server's tab", () => {
     );
   });
 
+  it("reads one filtered server as the read's own server, so its managers see everyone's attempts", () => {
+    enabled.listScopes = [];
+    renderLogs("/?server=srv_1");
+    expect(enabled.listScopes.at(-1)?.serverId).toBe("srv_1");
+    cleanup();
+    enabled.listScopes = [];
+    renderLogs("/?server=srv_1,srv_2");
+    expect(enabled.listScopes.at(-1)?.serverId).toBeUndefined();
+  });
+
   it("still shows a server filter on the provider's own logs", () => {
     renderLogs("/?server=srv_other");
     expect(screen.getAllByText(/srv_other/).length).toBeGreaterThan(0);
@@ -215,5 +227,17 @@ describe("ConnectionLogsView on a server's tab", () => {
     expect(
       screen.queryByText("Too many servers or people in this link"),
     ).toBeNull();
+  });
+});
+
+describe("OwnAttemptsNotice", () => {
+  it("names the permission that shows everyone's attempts, with no request action", () => {
+    render(<OwnAttemptsNotice />);
+    expect(
+      screen.getByText(
+        "You see only your own connection attempts. To see everyone's, ask an admin for Manage MCP servers on this project.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
   });
 });

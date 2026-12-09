@@ -15,14 +15,14 @@ import {
 } from "./suspectedproblem.js";
 
 /**
- * all when the caller reads the whole project, own when only their own attempts.
+ * all when the caller reads every member's attempts within the request's scope (the project, or the server the request names), own when only their own.
  */
 export const ListSuspectedProblemsResultConnectionViewerScope = {
   All: "all",
   Own: "own",
 } as const;
 /**
- * all when the caller reads the whole project, own when only their own attempts.
+ * all when the caller reads every member's attempts within the request's scope (the project, or the server the request names), own when only their own.
  */
 export type ListSuspectedProblemsResultConnectionViewerScope = OpenEnum<
   typeof ListSuspectedProblemsResultConnectionViewerScope
@@ -42,7 +42,7 @@ export type ListSuspectedProblemsResult = {
    */
   problemsTotal: number;
   /**
-   * all when the caller reads the whole project, own when only their own attempts.
+   * all when the caller reads every member's attempts within the request's scope (the project, or the server the request names), own when only their own.
    */
   connectionViewerScope: ListSuspectedProblemsResultConnectionViewerScope;
 };

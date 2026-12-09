@@ -164,6 +164,9 @@ func TestTelemetry_RBAC_OwnScopeReads_UnrelatedGrantsStayInOwnScope(t *testing.T
 				authz.NewGrant(authz.ScopeOrgAdmin, authCtx.ActiveOrganizationID),
 			}
 		},
+		"mcp:write on every server of this project": func(authCtx *contextvalues.AuthContext) []authz.Grant {
+			return []authz.Grant{authz.NewGrantWithSelector(authz.ScopeMCPWrite, authz.Selector{authz.SelectorKeyResourceKind: authz.ResourceKindMCP, authz.SelectorKeyResourceID: authz.WildcardResource, authz.SelectorKeyProjectID: authCtx.ProjectID.String()})}
+		},
 		"wide scopes on another project": func(*contextvalues.AuthContext) []authz.Grant {
 			other := uuid.NewString()
 			return []authz.Grant{

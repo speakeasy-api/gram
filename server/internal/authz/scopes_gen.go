@@ -52,7 +52,7 @@ const (
 	ScopeMCPRead Scope = "mcp:read"
 	// ScopeMCPBlockedRead stores exceptions for MCP read access. Internal: granted, never checked directly.
 	ScopeMCPBlockedRead Scope = "mcp:blocked_read"
-	// ScopeMCPWrite is "Manage MCP servers": Create, change and delete MCP servers and their configuration.
+	// ScopeMCPWrite is "Manage MCP servers": Create, change and delete MCP servers and their configuration. Also shows every member's connection attempts on those servers. With every server in a project, it also shows that project's suspected connection problems.
 	ScopeMCPWrite Scope = "mcp:write"
 	// ScopeMCPBlockedWrite stores exceptions for MCP write access. Internal: granted, never checked directly.
 	ScopeMCPBlockedWrite Scope = "mcp:blocked_write"

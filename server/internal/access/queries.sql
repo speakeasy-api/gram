@@ -2695,3 +2695,19 @@ WHERE a.organization_id = @organization_id
   AND a.id = ANY(sqlc.arg(resource_ids)::uuid[])
   AND a.deleted IS FALSE
   AND (a.project_id IS NULL OR p.id IS NOT NULL);
+
+-- name: ListMCPResourceProjects :many
+-- The project of each MCP server, gateway or toolset id among ids in the
+-- organization, deleted ones included. An MCP server is listed under its own id
+-- and under its toolset's.
+SELECT resources.resource_id::uuid AS resource_id, resources.project_id::uuid AS project_id
+FROM (
+  SELECT server.id AS resource_id, server.project_id FROM mcp_servers AS server WHERE server.id = ANY(@ids::uuid[])
+  UNION ALL
+  SELECT server.toolset_id AS resource_id, server.project_id FROM mcp_servers AS server WHERE server.toolset_id = ANY(@ids::uuid[])
+  UNION ALL
+  SELECT gateway.id AS resource_id, gateway.project_id FROM meta_mcp_servers AS gateway WHERE gateway.id = ANY(@ids::uuid[]) AND gateway.organization_id = @organization_id::text
+  UNION ALL
+  SELECT toolset.id AS resource_id, toolset.project_id FROM toolsets AS toolset WHERE toolset.id = ANY(@ids::uuid[]) AND toolset.organization_id = @organization_id::text
+) AS resources
+JOIN projects AS project ON project.id = resources.project_id AND project.organization_id = @organization_id::text;

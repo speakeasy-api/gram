@@ -38,17 +38,18 @@ type Service interface {
 	// List suspected problems for a provider: 2 or more people who cannot connect
 	// now and failed the same way on one MCP server, one service or one app
 	// version, or one person failing for 24 hours. Only failures on the provider's
-	// servers, gateways and authorization server count. Empty without log:read.
+	// servers, gateways and authorization server count. Empty without mcp:write on
+	// every server of the project or log:read.
 	ListSuspectedProblems(context.Context, *ListSuspectedProblemsPayload) (res *ListSuspectedProblemsResult, err error)
 	// Get one suspected problem of a provider by id. Not found once it has
-	// cleared, or without log:read.
+	// cleared, or without mcp:write on every server of the project or log:read.
 	GetSuspectedProblem(context.Context, *GetSuspectedProblemPayload) (res *GetSuspectedProblemResult, err error)
 	// List the project's suspected problems across all its MCP sign-ins, grouped
 	// and counted from this project's failures only, in the same order as one MCP
 	// sign-in's list. A problem names an MCP sign-in, and an MCP server, only when
-	// that page lists the same problem. A member without log:read gets an empty
-	// list. A legacy API key, an API key without log:read, or an impersonation
-	// session outside the demo organization gets 403.
+	// that page lists the same problem. A member without mcp:write on every server
+	// of the project or log:read gets an empty list. API keys and impersonation
+	// sessions outside the demo organization get 403.
 	ListProjectSuspectedProblems(context.Context, *ListProjectSuspectedProblemsPayload) (res *ListProjectSuspectedProblemsResult, err error)
 }
 
@@ -308,8 +309,8 @@ type ConnectionSignInSummaryResult struct {
 // The plain step an attempt ended or stopped at.
 type ConnectionStepGroup string
 
-// all when the caller reads the whole project, own when only their own
-// attempts.
+// all when the caller reads every member's attempts within the request's scope
+// (the project, or the server the request names), own when only their own.
 type ConnectionViewerScope string
 
 // GetAttemptCountsPayload is the payload type of the mcpConnectionHealth
