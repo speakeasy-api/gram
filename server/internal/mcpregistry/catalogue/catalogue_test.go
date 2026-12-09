@@ -190,6 +190,14 @@ func TestLoadFSRejectsMistakes(t *testing.T) {
 			},
 			want: "must not contain a DOCTYPE",
 		},
+		"icon with script":            unsafeIcon(`<script>alert(1)</script>`),
+		"icon with event handler":     unsafeIcon(`<rect width="1" height="1" onclick="alert(1)"/>`),
+		"icon with foreignObject":     unsafeIcon(`<foreignObject><div xmlns="http://www.w3.org/1999/xhtml">x</div></foreignObject>`),
+		"icon with external href":     unsafeIcon(`<use href="https://evil.example.test/x.svg#a"/>`),
+		"icon with xlink href":        unsafeIcon(`<a xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="javascript:alert(1)"><rect width="1" height="1"/></a>`),
+		"icon with external url fill": unsafeIcon(`<rect width="1" height="1" fill="url(https://evil.example.test/p.svg#g)"/>`),
+		"icon with style import":      unsafeIcon(`<style>@import url(https://evil.example.test/x.css);</style>`),
+		"icon with image":             unsafeIcon(`<image href="https://evil.example.test/x.png" width="1" height="1"/>`),
 		"name only in a case-variant key": {
 			files: fstest.MapFS{
 				"example.test/mcp/entry.json":          {Data: []byte(plainEntry)},
@@ -205,6 +213,44 @@ func TestLoadFSRejectsMistakes(t *testing.T) {
 			require.ErrorContains(t, err, tc.want)
 		})
 	}
+}
+
+// unsafeIcon is an otherwise valid entry whose icon contains body.
+func unsafeIcon(body string) struct {
+	files fstest.MapFS
+	want  string
+} {
+	return struct {
+		files fstest.MapFS
+		want  string
+	}{
+		files: fstest.MapFS{
+			"example.test/mcp/entry.json":          {Data: []byte(plainEntry)},
+			"example.test/mcp/versions/1.0.0.json": {Data: []byte(plainVersion)},
+			"example.test/mcp/icon.svg":            {Data: []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1">` + body + `</svg>`)},
+		},
+		want: "icon must be a static SVG",
+	}
+}
+
+func TestLoadFSAcceptsAStaticIcon(t *testing.T) {
+	t.Parallel()
+	icon := `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
+  <title>Example</title>
+  <defs><clipPath id="c"><rect width="24" height="24" rx="4"/></clipPath></defs>
+  <g clip-path="url(#c)" fill="#1A2B3C">
+    <path d="M2 2h20v20H2z" fill-rule="evenodd"/>
+    <circle cx="12" cy="12" r="5" fill="currentColor" stroke="#fff" stroke-width="1.5"/>
+  </g>
+</svg>`
+	entries, err := catalogue.LoadFS(fstest.MapFS{
+		"example.test/mcp/entry.json":          {Data: []byte(plainEntry)},
+		"example.test/mcp/versions/1.0.0.json": {Data: []byte(plainVersion)},
+		"example.test/mcp/icon.svg":            {Data: []byte(icon)},
+	})
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
 }
 
 func TestValidateAppliesContractAndOktaUniqueness(t *testing.T) {

@@ -51,6 +51,14 @@ func (b *svgBuffer) Write(p []byte) (int, error) {
 	return n, nil
 }
 
+// ValidateStaticSVG reports whether data is an SVG that platform image uploads
+// would accept: self-contained static shapes only, with no scripts, event
+// handlers, styles, links, embedded content or external references.
+func ValidateStaticSVG(data []byte) error {
+	_, err := sanitizeSVG(data)
+	return err
+}
+
 // sanitizeSVG accepts only self-contained static shapes; it never returns partial output.
 func sanitizeSVG(data []byte) ([]byte, error) {
 	if len(data) == 0 || len(data) > MaxFileSizeImage {

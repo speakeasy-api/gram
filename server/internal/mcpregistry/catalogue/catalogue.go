@@ -25,6 +25,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/speakeasy-api/gram/server/internal/assets"
 	"github.com/speakeasy-api/gram/server/internal/externalmcp"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
 )
@@ -352,6 +353,11 @@ func checkIcon(p string, data []byte) []error {
 	}
 	if roots == 0 || depth != 0 {
 		return []error{fmt.Errorf("%s: icon is not a complete SVG document", p)}
+	}
+	// Icons are rendered in the dashboard and may come from automated PRs,
+	// so they must pass the same allowlist as platform image uploads.
+	if assets.ValidateStaticSVG(data) != nil {
+		return []error{fmt.Errorf("%s: icon must be a static SVG using only paths, basic shapes and local clip paths, with no scripts, event handlers, styles, links, embedded content or external references", p)}
 	}
 	return nil
 }

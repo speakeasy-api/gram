@@ -43,11 +43,11 @@ See `docs/design/code-driven-mcp-catalogue.md` for the wider plan. Today the see
 
 ## Files in an entry
 
-| File                        | Required | Contents                                                                                                           |
-| --------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------ |
-| `entry.json`                | yes      | `published`, `defaultVersion`, optional `secrets`. Unknown fields fail.                                            |
-| `versions/<version>.json`   | yes      | One record per version. `server.name` and `server.version` must match the directory and file name.                 |
-| `icon.svg`, `icon-dark.svg` | no       | Curated light and dark SVG icons, at most 256 KiB, one well-formed SVG-namespace root, no DOCTYPE. Not served yet. |
+| File                        | Required | Contents                                                                                                                                                                                                                                                                                                            |
+| --------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `entry.json`                | yes      | `published`, `defaultVersion`, optional `secrets`. Unknown fields fail.                                                                                                                                                                                                                                             |
+| `versions/<version>.json`   | yes      | One record per version. `server.name` and `server.version` must match the directory and file name.                                                                                                                                                                                                                  |
+| `icon.svg`, `icon-dark.svg` | no       | Curated light and dark SVG icons, at most 256 KiB, one well-formed SVG-namespace root, no DOCTYPE. They must also pass the platform image upload allowlist: paths, basic shapes and local clip paths only, with no scripts, event handlers, styles, links, embedded content or external references. Not served yet. |
 
 Any other file fails validation.
 
