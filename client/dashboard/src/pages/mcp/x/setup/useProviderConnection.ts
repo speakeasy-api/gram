@@ -40,6 +40,7 @@ import { firstPartyConnectUrl, getServerURL } from "@/lib/utils";
 import { remoteSessionsTestServerConnection } from "@gram/client/funcs/remoteSessionsTestServerConnection";
 import { unwrapAsync } from "@gram/client/types/fp";
 import { isNotFoundError } from "@/lib/route-errors";
+import { DEFAULT_USER_SESSION_LIMITS } from "@/lib/externalMcpUserSessions";
 import { scopesFor } from "@/pages/catalog/provider-setup/provider-data";
 import {
   validate,
@@ -973,7 +974,7 @@ export function useProviderConnection(
         isolated ??= await sdk.userSessionIssuers.create({
           createUserSessionIssuerForm: {
             slug,
-            sessionDurationHours: 24,
+            ...DEFAULT_USER_SESSION_LIMITS,
             authnChallengeMode: "interactive",
           },
         });

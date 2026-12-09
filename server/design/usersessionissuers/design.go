@@ -534,20 +534,27 @@ var CreateUserSessionIssuerForm = Type("CreateUserSessionIssuerForm", func() {
 	})
 	Description("Form for creating a user_session_issuer.")
 
-	userSessionIssuerCreationAttributes()
+	userSessionIssuerCreationAttributes(projectSessionLimitsNote)
 })
 
+// Who may set session limits when creating an issuer, appended to the
+// session_duration_hours and session_inactivity_timeout_seconds descriptions.
+const (
+	projectSessionLimitsNote      = " Without org:admin, a project issuer may have an inactivity timeout of at most 604800 seconds (1 week) with a maximum of at most 1080 hours (45 days), or no inactivity timeout with a maximum of at most 336 hours (14 days)."
+	organizationSessionLimitsNote = " Creating an organization issuer requires org:admin."
+)
+
 // userSessionIssuerCreationAttributes excludes project-only authorization-server options.
-func userSessionIssuerCreationAttributes() {
+func userSessionIssuerCreationAttributes(sessionLimitsNote string) {
 	Attribute("slug", String, "Issuer slug. Unique for project-owned issuers; organization-owned issuer slugs may repeat.")
 	Attribute("authn_challenge_mode", String, "How multi-remote authn challenges are presented: chain | interactive.", func() {
 		Enum("chain", "interactive")
 	})
-	Attribute("session_duration_hours", Int, "Maximum issued MCP session lifetime, in hours. Values above 336 (14 days) require org:admin.", func() {
+	Attribute("session_duration_hours", Int, "Maximum issued MCP session lifetime, in hours."+sessionLimitsNote, func() {
 		Minimum(1)
 		Maximum(2562047)
 	})
-	Attribute("session_inactivity_timeout_seconds", Int, "End an issued user session after this many seconds without a token refresh. At least 3600 (1 hour). Omit or pass 0 for no inactivity timeout. Setting one requires org:admin.", func() {
+	Attribute("session_inactivity_timeout_seconds", Int, "End an issued user session after this many seconds without a token refresh. At least 3600 (1 hour). Omit or pass 0 for no inactivity timeout."+sessionLimitsNote, func() {
 		Minimum(0)
 		Maximum(2147483647)
 		Example(604800)
@@ -593,7 +600,7 @@ var UpdateUserSessionIssuerForm = Type("UpdateUserSessionIssuerForm", func() {
 
 var CreateOrganizationUserSessionIssuerForm = Type("CreateOrganizationUserSessionIssuerForm", func() {
 	Description("Form for creating an organization-owned user_session_issuer.")
-	userSessionIssuerCreationAttributes()
+	userSessionIssuerCreationAttributes(organizationSessionLimitsNote)
 	Attribute("trusted_remote_session_issuer_id", String, "Organization-level or global remote_session_issuer whose assertions this issuer trusts. Omit to leave enterprise-managed authorization disabled.", func() {
 		Format(FormatUUID)
 	})

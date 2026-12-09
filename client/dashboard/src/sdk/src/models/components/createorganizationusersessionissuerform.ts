@@ -31,11 +31,11 @@ export type CreateOrganizationUserSessionIssuerForm = {
    */
   authnChallengeMode: AuthnChallengeMode;
   /**
-   * Maximum issued MCP session lifetime, in hours. Values above 336 (14 days) require org:admin.
+   * Maximum issued MCP session lifetime, in hours. Creating an organization issuer requires org:admin.
    */
   sessionDurationHours: number;
   /**
-   * End an issued user session after this many seconds without a token refresh. At least 3600 (1 hour). Omit or pass 0 for no inactivity timeout. Setting one requires org:admin.
+   * End an issued user session after this many seconds without a token refresh. At least 3600 (1 hour). Omit or pass 0 for no inactivity timeout. Creating an organization issuer requires org:admin.
    */
   sessionInactivityTimeoutSeconds?: number | undefined;
   /**

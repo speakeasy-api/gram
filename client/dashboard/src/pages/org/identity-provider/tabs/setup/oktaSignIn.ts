@@ -1,5 +1,5 @@
 import { getServerURL } from "@/lib/utils";
-import { DEFAULT_USER_SESSION_DURATION_HOURS } from "@/lib/externalMcpUserSessions";
+import { DEFAULT_USER_SESSION_LIMITS } from "@/lib/externalMcpUserSessions";
 import type { GramCore } from "@gram/client/core.js";
 import { jsonWebKeySetsCreate } from "@gram/client/funcs/jsonWebKeySetsCreate.js";
 import { jsonWebKeySetsListKeys } from "@gram/client/funcs/jsonWebKeySetsListKeys.js";
@@ -252,7 +252,7 @@ export async function setUpOktaSignIn(
         createOrganizationUserSessionIssuerForm: {
           slug: input.newIssuerSlug,
           authnChallengeMode: "interactive",
-          sessionDurationHours: DEFAULT_USER_SESSION_DURATION_HOURS,
+          ...DEFAULT_USER_SESSION_LIMITS,
           trustedRemoteSessionIssuerId: remoteSessionIssuerId,
           trustedRemoteSessionClientId: client.id,
         },
@@ -349,7 +349,7 @@ export function addSignInIssuerRequest(input: {
     createOrganizationUserSessionIssuerForm: {
       slug: input.slug.replace(/-+$/, ""),
       authnChallengeMode: "interactive",
-      sessionDurationHours: DEFAULT_USER_SESSION_DURATION_HOURS,
+      ...DEFAULT_USER_SESSION_LIMITS,
       trustedRemoteSessionIssuerId: input.remoteSessionIssuerId,
       trustedRemoteSessionClientId: input.clientId,
     },

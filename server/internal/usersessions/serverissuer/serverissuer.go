@@ -14,11 +14,12 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/sessionlimits"
 	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
 
 const (
-	mintedIssuerSessionDuration      = 14 * 24 * time.Hour
+	mintedIssuerSessionDuration      = sessionlimits.DefaultIssuerMaximumHours * time.Hour
 	userSessionResourceSlugMaxLen    = 40
 	userSessionResourceSlugSuffixLen = 8
 )
@@ -80,7 +81,7 @@ func Mint(
 			Months:       0,
 			Valid:        true,
 		},
-		SessionInactivityTimeoutSeconds: pgtype.Int4{Int32: 0, Valid: false},
+		SessionInactivityTimeoutSeconds: pgtype.Int4{Int32: sessionlimits.DefaultIssuerInactivitySeconds, Valid: true},
 	})
 	if err != nil {
 		return uuid.NullUUID{UUID: uuid.Nil, Valid: false}, fmt.Errorf("create inbound session issuer: %w", err)

@@ -8,7 +8,10 @@ import type { RemoteSessionIssuerDraft } from "@gram/client/models/components/re
 import type { Gram } from "@gram/client";
 import { fromPromise } from "xstate";
 
-import { buildUserSessionResourceSlug } from "@/lib/externalMcpUserSessions";
+import {
+  buildUserSessionResourceSlug,
+  DEFAULT_USER_SESSION_LIMITS,
+} from "@/lib/externalMcpUserSessions";
 import { linkToolsetUserSessionIssuer } from "@/lib/linkUserSessionIssuer";
 
 import { authServerOrigin, parseScopes } from "./machine-types";
@@ -18,9 +21,6 @@ type SignalArg = { signal: AbortSignal };
 const fetchOptions = ({ signal }: SignalArg) => ({
   options: { fetchOptions: { signal } },
 });
-
-// 2 weeks — matches the inbound session default used elsewhere.
-const DEFAULT_SESSION_DURATION_HOURS = 24 * 14;
 
 function narrowTokenEndpointAuthMethod(
   value: string | null | undefined,
@@ -117,7 +117,7 @@ export function createWizardServices(client: GramClient): WizardServices {
           createUserSessionIssuerForm: {
             slug,
             authnChallengeMode: "interactive",
-            sessionDurationHours: DEFAULT_SESSION_DURATION_HOURS,
+            ...DEFAULT_USER_SESSION_LIMITS,
           },
         },
         ...opts,

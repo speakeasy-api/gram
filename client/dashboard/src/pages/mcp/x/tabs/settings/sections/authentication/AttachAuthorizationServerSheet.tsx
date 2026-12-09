@@ -23,7 +23,7 @@ import { useFetcher } from "@/contexts/Fetcher";
 import { useProjectSlugForRequests, useSdkClient } from "@/contexts/Sdk";
 import {
   buildUserSessionResourceSlug,
-  DEFAULT_USER_SESSION_DURATION_HOURS,
+  DEFAULT_USER_SESSION_LIMITS,
 } from "@/lib/externalMcpUserSessions";
 import {
   proxyRegisterOutboundClient,
@@ -351,7 +351,7 @@ export function AttachAuthorizationServerSheet({
           createUserSessionIssuerForm: {
             slug: buildUserSessionResourceSlug(target.slug),
             authnChallengeMode: "interactive",
-            sessionDurationHours: DEFAULT_USER_SESSION_DURATION_HOURS,
+            ...DEFAULT_USER_SESSION_LIMITS,
           },
         });
         inboundIssuerId = created.id;

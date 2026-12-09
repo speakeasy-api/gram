@@ -46,12 +46,23 @@ func sessionDurationFromHours(hours int) (time.Duration, error) {
 	return time.Duration(int64(hours) * int64(time.Hour)), nil
 }
 
-// defaultMaximumSessionDurationHours is the longest session_duration_hours a
-// caller without org:admin may give an issuer it creates: the 14-day default
-// the dashboard's setup flows use. Shorter lengths only tighten sessions, so
-// setup flows that pick them (24 hours, 1 hour) keep working for project
-// members.
-const defaultMaximumSessionDurationHours = 14 * 24
+// legacyMaximumSessionDurationHours is the longest fixed session length, with
+// no inactivity timeout, a caller without org:admin may give an issuer it
+// creates: the 14-day default setup flows used before inactivity timeouts.
+const legacyMaximumSessionDurationHours = 14 * 24
+
+// createNeedsSessionLimitAdmin reports whether creating an issuer with these
+// limits is an org:admin decision. Project members may create an issuer with
+// the default limits (sessionlimits.DefaultIssuerInactivitySeconds and
+// sessionlimits.DefaultIssuerMaximumHours) or tighter ones, or with a fixed
+// length up to the legacy 14-day default and no inactivity timeout.
+func createNeedsSessionLimitAdmin(sessionDurationHours int, inactivitySeconds *int) bool {
+	if !sessionlimits.Set(inactivitySeconds) {
+		return sessionDurationHours > legacyMaximumSessionDurationHours
+	}
+	return *inactivitySeconds > sessionlimits.DefaultIssuerInactivitySeconds ||
+		sessionDurationHours > sessionlimits.DefaultIssuerMaximumHours
+}
 
 // requireSessionLimitAdmin gates a change to how long an issuer's sessions
 // last, which reaches every user signing in through it.
@@ -86,7 +97,7 @@ func (s *Service) CreateUserSessionIssuer(ctx context.Context, payload *gen.Crea
 	}
 	// A project member may create an issuer with the default session limits
 	// or tighter ones; anything looser is an org:admin decision.
-	if payload.SessionDurationHours > defaultMaximumSessionDurationHours || sessionlimits.Set(payload.SessionInactivityTimeoutSeconds) {
+	if createNeedsSessionLimitAdmin(payload.SessionDurationHours, payload.SessionInactivityTimeoutSeconds) {
 		if err := s.requireSessionLimitAdmin(ctx, authCtx); err != nil {
 			return nil, err
 		}

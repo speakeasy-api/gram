@@ -21,12 +21,12 @@ type CreateIssuerRequestBody struct {
 	Slug string `form:"slug" json:"slug" xml:"slug"`
 	// How multi-remote authn challenges are presented: chain | interactive.
 	AuthnChallengeMode string `form:"authn_challenge_mode" json:"authn_challenge_mode" xml:"authn_challenge_mode"`
-	// Maximum issued MCP session lifetime, in hours. Values above 336 (14 days)
-	// require org:admin.
+	// Maximum issued MCP session lifetime, in hours. Creating an organization
+	// issuer requires org:admin.
 	SessionDurationHours int `form:"session_duration_hours" json:"session_duration_hours" xml:"session_duration_hours"`
 	// End an issued user session after this many seconds without a token refresh.
-	// At least 3600 (1 hour). Omit or pass 0 for no inactivity timeout. Setting
-	// one requires org:admin.
+	// At least 3600 (1 hour). Omit or pass 0 for no inactivity timeout. Creating
+	// an organization issuer requires org:admin.
 	SessionInactivityTimeoutSeconds *int `form:"session_inactivity_timeout_seconds,omitempty" json:"session_inactivity_timeout_seconds,omitempty" xml:"session_inactivity_timeout_seconds,omitempty"`
 	// Restrict OAuth client redirects to at most 100 exact hostnames or IP
 	// addresses. Do not include a scheme, port, path, or wildcard. An empty list

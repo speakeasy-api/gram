@@ -24,12 +24,16 @@ type CreateUserSessionIssuerRequestBody struct {
 	Slug *string `form:"slug,omitempty" json:"slug,omitempty" xml:"slug,omitempty"`
 	// How multi-remote authn challenges are presented: chain | interactive.
 	AuthnChallengeMode *string `form:"authn_challenge_mode,omitempty" json:"authn_challenge_mode,omitempty" xml:"authn_challenge_mode,omitempty"`
-	// Maximum issued MCP session lifetime, in hours. Values above 336 (14 days)
-	// require org:admin.
+	// Maximum issued MCP session lifetime, in hours. Without org:admin, a project
+	// issuer may have an inactivity timeout of at most 604800 seconds (1 week)
+	// with a maximum of at most 1080 hours (45 days), or no inactivity timeout
+	// with a maximum of at most 336 hours (14 days).
 	SessionDurationHours *int `form:"session_duration_hours,omitempty" json:"session_duration_hours,omitempty" xml:"session_duration_hours,omitempty"`
 	// End an issued user session after this many seconds without a token refresh.
-	// At least 3600 (1 hour). Omit or pass 0 for no inactivity timeout. Setting
-	// one requires org:admin.
+	// At least 3600 (1 hour). Omit or pass 0 for no inactivity timeout. Without
+	// org:admin, a project issuer may have an inactivity timeout of at most 604800
+	// seconds (1 week) with a maximum of at most 1080 hours (45 days), or no
+	// inactivity timeout with a maximum of at most 336 hours (14 days).
 	SessionInactivityTimeoutSeconds *int `form:"session_inactivity_timeout_seconds,omitempty" json:"session_inactivity_timeout_seconds,omitempty" xml:"session_inactivity_timeout_seconds,omitempty"`
 	// Restrict OAuth client redirects to at most 100 exact hostnames or IP
 	// addresses. Do not include a scheme, port, path, or wildcard. An empty list

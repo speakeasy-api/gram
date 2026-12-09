@@ -148,13 +148,46 @@ func TestUserSessionIssuerSessionLimitsRequireOrgAdmin(t *testing.T) {
 	})
 	requireOopsCode(t, err, oops.CodeForbidden)
 
+	defaults, err := ti.service.CreateUserSessionIssuer(member, &gen.CreateUserSessionIssuerPayload{
+		Slug:                            "member-defaults",
+		AuthnChallengeMode:              "interactive",
+		SessionDurationHours:            45 * 24,
+		SessionInactivityTimeoutSeconds: new(7 * 24 * 3600),
+	})
+	require.NoError(t, err, "the 1-week / 45-day default is open to project members")
+	require.Equal(t, 45*24, defaults.SessionDurationHours)
+	require.Equal(t, new(7*24*3600), defaults.SessionInactivityTimeoutSeconds)
+
 	_, err = ti.service.CreateUserSessionIssuer(member, &gen.CreateUserSessionIssuerPayload{
-		Slug:                            "member-inactivity",
+		Slug:                            "member-tighter",
 		AuthnChallengeMode:              "interactive",
 		SessionDurationHours:            24,
 		SessionInactivityTimeoutSeconds: new(3600),
 	})
+	require.NoError(t, err, "limits tighter than the default are open to project members")
+
+	_, err = ti.service.CreateUserSessionIssuer(member, &gen.CreateUserSessionIssuerPayload{
+		Slug:                            "member-long-inactivity",
+		AuthnChallengeMode:              "interactive",
+		SessionDurationHours:            24,
+		SessionInactivityTimeoutSeconds: new(7*24*3600 + 1),
+	})
 	requireOopsCode(t, err, oops.CodeForbidden)
+
+	_, err = ti.service.CreateUserSessionIssuer(member, &gen.CreateUserSessionIssuerPayload{
+		Slug:                            "member-long-maximum",
+		AuthnChallengeMode:              "interactive",
+		SessionDurationHours:            45*24 + 1,
+		SessionInactivityTimeoutSeconds: new(3600),
+	})
+	requireOopsCode(t, err, oops.CodeForbidden)
+
+	_, err = ti.service.CreateUserSessionIssuer(member, &gen.CreateUserSessionIssuerPayload{
+		Slug:                 "member-fixed-45-days",
+		AuthnChallengeMode:   "interactive",
+		SessionDurationHours: 45 * 24,
+	})
+	requireOopsCode(t, err, oops.CodeForbidden) // a fixed length beyond 14 days with no inactivity timeout stays admin-only
 
 	_, err = ti.service.CreateUserSessionIssuer(member, &gen.CreateUserSessionIssuerPayload{
 		Slug:                            "member-no-inactivity",

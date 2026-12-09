@@ -25,6 +25,14 @@ const MinimumSeconds = int(time.Hour / time.Second)
 // MaximumSeconds is the largest value the INTEGER columns hold.
 const MaximumSeconds = math.MaxInt32
 
+// DefaultIssuerInactivitySeconds is the inactivity timeout new MCP sign-ins
+// (user session issuers) get: 1 week.
+const DefaultIssuerInactivitySeconds = 7 * 24 * 60 * 60
+
+// DefaultIssuerMaximumHours is the maximum session length new MCP sign-ins get,
+// alongside DefaultIssuerInactivitySeconds: 45 days.
+const DefaultIssuerMaximumHours = 45 * 24
+
 // Validate refuses a limit the API cannot store. nil (omitted) and 0 (no
 // limit) are valid.
 func Validate(field string, seconds *int) error {
