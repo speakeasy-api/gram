@@ -329,6 +329,11 @@ filtered AS (
             OR ($8::text = 'disabled' AND om.disabled_at IS NOT NULL)
         )
         AND ($9::boolean IS NULL OR om.whitelisted = $9::boolean)
+        AND (
+            $10::text = 'all'
+            OR ($10::text = 'internal' AND om.internal)
+            OR ($10::text = 'external' AND NOT om.internal)
+        )
 )
 SELECT count(*)::bigint FROM filtered
 WHERE coalesce(cardinality($1::text[]), 0) = 0 OR trial_state = ANY($1::text[])
@@ -344,6 +349,7 @@ type AdminCountOrganizationsParams struct {
 	CreatedAtLt    pgtype.Timestamptz
 	DisabledStatus string
 	Whitelisted    pgtype.Bool
+	InternalStatus string
 }
 
 // The count cannot ride on the page query. That query carries the cursor
@@ -368,6 +374,7 @@ func (q *Queries) AdminCountOrganizations(ctx context.Context, arg AdminCountOrg
 		arg.CreatedAtLt,
 		arg.DisabledStatus,
 		arg.Whitelisted,
+		arg.InternalStatus,
 	)
 	var column_1 int64
 	err := row.Scan(&column_1)
@@ -1277,6 +1284,7 @@ SELECT
     bm.stripe_customer_id,
     bm.stripe_subscription_id,
     om.whitelisted,
+    om.internal,
     om.disabled_at,
     -- The lifecycle state calculation must stay identical to AdminListOrganizations.
     CASE
@@ -1327,6 +1335,7 @@ type AdminGetOrganizationRow struct {
 	StripeCustomerID         pgtype.Text
 	StripeSubscriptionID     pgtype.Text
 	Whitelisted              bool
+	Internal                 bool
 	DisabledAt               pgtype.Timestamptz
 	TrialState               string
 	TrialTier                pgtype.Text
@@ -1363,6 +1372,7 @@ func (q *Queries) AdminGetOrganization(ctx context.Context, arg AdminGetOrganiza
 		&i.StripeCustomerID,
 		&i.StripeSubscriptionID,
 		&i.Whitelisted,
+		&i.Internal,
 		&i.DisabledAt,
 		&i.TrialState,
 		&i.TrialTier,
@@ -3427,6 +3437,7 @@ filtered AS (
         bm.stripe_customer_id,
         bm.stripe_subscription_id,
         om.whitelisted,
+        om.internal,
         om.disabled_at,
         -- converted/demoted precede the dates: those rows keep an ends_at that would otherwise read as running or expired.
         CASE
@@ -3482,23 +3493,28 @@ filtered AS (
             OR ($9::text = 'disabled' AND om.disabled_at IS NOT NULL)
         )
         AND ($10::boolean IS NULL OR om.whitelisted = $10::boolean)
+        AND (
+            $11::text = 'all'
+            OR ($11::text = 'internal' AND om.internal)
+            OR ($11::text = 'external' AND NOT om.internal)
+        )
         -- Keep ID-shaped cursors compatible, but seek in the default creation
         -- order, not ID order. Resolve the anchor outside the filters so changes
         -- to its account/disabled state do not break an existing cursor. A
         -- deleted or unknown anchor exhausts the walk rather than restarting it.
         AND (
-            $11::text IS NULL
+            $12::text IS NULL
             OR EXISTS (
                 SELECT 1 FROM organization_metadata anchor
-                WHERE anchor.id = $11::text
+                WHERE anchor.id = $12::text
                   AND (om.created_at < anchor.created_at
                        OR (om.created_at = anchor.created_at AND om.id > anchor.id))
             )
         )
 ),
 paged AS MATERIALIZED (
-SELECT id, name, slug, account_type, account_tier, workos_id, stripe_customer_id, stripe_subscription_id, whitelisted, disabled_at, trial_state, trial_ends_at, created_at, updated_at, member_count FROM filtered
-WHERE coalesce(cardinality($12::text[]), 0) = 0 OR trial_state = ANY($12::text[])
+SELECT id, name, slug, account_type, account_tier, workos_id, stripe_customer_id, stripe_subscription_id, whitelisted, internal, disabled_at, trial_state, trial_ends_at, created_at, updated_at, member_count FROM filtered
+WHERE coalesce(cardinality($13::text[]), 0) = 0 OR trial_state = ANY($13::text[])
 ORDER BY
     CASE WHEN $1::text = 'name' AND $2::text = 'asc' THEN name END ASC NULLS LAST,
     CASE WHEN $1::text = 'name' AND $2::text = 'desc' THEN name END DESC NULLS LAST,
@@ -3518,12 +3534,12 @@ ORDER BY
     CASE WHEN $1::text = 'trial_ends_at' AND $2::text = 'desc' THEN trial_ends_at END DESC NULLS LAST,
     -- Without this tiebreaker rows that tie on the sort key can swap between calls, which drops or repeats rows across a page boundary.
     id ASC
-LIMIT $14::int
-OFFSET $13::bigint
+LIMIT $15::int
+OFFSET $14::bigint
 )
 SELECT
     id, name, slug, account_type, workos_id, stripe_customer_id,
-    stripe_subscription_id, whitelisted, disabled_at, trial_state,
+    stripe_subscription_id, whitelisted, internal, disabled_at, trial_state,
     trial_ends_at, created_at, updated_at,
     coalesce(member_count, (
         SELECT count(*)
@@ -3564,6 +3580,7 @@ type AdminListOrganizationsParams struct {
 	CreatedAtLt    pgtype.Timestamptz
 	DisabledStatus string
 	Whitelisted    pgtype.Bool
+	InternalStatus string
 	AfterID        pgtype.Text
 	TrialStates    []string
 	PageOffset     int64
@@ -3579,6 +3596,7 @@ type AdminListOrganizationsRow struct {
 	StripeCustomerID     pgtype.Text
 	StripeSubscriptionID pgtype.Text
 	Whitelisted          bool
+	Internal             bool
 	DisabledAt           pgtype.Timestamptz
 	TrialState           string
 	TrialEndsAt          pgtype.Timestamptz
@@ -3610,6 +3628,7 @@ func (q *Queries) AdminListOrganizations(ctx context.Context, arg AdminListOrgan
 		arg.CreatedAtLt,
 		arg.DisabledStatus,
 		arg.Whitelisted,
+		arg.InternalStatus,
 		arg.AfterID,
 		arg.TrialStates,
 		arg.PageOffset,
@@ -3631,6 +3650,7 @@ func (q *Queries) AdminListOrganizations(ctx context.Context, arg AdminListOrgan
 			&i.StripeCustomerID,
 			&i.StripeSubscriptionID,
 			&i.Whitelisted,
+			&i.Internal,
 			&i.DisabledAt,
 			&i.TrialState,
 			&i.TrialEndsAt,
@@ -5345,6 +5365,29 @@ func (q *Queries) AdminSetOrganizationAdoptionDashboardURL(ctx context.Context, 
 	return id, err
 }
 
+const adminSetOrganizationInternal = `-- name: AdminSetOrganizationInternal :execrows
+UPDATE organization_metadata
+SET
+    internal = $1::boolean,
+    updated_at = clock_timestamp()
+WHERE id = $2::text
+`
+
+type AdminSetOrganizationInternalParams struct {
+	Internal bool
+	ID       string
+}
+
+// Caller holds the metadata lock. Keyed on id alone, like every other admin
+// write; only the label changes.
+func (q *Queries) AdminSetOrganizationInternal(ctx context.Context, arg AdminSetOrganizationInternalParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adminSetOrganizationInternal, arg.Internal, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const adminSetStripeCustomer = `-- name: AdminSetStripeCustomer :one
 INSERT INTO billing_metadata (organization_id, stripe_customer_id)
 VALUES ($1::text, $2::text)
@@ -5680,6 +5723,36 @@ func (q *Queries) LockOrganizationAccess(ctx context.Context, id string) (LockOr
 		&i.Name,
 		&i.Slug,
 		&i.DisabledAt,
+	)
+	return i, err
+}
+
+const lockOrganizationInternal = `-- name: LockOrganizationInternal :one
+SELECT id, name, slug, internal
+FROM organization_metadata
+WHERE id = $1::text
+FOR UPDATE
+`
+
+type LockOrganizationInternalRow struct {
+	ID       string
+	Name     string
+	Slug     string
+	Internal bool
+}
+
+// Pin the target and its current label. A change reads it so the audit entry
+// records the value it replaced; the PostHog mirror reads it so the value it
+// sends is the stored one. The slug is returned because the PostHog
+// organization group is keyed by it.
+func (q *Queries) LockOrganizationInternal(ctx context.Context, id string) (LockOrganizationInternalRow, error) {
+	row := q.db.QueryRow(ctx, lockOrganizationInternal, id)
+	var i LockOrganizationInternalRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Slug,
+		&i.Internal,
 	)
 	return i, err
 }

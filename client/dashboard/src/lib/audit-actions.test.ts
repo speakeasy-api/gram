@@ -109,6 +109,13 @@ describe("AUDIT_ACTIONS", () => {
     );
   });
 
+  it("describes a staff change to the internal label", () => {
+    expect(isAuditAction("organization:internal_updated")).toBe(true);
+    expect(staticActionPhrase("organization:internal_updated")).toBe(
+      "changed the internal label for",
+    );
+  });
+
   it("describes changed trial end dates", () => {
     expect(
       staticActionPhrase("organization:enterprise_trial_end_changed"),

@@ -201,6 +201,7 @@ export const AUDIT_ACTIONS = [
   "organization:disabled_by_membership_cap",
   "organization:enabled",
   "organization:whitelist_updated",
+  "organization:internal_updated",
   "organization:account_type_changed",
   "organization:inference_key_repaired",
   "organization:enterprise_trial_armed",
@@ -831,6 +832,10 @@ export function staticActionPhrase(action: AuditAction): string {
       return "disabled organization access over the per-user limit for";
     case "organization:whitelist_updated":
       return "changed demo-access whitelisting for";
+    // Staff-only: the entry is classified internal and never reaches the
+    // organization. It is listed because every action has a phrase.
+    case "organization:internal_updated":
+      return "changed the internal label for";
     case "organization:webhooks_enabled":
       return "enabled webhook delivery";
     case "organization:webhooks_disabled":

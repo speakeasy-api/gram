@@ -132,6 +132,10 @@ type Service struct {
 	// organizations staff create. Null records none.
 	newOrganizationDefaultHost pgtype.Text
 
+	// organizationGroups mirrors the internal label to PostHog. Nil leaves it
+	// unmirrored.
+	organizationGroups OrganizationGroupIdentifier
+
 	orgCreations *orgprovision.CreationRecorder
 
 	// staffOrg is the deployment's Speakeasy staff organization, whose
@@ -331,7 +335,7 @@ func NewService(
 		encryptionClient,
 	)
 
-	return &Service{aiProductListLimit: 0, cimdCandidateListLimit: 0, cimdInspector: nil, pluginRepositoryGitHub: nil, orgEncryption: nil, applicationEncryption: nil, mcpSourceStorage: nil, catalogPromotion: nil, providerHealth: nil, projectRedeployer: nil, idleKeyRevocation: nil, idleKeyRevocationRunning: sync.Mutex{}, assistantIdentities: nil, remoteSessions: nil, tailscaleOAuthMigration: nil, secretBackfillPlatformKey: nil, assets: nil, gcpIdentity: nil, mcpServerURL: nil, workosEnvironmentID: "", stripeDashboardBase: "", registry: registry,
+	return &Service{organizationGroups: nil, aiProductListLimit: 0, cimdCandidateListLimit: 0, cimdInspector: nil, pluginRepositoryGitHub: nil, orgEncryption: nil, applicationEncryption: nil, mcpSourceStorage: nil, catalogPromotion: nil, providerHealth: nil, projectRedeployer: nil, idleKeyRevocation: nil, idleKeyRevocationRunning: sync.Mutex{}, assistantIdentities: nil, remoteSessions: nil, tailscaleOAuthMigration: nil, secretBackfillPlatformKey: nil, assets: nil, gcpIdentity: nil, mcpServerURL: nil, workosEnvironmentID: "", stripeDashboardBase: "", registry: registry,
 		pluginRepositoryGitHubLimit: newPluginRepositoryGitHubLimit(redisClient),
 
 		newOrganizationDefaultHost: pgtype.Text{String: "", Valid: false},
@@ -535,7 +539,7 @@ func Attach(mux goahttp.Muxer, service *Service) {
 	// Supply its default eagerly so concurrent error responses do not race.
 	server := adminserver.New(endpoints, mux, goahttp.RequestDecoder, goahttp.ResponseEncoder, nil, goahttp.NewErrorResponse)
 	server.Callback = scopeMCPAdminCookie(server.Callback)
-	server.ListOrganizations = service.rejectEmptyOrganizationStatus(server.ListOrganizations)
+	server.ListOrganizations = service.preauthorizeAdmin(service.rejectEmptyOrganizationStatus(server.ListOrganizations))
 	server.GetSession = service.preauthorizeAdmin(server.GetSession)
 	server.GetOrganizationOnboardingStack = service.preauthorizeAdmin(server.GetOrganizationOnboardingStack)
 	server.SetOrganizationOnboardingStack = service.strictAdminJSON(server.SetOrganizationOnboardingStack, func() any { return new(adminserver.SetOrganizationOnboardingStackRequestBody) })
@@ -693,13 +697,18 @@ func (w *adminCallbackWriter) WriteHeader(status int) {
 }
 
 // Goa's optional string query decoder treats present-but-empty values as absent,
-// before enum validation. Keep that distinction for this status parameter only;
+// before enum validation. Keep that distinction for the status parameters only;
 // omission is unrestricted, but an explicit empty value is not a valid status.
+// Mount it inside preauthorizeAdmin: a caller without a staff session is
+// refused before any filter is checked.
 func (s *Service) rejectEmptyOrganizationStatus(next http.Handler) http.Handler {
 	return oops.ErrHandle(s.logger, func(w http.ResponseWriter, r *http.Request) error {
 		query := r.URL.Query()
 		if query.Has("disabled_status") && query.Get("disabled_status") == "" {
 			return oops.E(oops.CodeInvalid, nil, "disabled_status must be all, active, or disabled")
+		}
+		if query.Has("internal_status") && query.Get("internal_status") == "" {
+			return oops.E(oops.CodeInvalid, nil, "internal_status must be all, internal, or external")
 		}
 		next.ServeHTTP(w, r)
 		return nil
@@ -1093,6 +1102,7 @@ func (s *Service) ListOrganizations(ctx context.Context, payload *gen.ListOrgani
 		TrialStates:    payload.TrialStates,
 		DisabledStatus: bounds.disabledStatus,
 		Whitelisted:    conv.PtrToPGBool(payload.Whitelisted),
+		InternalStatus: bounds.internalStatus,
 		MinMembers:     bounds.minMembers,
 		MaxMembers:     bounds.maxMembers,
 		CreatedAtGte:   bounds.createdAtGte,
@@ -1116,6 +1126,7 @@ func (s *Service) ListOrganizations(ctx context.Context, payload *gen.ListOrgani
 		TrialStates:    payload.TrialStates,
 		DisabledStatus: bounds.disabledStatus,
 		Whitelisted:    conv.PtrToPGBool(payload.Whitelisted),
+		InternalStatus: bounds.internalStatus,
 		MinMembers:     bounds.minMembers,
 		MaxMembers:     bounds.maxMembers,
 		CreatedAtGte:   bounds.createdAtGte,
@@ -1366,8 +1377,24 @@ func adminActivityLog(row auditrepo.ListAuditLogsRow, category audit.Category) (
 }
 
 func (s *Service) UpdateOrganization(ctx context.Context, payload *gen.UpdateOrganizationPayload) (*gen.AdminOrganization, error) {
-	if payload.AccountType == nil && payload.Whitelisted == nil {
-		return nil, oops.E(oops.CodeBadRequest, nil, "at least one of account_type or whitelisted must be supplied")
+	if payload.AccountType == nil && payload.Whitelisted == nil && payload.Internal == nil {
+		return nil, oops.E(oops.CodeBadRequest, nil, "at least one of account_type, whitelisted or internal must be supplied")
+	}
+	if payload.Internal != nil {
+		// Sent alone so a write is never half-applied: the label has its own
+		// transaction, apart from the account type and whitelist one.
+		if payload.AccountType != nil || payload.Whitelisted != nil {
+			return nil, oops.E(oops.CodeBadRequest, nil, "internal cannot be combined with account_type or whitelisted")
+		}
+		if err := s.setOrganizationInternal(ctx, payload.ID, *payload.Internal); err != nil {
+			return nil, err
+		}
+		// The change is saved, so it is mirrored on the way out whatever
+		// happens next. Deferred, the mirror runs after the response is read:
+		// it cannot turn the response into a failure, and a failed or
+		// cancelled read cannot skip it.
+		defer s.mirrorOrganizationInternal(ctx, payload.ID)
+		return s.readOrganizationAfterWrite(ctx, payload.ID, "fetch organization after internal change")
 	}
 	if payload.AccountType == nil {
 		tx, err := s.db.Begin(ctx)
@@ -2246,6 +2273,7 @@ func (s *Service) adminOrganizationFromGetRow(row repo.AdminGetOrganizationRow) 
 		StripeCustomerDashboardURL:     s.stripeCustomerDashboardURL(row.StripeCustomerID),
 		StripeSubscriptionDashboardURL: s.stripeSubscriptionDashboardURL(row.StripeSubscriptionID),
 		Whitelisted:                    row.Whitelisted,
+		Internal:                       row.Internal,
 		DisabledAt:                     pgTimestampPtr(row.DisabledAt),
 		TrialState:                     &row.TrialState,
 		TrialTier:                      conv.FromPGText[string](row.TrialTier),
@@ -2276,6 +2304,7 @@ func (s *Service) adminOrganizationFromRow(row repo.AdminListOrganizationsRow) *
 		StripeCustomerDashboardURL:     s.stripeCustomerDashboardURL(row.StripeCustomerID),
 		StripeSubscriptionDashboardURL: s.stripeSubscriptionDashboardURL(row.StripeSubscriptionID),
 		Whitelisted:                    row.Whitelisted,
+		Internal:                       row.Internal,
 		DisabledAt:                     pgTimestampPtr(row.DisabledAt),
 		TrialState:                     &row.TrialState,
 		TrialTier:                      nil,

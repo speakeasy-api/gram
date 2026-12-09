@@ -49,6 +49,8 @@ type UpdateOrganizationRequestBody struct {
 	AccountType *string `form:"account_type,omitempty" json:"account_type,omitempty" xml:"account_type,omitempty"`
 	// New whitelisted flag.
 	Whitelisted *bool `form:"whitelisted,omitempty" json:"whitelisted,omitempty" xml:"whitelisted,omitempty"`
+	// New internal flag. Cannot be combined with account_type or whitelisted.
+	Internal *bool `form:"internal,omitempty" json:"internal,omitempty" xml:"internal,omitempty"`
 }
 
 // BulkUpdateAccountTypeRequestBody is the type of the "admin" service
@@ -1292,6 +1294,10 @@ type UpdateOrganizationResponseBody struct {
 	StripeSubscriptionDashboardURL *string `form:"stripe_subscription_dashboard_url,omitempty" json:"stripe_subscription_dashboard_url,omitempty" xml:"stripe_subscription_dashboard_url,omitempty"`
 	// Whether the organization is whitelisted for full access.
 	Whitelisted *bool `form:"whitelisted,omitempty" json:"whitelisted,omitempty" xml:"whitelisted,omitempty"`
+	// Whether staff have marked this organization as internal: owned by Speakeasy
+	// employees for testing or dogfooding. A label for analytics; it grants
+	// nothing.
+	Internal *bool `form:"internal,omitempty" json:"internal,omitempty" xml:"internal,omitempty"`
 	// The time at which the organization was disabled, if any.
 	DisabledAt *string `form:"disabled_at,omitempty" json:"disabled_at,omitempty" xml:"disabled_at,omitempty"`
 	// Lifecycle state of the organization's enterprise trial.
@@ -1372,6 +1378,10 @@ type DisableOrganizationResponseBody struct {
 	StripeSubscriptionDashboardURL *string `form:"stripe_subscription_dashboard_url,omitempty" json:"stripe_subscription_dashboard_url,omitempty" xml:"stripe_subscription_dashboard_url,omitempty"`
 	// Whether the organization is whitelisted for full access.
 	Whitelisted *bool `form:"whitelisted,omitempty" json:"whitelisted,omitempty" xml:"whitelisted,omitempty"`
+	// Whether staff have marked this organization as internal: owned by Speakeasy
+	// employees for testing or dogfooding. A label for analytics; it grants
+	// nothing.
+	Internal *bool `form:"internal,omitempty" json:"internal,omitempty" xml:"internal,omitempty"`
 	// The time at which the organization was disabled, if any.
 	DisabledAt *string `form:"disabled_at,omitempty" json:"disabled_at,omitempty" xml:"disabled_at,omitempty"`
 	// Lifecycle state of the organization's enterprise trial.
@@ -1441,6 +1451,10 @@ type EnableOrganizationResponseBody struct {
 	StripeSubscriptionDashboardURL *string `form:"stripe_subscription_dashboard_url,omitempty" json:"stripe_subscription_dashboard_url,omitempty" xml:"stripe_subscription_dashboard_url,omitempty"`
 	// Whether the organization is whitelisted for full access.
 	Whitelisted *bool `form:"whitelisted,omitempty" json:"whitelisted,omitempty" xml:"whitelisted,omitempty"`
+	// Whether staff have marked this organization as internal: owned by Speakeasy
+	// employees for testing or dogfooding. A label for analytics; it grants
+	// nothing.
+	Internal *bool `form:"internal,omitempty" json:"internal,omitempty" xml:"internal,omitempty"`
 	// The time at which the organization was disabled, if any.
 	DisabledAt *string `form:"disabled_at,omitempty" json:"disabled_at,omitempty" xml:"disabled_at,omitempty"`
 	// Lifecycle state of the organization's enterprise trial.
@@ -1533,6 +1547,10 @@ type GetOrganizationResponseBody struct {
 	StripeSubscriptionDashboardURL *string `form:"stripe_subscription_dashboard_url,omitempty" json:"stripe_subscription_dashboard_url,omitempty" xml:"stripe_subscription_dashboard_url,omitempty"`
 	// Whether the organization is whitelisted for full access.
 	Whitelisted *bool `form:"whitelisted,omitempty" json:"whitelisted,omitempty" xml:"whitelisted,omitempty"`
+	// Whether staff have marked this organization as internal: owned by Speakeasy
+	// employees for testing or dogfooding. A label for analytics; it grants
+	// nothing.
+	Internal *bool `form:"internal,omitempty" json:"internal,omitempty" xml:"internal,omitempty"`
 	// The time at which the organization was disabled, if any.
 	DisabledAt *string `form:"disabled_at,omitempty" json:"disabled_at,omitempty" xml:"disabled_at,omitempty"`
 	// Lifecycle state of the organization's enterprise trial.
@@ -1663,6 +1681,10 @@ type ExtendTrialResponseBody struct {
 	StripeSubscriptionDashboardURL *string `form:"stripe_subscription_dashboard_url,omitempty" json:"stripe_subscription_dashboard_url,omitempty" xml:"stripe_subscription_dashboard_url,omitempty"`
 	// Whether the organization is whitelisted for full access.
 	Whitelisted *bool `form:"whitelisted,omitempty" json:"whitelisted,omitempty" xml:"whitelisted,omitempty"`
+	// Whether staff have marked this organization as internal: owned by Speakeasy
+	// employees for testing or dogfooding. A label for analytics; it grants
+	// nothing.
+	Internal *bool `form:"internal,omitempty" json:"internal,omitempty" xml:"internal,omitempty"`
 	// The time at which the organization was disabled, if any.
 	DisabledAt *string `form:"disabled_at,omitempty" json:"disabled_at,omitempty" xml:"disabled_at,omitempty"`
 	// Lifecycle state of the organization's enterprise trial.
@@ -1732,6 +1754,10 @@ type CreateOrganizationResponseBody struct {
 	StripeSubscriptionDashboardURL *string `form:"stripe_subscription_dashboard_url,omitempty" json:"stripe_subscription_dashboard_url,omitempty" xml:"stripe_subscription_dashboard_url,omitempty"`
 	// Whether the organization is whitelisted for full access.
 	Whitelisted *bool `form:"whitelisted,omitempty" json:"whitelisted,omitempty" xml:"whitelisted,omitempty"`
+	// Whether staff have marked this organization as internal: owned by Speakeasy
+	// employees for testing or dogfooding. A label for analytics; it grants
+	// nothing.
+	Internal *bool `form:"internal,omitempty" json:"internal,omitempty" xml:"internal,omitempty"`
 	// The time at which the organization was disabled, if any.
 	DisabledAt *string `form:"disabled_at,omitempty" json:"disabled_at,omitempty" xml:"disabled_at,omitempty"`
 	// Lifecycle state of the organization's enterprise trial.
@@ -1801,6 +1827,10 @@ type RearmTrialResponseBody struct {
 	StripeSubscriptionDashboardURL *string `form:"stripe_subscription_dashboard_url,omitempty" json:"stripe_subscription_dashboard_url,omitempty" xml:"stripe_subscription_dashboard_url,omitempty"`
 	// Whether the organization is whitelisted for full access.
 	Whitelisted *bool `form:"whitelisted,omitempty" json:"whitelisted,omitempty" xml:"whitelisted,omitempty"`
+	// Whether staff have marked this organization as internal: owned by Speakeasy
+	// employees for testing or dogfooding. A label for analytics; it grants
+	// nothing.
+	Internal *bool `form:"internal,omitempty" json:"internal,omitempty" xml:"internal,omitempty"`
 	// The time at which the organization was disabled, if any.
 	DisabledAt *string `form:"disabled_at,omitempty" json:"disabled_at,omitempty" xml:"disabled_at,omitempty"`
 	// Lifecycle state of the organization's enterprise trial.
@@ -1927,6 +1957,10 @@ type SetStripeCustomerResponseBody struct {
 	StripeSubscriptionDashboardURL *string `form:"stripe_subscription_dashboard_url,omitempty" json:"stripe_subscription_dashboard_url,omitempty" xml:"stripe_subscription_dashboard_url,omitempty"`
 	// Whether the organization is whitelisted for full access.
 	Whitelisted *bool `form:"whitelisted,omitempty" json:"whitelisted,omitempty" xml:"whitelisted,omitempty"`
+	// Whether staff have marked this organization as internal: owned by Speakeasy
+	// employees for testing or dogfooding. A label for analytics; it grants
+	// nothing.
+	Internal *bool `form:"internal,omitempty" json:"internal,omitempty" xml:"internal,omitempty"`
 	// The time at which the organization was disabled, if any.
 	DisabledAt *string `form:"disabled_at,omitempty" json:"disabled_at,omitempty" xml:"disabled_at,omitempty"`
 	// Lifecycle state of the organization's enterprise trial.
@@ -1996,6 +2030,10 @@ type SetAdoptionDashboardURLResponseBody struct {
 	StripeSubscriptionDashboardURL *string `form:"stripe_subscription_dashboard_url,omitempty" json:"stripe_subscription_dashboard_url,omitempty" xml:"stripe_subscription_dashboard_url,omitempty"`
 	// Whether the organization is whitelisted for full access.
 	Whitelisted *bool `form:"whitelisted,omitempty" json:"whitelisted,omitempty" xml:"whitelisted,omitempty"`
+	// Whether staff have marked this organization as internal: owned by Speakeasy
+	// employees for testing or dogfooding. A label for analytics; it grants
+	// nothing.
+	Internal *bool `form:"internal,omitempty" json:"internal,omitempty" xml:"internal,omitempty"`
 	// The time at which the organization was disabled, if any.
 	DisabledAt *string `form:"disabled_at,omitempty" json:"disabled_at,omitempty" xml:"disabled_at,omitempty"`
 	// Lifecycle state of the organization's enterprise trial.
@@ -2530,6 +2568,10 @@ type StartTrialResponseBody struct {
 	StripeSubscriptionDashboardURL *string `form:"stripe_subscription_dashboard_url,omitempty" json:"stripe_subscription_dashboard_url,omitempty" xml:"stripe_subscription_dashboard_url,omitempty"`
 	// Whether the organization is whitelisted for full access.
 	Whitelisted *bool `form:"whitelisted,omitempty" json:"whitelisted,omitempty" xml:"whitelisted,omitempty"`
+	// Whether staff have marked this organization as internal: owned by Speakeasy
+	// employees for testing or dogfooding. A label for analytics; it grants
+	// nothing.
+	Internal *bool `form:"internal,omitempty" json:"internal,omitempty" xml:"internal,omitempty"`
 	// The time at which the organization was disabled, if any.
 	DisabledAt *string `form:"disabled_at,omitempty" json:"disabled_at,omitempty" xml:"disabled_at,omitempty"`
 	// Lifecycle state of the organization's enterprise trial.
@@ -2599,6 +2641,10 @@ type ChangeTrialEndDateResponseBody struct {
 	StripeSubscriptionDashboardURL *string `form:"stripe_subscription_dashboard_url,omitempty" json:"stripe_subscription_dashboard_url,omitempty" xml:"stripe_subscription_dashboard_url,omitempty"`
 	// Whether the organization is whitelisted for full access.
 	Whitelisted *bool `form:"whitelisted,omitempty" json:"whitelisted,omitempty" xml:"whitelisted,omitempty"`
+	// Whether staff have marked this organization as internal: owned by Speakeasy
+	// employees for testing or dogfooding. A label for analytics; it grants
+	// nothing.
+	Internal *bool `form:"internal,omitempty" json:"internal,omitempty" xml:"internal,omitempty"`
 	// The time at which the organization was disabled, if any.
 	DisabledAt *string `form:"disabled_at,omitempty" json:"disabled_at,omitempty" xml:"disabled_at,omitempty"`
 	// Lifecycle state of the organization's enterprise trial.
@@ -3734,6 +3780,10 @@ type SetStripeSubscriptionResponseBody struct {
 	StripeSubscriptionDashboardURL *string `form:"stripe_subscription_dashboard_url,omitempty" json:"stripe_subscription_dashboard_url,omitempty" xml:"stripe_subscription_dashboard_url,omitempty"`
 	// Whether the organization is whitelisted for full access.
 	Whitelisted *bool `form:"whitelisted,omitempty" json:"whitelisted,omitempty" xml:"whitelisted,omitempty"`
+	// Whether staff have marked this organization as internal: owned by Speakeasy
+	// employees for testing or dogfooding. A label for analytics; it grants
+	// nothing.
+	Internal *bool `form:"internal,omitempty" json:"internal,omitempty" xml:"internal,omitempty"`
 	// The time at which the organization was disabled, if any.
 	DisabledAt *string `form:"disabled_at,omitempty" json:"disabled_at,omitempty" xml:"disabled_at,omitempty"`
 	// Lifecycle state of the organization's enterprise trial.
@@ -37289,6 +37339,10 @@ type AdminOrganizationResponseBody struct {
 	StripeSubscriptionDashboardURL *string `form:"stripe_subscription_dashboard_url,omitempty" json:"stripe_subscription_dashboard_url,omitempty" xml:"stripe_subscription_dashboard_url,omitempty"`
 	// Whether the organization is whitelisted for full access.
 	Whitelisted *bool `form:"whitelisted,omitempty" json:"whitelisted,omitempty" xml:"whitelisted,omitempty"`
+	// Whether staff have marked this organization as internal: owned by Speakeasy
+	// employees for testing or dogfooding. A label for analytics; it grants
+	// nothing.
+	Internal *bool `form:"internal,omitempty" json:"internal,omitempty" xml:"internal,omitempty"`
 	// The time at which the organization was disabled, if any.
 	DisabledAt *string `form:"disabled_at,omitempty" json:"disabled_at,omitempty" xml:"disabled_at,omitempty"`
 	// Lifecycle state of the organization's enterprise trial.
@@ -39645,6 +39699,7 @@ func NewUpdateOrganizationRequestBody(p *admin.UpdateOrganizationPayload) *Updat
 		ID:          p.ID,
 		AccountType: p.AccountType,
 		Whitelisted: p.Whitelisted,
+		Internal:    p.Internal,
 	}
 	return body
 }
@@ -42753,6 +42808,12 @@ func NewUpdateOrganizationAdminOrganizationOK(body *UpdateOrganizationResponseBo
 		CreatedAt:                      *body.CreatedAt,
 		UpdatedAt:                      *body.UpdatedAt,
 	}
+	if body.Internal != nil {
+		v.Internal = *body.Internal
+	}
+	if body.Internal == nil {
+		v.Internal = false
+	}
 	if body.OrganizationsSharingTrialCard != nil {
 		v.OrganizationsSharingTrialCard = make([]*admin.AdminTrialCardSharingOrganization, len(body.OrganizationsSharingTrialCard))
 		for i, val := range body.OrganizationsSharingTrialCard {
@@ -43112,6 +43173,12 @@ func NewDisableOrganizationAdminOrganizationOK(body *DisableOrganizationResponse
 		CreatedAt:                      *body.CreatedAt,
 		UpdatedAt:                      *body.UpdatedAt,
 	}
+	if body.Internal != nil {
+		v.Internal = *body.Internal
+	}
+	if body.Internal == nil {
+		v.Internal = false
+	}
 	if body.OrganizationsSharingTrialCard != nil {
 		v.OrganizationsSharingTrialCard = make([]*admin.AdminTrialCardSharingOrganization, len(body.OrganizationsSharingTrialCard))
 		for i, val := range body.OrganizationsSharingTrialCard {
@@ -43304,6 +43371,12 @@ func NewEnableOrganizationAdminOrganizationOK(body *EnableOrganizationResponseBo
 		CreationSource:                 body.CreationSource,
 		CreatedAt:                      *body.CreatedAt,
 		UpdatedAt:                      *body.UpdatedAt,
+	}
+	if body.Internal != nil {
+		v.Internal = *body.Internal
+	}
+	if body.Internal == nil {
+		v.Internal = false
 	}
 	if body.OrganizationsSharingTrialCard != nil {
 		v.OrganizationsSharingTrialCard = make([]*admin.AdminTrialCardSharingOrganization, len(body.OrganizationsSharingTrialCard))
@@ -43838,6 +43911,12 @@ func NewGetOrganizationAdminOrganizationOK(body *GetOrganizationResponseBody) *a
 		CreationSource:                 body.CreationSource,
 		CreatedAt:                      *body.CreatedAt,
 		UpdatedAt:                      *body.UpdatedAt,
+	}
+	if body.Internal != nil {
+		v.Internal = *body.Internal
+	}
+	if body.Internal == nil {
+		v.Internal = false
 	}
 	if body.OrganizationsSharingTrialCard != nil {
 		v.OrganizationsSharingTrialCard = make([]*admin.AdminTrialCardSharingOrganization, len(body.OrganizationsSharingTrialCard))
@@ -45211,6 +45290,12 @@ func NewExtendTrialAdminOrganizationOK(body *ExtendTrialResponseBody) *admin.Adm
 		CreatedAt:                      *body.CreatedAt,
 		UpdatedAt:                      *body.UpdatedAt,
 	}
+	if body.Internal != nil {
+		v.Internal = *body.Internal
+	}
+	if body.Internal == nil {
+		v.Internal = false
+	}
 	if body.OrganizationsSharingTrialCard != nil {
 		v.OrganizationsSharingTrialCard = make([]*admin.AdminTrialCardSharingOrganization, len(body.OrganizationsSharingTrialCard))
 		for i, val := range body.OrganizationsSharingTrialCard {
@@ -45404,6 +45489,12 @@ func NewCreateOrganizationAdminOrganizationOK(body *CreateOrganizationResponseBo
 		CreatedAt:                      *body.CreatedAt,
 		UpdatedAt:                      *body.UpdatedAt,
 	}
+	if body.Internal != nil {
+		v.Internal = *body.Internal
+	}
+	if body.Internal == nil {
+		v.Internal = false
+	}
 	if body.OrganizationsSharingTrialCard != nil {
 		v.OrganizationsSharingTrialCard = make([]*admin.AdminTrialCardSharingOrganization, len(body.OrganizationsSharingTrialCard))
 		for i, val := range body.OrganizationsSharingTrialCard {
@@ -45596,6 +45687,12 @@ func NewRearmTrialAdminOrganizationOK(body *RearmTrialResponseBody) *admin.Admin
 		CreationSource:                 body.CreationSource,
 		CreatedAt:                      *body.CreatedAt,
 		UpdatedAt:                      *body.UpdatedAt,
+	}
+	if body.Internal != nil {
+		v.Internal = *body.Internal
+	}
+	if body.Internal == nil {
+		v.Internal = false
 	}
 	if body.OrganizationsSharingTrialCard != nil {
 		v.OrganizationsSharingTrialCard = make([]*admin.AdminTrialCardSharingOrganization, len(body.OrganizationsSharingTrialCard))
@@ -46970,6 +47067,12 @@ func NewSetStripeCustomerAdminOrganizationOK(body *SetStripeCustomerResponseBody
 		CreatedAt:                      *body.CreatedAt,
 		UpdatedAt:                      *body.UpdatedAt,
 	}
+	if body.Internal != nil {
+		v.Internal = *body.Internal
+	}
+	if body.Internal == nil {
+		v.Internal = false
+	}
 	if body.OrganizationsSharingTrialCard != nil {
 		v.OrganizationsSharingTrialCard = make([]*admin.AdminTrialCardSharingOrganization, len(body.OrganizationsSharingTrialCard))
 		for i, val := range body.OrganizationsSharingTrialCard {
@@ -47177,6 +47280,12 @@ func NewSetAdoptionDashboardURLAdminOrganizationOK(body *SetAdoptionDashboardURL
 		CreationSource:                 body.CreationSource,
 		CreatedAt:                      *body.CreatedAt,
 		UpdatedAt:                      *body.UpdatedAt,
+	}
+	if body.Internal != nil {
+		v.Internal = *body.Internal
+	}
+	if body.Internal == nil {
+		v.Internal = false
 	}
 	if body.OrganizationsSharingTrialCard != nil {
 		v.OrganizationsSharingTrialCard = make([]*admin.AdminTrialCardSharingOrganization, len(body.OrganizationsSharingTrialCard))
@@ -50682,6 +50791,12 @@ func NewStartTrialAdminOrganizationOK(body *StartTrialResponseBody) *admin.Admin
 		CreatedAt:                      *body.CreatedAt,
 		UpdatedAt:                      *body.UpdatedAt,
 	}
+	if body.Internal != nil {
+		v.Internal = *body.Internal
+	}
+	if body.Internal == nil {
+		v.Internal = false
+	}
 	if body.OrganizationsSharingTrialCard != nil {
 		v.OrganizationsSharingTrialCard = make([]*admin.AdminTrialCardSharingOrganization, len(body.OrganizationsSharingTrialCard))
 		for i, val := range body.OrganizationsSharingTrialCard {
@@ -50874,6 +50989,12 @@ func NewChangeTrialEndDateAdminOrganizationOK(body *ChangeTrialEndDateResponseBo
 		CreationSource:                 body.CreationSource,
 		CreatedAt:                      *body.CreatedAt,
 		UpdatedAt:                      *body.UpdatedAt,
+	}
+	if body.Internal != nil {
+		v.Internal = *body.Internal
+	}
+	if body.Internal == nil {
+		v.Internal = false
 	}
 	if body.OrganizationsSharingTrialCard != nil {
 		v.OrganizationsSharingTrialCard = make([]*admin.AdminTrialCardSharingOrganization, len(body.OrganizationsSharingTrialCard))
@@ -61496,6 +61617,12 @@ func NewSetStripeSubscriptionAdminOrganizationOK(body *SetStripeSubscriptionResp
 		CreationSource:                 body.CreationSource,
 		CreatedAt:                      *body.CreatedAt,
 		UpdatedAt:                      *body.UpdatedAt,
+	}
+	if body.Internal != nil {
+		v.Internal = *body.Internal
+	}
+	if body.Internal == nil {
+		v.Internal = false
 	}
 	if body.OrganizationsSharingTrialCard != nil {
 		v.OrganizationsSharingTrialCard = make([]*admin.AdminTrialCardSharingOrganization, len(body.OrganizationsSharingTrialCard))

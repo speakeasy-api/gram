@@ -50,6 +50,7 @@ const (
 	ActionOrganizationEnabled                 Action = "organization:enabled"
 	ActionOrganizationDisabledByMembershipCap Action = "organization:disabled_by_membership_cap"
 	ActionOrganizationWhitelistUpdated        Action = "organization:whitelist_updated"
+	ActionOrganizationInternalUpdated         Action = "organization:internal_updated"
 	ActionOrganizationPaygActivated           Action = "organization:payg_activated"
 	ActionOrganizationPaygDeactivated         Action = "organization:payg_deactivated"
 )
@@ -1057,6 +1058,70 @@ func (l *Logger) LogOrganizationWhitelistUpdated(ctx context.Context, dbtx repo.
 		Metadata: nil, BeforeSnapshot: before, AfterSnapshot: after,
 	}
 	return l.log(ctx, dbtx, auditEntry{Params: entry, OutboxEvent: events.OrganizationAccessV1})
+}
+
+// OrganizationInternalSnapshot records the staff-set internal label.
+type OrganizationInternalSnapshot struct {
+	// Internal marks an organization owned by Speakeasy employees.
+	Internal bool `json:"internal"`
+}
+
+type LogOrganizationInternalUpdatedEvent struct {
+	// OrganizationID is the canonical target.
+	OrganizationID string
+
+	// Actor is the verified staff principal.
+	Actor urn.Principal
+
+	// ActorDisplayName is the staff display name.
+	ActorDisplayName *string
+
+	// OrganizationName identifies the subject.
+	OrganizationName string
+
+	// OrganizationSlug identifies the subject.
+	OrganizationSlug string
+
+	// OrganizationSnapshotBefore records the previous label.
+	OrganizationSnapshotBefore *OrganizationInternalSnapshot
+
+	// OrganizationSnapshotAfter records the committed label.
+	OrganizationSnapshotAfter *OrganizationInternalSnapshot
+}
+
+// LogOrganizationInternalUpdated records a staff change to the internal label.
+// The label is staff metadata about the organization, not a change the
+// organization made or can act on, so the entry is internal: the
+// organization's admins cannot read it and it has no webhook.
+func (l *Logger) LogOrganizationInternalUpdated(ctx context.Context, dbtx repo.DBTX, event LogOrganizationInternalUpdatedEvent) error {
+	before, err := marshalAuditPayload(event.OrganizationSnapshotBefore)
+	if err != nil {
+		return fmt.Errorf("marshal internal label before snapshot: %w", err)
+	}
+	after, err := marshalAuditPayload(event.OrganizationSnapshotAfter)
+	if err != nil {
+		return fmt.Errorf("marshal internal label after snapshot: %w", err)
+	}
+	absent := conv.ToPGTextEmpty("")
+	return l.log(ctx, dbtx, auditEntry{Params: repo.InsertAuditLogParams{
+		IsInternal:         true,
+		OrganizationID:     event.OrganizationID,
+		ProjectID:          uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+		ActorID:            event.Actor.ID,
+		ActorType:          string(event.Actor.Type),
+		ActorDisplayName:   conv.PtrToPGTextEmpty(event.ActorDisplayName),
+		ActorSlug:          absent,
+		Action:             string(ActionOrganizationInternalUpdated),
+		SubjectID:          event.OrganizationID,
+		SubjectType:        "organization",
+		SubjectDisplayName: conv.ToPGTextEmpty(event.OrganizationName),
+		SubjectSlug:        conv.ToPGTextEmpty(event.OrganizationSlug),
+		Metadata:           nil,
+		BeforeSnapshot:     before,
+		AfterSnapshot:      after,
+		ActingSurface:      absent,
+		ActingClientID:     absent,
+	}, OutboxEvent: nil})
 }
 
 // OrganizationAccessSnapshot records whether the organization was disabled.

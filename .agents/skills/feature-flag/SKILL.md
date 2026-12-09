@@ -114,6 +114,8 @@ In production the SDK caches flag definitions (polled every minute) and evaluate
 
 In the PostHog condition set, match by the `organization` group type and target "organization key is one of ..." (stored as `$group_key`); use the `slug` group key for project scope. Never target a group property such as `organization_slug`, a cohort, or person properties, except person properties a caller supplies through `IsFlagEnabledLocal`: the server otherwise passes group keys only, so those conditions call PostHog on every evaluation and miss most orgs, in the dashboard too.
 
+Group and person properties are also untrusted. PostHog accepts them from any browser that holds the public project key, and the organization group key is the organization's slug, so anyone can set a property on any organization. That includes `is_internal`, which the admin service mirrors for analytics filters only: a flag targeted at it could be switched on by any user for their own organization. To roll a feature out to Speakeasy's internal organizations, list their group keys in the condition; `organization_metadata.internal` is the trustworthy list, and the staff admin organization list filtered by `internal_status=internal` returns it with each organization's slug.
+
 ### Provider surface
 
 | Call                                                                  | Returns             | Use when                                                                           |

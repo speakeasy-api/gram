@@ -154,6 +154,14 @@ func TestGeneratedAdminRoutes_AuthenticateBeforeDecode(t *testing.T) {
 		"document delete":   httptest.NewRequest(http.MethodPost, "/admin/aiProductDocuments.delete", bytes.NewBufferString(`{`)),
 		"document reverify": httptest.NewRequest(http.MethodPost, "/admin/aiProductDocuments.reverify", bytes.NewBufferString(`{`)),
 		"candidate approve": httptest.NewRequest(http.MethodPost, "/admin/cimdClientCandidates.approve", bytes.NewBufferString(`{`)),
+		// The list's filters are checked only after the session is: a bad or
+		// empty value must not tell an anonymous caller which filters exist.
+		"organizations list":                 httptest.NewRequest(http.MethodGet, "/admin/organizations.list", nil),
+		"organizations empty internal":       httptest.NewRequest(http.MethodGet, "/admin/organizations.list?internal_status=", nil),
+		"organizations unknown internal":     httptest.NewRequest(http.MethodGet, "/admin/organizations.list?internal_status=invalid", nil),
+		"organizations empty disabled":       httptest.NewRequest(http.MethodGet, "/admin/organizations.list?disabled_status=", nil),
+		"organizations unknown disabled":     httptest.NewRequest(http.MethodGet, "/admin/organizations.list?disabled_status=invalid", nil),
+		"organizations out of range members": httptest.NewRequest(http.MethodGet, "/admin/organizations.list?min_members=-1", nil),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

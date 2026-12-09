@@ -590,6 +590,7 @@ func newAdminCommand() *cli.Command {
 			adminService.SetPluginRepositoryGitHub(pluginGitHub)
 
 			adminService.SetProviderHealth(mcpconnectionattempts.NewProviderHealth(logger, chDB))
+			adminService.SetOrganizationGroupIdentifier(posthogClient)
 			// Staff preview and run the idle API key revocation with the job the
 			// daily run uses: the same flag provider and audit log.
 			adminService.SetIdleAPIKeyRevocation(keys.IdleAPIKeyRevocation{
