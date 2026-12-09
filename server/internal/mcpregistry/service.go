@@ -61,6 +61,8 @@ type Service struct {
 	authz        *authz.Engine
 	db           *pgxpool.Pool
 	validator    *Validator
+	// codeOwned reports entries the code catalogue owns; nil owns none.
+	codeOwned func(name string) bool
 }
 
 var ErrNotFound = errors.New("registry entry not found")
@@ -70,7 +72,7 @@ var ErrInvalidCursor = errors.New("invalid registry cursor")
 var ErrInvalidListOptions = errors.New("invalid registry list options")
 
 func New(db *pgxpool.Pool, v *Validator) *Service {
-	return &Service{db: db, validator: v, auth: nil, authz: nil, logger: nil, assetBaseURL: nil}
+	return &Service{db: db, validator: v, auth: nil, authz: nil, logger: nil, assetBaseURL: nil, codeOwned: nil}
 }
 
 func (s *Service) Ready(ctx context.Context) error {

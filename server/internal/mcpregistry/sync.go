@@ -1,0 +1,329 @@
+package mcpregistry
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/speakeasy-api/gram/server/internal/mcpregistry/repo"
+	"github.com/speakeasy-api/gram/server/internal/o11y"
+)
+
+// SyncRecord is the state a code-owned entry must have after a sync.
+type SyncRecord struct {
+	Data      json.RawMessage
+	Published bool
+	// KeepServerIcons keeps an existing entry's stored server.icons when Data
+	// has none. Use it when the record's own icon could not be stored, so a
+	// sync without an icon store never strips icons.
+	KeepServerIcons bool
+}
+
+// SyncOutcome reports what Sync did to one record. Drift lists the parts of
+// the stored entry that differed from code and were replaced: "published",
+// "server.<key>" or "_meta.<namespace>".
+type SyncOutcome struct {
+	Name    string
+	Outcome string
+	Drift   []string
+}
+
+// Sync makes every record's entry match it exactly, creating missing entries
+// and replacing the record and publication state of existing ones, keyed by
+// server name so row IDs are kept. It runs in one transaction: if any record
+// is invalid, too large or conflicts with another entry's Okta names, nothing
+// is written.
+//
+// Sync is for code-owned catalogue entries only. It bypasses the
+// endpoint-structure freeze that protects staff edits, because a code change
+// to remotes is reviewed in a pull request.
+func (s *Service) Sync(ctx context.Context, records []SyncRecord) ([]SyncOutcome, error) {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("begin registry sync: %w", err)
+	}
+	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
+	// Rows are locked in name order, and the Okta lock is taken only after
+	// every row lock, the same order single-entry writes use.
+	sorted := slices.Clone(records)
+	slices.SortFunc(sorted, func(a, b SyncRecord) int { return strings.Compare(recordName(a.Data), recordName(b.Data)) })
+	outcomes := make([]SyncOutcome, 0, len(sorted))
+	var written []Entry
+	for _, record := range sorted {
+		outcome, row, err := s.syncTx(ctx, tx, record)
+		if err != nil {
+			return nil, fmt.Errorf("sync %s: %w", recordName(record.Data), err)
+		}
+		outcomes = append(outcomes, outcome)
+		if outcome.Outcome != "unchanged" {
+			written = append(written, row)
+		}
+	}
+	// Claims are checked once every record is written, against the final
+	// state, so an Okta name can move from one synced entry to another.
+	q := repo.New(tx)
+	for _, row := range written {
+		if err := checkOktaMappingConflicts(ctx, q, row.ID, row.Data); err != nil {
+			return nil, fmt.Errorf("sync %s: %w", recordName(row.Data), err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("commit registry sync: %w", err)
+	}
+	return outcomes, nil
+}
+
+// syncTx writes one record without checking Okta claims; Sync checks them
+// for the whole batch afterwards. It returns the written row.
+func (s *Service) syncTx(ctx context.Context, tx pgx.Tx, record SyncRecord) (SyncOutcome, Entry, error) {
+	name := recordName(record.Data)
+	if name == "" {
+		return SyncOutcome{}, Entry{}, &InvalidError{Issues: []Issue{{Path: "/server/name", Message: "name is required"}}}
+	}
+	q := repo.New(tx)
+	found, err := entry(q.GetEntryByName(ctx, name))
+	switch {
+	case errors.Is(err, ErrNotFound):
+		created, err := s.insertTx(ctx, tx, record.Data, record.Published, false)
+		if err != nil {
+			return SyncOutcome{}, Entry{}, err
+		}
+		return SyncOutcome{Name: name, Outcome: "created", Drift: nil}, created, nil
+	case err != nil:
+		return SyncOutcome{}, Entry{}, fmt.Errorf("look up registry entry: %w", err)
+	}
+	old, err := entry(q.LockEntry(ctx, found.ID))
+	if err != nil {
+		return SyncOutcome{}, Entry{}, err
+	}
+	if issues := s.validator.Validate(record.Data); len(issues) > 0 {
+		return SyncOutcome{}, Entry{}, &InvalidError{Issues: issues}
+	}
+	authored, err := s.canonicalIcons(ctx, q, record.Data)
+	if err != nil {
+		return SyncOutcome{}, Entry{}, err
+	}
+	carried, err := carryForward(old.Data, authored, record.KeepServerIcons)
+	if err != nil {
+		return SyncOutcome{}, Entry{}, err
+	}
+	// Only a first publication gets a timestamp, matching the column: a
+	// legacy published row without one keeps none rather than gaining a new
+	// one on every sync.
+	publishedAt := old.PublishedAt
+	if record.Published && !old.Published && publishedAt.IsZero() {
+		publishedAt = time.Now().UTC().Truncate(time.Microsecond)
+	}
+	// Check what will be stored, including its stored size: SetEntryPublished
+	// skips its size guard when unpublishing. Stored icons that would make
+	// the record invalid or too large are dropped rather than blocking the
+	// sync.
+	var data json.RawMessage
+	var rejected error
+	for _, candidate := range []json.RawMessage{carried, authored} {
+		if data, err = canonicalMetadata(candidate, old.PublishedAt, publishedAt); err != nil {
+			return SyncOutcome{}, Entry{}, err
+		}
+		if issues := s.validator.ValidateStored(data); len(issues) > 0 {
+			rejected = &InvalidError{Issues: issues}
+			continue
+		}
+		size, err := q.SerializedRegistryRecordBytes(ctx, data)
+		if err != nil {
+			return SyncOutcome{}, Entry{}, fmt.Errorf("measure synced record: %w", err)
+		}
+		if size > StoredRecordByteLimit {
+			rejected = storedSizeError()
+			continue
+		}
+		rejected = nil
+		break
+	}
+	if rejected != nil {
+		return SyncOutcome{}, Entry{}, rejected
+	}
+	drift := recordDrift(old.Data, data)
+	if old.Published != record.Published {
+		drift = append([]string{"published"}, drift...)
+	}
+	if len(drift) == 0 {
+		return SyncOutcome{Name: name, Outcome: "unchanged", Drift: nil}, old, nil
+	}
+	row, err := entry(q.SetEntryPublished(ctx, repo.SetEntryPublishedParams{
+		ID:        old.ID,
+		Published: record.Published,
+		Data:      data,
+		PublishedAt: pgtype.Timestamptz{
+			Time:             publishedAt,
+			InfinityModifier: pgtype.Finite,
+			Valid:            !publishedAt.IsZero(),
+		},
+		StoredRecordLimit: StoredRecordByteLimit,
+	}))
+	if errors.Is(err, ErrNotFound) {
+		// The update's size guard matched no row.
+		return SyncOutcome{}, Entry{}, storedSizeError()
+	}
+	if err != nil {
+		return SyncOutcome{}, Entry{}, err
+	}
+	return SyncOutcome{Name: name, Outcome: "updated", Drift: drift}, row, nil
+}
+
+// carryForward copies stored values code cannot supply yet into a synced
+// record: the catalog icons staff upload (the code catalogue does not serve
+// its SVG icons yet) and, when keepServerIcons is set and the record has
+// none, server.icons. They are copied verbatim, as already validated when
+// stored, so a stored icon never blocks the sync.
+func carryForward(old, updated json.RawMessage, keepServerIcons bool) (json.RawMessage, error) {
+	var oldRoot, oldMeta, oldServer map[string]json.RawMessage
+	if json.Unmarshal(old, &oldRoot) != nil {
+		// An undecodable stored record has nothing worth keeping.
+		return updated, nil
+	}
+	_ = json.Unmarshal(oldRoot["_meta"], &oldMeta)
+	_ = json.Unmarshal(oldRoot["server"], &oldServer)
+	storedIcons, hasCatalogIcons := oldMeta[IconsNamespace]
+	storedServerIcons := oldServer["icons"]
+	hasServerIcons := nonEmptyList(storedServerIcons)
+	if !hasCatalogIcons && (!keepServerIcons || !hasServerIcons) {
+		return updated, nil
+	}
+	var root, meta, server map[string]json.RawMessage
+	if err := json.Unmarshal(updated, &root); err != nil {
+		return nil, fmt.Errorf("decode synced record: %w", err)
+	}
+	if hasCatalogIcons {
+		if raw := root["_meta"]; len(raw) > 0 {
+			if err := json.Unmarshal(raw, &meta); err != nil {
+				return nil, fmt.Errorf("decode synced metadata: %w", err)
+			}
+		}
+		if meta == nil {
+			meta = map[string]json.RawMessage{}
+		}
+		meta[IconsNamespace] = storedIcons
+		encoded, err := json.Marshal(meta)
+		if err != nil {
+			return nil, fmt.Errorf("encode synced metadata: %w", err)
+		}
+		root["_meta"] = encoded
+	}
+	if keepServerIcons && hasServerIcons {
+		if err := json.Unmarshal(root["server"], &server); err != nil {
+			return nil, fmt.Errorf("decode synced server: %w", err)
+		}
+		if !nonEmptyList(server["icons"]) {
+			server["icons"] = storedServerIcons
+			encoded, err := json.Marshal(server)
+			if err != nil {
+				return nil, fmt.Errorf("encode synced server: %w", err)
+			}
+			root["server"] = encoded
+		}
+	}
+	out, err := json.Marshal(root)
+	if err != nil {
+		return nil, fmt.Errorf("encode synced record: %w", err)
+	}
+	return out, nil
+}
+
+// recordDrift names the server fields and metadata namespaces that differ
+// between two records. It compares values, not bytes, so key order and
+// whitespace never count as drift.
+func recordDrift(old, updated json.RawMessage) []string {
+	var a, b map[string]json.RawMessage
+	if json.Unmarshal(old, &a) != nil || json.Unmarshal(updated, &b) != nil {
+		return []string{"record"}
+	}
+	var drift []string
+	for _, part := range []string{"server", "_meta"} {
+		x, xok := objectOrAbsent(a[part])
+		y, yok := objectOrAbsent(b[part])
+		if !xok || !yok {
+			// A malformed container, such as "_meta": null, has no members
+			// to compare.
+			if !equalJSON(a[part], b[part]) {
+				drift = append(drift, part)
+			}
+			continue
+		}
+		for _, key := range unionKeys(x, y) {
+			if !equalJSON(x[key], y[key]) {
+				drift = appendLabel(drift, part, key)
+			}
+		}
+	}
+	for _, key := range unionKeys(a, b) {
+		if key == "server" || key == "_meta" {
+			continue
+		}
+		if !equalJSON(a[key], b[key]) {
+			drift = appendLabel(drift, "", key)
+		}
+	}
+	return drift
+}
+
+// driftLabels are the record keys drift may name. Any other key is
+// submitted data, so it is reported only as "<other>" to keep it out of
+// logs, which also bounds the list.
+var driftLabels = map[string][]string{
+	"":       {"$schema"},
+	"server": {"$schema", "name", "title", "description", "version", "websiteUrl", "repository", "icons", "remotes", "packages"},
+	"_meta":  {"com.speakeasy.ai/catalog", OktaNamespace, IconsNamespace, publicationNamespace},
+}
+
+func appendLabel(drift []string, part, key string) []string {
+	if !slices.Contains(driftLabels[part], key) {
+		key = "<other>"
+	}
+	label := key
+	if part != "" {
+		label = part + "." + key
+	}
+	if slices.Contains(drift, label) {
+		return drift
+	}
+	return append(drift, label)
+}
+
+// objectOrAbsent decodes a JSON object; an absent value is an empty object.
+// ok is false for any other value, including null.
+func objectOrAbsent(raw json.RawMessage) (map[string]json.RawMessage, bool) {
+	if len(raw) == 0 {
+		return nil, true
+	}
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(raw, &obj) != nil || obj == nil {
+		return nil, false
+	}
+	return obj, true
+}
+
+func nonEmptyList(raw json.RawMessage) bool {
+	var items []json.RawMessage
+	return json.Unmarshal(raw, &items) == nil && len(items) > 0
+}
+
+func unionKeys(a, b map[string]json.RawMessage) []string {
+	keys := make([]string, 0, len(a)+len(b))
+	for key := range a {
+		keys = append(keys, key)
+	}
+	for key := range b {
+		if _, ok := a[key]; !ok {
+			keys = append(keys, key)
+		}
+	}
+	slices.Sort(keys)
+	return keys
+}

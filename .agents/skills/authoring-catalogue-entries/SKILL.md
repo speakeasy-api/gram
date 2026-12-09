@@ -61,7 +61,7 @@ If the vendor limits DCR to an allowlist of approved clients (its docs say so, o
 - a key quoted in Okta's own documentation or API examples for that app, or
 - a key read from a tenant's `GET /api/v1/apps`.
 
-Each name may belong to one entry across the whole catalogue, and a clash stops the seed part way. CI only catches clashes between files. A staff-created entry in a deployed registry can also hold the key, so in the PR, ask staff to confirm that no live entry claims it. If you can't prove the key, leave out the block and add a follow-up: "Confirm the Okta OIN key for <vendor> in a tenant".
+Each name may belong to one entry across the whole catalogue, and a clash fails the whole seed, so no catalogue change deploys until it is fixed. CI only catches clashes between files. A staff-created entry in a deployed registry can also hold the key, so in the PR, ask staff to confirm that no live entry claims it. If you can't prove the key, leave out the block and add a follow-up: "Confirm the Okta OIN key for <vendor> in a tenant".
 
 ## Secrets
 
@@ -76,7 +76,7 @@ Title: Set catalogue secret <entry name> / <key> in each environment
 - Where to get it: <vendor console page>
 - Set it in: dev, staging, production (the write-only admin UI lands with AGE-3913)
 - Once AGE-3913 lands, the entry is hidden in an environment until this is set (required slots only).
-- If the entry shipped with `"published": false`: publishing is a separate step for the publication owner, who confirms it is intended, every required slot is set, every listed remote installs, and nothing else is holding it.
+- If the entry shipped with `"published": false`: publishing is a separate step for the publication owner, who confirms it is intended, every required slot is set in every environment, every listed remote installs, and nothing else is holding it, then sets `"published": true` in `entry.json` in a PR.
 ```
 
 ## Updating an entry
@@ -85,9 +85,10 @@ Title: Set catalogue secret <entry name> / <key> in each environment
 - **Add a new version file and move `defaultVersion`** when `remotes` or any auth field changes: bump the major version (`1.0.0` becomes `2.0.0`, so `versions/2.0.0.json` with `server.version` `2.0.0`). Keep the old version file.
 - In the new version, re-run auth discovery for the new endpoint, and never copy the old auth fields. Carry the existing icon (even a transformed hotlink, since the ban only applies to icons you add), Okta block and docs link forward unchanged unless you have evidence that they changed. Replacing a hotlinked icon with `server-icon.png` is a follow-up, not a reason to drop it. If the endpoint host changes, drop `xaaIssuer` unless you can re-verify it. Keep an existing `xaaSignOnModes` restriction (never widen it by omitting it), and list both as a follow-up.
 - List the endpoints the vendor currently documents. If the vendor tells users to migrate, list only the recommended endpoint and name the others in the PR.
-- **Deployed environments don't pick up updates yet.** Until code becomes authoritative (AGE-3911), the seed only creates missing entries and fills some empty fields on existing ones, never the stored remotes. Most changes to an existing entry only reach new environments; say so in the PR.
-- **Until AGE-3911 ships, endpoint, auth-field and Okta changes to an existing entry are blockers.** The seed could attach metadata verified for a new endpoint, or new Okta names without your `xaaSignOnModes` restriction, to the stored entry, and the registry editor can't change a stored endpoint. Don't make the change: stop and report the entry as blocked on AGE-3911, with your evidence (and file the wizard ticket too if the wizard check failed). The new-version steps above apply once it ships.
-- **Publication changes need staff.** For a catalogue-wide decision (take an entry down everywhere, or publish it everywhere), set `published` in `entry.json` so new environments match, and until AGE-3911 ships, ask staff in the PR to change the existing row in each environment. For a change in one environment only, don't edit files: report it for staff to make in the registry admin. Once AGE-3911 ships, `entry.json` is the only switch for code-owned entries (the admin can't change them), so a one-environment change is blocked; report it as such.
+- **Every deploy applies the files.** The seed replaces each stored entry with its default version and `published` flag in every environment, and logs anything it overwrote as drift. Staff can't edit code-owned entries in the registry admin, apart from uploading SVG icons.
+- **Endpoint, auth-field and Okta changes use the new-version steps above.** Old versions aren't served yet (AGE-3912), so the new default replaces the stored entry everywhere. Existing installs keep the URL they copied when they were installed; say in the PR that they aren't moved.
+- **Moving an OIN name to another entry:** also delete it from every retained version file of the entry giving it up. CI checks claims across all versions, not only defaults, so a name left in an old version fails as claimed twice. Editing Okta fields in an old version in place is allowed.
+- **Publication is `entry.json` only.** Set `published` there, and it applies in every environment on the next deploy. A change for one environment only isn't possible for a code-owned entry: report it as blocked.
 - Never rename `server.name`.
 
 ## Guided setup wizards
@@ -99,7 +100,7 @@ For new entries and updates alike, never list a concrete endpoint next to an acc
 If the current URL is recognised and the new one isn't (or would get a different wizard):
 
 - Treat it as a blocker. File a Linear ticket (team Control Plane) titled "Update the <vendor> guided setup wizard for <new endpoint>". Say in it that the wizard must keep recognising the old URL as well as the new one, because installed servers store the URL they were installed with, and that setup should be checked on an existing install and a new one.
-- Until AGE-3911 ships, the endpoint change is blocked anyway (see "Updating an entry"): file the ticket, open no catalogue PR, and report the change as blocked on both. After it ships, open the PR as a draft with "Blocked: guided setup wizard matches this endpoint (<ticket>)" at the top, and leave it as a draft until the wizard change merges.
+- Open the PR as a draft with "Blocked: guided setup wizard matches this endpoint (<ticket>)" at the top, and leave it as a draft until the wizard change merges.
 - Don't edit wizard code, even to unblock yourself. Wizard changes need design approval (see the `implementing-mcp-provider-setup` skill).
 
 Wizards are built by people, not by you. First check that the entry has no wizard (above) and no open "Propose a guided setup wizard" ticket. Then, when an entry meets **both** of these, file a Linear ticket (team Control Plane) titled "Propose a guided setup wizard for <vendor>" and link it in the PR:

@@ -87,6 +87,11 @@ func (s *registryEntryWriter) apply(ctx context.Context, input CreateRegistryEnt
 	}
 	target := writeTarget{ResourceKind: "registry_entry", ResourceID: projection.Name}
 	return runWrite(ctx, s.runner, authority, target, func(ctx context.Context, tx pgx.Tx) (registryCreateReceipt, error) {
+		// Checked before the name lookup so a code-owned name is reported as
+		// such, not as an existing entry to edit in the admin site.
+		if err := s.registry.CheckWritable(projection.Name); err != nil {
+			return registryCreateReceipt{}, fmt.Errorf("create registry entry: %w", err)
+		}
 		taken, err := mcpregistry.NameTakenTx(ctx, tx, record)
 		if err != nil {
 			return registryCreateReceipt{}, fmt.Errorf("check registry entry name: %w", err)
@@ -108,7 +113,10 @@ func (s *registryEntryWriter) apply(ctx context.Context, input CreateRegistryEnt
 // another entry holds; the issue says which.
 func registryCreateError(err error) error {
 	var invalid *mcpregistry.InvalidError
+	var codeOwned *mcpregistry.CodeOwnedError
 	switch {
+	case errors.As(err, &codeOwned):
+		return codeOwned
 	case errors.Is(err, mcpregistry.ErrConflict):
 		return ErrStaleState
 	case errors.As(err, &invalid) && len(invalid.Issues) > 0:

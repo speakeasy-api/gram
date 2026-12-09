@@ -72,6 +72,32 @@ func TestRegistryEntryWriterRejectsInvalidAndDuplicateRecords(t *testing.T) {
 	require.Len(t, page.Entries, 1, "a duplicate must not create a second entry")
 }
 
+func TestRegistryEntryWriterRejectsCodeOwnedNames(t *testing.T) {
+	t.Parallel()
+	f := newWriteFixture(t, "admin_mcp_registry_create_code_owned")
+	writer, registry := newRegistryEntryWriter(t, f)
+	ctx := writeContext(t, f)
+	owned := "example.test/" + uuid.NewString()
+	before, err := registry.Create(t.Context(), json.RawMessage(registryRecord(owned)))
+	require.NoError(t, err)
+	registry.WithCodeOwned(func(name string) bool { return name == owned })
+
+	// Reported as code-owned even though the entry already exists, so the
+	// caller is pointed at the repository rather than the admin site, and
+	// the refusal is audited.
+	_, err = registry.Create(t.Context(), json.RawMessage(registryRecord(owned)))
+	var codeOwned *mcpregistry.CodeOwnedError
+	require.ErrorAs(t, err, &codeOwned)
+	_, err = writer.apply(ctx, CreateRegistryEntryInput{RecordJSON: registryRecord(owned)})
+	require.ErrorAs(t, err, &codeOwned)
+	require.ErrorContains(t, err, "managed in code")
+	require.Equal(t, 0, countWriteEvents(t, f.db, OperationCreateRegistryEntry, "", "executed"))
+	require.Equal(t, 1, countWriteEvents(t, f.db, OperationCreateRegistryEntry, "", "failed"))
+	after, err := registry.GetByName(t.Context(), owned)
+	require.NoError(t, err)
+	require.Equal(t, before.UpdatedAt, after.UpdatedAt)
+}
+
 func TestRegistryEntryWriterAcceptsMoreRemotesThanAReadPage(t *testing.T) {
 	t.Parallel()
 	f := newWriteFixture(t, "admin_mcp_registry_create_many_remotes")

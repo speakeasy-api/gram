@@ -47,6 +47,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/keys"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
+	"github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogue"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
 	"github.com/speakeasy-api/gram/server/internal/networkingress/ingresscredentials"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
@@ -561,7 +562,13 @@ func newAdminCommand() *cli.Command {
 			if err != nil {
 				return fmt.Errorf("load registry validator: %w", err)
 			}
-			registryService := mcpregistry.New(db, registryValidator).WithAssetBaseURL(siteURL)
+			codeOwned, err := catalogue.CodeOwned()
+			if err != nil {
+				return fmt.Errorf("load mcp catalogue: %w", err)
+			}
+			// Entries the code catalogue owns are edited in the repository;
+			// every deploy replaces them.
+			registryService := mcpregistry.New(db, registryValidator).WithAssetBaseURL(siteURL).WithCodeOwned(codeOwned)
 			if err := registryService.Ready(ctx); err != nil {
 				return fmt.Errorf("registry readiness: %w", err)
 			}

@@ -4,7 +4,11 @@ The Speakeasy MCP catalogue is authored here as files. Each entry is a directory
 
 Agents adding or updating entries should also follow the `authoring-catalogue-entries` skill (`.agents/skills/authoring-catalogue-entries/SKILL.md`), which covers auth discovery, icons, Okta names and secrets follow-ups.
 
-See `docs/design/code-driven-mcp-catalogue.md` for the wider plan. Today the seed creates missing entries and fills gaps in existing ones. It does not yet overwrite staff edits, change publication of an existing entry, or remove entries.
+See `docs/design/code-driven-mcp-catalogue.md` for the wider plan.
+
+This directory is the source of truth for every entry in it. On each deploy that changes these files, the seed makes each entry's registry record match its default version and `published` flag. It keeps the row ID, which installations reference, and the first publication time. Anything stored that differs is replaced and logged as drift (`mcp catalogue seed replaced registry drift`). All entries are written in one transaction, so one invalid entry, an Okta name another entry claims or a record over the stored size limit changes nothing.
+
+The admin registry editor and Admin MCP refuse to create, edit, publish or unpublish entries named here, and point at this directory instead. Two things still come from the environment: the light and dark SVG icons (`com.speakeasy.ai/icons`), which staff upload until the seed serves `icon.svg`, and entries that are not in this directory, such as promoted ones, which stay editable. The seed never removes entries.
 
 ## Add an entry
 
@@ -57,7 +61,7 @@ Any other file fails validation.
 
 ## Records
 
-Records are checked against `../contract/record.schema.json` and the Speakeasy extensions in `../contract/speakeasy-registry.schema.json`, plus the rules in `../validation.go`. Every version must list at least one `https://` `streamable-http` endpoint in `server.remotes`, the only kind the dashboard installer connects to; other transports may be listed too. Keys are matched exactly as written, so `Name` or `Remotes` do not count as `name` or `remotes`. The startup seed validates every version before its first write, so an invalid file stops the seed before it changes anything. Errors that only the database can detect, such as an Okta name another entry already claims or a record over the stored size limit, still stop the seed part way, after earlier entries are written. The useful `_meta` namespaces are:
+Records are checked against `../contract/record.schema.json` and the Speakeasy extensions in `../contract/speakeasy-registry.schema.json`, plus the rules in `../validation.go`. Every version must list at least one `https://` `streamable-http` endpoint in `server.remotes`, the only kind the dashboard installer connects to; other transports may be listed too. Keys are matched exactly as written, so `Name` or `Remotes` do not count as `name` or `remotes`. The startup seed validates every version before its first write, so an invalid file stops the seed before it changes anything. Errors that only the database can detect, such as an Okta name another entry already claims or a record over the stored size limit, fail the whole sync and write nothing. The useful `_meta` namespaces are:
 
 - `com.speakeasy.ai/catalog`: `documentationUrl`, `supportsDcr`, `supportsCimd`, `authSetup`, `authDiscoveryStatus`. Only set `supportsDcr` when the authorization server metadata publishes a registration endpoint; omit it rather than writing `false`.
 - `com.speakeasy.ai/okta`: Okta Integration Network mapping. `oinNames` are the public OIN catalogue keys (`linear`) or integrator keys (`integrator-<id>_<key>_<n>`). Each name may be claimed by one entry across the catalogue. `xaaIssuer` is the authorization server Okta accepts as the Cross App Access audience; leave Cross App Access fields out until verified against a tenant.

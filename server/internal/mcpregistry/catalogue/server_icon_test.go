@@ -170,11 +170,20 @@ func TestApplyPublishesServerIcon(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []map[string]any{{"src": platformIconSrc, "mimeType": "image/png", "sizes": []any{"48x32"}}}, storedIcons(t, stored.Data))
 
-	// Once the record has an icon, nothing is stored again.
+	// A rerun stores the same bytes again, which the store deduplicates to
+	// the same URL, so the record is unchanged.
 	result, err = catalogue.ApplyEntries(ctx, logger, svc, entries, store)
 	require.NoError(t, err)
 	require.Equal(t, 1, result.Unchanged)
-	require.Equal(t, 1, store.calls)
+	require.Equal(t, 2, store.calls)
+
+	// A run without a store keeps the stored icon rather than stripping it.
+	result, err = catalogue.ApplyEntries(ctx, logger, svc, entries, nil)
+	require.NoError(t, err)
+	require.Equal(t, 1, result.Unchanged)
+	stored, err = svc.GetByName(ctx, plainName)
+	require.NoError(t, err)
+	require.Len(t, storedIcons(t, stored.Data), 1)
 }
 
 func TestApplyCreatesEntryWithServerIcon(t *testing.T) {

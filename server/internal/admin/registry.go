@@ -20,7 +20,10 @@ func (s *Service) registryError(ctx context.Context, err error) error {
 		return nil
 	}
 	var invalid *mcpregistry.InvalidError
+	var codeOwned *mcpregistry.CodeOwnedError
 	switch {
+	case errors.As(err, &codeOwned):
+		return oops.E(oops.CodeForbidden, nil, "%s", codeOwned.Error())
 	case errors.As(err, &invalid):
 		messages := make([]string, 0, len(invalid.Issues))
 		for _, issue := range invalid.Issues {

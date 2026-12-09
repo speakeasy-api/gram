@@ -8,8 +8,22 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
+	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
+
+func TestRegistryErrorExplainsCodeOwnedEntries(t *testing.T) {
+	t.Parallel()
+	s := &Service{logger: testenv.NewLogger(t)}
+	err := s.registryError(t.Context(), &mcpregistry.CodeOwnedError{Name: "example.test/mcp"})
+	var shareable *oops.ShareableError
+	require.ErrorAs(t, err, &shareable)
+	require.Equal(t, oops.CodeForbidden, shareable.Code)
+	require.Contains(t, err.Error(), "catalogue/entries/example.test/mcp")
+}
 
 func TestRegistryErrorLogsUnexpectedCause(t *testing.T) {
 	t.Parallel()

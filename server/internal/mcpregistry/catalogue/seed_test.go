@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"maps"
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -126,22 +128,21 @@ func TestApplyEmbeddedCatalogue(t *testing.T) {
 	require.Equal(t, catalogue.Result{Created: 0, Updated: 0, Unchanged: len(entries)}, result)
 }
 
-func TestApplyRecoversFromConflictAndPreservesStaffEdits(t *testing.T) {
+func TestApplyIsAtomicAndCodeWins(t *testing.T) {
 	t.Parallel()
 	svc, _, _, assetQueries := newService(t, "catalogueconflicttestdb")
 	ctx := t.Context()
 	logger := testenv.NewLogger(t)
-	vendorEntries, first := vendor(t)
+	_, first := vendor(t)
 	entries := fixture(t, fstest.MapFS{
 		plainName + "/entry.json":           {Data: []byte(publishedOne)},
 		plainName + "/versions/1.0.0.json":  {Data: []byte(plainRecord)},
 		vendorName + "/entry.json":          {Data: []byte(publishedOne)},
 		vendorName + "/versions/1.0.0.json": {Data: []byte(vendorVersion)},
 	})
-	require.Len(t, vendorEntries, 1)
 
-	// A name another entry already claims stops the seed at that entry.
-	// Entries before it are created and count as unchanged on the retry.
+	// An Okta name another entry already claims fails the sync, and nothing
+	// is written, not even the entry that sorts first.
 	claim := `{"server":{"name":"example.test/squatter","description":"Squatter","version":"1","remotes":[{"type":"streamable-http","url":"https://mcp.example.test/mcp"}]},"_meta":{"com.speakeasy.ai/okta":{"oinNames":[` + strconv.Quote(first.Mapping.OINNames[0]) + `]}}}`
 	squatter, err := svc.Create(ctx, json.RawMessage(claim))
 	require.NoError(t, err)
@@ -149,6 +150,8 @@ func TestApplyRecoversFromConflictAndPreservesStaffEdits(t *testing.T) {
 	var invalid *mcpregistry.InvalidError
 	require.ErrorAs(t, err, &invalid)
 	require.Contains(t, invalid.Issues[0].Message, "example.test/squatter")
+	_, err = svc.GetByName(ctx, plainName)
+	require.ErrorIs(t, err, mcpregistry.ErrNotFound)
 	_, err = svc.GetByName(ctx, vendorName)
 	require.ErrorIs(t, err, mcpregistry.ErrNotFound)
 	_, err = svc.Save(ctx, squatter.ID, mcpregistry.Token(squatter), json.RawMessage(`{"server":{"name":"example.test/squatter","description":"Squatter","version":"1","remotes":[{"type":"streamable-http","url":"https://mcp.example.test/mcp"}]}}`))
@@ -156,7 +159,7 @@ func TestApplyRecoversFromConflictAndPreservesStaffEdits(t *testing.T) {
 
 	result, err := catalogue.ApplyEntries(ctx, logger, svc, entries, nil)
 	require.NoError(t, err)
-	require.Equal(t, catalogue.Result{Created: 1, Updated: 0, Unchanged: 1}, result)
+	require.Equal(t, catalogue.Result{Created: 2, Updated: 0, Unchanged: 0}, result)
 
 	base, err := url.Parse("https://assets.example")
 	require.NoError(t, err)
@@ -164,12 +167,13 @@ func TestApplyRecoversFromConflictAndPreservesStaffEdits(t *testing.T) {
 	iconAsset, err := assetQueries.CreatePlatformAsset(ctx, assetrepo.CreatePlatformAssetParams{Name: "icon.svg", Url: "icon.svg", Sha256: "icon", Kind: "image", ContentType: "image/svg+xml", ContentLength: 10})
 	require.NoError(t, err)
 	icon := &mcpregistry.CatalogIcon{Src: assets.ServeImageURL(base, iconAsset.ID), MimeType: "image/svg+xml", Sizes: []string{"any"}}
-	// Staff edits survive a re-run, inside the namespace and outside it: the
-	// seed adds its own names next to the one staff added.
-	e, err := svc.GetByName(ctx, vendorName)
+
+	// Edits made outside the repository, here through a service without the
+	// code-owned guard, are replaced by the next sync.
+	created, err := svc.GetByName(ctx, vendorName)
 	require.NoError(t, err)
 	var root map[string]json.RawMessage
-	require.NoError(t, json.Unmarshal(e.Data, &root))
+	require.NoError(t, json.Unmarshal(created.Data, &root))
 	var meta map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(root["_meta"], &meta))
 	meta["com.speakeasy.ai/catalog"] = json.RawMessage(`{"documentationUrl":"https://docs.example.test/edited"}`)
@@ -186,27 +190,32 @@ func TestApplyRecoversFromConflictAndPreservesStaffEdits(t *testing.T) {
 	require.NoError(t, err)
 	edited, err = mcpregistry.WithCatalogIcons(edited, mcpregistry.CatalogIcons{Default: icon, Dark: icon})
 	require.NoError(t, err)
-	_, err = svc.Save(ctx, e.ID, mcpregistry.Token(e), edited)
+	saved, err := svc.Save(ctx, created.ID, mcpregistry.Token(created), edited)
+	require.NoError(t, err)
+	_, err = svc.SetPublished(ctx, saved.ID, mcpregistry.Token(saved), false)
 	require.NoError(t, err)
 
 	result, err = catalogue.ApplyEntries(ctx, logger, svc, entries, nil)
 	require.NoError(t, err)
 	require.Equal(t, catalogue.Result{Created: 0, Updated: 1, Unchanged: 1}, result)
-	e, err = svc.GetByName(ctx, vendorName)
+	e, err := svc.GetByName(ctx, vendorName)
 	require.NoError(t, err)
-	require.Contains(t, string(e.Data), "https://docs.example.test/edited")
-	require.Contains(t, string(e.Data), "https://upstream.example/icon.png")
+	require.Equal(t, created.ID, e.ID, "the row ID installations reference is kept")
+	require.True(t, e.Published)
+	require.Equal(t, created.PublishedAt, e.PublishedAt, "the first publication time is kept")
+	require.NotContains(t, string(e.Data), "https://docs.example.test/edited")
+	require.NotContains(t, string(e.Data), "https://upstream.example/icon.png")
+	require.Contains(t, string(e.Data), first.IconURL)
+	link, _ := storedDocumentationURL(t, e.Data)
+	require.Equal(t, first.DocumentationURL, link)
+	mapping, err := mcpregistry.ParseOktaMapping(e.Data)
+	require.NoError(t, err)
+	require.Equal(t, *first.Mapping, mapping)
+	// The code catalogue does not serve SVG icons yet, so staff uploads stay.
 	icons, err := mcpregistry.ParseCatalogIcons(e.Data)
 	require.NoError(t, err)
 	require.Equal(t, mcpregistry.CatalogIcons{Default: icon, Dark: icon}, icons)
-	mapping, err := mcpregistry.ParseOktaMapping(e.Data)
-	require.NoError(t, err)
-	require.Equal(t, append([]string{"staff-added"}, first.Mapping.OINNames...), mapping.OINNames)
-	require.NotNil(t, mapping.XAASignOnModes)
-	require.Empty(t, mapping.XAASignOnModes, "an explicitly empty mode list is a staff decision")
-	require.Equal(t, first.Mapping.XAAIssuer, mapping.XAAIssuer)
 
-	// With nothing left to add, the staff edits do not count as drift.
 	result, err = catalogue.ApplyEntries(ctx, logger, svc, entries, nil)
 	require.NoError(t, err)
 	require.Equal(t, catalogue.Result{Created: 0, Updated: 0, Unchanged: 2}, result)
@@ -254,16 +263,17 @@ func TestApplyEntriesWithoutOktaMappingAndUnpublished(t *testing.T) {
 	_, err = mcpregistry.ParseOktaMapping(e.Data)
 	require.ErrorIs(t, err, mcpregistry.ErrNoOktaMapping)
 
-	// An existing entry's publication is left to staff until code owns it.
+	// Code owns publication: an entry published outside the repository is
+	// unpublished again, keeping when it was first published.
 	published, err := svc.SetPublished(ctx, e.ID, mcpregistry.Token(e), true)
 	require.NoError(t, err)
 	require.False(t, published.PublishedAt.IsZero())
 	result, err = catalogue.ApplyEntries(ctx, testenv.NewLogger(t), svc, entries, nil)
 	require.NoError(t, err)
-	require.Equal(t, catalogue.Result{Created: 0, Updated: 0, Unchanged: 1}, result)
+	require.Equal(t, catalogue.Result{Created: 0, Updated: 1, Unchanged: 0}, result)
 	e, err = svc.GetByName(ctx, "example.test/plain")
 	require.NoError(t, err)
-	require.True(t, e.Published)
+	require.False(t, e.Published)
 	require.Equal(t, published.PublishedAt, e.PublishedAt)
 }
 
@@ -292,127 +302,174 @@ func TestApplyRepairsNullMetadata(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, *first.Mapping, mapping)
 	require.Contains(t, string(e.Data), first.IconURL)
-}
 
-func TestApplyKeepsExistingIcon(t *testing.T) {
-	t.Parallel()
-	svc, _, _, _ := newService(t, "catalogueicontestdb")
-	ctx := t.Context()
-	entries, first := vendor(t)
-
-	const chosen = "https://icons.example.test/chosen.png"
-	stored, err := json.Marshal(map[string]any{
-		"server": map[string]any{"name": first.Name, "description": "Curated", "version": "1", "remotes": remotesOf(first), "icons": []map[string]string{{"src": chosen}}},
-		"_meta":  map[string]any{mcpregistry.OktaNamespace: first.Mapping, "com.speakeasy.ai/catalog": map[string]any{"supportsDcr": false, "documentationUrl": "https://docs.example.test/curated"}},
-	})
-	require.NoError(t, err)
-	_, err = svc.Create(ctx, stored)
-	require.NoError(t, err)
-
-	result, err := catalogue.ApplyEntries(ctx, testenv.NewLogger(t), svc, entries, nil)
+	// A legacy published row with no publication time keeps none, so a
+	// rerun has nothing to change.
+	require.True(t, e.PublishedAt.IsZero())
+	require.NotContains(t, string(e.Data), "com.speakeasy.ai/registry")
+	result, err = catalogue.ApplyEntries(ctx, testenv.NewLogger(t), svc, entries, nil)
 	require.NoError(t, err)
 	require.Equal(t, 1, result.Unchanged)
-	e, err := svc.GetByName(ctx, first.Name)
-	require.NoError(t, err)
-	require.Contains(t, string(e.Data), chosen)
-	require.NotContains(t, string(e.Data), first.IconURL)
-	recorded, present := storedSupportsDCR(t, e.Data)
-	require.True(t, present)
-	require.False(t, recorded)
 }
 
-func TestApplyAddsMissingDocumentationURL(t *testing.T) {
+// TestApplyMovesAnOktaNameBetweenEntries checks claims are checked against
+// the final catalogue, so a name can move to an entry that syncs earlier.
+func TestApplyMovesAnOktaNameBetweenEntries(t *testing.T) {
 	t.Parallel()
-	svc, v, _, _ := newService(t, "cataloguedocsaddtestdb")
+	svc, _, _, _ := newService(t, "catalogueoktamovetestdb")
 	ctx := t.Context()
-	entries, f := vendor(t)
-
-	// An entry created before the seed had a documentation link gets it.
-	stored, err := json.Marshal(map[string]any{
-		"server": map[string]any{"name": f.Name, "description": "Seeded", "version": "1", "remotes": remotesOf(f)},
-		"_meta":  map[string]any{mcpregistry.OktaNamespace: f.Mapping, "com.speakeasy.ai/catalog": map[string]any{"supportsDcr": f.SupportsDCR}},
-	})
+	logger := testenv.NewLogger(t)
+	files := func(plain, vendor string) fstest.MapFS {
+		return fstest.MapFS{
+			plainName + "/entry.json":           {Data: []byte(publishedOne)},
+			plainName + "/versions/1.0.0.json":  {Data: []byte(plain)},
+			vendorName + "/entry.json":          {Data: []byte(publishedOne)},
+			vendorName + "/versions/1.0.0.json": {Data: []byte(vendor)},
+		}
+	}
+	_, err := catalogue.ApplyEntries(ctx, logger, svc, fixture(t, files(plainRecord, vendorVersion)), nil)
 	require.NoError(t, err)
-	_, err = svc.Create(ctx, stored)
+
+	// plainName sorts first and takes the vendor's name.
+	claimed := strings.TrimSuffix(plainRecord, "}") + `,"_meta":{"com.speakeasy.ai/okta":{"oinNames":["example_vendor"]}}}`
+	released := strings.Replace(vendorVersion, `"oinNames":["example_vendor"]`, `"oinNames":["example_vendor_new"]`, 1)
+	result, err := catalogue.ApplyEntries(ctx, logger, svc, fixture(t, files(claimed, released)), nil)
+	require.NoError(t, err)
+	require.Equal(t, 2, result.Updated)
+	e, err := svc.GetByName(ctx, plainName)
+	require.NoError(t, err)
+	mapping, err := mcpregistry.ParseOktaMapping(e.Data)
+	require.NoError(t, err)
+	require.Equal(t, []string{"example_vendor"}, mapping.OINNames)
+}
+
+// TestApplyReplacesStoredRecords checks the code copy replaces stored
+// records the old gap-filling seed had to leave alone, keeping row IDs.
+func TestApplyReplacesStoredRecords(t *testing.T) {
+	t.Parallel()
+	_, first := vendor(t)
+	server := func(extra map[string]any) map[string]any {
+		s := map[string]any{"name": first.Name, "description": "Legacy", "version": "1", "remotes": remotesOf(first)}
+		maps.Copy(s, extra)
+		return s
+	}
+	cases := map[string]map[string]any{
+		"undecodable okta mapping": {"server": server(nil), "_meta": map[string]any{mcpregistry.OktaNamespace: map[string]any{"oinNames": "not-a-list"}}},
+		"undecodable catalog":      {"server": server(nil), "_meta": map[string]any{"com.speakeasy.ai/catalog": "kept"}},
+		"stale icon and flags":     {"server": server(map[string]any{"icons": []map[string]string{{"src": "https://icons.example.test/chosen.png"}}}), "_meta": map[string]any{"com.speakeasy.ai/catalog": map[string]any{"supportsDcr": false, "documentationUrl": "https://docs.example.test/curated"}}},
+		"moved endpoint":           {"server": map[string]any{"name": first.Name, "description": "Legacy", "version": "1", "remotes": []map[string]string{{"type": "streamable-http", "url": "https://mcp.example.test/old"}}}},
+	}
+	i := 0
+	for name, legacy := range cases {
+		i++
+		dbName := "cataloguereplace" + strconv.Itoa(i) + "testdb"
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			svc, v, queries, _ := newService(t, dbName)
+			ctx := t.Context()
+			entries, _ := vendor(t)
+			data, err := json.Marshal(legacy)
+			require.NoError(t, err)
+			id := uuid.New()
+			require.NoError(t, queries.InsertRegistryEntryFixture(ctx, registryrepo.InsertRegistryEntryFixtureParams{ID: id, Data: data, Published: true}))
+
+			result, err := catalogue.ApplyEntries(ctx, testenv.NewLogger(t), svc, entries, nil)
+			require.NoError(t, err)
+			require.Equal(t, catalogue.Result{Created: 0, Updated: 1, Unchanged: 0}, result)
+			e, err := svc.GetByName(ctx, first.Name)
+			require.NoError(t, err)
+			require.Equal(t, id, e.ID)
+			require.Empty(t, v.ValidateStored(e.Data))
+			require.Contains(t, string(e.Data), first.IconURL)
+			require.Contains(t, string(e.Data), "https://mcp.example.test/vendor")
+			require.NotContains(t, string(e.Data), "https://mcp.example.test/old")
+			mapping, err := mcpregistry.ParseOktaMapping(e.Data)
+			require.NoError(t, err)
+			require.Equal(t, *first.Mapping, mapping)
+			dcr, _ := storedSupportsDCR(t, e.Data)
+			require.True(t, dcr)
+			link, _ := storedDocumentationURL(t, e.Data)
+			require.Equal(t, first.DocumentationURL, link)
+		})
+	}
+}
+
+// TestApplyWritesAnEmptySignOnModeList checks an authored empty mode list
+// replaces stored modes rather than being dropped as absent.
+func TestApplyWritesAnEmptySignOnModeList(t *testing.T) {
+	t.Parallel()
+	svc, _, _, _ := newService(t, "catalogueemptymodestestdb")
+	ctx := t.Context()
+	logger := testenv.NewLogger(t)
+	files := func(version string) fstest.MapFS {
+		return fstest.MapFS{
+			vendorName + "/entry.json":          {Data: []byte(publishedOne)},
+			vendorName + "/versions/1.0.0.json": {Data: []byte(version)},
+		}
+	}
+	_, err := catalogue.ApplyEntries(ctx, logger, svc, fixture(t, files(vendorVersion)), nil)
 	require.NoError(t, err)
 
-	result, err := catalogue.ApplyEntries(ctx, testenv.NewLogger(t), svc, entries, nil)
+	emptied := strings.Replace(vendorVersion, `"xaaSignOnModes":["SAML_2_0"]`, `"xaaSignOnModes":[]`, 1)
+	require.NotEqual(t, vendorVersion, emptied)
+	result, err := catalogue.ApplyEntries(ctx, logger, svc, fixture(t, files(emptied)), nil)
 	require.NoError(t, err)
 	require.Equal(t, 1, result.Updated)
-	e, err := svc.GetByName(ctx, f.Name)
+	e, err := svc.GetByName(ctx, vendorName)
 	require.NoError(t, err)
-	require.Empty(t, v.ValidateStored(e.Data))
-	link, present := storedDocumentationURL(t, e.Data)
-	require.True(t, present)
-	require.Equal(t, f.DocumentationURL, link)
+	mapping, err := mcpregistry.ParseOktaMapping(e.Data)
+	require.NoError(t, err)
+	require.NotNil(t, mapping.XAASignOnModes)
+	require.Empty(t, mapping.XAASignOnModes)
 }
 
-func TestApplyKeepsStaffDocumentationURL(t *testing.T) {
+func TestCodeOwnedEntriesRejectStaffWrites(t *testing.T) {
 	t.Parallel()
-	svc, _, _, _ := newService(t, "cataloguedocskeeptestdb")
+	svc, _, _, _ := newService(t, "cataloguecodeownedtestdb")
 	ctx := t.Context()
-	entries, f := vendor(t)
-
-	const chosen = "https://docs.example.test/staff-chosen"
-	stored, err := json.Marshal(map[string]any{
-		"server": map[string]any{"name": f.Name, "description": "Curated", "version": "1", "remotes": remotesOf(f), "icons": []map[string]string{{"src": "https://icons.example.test/chosen.png"}}},
-		"_meta":  map[string]any{mcpregistry.OktaNamespace: f.Mapping, "com.speakeasy.ai/catalog": map[string]any{"supportsDcr": f.SupportsDCR, "documentationUrl": chosen}},
+	svc.WithCodeOwned(func(name string) bool { return name == vendorName })
+	entries := fixture(t, fstest.MapFS{
+		plainName + "/entry.json":           {Data: []byte(publishedOne)},
+		plainName + "/versions/1.0.0.json":  {Data: []byte(plainRecord)},
+		vendorName + "/entry.json":          {Data: []byte(publishedOne)},
+		vendorName + "/versions/1.0.0.json": {Data: []byte(vendorVersion)},
 	})
-	require.NoError(t, err)
-	_, err = svc.Create(ctx, stored)
-	require.NoError(t, err)
 
-	_, err = catalogue.ApplyEntries(ctx, testenv.NewLogger(t), svc, entries, nil)
+	// The sync itself is how code changes arrive, so the guard allows it.
+	result, err := catalogue.ApplyEntries(ctx, testenv.NewLogger(t), svc, entries, nil)
 	require.NoError(t, err)
-	e, err := svc.GetByName(ctx, f.Name)
+	require.Equal(t, 2, result.Created)
+
+	owned, err := svc.GetByName(ctx, vendorName)
 	require.NoError(t, err)
-	link, present := storedDocumentationURL(t, e.Data)
-	require.True(t, present)
-	require.Equal(t, chosen, link)
-}
-
-func TestApplyLeavesAnUndecodableOktaMappingAlone(t *testing.T) {
-	t.Parallel()
-	svc, _, queries, _ := newService(t, "cataloguemappingtestdb")
-	ctx := t.Context()
-	entries, first := vendor(t)
-
-	// A legacy row whose namespace does not decode is for staff to repair;
-	// the seed must not write over it.
-	legacy, err := json.Marshal(map[string]any{
-		"server": map[string]any{"name": first.Name, "description": "Legacy", "version": "1", "remotes": remotesOf(first)},
-		"_meta":  map[string]any{mcpregistry.OktaNamespace: map[string]any{"oinNames": "not-a-list"}},
-	})
+	var codeOwned *mcpregistry.CodeOwnedError
+	var record struct {
+		Server map[string]any  `json:"server"`
+		Meta   json.RawMessage `json:"_meta,omitempty"`
+	}
+	require.NoError(t, json.Unmarshal(owned.Data, &record))
+	record.Server["description"] = "Edited by staff."
+	edited, err := json.Marshal(record)
 	require.NoError(t, err)
-	require.NoError(t, queries.InsertRegistryEntryFixture(ctx, registryrepo.InsertRegistryEntryFixtureParams{ID: uuid.New(), Data: legacy, Published: true}))
+	_, err = svc.Save(ctx, owned.ID, mcpregistry.Token(owned), edited)
+	require.ErrorAs(t, err, &codeOwned)
+	require.Contains(t, err.Error(), "server/internal/mcpregistry/catalogue/entries/"+vendorName)
+	_, err = svc.SetPublished(ctx, owned.ID, mcpregistry.Token(owned), false)
+	require.ErrorAs(t, err, &codeOwned)
+	_, err = svc.Create(ctx, json.RawMessage(strings.Replace(plainRecord, plainName, vendorName, 1)))
+	require.ErrorAs(t, err, &codeOwned)
 
-	_, err = catalogue.ApplyEntries(ctx, testenv.NewLogger(t), svc, entries, nil)
-	require.ErrorContains(t, err, "decode okta mapping")
-	e, err := svc.GetByName(ctx, first.Name)
+	// A save that changes nothing keeps the edit token, so a pending icon
+	// edit does not go stale.
+	unchanged, err := svc.Save(ctx, owned.ID, mcpregistry.Token(owned), owned.Data)
 	require.NoError(t, err)
-	require.JSONEq(t, string(legacy), string(e.Data))
-}
+	require.Equal(t, mcpregistry.Token(owned), mcpregistry.Token(unchanged))
 
-func TestApplyRefusesUndecodableCatalogMetadata(t *testing.T) {
-	t.Parallel()
-	svc, _, queries, _ := newService(t, "cataloguecatalogtestdb")
-	ctx := t.Context()
-	entries, f := vendor(t)
-
-	// A legacy row whose catalog namespace is not an object is left alone
-	// rather than replaced with only the seeded flag.
-	legacy, err := json.Marshal(map[string]any{
-		"server": map[string]any{"name": f.Name, "description": "Legacy", "version": "1", "remotes": remotesOf(f)},
-		"_meta":  map[string]any{"com.speakeasy.ai/catalog": "kept"},
-	})
+	// Entries code does not own stay editable.
+	other, err := svc.GetByName(ctx, plainName)
 	require.NoError(t, err)
-	require.NoError(t, queries.InsertRegistryEntryFixture(ctx, registryrepo.InsertRegistryEntryFixtureParams{ID: uuid.New(), Data: legacy, Published: true}))
-
-	_, err = catalogue.ApplyEntries(ctx, testenv.NewLogger(t), svc, entries, nil)
-	require.ErrorContains(t, err, "decode catalog metadata")
-	e, err := svc.GetByName(ctx, f.Name)
+	_, err = svc.SetPublished(ctx, other.ID, mcpregistry.Token(other), false)
 	require.NoError(t, err)
-	require.JSONEq(t, string(legacy), string(e.Data))
 }
 
 // storedSupportsDCR reads the catalog flag and whether the record sets it.

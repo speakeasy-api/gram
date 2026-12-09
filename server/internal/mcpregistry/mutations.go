@@ -57,6 +57,9 @@ func (s *Service) CreateUnpublished(ctx context.Context, data json.RawMessage) (
 }
 
 func (s *Service) create(ctx context.Context, data json.RawMessage, published bool) (Entry, error) {
+	if err := s.CheckWritable(recordName(data)); err != nil {
+		return Entry{}, err
+	}
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return Entry{}, fmt.Errorf("begin registry create: %w", err)
@@ -75,10 +78,19 @@ func (s *Service) create(ctx context.Context, data json.RawMessage, published bo
 // CreateTx creates a published entry inside the caller's transaction, so the
 // insert commits or rolls back with the caller's other writes.
 func (s *Service) CreateTx(ctx context.Context, tx pgx.Tx, data json.RawMessage) (Entry, error) {
+	if err := s.CheckWritable(recordName(data)); err != nil {
+		return Entry{}, err
+	}
 	return s.createTx(ctx, tx, data, true)
 }
 
 func (s *Service) createTx(ctx context.Context, tx pgx.Tx, data json.RawMessage, published bool) (Entry, error) {
+	return s.insertTx(ctx, tx, data, published, true)
+}
+
+// insertTx creates an entry. checkOkta false skips the Okta claim check for
+// callers that check the final claims of a whole batch themselves.
+func (s *Service) insertTx(ctx context.Context, tx pgx.Tx, data json.RawMessage, published, checkOkta bool) (Entry, error) {
 	if issues := s.validator.Validate(data); len(issues) > 0 {
 		return Entry{}, &InvalidError{Issues: issues}
 	}
@@ -95,8 +107,10 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, data json.RawMessage,
 	if err != nil {
 		return Entry{}, err
 	}
-	if err := checkOktaMappingConflicts(ctx, q, uuid.Nil, data); err != nil {
-		return Entry{}, err
+	if checkOkta {
+		if err := checkOktaMappingConflicts(ctx, q, uuid.Nil, data); err != nil {
+			return Entry{}, err
+		}
 	}
 	params := repo.CreateEntryParams{
 		Data:      data,
@@ -150,7 +164,7 @@ func (s *Service) mutate(ctx context.Context, id uuid.UUID, token string, data j
 		return Entry{}, fmt.Errorf("begin registry mutation: %w", err)
 	}
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
-	result, err := s.mutateTx(ctx, tx, id, token, data, published)
+	result, err := s.mutateTx(ctx, tx, id, token, data, published, false)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -160,7 +174,9 @@ func (s *Service) mutate(ctx context.Context, id uuid.UUID, token string, data j
 	return result, nil
 }
 
-func (s *Service) mutateTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, token string, data json.RawMessage, published *bool) (Entry, error) {
+// iconsOnly marks a catalog icon replacement, which code-owned entries still
+// accept: the code catalogue does not serve its SVG icons yet.
+func (s *Service) mutateTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, token string, data json.RawMessage, published *bool, iconsOnly bool) (Entry, error) {
 	q := repo.New(tx)
 	old, err := entry(q.LockEntry(ctx, id))
 	if err != nil {
@@ -172,6 +188,22 @@ func (s *Service) mutateTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, token s
 	}
 	if !parsed.Equal(old.UpdatedAt) {
 		return Entry{}, ErrConflict
+	}
+	if !iconsOnly {
+		if err := s.CheckWritable(recordName(old.Data)); err != nil {
+			// The staff editor saves icon uploads and removals as a full
+			// record, so a save that changes nothing but the catalog icons
+			// counts as an icon replacement. Only code-owned saves pay for
+			// the comparison.
+			if published != nil || len(data) > StoredRecordByteLimit || !onlyCatalogIconsDiffer(old.Data, data) {
+				return Entry{}, err
+			}
+			// Nothing changed: keep the edit token so a pending icon edit
+			// does not go stale.
+			if equalJSON(old.Data, data) {
+				return old, nil
+			}
+		}
 	}
 	if published == nil {
 		if issues := s.validator.Validate(data); len(issues) > 0 {
@@ -434,5 +466,5 @@ func (s *Service) SetCatalogIconsTx(ctx context.Context, tx pgx.Tx, id uuid.UUID
 	if err != nil {
 		return Entry{}, err
 	}
-	return s.mutateTx(ctx, tx, id, token, data, nil)
+	return s.mutateTx(ctx, tx, id, token, data, nil, true)
 }
