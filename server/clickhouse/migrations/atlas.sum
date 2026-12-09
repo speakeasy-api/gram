@@ -1,4 +1,4 @@
-h1:ugUhcPhATjCIBrGzyo8vnkvIWz7EPHMj6BO3EktTvNQ=
+h1:n339wIGg6rscHK00G5LDqaWNPSvD65cEsTtAGU6zMqo=
 20251013090028_initial.sql h1:I90GAjfJN/3i4nLe4AThT5OW/Qgc0+5LOI2jZ6WQZME=
 20251028141444_add_indexes.sql h1:CDwn2EdBZ7Nrn9hx5vYguR1ljlP5hTxiOI6n/I25Cpk=
 20251029120230_add_other_indexes.sql h1:3EtD+3hW8+s5me23va+BdfiIKmfQKOdv4glrQ34fle4=
@@ -143,3 +143,4 @@ h1:ugUhcPhATjCIBrGzyo8vnkvIWz7EPHMj6BO3EktTvNQ=
 20261121000232_connection-last-served.sql h1:NZ9gHtinGD8+EKYcDCiU/luVR8t8OlrWs5zanCKtL+Y=
 20261124183901_add-mcp-tool-call-summaries.sql h1:21h6Wg3RPa35IIGQoUxzj9EFt/iVuR8TnzmpDIlbHDo=
 20261207163632_drop-agent-events-content-columns.sql h1:bihdhU08bSeUo7r2mQggzNY/pgeCDkL0rg6LeKIK9Po=
+20261209181151_add-mcp-connection-events-failed-elsewhere.sql h1:gdt7GzMJ1w7JLY2qw9j4gHxv7kG05P1RMphmgIF9eQE=

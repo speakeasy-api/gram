@@ -1867,7 +1867,8 @@ CREATE TABLE IF NOT EXISTS mcp_connection_events (
     client_family LowCardinality(String) COMMENT 'Kind of client from the User-Agent, from a fixed list, otherwise other. Empty when no client made the request.\n@access: confidential',
     client_version String COMMENT 'Client version from the User-Agent when it looks like a version, otherwise empty.\n@access: confidential' CODEC(ZSTD(1)),
     repeats UInt32 COMMENT 'Rows like this one that the limiter held back, which this row stands for. Failures for a key are attempts plus repeats.\n@access: confidential',
-    device_key String COMMENT 'Keyed hash of the client IP, unique per organization. Cannot be reversed without the key. Identifies a device or network, not a person. Kept 30 days.\n@access: confidential-pii' CODEC(ZSTD)
+    device_key String COMMENT 'Keyed hash of the client IP, unique per organization. Cannot be reversed without the key. Identifies a device or network, not a person. Kept 30 days.\n@access: confidential-pii' CODEC(ZSTD),
+    failed_elsewhere LowCardinality(String) COMMENT 'Where a failure happened when it was not at the provider host the row names: speakeasy, server or unknown. Empty when not marked, which includes every row written before this column.\n@access: confidential'
 ) ENGINE = MergeTree
 PARTITION BY toDate(attempt_started_at)
 ORDER BY (organization_id, project_id, server_kind, server_id, attempt_started_at, attempt_id, event_time)
