@@ -8334,10 +8334,10 @@ func (q *Queries) UpdateOrganizationUserSessionIssuer(ctx context.Context, arg U
 const updatePlatformMCPRegistrationsToUserSessionIssuer = `-- name: UpdatePlatformMCPRegistrationsToUserSessionIssuer :execrows
 UPDATE platform_mcp_catalog_registrations AS registration
 SET user_session_issuer_id = $1,
+    user_session_issuer_owned = FALSE,
     updated_at = clock_timestamp()
 WHERE registration.user_session_issuer_id = $2
   AND registration.organization_id = $3::text
-  AND registration.user_session_issuer_owned IS FALSE
   AND 2 = (
     SELECT COUNT(*)
     FROM user_session_issuers AS issuer
@@ -8357,6 +8357,9 @@ type UpdatePlatformMCPRegistrationsToUserSessionIssuerParams struct {
 	OrganizationID string
 }
 
+// Keeps a Platform MCP setup record pointing at the issuer its server now
+// signs in through. The target was not created by that setup, so the record
+// no longer owns its issuer.
 func (q *Queries) UpdatePlatformMCPRegistrationsToUserSessionIssuer(ctx context.Context, arg UpdatePlatformMCPRegistrationsToUserSessionIssuerParams) (int64, error) {
 	result, err := q.db.Exec(ctx, updatePlatformMCPRegistrationsToUserSessionIssuer, arg.TargetIssuerID, arg.SourceIssuerID, arg.OrganizationID)
 	if err != nil {
@@ -9167,29 +9170,6 @@ type UserSessionIssuerHasActiveOwnerParams struct {
 // This project mutation helper deliberately ignores organization-owned rows.
 func (q *Queries) UserSessionIssuerHasActiveOwner(ctx context.Context, arg UserSessionIssuerHasActiveOwnerParams) (bool, error) {
 	row := q.db.QueryRow(ctx, userSessionIssuerHasActiveOwner, arg.UserSessionIssuerID, arg.ProjectID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
-const userSessionIssuerIsPlatformOwned = `-- name: UserSessionIssuerIsPlatformOwned :one
-SELECT EXISTS (
-  SELECT 1
-  FROM platform_mcp_catalog_registrations AS registration
-  WHERE registration.user_session_issuer_id = $1
-    AND registration.organization_id = $2::text
-    AND registration.user_session_issuer_owned IS TRUE
-    AND registration.deleted IS FALSE
-)
-`
-
-type UserSessionIssuerIsPlatformOwnedParams struct {
-	UserSessionIssuerID uuid.NullUUID
-	OrganizationID      string
-}
-
-func (q *Queries) UserSessionIssuerIsPlatformOwned(ctx context.Context, arg UserSessionIssuerIsPlatformOwnedParams) (bool, error) {
-	row := q.db.QueryRow(ctx, userSessionIssuerIsPlatformOwned, arg.UserSessionIssuerID, arg.OrganizationID)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err

@@ -1832,3 +1832,80 @@ func TestClaimFallbackRegistrationEndpointSlugSingleCharFindsZero(t *testing.T) 
 	require.Equal(t, orgSlug+"-0", slug)
 	require.NoError(t, tx.Rollback(ctx))
 }
+
+// Consolidating a setup issuer into another clears the record's claim to its
+// issuer. The record still owns its server, so renaming it, and replaying a
+// rename, keep working.
+func TestLifecycleMetadataRenamesAfterIssuerConsolidation(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	conn, err := platformMCPInfra.CloneTestDatabase(t, "platform_mcp_registration")
+	require.NoError(t, err)
+
+	principal, project := seedRegistrationLifecycle(t, ctx, conn)
+	store, err := NewRegistrationStore(conn)
+	require.NoError(t, err)
+	request := CatalogRegistrationRequest{
+		ProjectSlug:      project.Slug,
+		SourceKind:       "catalog",
+		CatalogProvider:  "fixture",
+		CatalogReference: "reviewed-reference",
+		IdempotencyKey:   "registration-key",
+		InputHash:        catalogRegistrationInputHash(project.Slug, "catalog", "fixture", "reviewed-reference"),
+	}
+	receipt, err := store.BeginReceipt(ctx, principal, project, request, time.Now().UTC())
+	require.NoError(t, err)
+	receipt, err = store.ConvergeRegistration(ctx, principal, project, request, receipt)
+	require.NoError(t, err)
+	_, err = store.CompleteRegistration(ctx, principal, project, request, receipt, resolvedCatalogConfiguration{remoteURL: "https://reviewed.example.test/mcp", displayName: "Reviewed MCP"})
+	require.NoError(t, err)
+
+	platform := platformrepo.New(conn)
+	registration, err := platform.GetActivePlatformMCPCatalogRegistration(ctx, platformrepo.GetActivePlatformMCPCatalogRegistrationParams{
+		OrganizationID: principal.OrganizationID, ProjectID: project.ID,
+		SourceKind: request.SourceKind, CatalogProvider: request.CatalogProvider, CatalogReference: request.CatalogReference,
+	})
+	require.NoError(t, err)
+	// What consolidation leaves: the record follows its server to an issuer
+	// that setup did not create.
+	_, err = platform.UpdatePlatformMCPCatalogRegistrationComponents(ctx, platformrepo.UpdatePlatformMCPCatalogRegistrationComponentsParams{
+		Status:                 registration.Status,
+		RemoteMcpServerID:      registration.RemoteMcpServerID,
+		RemoteMcpServerOwned:   registration.RemoteMcpServerOwned,
+		UserSessionIssuerID:    registration.UserSessionIssuerID,
+		UserSessionIssuerOwned: false,
+		McpServerID:            registration.McpServerID,
+		McpServerOwned:         registration.McpServerOwned,
+		McpEndpointID:          registration.McpEndpointID,
+		McpEndpointOwned:       registration.McpEndpointOwned,
+		ID:                     registration.ID,
+		OrganizationID:         principal.OrganizationID,
+		ProjectID:              project.ID,
+	})
+	require.NoError(t, err)
+
+	metadata, err := NewLifecycleMetadataService(conn, func(ctx context.Context, tx pgx.Tx, existing mcpserversrepo.McpServer, update LifecycleMetadataUpdate) (mcpserversrepo.McpServer, error) {
+		existing.Name = conv.ToPGText(update.Name)
+		return existing, nil
+	}, "lifecycle-metadata-test-key")
+	require.NoError(t, err)
+	server, err := mcpserversrepo.New(conn).GetMCPServerByIDAndProjectID(ctx, mcpserversrepo.GetMCPServerByIDAndProjectIDParams{ID: registration.McpServerID.UUID, ProjectID: project.ID})
+	require.NoError(t, err)
+	input := UpdateMCPMetadataInput{
+		ProjectSlug:     project.Slug,
+		RegistrationID:  registration.ID.String(),
+		MCPID:           registration.McpServerID.UUID.String(),
+		Name:            "Renamed MCP",
+		ExpectedVersion: metadata.version(server),
+		IdempotencyKey:  "rename-key",
+	}
+
+	renamed, err := metadata.Update(ctx, principal, input)
+	require.NoError(t, err)
+	require.Equal(t, "Renamed MCP", renamed.Name)
+
+	replayed, err := metadata.Update(ctx, principal, input)
+	require.NoError(t, err)
+	require.True(t, replayed.Receipt.Replayed)
+}

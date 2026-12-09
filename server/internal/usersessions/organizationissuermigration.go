@@ -213,13 +213,6 @@ func (s *Service) MoveIssuer(ctx context.Context, payload *orggen.MoveIssuerPayl
 	if err := q.LockUserSessionIssuerClientsForMigration(ctx, issuerID); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "lock MCP sign-in clients").LogError(ctx, logger)
 	}
-	owned, err := q.UserSessionIssuerIsPlatformOwned(ctx, repo.UserSessionIssuerIsPlatformOwnedParams{UserSessionIssuerID: conv.ToNullUUID(issuerID), OrganizationID: authCtx.ActiveOrganizationID})
-	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "check Platform MCP issuer ownership").LogError(ctx, logger)
-	}
-	if owned {
-		return nil, oops.E(oops.CodeConflict, nil, "Platform MCP catalog-owned issuers cannot be moved").LogError(ctx, logger)
-	}
 	if targetProjectID.Valid {
 		incompatible, err := q.CountUserSessionIssuerIncompatibleProjectReferences(ctx, repo.CountUserSessionIssuerIncompatibleProjectReferencesParams{
 			UserSessionIssuerID: issuerID,
@@ -299,7 +292,6 @@ type userSessionMigrationPreflight struct {
 	clientCount, sessionCount, consentCount, cimdClientCount, remoteSessionCount int32
 	conflictingClientIDs                                                         []string
 	principalBindingConflictCount, emaBindingConflictCount                       int32
-	platformOwned                                                                bool
 	warnings                                                                     []*orggen.UserSessionIssuerFieldMismatch
 
 	// mergeablePairs are the source clients that merge onto the target's
@@ -312,7 +304,7 @@ type userSessionMigrationPreflight struct {
 }
 
 func (p userSessionMigrationPreflight) canMigrate() bool {
-	return len(p.conflictingClientIDs) == 0 && p.principalBindingConflictCount == 0 && p.emaBindingConflictCount == 0 && !p.platformOwned
+	return len(p.conflictingClientIDs) == 0 && p.principalBindingConflictCount == 0 && p.emaBindingConflictCount == 0
 }
 
 // userSessionMigrationWarnings lists the configuration differences an
@@ -397,19 +389,11 @@ func (s *Service) buildUserSessionMigrationPreflight(ctx context.Context, q *rep
 	if err != nil {
 		return userSessionMigrationPreflight{}, fmt.Errorf("count EMA binding conflicts: %w", err)
 	}
-	sourceOwned, err := q.UserSessionIssuerIsPlatformOwned(ctx, repo.UserSessionIssuerIsPlatformOwnedParams{UserSessionIssuerID: conv.ToNullUUID(source.ID), OrganizationID: organizationID})
-	if err != nil {
-		return userSessionMigrationPreflight{}, fmt.Errorf("check source Platform MCP ownership: %w", err)
-	}
-	targetOwned, err := q.UserSessionIssuerIsPlatformOwned(ctx, repo.UserSessionIssuerIsPlatformOwnedParams{UserSessionIssuerID: conv.ToNullUUID(target.ID), OrganizationID: organizationID})
-	if err != nil {
-		return userSessionMigrationPreflight{}, fmt.Errorf("check target Platform MCP ownership: %w", err)
-	}
 	warnings := s.userSessionMigrationWarnings(ctx, source, target)
 	return userSessionMigrationPreflight{
 		clientCount: clients, sessionCount: sessions, consentCount: consents, cimdClientCount: cimdClients, remoteSessionCount: remoteSessions,
 		conflictingClientIDs: conflicts, principalBindingConflictCount: principalConflicts, emaBindingConflictCount: emaConflicts,
-		platformOwned: sourceOwned || targetOwned, warnings: warnings,
+		warnings:       warnings,
 		mergeablePairs: mergeable, mergedClientIDs: merged,
 	}, nil
 }
@@ -440,7 +424,7 @@ func userSessionMigrationPreflightView(run issuerMigrationRun) *orggen.Organizat
 	preflight := run.preflight
 	return &orggen.OrganizationUserSessionIssuerMigratePreflight{
 		ClientCount: int(preflight.clientCount), SessionCount: int(preflight.sessionCount), ConsentCount: int(preflight.consentCount), CimdClientCount: int(preflight.cimdClientCount), RemoteSessionCount: int(preflight.remoteSessionCount),
-		ConflictingClientIds: preflight.conflictingClientIDs, MergedClientIds: preflight.mergedClientIDs, PrincipalBindingConflictCount: int(preflight.principalBindingConflictCount), EmaBindingConflictCount: int(preflight.emaBindingConflictCount), PlatformOwned: preflight.platformOwned,
+		ConflictingClientIds: preflight.conflictingClientIDs, MergedClientIds: preflight.mergedClientIDs, PrincipalBindingConflictCount: int(preflight.principalBindingConflictCount), EmaBindingConflictCount: int(preflight.emaBindingConflictCount),
 		Warnings: preflight.warnings, WarningsFingerprint: run.fingerprint, CanMigrate: run.canMigrate(),
 		ImpactPreviewed:           run.ran,
 		ServerImpacts:             serverImpactViews(run.impacts),

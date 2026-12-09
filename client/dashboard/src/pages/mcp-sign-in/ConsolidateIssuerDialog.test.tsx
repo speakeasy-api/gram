@@ -100,7 +100,6 @@ function preflight(
 ): OrganizationUserSessionIssuerMigratePreflight {
   return {
     canMigrate: true,
-    platformOwned: false,
     clientCount: 2,
     sessionCount: 3,
     consentCount: 0,

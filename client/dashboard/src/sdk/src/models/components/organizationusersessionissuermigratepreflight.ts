@@ -65,10 +65,6 @@ export type OrganizationUserSessionIssuerMigratePreflight = {
    */
   newlyReachableServerCount: number;
   /**
-   * Whether a Platform MCP catalog registration owns either issuer. True blocks migration.
-   */
-  platformOwned: boolean;
-  /**
    * Active principal bindings that would violate target uniqueness. Non-zero blocks migration.
    */
   principalBindingConflictCount: number;
@@ -115,7 +111,6 @@ export const OrganizationUserSessionIssuerMigratePreflight$inboundSchema:
         impact_previewed: z.boolean(),
         merged_client_ids: z.array(z.string()),
         newly_reachable_server_count: z.int(),
-        platform_owned: z.boolean(),
         principal_binding_conflict_count: z.int(),
         remote_session_count: z.int(),
         server_impacts: z.array(
@@ -138,7 +133,6 @@ export const OrganizationUserSessionIssuerMigratePreflight$inboundSchema:
           "impact_previewed": "impactPreviewed",
           "merged_client_ids": "mergedClientIds",
           "newly_reachable_server_count": "newlyReachableServerCount",
-          "platform_owned": "platformOwned",
           "principal_binding_conflict_count": "principalBindingConflictCount",
           "remote_session_count": "remoteSessionCount",
           "server_impacts": "serverImpacts",

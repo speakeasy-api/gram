@@ -309,8 +309,6 @@ function ConsolidateImpact({
   }
 
   const blockers = [
-    preflight.platformOwned &&
-      "One of these is managed by the Speakeasy Platform MCP, so it can't be consolidated. Choose another target.",
     preflight.conflictingClientIds.length > 0 &&
       `${plural(preflight.conflictingClientIds.length, "client is", "clients are")} registered with both and can't be merged (${preflight.conflictingClientIds.join(", ")}). Revoke the copy on one of them in its MCP server's Clients and Sessions, then try again.`,
     preflight.principalBindingConflictCount > 0 &&

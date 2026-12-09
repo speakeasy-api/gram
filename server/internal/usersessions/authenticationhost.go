@@ -103,17 +103,6 @@ func (s *Service) SetAuthenticationHost(ctx context.Context, payload *orggen.Set
 	if existing.Classification != "custom" {
 		return nil, oops.E(oops.CodeConflict, nil, "project-default identity providers cannot be moved").LogWarn(ctx, logger)
 	}
-	owned, err := q.UserSessionIssuerIsPlatformOwned(ctx, repo.UserSessionIssuerIsPlatformOwnedParams{
-		UserSessionIssuerID: conv.ToNullUUID(id),
-		OrganizationID:      authCtx.ActiveOrganizationID,
-	})
-	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "check Platform MCP issuer ownership").LogError(ctx, logger)
-	}
-	if owned {
-		return nil, oops.E(oops.CodeConflict, nil, "Platform MCP catalog-owned issuers cannot be moved").LogWarn(ctx, logger)
-	}
-
 	moved := s.onAuthenticationHost(existing, payload.UseAuthenticationHost)
 	if moved.UseAuthenticationHost == existing.UseAuthenticationHost && moved.PinnedIssuerUrl == existing.PinnedIssuerUrl {
 		return s.organizationIssuerResponse(ctx, q, existing.ID, authCtx.ActiveOrganizationID)

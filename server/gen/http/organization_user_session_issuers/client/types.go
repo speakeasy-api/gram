@@ -694,9 +694,6 @@ type GetIssuerMigratePreflightResponseBody struct {
 	// Enterprise-managed authorization bindings already present on the target.
 	// Non-zero blocks migration.
 	EmaBindingConflictCount *int `form:"ema_binding_conflict_count,omitempty" json:"ema_binding_conflict_count,omitempty" xml:"ema_binding_conflict_count,omitempty"`
-	// Whether a Platform MCP catalog registration owns either issuer. True blocks
-	// migration.
-	PlatformOwned *bool `form:"platform_owned,omitempty" json:"platform_owned,omitempty" xml:"platform_owned,omitempty"`
 	// Configuration differences that do not block the migration. The target's
 	// values become authoritative for future authorization; existing sessions and
 	// refresh tokens are unaffected. Besides the issuer settings, this reports
@@ -5983,7 +5980,6 @@ func NewGetIssuerMigratePreflightOrganizationUserSessionIssuerMigratePreflightOK
 		RemoteSessionCount:            *body.RemoteSessionCount,
 		PrincipalBindingConflictCount: *body.PrincipalBindingConflictCount,
 		EmaBindingConflictCount:       *body.EmaBindingConflictCount,
-		PlatformOwned:                 *body.PlatformOwned,
 		WarningsFingerprint:           *body.WarningsFingerprint,
 		CanMigrate:                    *body.CanMigrate,
 		ImpactPreviewed:               *body.ImpactPreviewed,
@@ -7592,9 +7588,6 @@ func ValidateGetIssuerMigratePreflightResponseBody(body *GetIssuerMigratePreflig
 	}
 	if body.EmaBindingConflictCount == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("ema_binding_conflict_count", "body"))
-	}
-	if body.PlatformOwned == nil {
-		err = goa.MergeErrors(err, goa.MissingFieldError("platform_owned", "body"))
 	}
 	if body.Warnings == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("warnings", "body"))

@@ -391,9 +391,6 @@ type OrganizationUserSessionIssuerMigratePreflight struct {
 	// Enterprise-managed authorization bindings already present on the target.
 	// Non-zero blocks migration.
 	EmaBindingConflictCount int
-	// Whether a Platform MCP catalog registration owns either issuer. True blocks
-	// migration.
-	PlatformOwned bool
 	// Configuration differences that do not block the migration. The target's
 	// values become authoritative for future authorization; existing sessions and
 	// refresh tokens are unaffected. Besides the issuer settings, this reports

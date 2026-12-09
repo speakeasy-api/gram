@@ -653,16 +653,6 @@ FROM (
     )
 ) AS incompatible;
 
--- name: UserSessionIssuerIsPlatformOwned :one
-SELECT EXISTS (
-  SELECT 1
-  FROM platform_mcp_catalog_registrations AS registration
-  WHERE registration.user_session_issuer_id = @user_session_issuer_id
-    AND registration.organization_id = @organization_id::text
-    AND registration.user_session_issuer_owned IS TRUE
-    AND registration.deleted IS FALSE
-);
-
 -- name: SetOrganizationManagedUserSessionIssuerProject :one
 UPDATE user_session_issuers AS issuer
 SET project_id = sqlc.narg('project_id')::uuid,
@@ -1550,12 +1540,15 @@ WHERE server.user_session_issuer_id = @source_issuer_id
   );
 
 -- name: UpdatePlatformMCPRegistrationsToUserSessionIssuer :execrows
+-- Keeps a Platform MCP setup record pointing at the issuer its server now
+-- signs in through. The target was not created by that setup, so the record
+-- no longer owns its issuer.
 UPDATE platform_mcp_catalog_registrations AS registration
 SET user_session_issuer_id = @target_issuer_id,
+    user_session_issuer_owned = FALSE,
     updated_at = clock_timestamp()
 WHERE registration.user_session_issuer_id = @source_issuer_id
   AND registration.organization_id = @organization_id::text
-  AND registration.user_session_issuer_owned IS FALSE
   AND 2 = (
     SELECT COUNT(*)
     FROM user_session_issuers AS issuer

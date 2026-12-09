@@ -113645,9 +113645,6 @@ components:
           type: integer
           description: Live MCP servers already on the target that the source's unscoped sign-ins would reach for the first time. Informational; not part of the fingerprint.
           format: int64
-        platform_owned:
-          type: boolean
-          description: Whether a Platform MCP catalog registration owns either issuer. True blocks migration.
         principal_binding_conflict_count:
           type: integer
           description: Active principal bindings that would violate target uniqueness. Non-zero blocks migration.
@@ -113688,7 +113685,6 @@ components:
         - merged_client_ids
         - principal_binding_conflict_count
         - ema_binding_conflict_count
-        - platform_owned
         - warnings
         - warnings_fingerprint
         - can_migrate
