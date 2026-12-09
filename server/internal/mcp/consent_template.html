@@ -5,8 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex, nofollow" />
     <title>
-      {{if and .Gateway .Gateway.Focus}}Connect {{.Gateway.Focus.Name}}{{else if .FirstParty}}Connect {{.MCPSlug}}{{else}}Authorize
-      {{.ClientName}}{{end}}
+      {{if and .Gateway .Gateway.Focus}}Connect {{.Gateway.Focus.Name}}{{else if .FirstParty}}Connect {{.MCPSlug}}{{else}}Authorize {{.MCPSlug}}{{end}}
     </title>
     {{/* The stylesheet is compiled from the dashboard design system by
     `aube run -F dashboard build:consent-page` and inlined rather than linked:
@@ -38,28 +37,59 @@
           <p class="text-eyebrow">
             {{if .FirstParty}}Connect{{else}}Authorize{{end}}
           </p>
-          {{if .FirstParty}}
-          <h1 class="text-display-xs">{{.MCPSlug}}</h1>
-          {{else}}
-          {{/* Client and server are both named in the title: the server slug
-          carries the organization prefix ({org}-{server}), so inside a running
-          sentence the one identity being handed access gets buried. */}}
-          <h1 class="text-display-xs flex flex-wrap items-baseline gap-x-3 gap-y-1"
-          >
-            <span>{{.ClientName}}</span>
-            <span class="text-muted-foreground" aria-hidden="true"
-              >&rsaquo;</span
-            >
-            <span class="break-all">{{.MCPSlug}}</span>
-          </h1>
-          {{end}}
+          <h1 class="text-display-xs break-all">{{.MCPSlug}}</h1>
           <p class="text-sm text-muted-foreground">
             {{if .FirstParty}}
             {{if .Gateway}}Connect the servers you want to use through this gateway.{{else if .RemoteSessionCards}}Link the services this MCP server needs to access on your behalf.{{else}}This MCP server needs no per-user service connections — you're all set.{{end}}
             {{else}}
-            <span class="text-foreground">{{.ClientName}}</span> is requesting
-            access to {{if .Gateway}}this gateway and the servers on it{{else}}this MCP server{{end}}. {{end}}
+            A client is requesting access to {{if .Gateway}}this gateway and the servers on it{{else}}this MCP server{{end}}. {{end}}
           </p>
+          {{end}}
+
+          {{if or (not .FirstParty) .RedirectURI}}
+          <dl class="m-0 mt-2 flex flex-col gap-3">
+            {{if not .FirstParty}}
+            <div>
+              <dt class="text-eyebrow">Client name{{if not .DashboardInspectClient}} (unverified){{end}}</dt>
+              <dd class="mt-1 ml-0 text-sm font-medium break-all">
+                {{$name := consentClientName .ClientName}}
+                {{if $name}}
+                {{$preview := consentPreview $name 64}}
+                <span>{{$preview}}</span>
+                {{if ne $preview $name}}
+                <details class="mt-1">
+                  <summary class="cursor-pointer text-xs underline">Show full client name</summary>
+                  <div class="mt-1">{{.ClientName}}</div>
+                </details>
+                {{end}}
+                {{else}}
+                <span>No usable name provided</span>
+                {{end}}
+              </dd>
+            </div>
+            {{end}}
+            {{if .ClientIDOrigin}}
+            <div>
+              <dt class="text-eyebrow">Client verified from</dt>
+              <dd class="mt-1 ml-0 font-mono text-sm break-all">{{.ClientIDOrigin}}</dd>
+            </div>
+            {{end}}
+            {{if .RedirectURI}}
+            <div>
+              <dt class="text-eyebrow">{{if and .Gateway .Gateway.Focus}}Redirect after gateway approval{{else}}Will redirect to{{end}}</dt>
+              <dd class="mt-1 ml-0 font-mono text-sm break-all">
+                {{$preview := consentRedirectPreview .RedirectURI}}
+                <span>{{$preview}}</span>
+                {{if ne $preview .RedirectURI}}
+                <details class="mt-1">
+                  <summary class="cursor-pointer text-xs underline">Show full redirect address</summary>
+                  <div class="mt-1">{{.RedirectURI}}</div>
+                </details>
+                {{end}}
+              </dd>
+            </div>
+            {{end}}
+          </dl>
           {{end}}
         </header>
 
@@ -339,7 +369,7 @@
           {{if and (not .FirstParty) (not .Gateway)}}
           <p class="text-sm text-muted-foreground">
             These connections sign you in to services. Choose Give access below
-            to approve {{.ClientName}}’s access.
+            to approve access for the client.
           </p>
           {{end}}
           <ul
@@ -760,22 +790,15 @@
         </div>
         {{end}}
 
-        {{/* Identity, provenance and session settings are correct-by-default and
-        rarely changed, so they sit behind a disclosure rather than competing
-        with the decision itself. The summary keeps the identity visible. */}}
+        {{/* Session settings sit behind a disclosure. The summary keeps the
+        signed-in account and session length visible. */}}
+        {{if or .SessionDurationOptions .ShowDiscoveryMode .DashboardInspectGateway .GatewayDefaultMode .CodeModeUnavailable}}
         <details class="group border-b">
           <summary
             class="interact:bg-accent group-open:border-b flex cursor-pointer list-none items-center justify-between gap-3 px-6 py-4 sm:px-8"
           >
             <span class="text-xs text-muted-foreground truncate">
-              <span data-consent-subject-mode>Signing in as</span>
-              <span class="text-foreground font-mono"
-                data-consent-subject-display
-                >{{.SubjectDisplay}}</span
-              >{{if .SelectedSessionDuration}} for
-              <span class="text-foreground" data-session-duration-label
-                >{{.SelectedSessionDuration}}</span
-              >{{end}}
+              {{template "consentSubject" .}}
             </span>
             <span
               class="text-eyebrow shrink-0 group-open:hidden"
@@ -790,21 +813,7 @@
           </summary>
 
           <dl class="m-0 flex flex-col gap-4 px-6 pt-5 pb-6 sm:px-8">
-            {{if .ClientIDOrigin}}
-            <div>
-              <dt class="text-eyebrow">Client verified from</dt>
-              <dd class="mt-1 ml-0 font-mono text-sm break-all">
-                {{.ClientIDOrigin}}
-              </dd>
-            </div>
-            {{end}} {{if .RedirectURI}}
-            <div>
-              <dt class="text-eyebrow">Will redirect to</dt>
-              <dd class="mt-1 ml-0 font-mono text-sm break-all">
-                {{.RedirectURI}}
-              </dd>
-            </div>
-            {{end}} {{if .SessionDurationOptions}}
+            {{if .SessionDurationOptions}}
             <div>
               <dt class="text-eyebrow">Session length</dt>
               <dd class="mt-1 ml-0">
@@ -873,6 +882,11 @@
             {{end}}
           </dl>
         </details>
+        {{else}}
+        <p class="m-0 border-b px-6 py-4 text-xs text-muted-foreground break-words sm:px-8">
+          {{template "consentSubject" .}}
+        </p>
+        {{end}}
 
         {{if .AutoClose}}
         <p class="text-sm text-muted-foreground px-6 py-6 sm:px-8">
@@ -890,7 +904,7 @@
             {{else if .Gateway.Focus.AddressNotice}}{{.Gateway.Focus.AddressNotice}}
             {{else if .Gateway.Focus.ConnectionUnavailable}}{{.Gateway.Focus.Name}}'s sign-in has expired and hasn't been renewed. Try again shortly.
             {{else if .Gateway.Focus.NeedsSignIn}}Connecting is all {{.Gateway.Focus.Name}} needs. As soon as a service above is connected, it works through this gateway, with nothing else to approve.
-            {{if .FirstParty}}Go back to your AI client and try again. You can close this tab.{{else}}Go back to all servers to finish giving {{.ClientName}} access.{{end}}{{else}}{{.Gateway.Focus.Name}} needs no sign-in, so it works through this gateway with nothing to connect.{{end}}
+            {{if .FirstParty}}Go back to your AI client and try again. You can close this tab.{{else}}Go back to all servers to finish giving the client access.{{end}}{{else}}{{.Gateway.Focus.Name}} needs no sign-in, so it works through this gateway with nothing to connect.{{end}}
           </p>
           <a
             href="{{.ConsentPath}}?state={{.State}}&server="
@@ -1068,6 +1082,12 @@
     </span>
   </span>
 </li>
+{{end}}
+
+{{define "consentSubject"}}
+<span data-consent-subject-mode>Signing in as</span>
+<span class="text-foreground font-mono" data-consent-subject-display>{{.SubjectDisplay}}</span>{{if .SelectedSessionDuration}} for
+<span class="text-foreground" data-session-duration-label>{{.SelectedSessionDuration}}</span>{{end}}
 {{end}}
 
 {{define "catalogToolDiff"}}

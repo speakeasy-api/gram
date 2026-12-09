@@ -342,7 +342,7 @@ func TestConsentTemplate_GatewayServerPageHasNoApproval(t *testing.T) {
 
 	require.Contains(t, page, "Connect a server")
 	require.Contains(t, page, "Connecting is all GitHub needs")
-	require.Contains(t, page, "Go back to all servers to finish giving Example Client access")
+	require.Contains(t, page, "Go back to all servers to finish giving the client access")
 	require.Contains(t, page, `<input type="hidden" name="server" value="eng.github" />`)
 	require.Contains(t, page, `/mcp/gateway/acme/connect?state=state-id&server=" class="bg-card`)
 	require.Contains(t, page, "data-service-connections")

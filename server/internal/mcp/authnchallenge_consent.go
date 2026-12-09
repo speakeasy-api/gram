@@ -25,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	redisCache "github.com/go-redis/cache/v9"
@@ -64,8 +65,85 @@ import (
 var consentTemplateHTML string
 
 var consentTemplate = template.Must(
-	template.Must(template.New("consent").Parse(consentTemplateHTML)).Parse(consentpage.LogoTemplate),
+	template.Must(template.New("consent").Funcs(template.FuncMap{
+		"consentPreview":         consentPreview,
+		"consentRedirectPreview": consentRedirectPreview,
+		"consentClientName":      consentClientName,
+	}).Parse(consentTemplateHTML)).Parse(consentpage.LogoTemplate),
 )
+
+// consentClientName collapses whitespace before the preview is measured.
+func consentClientName(value string) string {
+	return strings.Join(strings.Fields(value), " ")
+}
+
+// consentPreview bounds the visible portion of client-supplied text without
+// cutting a UTF-8 character in half. The template exposes the full text separately.
+func consentPreview(value string, limit int) string {
+	for i := range value {
+		if limit == 0 {
+			return value[:i] + "…"
+		}
+		limit--
+	}
+	return value
+}
+
+// consentSchemePreview preserves both ends of an oversized ASCII URL scheme.
+func consentSchemePreview(scheme string, limit int) string {
+	if len(scheme) <= limit {
+		return scheme
+	}
+	const suffix = 32
+	return scheme[:limit-suffix-1] + "…" + scheme[len(scheme)-suffix:]
+}
+
+// consentRedirectPreview keeps the host and port of hierarchical callbacks
+// visible, or the scheme for native callbacks without a host.
+func consentRedirectPreview(value string) string {
+	const limit = 96
+	// Room for a full DNS name, scheme, and explicit port.
+	const destinationLimit = 272
+	u, err := url.Parse(value)
+	if err != nil || u.Scheme == "" {
+		return consentPreview(value, limit)
+	}
+	if u.Host == "" {
+		if u.Scheme == "http" || u.Scheme == "https" {
+			return consentPreview(value, limit)
+		}
+		scheme, remainder, _ := strings.Cut(value, ":")
+		prefix := consentSchemePreview(scheme, destinationLimit-1) + ":"
+		if len(scheme)+1 > destinationLimit {
+			return prefix
+		}
+		return prefix + consentPreview(remainder, max(1, limit-len(prefix)))
+	}
+
+	scheme, authority, _ := strings.Cut(value, "://")
+	remainder := ""
+	if i := strings.IndexAny(authority, "/?#"); i >= 0 {
+		authority, remainder = authority[:i], authority[i:]
+	}
+	// Split the original string after parsing so Unicode hosts, ports, and
+	// escaped suffixes keep their registered spelling. Omit any userinfo.
+	host := authority[strings.LastIndexByte(authority, '@')+1:]
+	prefix := scheme + "://"
+	if u.Scheme != "http" && u.Scheme != "https" && len(prefix)+utf8.RuneCountInString(host) > destinationLimit {
+		// Give the host a separate budget when a long custom scheme would
+		// otherwise consume the entire preview.
+		prefix = consentSchemePreview(scheme, 64) + "://"
+		if preview := consentPreview(host, destinationLimit); preview != host {
+			return prefix + preview
+		}
+	} else if preview := consentPreview(prefix+host, destinationLimit); preview != prefix+host {
+		return preview
+	}
+	origin := prefix + host
+	// Keep at least the separator so the ellipsis cannot look like it
+	// truncates the hostname.
+	return origin + consentPreview(remainder, max(1, limit-utf8.RuneCountInString(origin)))
+}
 
 // consentScriptData is the consent page's client-side script. It is served
 // as an external file (not inlined into the template) because the ingress
@@ -196,6 +274,8 @@ type consentTemplateData struct {
 	ShowDiscoveryMode bool
 	// DashboardInspectGateway uses gateway inventory with fixed Progressive discovery.
 	DashboardInspectGateway bool
+	// DashboardInspectClient has a Speakeasy-provisioned name, not a self-reported one.
+	DashboardInspectClient bool
 	// PrefillDiscoveryMode is the mode this subject chose on its previous
 	// connection; empty selects the gateway default.
 	PrefillDiscoveryMode metamcp.DiscoveryMode
@@ -1077,6 +1157,7 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 		GatewayDefaultMode:      gatewayDefaultMode,
 		CodeModeUnavailable:     codeModeUnavailable,
 		ClientName:              clientName,
+		DashboardInspectClient:  challengeState.ClientID == dashboardInspectClientID,
 		MCPSlug:                 endpoint.Slug,
 		MCPRouteBase:            endpoint.RouteBase,
 		SharedConsentPath:       sharedConsentPath(endpoint),
