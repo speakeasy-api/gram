@@ -84,15 +84,37 @@ func TestOrganizationGateway_WorkloadGrantRefusedWithoutARow(t *testing.T) {
 }
 
 // mintGatewaySession mints a session token for the gateway, with its live session row when live.
-func mintGatewaySession(t *testing.T, ti *testInstance, gateway organizationGatewayFixture, subject urn.SessionSubject, live bool) string {
+func mintGatewaySession(t *testing.T, ti *testInstance, gateway organizationGatewayFixture, subject urn.SessionSubject, issuer string, live bool) string {
 	t.Helper()
 	audience := ti.serverURL.String() + "/mcp/gateway/" + gateway.organizationSlug
-	token, jti, err := usersessions.NewSigner("test-jwt-secret").Mint(usersessions.MintParams{Subject: subject, Audience: audience, Issuer: audience, Lifetime: time.Hour})
+	if issuer == "" {
+		issuer = audience
+	}
+	token, jti, err := usersessions.NewSigner("test-jwt-secret").Mint(usersessions.MintParams{Subject: subject, Audience: audience, Issuer: issuer, Lifetime: time.Hour})
 	require.NoError(t, err)
 	if live {
 		persistTestUserSession(t, ti, gateway.issuerID, subject, jti)
 	}
 	return token
+}
+
+// A session another organization's sign-in issued is refused without naming its caller.
+func TestOrganizationGateway_SessionOfAnotherSignInNamesNobody(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestMCPService(t)
+	gateway := seedOrganizationGateway(t, ctx, ti)
+	setIssuerMode(t, ctx, ti, gateway.issuerID, "shared", "")
+	workload := urn.NewWorkloadSubject(uuid.New(), "repo:elsewhere/deploy:ref:refs/heads/main")
+	token := mintGatewaySession(t, ti, gateway, workload, ti.serverURL.String()+"/oauth/usi/"+uuid.NewString(), true)
+	rec := mcpconnectionattemptstest.New(t)
+	ti.service.SetConnectionRecorder(rec.Recorder)
+
+	_, err := serveOrganizationGatewayHTTP(t, t.Context(), ti, gateway.organizationSlug, token, listServersBody(t))
+	requireOopsCode(t, err, oops.CodeUnauthorized)
+	row := rec.RequireEnded(mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeInvalidBearerToken)
+	require.Empty(t, row.SubjectURN)
+	require.Len(t, rec.Rows(), 1)
 }
 
 // A workload or agent calling the organization gateway keeps the challenge it got
@@ -125,7 +147,8 @@ func TestOrganizationGateway_MachineCredentialRefusedAsPeopleOnly(t *testing.T) 
 			ctx, ti := newTestMCPService(t)
 			gateway := seedOrganizationGateway(t, ctx, ti)
 			authCtx := requireProjectAuthContext(t, ctx)
-			token := mintGatewaySession(t, ti, gateway, tc.subject, true)
+			setIssuerMode(t, ctx, ti, gateway.issuerID, "shared", "")
+			token := mintGatewaySession(t, ti, gateway, tc.subject, ti.serverURL.String()+"/oauth/usi/"+gateway.issuerID.String(), true)
 			if tc.principal != nil {
 				organizationID, authorizer := authCtx.ActiveOrganizationID, ""
 				if tc.otherOrg {
@@ -168,7 +191,7 @@ func TestOrganizationGateway_DeletedWorkloadSessionKeepsInvalidToken(t *testing.
 	gateway := seedOrganizationGateway(t, ctx, ti)
 	workload := urn.NewWorkloadSubject(uuid.New(), "repo:acme/deploy:ref:refs/heads/main")
 
-	w, err := serveOrganizationGatewayHTTP(t, t.Context(), ti, gateway.organizationSlug, mintGatewaySession(t, ti, gateway, workload, false), listServersBody(t))
+	w, err := serveOrganizationGatewayHTTP(t, t.Context(), ti, gateway.organizationSlug, mintGatewaySession(t, ti, gateway, workload, "", false), listServersBody(t))
 
 	requireOopsCode(t, err, oops.CodeUnauthorized)
 	require.Contains(t, w.Header().Get("WWW-Authenticate"), `error="invalid_token"`)

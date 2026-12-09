@@ -42,6 +42,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oauthtest"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
+	"github.com/speakeasy-api/gram/server/internal/productfeatures"
+	productfeaturesrepo "github.com/speakeasy-api/gram/server/internal/productfeatures/repo"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp"
 	remotesessions_repo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
@@ -51,6 +53,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/toolconfig"
 	toolsetsrepo "github.com/speakeasy-api/gram/server/internal/toolsets/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
+	usersessions_repo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
 
 // The healthy path: an authenticated tools/call forwarded to a working server writes nothing.
@@ -135,7 +138,7 @@ func TestRejectedBearer(t *testing.T) {
 	require.Error(t, err)
 	rec.RequireNothing()
 
-	// Ours, but minted for another server: record the wrong-audience refusal.
+	// Ours, but minted for another server: record the wrong-audience refusal without its subject.
 	subject := urn.NewUserSubject("rejected-user")
 	elsewhere, _, err := sessiontokens.NewSigner("test-jwt-secret").Mint(sessiontokens.MintParams{
 		Subject:  subject,
@@ -147,13 +150,13 @@ func TestRejectedBearer(t *testing.T) {
 	_, err = servePublicHTTP(t, context.Background(), ti, fixture.Toolset.McpSlug.String, makeInitializeBody(), elsewhere, nil)
 	require.Error(t, err)
 	wrongAudience := rec.RequireEnded(mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeInvalidBearerToken)
-	require.Equal(t, subject.String(), wrongAudience.SubjectURN)
+	require.Empty(t, wrongAudience.SubjectURN)
 	rec = mcpconnectionattemptstest.New(t)
 	ti.service.SetConnectionRecorder(rec.Recorder)
 
 	token, jti, err := sessiontokens.NewSigner("test-jwt-secret").Mint(sessiontokens.MintParams{
 		Subject:  subject,
-		Audience: urn.NewToolset(fixture.Toolset.ID).String(),
+		Audience: urn.NewUserSessionIssuer(fixture.UserSessionIssuer.ID).String(),
 		Issuer:   ti.serverURL.String() + "/mcp/" + fixture.Toolset.McpSlug.String,
 		Lifetime: time.Hour,
 	})
@@ -167,6 +170,129 @@ func TestRejectedBearer(t *testing.T) {
 	require.Equal(t, string(mcpconnectionattempts.WhoPerson), row.WhoFixes)
 	require.Equal(t, subject.String(), row.SubjectURN)
 	require.Equal(t, authCtx.ActiveOrganizationID, row.OrganizationID)
+}
+
+// anotherOrganizationFixture is a server and sign-in of a second organization.
+func anotherOrganizationFixture(t *testing.T, ctx context.Context, ti *testInstance, auth *contextvalues.AuthContext) remoteSessionResolverFixture {
+	t.Helper()
+	orgID := "org-" + uuid.NewString()
+	org, err := orgrepo.New(ti.conn).UpsertOrganizationMetadata(ctx, orgrepo.UpsertOrganizationMetadataParams{ID: orgID, Name: "Other organization", Slug: orgID, Whitelisted: pgtype.Bool{Bool: true, Valid: true}})
+	require.NoError(t, err)
+	project, err := projectsrepo.New(ti.conn).CreateProject(ctx, projectsrepo.CreateProjectParams{OrganizationID: org.ID, Name: "Other project", Slug: "other-project"})
+	require.NoError(t, err)
+	other := *auth
+	other.ActiveOrganizationID, other.ProjectID = org.ID, &project.ID
+	return createRemoteSessionResolverFixture(t, ctx, ti, &other, "gate-other-org")
+}
+
+// mintRefusedSession mints a live session of issuerID for audience and stores its row under that issuer.
+func mintRefusedSession(t *testing.T, ti *testInstance, issuerID uuid.UUID, subject urn.SessionSubject, audience, issuer string, toolSelection []byte) (string, string) {
+	t.Helper()
+	token, jti, err := sessiontokens.NewSigner("test-jwt-secret").Mint(sessiontokens.MintParams{Subject: subject, Audience: audience, Issuer: issuer, Lifetime: time.Hour})
+	require.NoError(t, err)
+	now := time.Now()
+	_, err = usersessions_repo.New(ti.conn).CreateUserSession(t.Context(), usersessions_repo.CreateUserSessionParams{
+		UserSessionIssuerID: issuerID,
+		UserSessionClientID: uuid.NullUUID{},
+		SubjectUrn:          subject,
+		Jti:                 jti,
+		RefreshTokenHash:    conv.ToPGText("test-bearer-" + uuid.NewString()),
+		RefreshExpiresAt:    pgtype.Timestamptz{Time: now.Add(24 * time.Hour), Valid: true},
+		ExpiresAt:           pgtype.Timestamptz{Time: now.Add(time.Hour), Valid: true},
+		ToolSelection:       toolSelection,
+		SignInID:            uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+	})
+	require.NoError(t, err)
+	return token, jti
+}
+
+// presentRefused presents token to the fixture's server and returns the refusal row.
+func presentRefused(t *testing.T, ti *testInstance, fixture remoteSessionResolverFixture, token string, code mcpconnectionattempts.Code) mcpconnectionattempts.Row {
+	t.Helper()
+	rec := mcpconnectionattemptstest.New(t)
+	ti.service.SetConnectionRecorder(rec.Recorder)
+	_, err := servePublicHTTP(t, context.Background(), ti, fixture.Toolset.McpSlug.String, makeInitializeBody(), token, nil)
+	require.Error(t, err)
+	return rec.RequireEnded(mcpconnectionattempts.StepMCPRequest, code)
+}
+
+// Another organization's sessions are refused without their subject.
+func TestRefusedSessionFromAnotherOrganizationRecordsNoSubject(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestMCPService(t)
+	authCtx := requireProjectAuthContext(t, ctx)
+	fixture := createRemoteSessionResolverFixture(t, ctx, ti, authCtx, "gate-foreign")
+	other := anotherOrganizationFixture(t, ctx, ti, authCtx)
+	otherAudience := urn.NewUserSessionIssuer(other.UserSessionIssuer.ID).String()
+	otherIssuer := ti.serverURL.String() + "/mcp/" + other.Toolset.McpSlug.String
+
+	for _, subject := range []urn.SessionSubject{
+		urn.NewUserSubject("foreign-user-" + uuid.NewString()),
+		urn.NewWorkloadSubject(uuid.New(), "repo:elsewhere/app:ref:refs/heads/main"),
+		urn.NewAgentSubject(uuid.New()),
+		urn.NewAPIKeySubject(uuid.New()),
+	} {
+		token, _ := mintRefusedSession(t, ti, other.UserSessionIssuer.ID, subject, otherAudience, otherIssuer, nil)
+		row := presentRefused(t, ti, fixture, token, mcpconnectionattempts.CodeInvalidBearerToken)
+		require.Equal(t, authCtx.ActiveOrganizationID, row.OrganizationID)
+		require.Empty(t, row.SubjectURN, string(subject.Kind))
+	}
+
+	// Another organization's session for this server's URL.
+	here := ti.serverURL.String() + "/mcp/" + fixture.Toolset.McpSlug.String
+	token, _ := mintRefusedSession(t, ti, other.UserSessionIssuer.ID, urn.NewUserSubject("reused-url-"+uuid.NewString()), here, here, nil)
+	row := presentRefused(t, ti, fixture, token, mcpconnectionattempts.CodeInvalidBearerToken)
+	require.Equal(t, authCtx.ActiveOrganizationID, row.OrganizationID)
+	require.Empty(t, row.SubjectURN)
+}
+
+// The organization-mismatch refusal names nobody. No credential path stamps another organization, so the test injects one.
+func TestOrganizationMismatchRefusalRecordsNoSubject(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestMCPService(t)
+	authCtx := requireProjectAuthContext(t, ctx)
+	fixture := createRemoteSessionResolverFixture(t, ctx, ti, authCtx, "gate-mismatch")
+	_, err := productfeaturesrepo.New(ti.conn).EnableFeature(ctx, productfeaturesrepo.EnableFeatureParams{OrganizationID: authCtx.ActiveOrganizationID, FeatureName: string(productfeatures.FeatureUpstreamAuthEnforced)})
+	require.NoError(t, err)
+	mcp.ResetAuthEnforcementForTest(ti.service.Service)
+	here := ti.serverURL.String() + "/mcp/" + fixture.Toolset.McpSlug.String
+	token, _ := mintRefusedSession(t, ti, fixture.UserSessionIssuer.ID, urn.NewAnonymousSubject(uuid.NewString()), urn.NewUserSessionIssuer(fixture.UserSessionIssuer.ID).String(), here, nil)
+
+	rec := mcpconnectionattemptstest.New(t)
+	ti.service.SetConnectionRecorder(rec.Recorder)
+	foreign := contextvalues.SetAuthContext(context.Background(), &contextvalues.AuthContext{ActiveOrganizationID: "org-" + uuid.NewString(), UserID: "foreign-user"})
+	_, err = servePublicHTTP(t, foreign, ti, fixture.Toolset.McpSlug.String, makeInitializeBody(), token, nil)
+	require.Error(t, err)
+	row := rec.RequireEnded(mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeNoServerAccess)
+	require.Equal(t, "organization_mismatch", row.SubReason)
+	require.Empty(t, row.SubjectURN)
+}
+
+// This organization's resource-bound session keeps its subject once found under this server's sign-in.
+func TestRefusedResourceSessionOfThisOrganization(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestMCPService(t)
+	authCtx := requireProjectAuthContext(t, ctx)
+	fixture := createRemoteSessionResolverFixture(t, ctx, ti, authCtx, "gate-own-resource")
+	here := ti.serverURL.String() + "/mcp/" + fixture.Toolset.McpSlug.String
+
+	elsewhere := "toolset:" + uuid.NewString()
+	selection, err := json.Marshal(map[string]any{"resource": elsewhere, "grant_id": uuid.NewString(), "allow": []any{}})
+	require.NoError(t, err)
+	subject := urn.NewUserSubject("own-resource-" + uuid.NewString())
+	token, _ := mintRefusedSession(t, ti, fixture.UserSessionIssuer.ID, subject, here, here, selection)
+	require.Equal(t, subject.String(), presentRefused(t, ti, fixture, token, mcpconnectionattempts.CodeInvalidBearerToken).SubjectURN)
+
+	unreadable, _ := mintRefusedSession(t, ti, fixture.UserSessionIssuer.ID, subject, here, here, []byte(`{"unknown":true}`))
+	require.Equal(t, subject.String(), presentRefused(t, ti, fixture, unreadable, mcpconnectionattempts.CodeAuthCheckUnavailable).SubjectURN)
+
+	// Revocation is judged before the session is found, so it names nobody.
+	revoked, jti := mintRefusedSession(t, ti, fixture.UserSessionIssuer.ID, subject, here, here, nil)
+	require.NoError(t, ti.chatSessionsManager.RevokeToken(ctx, jti))
+	require.Empty(t, presentRefused(t, ti, fixture, revoked, mcpconnectionattempts.CodeInvalidBearerToken).SubjectURN)
 }
 
 // A client that aborts during a refresh says nothing about the provider.

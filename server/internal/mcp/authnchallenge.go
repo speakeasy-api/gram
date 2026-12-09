@@ -597,19 +597,21 @@ func (s *Service) touchUserSessionLastUsed(ctx context.Context, endpoint *Resolv
 // The bool reports whether the session came from a refreshable grant, which
 // is what lets a client recover from invalid_token through its refresh token
 // and, failing that, a new authorization.
-func (s *Service) validateUserSessionToken(ctx context.Context, token, baseURL string, endpoint *ResolvedMcpEndpoint) (context.Context, *urn.SessionSubject, *toolfilter.SessionPolicy, bool, error) {
+func (s *Service) validateUserSessionToken(ctx context.Context, token, baseURL string, endpoint *ResolvedMcpEndpoint) (_ context.Context, _ *urn.SessionSubject, _ *toolfilter.SessionPolicy, _ bool, err error) {
+	sessionOfIssuer := false
+	defer func() {
+		if err != nil && sessionOfIssuer {
+			err = sessionOfIssuerError{err}
+		}
+	}()
 	if token == "" {
 		return ctx, nil, nil, false, nil
 	}
-	resource, err := endpoint.RootURL(baseURL)
+	audiences, err := endpoint.userSessionAudiences(baseURL)
 	if err != nil {
-		return ctx, nil, nil, false, fmt.Errorf("build user-session resource audience: %w", err)
+		return ctx, nil, nil, false, err
 	}
-	session, acceptedAudience, err := validateUserSessionBearerAudiences(ctx, s.userSessionSigner, s.chatSessionsManager, token, userSessionBearerAudiences{
-		Resource:         resource,
-		Current:          endpoint.AudienceURN,
-		IssuerMCPServers: urn.NewUserSessionIssuerMCPServers(endpoint.UserSessionIssuerID).String(),
-	})
+	session, acceptedAudience, err := validateUserSessionBearerAudiences(ctx, s.userSessionSigner, s.chatSessionsManager, token, audiences)
 	if err != nil {
 		// A revocation store that could not answer judged nothing; everything
 		// else here is the token failing on its own merits.
@@ -635,6 +637,8 @@ func (s *Service) validateUserSessionToken(ctx context.Context, token, baseURL s
 		if err != nil {
 			return ctx, nil, nil, false, err
 		}
+		// Its issuer names this endpoint's sign-in.
+		sessionOfIssuer = sharedResourceSession
 	case userSessionAudienceIssuerMCPServers:
 		if err := s.checkIssuerMCPServersSession(ctx, session, endpoint); err != nil {
 			return ctx, nil, nil, false, err
@@ -658,6 +662,7 @@ func (s *Service) validateUserSessionToken(ctx context.Context, token, baseURL s
 	// stamped. Load failures fail closed: a policy-store outage must never
 	// widen a restrictive session to all tools.
 	policy, err := s.loadSessionPolicy(ctx, endpoint, session.JTI())
+	sessionOfIssuer = sessionOfIssuer || policy.found
 	if err != nil {
 		return ctx, nil, nil, false, fmt.Errorf("%w: %w", errToolSelectionLoad, err)
 	}
@@ -776,6 +781,11 @@ func (s *Service) validateUserSessionToken(ctx context.Context, token, baseURL s
 	return newCtx, &subject, toolSelection, refreshable, nil
 }
 
+// sessionOfIssuerError marks a refusal of a session known to belong to the endpoint's issuer.
+type sessionOfIssuerError struct{ error }
+
+func (e sessionOfIssuerError) Unwrap() error { return e.error }
+
 type userSessionBearerAudiences struct {
 	// Resource is the endpoint's exact RFC 8707 resource.
 	Resource string
@@ -787,6 +797,35 @@ type userSessionBearerAudiences struct {
 	// audience its shared authorization server mints for a grant naming no
 	// resource.
 	IssuerMCPServers string
+}
+
+// userSessionAudiences are the audiences a session minted for this endpoint's sign-in carries.
+func (e *ResolvedMcpEndpoint) userSessionAudiences(baseURL string) (userSessionBearerAudiences, error) {
+	resource, err := e.RootURL(baseURL)
+	if err != nil {
+		return userSessionBearerAudiences{}, fmt.Errorf("build user-session resource audience: %w", err)
+	}
+	return userSessionBearerAudiences{
+		Resource:         resource,
+		Current:          e.AudienceURN,
+		IssuerMCPServers: urn.NewUserSessionIssuerMCPServers(e.UserSessionIssuerID).String(),
+	}, nil
+}
+
+// accepted is which of these a token's single audience is; validateUserSessionBearerAudiences decides admission.
+func (a userSessionBearerAudiences) accepted(audience []string) (userSessionAcceptedAudience, bool) {
+	if len(audience) != 1 || audience[0] == "" {
+		return 0, false
+	}
+	switch audience[0] {
+	case a.Resource:
+		return userSessionAudienceResource, true
+	case a.Current:
+		return userSessionAudienceCurrent, true
+	case a.IssuerMCPServers:
+		return userSessionAudienceIssuerMCPServers, true
+	}
+	return 0, false
 }
 
 type userSessionAcceptedAudience uint8
@@ -1226,7 +1265,7 @@ func (s *Service) authenticateIssuerGate(
 			)
 		}
 		s.metrics.RecordMCPRequestRejected(ctx, reason, mcpURL, surface)
-		s.recordGateRejection(ctx, r, endpoint, authToken, reason, valErr)
+		s.recordGateRejection(ctx, r, endpoint, authToken, baseURL, reason, valErr)
 		if issuerGateCheckUnavailable(ctx, valErr) {
 			return ctx, nil, nil, outageError(w, valErr, issuerGateCheckUnavailableMessage)
 		}
@@ -1268,7 +1307,7 @@ func (s *Service) authenticateIssuerGate(
 		s.metrics.RecordMCPRequestRejected(ctx, issuerGateReasonOrganizationMismatch, mcpURL, surface)
 		if shareable, ok := errors.AsType[*oops.ShareableError](err); ok && shareable.Code == oops.CodeForbidden {
 			s.recordRequestOutcome(ctx, connectionScope(endpoint, requestApp(newCtx, s.aiCatalog.SnapshotFor(ctx))), mcpconnectionattempts.CodeNoServerAccess, r,
-				mcpconnectionattempts.Detail(issuerGateReasonOrganizationMismatch), mcpconnectionattempts.Subject(subject), s.reportedClient(ctx, r, endpoint.clientInfoProjectID(), endpoint.clientInfoScope))
+				mcpconnectionattempts.Detail(issuerGateReasonOrganizationMismatch), s.reportedClient(ctx, r, endpoint.clientInfoProjectID(), endpoint.clientInfoScope))
 		}
 		return ctx, nil, nil, err
 	}
@@ -1302,7 +1341,7 @@ func (s *Service) authenticateIssuerGate(
 // back is a fresh grant, and some clients keep replaying a token until the
 // challenge names it invalid_token.
 func (s *Service) isWorkloadSessionBearer(token string) bool {
-	subject, err := s.userSessionSigner.VerifiedSubject(token)
+	subject, _, err := s.userSessionSigner.VerifiedSubject(token)
 	return err == nil && subject.Kind == urn.SessionSubjectKindWorkload
 }
 

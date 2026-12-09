@@ -59,28 +59,46 @@ func (s *Service) recordRequestOutcome(ctx context.Context, scope mcpconnectiona
 	s.connections.Once(ctx, scope, mcpconnectionattempts.StepMCPRequest, code, append(opts, mcpconnectionattempts.FromRequest(r))...)
 }
 
-// recordGateRejection attributes invalid bearers only when their signature proves a subject.
-func (s *Service) recordGateRejection(ctx context.Context, r *http.Request, endpoint *ResolvedMcpEndpoint, token, reason string, valErr error) {
+// recordGateRejection records a refused bearer our key signed, naming its subject only when it belongs to this endpoint's sign-in.
+func (s *Service) recordGateRejection(ctx context.Context, r *http.Request, endpoint *ResolvedMcpEndpoint, token, baseURL, reason string, valErr error) {
 	if valErr == nil || errors.Is(valErr, jwt.ErrTokenExpired) {
 		return
 	}
 	code := gateHappened(valErr)
 	opts := []mcpconnectionattempts.Option{mcpconnectionattempts.Detail(reason), s.reportedClient(ctx, r, endpoint.clientInfoProjectID(), endpoint.clientInfoScope)}
+	subject, audience, verifyErr := s.userSessionSigner.VerifiedSubject(token)
 	if refusal, ok := errors.AsType[*peopleOnlyError](valErr); ok {
 		if refusal.subject == nil {
 			return
 		}
-		s.recordRequestOutcome(ctx, connectionScope(endpoint, mcpconnectionattempts.AppUnverified), code, r, append(opts, mcpconnectionattempts.Subject(refusal.subject))...)
+		// A principal credential's subject was checked against this organization; a session's is checked here.
+		if verifyErr != nil || s.sessionOfEndpoint(endpoint, baseURL, audience, valErr) {
+			opts = append(opts, mcpconnectionattempts.Subject(refusal.subject))
+		}
+		s.recordRequestOutcome(ctx, connectionScope(endpoint, mcpconnectionattempts.AppUnverified), code, r, opts...)
 		return
 	}
-	subject, verifyErr := s.userSessionSigner.VerifiedSubject(token)
-	switch {
-	case verifyErr == nil:
-		opts = append(opts, mcpconnectionattempts.Subject(&subject))
-	case code == mcpconnectionattempts.CodeInvalidBearerToken:
+	if verifyErr != nil && code == mcpconnectionattempts.CodeInvalidBearerToken {
 		return
+	}
+	if verifyErr == nil && s.sessionOfEndpoint(endpoint, baseURL, audience, valErr) {
+		opts = append(opts, mcpconnectionattempts.Subject(&subject))
 	}
 	s.recordRequestOutcome(ctx, connectionScope(endpoint, mcpconnectionattempts.AppUnverified), code, r, opts...)
+}
+
+// sessionOfEndpoint reports a refused session known to belong to the endpoint's organization.
+func (s *Service) sessionOfEndpoint(endpoint *ResolvedMcpEndpoint, baseURL string, audience []string, valErr error) bool {
+	audiences, err := endpoint.userSessionAudiences(baseURL)
+	if err != nil {
+		return false
+	}
+	kind, ok := audiences.accepted(audience)
+	if !ok {
+		return false
+	}
+	_, ofIssuer := errors.AsType[sessionOfIssuerError](valErr)
+	return kind != userSessionAudienceResource || ofIssuer
 }
 
 // gateHappened keeps an outage on our side from reading as a person's bad token.
@@ -105,14 +123,20 @@ func gateHappened(valErr error) mcpconnectionattempts.Code {
 // directConnectionOptions records a caller who presented a credential; anonymous calls stay in metrics.
 // providerIssuer is the issuer whose token was routed, none when no stored token was sent.
 func directConnectionOptions(ctx context.Context, catalog *aivendors.Snapshot, r *http.Request, organizationID string, projectID uuid.UUID, mcpServer *mcpserversrepo.McpServer, upstream remotesessions.UpstreamToken, providerIssuer uuid.NullUUID, client mcpconnectionattempts.Option) []remotemcp.BuildOption {
-	if authCtx, ok := contextvalues.GetAuthContext(ctx); !ok || authCtx == nil {
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	if !ok || authCtx == nil {
 		return nil
+	}
+	// A caller of another organization names no provider here, as it names no subject.
+	var sent []mcpconnectionattempts.Option
+	if authCtx.ActiveOrganizationID == organizationID {
+		sent = []mcpconnectionattempts.Option{mcpconnectionattempts.RemoteSessionIssuer(providerIssuer.UUID)}
 	}
 	return []remotemcp.BuildOption{remotemcp.WithConnectionAttribution(remotemcp.ConnectionAttribution{
 		Scope: mcpconnectionattempts.ServerScope(organizationID, projectID, mcpServer.ID, requestApp(ctx, catalog)),
-		Details: []mcpconnectionattempts.Option{callerSubject(ctx), client, mcpconnectionattempts.RemoteSessionClient(ownSignInClient(upstream)),
+		Details: []mcpconnectionattempts.Option{callerSubject(ctx, organizationID), client, mcpconnectionattempts.RemoteSessionClient(ownSignInClient(upstream)),
 			mcpconnectionattempts.UserSessionIssuer(mcpServer.UserSessionIssuerID.UUID)},
-		Sent:             []mcpconnectionattempts.Option{mcpconnectionattempts.RemoteSessionIssuer(providerIssuer.UUID)},
+		Sent:             sent,
 		UpstreamOutcomes: true,
 		SelfCredential:   upstream.CredentialOwner == remotesessions.CredentialOwnerSelf,
 		Request:          r,
@@ -128,22 +152,22 @@ func ownSignInClient(upstream remotesessions.UpstreamToken) uuid.UUID {
 }
 
 // callerSubject preserves the authenticated actor, not the human authorizing an agent.
-func callerSubject(ctx context.Context) mcpconnectionattempts.Option {
-	return mcpconnectionattempts.Subject(resolvedCaller(ctx))
+func callerSubject(ctx context.Context, organizationID string) mcpconnectionattempts.Option {
+	return mcpconnectionattempts.Subject(resolvedCaller(ctx, organizationID))
 }
 
 // resolvedCaller is the authenticated actor, else the user, else the API key of a session whose
-// subject is one, as the gate's rows name it. Nil when none resolves.
-func resolvedCaller(ctx context.Context) *urn.SessionSubject {
+// subject is one, as the gate's rows name it. Nil unless the caller is authenticated to organizationID.
+func resolvedCaller(ctx context.Context, organizationID string) *urn.SessionSubject {
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	if !ok || authCtx == nil || organizationID == "" || authCtx.ActiveOrganizationID != organizationID {
+		return nil
+	}
 	if actor, ok := contextvalues.AuthenticatedActor(ctx); ok {
 		subject, err := urn.ParseSessionSubject(actor.String())
 		if err == nil {
 			return &subject
 		}
-		return nil
-	}
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	if !ok || authCtx == nil {
 		return nil
 	}
 	if authCtx.UserID != "" {
@@ -166,7 +190,7 @@ func (g *metaGateContext) resolvedSubject(ctx context.Context) *urn.SessionSubje
 	if g.authentication != nil {
 		return &g.authentication.subject
 	}
-	return resolvedCaller(ctx)
+	return resolvedCaller(ctx, g.organizationID)
 }
 
 // authClientGapHappened separates a setup an admin has to finish from a choice the person can redo.
@@ -307,11 +331,11 @@ func (s *Service) recordHostedToolsCallOutcome(ctx context.Context, payload *mcp
 		return
 	}
 	// An anonymous caller's rejected bearer says nothing about a person's access.
-	if code == mcpconnectionattempts.CodeProviderRejected && resolvedCaller(ctx) == nil {
+	if code == mcpconnectionattempts.CodeProviderRejected && resolvedCaller(ctx, payload.organizationID) == nil {
 		return
 	}
 	scope := mcpconnectionattempts.ServerScope(payload.organizationID, payload.projectID, *payload.mcpServerID, requestApp(ctx, s.aiCatalog.SnapshotFor(ctx)))
-	s.recordRequestOutcome(ctx, scope, code, payload.request, callerSubject(ctx), s.reportedClient(ctx, payload.request, sessionClientInfoProjectID(payload), sessionClientInfoScope(payload)))
+	s.recordRequestOutcome(ctx, scope, code, payload.request, callerSubject(ctx, payload.organizationID), s.reportedClient(ctx, payload.request, sessionClientInfoProjectID(payload), sessionClientInfoScope(payload)))
 }
 
 // recordHostedServed records a hosted request served without an error, under the scope its
@@ -322,7 +346,7 @@ func (s *Service) recordHostedServed(ctx context.Context, toolset *toolsets_repo
 		return
 	}
 	s.connections.Served(ctx, hostedConnectionScope(ctx, s.aiCatalog.SnapshotFor(ctx), toolset, cfg), payload.backendAnswered,
-		callerSubject(ctx), s.reportedClient(ctx, payload.request, toolset.ProjectID, toolset.Slug), mcpconnectionattempts.FromRequest(payload.request))
+		callerSubject(ctx, toolset.OrganizationID), s.reportedClient(ctx, payload.request, toolset.ProjectID, toolset.Slug), mcpconnectionattempts.FromRequest(payload.request))
 }
 
 func toolsCallRefusal(err error) (mcpconnectionattempts.Code, bool) {

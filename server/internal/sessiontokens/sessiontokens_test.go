@@ -159,11 +159,12 @@ func TestSigner_VerifiedSubjectToleratesExpiryButNotForgery(t *testing.T) {
 	_, err = signer.ValidateBearer(t.Context(), token, "platform-mcp", neverRevoked{})
 	require.Error(t, err)
 
-	verified, err := signer.VerifiedSubject(token)
+	verified, audience, err := signer.VerifiedSubject(token)
 	require.NoError(t, err)
 	require.Equal(t, subject.String(), verified.String())
+	require.Equal(t, jwt.ClaimStrings{"platform-mcp"}, audience)
 
-	_, err = sessiontokens.NewSigner("other-secret").VerifiedSubject(token)
+	_, _, err = sessiontokens.NewSigner("other-secret").VerifiedSubject(token)
 	require.Error(t, err)
 }
 

@@ -260,20 +260,20 @@ func (s *Signer) VerifiedJTI(token string) (string, error) {
 	return claims.ID, nil
 }
 
-// VerifiedSubject extracts the session subject after verifying the token's
-// signature, skipping expiry and audience validation. It says who a token was
-// minted for, never that the token is usable: callers use it to shape a
-// rejection, not to admit a request.
-func (s *Signer) VerifiedSubject(token string) (urn.SessionSubject, error) {
+// VerifiedSubject extracts the session subject and audience after verifying the
+// token's signature, skipping expiry and audience validation. It says who a token
+// was minted for and where, never that the token is usable: callers use it to
+// shape a rejection, not to admit a request.
+func (s *Signer) VerifiedSubject(token string) (urn.SessionSubject, jwt.ClaimStrings, error) {
 	claims, err := s.signatureVerifiedClaims(token)
 	if err != nil {
-		return urn.SessionSubject{}, err
+		return urn.SessionSubject{}, nil, err
 	}
 	subject, err := urn.ParseSessionSubject(claims.Subject)
 	if err != nil {
-		return urn.SessionSubject{}, fmt.Errorf("parse session subject: %w", err)
+		return urn.SessionSubject{}, nil, fmt.Errorf("parse session subject: %w", err)
 	}
-	return subject, nil
+	return subject, claims.Audience, nil
 }
 
 func (s *Signer) signatureVerifiedClaims(token string) (*SessionClaims, error) {

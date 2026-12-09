@@ -466,9 +466,9 @@ func TestCallerSubjectPreservesAuthenticatedAgent(t *testing.T) {
 	for _, userID := range []string{"", "authorizing-human"} {
 		t.Run(userID, func(t *testing.T) {
 			t.Parallel()
-			ctx := contextvalues.WithAuthenticatedActor(t.Context(), &contextvalues.AuthContext{UserID: userID}, urn.NewPrincipal(urn.PrincipalTypeAgent, agent.String()))
+			ctx := contextvalues.WithAuthenticatedActor(t.Context(), &contextvalues.AuthContext{ActiveOrganizationID: "org", UserID: userID}, urn.NewPrincipal(urn.PrincipalTypeAgent, agent.String()))
 			rec := mcpconnectionattemptstest.New(t)
-			rec.Recorder.Once(ctx, mcpconnectionattempts.ServerScope("org", uuid.New(), uuid.New(), mcpconnectionattempts.AppUnverified), mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeNoServerAccess, callerSubject(ctx))
+			rec.Recorder.Once(ctx, mcpconnectionattempts.ServerScope("org", uuid.New(), uuid.New(), mcpconnectionattempts.AppUnverified), mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeNoServerAccess, callerSubject(ctx, "org"))
 			row := rec.RequireEnded(mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeNoServerAccess)
 			require.Equal(t, urn.NewAgentSubject(agent).String(), row.SubjectURN)
 			hosted := mcpconnectionattemptstest.New(t)
@@ -488,18 +488,80 @@ func TestCallerSubjectNamesASessionAPIKey(t *testing.T) {
 	key := uuid.New()
 	toolset := &toolsetsrepo.Toolset{ID: uuid.New(), OrganizationID: "org", ProjectID: uuid.New(), Slug: "toolset"}
 
-	session := contextvalues.WithLegacyAPIKeyAuthorization(t.Context(), &contextvalues.AuthContext{APIKeyID: key.String()})
+	session := contextvalues.WithLegacyAPIKeyAuthorization(t.Context(), &contextvalues.AuthContext{ActiveOrganizationID: "org", APIKeyID: key.String()})
 	rec := mcpconnectionattemptstest.New(t)
 	(&Service{aiCatalog: aivendorstest.NewStore(), connections: rec.Recorder}).recordHostedServed(session, toolset, &hostedServing{}, &mcpInputs{resultSucceeded: true, backendAnswered: true}, "tools/call")
 	require.Equal(t, urn.NewAPIKeySubject(key).String(), rec.RequireServed(true).SubjectURN)
 
 	failed := mcpconnectionattemptstest.New(t)
-	failed.Recorder.Once(session, mcpconnectionattempts.ServerScope("org", uuid.New(), uuid.New(), mcpconnectionattempts.AppUnverified), mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeNoServerAccess, callerSubject(session))
+	failed.Recorder.Once(session, mcpconnectionattempts.ServerScope("org", uuid.New(), uuid.New(), mcpconnectionattempts.AppUnverified), mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeNoServerAccess, callerSubject(session, "org"))
 	require.Equal(t, urn.NewAPIKeySubject(key).String(), failed.RequireEnded(mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeNoServerAccess).SubjectURN)
 
-	owned := contextvalues.WithLegacyAPIKeyAuthorization(t.Context(), &contextvalues.AuthContext{UserID: "key-owner", APIKeyID: key.String()})
-	require.Equal(t, urn.NewUserSubject("key-owner").String(), resolvedCaller(owned).String(), "a key with an owner keeps naming the owner")
-	require.Nil(t, resolvedCaller(contextvalues.SetAuthContext(t.Context(), &contextvalues.AuthContext{})))
+	owned := contextvalues.WithLegacyAPIKeyAuthorization(t.Context(), &contextvalues.AuthContext{ActiveOrganizationID: "org", UserID: "key-owner", APIKeyID: key.String()})
+	require.Equal(t, urn.NewUserSubject("key-owner").String(), resolvedCaller(owned, "org").String(), "a key with an owner keeps naming the owner")
+	require.Nil(t, resolvedCaller(contextvalues.SetAuthContext(t.Context(), &contextvalues.AuthContext{}), "org"))
+}
+
+// Only a caller authenticated to this organization is named in its rows.
+func TestCallerSubjectOmitsAnotherOrganizationsCaller(t *testing.T) {
+	t.Parallel()
+	toolset := &toolsetsrepo.Toolset{ID: uuid.New(), OrganizationID: "org", ProjectID: uuid.New(), Slug: "toolset"}
+	for _, tc := range []struct {
+		name, organizationID, want string
+	}{
+		{name: "same organization", organizationID: "org", want: urn.NewUserSubject("caller").String()},
+		{name: "another organization", organizationID: "org_other", want: ""},
+		{name: "no organization", organizationID: "", want: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := contextvalues.SetAuthContext(t.Context(), &contextvalues.AuthContext{ActiveOrganizationID: tc.organizationID, UserID: "caller"})
+			failed := mcpconnectionattemptstest.New(t)
+			failed.Recorder.Once(ctx, mcpconnectionattempts.ServerScope("org", uuid.New(), uuid.New(), mcpconnectionattempts.AppUnverified), mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeNoServerAccess, callerSubject(ctx, "org"))
+			require.Equal(t, tc.want, failed.RequireEnded(mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeNoServerAccess).SubjectURN)
+
+			served := mcpconnectionattemptstest.New(t)
+			(&Service{aiCatalog: aivendorstest.NewStore(), connections: served.Recorder}).recordHostedServed(ctx, toolset, &hostedServing{}, &mcpInputs{resultSucceeded: true, backendAnswered: true}, "tools/call")
+			if tc.want == "" {
+				served.RequireNothing()
+			} else {
+				require.Equal(t, tc.want, served.RequireServed(true).SubjectURN)
+			}
+
+			// A gateway member's provider rejection is written only for a caller resolvedSubject names.
+			require.Equal(t, tc.want == "", (&metaGateContext{organizationID: "org"}).resolvedSubject(ctx) == nil)
+
+			gateway := mcpconnectionattemptstest.New(t)
+			gateway.Recorder.Once(ctx, mcpconnectionattempts.ServerScope("org", uuid.New(), uuid.New(), mcpconnectionattempts.AppUnverified), mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeNoServerAccess, (&metaGateContext{organizationID: "org"}).connectionSubject(ctx))
+			require.Equal(t, tc.want, gateway.RequireEnded(mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeNoServerAccess).SubjectURN)
+
+			rejected := mcpconnectionattemptstest.New(t)
+			serverID := uuid.New()
+			(&Service{aiCatalog: aivendorstest.NewStore(), connections: rejected.Recorder}).recordHostedToolsCallOutcome(ctx, &mcpInputs{organizationID: "org", projectID: uuid.New(), mcpServerID: &serverID, upstreamRejection: mcpconnectionattempts.CodeProviderRejected}, nil)
+			if tc.want == "" {
+				rejected.RequireNothing()
+			} else {
+				require.Equal(t, tc.want, rejected.RequireEnded(mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeProviderRejected).SubjectURN)
+			}
+		})
+	}
+}
+
+// Refusal attribution covers the single audiences Speakeasy mints.
+func TestUserSessionAudiencesAccepted(t *testing.T) {
+	t.Parallel()
+	audiences := userSessionBearerAudiences{Resource: "https://host/mcp/slug", Current: "urn:issuer", IssuerMCPServers: "urn:issuer:servers"}
+	for want, audience := range map[userSessionAcceptedAudience]string{
+		userSessionAudienceResource: audiences.Resource, userSessionAudienceCurrent: audiences.Current, userSessionAudienceIssuerMCPServers: audiences.IssuerMCPServers,
+	} {
+		kind, ok := audiences.accepted([]string{audience})
+		require.True(t, ok, audience)
+		require.Equal(t, want, kind)
+	}
+	for _, audience := range [][]string{nil, {"urn:elsewhere"}, {audiences.Current, "urn:elsewhere"}, {""}} {
+		_, ok := audiences.accepted(audience)
+		require.False(t, ok, audience)
+	}
 }
 
 func TestServerHeadersHaveCredential(t *testing.T) {
@@ -879,7 +941,7 @@ func TestRecordHostedToolsCallOutcomeNeedsACallerForPersonRejection(t *testing.T
 	record(t.Context(), mcpconnectionattempts.CodeSharedCredentialRejected).RequireEnded(mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeSharedCredentialRejected)
 	record(t.Context(), mcpconnectionattempts.CodeStaticKeyRejected).RequireEnded(mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeStaticKeyRejected)
 
-	signedIn := contextvalues.SetAuthContext(t.Context(), &contextvalues.AuthContext{UserID: "person"})
+	signedIn := contextvalues.SetAuthContext(t.Context(), &contextvalues.AuthContext{ActiveOrganizationID: "org", UserID: "person"})
 	row := record(signedIn, mcpconnectionattempts.CodeProviderRejected).RequireEnded(mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeProviderRejected)
 	require.Equal(t, urn.NewUserSubject("person").String(), row.SubjectURN)
 }
@@ -1110,7 +1172,7 @@ func TestOwnSignInClient(t *testing.T) {
 func TestRecordHostedServed(t *testing.T) {
 	t.Parallel()
 
-	signedIn := contextvalues.SetAuthContext(t.Context(), &contextvalues.AuthContext{UserID: "person"})
+	signedIn := contextvalues.SetAuthContext(t.Context(), &contextvalues.AuthContext{ActiveOrganizationID: "org", UserID: "person"})
 	serverID := uuid.New()
 	toolset := &toolsetsrepo.Toolset{ID: uuid.New(), OrganizationID: "org", ProjectID: uuid.New(), Slug: "toolset"}
 	record := func(cfg *hostedServing, method string, succeeded, answered bool) *mcpconnectionattemptstest.Recording {

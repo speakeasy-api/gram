@@ -113,6 +113,9 @@ type sessionPolicy struct {
 	// rowConfirmed reports that the policy was read from Postgres on this
 	// call, which proves the row is live.
 	rowConfirmed bool
+
+	// found reports that the session was found under the endpoint's issuer, even when its policy is unreadable.
+	found bool
 }
 
 func sessionPolicyCacheKey(issuerID, jti string) string {
@@ -209,9 +212,9 @@ func (s *Service) loadSessionPolicy(ctx context.Context, endpoint *ResolvedMcpEn
 
 	sel, err := toolfilter.ParseSessionPolicy(entry.Selection)
 	if err != nil {
-		return sessionPolicy{}, fmt.Errorf("parse stored tool selection: %w", err)
+		return sessionPolicy{selection: nil, refreshable: false, credentialID: uuid.Nil, rowConfirmed: false, found: true}, fmt.Errorf("parse stored tool selection: %w", err)
 	}
-	return sessionPolicy{selection: sel, refreshable: entry.Refreshable, credentialID: entry.CredentialID, rowConfirmed: rowConfirmed}, nil
+	return sessionPolicy{selection: sel, refreshable: entry.Refreshable, credentialID: entry.CredentialID, rowConfirmed: rowConfirmed, found: true}, nil
 }
 
 // requireLiveSession rejects a bearer whose user_sessions row is no longer
