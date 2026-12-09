@@ -184,7 +184,7 @@ type requestClient struct {
 }
 
 // FromRequest captures bounded client metadata, including the public listener's
-// resolved IP. Classification and hashing run on the writer.
+// resolved IP. Hashing runs on the writer. A Once row's limiter reads the User-Agent, outside its lock.
 // Without a request it sets nothing.
 func FromRequest(r *http.Request) Option {
 	if r == nil {
@@ -214,38 +214,45 @@ func (r *Recorder) stampClient(row *Row) {
 	client := row.client
 	row.client = requestClient{present: false, userAgent: "", ipAddress: "", appFamily: "", reported: nil}
 	// reportedUnknown is a session that reported a name no family knows, with reportedVersion.
-	reportedUnknown, reportedVersion := false, ""
+	family, version, reportedUnknown, reportedVersion := "", "", false, ""
 	if client.reported != nil {
-		name, version := client.reported()
-		row.ClientFamily, row.ClientVersion = classifyReported(name, version)
-		if name != "" && row.ClientFamily == "" {
-			reportedUnknown, reportedVersion = true, version
+		name, reported := client.reported()
+		family, version = classifyReported(name, reported)
+		if name != "" && family == "" {
+			reportedUnknown, reportedVersion = true, reported
 		}
 	}
-	if genericFamily(row.ClientFamily) && client.present {
-		// A browser User-Agent is generic too, so it can't replace a name the session reported.
-		family, version := classifyUserAgent(client.userAgent)
-		if row.ClientFamily == "" || NamedClient(family) {
-			row.ClientFamily, row.ClientVersion = family, version
-		}
-	}
-	// An admitted catalog client_id beats a runtime User-Agent, whose version isn't the app's.
-	if client.appFamily != "" && (row.ClientFamily == "" || row.ClientFamily == FamilyOther ||
-		row.ClientFamily == FamilyScript && vendorHostedRedirect[client.appFamily]) {
-		switch {
-		case reportedUnknown && !vendorHostedRedirect[client.appFamily]:
-			// Any local program can present this client_id, and this one named itself something else.
-			row.ClientFamily, row.ClientVersion = FamilyOther, ""
-		case validClientVersion(reportedVersion):
-			row.ClientFamily, row.ClientVersion = client.appFamily, reportedVersion
-		default:
-			row.ClientFamily, row.ClientVersion = client.appFamily, ""
-		}
-	}
+	row.ClientFamily, row.ClientVersion = client.fromRequest(family, version, reportedUnknown, reportedVersion)
 	if !client.present {
 		return
 	}
 	row.DeviceKey = r.deviceKeyFor(row.OrganizationID, client.ipAddress)
+}
+
+// fromRequest applies the User-Agent and the admitted catalog client_id to what the session reported.
+// The limiter uses it with nothing reported, so it folds rows the writer names alike.
+func (client requestClient) fromRequest(family, version string, reportedUnknown bool, reportedVersion string) (string, string) {
+	if genericFamily(family) && client.present {
+		// A browser User-Agent is generic too, so it can't replace a name the session reported.
+		uaFamily, uaVersion := classifyUserAgent(client.userAgent)
+		if family == "" || NamedClient(uaFamily) {
+			family, version = uaFamily, uaVersion
+		}
+	}
+	// An admitted catalog client_id beats a runtime User-Agent, whose version isn't the app's.
+	if client.appFamily != "" && (family == "" || family == FamilyOther ||
+		family == FamilyScript && vendorHostedRedirect[client.appFamily]) {
+		switch {
+		case reportedUnknown && !vendorHostedRedirect[client.appFamily]:
+			// Any local program can present this client_id, and this one named itself something else.
+			return FamilyOther, ""
+		case validClientVersion(reportedVersion):
+			return client.appFamily, reportedVersion
+		default:
+			return client.appFamily, ""
+		}
+	}
+	return family, version
 }
 
 // classifyReported returns no family for a name it does not know, so the User-Agent gets its turn.

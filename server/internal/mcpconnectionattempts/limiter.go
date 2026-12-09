@@ -1,6 +1,7 @@
 package mcpconnectionattempts
 
 import (
+	"hash/maphash"
 	"strings"
 	"sync"
 	"time"
@@ -29,7 +30,7 @@ const (
 	onceQueueShareNumerator   = 3
 	onceQueueShareDenominator = 4
 
-	// onceMaxKeys bounds memory to about 10 MiB, one template row per key.
+	// onceMaxKeys bounds memory to about 10 MiB, one template row per key, plus the client places.
 	onceMaxKeys = 10_000
 
 	// onceMaxOrgs bounds the per-organization ceilings the same way.
@@ -37,10 +38,39 @@ const (
 
 	// oncePendingPerPass bounds one periodic pass, so it holds the lock only briefly.
 	oncePendingPerPass = 1_000
+
+	// onceMaxClients bounds the clients and networks one row shape folds apart. More fold together.
+	onceMaxClients = 8
+
+	// onceClientIdle frees a client's place once its key's burst has refilled.
+	onceClientIdle = onceKeyBurst * onceKeyInterval
 )
 
-// onceKey is what one repeating single-request row looks like.
+// onceAddressSeed keys the address hash for this process only.
+var onceAddressSeed = maphash.MakeSeed()
+
+// onceKey is what one repeating single-request row looks like, from one client on one network.
 type onceKey struct {
+	onceShape
+
+	client onceClient
+
+	// overflow keeps rows past a shape's places apart from rows that carry no client.
+	overflow bool
+}
+
+// onceClient is what the writer reads client_family, client_version and device_key from.
+// A session's reported name is read on the writer, so it does not split the key.
+type onceClient struct {
+	family  string
+	version string
+
+	// address is a hash of the client IP, so the key holds no address.
+	address uint64
+}
+
+// onceShape is a row's key without its client.
+type onceShape struct {
 	organizationID string
 	serverID       string
 	step           string
@@ -53,6 +83,15 @@ type onceKey struct {
 
 	// remoteSessionClientID keeps two service connections' repeats apart.
 	remoteSessionClientID string
+
+	appKey    string
+	appFamily string
+}
+
+// onceClients are the clients a shape folded apart lately, with each one's last row.
+type onceClients struct {
+	clients []onceClient
+	seen    []time.Time
 }
 
 // onceEntry is one key's limit and the rows it has held back.
@@ -78,6 +117,9 @@ type onceDecision struct {
 
 	// foldID is the attempt id the row is stored under when it folds: held back, or carrying repeats.
 	foldID uuid.UUID
+
+	// overflow says the row shares its shape's overflow key, so it names no client.
+	overflow bool
 }
 
 // onceLimiter holds back Once rows, which have no proof of a real flow behind them, and
@@ -86,36 +128,110 @@ type onceLimiter struct {
 	mu          sync.Mutex
 	keys        *simplelru.LRU[onceKey, *onceEntry]
 	orgs        *simplelru.LRU[string, *rate.Limiter]
+	clients     *simplelru.LRU[onceShape, *onceClients]
 	withPending map[onceKey]struct{}
 	lost        int
 }
 
 func newOnceLimiter() *onceLimiter {
-	l := &onceLimiter{mu: sync.Mutex{}, keys: nil, orgs: nil, withPending: map[onceKey]struct{}{}, lost: 0}
+	l := &onceLimiter{mu: sync.Mutex{}, keys: nil, orgs: nil, clients: nil, withPending: map[onceKey]struct{}{}, lost: 0}
 	keys, keysErr := simplelru.NewLRU(onceMaxKeys, func(key onceKey, entry *onceEntry) {
 		l.lost += int(entry.pending)
 		delete(l.withPending, key)
 	})
 	orgs, orgsErr := simplelru.NewLRU[string, *rate.Limiter](onceMaxOrgs, nil)
-	if keysErr != nil || orgsErr != nil {
+	// A shape that leaves takes its keys along, so keys held stay within its places.
+	clients, clientsErr := simplelru.NewLRU(onceMaxKeys, func(shape onceShape, seen *onceClients) {
+		for _, client := range seen.clients {
+			l.keys.Remove(onceKey{onceShape: shape, client: client, overflow: false})
+		}
+		l.keys.Remove(onceKey{onceShape: shape, client: onceClient{family: "", version: "", address: 0}, overflow: true})
+	})
+	if keysErr != nil || orgsErr != nil || clientsErr != nil {
 		// Only a non-positive size fails, and these are constants.
 		panic("connection attempt limiter sizes must be positive")
 	}
-	l.keys, l.orgs = keys, orgs
+	l.keys, l.orgs, l.clients = keys, orgs, clients
 	return l
 }
 
-func onceKeyOf(row Row) onceKey {
-	// Anonymous subjects and refused ones anyone can mint can't tell callers apart, so they fold.
-	subject := row.SubjectURN
-	if strings.HasPrefix(subject, string(urn.SessionSubjectKindAnonymous)+":") || row.foldSubjects != "" {
-		subject = ""
+// onceSubject is the subject a row folds by. Anonymous subjects and refused ones anyone can mint
+// can't tell callers apart, so they fold.
+func onceSubject(row Row) string {
+	if strings.HasPrefix(row.SubjectURN, string(urn.SessionSubjectKindAnonymous)+":") || row.foldSubjects != "" {
+		return ""
 	}
+	return row.SubjectURN
+}
+
+func onceShapeOf(row Row) onceShape {
 	what := row.Reason
 	if what == "" {
 		what = row.StepResult
 	}
-	return onceKey{organizationID: row.OrganizationID, serverID: row.ServerID, step: row.Step, what: what, subject: subject, providerHost: row.ProviderHost, memberID: row.MemberID, method: row.foldMethod, fold: row.foldSubjects, remoteSessionClientID: row.RemoteSessionClientID}
+	return onceShape{organizationID: row.OrganizationID, serverID: row.ServerID, step: row.Step, what: what, subject: onceSubject(row), providerHost: row.ProviderHost, memberID: row.MemberID, method: row.foldMethod, fold: row.foldSubjects, remoteSessionClientID: row.RemoteSessionClientID, appKey: row.AppKey, appFamily: row.client.appFamily}
+}
+
+// onceKeyOf is a row's key before places are checked. It reads the User-Agent, so call it outside the lock.
+func onceKeyOf(row Row) onceKey {
+	client := onceClient{family: "", version: "", address: 0}
+	if row.client.ipAddress != "" {
+		client.address = maphash.String(onceAddressSeed, row.client.ipAddress)
+	}
+	family, version := row.client.fromRequest("", "", false, "")
+	client.family, client.version = family, strings.Clone(version)
+	return onceKey{onceShape: onceShapeOf(row), client: client, overflow: false}
+}
+
+// placed keeps a shape's rows apart by client and network, up to onceMaxClients at a time.
+// Past that they share the overflow key, which names no client.
+func (l *onceLimiter) placed(key onceKey, now time.Time) (onceKey, bool) {
+	none := onceClient{family: "", version: "", address: 0}
+	if key.client == none || l.admitClient(key.onceShape, key.client, now) {
+		return key, false
+	}
+	return onceKey{onceShape: key.onceShape, client: none, overflow: true}, true
+}
+
+// admitClient reports whether client has, or can take, one of shape's places.
+func (l *onceLimiter) admitClient(shape onceShape, client onceClient, now time.Time) bool {
+	seen, ok := l.clients.Get(shape)
+	if !ok {
+		seen = &onceClients{clients: nil, seen: nil}
+		l.clients.Add(shape, seen)
+	}
+	idle := -1
+	for i, c := range seen.clients {
+		if c == client {
+			seen.seen[i] = now
+			return true
+		}
+		if idle < 0 && now.Sub(seen.seen[i]) >= onceClientIdle && l.releasable(onceKey{onceShape: shape, client: c, overflow: false}) {
+			idle = i
+		}
+	}
+	switch {
+	case len(seen.clients) < onceMaxClients:
+		seen.clients, seen.seen = append(seen.clients, client), append(seen.seen, now)
+	case idle >= 0:
+		l.keys.Remove(onceKey{onceShape: shape, client: seen.clients[idle], overflow: false})
+		seen.clients[idle], seen.seen[idle] = client, now
+	default:
+		return false
+	}
+	return true
+}
+
+// releasable is a key with no held-back count, so dropping it loses nothing.
+func (l *onceLimiter) releasable(key onceKey) bool {
+	entry, ok := l.keys.Peek(key)
+	return !ok || entry.pending == 0
+}
+
+// dropClient clears what names a row's client and network, for an overflow row that stands for many.
+// The app key stays, so the app is still known.
+func (row *Row) dropClient() {
+	row.client = requestClient{present: false, userAgent: "", ipAddress: "", appFamily: "", reported: nil}
 }
 
 func (l *onceLimiter) entry(key onceKey) *onceEntry {
@@ -159,24 +275,28 @@ func (l *onceLimiter) take(row Row, now time.Time) onceDecision {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
+	key, overflow := l.placed(key, now)
+	if overflow {
+		row.dropClient()
+	}
 	entry := l.entry(key)
 	reservation := entry.limiter.ReserveN(now, 1)
 	if reservation.DelayFrom(now) > 0 {
 		reservation.CancelAt(now)
 		foldID := l.hold(key, entry, row)
-		return onceDecision{allowed: false, repeats: 0, lost: l.takeLost(), foldID: foldID}
+		return onceDecision{allowed: false, repeats: 0, lost: l.takeLost(), foldID: foldID, overflow: overflow}
 	}
 	if !l.org(row.OrganizationID).AllowN(now, 1) {
 		reservation.CancelAt(now)
 		foldID := l.hold(key, entry, row)
-		return onceDecision{allowed: false, repeats: 0, lost: l.takeLost(), foldID: foldID}
+		return onceDecision{allowed: false, repeats: 0, lost: l.takeLost(), foldID: foldID, overflow: overflow}
 	}
 	repeats, foldID := entry.pending, entry.foldID
 	entry.pending = 0
 	entry.foldID = uuid.Nil
 	entry.template = Row{} //nolint:exhaustruct_v5 // drops the held-back row
 	delete(l.withPending, key)
-	return onceDecision{allowed: true, repeats: repeats, lost: l.takeLost(), foldID: foldID}
+	return onceDecision{allowed: true, repeats: repeats, lost: l.takeLost(), foldID: foldID, overflow: overflow}
 }
 
 // allowOrganization spends from the organization's ceiling alone, for a Start row.
@@ -188,14 +308,18 @@ func (l *onceLimiter) allowOrganization(organizationID string, now time.Time) bo
 }
 
 // holdBack counts a row another limit refused. Its decision holds any count lost to eviction and the id it folds into.
-func (l *onceLimiter) holdBack(row Row) onceDecision {
+func (l *onceLimiter) holdBack(row Row, now time.Time) onceDecision {
 	key := onceKeyOf(row)
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
+	key, overflow := l.placed(key, now)
+	if overflow {
+		row.dropClient()
+	}
 	foldID := l.hold(key, l.entry(key), row)
-	return onceDecision{allowed: false, repeats: 0, lost: l.takeLost(), foldID: foldID}
+	return onceDecision{allowed: false, repeats: 0, lost: l.takeLost(), foldID: foldID, overflow: overflow}
 }
 
 // pendingRows returns one row per key with a held-back count, for bursts that stopped. The row

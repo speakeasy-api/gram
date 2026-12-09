@@ -409,10 +409,10 @@ func TestReference_APassOfHeldRowsKeepsTheFoldID(t *testing.T) {
 	limiter := newOnceLimiter()
 	row := limiterRow("org", "server", "invalid_request", "")
 	row.AttemptID = uuid.New()
-	first := limiter.holdBack(row).foldID
+	first := limiter.holdBack(row, time.Now()).foldID
 	later := row
 	later.AttemptID = uuid.New()
-	require.Equal(t, first, limiter.holdBack(later).foldID)
+	require.Equal(t, first, limiter.holdBack(later, time.Now()).foldID)
 
 	rows := limiter.pendingRows(time.Now(), true)
 	require.Len(t, rows, 1)

@@ -5,6 +5,9 @@ import (
 	"encoding/base64"
 	"fmt"
 	"log"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
 	"os"
 	"slices"
 	"testing"
@@ -13,10 +16,12 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/attemptlog"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
+	"github.com/speakeasy-api/gram/server/internal/requestip"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
@@ -416,6 +421,66 @@ func TestDenied_CountsPeopleAndNetworks(t *testing.T) {
 	require.Equal(t, uint64(3), clients[1].Attempts)
 	require.Equal(t, uint64(2), clients[1].Networks)
 	require.Equal(t, uint64(0), clients[1].People)
+}
+
+// A burst of refusals from two apps and two networks keeps each app's count and network.
+func TestDenied_ABurstFromTwoAppsAndNetworksCountsEach(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	recorder := mcpconnectionattempts.NewRecorder(testenv.NewLogger(t), sdkmetric.NewMeterProvider(), f.ch,
+		func(context.Context, string) (bool, error) { return true, nil },
+		mcpconnectionattempts.WithDeviceKeys(func(string, string) ([]byte, error) { return []byte("device-key"), nil }))
+	refuse := func(app mcpconnectionattempts.App, address string, n int) {
+		req := httptest.NewRequest(http.MethodGet, "/authorize", nil)
+		req = req.WithContext(requestip.WithContext(req.Context(), requestip.Result{Addr: netip.MustParseAddr(address), Source: requestip.SourceHeader}))
+		req.Header.Set("User-Agent", "Mozilla/5.0")
+		for range n {
+			scope := mcpconnectionattempts.ServerScope(f.org, f.project, f.server, app)
+			recorder.Once(t.Context(), scope, mcpconnectionattempts.StepInboundAuthorize, mcpconnectionattempts.CodeCIMDAdmissionDenied, mcpconnectionattempts.FromRequest(req))
+		}
+	}
+	refuse(mcpconnectionattempts.AppOtherMetadataURL, "198.51.100.1", 8)
+	refuse(mcpconnectionattempts.AppOtherMetadataURL, "198.51.100.2", 3)
+	refuse(mcpconnectionattempts.AppDCR, "198.51.100.2", 4)
+	require.NoError(t, recorder.ShutdownAndWait(t.Context()))
+
+	clients, err := attemptlog.Denied(t.Context(), f.ch, f.scope(), f.now.Add(time.Minute))
+	require.NoError(t, err)
+	got := map[string][2]uint64{}
+	for _, c := range clients {
+		got[c.AppKey] = [2]uint64{c.Attempts, c.Networks}
+	}
+	require.Equal(t, map[string][2]uint64{
+		mcpconnectionattempts.AppOtherMetadataURL.String(): {11, 2},
+		mcpconnectionattempts.AppDCR.String():              {4, 1},
+	}, got)
+}
+
+// Refusals past a row shape's places name no network, so Networks counts only the networks rows name.
+func TestDenied_RefusalsPastTheirPlacesNameNoNetwork(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	recorder := mcpconnectionattempts.NewRecorder(testenv.NewLogger(t), sdkmetric.NewMeterProvider(), f.ch,
+		func(context.Context, string) (bool, error) { return true, nil },
+		mcpconnectionattempts.WithDeviceKeys(func(string, string) ([]byte, error) { return []byte("device-key"), nil }))
+	for i := range 12 {
+		req := httptest.NewRequest(http.MethodGet, "/authorize", nil)
+		req = req.WithContext(requestip.WithContext(req.Context(), requestip.Result{Addr: netip.AddrFrom4([4]byte{198, 51, 100, byte(i + 1)}), Source: requestip.SourceHeader}))
+		req.Header.Set("User-Agent", "Mozilla/5.0")
+		for range 2 {
+			scope := mcpconnectionattempts.ServerScope(f.org, f.project, f.server, mcpconnectionattempts.AppOtherMetadataURL)
+			recorder.Once(t.Context(), scope, mcpconnectionattempts.StepInboundAuthorize, mcpconnectionattempts.CodeCIMDAdmissionDenied, mcpconnectionattempts.FromRequest(req))
+		}
+	}
+	require.NoError(t, recorder.ShutdownAndWait(t.Context()))
+
+	clients, err := attemptlog.Denied(t.Context(), f.ch, f.scope(), f.now.Add(time.Minute))
+	require.NoError(t, err)
+	got := map[string][2]uint64{}
+	for _, c := range clients {
+		got[c.App] = [2]uint64{c.Attempts, c.Networks}
+	}
+	require.Equal(t, map[string][2]uint64{mcpconnectionattempts.FamilyBrowser: {16, 8}, "": {8, 0}}, got)
 }
 
 func TestSignIns_SixHourBucketsStartOnUTCBoundaries(t *testing.T) {

@@ -490,8 +490,8 @@ func TestRepeats_QueueReservedRowsCountOnTheKey(t *testing.T) {
 
 	limiter := newOnceLimiter()
 	row := limiterRow("org", "server", "invalid_request", "")
-	require.Zero(t, limiter.holdBack(row).lost)
-	require.Zero(t, limiter.holdBack(row).lost)
+	require.Zero(t, limiter.holdBack(row, time.Now()).lost)
+	require.Zero(t, limiter.holdBack(row, time.Now()).lost)
 
 	rows := limiter.pendingRows(time.Now(), false)
 	require.Len(t, rows, 1)
@@ -507,7 +507,7 @@ func TestRepeats_PeriodicPassStaysWithinTheCeiling(t *testing.T) {
 	for i := range onceOrgBurst {
 		require.True(t, limiterAllows(limiter, limiterRow("org", strconv.Itoa(i), "invalid_request", ""), now))
 	}
-	require.Zero(t, limiter.holdBack(limiterRow("org", "quiet", "invalid_request", "")).lost)
+	require.Zero(t, limiter.holdBack(limiterRow("org", "quiet", "invalid_request", ""), now).lost)
 
 	require.Empty(t, limiter.pendingRows(now, false))
 	require.Len(t, limiter.pendingRows(now, true), 1)
@@ -519,7 +519,7 @@ func TestRepeats_EvictionCountsWhatItLoses(t *testing.T) {
 	limiter := newOnceLimiter()
 	first := limiterRow("org-first", "server", "invalid_request", "")
 	for range 3 {
-		require.Zero(t, limiter.holdBack(first).lost)
+		require.Zero(t, limiter.holdBack(first, time.Now()).lost)
 	}
 
 	lost := 0
@@ -682,6 +682,179 @@ func TestOnceLimiter_ServiceConnectionsFoldApart(t *testing.T) {
 		repeats[row.RemoteSessionClientID] = row.Repeats
 	}
 	require.Equal(t, map[string]uint32{first.String(): 3, second.String(): 2}, repeats)
+}
+
+func clientRow(appKey, userAgent, address string) Row {
+	row := limiterRow("org", "server", CodeCIMDAdmissionDenied.String(), "")
+	row.AppKey = appKey
+	row.client = requestClient{present: true, userAgent: userAgent, ipAddress: address, appFamily: "", reported: nil}
+	return row
+}
+
+// Past the burst, two apps, clients or networks fold apart, so each stored row names its own.
+func TestOnceLimiter_AppsClientsAndNetworksFoldApart(t *testing.T) {
+	t.Parallel()
+
+	limiter := newOnceLimiter()
+	now := time.Now()
+	first := clientRow("dcr", "claude-code/2.0.1", "198.51.100.1")
+	others := []Row{
+		clientRow("other_metadata_url", "claude-code/2.0.1", "198.51.100.1"),
+		clientRow("dcr", "claude-code/2.0.1", "198.51.100.2"),
+		clientRow("dcr", "cursor/1.0", "198.51.100.1"),
+		clientRow("dcr", "claude-code/2.0.2", "198.51.100.1"),
+	}
+	for range onceKeyBurst {
+		require.True(t, limiterAllows(limiter, first, now))
+	}
+	require.False(t, limiterAllows(limiter, first, now))
+	for _, other := range others {
+		require.True(t, limiterAllows(limiter, other, now), "%s %s %s has its own burst", other.AppKey, other.client.userAgent, other.client.ipAddress)
+	}
+
+	same := clientRow("dcr", "claude-code/2.0.1 (cli)", "198.51.100.1")
+	require.False(t, limiterAllows(limiter, same, now), "a User-Agent the writer reads the same way folds")
+	rows := limiter.pendingRows(now, true)
+	require.Len(t, rows, 1)
+	require.Equal(t, uint32(1), rows[0].Repeats)
+}
+
+// A flood from ever new networks or clients can't take more than onceMaxClients keys for one row shape.
+func TestOnceLimiter_ClientsPerShapeAreBounded(t *testing.T) {
+	t.Parallel()
+
+	limiter := newOnceLimiter()
+	now := time.Now()
+	allowed := 0
+	for i := range onceMaxClients * 10 {
+		if limiterAllows(limiter, clientRow("dcr", "curl/8.0", "2001:db8::"+strconv.FormatInt(int64(i+1), 16)), now) {
+			allowed++
+		}
+	}
+	require.Equal(t, onceMaxClients+onceKeyBurst, allowed, "one row per place, then the shared key's burst")
+	require.Equal(t, onceMaxClients+1, limiter.keys.Len())
+
+	later := now.Add(onceClientIdle)
+	require.True(t, limiterAllows(limiter, clientRow("dcr", "curl/8.0", "2001:db8::ffff"), later), "an idle place is free again")
+	require.Equal(t, onceMaxClients+1, limiter.keys.Len(), "the idle client's key went with its place")
+}
+
+// A place whose client still has a held-back count is not given away, so the count is not lost.
+func TestOnceLimiter_APlaceWithACountIsKept(t *testing.T) {
+	t.Parallel()
+
+	limiter := newOnceLimiter()
+	now := time.Now()
+	address := func(i int) string { return "2001:db8::" + strconv.FormatInt(int64(i+1), 16) }
+	for i := range onceMaxClients {
+		for range onceKeyBurst + 1 {
+			limiterAllows(limiter, clientRow("dcr", "curl/8.0", address(i)), now)
+		}
+	}
+	later := now.Add(onceClientIdle)
+	decision := limiter.take(clientRow("dcr", "curl/8.0", "2001:db8::ffff"), later)
+	require.True(t, decision.overflow, "every place still holds a count")
+	require.Equal(t, onceMaxClients+1, limiter.keys.Len())
+
+	rows := limiter.pendingRows(later, true)
+	require.Len(t, rows, onceMaxClients)
+	for _, row := range rows {
+		require.Equal(t, uint32(0), row.Repeats, "each held row is written")
+	}
+	require.False(t, limiter.take(clientRow("dcr", "curl/8.0", "2001:db8::fffe"), later).overflow, "a place whose count was written is free")
+	require.Equal(t, onceMaxClients+1, limiter.keys.Len())
+}
+
+// Rows past a shape's places stand for many clients, so they keep none.
+func TestOnceLimiter_OverflowRowsNameNoClient(t *testing.T) {
+	t.Parallel()
+
+	limiter := newOnceLimiter()
+	now := time.Now()
+	admitted := func(userAgent, address string) Row {
+		row := clientRow("dcr", userAgent, address)
+		row.client.appFamily = FamilyClaudeAI
+		return row
+	}
+	for i := range onceMaxClients {
+		limiterAllows(limiter, admitted("curl/8.0", "2001:db8::"+strconv.FormatInt(int64(i+1), 16)), now)
+	}
+	for range onceKeyBurst + 2 {
+		limiterAllows(limiter, admitted("python-requests/2.31", "198.51.100.9"), now)
+	}
+	rows := limiter.pendingRows(now, true)
+	require.Len(t, rows, 1)
+	require.False(t, rows[0].client.present)
+	require.Empty(t, rows[0].client.ipAddress)
+	(&Recorder{}).stampClient(&rows[0])
+	require.Empty(t, rows[0].ClientFamily, "not even the catalog family its client id names")
+	require.Empty(t, rows[0].DeviceKey)
+	require.Equal(t, "dcr", rows[0].AppKey)
+}
+
+// Without a reported session, the key names the client the writer stores, so the catalog
+// fallback can't spend places on versions the writer folds together.
+func TestOnceLimiter_KeyReadsTheClientLikeTheWriter(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct{ userAgent, appFamily string }{
+		"no request, catalog":    {"", FamilyClaudeAI},
+		"unknown agent, catalog": {"weird-thing", FamilyClaudeAI},
+		"hosted script":          {"curl/8.1", FamilyClaudeAI},
+		"script, local catalog":  {"curl/8.1", FamilyClaudeCode},
+		"named agent, catalog":   {"cursor/1.2", FamilyClaudeAI},
+		"browser":                {"Mozilla/5.0", FamilyClaudeAI},
+		"script, no catalog":     {"curl/8.1", ""},
+	} {
+		row := clientRow("dcr", tc.userAgent, "198.51.100.1")
+		row.client.present = tc.userAgent != ""
+		row.client.appFamily = tc.appFamily
+		stamped := row
+		(&Recorder{}).stampClient(&stamped)
+		key := onceKeyOf(row)
+		require.Equal(t, stamped.ClientFamily, key.client.family, name)
+		require.Equal(t, stamped.ClientVersion, key.client.version, name)
+	}
+
+	limiter := newOnceLimiter()
+	now := time.Now()
+	for i := range onceMaxClients {
+		row := clientRow("dcr", "curl/8."+strconv.Itoa(i), "198.51.100.1")
+		row.client.appFamily = FamilyClaudeAI
+		limiterAllows(limiter, row, now)
+	}
+	second := clientRow("dcr", "curl/8.0", "198.51.100.2")
+	second.client.appFamily = FamilyClaudeAI
+	require.False(t, limiter.take(second, now).overflow, "the runtime versions are one client")
+}
+
+// Overflow and rows that carry no client never share a key, so neither names the other's count.
+func TestOnceLimiter_OverflowIsApartFromRowsWithNoClient(t *testing.T) {
+	t.Parallel()
+
+	limiter := newOnceLimiter()
+	now := time.Now()
+	for i := range onceMaxClients {
+		limiterAllows(limiter, clientRow("dcr", "curl/8.0", "2001:db8::"+strconv.FormatInt(int64(i+1), 16)), now)
+	}
+	overflow := clientRow("dcr", "curl/8.0", "198.51.100.9")
+	overflow.AttemptID = uuid.New()
+	requestless := limiterRow("org", "server", CodeCIMDAdmissionDenied.String(), "")
+	requestless.AppKey = "dcr"
+	requestless.AttemptID = uuid.New()
+	ReportedClient(func() (string, string) { return "cursor", "1.0" }).apply(&requestless)
+	heldOverflow := limiter.holdBack(overflow, now)
+	heldRequestless := limiter.holdBack(requestless, now)
+	require.True(t, heldOverflow.overflow)
+	require.NotEqual(t, heldOverflow.foldID, heldRequestless.foldID)
+
+	rows := limiter.pendingRows(now, true)
+	families := map[string]int{}
+	for i := range rows {
+		(&Recorder{}).stampClient(&rows[i])
+		families[rows[i].ClientFamily]++
+	}
+	require.Equal(t, map[string]int{"": 1, FamilyCursor: 1}, families)
 }
 
 func traced(ctx context.Context, n int) (context.Context, string) {

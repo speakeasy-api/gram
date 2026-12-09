@@ -320,7 +320,7 @@ func TestReportedClient_LateRowIsNamed(t *testing.T) {
 	limiter := newOnceLimiter()
 	row, err := RowAt(Begin(testScope()), StepMCPRequest, CodeProviderServerError, true, time.Now(), ReportedClient(func() (string, string) { return "cursor", "1.2" }))
 	require.NoError(t, err)
-	limiter.holdBack(row)
+	limiter.holdBack(row, time.Now())
 	rows := limiter.pendingRows(time.Now(), true)
 	require.Len(t, rows, 1)
 	(&Recorder{}).stampClient(&rows[0])

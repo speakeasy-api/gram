@@ -783,9 +783,12 @@ func (r *Recorder) record(ctx context.Context, attempt Attempt, step Step, what 
 		if decision.repeats > 0 {
 			row.dropFoldedSubject()
 		}
+		if decision.overflow {
+			row.dropClient()
+		}
 		if !decision.allowed {
 			// Callers with no known subject fold together, so the shared id isn't this caller's.
-			if onceKeyOf(row).subject != "" {
+			if onceSubject(row) != "" {
 				r.leaveReference(ctx, step, row.OrganizationID, decision.foldID, what)
 				referenced = true
 			}
@@ -905,12 +908,13 @@ func (r *Recorder) admitOnce(row Row) (decision onceDecision, stopped bool) {
 	defer r.stopMu.RUnlock()
 
 	if r.stopped {
-		return onceDecision{allowed: false, repeats: 0, lost: 0, foldID: uuid.Nil}, true
+		return onceDecision{allowed: false, repeats: 0, lost: 0, foldID: uuid.Nil, overflow: false}, true
 	}
+	now := time.Now()
 	if r.queueReserved() {
-		return r.limiter.holdBack(row), false
+		return r.limiter.holdBack(row, now), false
 	}
-	return r.limiter.take(row, time.Now()), false
+	return r.limiter.take(row, now), false
 }
 
 // enqueue holds the lock only for a non-blocking send, and reports any drop after releasing it.
