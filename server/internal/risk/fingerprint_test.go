@@ -289,6 +289,31 @@ func TestDeriveCurrentKey_IsSeparatePerPurposeAndTenant(t *testing.T) {
 	require.NotEqual(t, key, otherPurpose)
 }
 
+// DeriveKey reaches a retired version, and under the current one matches DeriveCurrentKey.
+func TestDeriveKey_ByVersion(t *testing.T) {
+	t.Parallel()
+
+	ring, err := risk.ParsePepperKeyRing(keyRingJSON(t, "v2", map[string][]byte{
+		"v2": []byte("current-pepper-key-material-0002"),
+		"v1": []byte("retired-pepper-key-material-0001"),
+	}))
+	require.NoError(t, err)
+	require.Equal(t, "v2", ring.CurrentVersion())
+
+	current, err := ring.DeriveCurrentKey("gram/test", "org-a")
+	require.NoError(t, err)
+	v2, err := ring.DeriveKey("v2", "gram/test", "org-a")
+	require.NoError(t, err)
+	require.Equal(t, current, v2)
+
+	v1, err := ring.DeriveKey("v1", "gram/test", "org-a")
+	require.NoError(t, err)
+	require.NotEqual(t, v2, v1)
+
+	_, err = ring.DeriveKey("v3", "gram/test", "org-a")
+	require.ErrorIs(t, err, risk.ErrFingerprintPepperKeyNotFound)
+}
+
 // A process with no keyring gets an error, never a panic, so its device key stays empty.
 func TestDeriveCurrentKey_ZeroFingerprinterErrors(t *testing.T) {
 	t.Parallel()

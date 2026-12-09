@@ -196,10 +196,21 @@ func (p Fingerprinter) deriveKey(version string, tenantID string, cache map[stri
 // info label keeps it cryptographically separate from fingerprints and from other uses, so the
 // fingerprint label is refused. A zero Fingerprinter returns an error.
 func (p Fingerprinter) DeriveCurrentKey(info, tenantID string) ([]byte, error) {
+	return p.DeriveKey(p.currentVersion, info, tenantID)
+}
+
+// CurrentVersion returns the pepper version that keys new values, or "" for a zero Fingerprinter.
+func (p Fingerprinter) CurrentVersion() string {
+	return p.currentVersion
+}
+
+// DeriveKey is DeriveCurrentKey under a given pepper version, so values keyed before a rotation
+// can still be matched.
+func (p Fingerprinter) DeriveKey(version, info, tenantID string) ([]byte, error) {
 	if info == hkdfInfo {
 		return nil, ErrReservedKeyInfo
 	}
-	pepper, err := p.get(p.currentVersion)
+	pepper, err := p.get(version)
 	if err != nil {
 		return nil, err
 	}
