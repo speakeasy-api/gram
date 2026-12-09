@@ -6866,6 +6866,12 @@ CREATE TABLE IF NOT EXISTS remote_sessions (
   validation_status TEXT,
   validation_reason TEXT,
 
+  -- Why and when the grant stopped being usable, set when Speakeasy clears its
+  -- refresh token or removes it; reset on a fresh authorization. ended_reason
+  -- is one of the closed set application code owns.
+  ended_reason TEXT,
+  ended_at timestamptz,
+
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   deleted_at timestamptz,
@@ -6904,6 +6910,8 @@ COMMENT ON COLUMN remote_sessions.enrichment IS '@access: opaque-restricted';
 COMMENT ON COLUMN remote_sessions.last_validated_at IS '@access: confidential';
 COMMENT ON COLUMN remote_sessions.validation_status IS '@access: confidential';
 COMMENT ON COLUMN remote_sessions.validation_reason IS '@access: opaque-restricted';
+COMMENT ON COLUMN remote_sessions.ended_reason IS '@access: confidential';
+COMMENT ON COLUMN remote_sessions.ended_at IS '@access: confidential';
 COMMENT ON COLUMN remote_sessions.created_at IS '@access: confidential';
 COMMENT ON COLUMN remote_sessions.updated_at IS '@access: confidential';
 COMMENT ON COLUMN remote_sessions.deleted_at IS '@access: confidential';

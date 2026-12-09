@@ -97,6 +97,10 @@ type RemoteSession struct {
 	// @access: opaque-restricted
 	ValidationReason pgtype.Text
 	// @access: confidential
+	EndedReason pgtype.Text
+	// @access: confidential
+	EndedAt pgtype.Timestamptz
+	// @access: confidential
 	CreatedAt pgtype.Timestamptz
 	// @access: confidential
 	UpdatedAt pgtype.Timestamptz
