@@ -594,8 +594,8 @@ func buildsCheck(fn *types.Func) bool {
 		return false
 	}
 	results := fn.Signature().Results()
-	for i := range results.Len() {
-		if named, ok := results.At(i).Type().(*types.Named); ok && named.Obj().Pkg() == fn.Pkg() && named.Obj().Name() == "Check" {
+	for v := range results.Variables() {
+		if named, ok := v.Type().(*types.Named); ok && named.Obj().Pkg() == fn.Pkg() && named.Obj().Name() == "Check" {
 			return true
 		}
 	}

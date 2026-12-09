@@ -3,6 +3,7 @@ package risk_analysis
 import (
 	"context"
 	"encoding/json"
+	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore"
 	"log/slog"
 	"strings"
 	"time"
@@ -34,7 +35,7 @@ type batchMessage struct {
 	RecentUntrustedContent string
 	// UserID is the scanned chat's owner (empty for unattributed sessions),
 	// carried on every scan request for scanning-volume attribution and the
-	// handlers' Shadow MCP bypass checks. GetMessageContentBatch must return
+	// handlers' Shadow MCP bypass checks. ListMessageContents must return
 	// the same WorkOS user-id space that authz.ResolveUserPrincipals expects.
 	UserID string
 	// CreatedAt is when the message was recorded, stamped on each tool call of
@@ -152,7 +153,7 @@ type recordedToolCall struct {
 
 const malformedToolCallsName = "tool_calls"
 
-func newBatchMessages(ctx context.Context, logger *slog.Logger, rows []repo.GetMessageContentBatchRow) []batchMessage {
+func newBatchMessages(ctx context.Context, logger *slog.Logger, rows []transcriptstore.ListMessageContentsRow) []batchMessage {
 	messages := make([]batchMessage, 0, len(rows))
 	for _, row := range rows {
 		msg, ok := newBatchMessage(ctx, logger, row.ID, row.Role, row.Content, row.ToolCalls)

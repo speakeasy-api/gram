@@ -12,7 +12,12 @@ import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatDetailSheet } from "./ChatDetailPanel";
 
-const state = vi.hoisted(() => ({ chat: undefined as Chat | undefined }));
+const state = vi.hoisted(() => ({
+  chat: undefined as Chat | undefined,
+  searchMessages: [] as ChatMessage[],
+  searchError: false,
+  searchScanFailed: false,
+}));
 
 const messages: ChatMessage[] = [
   {
@@ -57,9 +62,13 @@ vi.mock("./useChatTranscript", () => ({
 }));
 
 vi.mock("./useWindowedTranscript", () => ({
-  useWindowedTranscript: () => ({
+  useWindowedTranscript: (
+    _chatId: string,
+    enabled: boolean,
+    request: { query?: string },
+  ) => ({
     chat: undefined,
-    messages: [],
+    messages: enabled && request.query ? state.searchMessages : [],
     gaps: new Set<number>(),
     hasMoreBefore: false,
     hasMoreAfter: false,
@@ -71,7 +80,11 @@ vi.mock("./useWindowedTranscript", () => ({
     loadAll: vi.fn(),
     loadingKey: null,
     isLoading: false,
-    isError: false,
+    isScanning: false,
+    scannedMessages: 0,
+    totalMessages: 0,
+    scanFailed: enabled && request.query ? state.searchScanFailed : false,
+    isError: enabled && request.query ? state.searchError : false,
     isForbidden: false,
   }),
 }));
@@ -406,5 +419,54 @@ describe("ChatDetailSheet session cost", () => {
 
     expect(screen.getAllByText("$0.42").length).toBeGreaterThan(0);
     expect(screen.queryByLabelText("Unknown cost")).toBeNull();
+  });
+});
+
+describe("ChatDetailSheet search", () => {
+  afterEach(() => {
+    cleanup();
+    state.chat = undefined;
+    state.searchMessages = [];
+    state.searchError = false;
+    state.searchScanFailed = false;
+  });
+
+  it("keeps the matches found so far and marks the count incomplete when the search stops early", async () => {
+    state.searchMessages = messages;
+    state.searchError = true;
+    state.searchScanFailed = true;
+    renderPanel(makeChat({}));
+
+    fireEvent.change(screen.getByPlaceholderText("Search this conversation…"), {
+      target: { value: "incidents" },
+    });
+
+    expect(await screen.findByLabelText("Search stopped early")).toBeTruthy();
+    expect(screen.getByText("1/2")).toBeTruthy();
+  });
+
+  it("shows no warning while a search completes", async () => {
+    state.searchMessages = messages;
+    renderPanel(makeChat({}));
+
+    fireEvent.change(screen.getByPlaceholderText("Search this conversation…"), {
+      target: { value: "incidents" },
+    });
+
+    expect(await screen.findByText("1/2")).toBeTruthy();
+    expect(screen.queryByLabelText("Search stopped early")).toBeNull();
+  });
+
+  it("shows no warning when only a context load failed after a complete scan", async () => {
+    state.searchMessages = messages;
+    state.searchError = true;
+    renderPanel(makeChat({}));
+
+    fireEvent.change(screen.getByPlaceholderText("Search this conversation…"), {
+      target: { value: "incidents" },
+    });
+
+    expect(await screen.findByText("1/2")).toBeTruthy();
+    expect(screen.queryByLabelText("Search stopped early")).toBeNull();
   });
 });

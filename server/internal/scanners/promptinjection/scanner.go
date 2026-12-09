@@ -33,6 +33,12 @@ const LabelUnavailable = "UNAVAILABLE"
 // a clean verdict: nothing was judged, so nothing may be recorded as clean.
 var ErrNoVerdict = errors.New("pi judge reached no verdict")
 
+// ErrContextUnavailable reports that a classifier could not load the
+// confirmation context of a message, for example because its transcript is
+// not opened yet or could not be decrypted. The message comes back
+// unavailable. A caller that can retry, such as an async handler, should.
+var ErrContextUnavailable = errors.New("pi confirmation context unavailable")
+
 type Request struct {
 	Messages     []judgemessage.Message
 	Trajectories []judgemessage.Trajectory
@@ -101,7 +107,22 @@ func (s *Scanner) Scan(ctx context.Context, text, orgID, projectID, userID strin
 // ScanWithVerdict preserves provider attribution for the executor that emits
 // usage while keeping enforcement findings in the shared scanner result.
 func (s *Scanner) ScanWithVerdict(ctx context.Context, text, orgID, projectID, userID string, msg judgemessage.Message, trajectories ...judgemessage.Trajectory) (scanners.Result, Result, error) {
+	return s.scanFailingOpen(ctx, false, text, orgID, projectID, userID, msg, trajectories...)
+}
+
+// ScanAsyncWithVerdict is ScanWithVerdict for an async handler that can retry
+// its event. It fails open the same way, except that it returns
+// ErrContextUnavailable when the confirmation context could not be loaded,
+// so the event is retried instead of acknowledged without confirmation.
+func (s *Scanner) ScanAsyncWithVerdict(ctx context.Context, text, orgID, projectID, userID string, msg judgemessage.Message, trajectories ...judgemessage.Trajectory) (scanners.Result, Result, error) {
+	return s.scanFailingOpen(ctx, true, text, orgID, projectID, userID, msg, trajectories...)
+}
+
+func (s *Scanner) scanFailingOpen(ctx context.Context, retryContext bool, text, orgID, projectID, userID string, msg judgemessage.Message, trajectories ...judgemessage.Trajectory) (scanners.Result, Result, error) {
 	result, verdict, err := s.ScanStrictWithVerdict(ctx, text, orgID, projectID, userID, msg, trajectories...)
+	if retryContext && errors.Is(err, ErrContextUnavailable) {
+		return scanners.Result{Findings: nil, STokens: verdict.STokens, Completed: false}, verdict, err
+	}
 	if err != nil {
 		if errors.Is(err, ErrNoVerdict) {
 			return scanners.Result{Findings: nil, STokens: verdict.STokens, Completed: false}, verdict, nil
@@ -136,6 +157,15 @@ func (s *Scanner) ScanStrictWithVerdict(ctx context.Context, text, orgID, projec
 		trajectory = trajectories[0]
 	}
 	results, err := s.classifier(ctx, Request{Messages: []judgemessage.Message{msg}, Trajectories: []judgemessage.Trajectory{trajectory}, OrgID: orgID, ProjectID: projectID, UserIDs: []string{userID}})
+	// Context that could not be loaded leaves the message unavailable, which
+	// the verdict below reports with the error attached.
+	contextErr := err
+	if !errors.Is(err, ErrContextUnavailable) {
+		contextErr = nil
+	}
+	if contextErr != nil {
+		err = nil
+	}
 	if err != nil {
 		return scanners.Result{Findings: nil, STokens: 0, Completed: false}, Result{Label: "", Score: 0, Rationale: "", DirectiveKind: "", Target: "", Operational: false, STokens: 0, Completed: false, Model: "", Provider: ""}, fmt.Errorf("pi judge classify: %w", err)
 	}
@@ -143,6 +173,9 @@ func (s *Scanner) ScanStrictWithVerdict(ctx context.Context, text, orgID, projec
 		return scanners.Result{Findings: nil, STokens: 0, Completed: false}, Result{Label: "", Score: 0, Rationale: "", DirectiveKind: "", Target: "", Operational: false, STokens: 0, Completed: false, Model: "", Provider: ""}, fmt.Errorf("pi judge returned %d results for 1 message", len(results))
 	}
 	verdict := results[0]
+	if verdict.Label == LabelUnavailable && contextErr != nil {
+		return scanners.Result{Findings: nil, STokens: verdict.STokens, Completed: false}, verdict, errors.Join(ErrNoVerdict, contextErr)
+	}
 	if verdict.Label == LabelUnavailable {
 		return scanners.Result{Findings: nil, STokens: verdict.STokens, Completed: false}, verdict, ErrNoVerdict
 	}
@@ -181,7 +214,9 @@ func (s *Scanner) ScanBatchWithVerdicts(ctx context.Context, texts []string, org
 		)
 	}
 	results, err := s.classifier(ctx, Request{Messages: msgs, Trajectories: trajectories, OrgID: orgID, ProjectID: projectID, UserIDs: userIDs})
-	if err != nil {
+	// Messages whose context could not be opened come back unavailable, and
+	// the rest of the batch still counts.
+	if err != nil && !errors.Is(err, ErrContextUnavailable) {
 		s.logger.WarnContext(ctx, "pi judge batch scan failed; dropping prompt injection findings",
 			attr.SlogError(err),
 			attr.SlogOrganizationID(orgID),

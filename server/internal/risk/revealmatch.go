@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore"
 	"log/slog"
 	"strings"
 
@@ -58,14 +60,21 @@ type RevealMatcher struct {
 	// findings anchored to a content part are then unreconstructable and are
 	// refused by the match-length gate.
 	assetStorage blobio.Reader
+	// db and transcripts read the anchored message's body, opening its
+	// encrypted shadow when the project keeps one.
+	db          transcriptstore.DBTX
+	transcripts *transcriptstore.Transcripts
 }
 
-// NewRevealMatcher assembles a matcher from its dependencies.
-func NewRevealMatcher(logger *slog.Logger, repoQueries *repo.Queries, assetStorage blobio.Reader) *RevealMatcher {
+// NewRevealMatcher assembles a matcher from its dependencies. A nil
+// transcripts reads message bodies from plaintext.
+func NewRevealMatcher(logger *slog.Logger, db repo.DBTX, transcripts *transcriptstore.Transcripts, assetStorage blobio.Reader) *RevealMatcher {
 	return &RevealMatcher{
 		logger:       logger,
-		repo:         repoQueries,
+		repo:         repo.New(db),
 		assetStorage: assetStorage,
+		db:           db,
+		transcripts:  transcripts,
 	}
 }
 
@@ -107,20 +116,33 @@ type RevealAnchor struct {
 
 // LoadAnchor resolves the finding's Postgres anchor row (chat message or
 // content part). Content-part asset bytes are NOT read here — that happens
-// after the caller's authorization check, in HydratePartContent.
+// after the caller's authorization check, in HydratePartContent. A load that
+// fails leaves the anchor empty, so the reveal refuses for lack of candidates.
 func (m *RevealMatcher) LoadAnchor(ctx context.Context, projectID uuid.UUID, row *chrepo.RiskFindingUnmaskRow) RevealAnchor {
+	anchor, err := m.LoadAnchorStrict(ctx, projectID, row)
+	if err != nil {
+		m.logger.WarnContext(ctx, "load risk finding anchor", attr.SlogError(err), attr.SlogMessageID(row.ChatMessageID), attr.SlogValueString(row.ContentPartID))
+		var empty RevealAnchor
+		return empty
+	}
+	return anchor
+}
+
+// LoadAnchorStrict is LoadAnchor for callers that must tell a gone anchor
+// from one they could not read. A deleted anchor row returns an empty anchor
+// and no error. Any other failure, such as a database error or an encrypted
+// transcript that would not open, returns the error so the caller can retry
+// instead of treating the finding as unreconstructable.
+func (m *RevealMatcher) LoadAnchorStrict(ctx context.Context, projectID uuid.UUID, row *chrepo.RiskFindingUnmaskRow) (RevealAnchor, error) {
 	var anchor RevealAnchor
 
 	if msgID, err := uuid.Parse(row.ChatMessageID); err == nil {
-		msg, err := m.repo.GetChatMessageForUnmask(ctx, repo.GetChatMessageForUnmaskParams{
-			ID:        msgID,
-			ProjectID: uuid.NullUUID{UUID: projectID, Valid: true},
-		})
+		msg, err := m.transcripts.GetChatMessageForUnmask(ctx, m.db, projectID, msgID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return anchor, nil
+		}
 		if err != nil {
-			if !errors.Is(err, pgx.ErrNoRows) {
-				m.logger.WarnContext(ctx, "load chat message for unmask", attr.SlogError(err), attr.SlogMessageID(row.ChatMessageID))
-			}
-			return anchor
+			return anchor, fmt.Errorf("load chat message anchor: %w", err)
 		}
 		anchor.ChatID = uuid.NullUUID{UUID: msg.ChatID, Valid: true}
 		anchor.content = msg.Content
@@ -129,25 +151,26 @@ func (m *RevealMatcher) LoadAnchor(ctx context.Context, projectID uuid.UUID, row
 			anchor.isToolRequest = true
 			anchor.toolCalls = parseUnmaskToolCalls(ctx, m.logger, msg.ToolCalls)
 		}
-		return anchor
+		return anchor, nil
 	}
 
-	if partID, err := uuid.Parse(row.ContentPartID); err == nil {
-		part, err := m.repo.GetChatContentPartForUnmask(ctx, repo.GetChatContentPartForUnmaskParams{
-			ID:        partID,
-			ProjectID: uuid.NullUUID{UUID: projectID, Valid: true},
-		})
-		if err != nil {
-			if !errors.Is(err, pgx.ErrNoRows) {
-				m.logger.WarnContext(ctx, "load chat content part for unmask", attr.SlogError(err), attr.SlogValueString(row.ContentPartID))
-			}
-			return anchor
-		}
-		anchor.ChatID = uuid.NullUUID{UUID: part.ChatID, Valid: true}
-		anchor.partAssetURL = part.ContentAssetUrl
+	partID, err := uuid.Parse(row.ContentPartID)
+	if err != nil {
+		return anchor, nil
 	}
-
-	return anchor
+	part, err := m.repo.GetChatContentPartForUnmask(ctx, repo.GetChatContentPartForUnmaskParams{
+		ID:        partID,
+		ProjectID: uuid.NullUUID{UUID: projectID, Valid: true},
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return anchor, nil
+	}
+	if err != nil {
+		return anchor, fmt.Errorf("load chat content part anchor: %w", err)
+	}
+	anchor.ChatID = uuid.NullUUID{UUID: part.ChatID, Valid: true}
+	anchor.partAssetURL = part.ContentAssetUrl
+	return anchor, nil
 }
 
 // HydratePartContent reads a content-part anchor's asset into the anchor,

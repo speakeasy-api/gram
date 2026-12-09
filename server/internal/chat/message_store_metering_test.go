@@ -14,8 +14,11 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/assets/assetstest"
 	"github.com/speakeasy-api/gram/server/internal/chat"
 	"github.com/speakeasy-api/gram/server/internal/chat/repo"
+	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/metering"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption/orgencryptiontest"
 	"github.com/speakeasy-api/gram/server/internal/stokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
@@ -217,6 +220,45 @@ func TestChatMessageWriterMetersExternalMessageOnceAtStorageTime(t *testing.T) {
 	require.Len(t, publications, 1)
 	require.NotEmpty(t, publications[0].GetMessageId())
 	require.Equal(t, historical.Format(time.RFC3339Nano), publications[0].GetMessageCreatedAt())
+}
+
+// A replay of a committed import stores nothing, so it is a successful no-op
+// even when the transcript key cannot be prepared. A new import still fails.
+func TestChatMessageWriterReplaysCommittedImportWithoutTheTranscriptKey(t *testing.T) {
+	t.Parallel()
+	ti := newTestChatService(t)
+	ctx := initSessionCtx(t, ti)
+	chatID := seedChat(t, ctx, ti, "u", "", "replayed import")
+	writer, shutdown := chat.NewChatMessageWriter(testenv.NewLogger(t), ti.conn, assetstest.NewTestBlobStore(t))
+	t.Cleanup(func() { _ = shutdown(context.WithoutCancel(t.Context())) })
+
+	imported := func(externalMessageID string) chat.ExternalMessageWrite {
+		write := chat.ExternalMessageWrite{}
+		write.Params.ChatID = chatID
+		write.Params.ProjectID = ti.projectID
+		write.Params.Role = "user"
+		write.Params.Content = "Imported transcript"
+		write.Params.ExternalMessageID = conv.ToPGText(externalMessageID)
+		write.Params.CreatedAt = conv.ToPGTimestamptz(time.Date(2024, time.January, 2, 3, 4, 5, 0, time.UTC))
+		write.WorkloadSource = metering.WorkloadSourceImport
+		return write
+	}
+	written, err := writer.WriteExternal(ctx, ti.projectID, []chat.ExternalMessageWrite{imported("external-message-1")})
+	require.NoError(t, err)
+	require.Equal(t, int64(1), written)
+
+	// The project now keeps transcripts, but its organization has no key.
+	keys := orgencryptiontest.New(t, ti.conn)
+	store, err := transcriptstore.New(ti.conn, keys.Service, testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t))
+	require.NoError(t, err)
+	writer.WithTranscripts(transcriptstore.NewTranscripts(store, ti.projectID))
+
+	written, err = writer.WriteExternal(ctx, ti.projectID, []chat.ExternalMessageWrite{imported("external-message-1")})
+	require.NoError(t, err, "the replay stores nothing, so it needs no key")
+	require.Zero(t, written)
+
+	_, err = writer.WriteExternal(ctx, ti.projectID, []chat.ExternalMessageWrite{imported("external-message-2")})
+	require.ErrorIs(t, err, orgencryption.ErrNotProvisioned, "a new import cannot be stored without its transcript")
 }
 
 func TestChatMessageWriterRejectsExternalMessageForAnotherProject(t *testing.T) {

@@ -2,7 +2,6 @@ package assistants
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -130,7 +129,8 @@ func (p *KitTranscriptProjector) Handle(ctx context.Context, b KitTranscriptBind
 		}
 		if echo, ok := b.UserEchoes[key]; ok && u.SessionUpdate == "user_message" {
 			err := p.guarded(ctx, b, func(tx pgx.Tx) error {
-				row, err := chatrepo.New(tx).GetKitProjectionMessage(ctx, chatrepo.GetKitProjectionMessageParams{ProjectID: uuid.NullUUID{UUID: b.ProjectID, Valid: true}, ID: echo})
+				// The check needs the chat and role only, so it reads no body.
+				row, err := chatrepo.New(tx).GetChatMessageChatAndRole(ctx, chatrepo.GetChatMessageChatAndRoleParams{ProjectID: b.ProjectID, ID: echo})
 				if err != nil {
 					return fmt.Errorf("get correlated user message: %w", err)
 				}
@@ -276,7 +276,7 @@ func translateKitMessage(b KitTranscriptBinding, id uuid.UUID, u kitTranscriptUp
 				return write, false, "", nil, nil
 			}
 			write.Params.Content, write.Params.ContentRaw = old.Content, old.ContentRaw
-			write.Params.ToolCalls, write.Params.ContentHash = old.ToolCalls, old.ContentHash
+			write.Params.ToolCalls = old.ToolCalls
 			write.Params.Generation, write.Params.CreatedAt = old.Generation, old.CreatedAt
 			return write, true, old.Content, nil, nil
 		}
@@ -293,8 +293,6 @@ func translateKitMessage(b KitTranscriptBinding, id uuid.UUID, u kitTranscriptUp
 		}
 	}
 	write.Params.Content, write.Params.ContentRaw = text, content
-	digest := sha256.Sum256(content)
-	write.Params.ContentHash = digest[:]
 	if old != nil {
 		write.Params.Generation = old.Generation
 		write.Params.CreatedAt = old.CreatedAt

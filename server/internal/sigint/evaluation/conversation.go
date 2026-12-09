@@ -2,7 +2,9 @@ package evaluation
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore"
 	"maps"
 	"time"
 
@@ -16,46 +18,45 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/sigint/matching"
 	"github.com/speakeasy-api/gram/server/internal/sigint/readings"
-	"github.com/speakeasy-api/gram/server/internal/sigint/repo"
 	"github.com/speakeasy-api/gram/server/internal/streams"
 )
 
 // ConversationMessageKind namespaces persisted conversation message identities.
 const ConversationMessageKind = "conversation.message"
 
-// MessageSource resolves a tenant's persisted messages in a single batch.
+// MessageSource resolves a tenant's persisted messages in a single batch. When
+// some messages cannot be opened it returns the readable rows with a
+// *transcriptstore.UnreadableMessagesError that names the others.
 type MessageSource interface {
-	LoadMessages(context.Context, string, uuid.UUID, []uuid.UUID) ([]repo.LoadEvaluationMessagesRow, error)
+	LoadMessages(context.Context, string, uuid.UUID, []uuid.UUID) ([]transcriptstore.ListEvaluationMessagesRow, error)
 }
 
 // HistorySource resolves non-system predecessors of a persisted target snapshot,
 // newest first. System messages do not consume the history limit. Inline payloads
 // beyond the byte budget are replaced by ContentTooLarge markers before transfer.
+// With a *transcriptstore.UnreadableHistoryError it also returns the readable
+// newest rows.
 type HistorySource interface {
-	LoadHistory(context.Context, string, uuid.UUID, repo.LoadEvaluationMessagesRow, int, int) ([]repo.LoadEvaluationHistoryRow, error)
+	LoadHistory(context.Context, string, uuid.UUID, transcriptstore.ListEvaluationMessagesRow, int, int) ([]transcriptstore.ListEvaluationHistoryRow, error)
 }
 
 // LoadHistory pins context to the target's tenant, conversation, generation and timestamp.
-func (r *Repository) LoadHistory(ctx context.Context, org string, project uuid.UUID, target repo.LoadEvaluationMessagesRow, limit, budget int) ([]repo.LoadEvaluationHistoryRow, error) {
-	rows, err := repo.New(r.db).LoadEvaluationHistory(ctx, repo.LoadEvaluationHistoryParams{
-		OrganizationID: org, ProjectID: project, ChatID: target.ChatID, Generation: target.Generation,
+func (r *Repository) LoadHistory(ctx context.Context, org string, project uuid.UUID, target transcriptstore.ListEvaluationMessagesRow, limit, budget int) ([]transcriptstore.ListEvaluationHistoryRow, error) {
+	rows, err := r.transcripts.ListEvaluationHistory(ctx, r.db, transcriptstore.ListEvaluationHistoryParams{
+		OpenTranscripts: false,
+		OrganizationID:  org, ProjectID: project, ChatID: target.ChatID, Generation: target.Generation,
 		TargetID: target.ID, TargetCreatedAt: target.CreatedAt, TargetSeq: target.Seq, HistoryLimit: conv.SafeInt32(limit),
 		ContentBudget: int64(budget),
 	})
-	if err != nil {
-		return nil, fmt.Errorf("load evaluation history: %w", err)
-	}
-	return rows, nil
+	// The readable rows come back with an UnreadableHistoryError, so pass both.
+	return rows, err //nolint:wrapcheck // transcriptstore already names the query in the error.
 }
 
 // LoadMessages reads non-system message state and attachment locators together.
-func (r *Repository) LoadMessages(ctx context.Context, org string, project uuid.UUID, ids []uuid.UUID) ([]repo.LoadEvaluationMessagesRow, error) {
-	rows, err := repo.New(r.db).LoadEvaluationMessages(ctx, repo.LoadEvaluationMessagesParams{OrganizationID: org, ProjectID: project, MessageIds: ids})
-	if err != nil {
-		return nil, fmt.Errorf("load evaluation messages: %w", err)
-	}
-
-	return rows, nil
+func (r *Repository) LoadMessages(ctx context.Context, org string, project uuid.UUID, ids []uuid.UUID) ([]transcriptstore.ListEvaluationMessagesRow, error) {
+	rows, err := r.transcripts.ListEvaluationMessages(ctx, r.db, transcriptstore.ListEvaluationMessagesParams{OpenTranscripts: false, OrganizationID: org, ProjectID: project, MessageIds: ids})
+	// The readable rows come back with an UnreadableMessagesError, so pass both.
+	return rows, err //nolint:wrapcheck // transcriptstore already names the query in the error.
 }
 
 // ConversationHandler resolves creation events before evaluating their content.
@@ -120,19 +121,27 @@ func (h *ConversationHandler) HandleBatchWithResult(ctx context.Context, message
 		}
 
 		rows, err := h.messages.LoadMessages(ctx, key.org, key.project, ids)
-		if err != nil {
+		// Unreadable messages fail only their own events; a shared read
+		// failure fails the tenant's batch.
+		unreadable, partial := errors.AsType[*transcriptstore.UnreadableMessagesError](err)
+		if err != nil && !partial {
 			for _, m := range batch {
 				m.Fail(err)
 			}
 			continue
 		}
 
-		byID := make(map[uuid.UUID]repo.LoadEvaluationMessagesRow, len(rows))
+		byID := make(map[uuid.UUID]transcriptstore.ListEvaluationMessagesRow, len(rows))
 		for _, row := range rows {
 			byID[row.ID] = row
 		}
 		for _, m := range batch {
-			row, ok := byID[uuid.MustParse(m.Message.GetMessageId())]
+			id := uuid.MustParse(m.Message.GetMessageId())
+			if err := unreadable.For(id); err != nil {
+				m.Fail(err)
+				continue
+			}
+			row, ok := byID[id]
 			if !ok {
 				continue
 			}
@@ -170,7 +179,7 @@ func (h *ConversationHandler) Handle(ctx context.Context, m *conversationv1.Mess
 	return h.evaluate(ctx, m, rows[0])
 }
 
-func (h *ConversationHandler) evaluate(ctx context.Context, m *conversationv1.MessageEvent, row repo.LoadEvaluationMessagesRow) error {
+func (h *ConversationHandler) evaluate(ctx context.Context, m *conversationv1.MessageEvent, row transcriptstore.ListEvaluationMessagesRow) error {
 	p := row
 	if p.ID.String() != m.GetMessageId() || p.ProjectID.UUID.String() != m.GetProjectId() || p.ChatID.String() != m.GetConversationId() {
 		var event Event
@@ -189,7 +198,7 @@ func (h *ConversationHandler) evaluate(ctx context.Context, m *conversationv1.Me
 
 type conversationInput struct {
 	message *conversationv1.MessageEvent
-	stored  repo.LoadEvaluationMessagesRow
+	stored  transcriptstore.ListEvaluationMessagesRow
 	blobs   BlobReader
 	history HistorySource
 }

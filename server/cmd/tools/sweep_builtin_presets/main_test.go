@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -14,8 +15,11 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/assets/blobio"
 	"github.com/speakeasy-api/gram/server/internal/chat"
 	chatrepo "github.com/speakeasy-api/gram/server/internal/chat/repo"
+	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/message"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption/orgencryptiontest"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/risk/chrepo"
 	"github.com/speakeasy-api/gram/server/internal/risk/maskdisplay"
@@ -403,4 +407,103 @@ func TestSweepClickHouseReportsContentPartWithoutAssetStorage(t *testing.T) {
 	require.EqualValues(t, 1, rep.unreconstructable)
 	require.Zero(t, rep.flagged)
 	require.False(t, findingState(t, fixture, finding.ID).Dismissed)
+}
+
+// encryptedMessage stores one user message the way encrypted mode does, with
+// its body only in the transcript, and returns its id.
+func (f *sweepFixture) encryptedMessage(t *testing.T, content string) uuid.UUID {
+	t.Helper()
+	ctx := t.Context()
+	keys := orgencryptiontest.New(t, f.pool)
+	require.NoError(t, keys.Provisioner.EnsureUseCase(ctx, f.orgID, orgencryption.UseCaseChatTranscripts, orgencryption.SystemActor()))
+	store, err := transcriptstore.New(f.pool, keys.Service, testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t))
+	require.NoError(t, err)
+	writer, shutdown := chat.NewChatMessageWriter(testenv.NewLogger(t), f.pool, assetstest.NewTestBlobStore(t))
+	t.Cleanup(func() { _ = shutdown(context.WithoutCancel(t.Context())) })
+	writer.WithTranscripts(transcriptstore.NewTranscripts(store).WithEncryptedProjects(f.projectID))
+	write := chat.MessageWrite{}
+	write.Params.ID = uuid.Must(uuid.NewV7())
+	write.Params.ChatID = f.chatID
+	write.Params.ProjectID = f.projectID
+	write.Params.Role = "user"
+	write.Params.Content = content
+	n, err := writer.Write(ctx, f.projectID, []chat.MessageWrite{write})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, n)
+	return write.Params.ID
+}
+
+// A disabled-rule candidate needs no chat body, so an encrypted message in
+// the project does not stop the sweep.
+func TestSweepClickHouseAppliesDisabledRulesBesideTranscriptOnlyMessages(t *testing.T) {
+	t.Parallel()
+	fixture := newSweepFixture(t)
+	fixture.encryptedMessage(t, "4111111111111111")
+	policyID := fixture.newPolicy(t, uuid.Must(uuid.NewV7()), true, nil, []string{"custom.disabled"})
+	createdAt := time.Now().UTC().Truncate(time.Microsecond).Add(-time.Hour)
+	finding := fixture.newFinding(t, policyID, createdAt, "custom", "custom.disabled", "candidate")
+	conn, err := infra.NewClickhouseClient(t)
+	require.NoError(t, err)
+	require.NoError(t, chrepo.New(conn).InsertRiskFindings(t.Context(), []chrepo.RiskFindingRow{finding}))
+
+	rep := runCHSweep(t, fixture, createdAt.Add(-time.Hour), createdAt.Add(time.Hour), false, 10, nil)
+	require.EqualValues(t, 1, rep.updated)
+	require.True(t, findingState(t, fixture, finding.ID).Dismissed)
+}
+
+// The sweep opens no transcript, so it skips a built-in preset candidate
+// anchored on a message kept only in its encrypted transcript, applies the
+// rest of the batch, and fails with the count it skipped. Its resume cursor
+// sits before the skipped finding, so resuming from it revisits the blocker.
+func TestSweepClickHouseSkipsTranscriptOnlyAnchorsAndAppliesTheRest(t *testing.T) {
+	t.Parallel()
+	fixture := newSweepFixture(t)
+	const card = "4111111111111111"
+	messageID := fixture.encryptedMessage(t, card)
+	policyID := fixture.newPolicy(t, uuid.Must(uuid.NewV7()), true, nil, []string{"custom.disabled"})
+	createdAt := time.Now().UTC().Truncate(time.Microsecond).Add(-time.Hour)
+	disabled := fixture.newFinding(t, policyID, createdAt, "custom", "custom.disabled", "candidate")
+	blocked := fixture.newFinding(t, policyID, createdAt.Add(time.Second), "presidio", "pii.credit_card", card)
+	blocked.ChatMessageID = messageID.String()
+	later := fixture.newFinding(t, policyID, createdAt.Add(2*time.Second), "custom", "custom.disabled", "later")
+	conn, err := infra.NewClickhouseClient(t)
+	require.NoError(t, err)
+	require.NoError(t, chrepo.New(conn).InsertRiskFindings(t.Context(), []chrepo.RiskFindingRow{disabled, blocked, later}))
+
+	lib, err := presetlib.New()
+	require.NoError(t, err)
+	rep, err := sweep(t.Context(), fixture.pool, chrepo.New(conn), config{
+		orgID:      fixture.orgID,
+		projectID:  fixture.projectID,
+		from:       createdAt.Add(-time.Hour),
+		to:         createdAt.Add(time.Hour),
+		batchSize:  10,
+		dryRun:     false,
+		candidates: candidateSourceClickHouse,
+	}, lib, nil)
+	require.ErrorIs(t, err, errTranscriptOnlyMessages)
+	require.EqualValues(t, 1, rep.transcriptOnly)
+	require.EqualValues(t, 2, rep.updated)
+	require.True(t, findingState(t, fixture, disabled.ID).Dismissed)
+	require.True(t, findingState(t, fixture, later.ID).Dismissed)
+	require.False(t, findingState(t, fixture, blocked.ID).Dismissed)
+	require.Equal(t, later.ID, rep.lastCursor)
+	require.Equal(t, disabled.ID, rep.resumeCursor())
+
+	resumed, err := sweep(t.Context(), fixture.pool, chrepo.New(conn), config{
+		orgID:          fixture.orgID,
+		projectID:      fixture.projectID,
+		from:           createdAt.Add(-time.Hour),
+		to:             createdAt.Add(time.Hour),
+		cursor:         rep.resumeCursor(),
+		cursorProvided: true,
+		batchSize:      10,
+		dryRun:         false,
+		candidates:     candidateSourceClickHouse,
+	}, lib, nil)
+	require.ErrorIs(t, err, errTranscriptOnlyMessages)
+	require.EqualValues(t, 1, resumed.scanned)
+	require.EqualValues(t, 1, resumed.transcriptOnly)
+	require.Zero(t, resumed.updated)
+	require.Equal(t, disabled.ID, resumed.resumeCursor())
 }

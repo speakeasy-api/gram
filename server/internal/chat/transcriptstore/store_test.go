@@ -4,7 +4,7 @@ import (
 	"context"
 	"log"
 	"os"
-	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -58,11 +58,11 @@ func setup(t *testing.T, provision bool) *fixture {
 	_, err = fixturerepo.New(db).CreateChat(t.Context(), f.chat, f.project, f.org)
 	require.NoError(t, err)
 	f.keys = orgencryptiontest.New(t, db)
-	f.store, err = New(db, f.keys.Service, testenv.NewTracerProvider(t), testenv.NewMeterProvider(t))
+	f.store, err = New(db, f.keys.Service, testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t))
 	require.NoError(t, err)
 	if provision {
 		require.NoError(t, f.keys.Provisioner.EnsureUseCase(t.Context(), f.org, orgencryption.UseCaseChatTranscripts, orgencryption.SystemActor()))
-		// Writers warm the key before their transaction; Capture never calls KMS.
+		// Writers warm the key before their transaction; ResealChatMessages never calls KMS.
 		require.NoError(t, f.store.Prepare(t.Context(), f.org))
 	}
 	return f
@@ -77,13 +77,13 @@ func (f *fixture) capture(t *testing.T, ids ...uuid.UUID) {
 	tx, err := f.db.Begin(t.Context()) //nolint:glint // notestingrawsql: caller-owned transaction boundary exercises atomicity and lock lifetime; fixture data uses generated queries.
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback(t.Context()) }()
-	require.NoError(t, f.store.Capture(t.Context(), tx, f.org, f.project, ids))
+	require.NoError(t, f.store.ResealChatMessages(t.Context(), tx, f.org, f.project, ids))
 	require.NoError(t, tx.Commit(t.Context()))
 }
 
-// Capture never calls KMS inside the caller's transaction: a cold key fails
+// ResealChatMessages never calls KMS inside the caller's transaction: a cold key fails
 // the capture, and Prepare on the pool before the transaction warms it.
-func TestCaptureWithOneConnectionNeedsAWarmKey(t *testing.T) {
+func TestResealWithOneConnectionNeedsAWarmKey(t *testing.T) {
 	t.Parallel()
 	f := setup(t, true)
 	first, second := uuid.New(), uuid.New()
@@ -96,7 +96,7 @@ func TestCaptureWithOneConnectionNeedsAWarmKey(t *testing.T) {
 	t.Cleanup(pool.Close)
 	service, err := orgencryption.NewService(testenv.NewLogger(t), pool, gcpauth.NewIdentity(gcpauth.NewStubResolver()), f.keys.KMS.Clients, f.keys.Keys)
 	require.NoError(t, err)
-	store, err := New(pool, service, testenv.NewTracerProvider(t), testenv.NewMeterProvider(t))
+	store, err := New(pool, service, testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t))
 	require.NoError(t, err)
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
@@ -104,7 +104,7 @@ func TestCaptureWithOneConnectionNeedsAWarmKey(t *testing.T) {
 	cold, err := pool.Begin(ctx) //nolint:glint // notestingrawsql: caller-owned transaction boundary exercises atomicity and lock lifetime; fixture data uses generated queries.
 	require.NoError(t, err)
 	defer func() { _ = cold.Rollback(context.Background()) }()
-	require.ErrorIs(t, store.Capture(ctx, cold, f.org, f.project, []uuid.UUID{first}), orgencryption.ErrKeyNotWarm)
+	require.ErrorIs(t, store.ResealChatMessages(ctx, cold, f.org, f.project, []uuid.UUID{first}), orgencryption.ErrKeyNotWarm)
 	require.NoError(t, cold.Rollback(ctx))
 	require.Equal(t, before, f.keys.KMS.Decrypts(), "no KMS call inside the transaction")
 
@@ -113,7 +113,7 @@ func TestCaptureWithOneConnectionNeedsAWarmKey(t *testing.T) {
 	tx, err := pool.Begin(ctx) //nolint:glint // notestingrawsql: caller-owned transaction boundary exercises atomicity and lock lifetime; fixture data uses generated queries.
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	require.NoError(t, store.Capture(ctx, tx, f.org, f.project, []uuid.UUID{first, second}))
+	require.NoError(t, store.ResealChatMessages(ctx, tx, f.org, f.project, []uuid.UUID{first, second}))
 	require.Equal(t, before+1, f.keys.KMS.Decrypts(), "the batch uses the warm key")
 	require.NoError(t, tx.Commit(ctx))
 	opened, err := store.Load(ctx, f.org, f.project, first)
@@ -121,7 +121,7 @@ func TestCaptureWithOneConnectionNeedsAWarmKey(t *testing.T) {
 	require.Equal(t, "sensitive example", opened.Content)
 }
 
-func TestCaptureLoadOwnershipAndStaleness(t *testing.T) {
+func TestResealLoadOwnershipAndStaleness(t *testing.T) {
 	t.Parallel()
 	f := setup(t, true)
 	id := uuid.New()
@@ -148,20 +148,14 @@ func TestCaptureLoadOwnershipAndStaleness(t *testing.T) {
 		require.ErrorIs(t, err, ErrNotFound)
 		tx, err := f.db.Begin(t.Context()) //nolint:glint // notestingrawsql: caller-owned transaction boundary exercises atomicity and lock lifetime; fixture data uses generated queries.
 		require.NoError(t, err)
-		require.ErrorIs(t, f.store.Capture(t.Context(), tx, target.org, target.project, []uuid.UUID{id}), ErrNotFound)
+		require.ErrorIs(t, f.store.ResealChatMessages(t.Context(), tx, target.org, target.project, []uuid.UUID{id}), ErrNotFound)
 		require.NoError(t, tx.Rollback(t.Context()))
 	}
 	_, err = fixturerepo.New(f.db).ChangeContent(t.Context(), id, project(f.project))
 	require.NoError(t, err)
 	opened, err = f.store.Load(t.Context(), f.org, f.project, id)
 	require.ErrorIs(t, err, ErrStale)
-	require.Equal(t, transcriptcrypto.Message{}, opened)
-	// Even a forged matching hash cannot make an authenticated older body current.
-	_, err = fixturerepo.New(f.db).ForgeSourceHash(t.Context(), id, project(f.project), f.org)
-	require.NoError(t, err)
-	opened, err = f.store.Load(t.Context(), f.org, f.project, id)
-	require.ErrorIs(t, err, ErrStale)
-	require.Equal(t, transcriptcrypto.Message{}, opened)
+	require.Equal(t, transcriptcrypto.ProtectedFields{}, opened)
 	f.capture(t, id)
 	opened, err = f.store.Load(t.Context(), f.org, f.project, id)
 	require.NoError(t, err)
@@ -175,25 +169,18 @@ func TestCaptureLoadOwnershipAndStaleness(t *testing.T) {
 	_, err = f.store.Load(t.Context(), f.org, f.project, other)
 	require.Error(t, err)
 }
-func TestCASRejectsChangedSnapshotAndLocksLiveSource(t *testing.T) {
+
+// ResealChatMessages's message lock lasts until the caller commits, so no body update can
+// land between the snapshot it seals and the commit.
+func TestResealLocksTheMessageUntilCommit(t *testing.T) {
 	t.Parallel()
 	f := setup(t, true)
 	id := uuid.New()
 	f.add(t, id)
-	q := repo.New(f.db)
-	snapshot, err := q.Snapshot(t.Context(), repo.SnapshotParams{MessageID: id, ProjectID: project(f.project), OrganizationID: f.org})
-	require.NoError(t, err)
-	_, err = fixturerepo.New(f.db).ChangeNotes(t.Context(), id, project(f.project))
-	require.NoError(t, err)
-	n, err := q.Capture(t.Context(), repo.CaptureParams{ProjectID: f.project, OrganizationID: f.org, MessageID: id, ChatID: f.chat, Ciphertext: "not-used", SourceHash: snapshot.SourceHash})
-	require.NoError(t, err)
-	require.Zero(t, n)
-	// Capture's shared source lock lasts until the caller commits. A concurrent
-	// source edit cannot race ahead of the CAS and make it overwrite newer work.
 	tx, err := f.db.Begin(t.Context()) //nolint:glint // notestingrawsql: caller-owned transaction boundary exercises atomicity and lock lifetime; fixture data uses generated queries.
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback(t.Context()) }()
-	require.NoError(t, f.store.Capture(t.Context(), tx, f.org, f.project, []uuid.UUID{id}))
+	require.NoError(t, f.store.ResealChatMessages(t.Context(), tx, f.org, f.project, []uuid.UUID{id}))
 	edit, err := f.db.Begin(t.Context()) //nolint:glint // notestingrawsql: caller-owned transaction boundary exercises atomicity and lock lifetime; fixture data uses generated queries.
 	require.NoError(t, err)
 	defer func() { _ = edit.Rollback(t.Context()) }()
@@ -224,10 +211,10 @@ func TestBoundedResumableBackfillAndProgress(t *testing.T) {
 	require.Equal(t, Progress{Waiting: 3, Unattributed: 1}, p)
 	first, err := f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, 2)
 	require.NoError(t, err)
-	require.Equal(t, Page{After: ids[0], Count: 2, More: true}, first)
+	require.Equal(t, BackfillPage{After: ids[0], Count: 2, More: true}, first)
 	second, err := f.store.Backfill(t.Context(), f.org, f.project, first.After, 2)
 	require.NoError(t, err)
-	require.Equal(t, Page{After: ids[2], Count: 1, More: false}, second)
+	require.Equal(t, BackfillPage{After: ids[2], Count: 1, More: false}, second)
 	p, err = f.store.Progress(t.Context(), f.org, f.project)
 	require.NoError(t, err)
 	require.Equal(t, Progress{Current: 3, Unattributed: 1}, p)
@@ -253,7 +240,7 @@ func TestKeyFailureAndCallerRollback(t *testing.T) {
 	f.add(t, id)
 	page, err := f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, 2)
 	require.Error(t, err)
-	require.Equal(t, Page{}, page)
+	require.Equal(t, BackfillPage{}, page)
 	progress, err := f.store.Progress(t.Context(), f.org, f.project)
 	require.NoError(t, err)
 	require.Equal(t, int64(1), progress.Waiting)
@@ -265,14 +252,14 @@ func TestKeyFailureAndCallerRollback(t *testing.T) {
 	tx, err := f.db.Begin(t.Context()) //nolint:glint // notestingrawsql: caller-owned transaction boundary exercises atomicity and lock lifetime; fixture data uses generated queries.
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback(t.Context()) }()
-	require.ErrorIs(t, f.store.Capture(t.Context(), tx, f.org, f.project, []uuid.UUID{low, uuid.MustParse("ffffffff-ffff-ffff-ffff-ffffffffffff")}), ErrNotFound)
+	require.ErrorIs(t, f.store.ResealChatMessages(t.Context(), tx, f.org, f.project, []uuid.UUID{low, uuid.MustParse("ffffffff-ffff-ffff-ffff-ffffffffffff")}), ErrNotFound)
 	require.NoError(t, tx.Rollback(t.Context()))
 	_, err = f.store.Load(t.Context(), f.org, f.project, low)
 	require.ErrorIs(t, err, ErrNotFound)
 	require.NoError(t, f.keys.Provisioner.Suspend(t.Context(), f.org, "example", orgencryption.SystemActor()))
 	page, err = f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, 2)
 	require.ErrorIs(t, err, orgencryption.ErrSuspended)
-	require.Equal(t, Page{}, page)
+	require.Equal(t, BackfillPage{}, page)
 	require.NotContains(t, err.Error(), f.org)
 }
 func TestSemanticJSON(t *testing.T) {
@@ -290,43 +277,98 @@ func TestSemanticJSON(t *testing.T) {
 	}
 	// Redaction preserves errors.Is across database/provider errors.
 	require.ErrorIs(t, safe(context.DeadlineExceeded), context.DeadlineExceeded)
-	require.NoError(t, (&Store{}).Capture(context.Background(), nil, "", uuid.Nil, nil))
-	_, err := New(nil, nil, nil, nil)
+	require.NoError(t, (&Store{}).ResealChatMessages(context.Background(), nil, "", uuid.Nil, nil))
+	_, err := New(nil, nil, nil, nil, nil)
 	require.ErrorIs(t, err, ErrInvalid)
 }
 
-// beforeCAS injects a committed concurrent edit between the snapshot and CAS.
-type beforeCAS struct {
+// afterSealExec runs a hook once, right after the SealTranscript upsert and
+// before the metadata update that follows it in the same transaction.
+type afterSealExec struct {
 	repo.DBTX
 	once func()
 }
 
-func (d *beforeCAS) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
-	if d.once != nil {
+func (d *afterSealExec) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	tag, err := d.DBTX.Exec(ctx, sql, args...) //nolint:glint // notestingrawsql: transparently intercept generated capture execution to interleave two transactions.
+	if d.once != nil && strings.Contains(sql, "-- name: SealTranscript ") {
 		f := d.once
 		d.once = nil
 		f()
 	}
-	tag, err := d.DBTX.Exec(ctx, sql, args...) //nolint:glint // notestingrawsql: transparently intercept generated CAS execution to synchronize concurrent transactions.
 	return tag, safe(err)
 }
-func TestCaptureConcurrentEditReturnsChanged(t *testing.T) {
+
+// Two captures of one message must not deadlock: each one updates the message
+// after its upsert, so the upsert takes a lock that makes the second wait.
+func TestConcurrentResealsOfOneMessageDoNotDeadlock(t *testing.T) {
 	t.Parallel()
 	f := setup(t, true)
+	ctx := t.Context()
 	id := uuid.New()
 	f.add(t, id)
-	tx, err := f.db.Begin(t.Context()) //nolint:glint // notestingrawsql: caller-owned transaction boundary exercises atomicity and lock lifetime; fixture data uses generated queries.
+	first, err := f.db.Begin(ctx) //nolint:glint // notestingrawsql: caller-owned transaction boundary exercises lock lifetime; fixture data uses generated queries.
 	require.NoError(t, err)
-	defer func() { _ = tx.Rollback(t.Context()) }()
-	racing := &beforeCAS{DBTX: tx, once: func() {
-		_, err := fixturerepo.New(f.db).RaceRawContent(t.Context(), id, project(f.project))
-		require.NoError(t, err)
+	defer func() { _ = first.Rollback(ctx) }()
+	second, err := f.db.Begin(ctx) //nolint:glint // notestingrawsql: caller-owned transaction boundary exercises lock lifetime; fixture data uses generated queries.
+	require.NoError(t, err)
+	defer func() { _ = second.Rollback(ctx) }()
+
+	secondDone := make(chan error, 1)
+	hook := &afterSealExec{DBTX: first, once: func() {
+		go func() { secondDone <- f.store.ResealChatMessages(ctx, second, f.org, f.project, []uuid.UUID{id}) }()
+		// Let the second capture take every lock it can get, until it waits
+		// on one, before the first goes on to update the message.
+		require.Eventually(t, func() bool {
+			var waiting int
+			err := f.db.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting) //nolint:glint // notestingrawsql: observes lock waits to order two transactions deterministically.
+			return err == nil && waiting > 0
+		}, 5*time.Second, 10*time.Millisecond)
 	}}
-	require.ErrorIs(t, f.store.Capture(t.Context(), racing, f.org, f.project, []uuid.UUID{id}), ErrChanged)
-	require.NoError(t, tx.Rollback(t.Context()))
-	_, err = f.store.Load(t.Context(), f.org, f.project, id)
-	require.ErrorIs(t, err, ErrNotFound)
+	require.NoError(t, f.store.ResealChatMessages(ctx, hook, f.org, f.project, []uuid.UUID{id}))
+	require.NoError(t, first.Commit(ctx))
+	require.NoError(t, <-secondDone)
+	require.NoError(t, second.Commit(ctx))
 }
+
+// A transcript sealed before body updates resealed it still carries source_hash
+// and may be stale, so it reads as missing until backfill reseals it, which
+// clears the hash.
+func TestLegacySourceHashTranscripts(t *testing.T) {
+	t.Parallel()
+	f := setup(t, true)
+	ctx := t.Context()
+	id := uuid.New()
+	f.add(t, id)
+	f.capture(t, id)
+	fixtures := fixturerepo.New(f.db)
+	n, err := fixtures.MakeLegacyCopy(ctx, id, project(f.project))
+	require.NoError(t, err)
+	require.EqualValues(t, 1, n)
+
+	_, err = fixtures.ChangeContent(ctx, id, project(f.project))
+	require.NoError(t, err)
+	_, err = f.store.Load(ctx, f.org, f.project, id)
+	require.ErrorIs(t, err, ErrNotFound, "a legacy transcript reads as missing")
+	read, err := NewTranscripts(f.store, f.project).ListChatMessagesByGeneration(ctx, f.db, f.project, f.chat, 0)
+	require.NoError(t, err)
+	require.Len(t, read, 1)
+	require.Equal(t, "changed", read[0].Content, "so the reader serves plaintext")
+	progress, err := f.store.Progress(ctx, f.org, f.project)
+	require.NoError(t, err)
+	require.Equal(t, Progress{Waiting: 1}, progress)
+
+	page, err := f.store.Backfill(ctx, f.org, f.project, uuid.Nil, 500)
+	require.NoError(t, err)
+	require.Equal(t, 1, page.Count)
+	opened, err := f.store.Load(ctx, f.org, f.project, id)
+	require.NoError(t, err)
+	require.Equal(t, "changed", opened.Content)
+	hashed, err := fixtures.CopySourceHashIsSet(ctx, id)
+	require.NoError(t, err)
+	require.False(t, hashed, "resealing clears the legacy hash")
+}
+
 func TestBackfillRollsBackEarlierSuccessfulCopies(t *testing.T) {
 	t.Parallel()
 	f := setup(t, true)
@@ -339,7 +381,7 @@ func TestBackfillRollsBackEarlierSuccessfulCopies(t *testing.T) {
 	require.NoError(t, err)
 	page, err := f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, 2)
 	require.Error(t, err)
-	require.Equal(t, Page{}, page)
+	require.Equal(t, BackfillPage{}, page)
 	require.NotContains(t, err.Error(), "example failure")
 	progress, err := f.store.Progress(t.Context(), f.org, f.project)
 	require.NoError(t, err)
@@ -361,7 +403,7 @@ func TestUnattributedOwnershipFailsClosed(t *testing.T) {
 	_, err = fixturerepo.New(f.db).MoveMessageProject(t.Context(), project(wrong), id, project(f.project))
 	require.NoError(t, err)
 	for _, pid := range []uuid.UUID{f.project, wrong} {
-		require.ErrorIs(t, f.store.Capture(t.Context(), f.db, f.org, pid, []uuid.UUID{id}), ErrNotFound)
+		require.ErrorIs(t, f.store.ResealChatMessages(t.Context(), f.db, f.org, pid, []uuid.UUID{id}), ErrNotFound)
 		_, err = f.store.Load(t.Context(), f.org, pid, id)
 		require.ErrorIs(t, err, ErrNotFound)
 	}
@@ -386,28 +428,27 @@ func TestNullnessFingerprintBackfill(t *testing.T) {
 		for _, value := range [][]byte{[]byte("null"), nil} {
 			_, err = fixturerepo.New(f.db).SetJSONField(t.Context(), column, value, id, project(f.project))
 			require.NoError(t, err)
+			// A write that bypasses the application leaves the transcript in
+			// place, and the read catches it.
 			_, err = f.store.Load(t.Context(), f.org, f.project, id)
 			require.ErrorIs(t, err, ErrStale)
-			progress, err := f.store.Progress(t.Context(), f.org, f.project)
-			require.NoError(t, err)
-			require.Equal(t, Progress{Waiting: 1}, progress)
 			page, err := f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, 1)
 			require.NoError(t, err)
 			require.Equal(t, 1, page.Count)
 			_, err = f.store.Load(t.Context(), f.org, f.project, id)
 			require.NoError(t, err)
-			progress, err = f.store.Progress(t.Context(), f.org, f.project)
+			progress, err := f.store.Progress(t.Context(), f.org, f.project)
 			require.NoError(t, err)
 			require.Equal(t, Progress{Current: 1}, progress)
 		}
 	}
 }
 
-// TestCaptureDoesNotInvertChatAndWrapLocks reproduces the compaction schedule:
-// compaction owns the chat lock, while ordinary capture has already unwrapped
-// its key and is about to take the CAS chat lock. Transactional key unwrap must
-// not UPDATE last_unwrapped_at and hold the wrap lock across that CAS.
-func TestCaptureDoesNotInvertChatAndWrapLocks(t *testing.T) {
+// TestResealDoesNotInvertChatAndWrapLocks reproduces the compaction schedule:
+// compaction owns the chat lock, while ordinary capture waits for it at its
+// snapshot. Compaction must still unwrap its key and finish: ordinary capture
+// holds no wrap lock while it waits.
+func TestResealDoesNotInvertChatAndWrapLocks(t *testing.T) {
 	t.Parallel()
 	f := setup(t, true)
 	normalID, compactionID := uuid.New(), uuid.New()
@@ -422,52 +463,38 @@ func TestCaptureDoesNotInvertChatAndWrapLocks(t *testing.T) {
 	normal, err := f.db.Begin(ctx) //nolint:glint // notestingrawsql: caller-owned transaction boundary exercises atomicity and lock lifetime; fixture data uses generated queries.
 	require.NoError(t, err)
 	defer func() { _ = normal.Rollback(ctx) }()
-	paused, release := make(chan struct{}), make(chan struct{})
-	released := false
 	// Separate services, each warmed on the pool as writers do before their
 	// transaction, so neither capture touches a key row inside it.
 	warm := func() *Store {
 		service, err := orgencryption.NewService(testenv.NewLogger(t), f.db, gcpauth.NewIdentity(gcpauth.NewStubResolver()), f.keys.KMS.Clients, f.keys.Keys)
 		require.NoError(t, err)
-		store, err := New(f.db, service, testenv.NewTracerProvider(t), testenv.NewMeterProvider(t))
+		store, err := New(f.db, service, testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t))
 		require.NoError(t, err)
 		require.NoError(t, store.Prepare(ctx, f.org))
 		return store
 	}
 	ordinaryStore, compactionStore := warm(), warm()
-	intercepted := &beforeCAS{DBTX: normal, once: func() {
-		close(paused)
-		select {
-		case <-release:
-		case <-ctx.Done():
-		}
-	}}
 	result := make(chan error, 1)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		result <- ordinaryStore.Capture(ctx, intercepted, f.org, f.project, []uuid.UUID{normalID})
+		result <- ordinaryStore.ResealChatMessages(ctx, normal, f.org, f.project, []uuid.UUID{normalID})
 	}()
 	defer func() {
-		if !released {
-			close(release)
-		}
 		cancel()
 		<-done // Join before rolling back the caller transaction on a failure path.
 	}()
-	select {
-	case <-paused:
-	case <-ctx.Done():
-		t.Fatal("ordinary capture did not reach CAS before deadline")
-	}
-	// This must finish before releasing the ordinary CAS. With an unwrap UPDATE,
-	// it waits on ordinary capture's wrap lock and cannot commit its chat lock.
+	require.Eventually(t, func() bool {
+		var waiting int
+		err := f.db.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting) //nolint:glint // notestingrawsql: observes lock waits to order two transactions deterministically.
+		return err == nil && waiting > 0
+	}, 5*time.Second, 10*time.Millisecond, "ordinary capture waits for the chat lock")
+	// This must finish while ordinary capture waits. If ordinary capture held a
+	// wrap lock, compaction's unwrap would wait on it and never commit.
 	compactionCtx, stop := context.WithTimeout(ctx, 2*time.Second)
 	defer stop()
-	require.NoError(t, compactionStore.Capture(compactionCtx, compaction, f.org, f.project, []uuid.UUID{compactionID}))
+	require.NoError(t, compactionStore.ResealChatMessages(compactionCtx, compaction, f.org, f.project, []uuid.UUID{compactionID}))
 	require.NoError(t, compaction.Commit(ctx))
-	close(release)
-	released = true
 	select {
 	case err := <-result:
 		require.NoError(t, err)
@@ -493,14 +520,11 @@ func TestStorageErrorFingerprintBackfill(t *testing.T) {
 		require.EqualValues(t, 1, n)
 		opened, err := f.store.Load(t.Context(), f.org, f.project, id)
 		require.ErrorIs(t, err, ErrStale)
-		require.Equal(t, transcriptcrypto.Message{}, opened)
-		progress, err := f.store.Progress(t.Context(), f.org, f.project)
-		require.NoError(t, err)
-		require.Equal(t, Progress{Waiting: 1}, progress)
+		require.Equal(t, transcriptcrypto.ProtectedFields{}, opened)
 		page, err := f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, 1)
 		require.NoError(t, err)
 		require.Equal(t, 1, page.Count)
-		progress, err = f.store.Progress(t.Context(), f.org, f.project)
+		progress, err := f.store.Progress(t.Context(), f.org, f.project)
 		require.NoError(t, err)
 		require.Equal(t, Progress{Current: 1}, progress)
 		opened, err = f.store.Load(t.Context(), f.org, f.project, id)
@@ -515,14 +539,12 @@ func TestStorageErrorFingerprintBackfill(t *testing.T) {
 		require.NoError(t, err)
 		require.NotContains(t, ciphertext, "sensitive provider error")
 	}
-	// A forged public fingerprint cannot authenticate changed error text.
+	// Error text changed by a write that bypassed the application reads as stale.
 	_, err := fixturerepo.New(f.db).SetStorageError(t.Context(), pgtype.Text{String: "sensitive forged error", Valid: true}, id, project(f.project))
-	require.NoError(t, err)
-	_, err = fixturerepo.New(f.db).ForgeSourceHash(t.Context(), id, project(f.project), f.org)
 	require.NoError(t, err)
 	opened, err := f.store.Load(t.Context(), f.org, f.project, id)
 	require.ErrorIs(t, err, ErrStale)
-	require.Equal(t, transcriptcrypto.Message{}, opened)
+	require.Equal(t, transcriptcrypto.ProtectedFields{}, opened)
 	page, err := f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, 1)
 	require.NoError(t, err)
 	require.Equal(t, 1, page.Count)
@@ -532,7 +554,7 @@ func TestStorageErrorFingerprintBackfill(t *testing.T) {
 	require.Equal(t, "sensitive forged error", *opened.StorageError)
 }
 
-func TestShadowOwnershipForeignKeys(t *testing.T) {
+func TestTranscriptOwnershipForeignKeys(t *testing.T) {
 	t.Parallel()
 	f := setup(t, false)
 	id := uuid.New()
@@ -552,33 +574,65 @@ func TestShadowOwnershipForeignKeys(t *testing.T) {
 		{otherProject, f.org, "chat_message_transcripts_project_id_message_id_fkey"},
 		{f.project, otherOrg, "chat_message_transcripts_organization_id_project_id_fkey"},
 	} {
-		_, err := q.InsertShadow(t.Context(), id, target.projectID, target.organizationID)
+		_, err := q.InsertTranscript(t.Context(), id, target.projectID, target.organizationID)
 		var pgErr *pgconn.PgError
 		require.ErrorAs(t, err, &pgErr)
 		require.Equal(t, "23503", pgErr.Code)
 		require.Equal(t, target.constraint, pgErr.ConstraintName)
 	}
-	n, err := q.InsertShadow(t.Context(), id, f.project, f.org)
+	n, err := q.InsertTranscript(t.Context(), id, f.project, f.org)
 	require.NoError(t, err)
 	require.EqualValues(t, 1, n)
 }
 
-// Keep every production and fixture fingerprint expression identical. A source
-// field/version change must not silently diverge between capture and coverage.
-func TestSourceFingerprintExpressionsAgree(t *testing.T) {
+// A project is ready for encrypted mode only once every message has a
+// current transcript.
+func TestHasUnsealedMessages(t *testing.T) {
 	t.Parallel()
-	expression := regexp.MustCompile(`sha256\(convert_to\(jsonb_build_array\([^\n]*?\)::text,'UTF8'\)\)`)
-	var canonical string
-	for path, count := range map[string]int{"queries.sql": 6, "fixtures/queries.sql": 1} {
-		source, err := os.ReadFile(path)
-		require.NoError(t, err)
-		matches := expression.FindAllString(string(source), -1)
-		require.Len(t, matches, count, path)
-		for _, match := range matches {
-			if canonical == "" {
-				canonical = match
-			}
-			require.Equal(t, canonical, match, path)
-		}
+	f := setup(t, true)
+	ctx := t.Context()
+	unsealed, err := f.store.HasUnsealedMessages(ctx, f.project)
+	require.NoError(t, err)
+	require.False(t, unsealed, "a project without messages is ready")
+
+	f.insert(t, NewTranscripts(f.store), uuid.New())
+	unsealed, err = f.store.HasUnsealedMessages(ctx, f.project)
+	require.NoError(t, err)
+	require.True(t, unsealed, "a plaintext message has no transcript")
+
+	page, err := f.store.Backfill(ctx, f.org, f.project, uuid.Nil, 500)
+	require.NoError(t, err)
+	require.False(t, page.More)
+	f.insert(t, NewTranscripts(f.store).WithEncryptedProjects(f.project), uuid.New())
+	unsealed, err = f.store.HasUnsealedMessages(ctx, f.project)
+	require.NoError(t, err)
+	require.False(t, unsealed, "backfilled and encrypted messages are sealed")
+}
+
+// A recovery backfill over a project that holds both encrypted messages and
+// unsealed ones seals the unsealed messages and keeps the transcripts that
+// are the only copy of a body.
+func TestBackfillKeepsTranscriptOnlyBodies(t *testing.T) {
+	t.Parallel()
+	f := setup(t, true)
+	ctx := t.Context()
+	sealed, unsealed := uuid.New(), uuid.New()
+	f.insert(t, NewTranscripts(f.store).WithEncryptedProjects(f.project), sealed)
+	f.insert(t, NewTranscripts(f.store), unsealed)
+
+	page, err := f.store.Backfill(ctx, f.org, f.project, uuid.Nil, 500)
+	require.NoError(t, err)
+	require.False(t, page.More)
+	require.Equal(t, 1, page.Count, "the transcript-only message is visited but not resealed")
+	require.Equal(t, max(sealed.String(), unsealed.String()), page.After.String(), "the cursor still passes the skipped message")
+	ready, err := f.store.HasUnsealedMessages(ctx, f.project)
+	require.NoError(t, err)
+	require.False(t, ready, "every message has a current transcript")
+
+	rows, err := NewTranscripts(f.store).WithEncryptedProjects(f.project).ListEvaluationMessages(ctx, f.db, ListEvaluationMessagesParams{OpenTranscripts: true, ProjectID: f.project, OrganizationID: f.org, MessageIds: []uuid.UUID{sealed, unsealed}})
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	for _, row := range rows {
+		require.Equal(t, "sensitive example", row.Content, row.ID)
 	}
 }

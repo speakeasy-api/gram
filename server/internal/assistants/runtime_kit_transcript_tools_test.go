@@ -28,6 +28,7 @@ func TestKitTranscriptToolCallTranslation(t *testing.T) {
 	require.True(t, apply)
 	require.Equal(t, "assistant", write.Params.Role)
 	require.Equal(t, "kit", write.Params.Source.String)
+	require.Nil(t, write.Params.ContentHash, "kit tool calls must not store an unkeyed content hash")
 	require.JSONEq(t, `[{"id":"call","type":"function","function":{"name":"search_records","arguments":"{\"query\":\"hello\"}"}}]`, string(write.Params.ToolCalls))
 	var old chatrepo.ChatMessage
 	old.ToolCalls = write.Params.ToolCalls

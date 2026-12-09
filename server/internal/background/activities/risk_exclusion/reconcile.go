@@ -22,6 +22,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	"log/slog"
 	"regexp"
 	"strings"
@@ -89,10 +91,13 @@ type ReconcileArgs struct {
 // Reconcile flags/unflags stored findings to match an exclusion's current
 // state, in Postgres and ClickHouse.
 type Reconcile struct {
-	logger *slog.Logger
-	tracer trace.Tracer
-	db     *pgxpool.Pool
-	ch     *chrepo.Queries
+	// transcripts reads anchored message bodies for regex reconcile, opening
+	// encrypted shadows for the projects that keep them.
+	transcripts *transcriptstore.Transcripts
+	logger      *slog.Logger
+	tracer      trace.Tracer
+	db          *pgxpool.Pool
+	ch          *chrepo.Queries
 	// disableRiskRetroReconcile explicitly disables the ClickHouse phases.
 	disableRiskRetroReconcile bool
 	// fingerprinter matches exact-value exclusions against the tenant
@@ -106,6 +111,13 @@ type Reconcile struct {
 
 	chRows    metric.Int64Counter
 	chSkipped metric.Int64Counter
+}
+
+// WithTranscripts makes regex reconcile read anchored message bodies from
+// encrypted shadows for the projects that keep them.
+func (a *Reconcile) WithTranscripts(transcripts *transcriptstore.Transcripts) *Reconcile {
+	a.transcripts = transcripts
+	return a
 }
 
 func NewReconcile(logger *slog.Logger, tracerProvider trace.TracerProvider, meterProvider metric.MeterProvider, db *pgxpool.Pool, ch *chrepo.Queries, fingerprinter risk.Fingerprinter, assetStorage blobio.Reader, disableRiskRetroReconcile bool) *Reconcile {
@@ -130,6 +142,7 @@ func NewReconcile(logger *slog.Logger, tracerProvider trace.TracerProvider, mete
 	}
 
 	return &Reconcile{
+		transcripts:               nil,
 		logger:                    logger,
 		tracer:                    tracerProvider.Tracer("github.com/speakeasy-api/gram/server/internal/background/activities/risk_exclusion"),
 		db:                        db,
@@ -579,6 +592,9 @@ func (a *Reconcile) forEachRegexCandidate(
 	// across a 90-day sweep would grow without bound to buy back almost
 	// no hits.
 	anchors := make(map[string]risk.RevealAnchor)
+	// unreadable holds the anchors whose transcript can never be decrypted,
+	// so each is loaded and reported once per day.
+	unreadable := make(map[string]bool)
 
 	afterID := uuid.Nil
 	for {
@@ -626,9 +642,38 @@ func (a *Reconcile) forEachRegexCandidate(
 			}
 
 			anchorKey := c.ChatMessageID + "\x00" + c.ContentPartID
+			if unreadable[anchorKey] {
+				if err := fn(c, "", false); err != nil {
+					return err
+				}
+				continue
+			}
 			anchor, ok := anchors[anchorKey]
 			if !ok {
-				anchor = reveal.LoadAnchor(ctx, projectID, row)
+				// A transient load failure fails the day so the activity
+				// retries it; reading it as an empty anchor would leave this
+				// finding's verdict wrong until the next reconcile. A deleted
+				// anchor loads empty and is refused below. A transcript that
+				// is not a valid envelope for this organization fails every
+				// retry the same way, so it is reported and its findings keep
+				// their exclusion state while the day goes on.
+				loaded, lerr := reveal.LoadAnchorStrict(ctx, projectID, row)
+				if errors.Is(lerr, orgencryption.ErrInvalidCiphertext) {
+					a.logger.ErrorContext(ctx, "risk finding anchor transcript cannot be decrypted; leaving its exclusion state unchanged",
+						attr.SlogError(lerr),
+						attr.SlogMessageID(c.ChatMessageID),
+						attr.SlogValueString(c.ID.String()),
+					)
+					unreadable[anchorKey] = true
+					if err := fn(c, "", false); err != nil {
+						return err
+					}
+					continue
+				}
+				if lerr != nil {
+					return fmt.Errorf("load anchor for risk finding %s: %w", c.ID, lerr)
+				}
+				anchor = loaded
 				reveal.HydratePartContent(ctx, &anchor)
 				anchors[anchorKey] = anchor
 			}
@@ -667,7 +712,7 @@ func (a *Reconcile) forEachRegexCandidate(
 // no unmask audit entry is written, mirroring scan-time matching.
 func (a *Reconcile) chApplyRegex(ctx context.Context, run *chRun, ex repo.RiskExclusion, re *regexp.Regexp, startDay string) error {
 	predicate := regexPredicate(ex)
-	reveal := risk.NewRevealMatcher(a.logger, repo.New(a.db), a.assetStorage)
+	reveal := risk.NewRevealMatcher(a.logger, a.db, a.transcripts, a.assetStorage)
 
 	var total int
 	for _, day := range run.days(startDay) {
@@ -740,7 +785,7 @@ func (a *Reconcile) chApplyRegex(ctx context.Context, run *chRun, ex repo.RiskEx
 // never make.
 func (a *Reconcile) chReverseRegex(ctx context.Context, run *chRun, ex repo.RiskExclusion, re *regexp.Regexp, startDay string) error {
 	scopeKeep := regexPredicate(ex).KeepScope()
-	reveal := risk.NewRevealMatcher(a.logger, repo.New(a.db), a.assetStorage)
+	reveal := risk.NewRevealMatcher(a.logger, a.db, a.transcripts, a.assetStorage)
 
 	var total uint64
 	var kept int

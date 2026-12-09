@@ -5,10 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
 
+	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore"
 	"github.com/speakeasy-api/gram/server/internal/judgemessage"
 	"github.com/speakeasy-api/gram/server/internal/message"
 	"github.com/speakeasy-api/gram/server/internal/scanners/promptinjection"
@@ -47,7 +49,7 @@ func testCascade(t *testing.T, probability float64, response string) (*Cascade, 
 	}
 	jev.On("Evaluate", mock.Anything, "org-a", mock.Anything, mock.Anything).Return(typesafe.Result{Probabilities: probabilities, Model: typesafe.Model, InputTokens: 10, OutputTokens: 1, CostUSD: 0.001}, nil)
 	client := &fakeCompletionClient{responder: func(string) string { return response }}
-	cascade := NewCascade(testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t), client, jev, judgemessage.NewWindowLoader(nil).Load)
+	cascade := NewCascade(testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t), client, jev, judgemessage.NewWindowLoader(nil, nil).Load)
 	return cascade, client
 }
 
@@ -177,7 +179,37 @@ func TestCascadeContextFailureDoesNotConfirm(t *testing.T) {
 	t.Parallel()
 	cascade, client := testCascade(t, 0.99, injectionVerdictJSON("injection"))
 	cascade.loadWindow = func(context.Context, string, string, judgemessage.Message) (judgemessage.Window, error) {
-		return judgemessage.Window{Messages: nil, TargetIndex: 0}, errors.New("context unavailable")
+		return judgemessage.Window{Messages: nil, TargetIndex: 0}, errors.New("decrypt transcript: timeout")
+	}
+	results, err := cascade.Classify(t.Context(), req("candidate"))
+	require.ErrorIs(t, err, promptinjection.ErrContextUnavailable, "a transient load failure is retriable")
+	require.Equal(t, promptinjection.LabelUnavailable, results[0].Label)
+	require.Zero(t, client.calls.Load())
+}
+
+// Context that is only in a transcript this process cannot open leaves the
+// message unavailable and reports the error, so an async caller can retry.
+func TestCascadeUnopenedContextReportsRetriableError(t *testing.T) {
+	t.Parallel()
+	cascade, client := testCascade(t, 0.99, injectionVerdictJSON("injection"))
+	cascade.loadWindow = func(context.Context, string, string, judgemessage.Message) (judgemessage.Window, error) {
+		return judgemessage.Window{Messages: nil, TargetIndex: 0}, fmt.Errorf("load judge context: %w", transcriptstore.ErrTranscriptNotOpened)
+	}
+	results, err := cascade.Classify(t.Context(), req("candidate"))
+	require.ErrorIs(t, err, promptinjection.ErrContextUnavailable)
+	require.ErrorIs(t, err, transcriptstore.ErrTranscriptNotOpened)
+	require.Len(t, results, 1)
+	require.Equal(t, promptinjection.LabelUnavailable, results[0].Label)
+	require.Zero(t, client.calls.Load())
+}
+
+// A deleted anchor cannot come back, so the message is unavailable without a
+// retriable error and an async caller acknowledges it.
+func TestCascadeMissingAnchorIsNotRetried(t *testing.T) {
+	t.Parallel()
+	cascade, client := testCascade(t, 0.99, injectionVerdictJSON("injection"))
+	cascade.loadWindow = func(context.Context, string, string, judgemessage.Message) (judgemessage.Window, error) {
+		return judgemessage.Window{Messages: nil, TargetIndex: -1}, judgemessage.ErrAnchorUnavailable
 	}
 	results, err := cascade.Classify(t.Context(), req("candidate"))
 	require.NoError(t, err)

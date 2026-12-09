@@ -12,6 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/internal/background/activities/risk_exclusion"
+	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore/fixturerepo"
+	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore/transcriptstoretest"
 	"github.com/speakeasy-api/gram/server/internal/risk"
 	"github.com/speakeasy-api/gram/server/internal/risk/chrepo"
 	riskrepo "github.com/speakeasy-api/gram/server/internal/risk/repo"
@@ -383,4 +385,111 @@ func TestReconcile_RegexReversalNeverExposesUnprovableRows(t *testing.T) {
 		"a held row whose plaintext cannot be reconstructed is never exposed")
 	require.Equal(t, exclusion.ID.String(), latestExcludedBy(t, chConn, liveMatching.ID),
 		"the apply flags live matching rows in the same run")
+}
+
+// TestReconcile_RegexSkipsUndecryptableTranscripts pins that a transcript
+// which is not a valid envelope for the organization does not stop the day:
+// its findings keep their exclusion state, and later findings in the same
+// day are still decided.
+func TestReconcile_RegexSkipsUndecryptableTranscripts(t *testing.T) {
+	t.Parallel()
+	for name, corrupt := range map[string]func(t *testing.T, conn *pgxpool.Pool, tenant testTenant, bad, good uuid.UUID) string{
+		// The envelope itself fails authentication.
+		"invalid envelope": func(*testing.T, *pgxpool.Pool, testTenant, uuid.UUID, uuid.UUID) string {
+			return "not a transcript"
+		},
+		// The envelope authenticates, but its payload names another message.
+		"another message's transcript": func(t *testing.T, conn *pgxpool.Pool, tenant testTenant, _, good uuid.UUID) string {
+			t.Helper()
+			ciphertext, err := fixturerepo.New(conn).Ciphertext(t.Context(), good, tenant.projectID, tenant.orgID)
+			require.NoError(t, err)
+			return ciphertext
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			testReconcileRegexSkipsUnreadableTranscript(t, corrupt)
+		})
+	}
+}
+
+func testReconcileRegexSkipsUnreadableTranscript(t *testing.T, corrupt func(t *testing.T, conn *pgxpool.Pool, tenant testTenant, bad, good uuid.UUID) string) {
+	t.Helper()
+	ctx := t.Context()
+	conn := cloneDB(t)
+	tenant := seedTenant(t, conn)
+
+	chConn, err := infra.NewClickhouseClient(t)
+	require.NoError(t, err)
+	chQueries := chrepo.New(chConn)
+	pgRepo := riskrepo.New(conn)
+
+	secret := "AKIAIOSFODNN7EXAMPLE"
+	content := "please rotate " + secret + " before the audit"
+
+	chatID, err := pgRepo.CreateChatForTest(ctx, riskrepo.CreateChatForTestParams{
+		ProjectID: tenant.projectID, OrganizationID: tenant.orgID, UserID: pgtype.Text{}, ExternalUserID: pgtype.Text{},
+	})
+	require.NoError(t, err)
+	message := func() uuid.UUID {
+		id, merr := pgRepo.CreateChatMessageForTest(ctx, riskrepo.CreateChatMessageForTestParams{
+			ChatID: chatID, ProjectID: uuid.NullUUID{UUID: tenant.projectID, Valid: true}, Content: content,
+			UserID: pgtype.Text{}, ExternalUserID: pgtype.Text{},
+		})
+		require.NoError(t, merr)
+		return id
+	}
+	bad, good := message(), message()
+
+	store := transcriptstoretest.NewStore(t, conn, tenant.orgID)
+	encrypted := transcriptstoretest.EncryptExisting(t, conn, store, tenant.orgID, tenant.projectID, chatID, []uuid.UUID{bad, good})
+	n, err := fixturerepo.New(conn).ReplaceCiphertext(ctx, corrupt(t, conn, tenant, bad, good), bad, tenant.projectID, tenant.orgID)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, n)
+
+	exclusion, err := pgRepo.CreateRiskExclusion(ctx, riskrepo.CreateRiskExclusionParams{
+		ProjectID:      tenant.projectID,
+		OrganizationID: tenant.orgID,
+		RiskPolicyID:   uuid.NullUUID{},
+		MatchType:      "regex",
+		MatchValue:     "AKIA[0-9A-Z]{16}",
+		RuleIDFilter:   pgtype.Text{},
+		SourceFilter:   pgtype.Text{},
+		Enabled:        true,
+	})
+	require.NoError(t, err)
+
+	regexRow := func(msgID uuid.UUID) chrepo.RiskFindingRow {
+		row := chFinding(tenant, "secret.aws_access_key", "gitleaks")
+		row.ChatMessageID = msgID.String()
+		row.ChatID = chatID.String()
+		start := int32(strings.Index(content, secret))
+		row.StartPos = start
+		row.EndPos = start + int32(len(secret))
+		row.MatchLen = uint32(len(secret))
+		row.Surface = "content"
+		return row
+	}
+	heldAt := time.Now().UTC().Add(-time.Hour)
+	// The unreadable rows come first, so the sweep reaches them before the
+	// readable one.
+	heldBad := regexRow(bad)
+	heldBad.ExcludedAt = &heldAt
+	heldBad.ExclusionID = &exclusion.ID
+	liveBad := regexRow(bad)
+	liveGood := regexRow(good)
+	require.NoError(t, chQueries.InsertRiskFindings(ctx, []chrepo.RiskFindingRow{heldBad, liveBad, liveGood}))
+
+	reconcile := newReconcile(t, conn, chQueries).WithTranscripts(encrypted)
+	require.NoError(t, runReconcile(t, reconcile, risk_exclusion.ReconcileArgs{
+		ProjectID:   tenant.projectID,
+		ExclusionID: exclusion.ID,
+	}), "an undecryptable transcript does not fail the day")
+
+	require.Equal(t, exclusion.ID.String(), latestExcludedBy(t, chConn, heldBad.ID),
+		"a held row whose transcript cannot be decrypted stays held")
+	require.Empty(t, latestExcludedBy(t, chConn, liveBad.ID),
+		"a live row whose transcript cannot be decrypted is not excluded")
+	require.Equal(t, exclusion.ID.String(), latestExcludedBy(t, chConn, liveGood.ID),
+		"a later readable row in the same day is still excluded")
 }

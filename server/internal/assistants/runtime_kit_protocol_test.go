@@ -10,7 +10,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/assistants/kitacp"
 	assistantrepo "github.com/speakeasy-api/gram/server/internal/assistants/repo"
 	"github.com/speakeasy-api/gram/server/internal/chat"
-	chatrepo "github.com/speakeasy-api/gram/server/internal/chat/repo"
+	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
@@ -523,7 +523,7 @@ func TestKitProtocolRunTurnPersistsReplaysAndProjects(t *testing.T) {
 	restarted, err := NewKitRuntimeProtocol(p.config)
 	require.NoError(t, err)
 	require.NoError(t, restarted.RunTurn(ctx, r, runTurnRequest{Model: "openai/gpt-4.1", ReasoningEffort: "high", ThreadID: key.ThreadID, Prompt: "hello", EventID: eventID2, IdempotencyKey: eventID2.String(), CanonicalUserMessageID: currentID}))
-	messages, err := chatrepo.New(db).ListLatestGenerationChatMessages(ctx, chatrepo.ListLatestGenerationChatMessagesParams{ProjectID: key.ProjectID, ChatID: chatID})
+	messages, err := (*transcriptstore.Transcripts)(nil).ListLatestGenerationChatMessages(ctx, db, key.ProjectID, chatID)
 	require.NoError(t, err)
 	users, finals := 0, 0
 	for _, message := range messages {
@@ -833,9 +833,7 @@ func TestKitProtocolPromptDeliveryRetryDeduplicates(t *testing.T) {
 	require.Zero(t, setConfigCalls, "matching model and effort must not issue redundant set_config_option RPCs")
 	mu.Unlock()
 
-	messages, err := chatrepo.New(db).ListLatestGenerationChatMessages(ctx, chatrepo.ListLatestGenerationChatMessagesParams{
-		ProjectID: key.ProjectID, ChatID: chatID,
-	})
+	messages, err := (*transcriptstore.Transcripts)(nil).ListLatestGenerationChatMessages(ctx, db, key.ProjectID, chatID)
 	require.NoError(t, err)
 	users, assistantsCount := 0, 0
 	for _, m := range messages {
@@ -948,9 +946,7 @@ func TestKitProtocolOmitsUnadvertisedDelivery(t *testing.T) {
 	require.Equal(t, eventID.String(), sawIdempotencyKey)
 	mu.Unlock()
 
-	messages, err := chatrepo.New(db).ListLatestGenerationChatMessages(ctx, chatrepo.ListLatestGenerationChatMessagesParams{
-		ProjectID: key.ProjectID, ChatID: chatID,
-	})
+	messages, err := (*transcriptstore.Transcripts)(nil).ListLatestGenerationChatMessages(ctx, db, key.ProjectID, chatID)
 	require.NoError(t, err)
 	foundAssistant := false
 	for _, m := range messages {
@@ -1089,9 +1085,7 @@ func TestKitProtocolInterruptRunningTurnAndSettle(t *testing.T) {
 	require.Equal(t, 1, cancelCalls)
 	mu.Unlock()
 
-	messages, err := chatrepo.New(db).ListLatestGenerationChatMessages(ctx, chatrepo.ListLatestGenerationChatMessagesParams{
-		ProjectID: key.ProjectID, ChatID: chatID,
-	})
+	messages, err := (*transcriptstore.Transcripts)(nil).ListLatestGenerationChatMessages(ctx, db, key.ProjectID, chatID)
 	require.NoError(t, err)
 	foundCancelled := false
 	for _, m := range messages {

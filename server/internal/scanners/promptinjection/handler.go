@@ -57,7 +57,7 @@ func (h *Handler) Handle(ctx context.Context, m *riskv1.PromptInjectionAnalysis,
 
 	jm := promptInjectionJudgeMessage(m)
 	startedAt := time.Now().UTC()
-	result, verdict, err := h.scanner.ScanWithVerdict(ctx, m.GetContent(), m.GetOrganizationId(), m.GetProjectId(), m.GetUserId(), jm, judgemessage.Trajectory{
+	result, verdict, err := h.scanner.ScanAsyncWithVerdict(ctx, m.GetContent(), m.GetOrganizationId(), m.GetProjectId(), m.GetUserId(), jm, judgemessage.Trajectory{
 		PriorUserRequest:       m.GetPriorUserRequest(),
 		RecentUntrustedContent: m.GetRecentUntrustedContent(),
 	})

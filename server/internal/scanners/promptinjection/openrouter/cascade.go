@@ -59,6 +59,9 @@ func (c *Cascade) Classify(ctx context.Context, req promptinjection.Request) ([]
 		return nil, nil
 	}
 	results := make([]promptinjection.Result, len(req.Messages))
+	// contextErrs holds, per message, why its confirmation context could not
+	// be loaded.
+	contextErrs := make([]error, len(req.Messages))
 	sem := make(chan struct{}, concurrency)
 	var wg sync.WaitGroup
 	for i, msg := range req.Messages {
@@ -82,14 +85,20 @@ func (c *Cascade) Classify(ctx context.Context, req promptinjection.Request) ([]
 			if i < len(req.UserIDs) {
 				userID = req.UserIDs[i]
 			}
-			results[i] = c.classifyOne(ctx, req, msg, trajectory, userID)
+			results[i], contextErrs[i] = c.classifyOne(ctx, req, msg, trajectory, userID)
 		})
 	}
 	wg.Wait()
+	// Every result is still returned: a message whose context could not be
+	// loaded is unavailable. The error lets a caller that can retry, such as
+	// an async handler, do so once the context loads.
+	if err := errors.Join(contextErrs...); err != nil {
+		return results, fmt.Errorf("%w: %w", promptinjection.ErrContextUnavailable, err)
+	}
 	return results, nil
 }
 
-func (c *Cascade) classifyOne(ctx context.Context, req promptinjection.Request, msg judgemessage.Message, trajectory judgemessage.Trajectory, userID string) promptinjection.Result {
+func (c *Cascade) classifyOne(ctx context.Context, req promptinjection.Request, msg judgemessage.Message, trajectory judgemessage.Trajectory, userID string) (promptinjection.Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second+ConfirmationTimeout)
 	defer cancel()
 	ctx, span := c.confirmer.tracer.Start(ctx, "risk.prompt_injection.cascade")
@@ -99,17 +108,17 @@ func (c *Cascade) classifyOne(ctx context.Context, req promptinjection.Request, 
 	// that once at startup, so there is no per-message warning or call metric.
 	if _, ok := c.jev.(typesafe.Unavailable); ok {
 		span.SetAttributes(attribute.String("prefilter.outcome", "unavailable"))
-		return unavailableResult
+		return unavailableResult, nil
 	}
 	questions := PrefilterQuestions()
 	prepared, content, truncated, err := preparePrefilterPayload(msg, trajectory, questions, maxPrefilterInputTokens)
 	if err != nil {
 		c.confirmer.logger.WarnContext(ctx, "PI prefilter evidence unavailable", attr.SlogError(err))
-		return unavailableResult
+		return unavailableResult, nil
 	}
 	questionJSON, err := json.Marshal(questions)
 	if err != nil {
-		return unavailableResult
+		return unavailableResult, nil
 	}
 	// Both attempts share the prefilter deadline; shrinking must not extend
 	// the live request's latency budget.
@@ -118,7 +127,7 @@ func (c *Cascade) classifyOne(ctx context.Context, req promptinjection.Request, 
 	var result typesafe.Result
 	for attempt := range 2 {
 		if prefilterCtx.Err() != nil {
-			return unavailableResult
+			return unavailableResult, nil
 		}
 		span.SetAttributes(attribute.Bool("prefilter.input_truncated", truncated), attribute.Int("prefilter.state_bytes", len(prepared)), attribute.Int("prefilter.estimated_input_tokens", estimatePrefilterTokens(prepared, questionJSON)), attribute.Int("prefilter.attempts", attempt+1))
 		start := time.Now()
@@ -139,31 +148,36 @@ func (c *Cascade) classifyOne(ctx context.Context, req promptinjection.Request, 
 	if err != nil {
 		span.SetAttributes(attribute.String("prefilter.outcome", "unavailable"))
 		c.confirmer.logger.WarnContext(ctx, "PI prefilter unavailable", attr.SlogError(err))
-		return unavailableResult
+		return unavailableResult, nil
 	}
 	probability, err := injectionProbability(result)
 	if err != nil {
-		return unavailableResult
+		return unavailableResult, nil
 	}
 	span.SetAttributes(attribute.Float64("prefilter.probability", probability), attribute.Float64("prefilter.cost_usd", result.CostUSD), attribute.Int("prefilter.input_tokens", result.InputTokens), attribute.Int("prefilter.output_tokens", result.OutputTokens), attribute.Bool("prefilter.escalated", probability >= PrefilterThreshold))
 	if probability < PrefilterThreshold {
 		// Omitted evidence cannot be cleared by a negative prefilter judgment.
 		if truncated {
-			return unavailableResult
+			return unavailableResult, nil
 		}
 		cleared := safeResult
 		cleared.Model = result.Model
 		count, countErr := c.confirmer.stokenCodec.Count(ctx, content...)
 		cleared.STokens = int64(count)
 		cleared.Completed = countErr == nil
-		return cleared
+		return cleared, nil
 	}
 	window, err := c.loadWindow(ctx, req.OrgID, req.ProjectID, msg)
 	if err != nil {
 		c.confirmer.logger.WarnContext(ctx, "PI confirmation context unavailable", attr.SlogError(err))
-		return unavailableResult
+		// A missing anchor stays missing, so retrying only repeats the paid
+		// prefilter. Report the message unavailable without a retry.
+		if errors.Is(err, judgemessage.ErrAnchorUnavailable) {
+			return unavailableResult, nil
+		}
+		return unavailableResult, fmt.Errorf("load pi confirmation context: %w", err)
 	}
-	return c.confirmer.classifyOne(ctx, req, msg, trajectory, userID, &window)
+	return c.confirmer.classifyOne(ctx, req, msg, trajectory, userID, &window), nil
 }
 
 func injectionProbability(result typesafe.Result) (float64, error) {

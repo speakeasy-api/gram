@@ -7,14 +7,15 @@ import (
 )
 
 const (
-	chatTranscriptShadowProjectIDsFlag  = "chat-transcript-shadow-project-ids"
-	orgEncryptionKMSKeyRingFlag         = "org-encryption-kms-key-ring"
-	orgEncryptionCredentialIDFlag       = "org-encryption-credential-id"
-	orgEncryptionServiceAccountFlag     = "org-encryption-service-account"
-	orgEncryptionSwitchGracePeriodFlag  = "org-encryption-switch-grace-period"
-	orgEncryptionManagedKeyRetention    = "org-encryption-managed-key-retention"
-	orgEncryptionDisabledFlag           = "org-encryption-disabled"
-	orgEncryptionKMSKeyRingLocalDefault = "projects/gram-local/locations/global/keyRings/org-encryption"
+	chatTranscriptShadowProjectIDsFlag    = "chat-transcript-shadow-project-ids"
+	chatTranscriptEncryptedProjectIDsFlag = "chat-transcript-encrypted-project-ids"
+	orgEncryptionKMSKeyRingFlag           = "org-encryption-kms-key-ring"
+	orgEncryptionCredentialIDFlag         = "org-encryption-credential-id"
+	orgEncryptionServiceAccountFlag       = "org-encryption-service-account"
+	orgEncryptionSwitchGracePeriodFlag    = "org-encryption-switch-grace-period"
+	orgEncryptionManagedKeyRetention      = "org-encryption-managed-key-retention"
+	orgEncryptionDisabledFlag             = "org-encryption-disabled"
+	orgEncryptionKMSKeyRingLocalDefault   = "projects/gram-local/locations/global/keyRings/org-encryption"
 )
 
 // orgEncryptionFlags configures organization encryption for processes that
@@ -63,11 +64,27 @@ func orgEncryptionServiceFlags() []cli.Flag {
 	}
 }
 
+// transcriptFlags select the projects whose chat messages keep encrypted
+// transcripts, on commands that read or write chat messages.
+func transcriptFlags() []cli.Flag {
+	return []cli.Flag{transcriptShadowFlag(), transcriptEncryptedFlag()}
+}
+
 // transcriptShadowFlag enables shadow writes only on commands that configure them.
 func transcriptShadowFlag() cli.Flag {
 	return &cli.StringSliceFlag{
 		Name:    chatTranscriptShadowProjectIDsFlag,
-		Usage:   "Explicit project UUIDs to write encrypted chat transcript shadow copies for, and whose chat reads open them; retains plaintext and does not backfill existing messages. Messages without a shadow are served from plaintext. A stale or unauthentic shadow fails the read, as does any other read error such as a key unwrap or database failure. Before adding back a project that was removed, recapture its messages: a message that already had a shadow and was edited while the project was off has a stale shadow. Disabled by default.",
+		Usage:   "Comma-separated project UUIDs whose chat messages also get an encrypted transcript, which chat reads decrypt and compare with the plaintext row. Plaintext stays the source of truth and existing messages are not backfilled. A missing transcript is counted and one that disagrees with the plaintext row is logged; both serve the plaintext row. A transcript that still carries the legacy source_hash counts as missing until backfill reseals it. Any other read error, such as a key unwrap or database failure, fails the read. Disabled by default.",
 		EnvVars: []string{"GRAM_CHAT_TRANSCRIPT_SHADOW_PROJECT_IDS"},
+	}
+}
+
+// transcriptEncryptedFlag puts projects in encrypted mode, where the
+// transcript is the only copy of a message's protected fields.
+func transcriptEncryptedFlag() cli.Flag {
+	return &cli.StringSliceFlag{
+		Name:    chatTranscriptEncryptedProjectIDsFlag,
+		Usage:   "Comma-separated project UUIDs whose chat messages keep their protected fields only in an encrypted transcript: the plaintext columns are written empty, and every read opens the transcript. A message without a current transcript fails the read. A project may not also be on the shadow list. Existing messages are not migrated. Disabled by default.",
+		EnvVars: []string{"GRAM_CHAT_TRANSCRIPT_ENCRYPTED_PROJECT_IDS"},
 	}
 }

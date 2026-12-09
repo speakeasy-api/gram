@@ -357,6 +357,7 @@ func newStreamsCommand() *cli.Command {
 	flags = append(flags, svixFlags()...)
 	flags = append(flags, posthogFlags()...)
 	flags = append(flags, riskIngestFlags()...)
+	flags = append(flags, transcriptFlags()...)
 	flags = append(flags, riskLLMFlags()...)
 	flags = append(flags, clickHouseFlags()...)
 
@@ -436,6 +437,14 @@ func newStreamsCommand() *cli.Command {
 			if err := verifyStaffOrganization(ctx, logger, db, staffOrg); err != nil {
 				return err
 			}
+			// Streams reads chat messages for the prompt-injection judge and
+			// signal evaluation, so it opens encrypted transcripts like any other
+			// reader. It never writes them.
+			posthogClient := posthog.New(ctx, logger, c.String("posthog-api-key"), c.String("posthog-endpoint"), c.String("posthog-personal-api-key"))
+			transcripts, err := newReaderTranscripts(ctx, c, db, newFeatureFlags(ctx, c, logger, posthogClient), logger, tracerProvider, meterProvider)
+			if err != nil {
+				return err
+			}
 			aiCatalog, stopAICatalog, err := startAICatalog(ctx, db, logger, meterProvider)
 			if err != nil {
 				return err
@@ -468,8 +477,6 @@ func newStreamsCommand() *cli.Command {
 			if err != nil {
 				return err
 			}
-
-			posthogClient := posthog.New(ctx, logger, c.String("posthog-api-key"), c.String("posthog-endpoint"), c.String("posthog-personal-api-key"))
 
 			productFeatures := productfeatures.NewClient(logger, tracerProvider, db, redisClient)
 			assetStorage, assetShutdown, err := newAssetStorage(ctx, logger, assetStorageOptions{assetsBackend: c.String("assets-backend"), assetsURI: c.String("assets-uri")})
@@ -623,7 +630,7 @@ func newStreamsCommand() *cli.Command {
 				return fmt.Errorf("create sensor classifier: %w", err)
 			}
 
-			sensorEvaluator, err := evaluation.NewEvaluator(logger, meterProvider, evaluation.NewRepository(db), productFeatures, readingsPub, outcomesPub, sensorClassifier)
+			sensorEvaluator, err := evaluation.NewEvaluator(logger, meterProvider, evaluation.NewRepository(db).WithTranscripts(transcripts), productFeatures, readingsPub, outcomesPub, sensorClassifier)
 			if err != nil {
 				return fmt.Errorf("create sensor evaluator: %w", err)
 			}
@@ -650,7 +657,7 @@ func newStreamsCommand() *cli.Command {
 			if err != nil {
 				return fmt.Errorf("create gitleaks enforcement handler: %w", err)
 			}
-			promptInjectionScanner := promptinjection.NewScanner(logger, newPICascade(ctx, logger, tracerProvider, meterProvider, completionsClient, guardianPolicy, openRouter, orEndpoints, db).Classify)
+			promptInjectionScanner := promptinjection.NewScanner(logger, newPICascade(ctx, logger, tracerProvider, meterProvider, completionsClient, guardianPolicy, openRouter, orEndpoints, db, transcripts).Classify)
 			promptInjectionHandler := promptinjection.NewHandler(logger, meterProvider, promptInjectionScanner, findingsPub, riskRecorder)
 			promptInjectionEnforceHandler, err := promptinjection.NewEnforceHandler(
 				logger,
@@ -940,7 +947,7 @@ func newStreamsCommand() *cli.Command {
 				mustReceive(rg, &webhooksv1.Event{}, &webhooksv1.SvixRelay{}, webhookEventHandler)
 
 				if c.Bool("sigint-ack-only") || sigintKey != "" {
-					var handler streams.BatchResultHandler[*conversationv1.MessageEvent] = evaluation.NewConversationHandler(sensorEvaluator, assetStorage, evaluation.NewRepository(db))
+					var handler streams.BatchResultHandler[*conversationv1.MessageEvent] = evaluation.NewConversationHandler(sensorEvaluator, assetStorage, evaluation.NewRepository(db).WithTranscripts(transcripts))
 					if c.Bool("sigint-ack-only") {
 						// A successful batch with no staged failures acknowledges every
 						// message, without entering the evaluation path.

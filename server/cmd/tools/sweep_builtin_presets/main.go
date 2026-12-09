@@ -25,9 +25,17 @@
 //     so re-runs and resumes are idempotent.
 //   - Marks are reversible through the risk results restore API, which
 //     appends ClickHouse reversal copies.
+//   - clickhouse mode skips a built-in preset candidate anchored on a chat
+//     message kept only in an encrypted transcript: the tool cannot open it,
+//     so it would read an empty body. The sweep finishes, applying every other
+//     candidate, then fails with the number it skipped.
 //
-// On interruption (Ctrl-C) or error it prints the last processed id so the run
-// can be resumed with -cursor.
+// On interruption (Ctrl-C) or error it prints a resume cursor: pass it to
+// -cursor to resume the run. When the sweep skipped a finding, the resume
+// cursor sits just before the first skipped finding, not at the last processed
+// id, so the resumed run revisits every skipped finding. Findings it applied
+// after that point are already dismissed, so revisiting them changes nothing.
+// A resume cursor of "(none)" means rerun the original scope without -cursor.
 package main
 
 import (
@@ -53,6 +61,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/assets"
 	"github.com/speakeasy-api/gram/server/internal/assets/blobio"
 	"github.com/speakeasy-api/gram/server/internal/background/activities/risk_analysis"
+	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore"
 	"github.com/speakeasy-api/gram/server/internal/risk"
 	"github.com/speakeasy-api/gram/server/internal/risk/chrepo"
 	"github.com/speakeasy-api/gram/server/internal/risk/maskdisplay"
@@ -72,6 +81,10 @@ const (
 )
 
 type candidateSource string
+
+// errTranscriptOnlyMessages fails a ClickHouse sweep that skipped candidates
+// whose chat message body this tool cannot read.
+var errTranscriptOnlyMessages = errors.New("chat messages kept only in encrypted transcripts, which this tool cannot open")
 
 type config struct {
 	dbURL          string
@@ -98,10 +111,24 @@ type report struct {
 	disabledPolicy    int64
 	unreconstructable int64
 	redactionMismatch int64
+	transcriptOnly    int64
 	bySource          map[string]int64
 	byFilter          map[string]int64
 	byReason          map[string]int64
 	lastCursor        uuid.UUID
+	// retryCursor is the id just before the first skipped finding of a fully
+	// processed page. retrySet reports whether it holds a value.
+	retryCursor uuid.UUID
+	retrySet    bool
+}
+
+// resumeCursor is the -cursor value that resumes the sweep without missing a
+// finding. uuid.Nil means rerun without -cursor.
+func (r report) resumeCursor() uuid.UUID {
+	if r.retrySet {
+		return r.retryCursor
+	}
+	return r.lastCursor
 }
 
 type policySweepFilters struct {
@@ -312,10 +339,13 @@ func sweep(ctx context.Context, pool *pgxpool.Pool, ch *chrepo.Queries, cfg conf
 		disabledPolicy:    0,
 		unreconstructable: 0,
 		redactionMismatch: 0,
+		transcriptOnly:    0,
 		bySource:          map[string]int64{},
 		byFilter:          map[string]int64{},
 		byReason:          map[string]int64{},
 		lastCursor:        cfg.cursor,
+		retryCursor:       uuid.Nil,
+		retrySet:          false,
 	}
 	if cfg.candidates == candidateSourceClickHouse && !cfg.cursorProvided {
 		rep.lastCursor = uuid.Nil
@@ -346,12 +376,14 @@ func sweepClickHouse(ctx context.Context, pool *pgxpool.Pool, ch *chrepo.Queries
 		policyID = cfg.policyID.UUID.String()
 	}
 	policyCache := map[uuid.UUID]policySweepFilters{}
-	reveal := risk.NewRevealMatcher(slog.Default(), riskrepo.New(pool), assetStorage)
+	// The reader opens no transcript. reconstructCandidateMatch checks that
+	// each chat message it reads keeps its body in the plaintext columns.
+	reveal := risk.NewRevealMatcher(slog.Default(), pool, nil, assetStorage)
 	provenance := "preset:" + lib.Version() + " "
 
 	for {
 		if err := ctx.Err(); err != nil {
-			return rep, fmt.Errorf("sweep interrupted at %s: %w", cursorID, err)
+			return rep, fmt.Errorf("sweep interrupted, resume cursor %s: %w", rep.resumeCursor(), err)
 		}
 
 		candidates, err := ch.ListPolicyFilterSweepCandidates(ctx, chrepo.ListPolicyFilterSweepCandidatesParams{
@@ -372,8 +404,14 @@ func sweepClickHouse(ctx context.Context, pool *pgxpool.Pool, ch *chrepo.Queries
 		reasons := make([]string, 0, len(candidates))
 		anchors := make(map[string]risk.RevealAnchor)
 		missingPolicies := make(map[uuid.UUID]struct{})
+		// pageRetry is the id just before this page's first skipped finding. It
+		// moves to rep only once the page is applied: an error mid-page resumes
+		// from the previous page, which already revisits this one.
+		pageRetry := uuid.Nil
+		pageSkipped := false
 		for i := range candidates {
 			candidate := &candidates[i]
+			prevID := cursorID
 			cursorTime = candidate.CreatedAt
 			cursorID = candidate.ID
 
@@ -399,7 +437,18 @@ func sweepClickHouse(ctx context.Context, pool *pgxpool.Pool, ch *chrepo.Queries
 				filter = filterDisabledRule
 				detail = filterDisabledRule + ":" + candidate.RuleID
 			case filters.builtinPresetsEnabled:
-				match, ok := reconstructCandidateMatch(ctx, reveal, cfg.projectID, candidate, anchors)
+				match, ok, err := reconstructCandidateMatch(ctx, pool, reveal, cfg.projectID, candidate, anchors)
+				if errors.Is(err, errTranscriptOnlyMessages) {
+					rep.transcriptOnly++
+					if !pageSkipped {
+						pageRetry = prevID
+						pageSkipped = true
+					}
+					continue
+				}
+				if err != nil {
+					return rep, fmt.Errorf("reconstruct finding %s: %w", candidate.ID, err)
+				}
 				if !ok {
 					rep.unreconstructable++
 					continue
@@ -430,13 +479,21 @@ func sweepClickHouse(ctx context.Context, pool *pgxpool.Pool, ch *chrepo.Queries
 		if err := applyBatch(ctx, ch, cfg, &rep, ids, reasons, cursorID); err != nil {
 			return rep, err
 		}
+		if pageSkipped && !rep.retrySet {
+			rep.retryCursor = pageRetry
+			rep.retrySet = true
+		}
 		rep.lastCursor = cursorID
 		logProgress(cfg, rep)
 
 		if len(candidates) < cfg.batchSize {
-			return rep, nil
+			break
 		}
 	}
+	if rep.transcriptOnly > 0 {
+		return rep, fmt.Errorf("skipped %d findings, resume cursor %s revisits them: %w", rep.transcriptOnly, rep.resumeCursor(), errTranscriptOnlyMessages)
+	}
+	return rep, nil
 }
 
 func loadPolicySweepFilters(
@@ -480,19 +537,45 @@ func loadPolicySweepFilters(
 	return filters, nil
 }
 
-func reconstructCandidateMatch(ctx context.Context, reveal *risk.RevealMatcher, projectID uuid.UUID, candidate *chrepo.RiskFindingUnmaskRow, anchors map[string]risk.RevealAnchor) (string, bool) {
+// reconstructCandidateMatch rebuilds the finding's matched value from its
+// anchor. The reveal reader opens no transcript, so an anchor chat message
+// kept only in an encrypted transcript fails with errTranscriptOnlyMessages
+// instead of reading as an empty body.
+func reconstructCandidateMatch(ctx context.Context, db transcriptstore.DBTX, reveal *risk.RevealMatcher, projectID uuid.UUID, candidate *chrepo.RiskFindingUnmaskRow, anchors map[string]risk.RevealAnchor) (string, bool, error) {
 	anchorKey := candidate.ChatMessageID + "\x00" + candidate.ContentPartID
 	anchor, ok := anchors[anchorKey]
 	if !ok {
+		if err := requirePlaintextAnchor(ctx, db, projectID, candidate.ChatMessageID); err != nil {
+			return "", false, err
+		}
 		anchor = reveal.LoadAnchor(ctx, projectID, candidate)
 		reveal.HydratePartContent(ctx, &anchor)
 		anchors[anchorKey] = anchor
 	}
 	chatID, attributed := risk.ResolveChatID(candidate, anchor)
 	if !attributed {
-		return "", false
+		return "", false, nil
 	}
-	return risk.MatchingReconstruction(candidate.MatchLen, reveal.Candidates(ctx, chatID, candidate, anchor))
+	match, ok := risk.MatchingReconstruction(candidate.MatchLen, reveal.Candidates(ctx, chatID, candidate, anchor))
+	return match, ok, nil
+}
+
+// requirePlaintextAnchor fails when the finding's chat message keeps its body
+// only in an encrypted transcript. A finding with no chat message anchor, such
+// as one on a content part, reads no message body.
+func requirePlaintextAnchor(ctx context.Context, db transcriptstore.DBTX, projectID uuid.UUID, rawMessageID string) error {
+	messageID, err := uuid.Parse(rawMessageID)
+	if err != nil {
+		return nil
+	}
+	transcriptOnly, err := transcriptstore.HasTranscriptOnlyMessages(ctx, db, projectID, []uuid.UUID{messageID})
+	if err != nil {
+		return fmt.Errorf("check chat message %s: %w", messageID, err)
+	}
+	if transcriptOnly {
+		return fmt.Errorf("chat message %s: %w", messageID, errTranscriptOnlyMessages)
+	}
+	return nil
 }
 
 func applyBatch(ctx context.Context, ch *chrepo.Queries, cfg config, rep *report, ids []uuid.UUID, reasons []string, cursor uuid.UUID) error {
@@ -510,8 +593,8 @@ func applyBatch(ctx context.Context, ch *chrepo.Queries, cfg config, rep *report
 }
 
 func logProgress(cfg config, rep report) {
-	log.Printf("candidates=%s scanned=%d flagged=%d updated=%d missing_policy=%d disabled_policy=%d unreconstructable=%d redaction_mismatch=%d cursor=%s",
-		cfg.candidates, rep.scanned, rep.flagged, rep.updated, rep.missingPolicy, rep.disabledPolicy, rep.unreconstructable, rep.redactionMismatch, rep.lastCursor)
+	log.Printf("candidates=%s scanned=%d flagged=%d updated=%d missing_policy=%d disabled_policy=%d unreconstructable=%d redaction_mismatch=%d transcript_only=%d cursor=%s resume_cursor=%s",
+		cfg.candidates, rep.scanned, rep.flagged, rep.updated, rep.missingPolicy, rep.disabledPolicy, rep.unreconstructable, rep.redactionMismatch, rep.transcriptOnly, rep.lastCursor, resumeCursorLabel(rep))
 }
 
 func printReport(cfg config, rep report, lib *presetlib.Library) {
@@ -539,7 +622,9 @@ func printReport(cfg config, rep report, lib *presetlib.Library) {
 	fmt.Printf("  disabled policy:     %d\n", rep.disabledPolicy)
 	fmt.Printf("  unreconstructable:   %d\n", rep.unreconstructable)
 	fmt.Printf("  redaction mismatch:  %d\n", rep.redactionMismatch)
+	fmt.Printf("  transcript only:     %d\n", rep.transcriptOnly)
 	fmt.Printf("  last cursor:         %s\n", rep.lastCursor)
+	fmt.Printf("  resume cursor:       %s\n", resumeCursorLabel(rep))
 
 	printCounts("  by source:", rep.bySource)
 	printCounts("  by filter:", rep.byFilter)
@@ -564,6 +649,16 @@ func printReport(cfg config, rep report, lib *presetlib.Library) {
 		fmt.Println()
 		fmt.Println("re-run with -dry-run=false to apply.")
 	}
+}
+
+// resumeCursorLabel renders the resume cursor for operators. A nil cursor has
+// no -cursor value: the run resumes by repeating its original scope.
+func resumeCursorLabel(rep report) string {
+	cursor := rep.resumeCursor()
+	if cursor == uuid.Nil {
+		return "(none, rerun without -cursor)"
+	}
+	return cursor.String()
 }
 
 func printCounts(heading string, counts map[string]int64) {

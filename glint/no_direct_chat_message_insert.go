@@ -3,6 +3,8 @@ package glint
 import (
 	"go/ast"
 	"go/types"
+	"regexp"
+	"strings"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/inspect"
@@ -11,54 +13,75 @@ import (
 
 const (
 	noDirectChatMessageInsertAnalyzer = "nodirectchatmessageinsert"
-	noDirectChatMessageInsertMessage  = "do not call CreateChatMessage directly; use chat.ChatMessageWriter.Write() or .WriteTurn() to ensure risk analysis observers are notified"
-
-	chatRepoPkgPath = "github.com/speakeasy-api/gram/server/internal/chat/repo"
-	chatPkgPath     = "github.com/speakeasy-api/gram/server/internal/chat"
+	noDirectChatMessageInsertDoc      = "only transcriptstore may run a query that inserts into chat_messages; use chat.ChatMessageWriter so risk analysis observers are notified and encrypted transcripts are kept"
+	noDirectChatMessageInsertMessage  = "do not call %q here: it inserts into chat_messages; use chat.ChatMessageWriter (Write, WriteTurn, WriteExternal or WriteCorrelated) so risk analysis observers are notified and encrypted transcripts are kept (caller %q)"
 )
+
+// sqlInsertChatMessage matches an INSERT into chat_messages, whichever columns
+// it names. It reads the SQL that sqlc generated, so a new insert query is
+// covered without editing this rule.
+var sqlInsertChatMessage = regexp.MustCompile(`\binsert\s+into\s+chat_messages\b`)
 
 type noDirectChatMessageInsertSettings struct {
 	Disabled bool `json:"disabled"`
 }
 
 func newNoDirectChatMessageInsertAnalyzer(rule noDirectChatMessageInsertSettings) *analysis.Analyzer {
+	return newNoDirectChatMessageInsertAnalyzerWith(rule, sanctionedPlaintextTranscriptReaders)
+}
+
+// newNoDirectChatMessageInsertAnalyzerWith takes the callers that may insert
+// directly. It shares the sanctioned list of noplaintexttranscriptread: demo
+// seed data for projects that never keep encrypted transcripts.
+func newNoDirectChatMessageInsertAnalyzerWith(_ noDirectChatMessageInsertSettings, sanctioned map[string]string) *analysis.Analyzer {
 	return &analysis.Analyzer{
 		Name:     noDirectChatMessageInsertAnalyzer,
-		Doc:      noDirectChatMessageInsertMessage,
+		Doc:      noDirectChatMessageInsertDoc,
 		Requires: []*analysis.Analyzer{inspect.Analyzer},
 		Run: func(pass *analysis.Pass) (any, error) {
-			// Allow calls from within the chat package itself.
-			if pass.Pkg.Path() == chatPkgPath {
+			// transcriptstore runs every chat message insert, so it keeps each
+			// project's encrypted transcripts.
+			if pass.Pkg.Path() == plaintextTranscriptStorePath || strings.HasPrefix(pass.Pkg.Path(), plaintextTranscriptStorePath+"/") {
 				return nil, nil
 			}
 
 			ins := pass.ResultOf[inspect.Analyzer].(*inspector.Inspector)
+			queries := sqlcQueryCache{}
 
-			ins.Preorder([]ast.Node{(*ast.CallExpr)(nil)}, func(node ast.Node) {
-				callExpr := node.(*ast.CallExpr)
+			ins.WithStack([]ast.Node{(*ast.SelectorExpr)(nil)}, func(node ast.Node, push bool, stack []ast.Node) bool {
+				if !push {
+					return true
+				}
+				sel := node.(*ast.SelectorExpr)
 
-				selectorExpr, ok := callExpr.Fun.(*ast.SelectorExpr)
-				if !ok {
-					return
+				// Tests seed chat messages directly to set up fixtures.
+				if strings.HasSuffix(pass.Fset.Position(sel.Pos()).Filename, "_test.go") {
+					return true
 				}
 
-				if selectorExpr.Sel.Name != "CreateChatMessage" {
-					return
+				called, ok := pass.TypesInfo.Uses[sel.Sel].(*types.Func)
+				if !ok || !isSqlcQueriesMethod(called) {
+					return true
+				}
+				if !sqlInsertsChatMessage(queries.sql(pass, called)) {
+					return true
 				}
 
-				called, ok := pass.TypesInfo.Uses[selectorExpr.Sel].(*types.Func)
-				if !ok || called.Pkg() == nil {
-					return
+				caller := enclosingFuncName(pass, stack)
+				if _, ok := sanctioned[caller]; ok {
+					return true
 				}
 
-				if called.Pkg().Path() != chatRepoPkgPath {
-					return
-				}
-
-				pass.ReportRangef(callExpr, "%s", noDirectChatMessageInsertMessage)
+				pass.ReportRangef(sel, noDirectChatMessageInsertMessage, called.Name(), callerOrPackage(caller, pass))
+				return true
 			})
 
 			return nil, nil
 		},
 	}
+}
+
+// sqlInsertsChatMessage reports whether a query inserts into chat_messages.
+func sqlInsertsChatMessage(sql string) bool {
+	return sqlInsertChatMessage.MatchString(normalizeSQL(sql))
 }

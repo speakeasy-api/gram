@@ -2,6 +2,11 @@ package feature
 
 type Flag string
 
+// PersonPropertyProjectID is the person property a project-keyed flag
+// evaluation supplies, so a release condition can target project UUIDs
+// without calling PostHog.
+const PersonPropertyProjectID = "project_id"
+
 const (
 	// FlagMCPFeedbackExport gates queueing MCP server feedback for the OTLP
 	// data export. Every report is stored either way. Evaluated server-side
@@ -18,6 +23,25 @@ const (
 	// a release condition with no properties at 100%. Off, missing, or
 	// indeterminate starts trials without a card, as before.
 	FlagSelfServeTrialRequiresPaymentMethod Flag = "self-serve-trial-requires-payment-method"
+	// FlagChatTranscriptShadow puts a project in shadow mode for chat
+	// transcripts: its messages are sealed in an encrypted transcript beside
+	// the plaintext columns. Evaluated server-side with local evaluation
+	// wherever chat messages are read or written, keyed by project ID with the
+	// PersonPropertyProjectID person property, so it is targeted by a release
+	// condition "project_id is one of" the project UUIDs. Off or indeterminate
+	// adds nothing to GRAM_CHAT_TRANSCRIPT_SHADOW_PROJECT_IDS, and a process
+	// never moves a project back once it used a mode. Removed once every
+	// project keeps encrypted transcripts.
+	FlagChatTranscriptShadow Flag = "chat-transcript-shadow"
+	// FlagChatTranscriptEncrypted puts a project in encrypted mode for chat
+	// transcripts: the transcript is the only copy of each message body. A
+	// process moves the project only once every message has a current
+	// transcript, and keeps it in shadow mode until then. Evaluated and
+	// targeted like FlagChatTranscriptShadow. A process that starts before it
+	// reads the flag definitions sees only
+	// GRAM_CHAT_TRANSCRIPT_ENCRYPTED_PROJECT_IDS, so list an encrypted project
+	// there too.
+	FlagChatTranscriptEncrypted Flag = "chat-transcript-encrypted"
 	// FlagChannels gates the Channels rollout for an organization.
 	FlagChannels Flag = "channels"
 	// FlagToolApprovals gates creating require_approval risk policies (tool

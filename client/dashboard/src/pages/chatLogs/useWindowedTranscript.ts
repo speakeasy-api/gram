@@ -32,6 +32,17 @@ export interface WindowedTranscript {
   loadAll: () => void;
   loadingKey: WindowLoadKey | null;
   isLoading: boolean;
+  /** A `query` search is still scanning the conversation. In projects that
+   * keep encrypted transcripts the server scans one chunk per request, and
+   * each chunk's matches are merged in as it arrives. */
+  isScanning: boolean;
+  /** Messages scanned so far and the generation's total, for progress. */
+  scannedMessages: number;
+  totalMessages: number;
+  /** A request of the chunked search scan failed, so the matches cover only
+   * the part of the conversation scanned before it. Failed context loads
+   * (edges, gaps, load all) do not set it; they surface through isError. */
+  scanFailed: boolean;
   isError: boolean;
   /** True when the load failed specifically because the caller lacks
    * chat:read for this chat, so callers can show a permission message
@@ -39,7 +50,8 @@ export interface WindowedTranscript {
   isForbidden: boolean;
 }
 
-interface WindowState {
+export interface WindowState {
+  /** Loaded messages in transcript order. */
   messages: ChatMessage[];
   gaps: Set<number>;
   hasMoreBefore: boolean;
@@ -54,12 +66,65 @@ export interface WindowedRequest {
   query?: string;
 }
 
-// mergeSorted unions two message lists, dedupes by seq, and keeps ascending order.
+// compareMessages orders messages as the server does: by (created_at, seq).
+// An imported message keeps its original timestamp, so a later seq can sit
+// earlier in the transcript.
+function compareMessages(a: ChatMessage, b: ChatMessage): number {
+  return a.createdAt.getTime() - b.createdAt.getTime() || a.seq - b.seq;
+}
+
+// mergeSorted unions two message lists, dedupes by seq, and keeps transcript order.
 function mergeSorted(a: ChatMessage[], b: ChatMessage[]): ChatMessage[] {
   const bySeq = new Map<number, ChatMessage>();
   for (const m of a) bySeq.set(m.seq, m);
   for (const m of b) bySeq.set(m.seq, m);
-  return Array.from(bySeq.values()).sort((x, y) => x.seq - y.seq);
+  return Array.from(bySeq.values()).sort(compareMessages);
+}
+
+// fillRun merges a run of messages loaded right after the message `anchorSeq`
+// with no gap between them. A gap marker inside the run's range is dropped,
+// since that range is now loaded. When the run stops short of the next loaded
+// message, the gap that led to it moves to the run's end. A response that
+// arrives after a search chunk already loaded past the run keeps the window's
+// later edge.
+export function fillRun(
+  prev: WindowState,
+  anchorSeq: number,
+  run: ChatMessage[],
+  runHasMore: boolean,
+): WindowState {
+  const messages = mergeSorted(prev.messages, run);
+  const anchor = prev.messages.find((m) => m.seq === anchorSeq);
+  const tail = prev.messages[prev.messages.length - 1];
+  const runEnd = run[run.length - 1];
+  if (!anchor || !tail) return { ...prev, messages };
+  if (!runEnd) {
+    const atTail = compareMessages(anchor, tail) >= 0;
+    return {
+      ...prev,
+      messages,
+      hasMoreAfter: atTail ? runHasMore : prev.hasMoreAfter,
+    };
+  }
+  const nextIndex = prev.messages.findIndex(
+    (m) => compareMessages(m, runEnd) > 0,
+  );
+  const beforeNext = nextIndex > 0 ? prev.messages[nextIndex - 1] : undefined;
+  const gaps = new Set(prev.gaps);
+  let gapReachesNext = false;
+  for (const m of prev.messages) {
+    const inRun =
+      compareMessages(m, anchor) >= 0 && compareMessages(m, runEnd) < 0;
+    if (inRun && gaps.delete(m.seq) && m === beforeNext) gapReachesNext = true;
+  }
+  if (gapReachesNext) gaps.add(runEnd.seq);
+  return {
+    ...prev,
+    messages,
+    gaps,
+    hasMoreAfter:
+      compareMessages(runEnd, tail) >= 0 ? runHasMore : prev.hasMoreAfter,
+  };
 }
 
 // buildInitial seeds state from a windowed response: the flat windowed message
@@ -76,6 +141,58 @@ function buildInitial(chat: Chat, segments: RiskSegment[]): WindowState {
     hasMoreAfter: segments[segments.length - 1]?.hasMoreAfter ?? false,
   };
 }
+
+// mergeChunk folds one further search chunk into the window. Chunks arrive in
+// conversation order and each one's windows may share messages with what is
+// already loaded; a new window that starts past the loaded edge is separated
+// from it by a gap, and so is every break between the chunk's own windows that
+// lies past that edge. Ranges the user already expanded are left alone.
+export function mergeChunk(prev: WindowState, chat: Chat): WindowState {
+  const segments = chat.matchSegments ?? [];
+  if (segments.length === 0) return prev;
+  if (prev.messages.length === 0) return buildInitial(chat, segments);
+  const edge = prev.messages[prev.messages.length - 1]!;
+  const bySeq = new Map(chat.messages.map((m) => [m.seq, m]));
+  // Segments name their ends by seq; their position is the message's.
+  const pastEdge = (seq: number) => {
+    const m = bySeq.get(seq);
+    return m !== undefined && compareMessages(m, edge) > 0;
+  };
+  // A gap opens before each window that starts past the edge. It follows the
+  // previous window, or the edge when that window ends inside what is loaded.
+  const gaps = new Set(prev.gaps);
+  if (pastEdge(segments[0]!.firstSeq)) gaps.add(edge.seq);
+  for (let i = 0; i < segments.length - 1; i++) {
+    if (!pastEdge(segments[i + 1]!.firstSeq)) continue;
+    const before = segments[i]!.lastSeq;
+    gaps.add(pastEdge(before) ? before : edge.seq);
+  }
+  const last = segments[segments.length - 1]!;
+  return {
+    messages: mergeSorted(prev.messages, chat.messages),
+    gaps,
+    hasMoreBefore: prev.hasMoreBefore,
+    hasMoreAfter: pastEdge(last.lastSeq)
+      ? last.hasMoreAfter
+      : prev.hasMoreAfter,
+  };
+}
+
+interface ScanProgress {
+  scanning: boolean;
+  scanned: number;
+  total: number;
+}
+
+function scanProgressOf(chat: Chat): ScanProgress {
+  return {
+    scanning: chat.scanHasMore ?? false,
+    scanned: chat.scannedMessages ?? 0,
+    total: chat.totals?.total ?? 0,
+  };
+}
+
+const IDLE_SCAN: ScanProgress = { scanning: false, scanned: 0, total: 0 };
 
 // useWindowedTranscript loads a windowed slice of a chat plus surrounding
 // context, then lets the user expand the edges and fill the gaps between
@@ -114,6 +231,9 @@ export function useWindowedTranscript(
   const [state, setState] = useState<WindowState | null>(null);
   const [loadingKey, setLoadingKey] = useState<WindowLoadKey | null>(null);
   const [loadError, setLoadError] = useState(false);
+  const [scan, setScan] = useState<ScanProgress>(IDLE_SCAN);
+  const [scanFailed, setScanFailed] = useState(false);
+  const query = request.query;
 
   // A stable key for the active windowed request (chat + mode). A slow in-flight
   // page from a previous chat OR a previous query/risk request must not apply its
@@ -130,6 +250,7 @@ export function useWindowedTranscript(
   useEffect(() => {
     setLoadingKey(null);
     setLoadError(false);
+    setScanFailed(false);
   }, [requestKey]);
 
   // Re-seed whenever a fresh base response arrives (chat switch, query change,
@@ -142,6 +263,48 @@ export function useWindowedTranscript(
       setLoadError(false);
     }
   }, [base.data, riskOnly]);
+
+  // A chunked search: while the server reports more to scan, request the next
+  // chunk and merge its matches in as they arrive. A new query, chat, or base
+  // response stops the loop; its late responses are dropped.
+  useEffect(() => {
+    const first = base.data;
+    if (!first || !query) {
+      setScan(IDLE_SCAN);
+      setScanFailed(false);
+      return;
+    }
+    setScan(scanProgressOf(first));
+    setScanFailed(false);
+    if (!first.scanHasMore || !first.nextScanCursor) return;
+    let cancelled = false;
+    const startKey = requestKeyRef.current;
+    const stale = () => cancelled || requestKeyRef.current !== startKey;
+    void (async () => {
+      let cursor: string | undefined = first.nextScanCursor;
+      try {
+        while (cursor && !stale()) {
+          const chunk = await client.chat.load({
+            id: chatId,
+            query,
+            generation: first.generation,
+            scanCursor: cursor,
+          });
+          if (stale()) return;
+          setState((prev) => (prev ? mergeChunk(prev, chunk) : prev));
+          setScan(scanProgressOf(chunk));
+          cursor = chunk.scanHasMore ? chunk.nextScanCursor : undefined;
+        }
+      } catch {
+        if (stale()) return;
+        setScanFailed(true);
+        setScan((prev) => ({ ...prev, scanning: false }));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [base.data, query, client, chatId]);
 
   // Runs one incremental load: `run` fetches (one page or a whole range) and
   // returns the state update to apply. The result is ignored if the active
@@ -159,6 +322,8 @@ export function useWindowedTranscript(
         .then((apply) => {
           if (requestKeyRef.current !== startKey) return; // request changed
           setState((prev) => (prev ? apply(prev) : prev));
+          // A successful retry clears an earlier context-load failure.
+          setLoadError(false);
         })
         .catch(() => {
           if (requestKeyRef.current === startKey) setLoadError(true);
@@ -198,11 +363,8 @@ export function useWindowedTranscript(
         afterSeq: newest.seq,
         limit: TRANSCRIPT_PAGE_SIZE,
       });
-      return (prev) => ({
-        ...prev,
-        messages: mergeSorted(prev.messages, page.messages),
-        hasMoreAfter: page.hasMoreAfter,
-      });
+      return (prev) =>
+        fillRun(prev, newest.seq, page.messages, page.hasMoreAfter);
     });
   }, [state, runIncrementalLoad, client, chatId]);
 
@@ -253,11 +415,7 @@ export function useWindowedTranscript(
         more = page.hasMoreAfter && !!pageNewest && pageNewest.seq !== cursor;
         cursor = pageNewest?.seq ?? cursor;
       }
-      return (prev) => ({
-        ...prev,
-        messages: mergeSorted(prev.messages, collected),
-        hasMoreAfter: false,
-      });
+      return (prev) => fillRun(prev, newest.seq, collected, false);
     });
   }, [state, runIncrementalLoad, client, chatId]);
 
@@ -266,13 +424,15 @@ export function useWindowedTranscript(
   const loadGap = useCallback(
     (afterSeq: number) => {
       if (!state) return;
-      // The message immediately after the gap, by seq (messages stay sorted
-      // ascending via mergeSorted, so find() is enough).
-      const nextSeq = state.messages.find((m) => m.seq > afterSeq)?.seq;
+      // The message immediately after the gap (messages stay in transcript
+      // order via mergeSorted).
+      const gapIndex = state.messages.findIndex((m) => m.seq === afterSeq);
+      const next = gapIndex === -1 ? undefined : state.messages[gapIndex + 1];
       runIncrementalLoad(`gap:${afterSeq}`, async () => {
         const collected: ChatMessage[] = [];
         let cursor = afterSeq;
         let more = true;
+        let pageHasMore = false;
         while (more) {
           const page = await client.chat.load({
             id: chatId,
@@ -280,9 +440,12 @@ export function useWindowedTranscript(
             limit: FULL_LOAD_PAGE_SIZE,
           });
           collected.push(...page.messages);
+          pageHasMore = page.hasMoreAfter;
           const pageNewest = page.messages[page.messages.length - 1];
           const reachedNext =
-            nextSeq !== undefined && !!pageNewest && pageNewest.seq >= nextSeq;
+            next !== undefined &&
+            !!pageNewest &&
+            compareMessages(pageNewest, next) >= 0;
           more =
             !reachedNext &&
             page.hasMoreAfter &&
@@ -291,13 +454,10 @@ export function useWindowedTranscript(
           cursor = pageNewest?.seq ?? cursor;
         }
         return (prev) => {
-          const gaps = new Set(prev.gaps);
+          const filled = fillRun(prev, afterSeq, collected, pageHasMore);
+          const gaps = new Set(filled.gaps);
           gaps.delete(afterSeq);
-          return {
-            ...prev,
-            messages: mergeSorted(prev.messages, collected),
-            gaps,
-          };
+          return { ...filled, gaps };
         };
       });
     },
@@ -335,6 +495,10 @@ export function useWindowedTranscript(
     loadAll,
     loadingKey,
     isLoading: base.isLoading,
-    isError: base.isError || loadError,
+    isScanning: scan.scanning,
+    scannedMessages: scan.scanned,
+    totalMessages: scan.total,
+    scanFailed,
+    isError: base.isError || loadError || scanFailed,
   };
 }

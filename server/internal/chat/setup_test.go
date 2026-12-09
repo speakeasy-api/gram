@@ -57,6 +57,7 @@ func TestMain(m *testing.M) {
 
 type chatTestInstance struct {
 	service     *chat.Service
+	writer      *chat.ChatMessageWriter
 	sessions    *sessions.Manager
 	conn        *pgxpool.Pool
 	chConn      clickhouse.Conn
@@ -119,11 +120,15 @@ func newTestChatServiceWithOptions(t *testing.T, completionClient openrouter.Com
 
 	authzEngine := authz.NewEngine(logger, conn, authztest.ChallengeLoggingAlwaysDisabled, workos.NewStubClient())
 	assetStorage := assetstest.NewTestBlobStore(t)
+	writer, shutdownWriter := chat.NewChatMessageWriter(logger, conn, assetStorage)
+	t.Cleanup(func() { require.NoError(t, shutdownWriter(context.Background())) })
 	svc := chat.NewService(logger, tp, conn, mgr, nil, nil, completionClient, nil, nil, nil, assetStorage, authzEngine, nil, billingClient, audit.NewLogger(), staff.Organization{}).
-		WithRiskFindings(chatfindings.New(conn, riskchrepo.New(chConn)))
+		WithRiskFindings(chatfindings.New(conn, riskchrepo.New(chConn))).
+		WithMessageWriter(writer)
 
 	return &chatTestInstance{
 		service:     svc,
+		writer:      writer,
 		sessions:    mgr,
 		conn:        conn,
 		chConn:      chConn,
