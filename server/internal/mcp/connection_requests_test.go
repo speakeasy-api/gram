@@ -47,6 +47,7 @@ import (
 	remotesessions_repo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/sessiontokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
+	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/toolconfig"
 	toolsetsrepo "github.com/speakeasy-api/gram/server/internal/toolsets/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -247,38 +248,74 @@ func TestRemoteSessionRejections(t *testing.T) {
 func TestProxiedUpstreamFailureRecords(t *testing.T) {
 	t.Parallel()
 
-	ctx, ti := newTestMCPService(t)
-	authCtx := requireProjectAuthContext(t, ctx)
-	rec := mcpconnectionattemptstest.New(t)
-	ti.service.SetConnectionRecorder(rec.Recorder)
+	for name, tc := range map[string]struct {
+		columnProvider bool
+		storedSignIn   bool
+	}{
+		"no stored sign-in sent, provider column set":   {columnProvider: true, storedSignIn: false},
+		"no provider column":                            {columnProvider: false, storedSignIn: false},
+		"sign-in from a provider other than the column": {columnProvider: true, storedSignIn: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-	}))
-	t.Cleanup(upstream.Close)
+			ctx, ti := newTestMCPService(t)
+			authCtx := requireProjectAuthContext(t, ctx)
+			rec := mcpconnectionattemptstest.New(t)
+			ti.service.SetConnectionRecorder(rec.Recorder)
 
-	issuerID := createUserSessionIssuer(t, ctx, ti.conn, *authCtx.ProjectID)
-	slug := "endpoint-" + uuid.NewString()
-	mcpServer, _ := createRemoteMcpEndpoint(t, ctx, ti.conn, *authCtx.ProjectID, upstream.URL, slug, "public", issuerID)
-	subject := urn.NewUserSubject(mockidp.MockUserID)
-	token, jti, err := sessiontokens.NewSigner("test-jwt-secret").Mint(sessiontokens.MintParams{
-		Subject:  subject,
-		Audience: urn.NewUserSessionIssuer(issuerID).String(),
-		Issuer:   ti.serverURL.String() + "/x/mcp/" + slug,
-		Lifetime: time.Hour,
-	})
-	require.NoError(t, err)
-	persistTestUserSession(t, ti, issuerID, subject, jti)
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusInternalServerError)
+			}))
+			t.Cleanup(upstream.Close)
 
-	call, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": map[string]any{"name": "ping", "arguments": map[string]any{}}})
-	require.NoError(t, err)
-	_, _ = servePublicHTTP(t, context.Background(), ti, slug, call, token, map[string]string{"User-Agent": "claude-code/2.1.0"})
+			issuerID := createUserSessionIssuer(t, ctx, ti.conn, *authCtx.ProjectID)
+			slug := "endpoint-" + uuid.NewString()
+			mcpServer, _ := createRemoteMcpEndpoint(t, ctx, ti.conn, *authCtx.ProjectID, upstream.URL, slug, "public", issuerID)
+			if tc.columnProvider {
+				column, err := remotesessions_repo.New(ti.conn).CreateRemoteSessionIssuer(ctx, remotesessions_repo.CreateRemoteSessionIssuerParams{
+					ProjectID: conv.ToNullUUID(*authCtx.ProjectID), Slug: "rows-" + uuid.NewString()[:8], Issuer: "https://rows-as.example.com",
+					ScopesSupported: []string{}, GrantTypesSupported: []string{}, ResponseTypesSupported: []string{},
+					TokenEndpointAuthMethodsSupported: []string{}, CodeChallengeMethodsSupported: []string{},
+				})
+				require.NoError(t, err)
+				_, err = testrepo.New(ti.conn).SetMCPServerRemoteSessionIssuerFixture(ctx, testrepo.SetMCPServerRemoteSessionIssuerFixtureParams{
+					RemoteSessionIssuerID: conv.ToNullUUID(column.ID), ID: mcpServer.ID, ProjectID: *authCtx.ProjectID,
+				})
+				require.NoError(t, err)
+			}
+			subject := urn.NewUserSubject(mockidp.MockUserID)
+			token, jti, err := sessiontokens.NewSigner("test-jwt-secret").Mint(sessiontokens.MintParams{
+				Subject:  subject,
+				Audience: urn.NewUserSessionIssuer(issuerID).String(),
+				Issuer:   ti.serverURL.String() + "/x/mcp/" + slug,
+				Lifetime: time.Hour,
+			})
+			require.NoError(t, err)
+			persistTestUserSession(t, ti, issuerID, subject, jti)
+			wantProvider := ""
+			if tc.storedSignIn {
+				client := attachTestRemoteSessionClient(t, ctx, ti, authCtx, issuerID)
+				associateServerRegistration(t, ctx, ti.conn, authCtx.ActiveOrganizationID, *authCtx.ProjectID, mcpServer.ID, client.ID)
+				offer := seedTypedSessionClient(t, ctx, ti, authCtx.ActiveOrganizationID, *authCtx.ProjectID, mcpServer.ID, client.ID, authz.AuthClientTypeRemoteSession, subject)
+				seedTypedSessionChoice(t, ctx, ti, authCtx.ActiveOrganizationID, issuerID, jti, mcpServer.ID, offer)
+				insertQualifiedRemoteSessionToken(t, ctx, ti, issuerID, client.ID, subject, "token-"+uuid.NewString(), upstream.URL)
+				wantProvider = client.RemoteSessionIssuerID.String()
+			}
 
-	row := rec.RequireEnded(mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeProviderServerError)
-	require.Equal(t, mcpServer.ID.String(), row.ServerID)
-	require.Equal(t, mcpconnectionattempts.NormalizeProviderHost(upstream.URL), row.ProviderHost)
-	require.Equal(t, mcpconnectionattempts.FamilyClaudeCode, row.ClientFamily)
-	require.Equal(t, string(mcpconnectionattempts.WhoProvider), row.WhoFixes)
+			call, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": map[string]any{"name": "ping", "arguments": map[string]any{}}})
+			require.NoError(t, err)
+			_, _ = servePublicHTTP(t, context.Background(), ti, slug, call, token, map[string]string{"User-Agent": "claude-code/2.1.0"})
+
+			row := rec.RequireEnded(mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeProviderServerError)
+			require.Equal(t, mcpServer.ID.String(), row.ServerID)
+			require.Equal(t, mcpconnectionattempts.NormalizeProviderHost(upstream.URL), row.ProviderHost)
+			require.Equal(t, mcpconnectionattempts.FamilyClaudeCode, row.ClientFamily)
+			require.Equal(t, string(mcpconnectionattempts.WhoProvider), row.WhoFixes)
+			require.Equal(t, issuerID.String(), row.UserSessionIssuerID, "the row names the server's sign-in")
+			require.Equal(t, wantProvider, row.RemoteSessionIssuerID, "and the provider of the sign-in it sent, never the column's")
+		})
+	}
 }
 
 // Denied mcp:connect on a proxied server is the admin's to grant.
@@ -379,12 +416,14 @@ func TestGatewayMemberRows(t *testing.T) {
 	require.NotEmpty(t, row.MemberID)
 	require.Equal(t, subject.String(), row.SubjectURN)
 	require.Empty(t, row.ProviderHost, "a member that was never reached names no upstream")
+	require.Empty(t, row.RemoteSessionIssuerID, "no stored sign-in was sent, so no provider is named")
 
 	insertQualifiedRemoteSessionToken(t, ctx, ti, issuerID, clientID, subject, "token-refused", deny.URL)
 	_, isError = metaToolResultText(t, executeMetaTool(t, ti, metaSlug, bearer, "member--ping"))
 	require.True(t, isError)
 	row = rec.RequireEnded(mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeProviderRejected)
 	require.Equal(t, mcpconnectionattempts.NormalizeProviderHost(deny.URL), row.ProviderHost)
+	require.Equal(t, remoteIssuerID.String(), row.RemoteSessionIssuerID, "the provider of the sign-in that was sent")
 }
 
 // A member refresh outage counts once per provider, on its provider_refresh row, not again here.

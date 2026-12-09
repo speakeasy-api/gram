@@ -61,9 +61,10 @@ func TestDirectUpstreamNoAuthNeverChains(t *testing.T) {
 					endpoint: &ResolvedMcpEndpoint{OrganizationID: f.orgID, ProjectID: f.projectID, UserSessionIssuerID: issuerID, McpServerID: validUUID(f.serverID)},
 					subject:  subject, chosenClient: validUUID(f.registration),
 				}
-				token, err := f.service.resolveDirectUpstreamToken(ctx, httptest.NewRecorder(), testenv.NewLogger(t), authentication, "https://upstream.example.com", tunneled, validUUID(f.issuerID))
+				token, issuer, err := f.service.resolveDirectUpstreamToken(ctx, httptest.NewRecorder(), testenv.NewLogger(t), authentication, "https://upstream.example.com", tunneled, validUUID(f.issuerID))
 				require.NoError(t, err)
 				require.Equal(t, remotesessions.UpstreamToken{}, token)
+				require.False(t, issuer.Valid, "a no-auth choice routes no provider")
 				require.True(t, authentication.chosenNoAuth)
 			}
 		})
@@ -103,7 +104,7 @@ func TestDirectUpstreamMissingAndStaleChoicesNeverChain(t *testing.T) {
 					subject:  subject, refreshableUserSession: true,
 				}
 				w := httptest.NewRecorder()
-				token, err := f.service.resolveDirectUpstreamToken(ctx, w, testenv.NewLogger(t), authentication, "https://upstream.example.com", tunneled, validUUID(f.issuerID))
+				token, _, err := f.service.resolveDirectUpstreamToken(ctx, w, testenv.NewLogger(t), authentication, "https://upstream.example.com", tunneled, validUUID(f.issuerID))
 				require.Error(t, err)
 				require.Contains(t, w.Header().Get("WWW-Authenticate"), "invalid_token")
 				require.Empty(t, token)
@@ -129,9 +130,10 @@ func TestAgentKeyDirectNoAuthNeverChains(t *testing.T) {
 	f.service.identityChainer = unusedChainer{}
 	for _, tunneled := range []bool{false, true} {
 		authentication := &issuerGateAuthentication{endpoint: &ResolvedMcpEndpoint{OrganizationID: f.orgID, ProjectID: f.projectID, McpServerID: validUUID(f.serverID)}, subject: urn.NewAgentSubject(agentID)}
-		token, err := f.service.resolveDirectUpstreamToken(ctx, httptest.NewRecorder(), testenv.NewLogger(t), authentication, "https://upstream.example.com", tunneled, validUUID(f.issuerID))
+		token, issuer, err := f.service.resolveDirectUpstreamToken(ctx, httptest.NewRecorder(), testenv.NewLogger(t), authentication, "https://upstream.example.com", tunneled, validUUID(f.issuerID))
 		require.NoError(t, err)
 		require.Equal(t, remotesessions.UpstreamToken{}, token)
+		require.False(t, issuer.Valid)
 		require.True(t, authentication.chosenNoAuth)
 	}
 }
@@ -163,7 +165,7 @@ func TestAgentKeyUngatedChallengeHasResourceMetadata(t *testing.T) {
 	server := &mcpserversrepo.McpServer{ID: f.serverID, ProjectID: f.projectID, RemoteMcpServerID: validUUID(f.remoteID)}
 	for _, baseURL := range []string{"https://mcp.example.com", "https://private.example.com"} {
 		response := httptest.NewRecorder()
-		_, _, err := f.service.agentKeyUngatedUpstream(ctx, response, nil, testenv.NewLogger(t), baseURL, endpoint, server, f.orgID, remotesessions.UpstreamToken{}, nil)
+		_, _, _, err := f.service.agentKeyUngatedUpstream(ctx, response, nil, testenv.NewLogger(t), baseURL, endpoint, server, f.orgID, remotesessions.UpstreamToken{}, uuid.NullUUID{}, nil)
 		require.Error(t, err)
 		var challenge *oops.ShareableError
 		require.ErrorAs(t, err, &challenge)
@@ -223,7 +225,7 @@ func TestDirectUpstreamChainingRefusalWritesARequestRow(t *testing.T) {
 				endpoint: &ResolvedMcpEndpoint{OrganizationID: f.orgID, ProjectID: f.projectID, UserSessionIssuerID: uuid.New(), McpServerID: uuid.NullUUID{}, ToolsetID: validUUID(uuid.New())},
 				subject:  subject, chosenClient: validUUID(f.registration),
 			}
-			_, err := f.service.resolveDirectUpstreamToken(ctx, httptest.NewRecorder(), testenv.NewLogger(t), authentication, "https://upstream.example.com", false, validUUID(f.issuerID))
+			_, _, err := f.service.resolveDirectUpstreamToken(ctx, httptest.NewRecorder(), testenv.NewLogger(t), authentication, "https://upstream.example.com", false, validUUID(f.issuerID))
 			if tc.message != "" {
 				require.EqualError(t, err, tc.message, "a refused account is told why, not challenged")
 			}

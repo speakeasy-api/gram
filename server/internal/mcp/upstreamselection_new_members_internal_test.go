@@ -208,7 +208,7 @@ func TestAgentKeyChoiceServesAServerWithoutAnIssuerGate(t *testing.T) {
 	serve := func(ctx context.Context, preserved bool) []remotemcp.BuildOption {
 		t.Helper()
 		upstream := remotesessions.UpstreamToken{Token: "existing-token"}
-		got, options, err := f.service.agentKeyUngatedUpstream(ctx, httptest.NewRecorder(), nil, testenv.NewLogger(t), "https://mcp.example.com", endpoint, server, f.orgID, upstream, sentinel)
+		got, _, options, err := f.service.agentKeyUngatedUpstream(ctx, httptest.NewRecorder(), nil, testenv.NewLogger(t), "https://mcp.example.com", endpoint, server, f.orgID, upstream, uuid.NullUUID{}, sentinel)
 		require.NoError(t, err)
 		if preserved {
 			require.Equal(t, upstream, got)

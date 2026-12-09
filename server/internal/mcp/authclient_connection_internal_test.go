@@ -688,7 +688,7 @@ func TestLegacyHandbackServesOnlyTheCheckedAttachedConnection(t *testing.T) {
 				require.NoError(t, partialErr)
 				// The direct serving path, with identity chaining unused.
 				endpoint.McpServerID = uuid.NullUUID{}
-				direct, directErr := f.service.resolveDirectUpstreamToken(ctx, httptest.NewRecorder(), testenv.NewLogger(t), authentication, "https://mcp.example.com/", false, validUUID(f.issuerID))
+				direct, _, directErr := f.service.resolveDirectUpstreamToken(ctx, httptest.NewRecorder(), testenv.NewLogger(t), authentication, "https://mcp.example.com/", false, validUUID(f.issuerID))
 				if replaced {
 					require.ErrorIs(t, err, remotesessions.ErrNoValidToken, "another lender's connection is a missing token")
 					require.Empty(t, partial)

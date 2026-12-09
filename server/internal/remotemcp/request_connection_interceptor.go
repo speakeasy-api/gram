@@ -25,6 +25,9 @@ type ConnectionAttribution struct {
 	// Details are added to every row.
 	Details []mcpconnectionattempts.Option
 
+	// Sent are added only to rows about a request forwarded upstream, such as the provider of the bearer it carried.
+	Sent []mcpconnectionattempts.Option
+
 	// UpstreamOutcomes also records what the upstream did with a forwarded
 	// request: calls it failed and requests it served. A gateway leaves this off
 	// and records both from its own classification, which covers the handshake.
@@ -131,7 +134,7 @@ func (c *requestConnections) InterceptToolsCallFailure(ctx context.Context, fail
 		return
 	}
 	if code, ok := c.upstreamFailureHappened(failure.StatusCode, failure.SentHeader, failure.Header, failure.Err); ok {
-		c.record(ctx, code, outageAddressOptions(code, failure.Err)...)
+		c.record(ctx, code, append(outageAddressOptions(code, failure.Err), c.Sent...)...)
 	}
 }
 
@@ -144,7 +147,7 @@ func (c *requestConnections) InterceptRequestFailure(ctx context.Context, failur
 		return
 	}
 	if code, ok := c.upstreamFailureHappened(failure.StatusCode, failure.SentHeader, failure.Header, failure.Err); ok {
-		c.record(ctx, code, append(outageAddressOptions(code, failure.Err), mcpconnectionattempts.RequestMethod(requestMethodDetail(failure.Method)))...)
+		c.record(ctx, code, append(append(outageAddressOptions(code, failure.Err), mcpconnectionattempts.RequestMethod(requestMethodDetail(failure.Method))), c.Sent...)...)
 	}
 }
 

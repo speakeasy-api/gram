@@ -101,8 +101,9 @@ func (s *Service) identityChainingRequestForKind(ctx context.Context, kind mcpid
 // required: an interactive token for it wins, and identity chaining supplies
 // one otherwise. An upstream chaining does not govern gets exactly the strict
 // gate's answer, from the tokens already resolved.
-func (s *Service) resolveDirectUpstreamToken(ctx context.Context, w http.ResponseWriter, logger *slog.Logger, authentication *issuerGateAuthentication, upstreamResource string, tunneled bool, backendIssuerID uuid.NullUUID) (remotesessions.UpstreamToken, error) {
+func (s *Service) resolveDirectUpstreamToken(ctx context.Context, w http.ResponseWriter, logger *slog.Logger, authentication *issuerGateAuthentication, upstreamResource string, tunneled bool, backendIssuerID uuid.NullUUID) (remotesessions.UpstreamToken, uuid.NullUUID, error) {
 	var none remotesessions.UpstreamToken
+	var noIssuer uuid.NullUUID
 	endpoint := authentication.endpoint
 	authentication.ownClientsOnly = true
 	// A credential's own choice for the server replaces the issuer derived
@@ -110,7 +111,7 @@ func (s *Service) resolveDirectUpstreamToken(ctx context.Context, w http.Respons
 	choice, selected, err := s.directUpstreamChoice(ctx, w, authentication)
 	switch {
 	case err != nil:
-		return none, err
+		return none, noIssuer, err
 	case selected && !choice.noAuth():
 		backendIssuerID = choice.remoteSessionIssuerID
 	}
@@ -121,7 +122,7 @@ func (s *Service) resolveDirectUpstreamToken(ctx context.Context, w http.Respons
 		// credential: a chained identity is not the connection it was
 		// permitted.
 		if selected && choice.noAuth() {
-			return none, nil
+			return none, noIssuer, nil
 		}
 		return s.resolveStrictUpstreamToken(ctx, w, logger, authentication, upstreamResource, tunneled, backendIssuerID, selected && !choice.noAuth())
 	}
@@ -130,7 +131,7 @@ func (s *Service) resolveDirectUpstreamToken(ctx context.Context, w http.Respons
 	case !chainable && selected && choice.noAuth():
 		// The server has no client, so neither an interactive grant nor a
 		// chaining binding serves it, and it calls anonymously.
-		return none, nil
+		return none, noIssuer, nil
 	case !chainable:
 		return s.resolveStrictUpstreamToken(ctx, w, logger, authentication, upstreamResource, tunneled, backendIssuerID, selected && !choice.noAuth())
 	}
@@ -143,22 +144,22 @@ func (s *Service) resolveDirectUpstreamToken(ctx context.Context, w http.Respons
 		// served without it; otherwise the gate answers exactly as without
 		// chaining.
 		if !s.identityChainer.Governs(ctx, req) {
-			return none, s.rejectRemoteSession(ctx, w, authentication, strictErr)
+			return none, noIssuer, s.rejectRemoteSession(ctx, w, authentication, strictErr)
 		}
 		tokens, err = s.resolveAccessTokens(ctx, authentication, true)
 		if errors.Is(err, remotesessions.ErrChosenClientUnbound) {
 			// The credential's chosen client is gone from the issuer; only
 			// reconnecting records a usable choice.
-			return none, s.rejectRemoteSession(ctx, w, authentication, err)
+			return none, noIssuer, s.rejectRemoteSession(ctx, w, authentication, err)
 		}
 		if err != nil {
-			return none, s.remoteSessionResolveFailed(ctx, logger, authentication, err)
+			return none, noIssuer, s.remoteSessionResolveFailed(ctx, logger, authentication, err)
 		}
 		if upstreamTokenPresent(tokens, upstreamResource, tunneled, backendIssuerID) {
 			return s.routeDirectUpstreamToken(ctx, w, logger, authentication, tokens, upstreamResource, tunneled, backendIssuerID)
 		}
 	case strictErr != nil:
-		return none, s.remoteSessionResolveFailed(ctx, logger, authentication, strictErr)
+		return none, noIssuer, s.remoteSessionResolveFailed(ctx, logger, authentication, strictErr)
 	case upstreamTokenPresent(tokens, upstreamResource, tunneled, backendIssuerID):
 		return s.routeDirectUpstreamToken(ctx, w, logger, authentication, tokens, upstreamResource, tunneled, backendIssuerID)
 	}
@@ -166,9 +167,9 @@ func (s *Service) resolveDirectUpstreamToken(ctx context.Context, w http.Respons
 	chained, outcome := s.identityChainer.Acquire(ctx, req)
 	switch {
 	case outcome.Succeeded():
-		return chainedUpstreamToken(chained), nil
+		return chainedUpstreamToken(chained), noIssuer, nil
 	case !outcome.Applicable() && unusable:
-		return none, s.rejectRemoteSession(ctx, w, authentication, strictErr)
+		return none, noIssuer, s.rejectRemoteSession(ctx, w, authentication, strictErr)
 	case !outcome.Applicable():
 		return s.routeDirectUpstreamToken(ctx, w, logger, authentication, tokens, upstreamResource, tunneled, backendIssuerID)
 	case outcome.Reason == identitychaining.ReasonReauthenticationRequired:
@@ -176,7 +177,7 @@ func (s *Service) resolveDirectUpstreamToken(ctx context.Context, w http.Respons
 			issuerGateReasonIdentityChainingReauthentication, mcpconnectionattempts.CodeReauthenticationRequired)
 		// Reauthorizing signs the human in again, which retains a fresh
 		// delegation, so the challenge matches a missing upstream session.
-		return none, s.writeRemoteSessionReconnectChallenge(ctx, w, authentication)
+		return none, noIssuer, s.writeRemoteSessionReconnectChallenge(ctx, w, authentication)
 	case unusable && outcome.ProviderRefusal():
 		// The provider refused for good, which refresh also sees, so the
 		// client lands here again only after reauthorizing. Reauthorizing
@@ -187,7 +188,7 @@ func (s *Service) resolveDirectUpstreamToken(ctx context.Context, w http.Respons
 			attr.SlogUserSessionIssuerID(endpoint.UserSessionIssuerID.String()),
 			attr.SlogMcpURL(authentication.mcpURL),
 		)
-		return none, s.rejectRemoteSession(ctx, w, authentication, strictErr)
+		return none, noIssuer, s.rejectRemoteSession(ctx, w, authentication, strictErr)
 	case outcome.Reason == identitychaining.ReasonIneligibleIdentity:
 		s.recordRemoteSessionRejection(ctx, authentication, "mcp issuer gate rejected: identity chaining refused an ineligible account",
 			issuerGateReasonIdentityChainingIneligible, mcpconnectionattempts.CodeIneligibleIdentity)
@@ -195,7 +196,7 @@ func (s *Service) resolveDirectUpstreamToken(ctx context.Context, w http.Respons
 		s.recordRemoteSessionRejection(ctx, authentication, "mcp issuer gate rejected: identity chaining refused an unmanaged account",
 			issuerGateReasonIdentityChainingUnmanaged, mcpconnectionattempts.CodeUnmanagedAccount)
 	}
-	return none, identityChainingError(outcome)
+	return none, noIssuer, identityChainingError(outcome)
 }
 
 // resolveStrictUpstreamToken is the issuer gate's all-or-nothing resolution
@@ -204,11 +205,12 @@ func (s *Service) resolveDirectUpstreamToken(ctx context.Context, w http.Respons
 // backendIssuerID is the server's column value, or the issuer of the
 // credential's own choice when choiceGoverns. The organization's outbound
 // issuer flag decides whether the column or the server's associations route.
-func (s *Service) resolveStrictUpstreamToken(ctx context.Context, w http.ResponseWriter, logger *slog.Logger, authentication *issuerGateAuthentication, upstreamResource string, tunneled bool, backendIssuerID uuid.NullUUID, choiceGoverns bool) (remotesessions.UpstreamToken, error) {
+func (s *Service) resolveStrictUpstreamToken(ctx context.Context, w http.ResponseWriter, logger *slog.Logger, authentication *issuerGateAuthentication, upstreamResource string, tunneled bool, backendIssuerID uuid.NullUUID, choiceGoverns bool) (remotesessions.UpstreamToken, uuid.NullUUID, error) {
 	var none remotesessions.UpstreamToken
+	var noIssuer uuid.NullUUID
 	tokens, err := s.resolveIssuerGateAccessTokens(ctx, w, authentication)
 	if err != nil {
-		return none, fmt.Errorf("resolve issuer-gated outbound tokens: %w", err)
+		return none, noIssuer, fmt.Errorf("resolve issuer-gated outbound tokens: %w", err)
 	}
 	backendIssuerID = s.directUpstreamIssuer(ctx, logger, directUpstreamIssuerInput{
 		organizationID:   authentication.endpoint.OrganizationID,
@@ -228,24 +230,43 @@ func (s *Service) resolveStrictUpstreamToken(ctx context.Context, w http.Respons
 // routing outcome to a precondition failure, a stored sign-in that can't be
 // read to the reconnect challenge, and a self client whose credential could
 // not be obtained to its remedy.
-func (s *Service) routeDirectUpstreamToken(ctx context.Context, w http.ResponseWriter, logger *slog.Logger, authentication *issuerGateAuthentication, tokens map[uuid.UUID]remotesessions.UpstreamToken, upstreamResource string, tunneled bool, backendIssuerID uuid.NullUUID) (remotesessions.UpstreamToken, error) {
+func (s *Service) routeDirectUpstreamToken(ctx context.Context, w http.ResponseWriter, logger *slog.Logger, authentication *issuerGateAuthentication, tokens map[uuid.UUID]remotesessions.UpstreamToken, upstreamResource string, tunneled bool, backendIssuerID uuid.NullUUID) (remotesessions.UpstreamToken, uuid.NullUUID, error) {
+	var noIssuer uuid.NullUUID
 	upstreamToken, err := routeUpstreamToken(ctx, logger, tokens, upstreamResource, tunneled, backendIssuerID)
 	switch {
 	case errors.Is(err, remotesessions.ErrStoredSignInUnreadable):
-		return upstreamToken, s.rejectRemoteSession(ctx, w, authentication, err)
+		return upstreamToken, noIssuer, s.rejectRemoteSession(ctx, w, authentication, err)
 	case errors.As(err, new(*upstreamRoutingError)):
 		// routeUpstreamToken already logged the structured detail.
-		return upstreamToken, oops.E(oops.CodeFailedPrecondition, err, "this MCP server's credentials are not configured unambiguously")
+		return upstreamToken, noIssuer, oops.E(oops.CodeFailedPrecondition, err, "this MCP server's credentials are not configured unambiguously")
 	case errors.Is(err, remotesessions.ErrNoValidToken):
 		// remotesessions already logged why the client credential failed.
-		return upstreamToken, clientCredentialRoutingError(w, err)
+		return upstreamToken, noIssuer, clientCredentialRoutingError(w, err)
 	case err != nil:
-		return upstreamToken, oops.E(oops.CodeUnexpected, err, "resolve Authorization Server token for proxied MCP backend").LogError(ctx, logger)
+		return upstreamToken, noIssuer, oops.E(oops.CodeUnexpected, err, "resolve Authorization Server token for proxied MCP backend").LogError(ctx, logger)
 	}
 	if upstreamToken.Token == "" && authentication.chosenClient.Valid {
-		return upstreamToken, s.rejectRemoteSession(ctx, w, authentication, remotesessions.ErrNoValidToken)
+		return upstreamToken, noIssuer, s.rejectRemoteSession(ctx, w, authentication, remotesessions.ErrNoValidToken)
 	}
-	return upstreamToken, nil
+	return upstreamToken, routedIssuer(tokens, upstreamToken), nil
+}
+
+// routedIssuer is the issuer whose token was routed, none for no token or one more than one issuer holds.
+func routedIssuer(tokens map[uuid.UUID]remotesessions.UpstreamToken, routed remotesessions.UpstreamToken) uuid.NullUUID {
+	var issuer uuid.NullUUID
+	if routed.Token == "" {
+		return issuer
+	}
+	for id, entry := range tokens {
+		if entry.Token != routed.Token {
+			continue
+		}
+		if issuer.Valid {
+			return uuid.NullUUID{UUID: uuid.Nil, Valid: false}
+		}
+		issuer = uuid.NullUUID{UUID: id, Valid: true}
+	}
+	return issuer
 }
 
 // upstreamTokenPresent reports, without routing or logging, whether any

@@ -87,6 +87,30 @@ func continueCheckpoint() ToolsCallKillswitchCheckpoint {
 }
 
 // A healthy tool call must write nothing: at tool-call rates, success rows crowd out failures.
+// A call refused here never sent its bearer, so only rows about a forwarded request name the bearer's provider.
+func TestConnections_SentDetailsOnlyOnForwardedRequests(t *testing.T) {
+	t.Parallel()
+
+	rec := mcpconnectionattemptstest.New(t)
+	provider := uuid.New()
+	connections := newConnectionsUnderTest(&ConnectionAttribution{
+		Scope:            mcpconnectionattempts.ServerScope("org", uuid.New(), uuid.New(), mcpconnectionattempts.AppUnverified),
+		Details:          nil,
+		Sent:             []mcpconnectionattempts.Option{mcpconnectionattempts.RemoteSessionIssuer(provider)},
+		UpstreamOutcomes: true,
+		SelfCredential:   false,
+		Request:          nil,
+	}, rec.Recorder, proxy.ServerIdentity{}, "https://provider.example.com/mcp", "Bearer token", nil)
+
+	connections.InterceptToolsCallRefusal(t.Context(), ErrToolUsageLimitReached)
+	refused := rec.RequireEnded(mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeUsageLimitReached)
+	require.Empty(t, refused.RemoteSessionIssuerID)
+
+	connections.InterceptToolsCallFailure(t.Context(), &proxy.ToolsCallFailure{StatusCode: http.StatusInternalServerError})
+	failed := rec.RequireEnded(mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeProviderServerError)
+	require.Equal(t, provider.String(), failed.RemoteSessionIssuerID)
+}
+
 func TestToolsCallConnections_HealthyCallRecordsNothing(t *testing.T) {
 	t.Parallel()
 

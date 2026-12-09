@@ -14,6 +14,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpversions"
 	"github.com/speakeasy-api/gram/server/internal/mcpaccess"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
+	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp/proxy"
@@ -102,13 +103,16 @@ func gateHappened(valErr error) mcpconnectionattempts.Code {
 }
 
 // directConnectionOptions records a caller who presented a credential; anonymous calls stay in metrics.
-func directConnectionOptions(ctx context.Context, catalog *aivendors.Snapshot, r *http.Request, organizationID string, projectID, serverID uuid.UUID, upstream remotesessions.UpstreamToken, client mcpconnectionattempts.Option) []remotemcp.BuildOption {
+// providerIssuer is the issuer whose token was routed, none when no stored token was sent.
+func directConnectionOptions(ctx context.Context, catalog *aivendors.Snapshot, r *http.Request, organizationID string, projectID uuid.UUID, mcpServer *mcpserversrepo.McpServer, upstream remotesessions.UpstreamToken, providerIssuer uuid.NullUUID, client mcpconnectionattempts.Option) []remotemcp.BuildOption {
 	if authCtx, ok := contextvalues.GetAuthContext(ctx); !ok || authCtx == nil {
 		return nil
 	}
 	return []remotemcp.BuildOption{remotemcp.WithConnectionAttribution(remotemcp.ConnectionAttribution{
-		Scope:            mcpconnectionattempts.ServerScope(organizationID, projectID, serverID, requestApp(ctx, catalog)),
-		Details:          []mcpconnectionattempts.Option{callerSubject(ctx), client, mcpconnectionattempts.RemoteSessionClient(ownSignInClient(upstream))},
+		Scope: mcpconnectionattempts.ServerScope(organizationID, projectID, mcpServer.ID, requestApp(ctx, catalog)),
+		Details: []mcpconnectionattempts.Option{callerSubject(ctx), client, mcpconnectionattempts.RemoteSessionClient(ownSignInClient(upstream)),
+			mcpconnectionattempts.UserSessionIssuer(mcpServer.UserSessionIssuerID.UUID)},
+		Sent:             []mcpconnectionattempts.Option{mcpconnectionattempts.RemoteSessionIssuer(providerIssuer.UUID)},
 		UpstreamOutcomes: true,
 		SelfCredential:   upstream.CredentialOwner == remotesessions.CredentialOwnerSelf,
 		Request:          r,
@@ -183,6 +187,7 @@ func (s *Service) memberConnectionOption(ctx context.Context, gate *metaGateCont
 	return remotemcp.WithConnectionAttribution(remotemcp.ConnectionAttribution{
 		Scope:            gate.connectionScope(ctx, s.aiCatalog.SnapshotFor(ctx)),
 		Details:          s.memberConnection(ctx, gate, member, serviceClient),
+		Sent:             nil,
 		UpstreamOutcomes: false,
 		SelfCredential:   false,
 		Request:          gate.request,

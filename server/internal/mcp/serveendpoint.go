@@ -262,9 +262,10 @@ func (s *Service) serveResolvedMCPEndpoint(
 	switch {
 	case mcpServer.RemoteMcpServerID.Valid, mcpServer.TunneledMcpServerID.Valid:
 		var upstreamToken remotesessions.UpstreamToken
+		var upstreamIssuer uuid.NullUUID
 		if pendingIssuerGate != nil {
 			pendingIssuerGate.directWorkloadHandoff = true
-			upstreamToken, err = s.resolveDirectUpstreamToken(ctx, w, logger, pendingIssuerGate, upstreamResource, mcpServer.TunneledMcpServerID.Valid, mcpServer.RemoteSessionIssuerID)
+			upstreamToken, upstreamIssuer, err = s.resolveDirectUpstreamToken(ctx, w, logger, pendingIssuerGate, upstreamResource, mcpServer.TunneledMcpServerID.Valid, mcpServer.RemoteSessionIssuerID)
 			if errors.Is(err, errWorkloadReconnectRequired) {
 				return s.serveWorkloadReconnect(w, r, pendingIssuerGate, sessionToolSelection)
 			}
@@ -274,9 +275,9 @@ func (s *Service) serveResolvedMCPEndpoint(
 		}
 		buildOptions := authClientBuildOptions(pendingIssuerGate)
 		if mcpServer.RemoteMcpServerID.Valid {
-			return s.serveRemoteBackend(w, r, logger, mcpEndpoint, mcpServer, upstreamToken, wwwAuthenticate, sessionToolSelection, buildOptions...)
+			return s.serveRemoteBackend(w, r, logger, mcpEndpoint, mcpServer, upstreamToken, upstreamIssuer, wwwAuthenticate, sessionToolSelection, buildOptions...)
 		}
-		return s.serveTunneledBackend(w, r, logger, mcpEndpoint, mcpServer, upstreamResource, upstreamToken, wwwAuthenticate, sessionToolSelection, buildOptions...)
+		return s.serveTunneledBackend(w, r, logger, mcpEndpoint, mcpServer, upstreamResource, upstreamToken, upstreamIssuer, wwwAuthenticate, sessionToolSelection, buildOptions...)
 	case mcpServer.ToolsetID.Valid:
 		// Wrapper-governed dispatch (AIS-633): visibility, issuer gating, the
 		// RBAC resource id, and the variation-group override come from the
@@ -770,6 +771,7 @@ func (s *Service) serveRemoteBackend(
 	endpoint *mcpendpointsrepo.McpEndpoint,
 	mcpServer *mcpserversrepo.McpServer,
 	upstream remotesessions.UpstreamToken,
+	upstreamIssuer uuid.NullUUID,
 	wwwAuthenticate string,
 	selection *toolfilter.SessionSelection,
 	buildOptions ...remotemcp.BuildOption,
@@ -781,11 +783,11 @@ func (s *Service) serveRemoteBackend(
 	if err != nil {
 		return err
 	}
-	if upstream, buildOptions, err = s.agentKeyUngatedUpstream(ctx, w, r, logger, s.BaseURLForRequest(r), endpoint, mcpServer, organizationID, upstream, buildOptions); err != nil {
+	if upstream, upstreamIssuer, buildOptions, err = s.agentKeyUngatedUpstream(ctx, w, r, logger, s.BaseURLForRequest(r), endpoint, mcpServer, organizationID, upstream, upstreamIssuer, buildOptions); err != nil {
 		return err
 	}
 
-	buildOptions = append(buildOptions, directConnectionOptions(ctx, s.aiCatalog.SnapshotFor(ctx), r, organizationID, endpoint.ProjectID, mcpServer.ID, upstream, s.reportedClient(ctx, r, endpoint.ProjectID, mcpServerClientInfoScope(mcpServer)))...)
+	buildOptions = append(buildOptions, directConnectionOptions(ctx, s.aiCatalog.SnapshotFor(ctx), r, organizationID, endpoint.ProjectID, mcpServer, upstream, upstreamIssuer, s.reportedClient(ctx, r, endpoint.ProjectID, mcpServerClientInfoScope(mcpServer)))...)
 
 	// Identity auth above stamps an AuthContext for every caller that
 	// presented a Speakeasy credential, so its absence marks an anonymous caller.
@@ -824,34 +826,35 @@ func (s *Service) agentKeyUngatedUpstream(
 	mcpServer *mcpserversrepo.McpServer,
 	organizationID string,
 	upstream remotesessions.UpstreamToken,
+	upstreamIssuer uuid.NullUUID,
 	buildOptions []remotemcp.BuildOption,
-) (remotesessions.UpstreamToken, []remotemcp.BuildOption, error) {
+) (remotesessions.UpstreamToken, uuid.NullUUID, []remotemcp.BuildOption, error) {
 	if mcpServer.UserSessionIssuerID.Valid && !isTunneledPublic(mcpServer) {
-		return upstream, buildOptions, nil
+		return upstream, upstreamIssuer, buildOptions, nil
 	}
 	actor, ok := contextvalues.AuthenticatedActor(ctx)
 	if !ok || actor.Type != urn.PrincipalTypeAgent {
-		return upstream, buildOptions, nil
+		return upstream, upstreamIssuer, buildOptions, nil
 	}
 	agentID, err := uuid.Parse(actor.ID)
 	if err != nil {
-		return upstream, buildOptions, nil //nolint:nilerr // an actor id that does not parse is no agent key
+		return upstream, upstreamIssuer, buildOptions, nil //nolint:nilerr // an actor id that does not parse is no agent key
 	}
 	resolved := NewResolvedMcpEndpointFromMcpServer(endpoint, mcpServer, organizationID, mcproute.MCP)
 	selector, err := s.agentKeySelectorFor(ctx, resolved)
 	if err != nil {
-		return upstream, buildOptions, oops.E(oops.CodeUnexpected, err, "load agent key credential choice").LogError(ctx, logger)
+		return upstream, upstreamIssuer, buildOptions, oops.E(oops.CodeUnexpected, err, "load agent key credential choice").LogError(ctx, logger)
 	}
 	if selector == nil {
-		return upstream, buildOptions, nil
+		return upstream, upstreamIssuer, buildOptions, nil
 	}
 	upstreamResource, err := s.resolveUpstreamResource(ctx, logger, endpoint.ProjectID, mcpServer)
 	if err != nil {
-		return upstream, buildOptions, err
+		return upstream, upstreamIssuer, buildOptions, err
 	}
 	protectedResourceURL, err := resolved.ProtectedResourceURL(baseURL)
 	if err != nil {
-		return upstream, buildOptions, oops.E(oops.CodeUnexpected, err, "build protected-resource URL").LogError(ctx, logger)
+		return upstream, upstreamIssuer, buildOptions, oops.E(oops.CodeUnexpected, err, "build protected-resource URL").LogError(ctx, logger)
 	}
 	host := ""
 	if requestContext, _ := contextvalues.GetRequestContext(ctx); requestContext != nil {
@@ -878,11 +881,11 @@ func (s *Service) agentKeyUngatedUpstream(
 		checkedRegistration:    false,
 		serverAssociation:      nil,
 	}
-	token, err := s.resolveDirectUpstreamToken(ctx, w, logger, authentication, upstreamResource, mcpServer.TunneledMcpServerID.Valid, mcpServer.RemoteSessionIssuerID)
+	token, issuer, err := s.resolveDirectUpstreamToken(ctx, w, logger, authentication, upstreamResource, mcpServer.TunneledMcpServerID.Valid, mcpServer.RemoteSessionIssuerID)
 	if err != nil {
-		return upstream, buildOptions, err
+		return upstream, upstreamIssuer, buildOptions, err
 	}
-	return token, authClientBuildOptions(authentication), nil
+	return token, issuer, authClientBuildOptions(authentication), nil
 }
 
 // authClientBuildOptions sends the typed auth client's headers in place of
@@ -982,6 +985,7 @@ func (s *Service) serveTunneledBackend(
 	mcpServer *mcpserversrepo.McpServer,
 	resourceIdentifier string,
 	upstream remotesessions.UpstreamToken,
+	upstreamIssuer uuid.NullUUID,
 	wwwAuthenticate string,
 	selection *toolfilter.SessionSelection,
 	buildOptions ...remotemcp.BuildOption,
@@ -997,7 +1001,7 @@ func (s *Service) serveTunneledBackend(
 	if err != nil {
 		return err
 	}
-	if upstream, buildOptions, err = s.agentKeyUngatedUpstream(ctx, w, r, logger, s.BaseURLForRequest(r), endpoint, mcpServer, organizationID, upstream, buildOptions); err != nil {
+	if upstream, upstreamIssuer, buildOptions, err = s.agentKeyUngatedUpstream(ctx, w, r, logger, s.BaseURLForRequest(r), endpoint, mcpServer, organizationID, upstream, upstreamIssuer, buildOptions); err != nil {
 		return err
 	}
 
@@ -1008,7 +1012,7 @@ func (s *Service) serveTunneledBackend(
 		}
 	}
 
-	buildOptions = append(buildOptions, directConnectionOptions(ctx, s.aiCatalog.SnapshotFor(ctx), r, organizationID, endpoint.ProjectID, mcpServer.ID, upstream, s.reportedClient(ctx, r, endpoint.ProjectID, mcpServerClientInfoScope(mcpServer)))...)
+	buildOptions = append(buildOptions, directConnectionOptions(ctx, s.aiCatalog.SnapshotFor(ctx), r, organizationID, endpoint.ProjectID, mcpServer, upstream, upstreamIssuer, s.reportedClient(ctx, r, endpoint.ProjectID, mcpServerClientInfoScope(mcpServer)))...)
 	p, err := s.tunnelManager.buildProxy(ctx, logger, buildProxyParams{
 		ClientAffinityKey:  tunnelrouting.ClientAffinityKeyFromRequest(r),
 		ProjectID:          endpoint.ProjectID,
