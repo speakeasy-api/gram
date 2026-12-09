@@ -16,6 +16,8 @@ import { invalidateAllWorkloadIdentities } from "@gram/client/react-query/worklo
 import { useWithdrawWorkloadSubjectMutation } from "@gram/client/react-query/withdrawWorkloadSubject.js";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAgentAdmissions } from "./agentAdmissions";
+import { GitHubRepositoryScopeWarning } from "./credentials/GitHubRepositoryScopeWarning";
+import { matchesAllGitHubRepositories } from "./credentials/githubRepositoryScope";
 import { useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
@@ -55,6 +57,19 @@ export function AgentFederatedAccess({
 
   const mine = identities.admissions;
   const rows = federatedAccessRows(mine, identities.issuers);
+  const githubWideRules = new Set(
+    mine
+      .filter(
+        (rule) =>
+          rule.wildcardActive &&
+          matchesAllGitHubRepositories(
+            rule.issuer,
+            rule.subject,
+            rule.matchKind,
+          ),
+      )
+      .map((rule) => rule.id),
+  );
 
   return (
     <>
@@ -70,6 +85,11 @@ export function AgentFederatedAccess({
             : "Each platform signs its own short-lived tokens, so no key is minted. Speakeasy trades them for a session as this agent."
         }
       >
+        {githubWideRules.size > 0 && (
+          <div className="px-4 py-3">
+            <GitHubRepositoryScopeWarning />
+          </div>
+        )}
         {mine.length === 0 ? (
           <IdentityPanelEmpty>
             No platform signs in as this agent. A platform that already mints
@@ -98,19 +118,25 @@ export function AgentFederatedAccess({
                 // The subject is how Speakeasy recognises the platform's tokens.
                 // Nobody reading this page has to know it, so the row says what
                 // the rule covers instead of printing it.
-                detail={enumPresentation(
-                  {
-                    wildcard: "Any workload in the connected organization",
-                    exact: "One workload",
-                  },
-                  row.admission.matchKind,
-                  "Unknown workload coverage",
-                )}
+                detail={
+                  githubWideRules.has(row.admission.id)
+                    ? "Matches any GitHub repository"
+                    : enumPresentation(
+                        {
+                          wildcard:
+                            "Any workload in the connected organization",
+                          exact: "One workload",
+                        },
+                        row.admission.matchKind,
+                        "Unknown workload coverage",
+                      )
+                }
                 // A wildcard rule the platform has not enabled admits nothing.
                 // That is indistinguishable from working until a sign-in fails.
                 accent={
-                  row.admission.matchKind === "wildcard" &&
-                  !row.admission.wildcardActive
+                  githubWideRules.has(row.admission.id) ||
+                  (row.admission.matchKind === "wildcard" &&
+                    !row.admission.wildcardActive)
                     ? "warning"
                     : undefined
                 }

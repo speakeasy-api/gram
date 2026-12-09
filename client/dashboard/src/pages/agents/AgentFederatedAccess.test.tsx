@@ -106,6 +106,23 @@ afterEach(() => {
   mocks.refetch.mockReset();
 });
 
+it("warns when a wildcard rule matches any GitHub repository", () => {
+  mocks.admissions = [
+    admission({
+      issuer: "https://token.actions.githubusercontent.com",
+      subject: "repo*",
+    }),
+  ];
+  renderPanel();
+
+  expect(screen.getByText("Matches any GitHub repository")).toBeTruthy();
+  expect(
+    screen.getByText(
+      "This rule can allow unintended repositories to authenticate as this agent. Restrict it to the intended owner and repository.",
+    ),
+  ).toBeTruthy();
+});
+
 it("lists only the platforms admitted as this agent", () => {
   mocks.admissions = [
     admission(),
@@ -190,10 +207,20 @@ it("names the removal in flight rather than offering it again", () => {
   expect(screen.queryByRole("button", { name: "Remove access" })).toBeNull();
 });
 
-it("flags a wildcard rule the platform has not turned on", () => {
-  mocks.admissions = [admission({ wildcardActive: false })];
+it("flags a disabled GitHub wildcard without reporting active repository coverage", () => {
+  mocks.admissions = [
+    admission({
+      issuer: "https://token.actions.githubusercontent.com",
+      subject: "repo*",
+      wildcardActive: false,
+    }),
+  ];
   const { container } = renderPanel();
   expect(container.querySelector(".bg-warning")).toBeTruthy();
+  expect(screen.queryByText("Matches any GitHub repository")).toBeNull();
+  expect(
+    screen.queryByText("This rule can trust any GitHub repository"),
+  ).toBeNull();
 });
 
 it.each([

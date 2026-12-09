@@ -4663,6 +4663,41 @@ describe("Editing an agent that already exists", () => {
       );
     });
 
+    it("warns when a custom GitHub rule matches any repository without blocking saving", async () => {
+      const issuer = "https://token.actions.githubusercontent.com";
+      trust("issuer_github", issuer);
+      mocks.workloadAdmissions.mockReturnValue([
+        {
+          ...base,
+          id: "admission_github",
+          issuer,
+          issuerName: "Trusted platform",
+          matchKind: "wildcard",
+          subject: "repo*",
+          workloadIssuerId: "issuer_github",
+        },
+      ]);
+      editing();
+      fireEvent.click(screen.getByRole("button", { name: /Agent sign-in/ }));
+      fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+      await screen.findByRole("heading", { name: "Identity provider" });
+      fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+      const subject = await screen.findByLabelText("Subject");
+      const warning = "This rule can trust any GitHub repository";
+      expect(screen.getByText(warning)).toBeTruthy();
+
+      fireEvent.change(subject, { target: { value: "repo:" } });
+      expect(screen.getByText(warning)).toBeTruthy();
+      const save = screen.getByRole<HTMLButtonElement>("button", {
+        name: "Save changes",
+      });
+      expect(save.disabled).toBe(false);
+
+      fireEvent.change(subject, { target: { value: "repo:my-org/my-repo:" } });
+      expect(screen.queryByText(warning)).toBeNull();
+      expect(save.disabled).toBe(false);
+    });
+
     it("keeps a custom rule with its project under an organization issuer", async () => {
       trust("issuer_custom", "https://idp.example");
       mocks.workloadAdmissions.mockReturnValue([

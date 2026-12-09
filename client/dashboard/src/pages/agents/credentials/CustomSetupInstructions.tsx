@@ -9,6 +9,8 @@ import {
 import { Stack } from "@/components/ui/Stack";
 import { Text } from "@/components/ui/Text";
 import { ConsoleRow } from "./ConsoleRow";
+import { GitHubRepositoryScopeWarning } from "./GitHubRepositoryScopeWarning";
+import { matchesAllGitHubRepositories } from "./githubRepositoryScope";
 import { TextField } from "./SetupFields";
 import type { Connection, PlatformSetup } from "./setupInstructions";
 
@@ -157,6 +159,11 @@ export function customSetupInstructions(inference = false): PlatformSetup {
                 wrote.
               </Text>
             )}
+            {matchesAllGitHubRepositories(
+              values["issuer"] ?? "",
+              `${(values["subject"] ?? "").trim()}*`,
+              values["match_kind"] ?? "exact",
+            ) && <GitHubRepositoryScopeWarning />}
             <Stack gap={2}>
               <Label htmlFor="custom-match">Match</Label>
               <Select
