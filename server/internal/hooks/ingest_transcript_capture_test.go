@@ -130,15 +130,32 @@ func TestIngest_CoworkHooksAndTranscriptStoreEachMessageOnce(t *testing.T) {
 // runs Claude Code only as a tool server writes no transcript, so the Stop
 // hook sends each reply as assistant.responded. The reply is stored as the
 // session's assistant row, once however often the same event is re-sent,
-// and a second reply to the same prompt gets its own row.
+// and a second reply to the same prompt gets its own row. With no idempotency
+// token the key is a keyed MAC, or leaves the text out without a keyring.
 func TestIngest_CoworkReplyWithoutTranscriptStoredOnce(t *testing.T) {
 	t.Parallel()
+
+	t.Run("keyed", func(t *testing.T) {
+		t.Parallel()
+		ingestCoworkRepliesTwice(t, true)
+	})
+	t.Run("no keyring", func(t *testing.T) {
+		t.Parallel()
+		ingestCoworkRepliesTwice(t, false)
+	})
+}
+
+func ingestCoworkRepliesTwice(t *testing.T, keyed bool) {
+	t.Helper()
 
 	ctx, ti := newTestHooksService(t)
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	require.True(t, ok)
 	require.NotNil(t, authCtx.ProjectID)
 	ti.service.productFeatures = alwaysEnabledFeatures{}
+	if keyed {
+		ti.service.replyKeys = testReplyKeys(t)
+	}
 
 	sessionID := uuid.NewString()
 	surface := surfaceCowork
@@ -179,6 +196,15 @@ func TestIngest_CoworkReplyWithoutTranscriptStoredOnce(t *testing.T) {
 	for _, m := range messages {
 		got = append(got, m.Role+": "+m.Content)
 		require.Equal(t, "cowork", m.Source.String)
+		if m.Role != "assistant" {
+			continue
+		}
+		wantPrefix := claudeReplyTurnKeyPrefix
+		if keyed {
+			wantPrefix = claudeReplyMACKeyPrefix + "v1:"
+		}
+		require.True(t, strings.HasPrefix(m.ExternalMessageID.String, wantPrefix), m.ExternalMessageID.String)
+		require.NotContains(t, m.ExternalMessageID.String, m.Content)
 	}
 	require.Equal(t, []string{"user: list the files", "assistant: Two files.", "assistant: Done."}, got)
 }

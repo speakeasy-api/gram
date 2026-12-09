@@ -33,6 +33,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/chat"
 	"github.com/speakeasy-api/gram/server/internal/constants"
+	"github.com/speakeasy-api/gram/server/internal/contentmac"
 	"github.com/speakeasy-api/gram/server/internal/hooks/repo"
 	"github.com/speakeasy-api/gram/server/internal/hookversions"
 	"github.com/speakeasy-api/gram/server/internal/metering"
@@ -112,6 +113,9 @@ type Service struct {
 	// versionPolicy classifies the sender's hooks version for the
 	// hooks_version effect. Zero leaves the effect off.
 	versionPolicy hookversions.Policy
+	// replyKeys keys Cowork reply rows by a per-org HMAC of the reply. Zero
+	// keys them without the reply text.
+	replyKeys contentmac.Hasher
 	// claudeBudget bounds how long the legacy /rpc/hooks.claude endpoint waits
 	// for a verdict before it answers from the org's fail-open posture.
 	claudeBudget time.Duration
@@ -343,12 +347,18 @@ func NewService(
 		claudeDrains:       sync.WaitGroup{},
 		deviceAgentTokens:  deviceAgentTokens,
 		versionPolicy:      hookversions.Policy{Latest: nil, Minimum: nil},
+		replyKeys:          contentmac.Hasher{},
 	}
 }
 
 // SetVersionPolicy turns on the hooks_version effect on ingest responses.
 func (s *Service) SetVersionPolicy(policy hookversions.Policy) {
 	s.versionPolicy = policy
+}
+
+// SetContentKeys sets the keyring that keys stored message ids derived from content.
+func (s *Service) SetContentKeys(keys contentmac.Keyring) {
+	s.replyKeys = contentmac.New(keys, claudeReplyKeyPurpose)
 }
 
 func (s *Service) APIKeyAuth(ctx context.Context, key string, schema *security.APIKeyScheme) (context.Context, error) {

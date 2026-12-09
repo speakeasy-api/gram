@@ -2862,7 +2862,7 @@ func (s *Service) persistCoworkEventRow(ctx context.Context, payload *gen.Ingest
 	if sessionID == "" || authCtx.ProjectID == nil {
 		return
 	}
-	row, ok := coworkEventRow(payload, occurredAt)
+	row, ok := coworkEventRow(payload, occurredAt, s.replyKeys, authCtx.ActiveOrganizationID)
 	if !ok {
 		return
 	}

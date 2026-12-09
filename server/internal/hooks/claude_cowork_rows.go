@@ -22,11 +22,13 @@ package hooks
 
 import (
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"strings"
 	"time"
 
 	gen "github.com/speakeasy-api/gram/server/gen/hooks"
+	"github.com/speakeasy-api/gram/server/internal/contentmac"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 )
 
@@ -35,6 +37,22 @@ const (
 	claudeToolCallKeyPrefix   = "claude-tool-call:"
 	claudeToolResultKeyPrefix = "claude-tool-result:"
 	claudeReplyKeyPrefix      = "claude-reply:"
+
+	// Reply keys by source: the sender's idempotency token, a per-org MAC of the
+	// reply, or only its turn and send time when there is neither.
+	claudeReplyTokenKeyPrefix = claudeReplyKeyPrefix + "token:"
+	claudeReplyMACKeyPrefix   = claudeReplyKeyPrefix + "mac:"
+	claudeReplyTurnKeyPrefix  = claudeReplyKeyPrefix + "turn:"
+
+	// claudeReplyReceivedKeyPrefix marks turn keys built from receipt time, so
+	// they never equal a key built from a sender's occurred_at.
+	claudeReplyReceivedKeyPrefix = claudeReplyKeyPrefix + "received:"
+
+	// claudeReplyKeyPurpose separates reply keys from other content MACs.
+	claudeReplyKeyPurpose = "hooks/claude-reply"
+
+	// claudeReplyDigestBytes keeps unkeyed reply key digests a fixed 32 hex characters.
+	claudeReplyDigestBytes = 16
 )
 
 // claudeSharedRowKey returns the external message id a row shares with the
@@ -59,7 +77,7 @@ func claudeSharedRowKey(row claudeTranscriptRow, promptID string) string {
 // key. A reply comes as an event only from a session without a transcript, so
 // it is stored under its own key. ok is false for events that carry no shared
 // id or no content.
-func coworkEventRow(payload *gen.IngestPayload, occurredAt time.Time) (claudeTranscriptRow, bool) {
+func coworkEventRow(payload *gen.IngestPayload, occurredAt time.Time, replyKeys contentmac.Hasher, organizationID string) (claudeTranscriptRow, bool) {
 	row := claudeTranscriptRow{
 		externalID:   "",
 		role:         "",
@@ -117,25 +135,40 @@ func coworkEventRow(payload *gen.IngestPayload, occurredAt time.Time) (claudeTra
 			return row, false
 		}
 		row.role, row.content = "assistant", content
-		row.externalID = claudeReplyKey(payload, content)
+		row.externalID = claudeReplyKey(replyKeys, organizationID, payload, content, occurredAt)
 	default:
 		return row, false
 	}
 	return row, row.externalID != ""
 }
 
-// claudeReplyKey keys a reply a Cowork Stop hook sent as an event. Claude
-// shares no id for a reply, so the key comes from the event itself: the
-// prompt it answers, when the sender says it happened, and its text. A
-// re-sent event (the binary's offline spool replays the same envelope) maps
-// to the same row, and two replies to one prompt stay apart. The sender's
-// own occurred_at is hashed, not the clamped time the row is stored at, so a
-// late replay still matches.
-func claudeReplyKey(payload *gen.IngestPayload, content string) string {
-	sum := sha256.Sum256([]byte(strings.Join([]string{
-		strings.TrimSpace(conv.PtrValOr(payload.Session.TurnID, "")),
-		strings.TrimSpace(conv.PtrValOr(payload.Event.OccurredAt, "")),
-		content,
-	}, "\x00")))
-	return claudeReplyKeyPrefix + hex.EncodeToString(sum[:16])
+// claudeReplyKey keys a reply event so a retry or spool replay maps to its row:
+// by the sender's idempotency token, else by a per-org MAC of its turn, sender
+// occurred_at and text. None of these lets the stored key confirm a guessed reply.
+func claudeReplyKey(replyKeys contentmac.Hasher, organizationID string, payload *gen.IngestPayload, content string, receivedAt time.Time) string {
+	if token := strings.TrimSpace(conv.PtrValOr(payload.IdempotencyKey, "")); token != "" {
+		return claudeReplyTokenKeyPrefix + framedDigest(token)
+	}
+	turnID := strings.TrimSpace(conv.PtrValOr(payload.Session.TurnID, ""))
+	sentAt := strings.TrimSpace(conv.PtrValOr(payload.Event.OccurredAt, ""))
+	if sum, err := replyKeys.Sum(organizationID, turnID, sentAt, content); err == nil {
+		return claudeReplyMACKeyPrefix + sum
+	}
+	// No keyring and no sender time: nothing tells a replay from a new reply, so use
+	// receipt time. As with tokenless deliveries, a duplicate beats a dropped reply.
+	if sentAt == "" {
+		return claudeReplyReceivedKeyPrefix + framedDigest(turnID, receivedAt.UTC().Format(time.RFC3339Nano))
+	}
+	return claudeReplyTurnKeyPrefix + framedDigest(turnID, sentAt)
+}
+
+// framedDigest is a fixed-width digest of reply id parts, length-prefixed so
+// part boundaries matter. It never covers message content.
+func framedDigest(parts ...string) string {
+	h := sha256.New()
+	for _, part := range parts {
+		_, _ = h.Write(binary.BigEndian.AppendUint64(nil, uint64(len(part))))
+		_, _ = h.Write([]byte(part))
+	}
+	return hex.EncodeToString(h.Sum(nil)[:claudeReplyDigestBytes])
 }
